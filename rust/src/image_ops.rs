@@ -11,6 +11,17 @@ pub struct Img {
     pub px: Vec<u8>,
 }
 
+type Axis = Vec<(isize, Vec<f64>)>;
+
+/// Rectangle inside an image.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Part {
+    pub x: usize,
+    pub y: usize,
+    pub w: usize,
+    pub h: usize,
+}
+
 fn decode(bytes: &[u8]) -> Option<DynamicImage> {
     let reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?;
     if reader.format() == Some(image::ImageFormat::Gif) {
@@ -22,9 +33,27 @@ fn decode(bytes: &[u8]) -> Option<DynamicImage> {
     }
     let mut dec = reader.into_decoder().ok()?;
     let turn = dec.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
-    let mut img = DynamicImage::from_decoder(dec).ok()?;
+    let mut img = eight_bits(DynamicImage::from_decoder(dec).ok()?);
     img.apply_orientation(turn);
     Some(img)
+}
+
+/// Keeps the high byte of 16-bit images, like libpng; the `image` crate rounds instead.
+fn eight_bits(img: DynamicImage) -> DynamicImage {
+    use DynamicImage::*;
+    fn high<P: image::Pixel<Subpixel = u16> + 'static, Q: image::Pixel<Subpixel = u8> + 'static>(
+        b: image::ImageBuffer<P, Vec<u16>>,
+    ) -> image::ImageBuffer<Q, Vec<u8>> {
+        let (w, h) = b.dimensions();
+        image::ImageBuffer::from_raw(w, h, b.into_raw().into_iter().map(|v| (v >> 8) as u8).collect()).unwrap()
+    }
+    match img {
+        ImageLuma16(b) => ImageLuma8(high(b)),
+        ImageLumaA16(b) => ImageLumaA8(high(b)),
+        ImageRgb16(b) => ImageRgb8(high(b)),
+        ImageRgba16(b) => ImageRgba8(high(b)),
+        other => other,
+    }
 }
 
 pub fn from_bytes(bytes: &[u8]) -> Option<DynamicImage> {
@@ -37,8 +66,16 @@ pub fn open(path: &Path) -> Result<DynamicImage, String> {
     if let Some(i) = decode(&bytes) {
         return Ok(i);
     }
-    let out = Command::new("magick").arg(path).arg("png:-").output().map_err(|e| format!("magick: {e}"))?;
+    // By stdin: ImageMagick gives a meaning to some characters of file names.
+    let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let out = Command::new("magick").args(["-[0]", "png:-"]).stdin(file).output().map_err(|e| format!("magick: {e}"))?;
     decode(&out.stdout).ok_or_else(|| format!("no se pudo leer la imagen {}", path.display()))
+}
+
+/// Width and height, without decoding the pixels when we know the format.
+pub fn size(path: &Path) -> Option<(u32, u32)> {
+    let known = ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_dimensions().ok();
+    known.or_else(|| open(path).ok().map(|i| (i.width(), i.height())))
 }
 
 impl Img {
@@ -47,40 +84,65 @@ impl Img {
         Self { w: b.width() as usize, h: b.height() as usize, c: 3, px: b.into_raw() }
     }
 
+    /// Four channels, colour multiplied by alpha: how Pillow resizes transparent images.
+    pub fn premultiplied(d: &DynamicImage) -> Self {
+        let b = d.to_rgba8();
+        let (w, h) = (b.width() as usize, b.height() as usize);
+        let mul = |v: u8, a: u8| {
+            let t = v as u32 * a as u32 + 128;
+            (((t >> 8) + t) >> 8) as u8
+        };
+        let px = b.into_raw().chunks_exact(4).flat_map(|p| [mul(p[0], p[3]), mul(p[1], p[3]), mul(p[2], p[3]), p[3]]).collect();
+        Self { w, h, c: 4, px }
+    }
+
+    pub fn unpremultiplied(&self) -> Self {
+        let div = |v: u8, a: u8| if a == 0 { v } else { (v as u32 * 255 / a as u32).min(255) as u8 };
+        let px = self.px.chunks_exact(4).flat_map(|p| [div(p[0], p[3]), div(p[1], p[3]), div(p[2], p[3])]).collect();
+        Self { c: 3, px, ..*self }
+    }
+
+    /// Grey as libpng computes it, which truncates.
+    pub fn gray_png(&self) -> Self {
+        let luma = |p: &[u8]| ((p[0] as u32 * 9797 + p[1] as u32 * 19234 + p[2] as u32 * 3737) >> 15) as u8;
+        Self { w: self.w, h: self.h, c: 1, px: self.px.chunks_exact(3).map(luma).collect() }
+    }
+
     pub fn gray(&self) -> Self {
         let px = self.px.chunks_exact(3).map(|p| luma(p[0], p[1], p[2])).collect();
         Self { w: self.w, h: self.h, c: 1, px }
     }
 
-    /// Separable resize. `weights(i)` gives the first source index and weights of output `i`.
-    fn separable(&self, w: usize, h: usize, x: &[(isize, Vec<f64>)], y: &[(isize, Vec<f64>)], round_between: bool) -> Self {
-        let c = self.c;
-        let mut mid = vec![0f64; w * self.h * c];
-        for row in 0..self.h {
-            let src = &self.px[row * self.w * c..(row + 1) * self.w * c];
-            for (i, (first, ws)) in x.iter().enumerate() {
-                for ch in 0..c {
-                    let mut s = 0.0;
-                    for (k, wt) in ws.iter().enumerate() {
-                        let p = (first + k as isize).clamp(0, self.w as isize - 1) as usize;
-                        s += wt * src[p * c + ch] as f64;
+    /// Separable resize: each axis gives the first source index and the weights of every output pixel.
+    fn separable(&self, x: &Axis, y: &Axis, mid_round: fn(f64) -> f64, round: fn(f64) -> f64) -> Self {
+        let (w, h, c) = (x.len(), y.len(), self.c);
+        // Only the source rows in use.
+        let top = y.iter().map(|a| a.0).min().unwrap_or(0).clamp(0, self.h as isize - 1) as usize;
+        let end = y.iter().map(|a| a.0 + a.1.len() as isize).max().unwrap_or(0).clamp(1, self.h as isize) as usize;
+        let mut mid = vec![0f64; w * (end - top) * c];
+        for (out, src) in mid.chunks_exact_mut((w * c).max(1)).zip(self.px[top * self.w * c..].chunks_exact(self.w * c)) {
+            for (o, (first, ws)) in out.chunks_exact_mut(c).zip(x) {
+                for (k, wt) in ws.iter().enumerate() {
+                    let p = (first + k as isize).clamp(0, self.w as isize - 1) as usize * c;
+                    for (o, s) in o.iter_mut().zip(&src[p..p + c]) {
+                        *o += wt * *s as f64;
                     }
-                    mid[(row * w + i) * c + ch] = if round_between { (s + 0.5).floor().clamp(0.0, 255.0) } else { s };
                 }
+                o.iter_mut().for_each(|o| *o = mid_round(*o));
             }
         }
         let mut px = vec![0u8; w * h * c];
         let mut acc = vec![0f64; w * c];
-        for (j, (first, ws)) in y.iter().enumerate() {
+        for (out, (first, ws)) in px.chunks_exact_mut((w * c).max(1)).zip(y) {
             acc.fill(0.0);
             for (k, wt) in ws.iter().enumerate() {
-                let p = (first + k as isize).clamp(0, self.h as isize - 1) as usize;
+                let p = (first + k as isize).clamp(0, self.h as isize - 1) as usize - top;
                 for (a, m) in acc.iter_mut().zip(&mid[p * w * c..(p + 1) * w * c]) {
                     *a += wt * m;
                 }
             }
-            for (o, a) in px[j * w * c..(j + 1) * w * c].iter_mut().zip(&acc) {
-                *o = (a + 0.5).floor().clamp(0.0, 255.0) as u8;
+            for (o, a) in out.iter_mut().zip(&acc) {
+                *o = round(*a) as u8;
             }
         }
         Self { w, h, c, px }
@@ -88,7 +150,9 @@ impl Img {
 
     /// Pillow's resize (antialiased when shrinking).
     pub fn resize_pillow(&self, w: usize, h: usize, support: f64, f: fn(f64) -> f64) -> Self {
-        let axis = |from: usize, to: usize| -> Vec<(isize, Vec<f64>)> {
+        // Weights have 22 fractional bits.
+        const UNIT: f64 = (1 << 22) as f64;
+        let axis = |from: usize, to: usize| -> Axis {
             let scale = from as f64 / to as f64;
             let fs = scale.max(1.0);
             let sup = support * fs;
@@ -99,17 +163,21 @@ impl Img {
                     let hi = ((center + sup + 0.5) as isize).min(from as isize);
                     let mut ws: Vec<f64> = (lo..hi).map(|x| f((x as f64 - center + 0.5) / fs)).collect();
                     let t: f64 = ws.iter().sum();
-                    ws.iter_mut().for_each(|w| *w /= t);
+                    ws.iter_mut().for_each(|w| *w = (*w / t * UNIT + 0.5 * w.signum()).trunc() / UNIT);
                     (lo, ws)
                 })
                 .collect()
         };
-        self.separable(w, h, &axis(self.w, w), &axis(self.h, h), true)
+        let round = |v: f64| (v + 0.5).floor().clamp(0.0, 255.0);
+        self.separable(&axis(self.w, w), &axis(self.h, h), round, round)
     }
 
     /// Averages the covered area (OpenCV's INTER_AREA when shrinking).
     pub fn resize_area(&self, w: usize, h: usize) -> Self {
-        let axis = |from: usize, to: usize| -> Vec<(isize, Vec<f64>)> {
+        if self.w % w == 0 && self.h % h == 0 {
+            return self.resize_blocks(w, h);
+        }
+        let axis = |from: usize, to: usize| -> Axis {
             let scale = from as f64 / to as f64;
             (0..to)
                 .map(|i| {
@@ -124,35 +192,50 @@ impl Img {
                 })
                 .collect()
         };
-        self.separable(w, h, &axis(self.w, w), &axis(self.h, h), false)
+        self.separable(&axis(self.w, w), &axis(self.h, h), |v| v, f64::round_ties_even)
     }
 
-    /// 8-tap Lanczos without antialiasing (OpenCV's INTER_LANCZOS4).
-    pub fn resize_lanczos4(&self, w: usize, h: usize) -> Self {
-        let axis = |from: usize, to: usize| -> Vec<(isize, Vec<f64>)> {
+    /// Averages whole blocks of pixels. OpenCV rounds ties to even, but not in blocks of 2x2.
+    fn resize_blocks(&self, w: usize, h: usize) -> Self {
+        let (bw, bh, c) = (self.w / w, self.h / h, self.c);
+        let mut px = Vec::with_capacity(w * h * c);
+        for y in 0..h {
+            let mut sums = vec![0u32; w * c];
+            for row in self.px[y * bh * self.w * c..(y + 1) * bh * self.w * c].chunks_exact(self.w * c) {
+                for (s, block) in sums.chunks_exact_mut(c).zip(row.chunks_exact(bw * c)) {
+                    for p in block.chunks_exact(c) {
+                        s.iter_mut().zip(p).for_each(|(s, v)| *s += *v as u32);
+                    }
+                }
+            }
+            let scale = 1.0 / (bw * bh) as f32;
+            let half = bw == 2 && bh == 2;
+            px.extend(sums.iter().map(|&s| if half { (s + 2) / 4 } else { (s as f32 * scale).round_ties_even() as u32 } as u8));
+        }
+        Self { w, h, c, px }
+    }
+
+    /// Resizes to `w`x`h` and keeps only `part`, with OpenCV's INTER_LANCZOS4: 8 taps, no
+    /// antialiasing, 11-bit weights.
+    pub fn resize_lanczos4(&self, w: usize, h: usize, part: Part) -> Self {
+        if (w, h) == (self.w, self.h) {
+            return self.crop(part.x, part.y, part.w, part.h);
+        }
+        let axis = |from: usize, to: usize, start: usize, len: usize| -> Axis {
             let scale = from as f64 / to as f64;
-            (0..to)
+            (start..start + len)
                 .map(|i| {
-                    let c = (i as f64 + 0.5) * scale - 0.5;
+                    let c = ((i as f64 + 0.5) * scale - 0.5) as f32 as f64;
                     let lo = c.floor() as isize - 3;
                     let mut ws: Vec<f64> = (0..8).map(|k| lanczos((lo + k) as f64 - c, 4.0)).collect();
                     let t: f64 = ws.iter().sum();
-                    ws.iter_mut().for_each(|w| *w /= t);
+                    ws.iter_mut().for_each(|w| *w = (*w / t * 2048.0).round_ties_even() / 2048.0);
                     (lo, ws)
                 })
                 .collect()
         };
-        self.separable(w, h, &axis(self.w, w), &axis(self.h, h), false)
-    }
-
-    pub fn center_crop(self, tw: usize, th: usize) -> Self {
-        if self.w == tw && self.h == th {
-            return self;
-        }
-        let x = self.w.saturating_sub(tw) / 2;
-        let y = self.h.saturating_sub(th) / 2;
-        let (w, h) = (tw.min(self.w - x), th.min(self.h - y));
-        self.crop(x, y, w, h)
+        let round = |v: f64| (v + 0.5).floor().clamp(0.0, 255.0);
+        self.separable(&axis(self.w, w, part.x, part.w), &axis(self.h, h, part.y, part.h), |v| v, round)
     }
 
     pub fn crop(&self, x: usize, y: usize, w: usize, h: usize) -> Self {
@@ -161,6 +244,22 @@ impl Img {
             px.extend_from_slice(&self.px[(r * self.w + x) * self.c..(r * self.w + x + w) * self.c]);
         }
         Self { w, h, c: self.c, px }
+    }
+
+    /// Draws a rectangle outline inside the given bounds.
+    pub fn outline(&mut self, x: usize, y: usize, w: usize, h: usize, thick: usize, color: [u8; 3]) {
+        for py in y..(y + h).min(self.h) {
+            for px in x..(x + w).min(self.w) {
+                if px < x + thick || py < y + thick || px + thick >= x + w || py + thick >= y + h {
+                    self.px[(py * self.w + px) * 3..][..3].copy_from_slice(&color);
+                }
+            }
+        }
+    }
+
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        image::save_buffer(path, &self.px, self.w as u32, self.h as u32, image::ExtendedColorType::Rgb8)
+            .map_err(|e| format!("{}: {e}", path.display()))
     }
 
     pub fn plane(&self, ch: usize) -> Vec<f32> {
@@ -196,40 +295,52 @@ fn lanczos(x: f64, a: f64) -> f64 {
 }
 
 fn luma(r: u8, g: u8, b: u8) -> u8 {
-    ((r as u32 * 4899 + g as u32 * 9617 + b as u32 * 1868 + 8192) >> 14) as u8
+    ((r as u32 * 9798 + g as u32 * 19235 + b as u32 * 3735 + (1 << 14)) >> 15) as u8
 }
 
-/// 8-bit HSV as OpenCV stores it (hue halved).
+/// 8-bit HSV as OpenCV computes it (hue halved, fixed point).
 pub fn hsv8(r: u8, g: u8, b: u8) -> [u8; 3] {
-    let (r, g, b) = (r as f64, g as f64, b as f64);
+    let (r, g, b) = (r as i32, g as i32, b as i32);
     let v = r.max(g).max(b);
     let d = v - r.min(g).min(b);
-    let s = if v > 0.0 { 255.0 * d / v } else { 0.0 };
-    let h = if d == 0.0 {
-        0.0
-    } else if v == r {
-        60.0 * (g - b) / d
+    let div = |n: i32, by: i32| if by == 0 { 0 } else { ((n << 12) as f64 / by as f64).round_ties_even() as i32 };
+    let s = (d * div(255, v) + (1 << 11)) >> 12;
+    let h = if v == r {
+        g - b
     } else if v == g {
-        120.0 + 60.0 * (b - r) / d
+        b - r + 2 * d
     } else {
-        240.0 + 60.0 * (r - g) / d
+        r - g + 4 * d
     };
-    let h = (h.rem_euclid(360.0) / 2.0).round() as i32 % 180;
-    [h as u8, s.round() as u8, v as u8]
+    let h = (h * div(180, 6 * d) + (1 << 11)) >> 12;
+    [(if h < 0 { h + 180 } else { h }) as u8, s as u8, v as u8]
 }
 
-/// 8-bit CIE Lab as OpenCV stores it.
-pub fn lab8(r: u8, g: u8, b: u8) -> [u8; 3] {
-    let lin = |v: u8| {
-        let v = v as f64 / 255.0;
-        if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
-    };
-    let (r, g, b) = (lin(r), lin(g), lin(b));
-    let x = (0.412453 * r + 0.357580 * g + 0.180423 * b) / 0.950456;
-    let y = 0.212671 * r + 0.715160 * g + 0.072169 * b;
-    let z = (0.019334 * r + 0.119193 * g + 0.950227 * b) / 1.088754;
-    let f = |t: f64| if t > 0.008856 { t.cbrt() } else { 7.787 * t + 16.0 / 116.0 };
-    let l = if y > 0.008856 { 116.0 * y.cbrt() - 16.0 } else { 903.3 * y };
-    let q = |v: f64| v.round().clamp(0.0, 255.0) as u8;
-    [q(l * 2.55), q(500.0 * (f(x) - f(y)) + 128.0), q(200.0 * (f(y) - f(z)) + 128.0)]
+/// 8-bit CIE Lab as OpenCV computes it (fixed point with tables).
+pub fn lab8() -> impl Fn(u8, u8, u8) -> [u8; 3] {
+    let gamma: Vec<i32> = (0..256)
+        .map(|i| {
+            let v = i as f64 / 255.0;
+            let v = if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+            (v * 2040.0).round_ties_even() as i32
+        })
+        .collect();
+    let cube: Vec<i32> = (0..3072)
+        .map(|i| {
+            let v = i as f64 / 2040.0;
+            let v = if v < 216.0 / 24389.0 { v * (841.0 / 108.0) + 16.0 / 116.0 } else { v.cbrt() };
+            (v * 32768.0).round_ties_even() as i32
+        })
+        .collect();
+    let row = |c: [f64; 3], white: f64| c.map(|v| (v / white * 4096.0).round_ties_even() as i32);
+    let x = row([0.412453, 0.357580, 0.180423], 0.950456);
+    let y = row([0.212671, 0.715160, 0.072169], 1.0);
+    let z = row([0.019334, 0.119193, 0.950227], 1.088754);
+    move |r, g, b| {
+        let (r, g, b) = (gamma[r as usize], gamma[g as usize], gamma[b as usize]);
+        let f = |c: [i32; 3]| cube[((r * c[0] + g * c[1] + b * c[2] + 2048) >> 12) as usize];
+        let (fx, fy, fz) = (f(x), f(y), f(z));
+        let q = |v: i32| ((v + (1 << 14)) >> 15).clamp(0, 255) as u8;
+        [q(296 * fy - 1336934), q(500 * (fx - fy) + (128 << 15)), q(200 * (fy - fz) + (128 << 15))]
+    }
 }

@@ -11,6 +11,7 @@ mod install;
 mod kde;
 mod keyring;
 mod m3;
+mod quantize;
 mod regions;
 mod thumbnails;
 mod util;

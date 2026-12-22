@@ -2,12 +2,12 @@
 use crate::{
     image_ops::{self, Img, bicubic},
     m3::{self, Scheme, Variant},
+    quantize::quantize,
     util::*,
 };
 use material_colors::{
     color::Rgb,
     hct::Hct,
-    quantize::{Quantizer, QuantizerCelebi},
 };
 use std::{fs, path::Path};
 
@@ -25,16 +25,31 @@ pub fn parse_hex(s: &str) -> Res<Rgb> {
 
 /// Main colour of an image.
 pub fn source_color(path: &Path) -> Res<Rgb> {
-    let img = Img::rgb(&image_ops::open(path)?);
-    let area = (img.w * img.h) as f64;
-    let scale = if area > 16384.0 { (16384.0 / area).sqrt() } else { 1.0 };
+    shrunk(path, 128).map(|s| dominant(&s.1))
+}
+
+/// Original size and a copy with the area of a `size`x`size` square.
+fn shrunk(path: &Path, size: usize) -> Res<((usize, usize), Img)> {
+    let img = image_ops::open(path)?;
+    let (w0, h0) = (img.width() as usize, img.height() as usize);
+    let (area, wanted) = ((w0 * h0) as f64, (size * size) as f64);
+    let scale = if area > wanted { (wanted / area).sqrt() } else { 1.0 };
     let side = |v: usize| m3::pyround(v as f64 * scale).max(1.0) as usize;
-    let (w, h) = (side(img.w), side(img.h));
-    let img = if w < img.w || h < img.h { img.resize_pillow(w, h, 2.0, bicubic) } else { img };
+    let (w, h) = (side(w0), side(h0));
+    let small = if w >= w0 && h >= h0 {
+        Img::rgb(&img)
+    } else if img.color().has_alpha() {
+        Img::premultiplied(&img).resize_pillow(w, h, 2.0, bicubic).unpremultiplied()
+    } else {
+        Img::rgb(&img).resize_pillow(w, h, 2.0, bicubic)
+    };
+    Ok(((w0, h0), small))
+}
+
+fn dominant(img: &Img) -> Rgb {
     let pixels: Vec<Rgb> = img.px.chunks_exact(3).map(|p| Rgb::new(p[0], p[1], p[2])).collect();
-    let mut colors: Vec<(Rgb, u32)> = QuantizerCelebi::quantize(&pixels, 128).color_to_count.into_iter().collect();
-    colors.sort_by_key(|c| c.0.as_u32());
-    Ok(score(&colors))
+    let colors: Vec<(Rgb, u32)> = quantize(&pixels, 128).into_iter().map(|(c, n)| (Rgb::from_u32(c), n)).collect();
+    score(&colors)
 }
 
 fn score(colors: &[(Rgb, u32)]) -> Rgb {
@@ -70,6 +85,8 @@ pub struct Terminal<'a> {
     pub harmony: f64,
     pub threshold: f64,
     pub fg_boost: f64,
+    /// Takes background and foreground from the interface instead of the base scheme.
+    pub blend: bool,
 }
 
 /// `$name: value;` lines, the format the templates use.
@@ -97,8 +114,8 @@ pub fn scss(source: Rgb, dark: bool, variant: Variant, term: Option<Terminal>) -
     };
     for (name, value) in base {
         let c = match name.as_str() {
-            "term0" => boost(m3::hct(get("surfaceContainerLow")), 1.2, 0.95),
-            "term15" => boost(m3::hct(get("onSurface")), 3.0, 1.0),
+            "term0" if t.blend => boost(m3::hct(get("surfaceContainerLow")), 1.2, 0.95),
+            "term15" if t.blend => boost(m3::hct(get("onSurface")), 3.0, 1.0),
             _ => {
                 let from = m3::hct(parse_hex(value.as_str().unwrap_or_default())?);
                 let turn = (m3::difference_degrees(from.get_hue(), key.get_hue()) * t.harmony).min(t.threshold);
@@ -114,6 +131,70 @@ pub fn scss(source: Rgb, dark: bool, variant: Variant, term: Option<Terminal>) -
 
 pub fn print_scss(v: &[(String, String)]) -> String {
     v.iter().map(|(n, c)| format!("${n}: {c};\n")).collect()
+}
+
+/// `colors generate`: prints the palette of an image or a colour.
+pub fn generate(args: Vec<String>) -> Res<i32> {
+    let mut a = Args(args);
+    let (debug, smart, blend) = (a.flag(&["--debug"]), a.flag(&["--smart"]), a.flag(&["--blend_bg_fg"]));
+    let path = a.value(&["--path"])?;
+    let color = a.value(&["--color"])?;
+    let size: usize = a.number(&["--size"], 128)?;
+    let choice = |v: Option<String>, name: &str, all: [&str; 2]| match v {
+        Some(v) if !all.contains(&v.as_str()) => Err(format!("{name} debe ser {} o {}", all[0], all[1])),
+        v => Ok(v.as_deref() == Some(all[1])),
+    };
+    let dark = !choice(a.value(&["--mode"])?, "--mode", ["dark", "light"])?;
+    let transparent = choice(a.value(&["--transparency"])?, "--transparency", ["opaque", "transparent"])?;
+    let mut scheme = a.value(&["--scheme"])?.unwrap_or_default();
+    let base = a.value(&["--termscheme"])?;
+    let harmony = a.number(&["--harmony"], 0.8)?;
+    let threshold = a.number(&["--harmonize_threshold"], 100.0)?;
+    let fg_boost = a.number(&["--term_fg_boost"], 0.35)?;
+    let cache = a.value(&["--cache"])?;
+    if let Some(x) = a.0.first() {
+        return Err(format!("opción desconocida: {x}"));
+    }
+
+    let mut sizes = None;
+    let source = if let Some(p) = &path {
+        let (from, img) = shrunk(Path::new(p), size.max(1))?;
+        sizes = Some((from, (img.w, img.h)));
+        let c = dominant(&img);
+        if let Some(f) = cache {
+            write(Path::new(&f), hex(c))?;
+        }
+        if smart && m3::hct(c).get_chroma() < 20.0 {
+            scheme = "scheme-neutral".into();
+        }
+        c
+    } else {
+        parse_hex(&color.ok_or("falta --path o --color")?)?
+    };
+    let term = base.as_ref().map(|b| Terminal { base: Path::new(b), harmony, threshold, fg_boost, blend });
+    let mut colors = scss(source, dark, Variant::parse(&scheme), term)?;
+    colors[1].1 = if transparent { "True" } else { "False" }.into();
+    if !debug {
+        print!("{}", print_scss(&colors));
+        return Ok(0);
+    }
+
+    let swatch = |c: Rgb| format!("\x1b[38;2;{};{};{}m\x1b[7m   \x1b[7m\x1b[0m", c.red, c.green, c.blue);
+    if let Some(((w, h), (w2, h2))) = sizes {
+        println!("\n--------------Image properties-----------------");
+        println!("Image size: {w} x {h}\nResized image: {w2} x {h2}");
+    }
+    let h = m3::hct(source);
+    println!("\n---------------Selected color------------------");
+    println!("Dark mode: {}\nScheme: {scheme}", colors[0].1);
+    println!("Accent color: {} {}", swatch(source), hex(source));
+    println!("HCT: {:.2}  {:.2}  {:.2}", h.get_hue(), h.get_chroma(), h.get_tone());
+    println!("\n---------------Material colors-----------------");
+    for (n, c) in &colors[2..] {
+        println!("{n:32} : {}  {c}", swatch(parse_hex(c)?));
+    }
+    println!("-----------------------------------------------");
+    Ok(0)
 }
 
 /// Hasler and Süsstrunk's colourfulness.
@@ -135,11 +216,13 @@ pub fn colorfulness(path: &Path) -> Res<f64> {
     Ok((vrg + vyb).sqrt() + 0.3 * (rg * rg + yb * yb).sqrt())
 }
 
+/// Scheme that suits an image this colourful.
+pub fn scheme_type(colorfulness: f64) -> &'static str {
+    if colorfulness < 40.0 { "scheme-neutral" } else { "scheme-tonal-spot" }
+}
+
 pub fn scheme_for(path: &Path) -> &'static str {
-    match colorfulness(path) {
-        Ok(c) if c < 40.0 => "scheme-neutral",
-        _ => "scheme-tonal-spot",
-    }
+    colorfulness(path).map_or("scheme-tonal-spot", scheme_type)
 }
 
 fn load_scss() -> Vec<(String, String)> {
@@ -210,17 +293,47 @@ pub fn apply_editors() -> Res {
 /// Edits the text, not the parsed JSON: these files may have comments.
 fn set_editor_color(text: &str, color: &str) -> Option<String> {
     const KEY: &str = "\"material-code.primaryColor\"";
-    if let Some(k) = text.find(KEY) {
+    let code = without_comments(text);
+    if let Some(k) = code.find(KEY) {
         let from = k + KEY.len();
-        let colon = from + text[from..].find(':')?;
-        let open = colon + text[colon..].find('"')? + 1;
-        let close = open + text[open..].find('"')?;
+        let colon = from + code[from..].find(':')?;
+        let open = colon + code[colon..].find('"')? + 1;
+        let close = open + code[open..].find('"')?;
         return Some(format!("{}{color}{}", &text[..open], &text[close..]));
     }
-    let end = text.rfind('}')?;
-    let body = text[..end].trim_end();
-    let comma = if body.ends_with(['{', ',']) { "" } else { "," };
-    Some(format!("{body}{comma}\n  {KEY}: \"{color}\"\n{}", &text[end..]))
+    let end = code.rfind('}')?;
+    let last = code[..end].trim_end().len();
+    let comma = if code[..last].ends_with(['{', ',']) { "" } else { "," };
+    let tail = text[last..end].trim_end();
+    Some(format!("{}{comma}{tail}\n  {KEY}: \"{color}\"\n{}", &text[..last], &text[end..]))
+}
+
+/// Same text, same length, with the comments turned into spaces.
+fn without_comments(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let (mut string, mut rest) = (false, text);
+    while let Some(c) = rest.chars().next() {
+        let skip = match rest {
+            _ if string => 0,
+            r if r.starts_with("//") => r.find('\n').unwrap_or(r.len()),
+            r if r.starts_with("/*") => r[2..].find("*/").map_or(r.len(), |i| i + 4),
+            _ => 0,
+        };
+        if skip > 0 {
+            out.extend(std::iter::repeat_n(' ', skip));
+            rest = &rest[skip..];
+            continue;
+        }
+        let mut n = c.len_utf8();
+        if c == '"' {
+            string = !string;
+        } else if c == '\\' && string {
+            n += rest[n..].chars().next().map_or(0, char::len_utf8);
+        }
+        out.push_str(&rest[..n]);
+        rest = &rest[n..];
+    }
+    out
 }
 
 #[cfg(test)]
@@ -234,6 +347,9 @@ mod tests {
         assert_eq!(f("{}"), "{\n  \"material-code.primaryColor\": \"#AABBCC\"\n}");
         assert_eq!(f("{ // x\n\"material-code.primaryColor\" : \"#000000\", \"b\": 2}"),
             "{ // x\n\"material-code.primaryColor\" : \"#AABBCC\", \"b\": 2}");
+        assert_eq!(f("{\n  \"a\": \"//ñ\" // } x\n}"),
+            "{\n  \"a\": \"//ñ\", // } x\n  \"material-code.primaryColor\": \"#AABBCC\"\n}");
+        assert_eq!(f("{ /* , */ }"), "{ /* , */\n  \"material-code.primaryColor\": \"#AABBCC\"\n}");
     }
 
     #[test]

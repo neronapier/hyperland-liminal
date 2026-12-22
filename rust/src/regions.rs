@@ -224,9 +224,12 @@ fn texture_histograms(img: &Img, seg: &[usize], n: usize) -> Vec<Vec<f32>> {
     normalise(hist)
 }
 
+/// What makes two regions similar: always one or more of colour, texture, size and fill.
 struct Strategy {
     color: Option<Vec<Vec<f32>>>,
-    texture: Vec<Vec<f32>>,
+    texture: Option<Vec<Vec<f32>>>,
+    size: bool,
+    fill: bool,
     sizes: Vec<i32>,
     boxes: Vec<Rect>,
     total: f32,
@@ -234,19 +237,26 @@ struct Strategy {
 
 impl Strategy {
     fn get(&self, a: usize, b: usize) -> f32 {
-        let common = |h: &[Vec<f32>]| h[a].iter().zip(&h[b]).map(|(x, y)| x.min(*y)).sum::<f32>();
-        let both = (self.sizes[a] + self.sizes[b]) as f32;
-        let size = (1.0 - both / self.total).clamp(0.0, 1.0);
-        let fill = (1.0 - (self.boxes[a].union(self.boxes[b]).area() as f32 - both) / self.total).clamp(0.0, 1.0);
-        let rest = common(&self.texture) + size + fill;
-        match &self.color {
-            Some(c) => (rest + common(c)) / 4.0,
-            None => rest / 3.0,
+        let both = self.sizes[a] + self.sizes[b];
+        let (mut sum, mut parts) = (0.0, 0.0);
+        for h in self.color.iter().chain(&self.texture) {
+            sum += h[a].iter().zip(&h[b]).map(|(x, y)| x.min(*y)).sum::<f32>();
+            parts += 1.0;
         }
+        if self.size {
+            sum += (1.0 - both as f32 / self.total).clamp(0.0, 1.0);
+            parts += 1.0;
+        }
+        if self.fill {
+            let empty = self.boxes[a].union(self.boxes[b]).area() - both as i64;
+            sum += (1.0 - empty as f32 / self.total).clamp(0.0, 1.0);
+            parts += 1.0;
+        }
+        sum / parts
     }
     fn merge(&mut self, a: usize, b: usize) {
         let (sa, sb) = (self.sizes[a] as f32, self.sizes[b] as f32);
-        for h in self.color.iter_mut().chain([&mut self.texture]) {
+        for h in self.color.iter_mut().chain(&mut self.texture) {
             let m: Vec<f32> = h[a].iter().zip(&h[b]).map(|(x, y)| (x * sa + y * sb) / (sa + sb)).collect();
             h[b].clone_from(&m);
             h[a] = m;
@@ -288,14 +298,20 @@ fn group(mut s: Strategy, near: &BTreeSet<(usize, usize)>, out: &mut BTreeSet<Re
     out.extend(regions.into_iter().map(|r| r.1));
 }
 
-/// Every candidate rectangle (selective search, "fast" mode).
-pub fn search(img: &Img, k: i32, step: i32, sigma: f64) -> BTreeSet<Rect> {
+/// Every candidate rectangle (selective search, "fast" or "quality" mode).
+pub fn search(img: &Img, k: i32, step: i32, sigma: f64, quality: bool) -> BTreeSet<Rect> {
     let mut out = BTreeSet::new();
-    let (hsv, lab) = (img.map3(hsv8), img.map3(lab8));
+    let mut images = vec![img.map3(hsv8), img.map3(lab8())];
+    if quality {
+        let gray = img.gray();
+        let hue = images[0].px.iter().copied().step_by(3).collect();
+        let rgi = img.px.chunks_exact(3).zip(&gray.px).flat_map(|(p, &i)| [p[0], p[1], i]).collect();
+        images.extend([gray, Img { c: 1, px: hue, ..*img }, Img { px: rgi, ..*img }]);
+    }
     let results: Vec<BTreeSet<Rect>> = std::thread::scope(|sc| {
-        let jobs: Vec<_> = [&hsv, &lab]
-            .into_iter()
-            .flat_map(|im| (0..3).map(move |i| (im, k + step * i)))
+        let jobs: Vec<_> = images
+            .iter()
+            .flat_map(|im| (0..if quality { 5 } else { 3 }).map(move |i| (im, k + step * i)))
             .map(|(im, k)| {
                 sc.spawn(move || {
                     let mut out = BTreeSet::new();
@@ -320,12 +336,16 @@ pub fn search(img: &Img, k: i32, step: i32, sigma: f64) -> BTreeSet<Rect> {
                     }
                     let boxes: Vec<Rect> =
                         lim.iter().map(|l| Rect { x: l.0, y: l.1, w: l.2 - l.0 + 1, h: l.3 - l.1 + 1 }).collect();
-                    let texture = texture_histograms(im, &seg, n);
+                    let texture = Some(texture_histograms(im, &seg, n));
                     let total = (im.w * im.h) as f32;
                     let color = Some(color_histograms(im, &seg, n));
-                    for color in [color, None] {
-                        let s = Strategy { color, texture: texture.clone(), sizes: sizes.clone(), boxes: boxes.clone(), total };
-                        group(s, &near, &mut out);
+                    let mut kinds = vec![(color, texture.clone(), true, true), (None, texture, true, true)];
+                    if quality {
+                        kinds.extend([(None, None, false, true), (None, None, true, false)]);
+                    }
+                    for (color, texture, size, fill) in kinds {
+                        let (sizes, boxes) = (sizes.clone(), boxes.clone());
+                        group(Strategy { color, texture, size, fill, sizes, boxes, total }, &near, &mut out);
                     }
                     out
                 })

@@ -8,3 +8,8 @@ pub fn run(_args: Vec<String>) -> Res<i32> {
 pub fn apply() -> Res {
     Ok(())
 }
+
+/// Same as `apply`, with the scheme already chosen.
+pub fn apply_variant(_variant: &str) -> Res {
+    apply()
+}
