@@ -35,6 +35,11 @@ pub fn run(args: Vec<String>) -> Res<i32> {
         println!("Error: Must specify at least one key to set or reset.");
         return Ok(0);
     }
+    // A malformed key would leave a Lua file that Hyprland can't load.
+    let valid = Regex::new(r"^[A-Za-z_]\w*(:\w+)*$").unwrap();
+    if let Some(bad) = set.iter().map(|s| &s.0).chain(&reset).find(|k| !valid.is_match(k)) {
+        return Err(format!("clave no válida: {bad} (ejemplo: general:gaps_in)"));
+    }
     // The shell changes several options at once, each with its own process.
     let _turn = lock("hyprconfig");
     let text = match std::fs::read_to_string(&file) {

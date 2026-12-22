@@ -74,7 +74,7 @@ El detalle está en [CHANGELOG.md](CHANGELOG.md).
 ## Límites
 
 - Solo funciona en Arch Linux y derivadas, en x86_64.
-- La instalación completa está probada en un Arch limpio y aislado, no en un equipo recién instalado desde la ISO.
+- La instalación completa está probada en una máquina virtual con Arch recién instalado.
 - No instala controladores de GPU ni configura el hardware.
 - La información de la GPU y «Limpiar GPU» solo funcionan con NVIDIA (`nvidia-smi`).
 - Algunas funciones usan servicios de internet. Por ejemplo, la búsqueda por imagen sube el recorte a uguu.se antes de abrir Google Lens. Consulta la [lista de servicios](docs/arquitectura.md#servicios-de-internet).

@@ -7,7 +7,7 @@
 - Conexión a internet y `curl`.
 - Los controladores de tu GPU ya instalados: aquí no se gestionan.
 
-La instalación completa está probada en un Arch limpio y aislado, no en un equipo recién instalado desde la ISO. La descarga ronda los 650 MiB y ocupa unos 2,7 GiB.
+La instalación completa está probada en una máquina virtual con Arch recién instalado. La descarga ronda los 650 MiB y ocupa unos 2,7 GiB.
 
 ## Instalación rápida
 
