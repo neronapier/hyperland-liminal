@@ -205,6 +205,24 @@ impl Scheme {
             .collect()
     }
 
+    /// The same colours with more or less chroma and lighter or darker backgrounds, as KDE apps get them.
+    /// The original truncates the tone of backgrounds even with both multipliers at 1.
+    pub fn adjusted(&self, chroma: f64, tone: f64) -> Vec<(&'static str, Rgb)> {
+        let chroma = chroma.clamp(0.0, 10.0);
+        let tone = tone.clamp(if self.dark { 0.0 } else { 0.5 }, 1.5);
+        ROLES
+            .iter()
+            .map(|r| {
+                let mut h = hct(self.palette(r.palette).tone(self.tone(r)));
+                if r.name == "background" || r.name.starts_with("surface") || r.pair.is_some() {
+                    h.set_tone((h.get_tone() * tone).trunc());
+                }
+                h.set_chroma(h.get_chroma() * chroma);
+                (r.name, rgb(&h))
+            })
+            .collect()
+    }
+
     fn palette(&self, p: P) -> &Palette {
         match p {
             P::Primary => &self.primary,
@@ -351,6 +369,8 @@ impl Scheme {
 }
 
 fn foreground_tone(bg: f64, ratio: f64) -> f64 {
+    // Black comes out a hair below 0 here, and the crate rejects tones out of range.
+    let bg = bg.clamp(0.0, 100.0);
     let light = contrast::lighter_unsafe(bg, ratio);
     let dark = contrast::darker_unsafe(bg, ratio);
     let lr = contrast::ratio_of_tones(light, bg);
@@ -475,3 +495,33 @@ static ROLES: &[Role] = {
         fx("onTertiaryFixedVariant", Tertiary, "tertiaryFixedDim", "tertiaryFixed", 4.5),
     ]
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Values from materialyoucolor 2.0.10.
+    #[test]
+    fn vibrant_matches_the_original() {
+        for (seed, dark, want) in VIBRANT {
+            let colors = Scheme::new(hct(Rgb::from_u32(seed)), Variant::Vibrant, dark).colors();
+            for (name, value) in want {
+                let got = colors.iter().find(|c| c.0 == name).unwrap().1;
+                assert_eq!(got, Rgb::from_u32(value), "{name} {seed:06x} {dark}");
+            }
+        }
+    }
+
+    #[test]
+    fn black_source_keeps_a_readable_foreground() {
+        let colors = Scheme::new(hct(Rgb::from_u32(0)), Variant::Content, true).colors();
+        assert_eq!(colors.iter().find(|c| c.0 == "onPrimaryContainer").unwrap().1, Rgb::from_u32(0x757575));
+    }
+
+    #[rustfmt::skip]
+    const VIBRANT: [(u32, bool, [(&str, u32); 5]); 3] = [
+        (0x3f7ab5, true, [("primary", 0x9ecaff), ("secondary", 0xb9c6ea), ("tertiaryContainer", 0x8a8cc1), ("surface", 0x0d141c), ("outline", 0x89919e)]),
+        (0xc0392b, false, [("primary", 0xc00003), ("secondary", 0x80543e), ("tertiaryContainer", 0x9d6937), ("surface", 0xfff8f6), ("outline", 0x896e6a)]),
+        (0xa8a020, true, [("primary", 0xd5cb00), ("secondary", 0xc4cb97), ("tertiaryContainer", 0x7f9960), ("surface", 0x151407), ("outline", 0x959179)]),
+    ];
+}
