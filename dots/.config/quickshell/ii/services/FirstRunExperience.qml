@@ -26,8 +26,8 @@ Singleton {
     }
 
     function handleFirstRun() {
-        Quickshell.execDetached([Directories.wallpaperSwitchScriptPath, root.defaultWallpaperPath])
-        Quickshell.execDetached(["bash", "-c", `qs -p '${root.welcomeQmlPath}'`])
+        Quickshell.execDetached(["liminal", "wallpaper", root.defaultWallpaperPath])
+        Quickshell.execDetached(["qs", "-p", root.welcomeQmlPath])
     }
 
     FileView {

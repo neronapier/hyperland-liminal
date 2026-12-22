@@ -18,7 +18,7 @@ Item {
 
     Process {
         id: gpuCleanProc
-        command: [Directories.cleanGpuScriptPath]
+        command: ["liminal", "gpu", "clean"]
     }
 
     RowLayout {
@@ -48,7 +48,7 @@ Item {
             visible: Config.options.bar.utilButtons.showScreenRecord
             sourceComponent: CircleUtilButton {
                 Layout.alignment: Qt.AlignVCenter
-                onClicked: Quickshell.execDetached([Directories.recordScriptPath])
+                onClicked: Quickshell.execDetached(["liminal", "record"])
                 MaterialSymbol {
                     horizontalAlignment: Qt.AlignHCenter
                     fill: 1
@@ -114,9 +114,9 @@ Item {
                 Layout.alignment: Qt.AlignVCenter
                 onClicked: event => {
                     if (Appearance.m3colors.darkmode) {
-                        Quickshell.execDetached(["bash", "-c", `${Directories.wallpaperSwitchScriptPath} --mode light --noswitch`])
+                        Quickshell.execDetached(["liminal", "wallpaper", "--mode", "light", "--noswitch"])
                     } else {
-                        Quickshell.execDetached(["bash", "-c", `${Directories.wallpaperSwitchScriptPath} --mode dark --noswitch`])
+                        Quickshell.execDetached(["liminal", "wallpaper", "--mode", "dark", "--noswitch"])
                     }
                 }
                 MaterialSymbol {

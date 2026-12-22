@@ -75,7 +75,7 @@ Singleton {
 
     function toggleLightDark() {
         const currentlyDark = Appearance.m3colors.darkmode;
-        Quickshell.execDetached([Directories.wallpaperSwitchScriptPath, "--mode", currentlyDark ? "light" : "dark", "--noswitch"]);
+        Quickshell.execDetached(["liminal", "wallpaper", "--mode", currentlyDark ? "light" : "dark", "--noswitch"]);
     }
 
     GlobalShortcut {
