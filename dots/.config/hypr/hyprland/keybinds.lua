@@ -185,7 +185,22 @@ hl.bind("SUPER + SHIFT + ALT + Q", hl.dsp.exec_cmd("hyprctl kill"), { descriptio
 hl.bind("SUPER + Semicolon", hl.dsp.layout("splitratio -0.1"), { repeating = true })
 hl.bind("SUPER + Apostrophe", hl.dsp.layout("splitratio +0.1"), { repeating = true })
 --# Positioning mode
-hl.bind("SUPER + ALT + Space", hl.dsp.window.float({ action = "toggle" }), { description = "Window: Float/Tile" })
+hl.bind("SUPER + ALT + Space", function()
+    hl.dispatch(hl.dsp.window.float({ action = "toggle" }))
+    local w, m = hl.get_active_window(), hl.get_active_monitor()
+    if not (w and m and w.floating) then return end
+    -- Hyprland floats it with the size it was opened with, which may cover the bar or leave the screen
+    local mw, mh = m.width / m.scale, m.height / m.scale
+    if (m.transform or 0) % 2 == 1 then mw, mh = mh, mw end
+    local big = w.size.x > mw * 0.9 or w.size.y > mh * 0.85
+    local x, y = w.at.x - m.x, w.at.y - m.y
+    if big then
+        hl.dispatch(hl.dsp.window.resize({ x = math.floor(mw * 0.6), y = math.floor(mh * 0.65) }))
+    end
+    if big or x < 0 or y < 0 or x + w.size.x > mw or y + w.size.y > mh then
+        hl.dispatch(hl.dsp.window.center())
+    end
+end, { description = "Window: Float/Tile" })
 hl.bind("SUPER + D", hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle" }),
     { description = "Window: Maximize" })
 hl.bind("SUPER + F", hl.dsp.window.fullscreen({ mode = "fullscreen", action = "toggle" }),
