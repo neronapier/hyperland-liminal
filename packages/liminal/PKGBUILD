@@ -16,12 +16,12 @@ depends=(
   # Escritorio
   hypridle hyprland hyprlock hyprpicker hyprsunset kirigami libdbusmenu-gtk3
   qt6-5compat qt6-base qt6-declarative qt6-imageformats qt6-multimedia qt6-positioning
-  qt6-quicktimeline qt6-sensors qt6-svg qt6-tools qt6-translations qt6-virtualkeyboard qt6-wayland
+  qt6-svg qt6-translations qt6-wayland
   'quickshell>=0.3.2' syntax-highlighting
   xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-hyprland xdg-desktop-portal-kde
   # Aplicaciones y ajustes de KDE
   bluedevil dolphin gnome-keyring kcmutils kdialog networkmanager plasma-nm plasma-systemmonitor
-  polkit-kde-agent systemsettings
+  plasma-workspace power-profiles-daemon systemsettings
   # Sonido, brillo y sensores
   bluez bluez-utils brightnessctl cava ddcutil geoclue pavucontrol-qt pipewire-pulse playerctl upower wireplumber
   # Capturas y entrada
@@ -32,7 +32,9 @@ depends=(
   pacman-contrib procps-ng psmisc sed shadow songrec starship sudo systemd translate-shell util-linux
   which xdg-user-dirs xdg-utils
   # Temas y fuentes
-  adw-gtk-theme breeze fontconfig kitty matugen ttf-jetbrains-mono-nerd ttf-material-symbols-variable
+  adw-gtk-theme breeze fontconfig kitty matugen noto-fonts
+  # La letra con iconos «Nerd Font» ocupa 243 MB; estas dos hacen lo mismo con el alias de package()
+  ttf-jetbrains-mono ttf-nerd-fonts-symbols-mono ttf-material-symbols-variable
 )
 makedepends=(rust)
 optdepends=(
@@ -63,5 +65,10 @@ package() {
   cp -r --no-preserve=ownership "$_repo/dots" "$share/"
   cp -r --no-preserve=ownership "$_repo"/dots-extra/{emacs,fcitx5,fontsets,swaylock} "$share/dots-extra/"
   chmod -R u=rwX,go=rX "$share"
+  install -Dm644 "$_repo/packages/liminal/60-liminal-nerd-font.conf" -t "$pkgdir/usr/share/fontconfig/conf.avail/"
+  install -d "$pkgdir/usr/share/fontconfig/conf.default"
+  ln -s ../conf.avail/60-liminal-nerd-font.conf "$pkgdir/usr/share/fontconfig/conf.default/"
+  install -d "$pkgdir/etc/fonts/conf.d"
+  ln -s /usr/share/fontconfig/conf.default/60-liminal-nerd-font.conf "$pkgdir/etc/fonts/conf.d/"
   install -Dm644 "$_repo/LICENSE" "$_repo"/licenses/* -t "$pkgdir/usr/share/licenses/$pkgname/"
 }
