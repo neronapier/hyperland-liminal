@@ -2,6 +2,26 @@
 
 Cambios de hyperland-liminal respecto a [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland), commit `21733c3`.
 
+## 0.2.0: revisión de `liminal` (22 de diciembre de 2026)
+
+### Corregido
+
+- **Fondos dañados:** una imagen o un vídeo que no se puede leer se rechaza antes de cambiar nada. Antes quedaba guardado y el escritorio se quedaba sin fondo.
+- **Vídeos con la extensión en mayúsculas** (`.MP4`): se tomaban por imágenes. Además se admiten como fondo `m4v`, `ogv`, `wmv`, `flv`, `mpg` y `mpeg`.
+- **Programas que no responden:** «Limpiar GPU» y otras órdenes se quedaban esperando para siempre a `nvidia-smi`, `ffmpeg` o `hyprctl`. Ahora tienen un límite de tiempo.
+- **Traducir la interfaz con IA** ya no modifica `en_US.json`, que es un archivo instalado: tras hacerlo, `liminal update` dejaba de actualizarlo.
+- **Opciones mal escritas:** muchas órdenes las ignoraban y actuaban igual. Ahora todas las rechazan y salen con el código 2.
+- `liminal launch` indica el error si no hay ningún programa disponible, y `record` rechaza `--region` junto con `--fullscreen`.
+
+### Cambiado
+
+- Todas las órdenes tienen `--help`, admiten `--opción=valor` y muestran los errores del mismo modo.
+- Si una orden lanzada desde un atajo o un botón falla, el error aparece en una notificación.
+- La pantalla de bloqueo consulta Bloq Mayús directamente a Hyprland, sin abrir otro programa cuatro veces por segundo.
+- `liminal gcloud token` ya no admite la clave como argumento, porque la podían ver otros usuarios del equipo. Se pasa en `SERVICE_KEY_CONTENT` o por la entrada estándar.
+- `liminal doctor` comprueba los programas que necesita cada orden.
+- El código se reparte en módulos por tema, con una tabla de órdenes. `rust/README.md` explica cómo añadir una, y GitHub comprueba el formato, las pruebas y las bibliotecas.
+
 ## 0.1.0: Rust y paquetes propios (22 de diciembre de 2026)
 
 ### Cambiado

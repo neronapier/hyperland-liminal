@@ -1,5 +1,8 @@
 //! Keeps the translation files in step with the texts used by the interface.
-use crate::util::*;
+use crate::{
+    cli::{Args, Command, Opt, flag, opt},
+    util::*,
+};
 use regex::Regex;
 use serde_json::{Map, Value};
 use std::{
@@ -18,83 +21,80 @@ struct Job {
     yes: bool,
 }
 
-pub fn run(args: Vec<String>) -> Res<i32> {
-    let mut job = Job { dir: shell_dir().join("translations"), source: shell_dir(), yes: false };
-    let (mut lang, mut command) = (None, None);
-    let mut it = args.into_iter();
-    while let Some(a) = it.next() {
-        let mut value = || it.next().ok_or(format!("falta el valor de {a}"));
-        match a.as_str() {
-            "-l" | "--lang" => lang = Some(value()?),
-            "-t" | "--trans-dir" => job.dir = value()?.into(),
-            "-s" | "--source-dir" => job.source = value()?.into(),
-            "-y" | "--yes" => job.yes = true,
-            "-h" | "--help" => {
-                help();
-                return Ok(0);
-            }
-            "extract" | "update" | "clean" | "sync" | "status" => {
-                if command.is_some() {
-                    println!("Error: Only one command can be specified");
-                    return Ok(1);
-                }
-                command = Some(a);
-            }
-            _ => {
-                println!("Unknown option: {a}");
-                help();
-                return Ok(1);
-            }
-        }
+const LANG: Opt = opt(&["-l", "--lang"], "<idioma>", "solo este idioma, por ejemplo zh_CN; si no existe, lo crea");
+const DIR: Opt = opt(&["-t", "--trans-dir"], "<carpeta>", "archivos de traducción, en lugar de los de la interfaz");
+const SOURCE: Opt = opt(&["-s", "--source-dir"], "<carpeta>", "código donde se buscan los textos");
+const YES: Opt = flag(&["-y", "--yes"], "no pregunta nada");
+
+pub const COMMANDS: &[Command] = &[
+    Command {
+        name: "i18n status",
+        about: "Cuántos textos tiene cada traducción",
+        options: &[DIR, SOURCE],
+        run: |a| Job::new(&a, true)?.status(),
+        ..Command::BASE
+    },
+    Command {
+        name: "i18n extract",
+        about: "Muestra los textos traducibles del código",
+        options: &[SOURCE],
+        run: |a| Job::new(&a, true)?.extract(),
+        ..Command::BASE
+    },
+    Command {
+        name: "i18n update",
+        about: "Añade los textos que faltan y quita los que sobran",
+        options: &[LANG, DIR, SOURCE, YES],
+        run: |a| Job::new(&a, true)?.update(a.value("--lang").map(str::to_owned)),
+        ..Command::BASE
+    },
+    Command {
+        name: "i18n clean",
+        about: "Quita los textos que ya no se usan",
+        options: &[DIR, SOURCE, YES],
+        run: |a| Job::new(&a, true)?.clean(),
+        ..Command::BASE
+    },
+    Command {
+        name: "i18n sync",
+        about: "Da a todos los idiomas los mismos textos que en_US",
+        options: &[DIR, YES],
+        run: |a| Job::new(&a, false)?.sync(),
+        ..Command::BASE
+    },
+];
+
+/// The English texts of the interface as JSON: the ones in its file and those it lacks.
+pub fn current_texts(shell: &Path) -> Res<String> {
+    let job = Job { dir: shell.join("translations"), source: shell.to_owned(), yes: true };
+    let mut t = job.load("en_US")?;
+    for k in extract(shell) {
+        t.entry(k.clone()).or_insert(Value::String(k));
     }
-    let Some(command) = command else {
-        println!("Error: A command must be specified");
-        help();
-        return Ok(1);
-    };
-    let abs = |p: &Path| std::path::absolute(p).map_err(|e| e.to_string());
-    (job.dir, job.source) = (abs(&job.dir)?, abs(&job.source)?);
-    // Without sources every key would look unused.
-    if command != "sync" && !job.source.is_dir() {
-        println!("Error: Source code directory does not exist: {}", job.source.display());
-        return Ok(1);
+    if t.is_empty() {
+        return Err(format!("no hay textos que traducir en {}", shell.display()));
     }
-    match command.as_str() {
-        "extract" => job.extract()?,
-        "update" => return job.update(lang),
-        "clean" => job.clean()?,
-        "sync" => return job.sync(),
-        _ => job.status(),
-    }
-    Ok(0)
-}
-
-fn help() {
-    print!(
-        "\
-Translation Management Tool
-
-Usage: liminal i18n [options] <command>
-
-Commands:
-  extract      Show the translatable texts found in the source code
-  update       Update translation files (add missing/remove extra keys)
-  clean        Clean unused translation keys
-  sync         Sync keys across all language files
-  status       Show translation status
-
-Options:
-  -l, --lang LANG     Specify language (e.g.: zh_CN)
-  -t, --trans-dir DIR Translation files directory (default: {dir}/translations)
-  -s, --source-dir DIR Source code directory (default: {dir})
-  -y, --yes           Skip all confirmation prompts (auto-confirm)
-  -h, --help          Show this help message
-",
-        dir = shell_dir().display()
-    );
+    pretty(&t)
 }
 
 impl Job {
+    fn new(a: &Args, reads_source: bool) -> Res<Self> {
+        // Not every command has every option.
+        let has = |name: &str| a.has(name).then(|| a.value(name)).flatten();
+        let path =
+            |name: &str, default: PathBuf| std::path::absolute(has(name).map_or(default, expand)).map_err(|e| e.to_string());
+        let job = Job {
+            dir: path("--trans-dir", shell_dir().join("translations"))?,
+            source: path("--source-dir", shell_dir())?,
+            yes: a.has("--yes") && a.flag("--yes"),
+        };
+        // Without sources every key would look unused.
+        if reads_source && !job.source.is_dir() {
+            return Err(format!("no existe la carpeta del código: {}", job.source.display()));
+        }
+        Ok(job)
+    }
+
     fn file(&self, lang: &str) -> PathBuf {
         self.dir.join(format!("{lang}.json"))
     }
@@ -116,8 +116,8 @@ impl Job {
         if !file.exists() {
             return Ok(Table::new());
         }
-        let text = fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-        serde_json::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))
+        let text = fs::read_to_string(&file).map_err(|e| fail(&file, e))?;
+        serde_json::from_str(&text).map_err(|e| fail(&file, e))
     }
 
     fn backup(&self, lang: &str, t: &Table) -> Res {
@@ -150,12 +150,11 @@ impl Job {
         texts
     }
 
-    fn extract(&self) -> Res {
+    fn extract(&self) -> Res<i32> {
         println!("Extracting translatable texts...");
         let t: Table = self.header().into_iter().map(|k| (k.clone(), Value::String(k))).collect();
-        println!("\nTemporary file contents:\n{}", pretty(&t)?);
-        println!("Extract-only mode, program finished");
-        Ok(())
+        println!("\n{}", pretty(&t)?);
+        Ok(0)
     }
 
     fn update(&self, lang: Option<String>) -> Res<i32> {
@@ -269,7 +268,7 @@ impl Job {
         Ok(())
     }
 
-    fn clean(&self) -> Res {
+    fn clean(&self) -> Res<i32> {
         println!("Cleaning unused translation keys...\nStarting translation file cleanup...");
         println!("Extracting currently used translatable texts...");
         let texts = extract(&self.source);
@@ -277,7 +276,7 @@ impl Job {
         let langs = self.languages();
         if langs.is_empty() {
             println!("No translation files found");
-            return Ok(());
+            return Ok(0);
         }
         println!("Found language files: {}", langs.join(", "));
         let mut total = 0;
@@ -313,7 +312,7 @@ impl Job {
             println!("Original key count: {before}, after cleanup: {}", t.len());
         }
         println!("\nCleanup completed! Total deleted {total} unused keys.");
-        Ok(())
+        Ok(0)
     }
 
     /// Anything but yes means no.
@@ -325,15 +324,14 @@ impl Job {
     }
 
     fn sync(&self) -> Res<i32> {
-        const SOURCE: &str = "en_US";
-        println!("Syncing translation keys...\nStarting translation key sync using {SOURCE} as reference...");
-        if !self.file(SOURCE).exists() {
-            println!("Error: Source language file does not exist: {}", self.file(SOURCE).display());
-            return Ok(1);
+        const REFERENCE: &str = "en_US";
+        println!("Syncing translation keys...\nStarting translation key sync using {REFERENCE} as reference...");
+        if !self.file(REFERENCE).exists() {
+            return Err(format!("no existe el archivo de referencia: {}", self.file(REFERENCE).display()));
         }
-        let source = self.load(SOURCE)?;
-        println!("Source language {SOURCE} has {} keys", source.len());
-        let langs: Vec<String> = self.languages().into_iter().filter(|l| l != SOURCE).collect();
+        let source = self.load(REFERENCE)?;
+        println!("Source language {REFERENCE} has {} keys", source.len());
+        let langs: Vec<String> = self.languages().into_iter().filter(|l| l != REFERENCE).collect();
         if langs.is_empty() {
             println!("No target language files found");
             return Ok(0);
@@ -359,7 +357,7 @@ impl Job {
         Ok(0)
     }
 
-    fn status(&self) {
+    fn status(&self) -> Res<i32> {
         println!("Analyzing translation status...\n=== Current Project Status ===");
         println!("Extracted {} translatable texts", extract(&self.source).len());
         println!("\n=== Translation File Status ===");
@@ -370,6 +368,7 @@ impl Job {
             let n = self.load(&lang).map_or("error".into(), |t| t.len().to_string());
             println!("  {lang}: {n} keys");
         }
+        Ok(0)
     }
 }
 
@@ -401,7 +400,7 @@ fn extract(dir: &Path) -> Texts {
         r#"(?s)Translation\.tr\s*\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')\s*\)"#,
         r"(?s)Translation\.tr\s*\(\s*`([^`]*(?:\\.[^`]*)*?)`\s*\)",
     ]
-    .map(|p| Regex::new(p).unwrap());
+    .map(|p| Regex::new(p).expect("expresión fija"));
     let mut texts = Texts::new();
     walk(dir, &mut |file| match fs::read_to_string(file) {
         Ok(code) => {

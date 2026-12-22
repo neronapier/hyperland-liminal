@@ -1,15 +1,24 @@
 //! Reads and unlocks the login keyring.
-use crate::util::*;
+use crate::{cli::Command, util::*};
 use std::{
     io::{IsTerminal, Write},
-    process::{Command, Stdio},
+    process::Stdio,
     time::Duration,
 };
 
-pub fn run(args: Vec<String>) -> Res<i32> {
-    match args.first().map(String::as_str) {
-        Some("is-unlocked") => Ok(if is_unlocked() { 0 } else { 1 }),
-        Some("lookup") => {
+pub const COMMANDS: &[Command] = &[
+    Command {
+        name: "keyring is-unlocked",
+        about: "Sale con 0 si el llavero está abierto y con 1 si no",
+        needs: &["busctl"],
+        run: |_| Ok(i32::from(!is_unlocked())),
+        ..Command::BASE
+    },
+    Command {
+        name: "keyring lookup",
+        about: "Imprime los secretos de la interfaz; sale con 1 si no hay y con 2 si no se pueden leer",
+        needs: &["secret-tool"],
+        run: |_| {
             let (text, code) = match search() {
                 Search::Found(d) => (d, 0),
                 Search::Nothing if is_unlocked() => ("not found".into(), 1),
@@ -17,11 +26,20 @@ pub fn run(args: Vec<String>) -> Res<i32> {
             };
             println!("{text}");
             Ok(code)
-        }
-        Some("unlock") => unlock(),
-        _ => Err("uso: liminal keyring is-unlocked|lookup|unlock".into()),
-    }
-}
+        },
+        ..Command::BASE
+    },
+    Command {
+        name: "keyring unlock",
+        about: "Abre el llavero con la contraseña de UNLOCK_PASSWORD, o la pide",
+        needs: &["gnome-keyring-daemon"],
+        run: |_| unlock(),
+        ..Command::BASE
+    },
+];
+
+/// secret-tool may be waiting for the user to type the password.
+const SEARCH_LIMIT: Duration = Duration::from_secs(120);
 
 enum Search {
     Found(String),
@@ -31,9 +49,9 @@ enum Search {
 
 /// The shell starts an empty keyring on `Nothing`, so any doubt must be `Failed` or keys would be lost.
 fn search() -> Search {
-    let Ok(o) = Command::new("secret-tool").args(["lookup", "application", "illogical-impulse"]).output() else {
-        return Search::Failed;
-    };
+    let mut tool = std::process::Command::new("secret-tool");
+    tool.args(["lookup", "application", "illogical-impulse"]).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let Ok(o) = run_for(SEARCH_LIMIT, &mut tool) else { return Search::Failed };
     let text = String::from_utf8_lossy(&o.stdout).trim().to_owned();
     match o.status.code() {
         Some(0) if !text.is_empty() => Search::Found(text),
@@ -91,7 +109,7 @@ fn unlock() -> Res<i32> {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    let mut child = Command::new("gnome-keyring-daemon")
+    let mut child = std::process::Command::new("gnome-keyring-daemon")
         .args(["--daemonize", "--login"])
         .env_remove("UNLOCK_PASSWORD")
         .stdin(Stdio::piped())
@@ -99,10 +117,10 @@ fn unlock() -> Res<i32> {
         .spawn()
         .map_err(|e| format!("gnome-keyring-daemon: {e}"))?;
     // Taking stdin closes it after writing, which tells the daemon the password is complete.
-    child.stdin.take().unwrap().write_all(password.as_bytes()).map_err(|e| e.to_string())?;
+    child.stdin.take().expect("es un pipe").write_all(password.as_bytes()).map_err(|e| e.to_string())?;
     let ok = child.wait().is_ok_and(|s| s.success());
     eprintln!();
-    Ok(if ok { 0 } else { 1 })
+    Ok(i32::from(!ok))
 }
 
 fn ask_password() -> Res<String> {

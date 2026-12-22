@@ -95,7 +95,7 @@ Ten en cuenta que:
 - No fuerza el cierre. Espera unos 10 segundos y avisa si algún proceso sigue activo.
 - Un servicio configurado para reiniciarse puede volver a ocupar la VRAM.
 
-La orden es `liminal gpu clean` y su código está en `rust/src/gpu.rs`.
+La orden es `liminal gpu clean` y su código está en `rust/src/commands/gpu.rs`.
 
 ## Hyprland
 

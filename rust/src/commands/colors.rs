@@ -1,15 +1,66 @@
 //! Terminal palette, scheme choice and colours for terminals and code editors.
 use crate::{
-    image_ops::{self, Img, bicubic},
-    m3::{self, Scheme, Variant},
-    quantize::quantize,
+    cli::{Args, Command, flag, opt},
+    graphics::{
+        image_ops::{self, Img, bicubic},
+        m3::{self, Scheme, Variant},
+        quantize::quantize,
+    },
     util::*,
 };
-use material_colors::{
-    color::Rgb,
-    hct::Hct,
-};
+use material_colors::{color::Rgb, hct::Hct};
 use std::{fs, path::Path};
+
+pub const COMMANDS: &[Command] = &[
+    Command {
+        name: "colors generate",
+        about: "Imprime la paleta de una imagen o de un color, en SCSS",
+        options: &[
+            opt(&["--path"], "<imagen>", "imagen de la que sale la paleta"),
+            opt(&["--color"], "<#rrggbb>", "color del que sale la paleta, si no hay imagen"),
+            opt(&["--mode"], "<dark|light>", "paleta oscura (por defecto) o clara"),
+            opt(&["--scheme"], "<esquema>", "scheme-tonal-spot (por defecto), scheme-vibrant…"),
+            flag(&["--smart"], "usa scheme-neutral si la imagen tiene poco color"),
+            opt(&["--size"], "<píxeles>", "lado al que se reduce la imagen para analizarla (128)"),
+            opt(&["--transparency"], "<opaque|transparent>", "valor de $transparent"),
+            opt(&["--termscheme"], "<archivo>", "añade los colores de terminal de este esquema JSON"),
+            flag(&["--blend_bg_fg"], "toma de la interfaz el fondo y el texto de la terminal"),
+            opt(&["--harmony"], "<0-1>", "cuánto se acercan los colores de terminal a la paleta (0.8)"),
+            opt(&["--harmonize_threshold"], "<grados>", "giro máximo de tono de la terminal (100)"),
+            opt(&["--term_fg_boost"], "<0-1>", "contraste extra de la terminal (0.35)"),
+            opt(&["--cache"], "<archivo>", "guarda ahí el color principal"),
+            flag(&["--debug"], "muestra los colores en lugar del SCSS"),
+        ],
+        run: generate,
+        ..Command::BASE
+    },
+    Command {
+        name: "colors scheme-for",
+        args: "<imagen>",
+        about: "Esquema que le va a una imagen según lo colorida que es",
+        options: &[flag(&["--colorfulness"], "imprime la medida en lugar del esquema")],
+        run: |a| {
+            let c = colorfulness(Path::new(&a.rest[0]))?;
+            if a.flag("--colorfulness") {
+                println!("{c:?}")
+            } else {
+                println!("{}", scheme_type(c))
+            }
+            Ok(0)
+        },
+        ..Command::BASE
+    },
+    Command {
+        name: "colors apply",
+        about: "Aplica la última paleta a las terminales abiertas y a los editores",
+        run: |_| {
+            apply_terminals()?;
+            apply_editors()?;
+            Ok(0)
+        },
+        ..Command::BASE
+    },
+];
 
 pub fn hex(c: Rgb) -> String {
     format!("#{:02X}{:02X}{:02X}", c.red, c.green, c.blue)
@@ -17,10 +68,9 @@ pub fn hex(c: Rgb) -> String {
 
 pub fn parse_hex(s: &str) -> Res<Rgb> {
     let h = s.trim().trim_start_matches('#');
-    if h.len() != 6 {
-        return Err(format!("color no válido: {s}"));
-    }
-    u32::from_str_radix(h, 16).map(Rgb::from_u32).map_err(|_| format!("color no válido: {s}"))
+    // from_str_radix would accept a sign.
+    let digits = h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit());
+    u32::from_str_radix(h, 16).ok().filter(|_| digits).map(Rgb::from_u32).ok_or_else(|| format!("color no válido: {s}"))
 }
 
 /// Main colour of an image.
@@ -97,11 +147,7 @@ pub fn scss(source: Rgb, dark: bool, variant: Variant, term: Option<Terminal>) -
     let colors = scheme.colors();
     let get = |n: &str| colors.iter().find(|c| c.0 == n).map(|c| c.1).expect("color");
     out.extend(colors.iter().map(|(n, c)| (n.to_string(), hex(*c))));
-    let fixed = if dark {
-        ["#B5CCBA", "#213528", "#374B3E", "#D1E9D6"]
-    } else {
-        ["#4F6354", "#FFFFFF", "#D1E8D5", "#0C1F13"]
-    };
+    let fixed = if dark { ["#B5CCBA", "#213528", "#374B3E", "#D1E9D6"] } else { ["#4F6354", "#FFFFFF", "#D1E8D5", "#0C1F13"] };
     for (n, v) in ["success", "onSuccess", "successContainer", "onSuccessContainer"].iter().zip(fixed) {
         out.push((n.to_string(), v.into()));
     }
@@ -109,9 +155,7 @@ pub fn scss(source: Rgb, dark: bool, variant: Variant, term: Option<Terminal>) -
     let base = read_json(t.base).ok_or_else(|| format!("no se pudo leer {}", t.base.display()))?;
     let base = base[if dark { "dark" } else { "light" }].as_object().ok_or("esquema de terminal no válido")?.clone();
     let key = m3::hct(get("primary_paletteKeyColor"));
-    let boost = |h: Hct, chroma: f64, tone: f64| {
-        m3::rgb(&Hct::from(h.get_hue(), h.get_chroma() * chroma, h.get_tone() * tone))
-    };
+    let boost = |h: Hct, chroma: f64, tone: f64| m3::rgb(&Hct::from(h.get_hue(), h.get_chroma() * chroma, h.get_tone() * tone));
     for (name, value) in base {
         let c = match name.as_str() {
             "term0" if t.blend => boost(m3::hct(get("surfaceContainerLow")), 1.2, 0.95),
@@ -133,48 +177,46 @@ pub fn print_scss(v: &[(String, String)]) -> String {
     v.iter().map(|(n, c)| format!("${n}: {c};\n")).collect()
 }
 
-/// `colors generate`: prints the palette of an image or a colour.
-pub fn generate(args: Vec<String>) -> Res<i32> {
-    let mut a = Args(args);
-    let (debug, smart, blend) = (a.flag(&["--debug"]), a.flag(&["--smart"]), a.flag(&["--blend_bg_fg"]));
-    let path = a.value(&["--path"])?;
-    let color = a.value(&["--color"])?;
-    let size: usize = a.number(&["--size"], 128)?;
-    let choice = |v: Option<String>, name: &str, all: [&str; 2]| match v {
-        Some(v) if !all.contains(&v.as_str()) => Err(format!("{name} debe ser {} o {}", all[0], all[1])),
-        v => Ok(v.as_deref() == Some(all[1])),
+/// The first choice is the default.
+fn choice<'a>(a: &'a Args, name: &str, all: [&'a str; 2]) -> Res<&'a str> {
+    let v = a.value(name).unwrap_or(all[0]);
+    if all.contains(&v) { Ok(v) } else { Err(format!("{name} debe ser {} o {}", all[0], all[1])) }
+}
+
+fn generate(a: Args) -> Res<i32> {
+    let size: usize = a.number("--size", 128)?;
+    let dark = choice(&a, "--mode", ["dark", "light"])? == "dark";
+    let transparent = choice(&a, "--transparency", ["opaque", "transparent"])? == "transparent";
+    let mut scheme = a.value("--scheme").unwrap_or_default();
+    let term = match a.value("--termscheme") {
+        Some(base) => Some(Terminal {
+            base: Path::new(base),
+            harmony: a.number("--harmony", 0.8)?,
+            threshold: a.number("--harmonize_threshold", 100.0)?,
+            fg_boost: a.number("--term_fg_boost", 0.35)?,
+            blend: a.flag("--blend_bg_fg"),
+        }),
+        None => None,
     };
-    let dark = !choice(a.value(&["--mode"])?, "--mode", ["dark", "light"])?;
-    let transparent = choice(a.value(&["--transparency"])?, "--transparency", ["opaque", "transparent"])?;
-    let mut scheme = a.value(&["--scheme"])?.unwrap_or_default();
-    let base = a.value(&["--termscheme"])?;
-    let harmony = a.number(&["--harmony"], 0.8)?;
-    let threshold = a.number(&["--harmonize_threshold"], 100.0)?;
-    let fg_boost = a.number(&["--term_fg_boost"], 0.35)?;
-    let cache = a.value(&["--cache"])?;
-    if let Some(x) = a.0.first() {
-        return Err(format!("opción desconocida: {x}"));
-    }
 
     let mut sizes = None;
-    let source = if let Some(p) = &path {
+    let source = if let Some(p) = a.value("--path") {
         let (from, img) = shrunk(Path::new(p), size.max(1))?;
         sizes = Some((from, (img.w, img.h)));
         let c = dominant(&img);
-        if let Some(f) = cache {
-            write(Path::new(&f), hex(c))?;
+        if let Some(f) = a.value("--cache") {
+            write(Path::new(f), hex(c))?;
         }
-        if smart && m3::hct(c).get_chroma() < 20.0 {
-            scheme = "scheme-neutral".into();
+        if a.flag("--smart") && m3::hct(c).get_chroma() < 20.0 {
+            scheme = "scheme-neutral";
         }
         c
     } else {
-        parse_hex(&color.ok_or("falta --path o --color")?)?
+        parse_hex(a.value("--color").ok_or("falta --path o --color")?)?
     };
-    let term = base.as_ref().map(|b| Terminal { base: Path::new(b), harmony, threshold, fg_boost, blend });
-    let mut colors = scss(source, dark, Variant::parse(&scheme), term)?;
+    let mut colors = scss(source, dark, Variant::parse(scheme), term)?;
     colors[1].1 = if transparent { "True" } else { "False" }.into();
-    if !debug {
+    if !a.flag("--debug") {
         print!("{}", print_scss(&colors));
         return Ok(0);
     }
@@ -345,10 +387,14 @@ mod tests {
         let f = |t| set_editor_color(t, "#AABBCC").unwrap();
         assert_eq!(f("{\n  \"a\": 1\n}\n"), "{\n  \"a\": 1,\n  \"material-code.primaryColor\": \"#AABBCC\"\n}\n");
         assert_eq!(f("{}"), "{\n  \"material-code.primaryColor\": \"#AABBCC\"\n}");
-        assert_eq!(f("{ // x\n\"material-code.primaryColor\" : \"#000000\", \"b\": 2}"),
-            "{ // x\n\"material-code.primaryColor\" : \"#AABBCC\", \"b\": 2}");
-        assert_eq!(f("{\n  \"a\": \"//ñ\" // } x\n}"),
-            "{\n  \"a\": \"//ñ\", // } x\n  \"material-code.primaryColor\": \"#AABBCC\"\n}");
+        assert_eq!(
+            f("{ // x\n\"material-code.primaryColor\" : \"#000000\", \"b\": 2}"),
+            "{ // x\n\"material-code.primaryColor\" : \"#AABBCC\", \"b\": 2}"
+        );
+        assert_eq!(
+            f("{\n  \"a\": \"//ñ\" // } x\n}"),
+            "{\n  \"a\": \"//ñ\", // } x\n  \"material-code.primaryColor\": \"#AABBCC\"\n}"
+        );
         assert_eq!(f("{ /* , */ }"), "{ /* , */\n  \"material-code.primaryColor\": \"#AABBCC\"\n}");
     }
 

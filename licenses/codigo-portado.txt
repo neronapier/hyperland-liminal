@@ -5,7 +5,7 @@ Avisos del código portado a Rust
 siguientes. Se conservan sus avisos. El conjunto se distribuye bajo la GPL-3.0.
 
 
-1. Búsqueda selectiva y segmentación por grafos (rust/src/regions.rs)
+1. Búsqueda selectiva y segmentación por grafos (rust/src/graphics/regions.rs)
 ------------------------------------------------------------------------------
 Origen: opencv/opencv_contrib, modules/ximgproc/src/selectivesearchsegmentation.cpp
 y graphsegmentation.cpp. Autor: Maximilien Cuony / LTS2 / EPFL, 2015 y 2016.
@@ -42,7 +42,7 @@ or tort (including negligence or otherwise) arising in any way out of
 the use of this software, even if advised of the possibility of such damage.
 
 
-2. Cuantizador y colores dinámicos (rust/src/quantize.rs y rust/src/m3.rs)
+2. Cuantizador y colores dinámicos (rust/src/graphics/quantize.rs y rust/src/graphics/m3.rs)
 ------------------------------------------------------------------------------
 Origen: material-foundation/material-color-utilities, de Google. Apache-2.0, texto
 en Apache-2.0.txt. Aviso de los archivos cpp/quantize/celebi.cc y wsmeans.cc:
@@ -62,7 +62,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 
-3. materialyoucolor-python 2.0.10 (rust/src/m3.rs y rust/src/quantize.rs)
+3. materialyoucolor-python 2.0.10 (rust/src/graphics/m3.rs y rust/src/graphics/quantize.rs)
 ------------------------------------------------------------------------------
 Versión en Python de lo anterior, de la que se portó el comportamiento.
 
@@ -89,7 +89,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-4. kde-material-you-colors 1.10.1 (rust/src/kde.rs y rust/assets/kde)
+4. kde-material-you-colors 1.10.1 (rust/src/commands/kde.rs y rust/assets/kde)
 ------------------------------------------------------------------------------
 Autor: Luis Bocanegra. https://github.com/luisbocanegra/kde-material-you-colors
 GPL-3.0, texto en LICENSE.
@@ -100,7 +100,7 @@ SPDX-FileCopyrightText: 2016 Volker Krause <vkrause@kde.org>
 SPDX-FileCopyrightText: 2016 Dominik Haumann <dhaumann@kde.org>
 
 
-5. thumbnail-generator-ubuntu (rust/src/thumbnails.rs)
+5. thumbnail-generator-ubuntu (rust/src/commands/thumbnails.rs)
 ------------------------------------------------------------------------------
 Sustituye al script thumbgen.py de illogical-impulse, que procedía de
 https://github.com/difference-engine/thumbnail-generator-ubuntu
@@ -128,7 +128,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-6. LLM_Scripts (rust/src/ai.rs, orden loaded-models)
+6. LLM_Scripts (rust/src/commands/ai.rs, orden loaded-models)
 ------------------------------------------------------------------------------
 Sustituye al script show-loaded-ollama-models.sh, de strikeoncmputrz/LLM_Scripts.
 Apache-2.0, texto en Apache-2.0.txt. Reescrito en Rust y sin jq.

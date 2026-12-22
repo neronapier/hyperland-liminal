@@ -1,6 +1,32 @@
 //! Image loading, resizing and colour conversion shared by the colour and region tools.
+use crate::util::{fail, run_for};
 use image::{DynamicImage, ImageDecoder, ImageReader};
-use std::{io::Cursor, path::Path, process::Command};
+use std::{
+    io::Cursor,
+    path::Path,
+    process::{Command, Stdio},
+    time::Duration,
+};
+
+/// For ffmpeg and ImageMagick with one file.
+pub const LIMIT: Duration = Duration::from_secs(60);
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Kind {
+    Image,
+    Video,
+}
+
+/// By its extension. FileUtils.qml has the same list of videos.
+pub fn kind(path: &Path) -> Option<Kind> {
+    match path.extension()?.to_str()?.to_lowercase().as_str() {
+        "jpg" | "jpeg" | "png" | "webp" | "avif" | "bmp" | "svg" | "gif" | "tif" | "tiff" | "jxl" | "heic" | "heif" => {
+            Some(Kind::Image)
+        }
+        "mp4" | "webm" | "mkv" | "avi" | "mov" | "m4v" | "ogv" | "wmv" | "flv" | "mpg" | "mpeg" => Some(Kind::Video),
+        _ => None,
+    }
+}
 
 /// Interleaved 8-bit image.
 #[derive(Clone)]
@@ -60,22 +86,36 @@ pub fn from_bytes(bytes: &[u8]) -> Option<DynamicImage> {
     decode(bytes)
 }
 
+/// ImageMagick reading `path`. By stdin: it gives a meaning to some characters of file names.
+fn magick(path: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+    let file = std::fs::File::open(path).map_err(|e| fail(path, e))?;
+    let mut cmd = Command::new("magick");
+    let out = run_for(LIMIT, cmd.args(args).stdin(file).stdout(Stdio::piped()).stderr(Stdio::null()))?;
+    if out.status.success() { Ok(out.stdout) } else { Err(unreadable(path)) }
+}
+
+fn unreadable(path: &Path) -> String {
+    format!("no se pudo leer la imagen {}", path.display())
+}
+
 /// Opens any image; formats we don't decode (AVIF, JXL, SVG…) go through ImageMagick.
 pub fn open(path: &Path) -> Result<DynamicImage, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let bytes = std::fs::read(path).map_err(|e| fail(path, e))?;
     if let Some(i) = decode(&bytes) {
         return Ok(i);
     }
-    // By stdin: ImageMagick gives a meaning to some characters of file names.
-    let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let out = Command::new("magick").args(["-[0]", "png:-"]).stdin(file).output().map_err(|e| format!("magick: {e}"))?;
-    decode(&out.stdout).ok_or_else(|| format!("no se pudo leer la imagen {}", path.display()))
+    decode(&magick(path, &["-[0]", "png:-"])?).ok_or_else(|| unreadable(path))
 }
 
-/// Width and height, without decoding the pixels when we know the format.
-pub fn size(path: &Path) -> Option<(u32, u32)> {
-    let known = ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_dimensions().ok();
-    known.or_else(|| open(path).ok().map(|i| (i.width(), i.height())))
+/// Width and height, without decoding the pixels.
+pub fn size(path: &Path) -> Result<(u32, u32), String> {
+    let reader = ImageReader::open(path).and_then(ImageReader::with_guessed_format).map_err(|e| fail(path, e))?;
+    if let Ok(s) = reader.into_dimensions() {
+        return Ok(s);
+    }
+    let text = magick(path, &["identify", "-ping", "-format", "%w %h", "-[0]"])?;
+    let both = String::from_utf8_lossy(&text).split_once(' ').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
+    both.ok_or_else(|| unreadable(path))
 }
 
 impl Img {
@@ -92,7 +132,13 @@ impl Img {
             let t = v as u32 * a as u32 + 128;
             (((t >> 8) + t) >> 8) as u8
         };
-        let px = b.into_raw().as_chunks::<4>().0.iter().flat_map(|p| [mul(p[0], p[3]), mul(p[1], p[3]), mul(p[2], p[3]), p[3]]).collect();
+        let px = b
+            .into_raw()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| [mul(p[0], p[3]), mul(p[1], p[3]), mul(p[2], p[3]), p[3]])
+            .collect();
         Self { w, h, c: 4, px }
     }
 
@@ -342,5 +388,38 @@ pub fn lab8() -> impl Fn(u8, u8, u8) -> [u8; 3] {
         let (fx, fy, fz) = (f(x), f(y), f(z));
         let q = |v: i32| ((v + (1 << 14)) >> 15).clamp(0, 255) as u8;
         [q(296 * fy - 1336934), q(500 * (fx - fy) + (128 << 15)), q(200 * (fy - fz) + (128 << 15))]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kinds() {
+        assert_eq!(kind(Path::new("/a b/c.x.MP4")), Some(Kind::Video));
+        assert_eq!(kind(Path::new("a.jpg")), Some(Kind::Image));
+        assert_eq!((kind(Path::new("/mp4")), kind(Path::new("a.txt"))), (None, None));
+    }
+
+    /// The interface has to agree on what is a video.
+    #[test]
+    fn same_videos_in_the_interface() {
+        let qml = include_str!("../../../dots/.config/quickshell/ii/modules/common/functions/FileUtils.qml");
+        let list = regex::Regex::new(r"/\\\.\(([a-z0-9|]+)\)\$/i").unwrap().captures(qml).expect("isVideo")[1].to_owned();
+        assert_eq!(list.split('|').count(), 11);
+        for e in list.split('|') {
+            assert_eq!(kind(Path::new(&format!("x.{e}"))), Some(Kind::Video), "{e}");
+        }
+    }
+
+    #[test]
+    fn broken_images_are_rejected() {
+        let file = std::env::temp_dir().join(format!("liminal-rota-{}.jpg", std::process::id()));
+        std::fs::write(&file, "<html>404</html>").unwrap();
+        assert!(size(&file).is_err() && open(&file).is_err());
+        DynamicImage::new_rgb8(7, 5).save(&file).unwrap();
+        assert_eq!(size(&file), Ok((7, 5)));
+        std::fs::remove_file(&file).unwrap();
     }
 }

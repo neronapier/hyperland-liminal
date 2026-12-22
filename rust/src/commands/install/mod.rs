@@ -1,0 +1,290 @@
+//! `install`, `update`, `uninstall` and `doctor`: puts the files of the package in the user's
+//! folders and undoes it. Paths are handled relative to the `dots` layout (`.config/foot/foot.ini`),
+//! which is also the layout of the backups.
+//!
+//! State, in ~/.local/state/hyperland-liminal:
+//! - `installed`: `<sha256>  <path>` of every file as we left it. A file with another hash is the user's.
+//! - `options`: the --skip-* options of the last installation, so that `update` respects them.
+//! - `undo`: system changes made, as `key<TAB>command<TAB>arguments…`.
+//! - `backups/<date>`: files replaced after the first installation (those go to ~/ii-original-dots-backup).
+mod doctor;
+mod old;
+mod system;
+mod tree;
+
+use crate::{
+    cli::{self, Args, Command, Opt, flag, opt},
+    util::*,
+};
+use std::{collections::HashSet, fs, path::Path, path::PathBuf};
+use system::{execute, read_undo, setups, shown, write_undo};
+use tree::*;
+
+const FORCE: Opt = flag(&["-f", "--force"], "no pregunta nada");
+const DRY: Opt = flag(&["--dry-run"], "muestra lo que haría, sin cambiar nada");
+const FOLLOW: Opt = flag(&["--follow-links"], "escribe también a través de enlaces que salen de tu carpeta personal");
+
+pub const COMMANDS: &[Command] = &[INSTALL, UPDATE, UNINSTALL, DOCTOR];
+
+const INSTALL: Command = Command {
+    name: "install",
+    about: "Copia la configuración y prepara el sistema; se puede repetir",
+    options: &[
+        FORCE,
+        flag(&["-F", "--firstrun"], "actúa como en la primera instalación"),
+        DRY,
+        FOLLOW,
+        flag(&["--skip-backup"], "no guarda copia de lo que sustituye"),
+        flag(&["--skip-allfiles"], "no copia archivos"),
+        flag(&["--skip-allsetups"], "no toca grupos, servicios ni ajustes"),
+        flag(&["--skip-quickshell"], "no copia la interfaz"),
+        flag(&["--skip-hyprland"], "no copia la configuración de Hyprland"),
+        flag(&["--skip-hyprland-entry"], "no copia hyprland.lua"),
+        flag(&["--skip-fish"], "no copia la configuración de fish"),
+        flag(&["--skip-fontconfig"], "no copia la configuración de fuentes"),
+        flag(&["--skip-miscconf"], "no copia la configuración de los demás programas"),
+        flag(&["--core"], "equivale a --skip-fish --skip-fontconfig --skip-miscconf"),
+        opt(&["--fontset"], "<nombre>", "usa otro conjunto de fuentes (ar)"),
+    ],
+    run: |a| {
+        let mut t = start(&a)?;
+        t.first |= a.flag("--firstrun");
+        t.backup = !a.flag("--skip-backup");
+        let _lock = t.lock()?;
+        install(t, &Skip::parse(&a)?, !a.flag("--skip-allfiles"), !a.flag("--skip-allsetups"))
+    },
+    ..Command::BASE
+};
+
+const UPDATE: Command = Command {
+    name: "update",
+    about: "Aplica la versión nueva del paquete sin tocar lo que hayas modificado",
+    options: &[FORCE, DRY, FOLLOW],
+    run: |a| {
+        let t = start(&a)?;
+        let _lock = t.lock()?;
+        update(t)
+    },
+    ..Command::BASE
+};
+
+const UNINSTALL: Command = Command {
+    name: "uninstall",
+    about: "Quita solo los archivos instalados que no hayas modificado",
+    options: &[FORCE, flag(&["--restore"], "recupera sin preguntar la copia de seguridad original"), DRY, FOLLOW],
+    run: |a| {
+        let t = start(&a)?;
+        let _lock = t.lock()?;
+        uninstall(t, a.flag("--restore"))
+    },
+    ..Command::BASE
+};
+
+const DOCTOR: Command = Command {
+    name: "doctor",
+    about: "Diagnóstico, sin datos privados",
+    run: |_| {
+        not_root()?;
+        doctor::doctor(&Tree::load(false, false)?)
+    },
+    ..Command::BASE
+};
+
+fn not_root() -> Res {
+    // SAFETY: geteuid(2) cannot fail.
+    if unsafe { libc::geteuid() } == 0 { Err("no lo ejecutes como root ni con sudo".into()) } else { Ok(()) }
+}
+
+fn start(a: &Args) -> Res<Tree> {
+    not_root()?;
+    let mut t = Tree::load(a.flag("--dry-run"), a.flag("--force"))?;
+    t.follow = a.flag("--follow-links");
+    Ok(t)
+}
+
+fn install(mut t: Tree, skip: &Skip, with_files: bool, with_setups: bool) -> Res<i32> {
+    let mut code = 0;
+    if with_files {
+        let rules = rules(&share(), skip)?;
+        // The scripts that used it are only gone once these two are replaced.
+        let venv = state().join("quickshell/.venv");
+        let old_venv = !skip.quickshell && !skip.hyprland && !venv.is_symlink() && venv.join("pyvenv.cfg").is_file();
+
+        let mut plan = t.rehearsal();
+        plan.install(&rules)?;
+        if t.dry {
+            list("Nuevos:", &plan.written);
+            list("Sustituidos:", &plan.replaced);
+            list("Retirados:", &plan.removed);
+        }
+        plan.report();
+        for b in &plan.backups {
+            println!("Lo que se sustituye o retira se guarda antes en {}", b.display());
+        }
+        if !t.backup && plan.replaced.len() + plan.removed.len() > 0 {
+            println!("SIN copia de seguridad (--skip-backup): lo sustituido y retirado se pierde.");
+        }
+        if old_venv {
+            println!("Se borra el entorno de Python de la versión anterior, que ya no se usa: {}", venv.display());
+        }
+        if !t.dry {
+            if !t.force && !ask("¿Copiar los archivos?") {
+                return Err("cancelado; no se ha cambiado nada".into());
+            }
+            t.links = plan.links;
+            write(&state_dir().join("options"), skip.to_text())?;
+            t.install(&rules).map_err(|e| format!("{e}\nInstalación incompleta: corrige el problema y repite la orden."))?;
+            t.save_installed()?;
+            if old_venv {
+                fs::remove_dir_all(&venv).map_err(|e| fail(&venv, e))?;
+            }
+            write(&first_run_file(), "")?;
+            if !t.blocked.is_empty() {
+                code = 1;
+            }
+        }
+    }
+    if !t.dry {
+        old::advice(&old::old_references());
+    }
+    if with_setups && !setups(&t, with_files && !skip.misc)? {
+        code = 1;
+    }
+    if !t.dry {
+        reload();
+        println!(
+            "\nTerminado. Cierra la sesión y elige «Hyprland» (NO la opción UWSM).\n\
+             Ctrl+Super+T cambia el fondo y Super+/ muestra los atajos."
+        );
+    }
+    Ok(code)
+}
+
+fn reload() {
+    if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
+        quiet("hyprctl", &["reload"]);
+    }
+}
+
+fn update(mut t: Tree) -> Res<i32> {
+    if t.first || t.installed.is_empty() {
+        return Err("no consta una instalación completa; ejecuta antes «liminal install»".into());
+    }
+    let saved = fs::read_to_string(state_dir().join("options")).unwrap_or_default();
+    let skip = Skip::parse(&cli::parse(&INSTALL, saved.lines().map(str::to_owned).collect())?)?;
+    let rules = rules(&share(), &skip)?;
+    t.update(&rules)?;
+    if t.dry {
+        list("Nuevos:", &t.written);
+        list("Sustituidos:", &t.replaced);
+        list("Retirados:", &t.removed);
+    } else {
+        t.save_installed()?;
+        reload();
+    }
+    t.report();
+    old::advice(&old::old_references());
+    Ok(if t.blocked.is_empty() { 0 } else { 1 })
+}
+
+fn uninstall(mut t: Tree, restore: bool) -> Res<i32> {
+    if t.installed.is_empty() {
+        return Err("no consta ningún archivo instalado; no se borra nada".into());
+    }
+    let mut ours = vec![];
+    for rel in t.installed.keys().cloned().collect::<Vec<_>>() {
+        let p = dest(&rel);
+        if !t.allowed(&p) {
+            t.blocked.push(rel);
+            continue;
+        }
+        match look(&p)? {
+            Now::Missing => {}
+            now if t.is_ours(&rel, &now) => ours.push((rel, p)),
+            _ => t.kept.push(rel),
+        }
+    }
+    println!("Se borran {} archivos instalados que no has modificado.", ours.len());
+    list("Se conservan, porque han cambiado desde la instalación:", &t.kept);
+    list("Se omiten por estar tras un enlace:", &t.blocked);
+    if t.dry {
+        list("Se borrarían:", &ours.into_iter().map(|o| o.0).collect::<Vec<_>>());
+        return Ok(0);
+    }
+    if !t.force && !ask("¿Borrarlos?") {
+        return Err("cancelado; no se ha cambiado nada".into());
+    }
+    for (rel, p) in ours {
+        t.remove(&rel, &p)?;
+        t.tidy(&p);
+    }
+
+    let mut left = vec![];
+    let undo = read_undo();
+    if !undo.is_empty() {
+        println!("\nCambios que la instalación hizo en el sistema:");
+        for u in undo {
+            let cmd = &u[1..];
+            if t.force {
+                println!("  para revertirlo: {}", shown(cmd));
+                left.push(u);
+            } else if !ask(&format!("¿Revertir con «{}»?", shown(cmd))) || !execute(cmd, None) {
+                left.push(u);
+            }
+        }
+    }
+
+    restore_backup(&mut t, restore)?;
+
+    // What is behind a link that was not followed stays on the list, for another try.
+    let blocked: HashSet<PathBuf> = t.blocked.iter().cloned().collect();
+    t.installed.retain(|p, _| blocked.contains(p));
+    write_undo(&left)?;
+    t.save_installed()?;
+    let mut done = vec![first_run_file(), config().join("illogical-impulse/installed_listfile")];
+    if left.is_empty() {
+        done.push(state_dir().join("undo"));
+    }
+    if t.installed.is_empty() {
+        done.extend(["installed", "options", "lock"].map(|f| state_dir().join(f)));
+    }
+    for f in done {
+        let _ = fs::remove_file(f);
+    }
+    let _ = fs::remove_dir(state_dir());
+    let later = state_dir().join("backups");
+    if later.is_dir() {
+        println!("Hay copias de archivos sustituidos en actualizaciones en {}", later.display());
+    }
+    println!("Terminado. Tus ajustes de la interfaz siguen en {}", shell_config().display());
+    println!("Los paquetes se quitan aparte, con pacman.");
+    Ok(if t.installed.is_empty() { 0 } else { 1 })
+}
+
+/// Brings back the original files whose place is free. Never overwrites.
+fn restore_backup(t: &mut Tree, yes: bool) -> Res {
+    let base = first_backup();
+    let mut back = vec![];
+    for top in [".config", ".local/share"] {
+        find(&base.join(top), Path::new(top), &mut back)?;
+    }
+    back.retain(|rel| matches!(look(&dest(rel)), Ok(Now::Missing)));
+    if back.is_empty() {
+        return Ok(());
+    }
+    println!("\nLa copia de seguridad original está en {}", base.display());
+    println!("Contiene {} archivos que ahora no existen en tu carpeta.", back.len());
+    if !yes && (t.force || !ask("¿Recuperarlos?")) {
+        println!("No se recuperan; puedes copiarlos a mano.");
+        return Ok(());
+    }
+    let mut n = 0;
+    for rel in back {
+        if t.allowed(&dest(&rel)) {
+            copy(&base.join(&rel), &dest(&rel), true)?;
+            n += 1;
+        }
+    }
+    println!("Recuperados {n} archivos. La copia sigue en su sitio.");
+    Ok(())
+}

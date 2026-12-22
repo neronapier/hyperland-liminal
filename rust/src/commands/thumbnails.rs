@@ -1,5 +1,9 @@
 //! Thumbnails following the freedesktop specification, at the paths ThumbnailImage.qml looks up.
-use crate::{image_ops, util::*};
+use crate::{
+    cli::{Args, Command, flag, opt},
+    graphics::image_ops,
+    util::*,
+};
 use image::{DynamicImage, ImageFormat, imageops::FilterType};
 use md5::{Digest, Md5};
 use std::{
@@ -7,7 +11,7 @@ use std::{
     io::{Cursor, Read, Write},
     os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Stdio,
     sync::{
         Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -16,61 +20,62 @@ use std::{
 
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
-pub fn run(args: Vec<String>) -> Res<i32> {
-    let mut a = Args(args);
-    let size = a.value(&["-s", "--size"])?.unwrap_or("normal".into());
-    let px = match size.as_str() {
-        "normal" => 128,
-        "large" => 256,
-        "x-large" => 512,
-        "xx-large" => 1024,
-        _ => {
-            eprintln!("Invalid size: {size} (normal, large, x-large, xx-large)");
-            return Ok(2);
-        }
-    };
-    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let workers = a.number(&["-w", "--workers"], cores)?.max(1);
-    let only_images = a.flag(&["-i", "--only_images"]);
-    let recursive = a.flag(&["-r", "--recursive"]);
-    let progress = a.flag(&["--machine_progress"]);
-    let file = a.value(&["-f", "--file"])?;
-    let dirs = a.value(&["-d", "--img_dirs", "--directory"])?;
-    if !a.0.is_empty() || file.is_some() == dirs.is_some() {
-        eprintln!("Usage: liminal thumbnails [--size SIZE] [--workers N] [--only_images] [--recursive] [--machine_progress] --file PATH | --directory PATH");
-        return Ok(1);
+/// Sizes of the specification.
+const SIZES: [(&str, u32); 4] = [("normal", 128), ("large", 256), ("x-large", 512), ("xx-large", 1024)];
+
+pub const COMMANDS: &[Command] = &[Command {
+    name: "thumbnails",
+    about: "Crea las miniaturas que faltan de un archivo o de una carpeta",
+    options: &[
+        opt(&["-f", "--file"], "<archivo>", "hace solo la de este archivo"),
+        opt(&["-d", "--directory", "--img_dirs"], "<carpeta>", "hace las de esta carpeta, o de varias separadas por espacios"),
+        opt(&["-s", "--size"], "<tamaño>", "normal (128), large (256), x-large (512) o xx-large (1024)"),
+        flag(&["-r", "--recursive"], "entra en las subcarpetas"),
+        flag(&["-i", "--only_images"], "sin vídeos"),
+        opt(&["-w", "--workers"], "<n>", "cuántas se hacen a la vez; por defecto, una por núcleo"),
+        flag(&["--machine_progress"], "imprime el progreso como lo lee la interfaz"),
+    ],
+    needs: &["ffmpeg", "magick"],
+    run: thumbnails,
+    ..Command::BASE
+}];
+
+fn thumbnails(a: Args) -> Res<i32> {
+    let size = a.value("--size").unwrap_or("normal");
+    let px = SIZES.iter().find(|s| s.0 == size).ok_or_else(|| format!("tamaño desconocido: {size}"))?.1;
+    let cores = std::thread::available_parallelism().map_or(4, std::num::NonZero::get);
+    let workers = a.number("--workers", cores)?.max(1);
+    let (file, dirs) = (a.value("--file"), a.value("--directory"));
+    if file.is_some() == dirs.is_some() {
+        return Err("hace falta --file o --directory, y solo uno de los dos".into());
     }
-    let cache = cache().join("thumbnails").join(&size);
-    fs::create_dir_all(&cache).map_err(|e| format!("{}: {e}", cache.display()))?;
+    let cache = cache().join("thumbnails").join(size);
+    fs::create_dir_all(&cache).map_err(|e| fail(&cache, e))?;
 
     if let Some(f) = file {
-        let Some(path) = locate(&f).filter(|p| p.is_file()) else {
-            println!("File not found: {f}");
-            return Ok(2);
-        };
+        let path = locate(f).filter(|p| p.is_file()).ok_or_else(|| format!("no existe el archivo {f}"))?;
         make(&path, &cache, px)?;
         return Ok(0);
     }
-    let dirs = dirs.unwrap();
+    let dirs = dirs.unwrap_or_default();
     // One folder, whose name may have spaces, or several separated by spaces.
-    let list = match locate(&dirs) {
+    let list = match locate(dirs) {
         Some(d) => vec![d],
         None => dirs.split_whitespace().map(|d| locate(d).unwrap_or(d.into())).collect(),
     };
     for dir in list {
         if !dir.is_dir() {
-            println!("Directory not found: {}", dir.display());
-            return Ok(2);
+            return Err(format!("no existe la carpeta {}", dir.display()));
         }
         let mut files = Vec::new();
-        collect(&dir, recursive, &mut files);
+        collect(&dir, a.flag("--recursive"), &mut files);
         files.sort();
         println!("Found {} files in the directory: {}", files.len(), dir.display());
-        if only_images {
-            files.retain(|f| kind(f) == Some(Kind::Image));
+        if a.flag("--only_images") {
+            files.retain(|f| image_ops::kind(f) == Some(image_ops::Kind::Image));
             println!("Found {} images", files.len());
         }
-        all(&files, &cache, px, workers, progress);
+        all(&files, &cache, px, workers, a.flag("--machine_progress"));
     }
     println!("Thumbnail Generation Completed!");
     Ok(0)
@@ -126,20 +131,6 @@ fn all(files: &[PathBuf], cache: &Path, px: u32, workers: usize, progress: bool)
     });
 }
 
-#[derive(PartialEq, Debug)]
-enum Kind {
-    Image,
-    Video,
-}
-
-fn kind(path: &Path) -> Option<Kind> {
-    match path.extension()?.to_str()?.to_lowercase().as_str() {
-        "jpg" | "jpeg" | "png" | "webp" | "avif" | "bmp" | "svg" | "gif" | "tif" | "tiff" | "jxl" | "heic" | "heif" => Some(Kind::Image),
-        "mp4" | "webm" | "mkv" | "avi" | "mov" | "m4v" | "ogv" | "wmv" | "flv" | "mpg" | "mpeg" => Some(Kind::Video),
-        _ => None,
-    }
-}
-
 /// Same encoding as JavaScript's encodeURIComponent on each path component.
 fn uri(path: &Path) -> String {
     use std::os::unix::ffi::OsStrExt;
@@ -155,21 +146,21 @@ fn uri(path: &Path) -> String {
 }
 
 fn make(path: &Path, cache: &Path, px: u32) -> Res {
-    let Some(kind) = kind(path) else { return Ok(()) };
+    let Some(kind) = image_ops::kind(path) else { return Ok(()) };
     let uri = uri(path);
     let name: String = Md5::digest(&uri).iter().map(|b| format!("{b:02x}")).collect();
     let out = cache.join(name + ".png");
-    let mtime = fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?.mtime().to_string();
+    let mtime = fs::metadata(path).map_err(|e| fail(path, e))?.mtime().to_string();
     if thumb_mtime(&out).as_deref() == Some(&mtime) {
         return Ok(());
     }
     let img = match kind {
-        Kind::Image => image_ops::open(path)?,
-        Kind::Video => frame(path, px)?,
+        image_ops::Kind::Image => image_ops::open(path)?,
+        image_ops::Kind::Video => frame(path, px)?,
     };
     let img = shrink(img, px);
     let mut png = Cursor::new(Vec::new());
-    img.write_to(&mut png, ImageFormat::Png).map_err(|e| format!("{}: {e}", path.display()))?;
+    img.write_to(&mut png, ImageFormat::Png).map_err(|e| fail(path, e))?;
     write(&out, tag(&png.into_inner(), &[("Thumb::URI", &uri), ("Thumb::MTime", &mtime)]))?;
     // The specification asks for private thumbnails.
     fs::set_permissions(&out, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())
@@ -184,13 +175,10 @@ fn shrink(img: DynamicImage, px: u32) -> DynamicImage {
 fn frame(path: &Path, px: u32) -> Res<DynamicImage> {
     // «thumbnail» picks a representative frame, so a black intro is not chosen; scaling first saves memory.
     let filter = format!("scale='min({px},iw)':'min({px},ih)':force_original_aspect_ratio=decrease,thumbnail");
-    let out = Command::new("ffmpeg")
-        .args(["-nostdin", "-v", "error", "-i"])
-        .arg(path)
-        .args(["-vf", &filter, "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"])
-        .stderr(Stdio::null())
-        .output()
-        .map_err(|e| format!("ffmpeg: {e}"))?;
+    let mut ffmpeg = std::process::Command::new("ffmpeg");
+    ffmpeg.args(["-nostdin", "-v", "error", "-i"]).arg(path).args(["-vf", &filter]);
+    ffmpeg.args(["-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"]);
+    let out = run_for(image_ops::LIMIT, ffmpeg.stdout(Stdio::piped()).stderr(Stdio::null()))?;
     image_ops::from_bytes(&out.stdout).ok_or_else(|| format!("no se pudo leer el vídeo {}", path.display()))
 }
 

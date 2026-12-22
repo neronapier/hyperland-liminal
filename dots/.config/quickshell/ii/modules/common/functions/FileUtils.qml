@@ -16,6 +16,15 @@ Singleton {
     }
 
     /**
+     * Whether a file is a video, by its extension. rust/src/graphics/image_ops.rs has the same list
+     * @param {string} str
+     * @returns {bool}
+     */
+    function isVideo(str) {
+        return /\.(mp4|webm|mkv|avi|mov|m4v|ogv|wmv|flv|mpg|mpeg)$/i.test(str ?? "");
+    }
+
+    /**
      * Extracts the file name from a file path
      * @param {string} str
      * @returns {string}

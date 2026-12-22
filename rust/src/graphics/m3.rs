@@ -1,12 +1,7 @@
 //! Material You dynamic colours, ported from the Python library `materialyoucolor` 2.0.10
 //! (the one illogical-impulse used), including its deviations from Google's reference,
 //! so that a wallpaper keeps giving exactly the same palette.
-use material_colors::{
-    color::Rgb,
-    contrast,
-    hct::Hct,
-    temperature::TemperatureCache,
-};
+use material_colors::{color::Rgb, contrast, hct::Hct, temperature::TemperatureCache};
 
 pub fn hct(rgb: Rgb) -> Hct {
     Hct::new(rgb)
@@ -168,9 +163,7 @@ impl Scheme {
                 p(h + 15.0, 8.0),
                 p(h + 15.0, 12.0),
             ],
-            Variant::FruitSalad => {
-                [p(sanitize(h - 50.0), 48.0), p(sanitize(h - 50.0), 36.0), p(h, 36.0), p(h, 10.0), p(h, 16.0)]
-            }
+            Variant::FruitSalad => [p(sanitize(h - 50.0), 48.0), p(sanitize(h - 50.0), 36.0), p(h, 36.0), p(h, 10.0), p(h, 16.0)],
             Variant::Monochrome => [p(h, 0.0); 5],
             Variant::Neutral => [p(h, 12.0), p(h, 8.0), p(h, 16.0), p(h, 2.0), p(h, 2.0)],
             Variant::Rainbow => [p(h, 48.0), p(h, 16.0), p(sanitize(h + 60.0), 24.0), p(h, 0.0), p(h, 0.0)],
@@ -281,11 +274,35 @@ impl Scheme {
             "onSecondaryContainer" if m => dl(90.0, 10.0),
             "onSecondaryContainer" if !self.fidelity() => dl(90.0, 30.0),
             "onSecondaryContainer" => foreground_tone(self.base_tone("secondaryContainer"), 4.5),
-            "tertiary" => if m { dl(90.0, 25.0) } else { dl(80.0, 40.0) },
-            "onTertiary" => if m { dl(10.0, 90.0) } else { dl(20.0, 100.0) },
+            "tertiary" => {
+                if m {
+                    dl(90.0, 25.0)
+                } else {
+                    dl(80.0, 40.0)
+                }
+            }
+            "onTertiary" => {
+                if m {
+                    dl(10.0, 90.0)
+                } else {
+                    dl(20.0, 100.0)
+                }
+            }
             // Inverted conditions in the original library; kept on purpose.
-            "tertiaryContainer" => if m { dl(30.0, 90.0) } else { dl(60.0, 49.0) },
-            "onTertiaryContainer" => if m { dl(90.0, 30.0) } else { dl(0.0, 100.0) },
+            "tertiaryContainer" => {
+                if m {
+                    dl(30.0, 90.0)
+                } else {
+                    dl(60.0, 49.0)
+                }
+            }
+            "onTertiaryContainer" => {
+                if m {
+                    dl(90.0, 30.0)
+                } else {
+                    dl(0.0, 100.0)
+                }
+            }
             "onError" => dl(20.0, 100.0),
             "errorContainer" => dl(30.0, 90.0),
             "onErrorContainer" => dl(90.0, mo(10.0, 30.0)),
@@ -519,9 +536,40 @@ mod tests {
     }
 
     #[rustfmt::skip]
-    const VIBRANT: [(u32, bool, [(&str, u32); 5]); 3] = [
-        (0x3f7ab5, true, [("primary", 0x9ecaff), ("secondary", 0xb9c6ea), ("tertiaryContainer", 0x8a8cc1), ("surface", 0x0d141c), ("outline", 0x89919e)]),
-        (0xc0392b, false, [("primary", 0xc00003), ("secondary", 0x80543e), ("tertiaryContainer", 0x9d6937), ("surface", 0xfff8f6), ("outline", 0x896e6a)]),
-        (0xa8a020, true, [("primary", 0xd5cb00), ("secondary", 0xc4cb97), ("tertiaryContainer", 0x7f9960), ("surface", 0x151407), ("outline", 0x959179)]),
+    type Case = (u32, bool, [(&'static str, u32); 5]);
+    const VIBRANT: [Case; 3] = [
+        (
+            0x3f7ab5,
+            true,
+            [
+                ("primary", 0x9ecaff),
+                ("secondary", 0xb9c6ea),
+                ("tertiaryContainer", 0x8a8cc1),
+                ("surface", 0x0d141c),
+                ("outline", 0x89919e),
+            ],
+        ),
+        (
+            0xc0392b,
+            false,
+            [
+                ("primary", 0xc00003),
+                ("secondary", 0x80543e),
+                ("tertiaryContainer", 0x9d6937),
+                ("surface", 0xfff8f6),
+                ("outline", 0x896e6a),
+            ],
+        ),
+        (
+            0xa8a020,
+            true,
+            [
+                ("primary", 0xd5cb00),
+                ("secondary", 0xc4cb97),
+                ("tertiaryContainer", 0x7f9960),
+                ("surface", 0x151407),
+                ("outline", 0x959179),
+            ],
+        ),
     ];
 }

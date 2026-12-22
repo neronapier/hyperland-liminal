@@ -1,6 +1,6 @@
 [package]
 name = "liminal"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 description = "Herramienta de hyperland-liminal: instalador, colores y utilidades del escritorio"

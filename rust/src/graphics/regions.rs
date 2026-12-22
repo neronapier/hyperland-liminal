@@ -1,6 +1,6 @@
 //! Finds interface regions in a screenshot. Port of OpenCV's selective search
 //! (opencv_contrib/ximgproc, Apache-2.0): graph segmentation + hierarchical grouping.
-use crate::image_ops::{Img, hsv8, lab8};
+use super::image_ops::{Img, hsv8, lab8};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -48,11 +48,7 @@ fn blur(src: &[f32], w: usize, h: usize, sigma: f64) -> Vec<f32> {
                     .enumerate()
                     .map(|(i, kv)| {
                         let d = i as isize - r;
-                        let p = if horizontal {
-                            y * w + reflect(x as isize + d, w)
-                        } else {
-                            reflect(y as isize + d, h) * w + x
-                        };
+                        let p = if horizontal { y * w + reflect(x as isize + d, w) } else { reflect(y as isize + d, h) * w + x };
                         kv * src[p] as f64
                     })
                     .sum::<f64>() as f32;

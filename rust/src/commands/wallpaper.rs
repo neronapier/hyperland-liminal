@@ -1,11 +1,18 @@
 //! `wallpaper` changes the background and recolours everything from it; `colors` exposes the parts.
-use crate::{ai, colors, image_ops, kde, m3::Variant, util::*};
+use super::{ai, colors, kde};
+use crate::{
+    cli::{self, Args, Command, flag, opt},
+    graphics::{
+        image_ops::{self, Kind},
+        m3::Variant,
+    },
+    util::*,
+};
 use serde_json::Value;
 use std::{
     fs,
     os::fd::AsRawFd,
     path::{Path, PathBuf},
-    process::Command,
     thread::sleep,
     time::Duration,
 };
@@ -24,42 +31,41 @@ const TYPES: [&str; 8] = [
 const VIDEO_OPTS: &str = "no-audio loop hwdec=auto scale=bilinear interpolation=no video-sync=display-resample \
     panscan=1.0 video-scale-x=1.0 video-scale-y=1.0 video-align-x=0.5 video-align-y=0.5 load-scripts=no";
 
-pub fn run(mut args: Vec<String>) -> Res<i32> {
-    if args.remove(0) == "colors" {
-        return colors_command(args);
-    }
-    match args.first().map(String::as_str) {
-        Some("random") => random_wallpaper(args.get(1).map_or("", String::as_str)),
-        Some("restore") => restore(),
-        _ => switch(args),
-    }
-}
-
-fn colors_command(mut args: Vec<String>) -> Res<i32> {
-    let cmd = if args.is_empty() { String::new() } else { args.remove(0) };
-    match cmd.as_str() {
-        "generate" => colors::generate(args),
-        "scheme-for" => {
-            let mut a = Args(args);
-            let number = a.flag(&["--colorfulness"]);
-            match a.0.first().map(|p| colors::colorfulness(Path::new(p))) {
-                Some(Ok(c)) if number => println!("{c:?}"),
-                Some(Ok(c)) => println!("{}", colors::scheme_type(c)),
-                _ => {
-                    println!("scheme-tonal-spot");
-                    return Ok(1);
-                }
-            }
-            Ok(0)
-        }
-        "apply" => {
-            colors::apply_terminals()?;
-            colors::apply_editors()?;
-            Ok(0)
-        }
-        _ => Err("uso: liminal colors generate|scheme-for|apply".into()),
-    }
-}
+pub const COMMANDS: &[Command] = &[
+    Command {
+        name: "wallpaper",
+        args: "[imagen]",
+        about: "Cambia el fondo (imagen o vídeo) y saca de él todos los colores; sin imagen, la pide",
+        options: &[
+            opt(&["--image"], "<archivo>", "igual que ponerla sin nombre"),
+            opt(&["--mode"], "<dark|light>", "pasa a modo oscuro o claro"),
+            opt(&["--type"], "<esquema>", "esquema de color (scheme-tonal-spot, auto…), en lugar del de los ajustes"),
+            opt(
+                &["--color"],
+                "[#rrggbb|clear]",
+                "usa este color en vez del fondo; clear lo quita y sin valor se elige en la pantalla",
+            ),
+            flag(&["--noswitch"], "conserva el fondo y vuelve a calcular los colores"),
+        ],
+        needs: &["matugen", "gsettings", "kdialog", "hyprpicker", "mpvpaper", "ffmpeg", "ffprobe", "magick"],
+        notify: true,
+        run: wallpaper,
+    },
+    Command {
+        name: "wallpaper random",
+        args: "<konachan|osu>",
+        about: "Descarga un fondo al azar y lo pone",
+        notify: true,
+        run: random_wallpaper,
+        ..Command::BASE
+    },
+    Command {
+        name: "wallpaper restore",
+        about: "Vuelve a reproducir el fondo de vídeo al iniciar la sesión",
+        run: |_| restore(),
+        ..Command::BASE
+    },
+];
 
 fn is_hex(c: &str) -> bool {
     let c = c.strip_prefix('#').unwrap_or(c);
@@ -67,7 +73,7 @@ fn is_hex(c: &str) -> bool {
 }
 
 fn is_video(p: &Path) -> bool {
-    p.extension().is_some_and(|e| ["mp4", "webm", "mkv", "avi", "mov"].iter().any(|v| e == *v))
+    image_ops::kind(p) == Some(Kind::Video)
 }
 
 /// Reports what failed and goes on: a broken step must not stop the others.
@@ -106,45 +112,46 @@ struct Options {
     saved: bool,
 }
 
+/// The colour given with `--color`: empty to go back to the wallpaper's, None if the user cancels.
+fn chosen_color(value: Option<&str>) -> Option<String> {
+    match value {
+        Some("clear") => Some(String::new()),
+        Some(c) if is_hex(c) => Some(c.to_owned()),
+        // Not a colour: pick one from the screen.
+        _ => chosen("hyprpicker", &["--no-fancy"]).filter(|c| is_hex(c)),
+    }
+}
+
+/// Checked before touching anything, or the desktop would be left without wallpaper.
+fn check(p: &Path) -> Res {
+    if !p.is_file() {
+        return Err(format!("no existe el archivo {}", p.display()));
+    }
+    if !is_video(p) {
+        return image_ops::size(p).map(|_| ());
+    }
+    let probe = ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width", "-of", "csv=p=0"];
+    let width = output("ffprobe", &[&probe, &[&*p.to_string_lossy()][..]].concat());
+    width.filter(|w| !w.is_empty()).map(|_| ()).ok_or_else(|| format!("no se pudo leer el vídeo {}", p.display()))
+}
+
 /// Turns the arguments into what has to be applied, and saves it in the shell's settings.
-fn options(args: Vec<String>) -> Res<Option<Options>> {
-    let mut a = Args(args);
-    let mode = a.value(&["--mode"])?.filter(|m| !m.is_empty());
-    if mode.as_ref().is_some_and(|m| m != "dark" && m != "light") {
+/// None if the user cancels.
+fn options(a: &Args) -> Res<Option<Options>> {
+    let mode = a.value("--mode").filter(|m| !m.is_empty());
+    if mode.is_some_and(|m| m != "dark" && m != "light") {
         return Err("--mode debe ser dark o light".into());
     }
-    let scheme = a.value(&["--type"])?.unwrap_or_default();
-    let given = a.value(&["--image"])?;
-    let noswitch = a.flag(&["--noswitch"]);
+    let noswitch = a.flag("--noswitch");
     let mut color = Some(setting_str(ACCENT));
     let mut saved = true;
-    if let Some(i) = a.0.iter().position(|x| x == "--color") {
-        a.0.remove(i);
-        let new = match a.0.get(i) {
-            Some(c) if is_hex(c) => a.0.remove(i),
-            Some(c) if c == "clear" => {
-                a.0.remove(i);
-                String::new()
-            }
-            other => {
-                // Not a colour: pick one from the screen.
-                if other.is_some_and(|c| !c.starts_with("--")) {
-                    a.0.remove(i);
-                }
-                match output("hyprpicker", &["--no-fancy"]).filter(|c| is_hex(c)) {
-                    Some(c) => c,
-                    None => return Ok(None),
-                }
-            }
-        };
+    if a.flag("--color") {
+        let Some(new) = chosen_color(a.value("--color")) else { return Ok(None) };
         saved &= save_setting(ACCENT, &new);
         color = Some(new);
     }
-    if let Some(x) = a.0.iter().find(|x| x.starts_with("--")) {
-        return Err(format!("opción desconocida: {x}"));
-    }
 
-    let mut image = given.or_else(|| a.0.first().cloned()).filter(|p| !p.is_empty()).map(PathBuf::from);
+    let mut image = a.value("--image").or(a.arg(0)).filter(|p| !p.is_empty()).map(PathBuf::from);
     let mut color = color.filter(|c| is_hex(c));
     let current = Some(PathBuf::from(setting_str(PATH))).filter(|p| noswitch && !p.as_os_str().is_empty());
     if noswitch {
@@ -154,21 +161,21 @@ fn options(args: Vec<String>) -> Res<Option<Options>> {
             image = ask();
         }
         if let Some(p) = &image {
-            // Checked before touching anything, or the desktop would be left without wallpaper.
-            if !p.is_file() {
-                return Err(format!("no existe el archivo {}", p.display()));
+            if is_video(p) && !video_tools() {
+                return Ok(None);
             }
+            check(p)?;
             color = None;
         }
     }
     let image = image.map(|p| std::path::absolute(&p).unwrap_or(p));
-    let image = image.map(|p| mode.as_deref().and_then(|m| variant_for(&p, m)).unwrap_or(p));
+    let image = image.map(|p| mode.and_then(|m| variant_for(&p, m)).unwrap_or(p));
     if color.is_none() {
         let Some(p) = &image else {
             println!("Aborted");
             return Ok(None);
         };
-        if is_video(p) && !video_tools() {
+        if noswitch && is_video(p) && !video_tools() {
             return Ok(None);
         }
         if !noswitch {
@@ -179,6 +186,7 @@ fn options(args: Vec<String>) -> Res<Option<Options>> {
             saved &= save_setting(PATH, &p.to_string_lossy());
         }
     }
+    let (mode, scheme) = (mode.map(str::to_owned), a.value("--type").unwrap_or_default().to_owned());
     Ok(Some(Options { image, mode, scheme, color, saved }))
 }
 
@@ -209,7 +217,7 @@ fn ask() -> Option<PathBuf> {
     let base = pictures();
     let dirs = [base.join("Wallpapers/showcase"), base.join("Wallpapers"), base];
     let dir = dirs.iter().find(|d| d.is_dir())?.to_str()?.to_owned();
-    output("kdialog", &["--getopenfilename", &dir, "--title", "Choose wallpaper"]).filter(|p| !p.is_empty()).map(PathBuf::from)
+    chosen("kdialog", &["--getopenfilename", &dir, "--title", "Choose wallpaper"]).map(PathBuf::from)
 }
 
 fn pick_scheme(mut scheme: String, image: Option<&Path>) -> String {
@@ -230,16 +238,13 @@ fn variant_for(image: &Path, mode: &str) -> Option<PathBuf> {
     let (stem, ext) = (image.file_stem()?.to_str()?, image.extension()?.to_str()?);
     let name = stem.strip_suffix("-dark").unwrap_or(stem);
     let name = name.strip_suffix("-light").unwrap_or(name);
-    [format!("{name}-{mode}.{ext}"), format!("{name}.{ext}")]
-        .into_iter()
-        .map(|n| image.with_file_name(n))
-        .find(|p| p.is_file())
+    [format!("{name}-{mode}.{ext}"), format!("{name}.{ext}")].into_iter().map(|n| image.with_file_name(n)).find(|p| p.is_file())
 }
 
-fn switch(args: Vec<String>) -> Res<i32> {
-    let Some(mut o) = options(args)? else { return Ok(0) };
+fn wallpaper(a: Args) -> Res<i32> {
+    let Some(mut o) = options(&a)? else { return Ok(0) };
     let out = generated();
-    fs::create_dir_all(out.join("wallpaper")).map_err(|e| format!("{}: {e}", out.display()))?;
+    fs::create_dir_all(out.join("wallpaper")).map_err(|e| fail(&out, e))?;
 
     if let Some(p) = o.image.clone().filter(|_| setting("background.widgets.clock.cookie.aiStyling") == Some(true.into())) {
         in_background(|| categorize(&p));
@@ -266,7 +271,6 @@ fn switch(args: Vec<String>) -> Res<i32> {
         "prefer-light" if mode_saved => dark = false,
         _ => {}
     }
-    let mode = if dark { "dark" } else { "light" };
     // What the colours come from: an accent, or an image (a frame if the wallpaper is a video).
     let mut frame = None;
     if o.color.is_none() {
@@ -283,32 +287,32 @@ fn switch(args: Vec<String>) -> Res<i32> {
         // A later process is waiting to apply the same.
         return Ok(0);
     }
-    let scheme = pick_scheme(o.scheme, o.image.as_deref());
+    let source = match (o.color, frame) {
+        (Some(c), _) => Source::Color(c),
+        (None, Some(f)) => Source::Image(f),
+        (None, None) => return Err("no hay color ni fondo de pantalla".into()),
+    };
+    recolor(&source, dark, &pick_scheme(o.scheme, o.image.as_deref()))
+}
 
+/// What the palette comes from.
+enum Source {
+    Color(String),
+    Image(PathBuf),
+}
+
+/// Colours the shell, the applications and the terminals.
+fn recolor(from: &Source, dark: bool, scheme: &str) -> Res<i32> {
     const THEMING: &str = "appearance.wallpaperTheming";
     if !enabled(&format!("{THEMING}.enableAppsAndShell")) {
         println!("App and shell theming disabled, skipping matugen and color generation");
         return Ok(0);
     }
+    warn(matugen(from, dark, scheme));
 
-    let mut matugen = Command::new("matugen");
-    matugen.args(["--source-color-index", "0"]);
-    match (&o.color, &frame) {
-        (Some(c), _) => matugen.args(["color", "hex", c]),
-        (None, Some(f)) => matugen.arg("image").arg(f),
-        (None, None) => unreachable!("sin color ni imagen"),
-    };
-    matugen.args(["--mode", mode, "--type", &scheme]);
-    warn(match matugen.status() {
-        Ok(s) if s.success() => Ok(()),
-        Ok(s) => Err(format!("matugen: {s}")),
-        Err(e) => Err(format!("matugen: {e}")),
-    });
-
-    let source = match (&o.color, &frame) {
-        (Some(c), _) => colors::parse_hex(c)?,
-        (None, Some(f)) => colors::source_color(f)?,
-        (None, None) => unreachable!("sin color ni imagen"),
+    let source = match from {
+        Source::Color(c) => colors::parse_hex(c)?,
+        Source::Image(f) => colors::source_color(f)?,
     };
     let props = |k: &str| setting(&format!("{THEMING}.terminalGenerationProps.{k}"));
     let number = |k: &str, default: f64| props(k).and_then(|v| v.as_f64()).unwrap_or(default);
@@ -320,16 +324,29 @@ fn switch(args: Vec<String>) -> Res<i32> {
         blend: true,
     };
     let term_dark = dark || props("forceDarkMode") == Some(true.into());
-    let scss = colors::scss(source, term_dark, Variant::parse(&scheme), Some(term))?;
-    write(&out.join("material_colors.scss"), colors::print_scss(&scss))?;
-    write(&out.join("color.txt"), colors::hex(source))?;
+    let scss = colors::scss(source, term_dark, Variant::parse(scheme), Some(term))?;
+    write(&generated().join("material_colors.scss"), colors::print_scss(&scss))?;
+    write(&generated().join("color.txt"), colors::hex(source))?;
 
     warn(colors::apply_terminals());
     warn(colors::apply_editors());
     if enabled(&format!("{THEMING}.enableQtApps")) {
-        warn(kde::apply_variant(&scheme));
+        warn(kde::apply_variant(scheme));
     }
     Ok(0)
+}
+
+/// Fills the templates of the shell and the applications.
+fn matugen(from: &Source, dark: bool, scheme: &str) -> Res {
+    let mut cmd = std::process::Command::new("matugen");
+    cmd.args(["--source-color-index", "0"]);
+    match from {
+        Source::Color(c) => cmd.args(["color", "hex", c]),
+        Source::Image(f) => cmd.arg("image").arg(f),
+    };
+    cmd.args(["--mode", if dark { "dark" } else { "light" }, "--type", scheme]).stdin(std::process::Stdio::null());
+    let done = run_for(image_ops::LIMIT, &mut cmd)?;
+    if done.status.success() { Ok(()) } else { Err(format!("matugen: {}", done.status)) }
 }
 
 /// Runs something slow, or that waits for the user, in a process that outlives us.
@@ -352,19 +369,9 @@ fn in_background(job: impl FnOnce()) {
 
 /// Asks the AI module what the wallpaper shows; the clock widget uses the answer.
 fn categorize(image: &Path) {
-    let to = generated().join("wallpaper/category.txt");
-    let tmp = to.with_extension("tmp");
-    let Ok(f) = fs::File::create(&tmp) else { return };
-    // The module prints its answer.
-    // SAFETY: we are alone in the background process, whose output nobody else uses.
-    unsafe { libc::dup2(f.as_raw_fd(), 1) };
-    let done = ai::run(vec!["categorize-wallpaper".into(), image.to_string_lossy().into_owned()]);
-    let answered = done == Ok(0) && fs::metadata(&tmp).is_ok_and(|m| m.len() > 1);
-    let _ = if answered { fs::rename(&tmp, &to) } else { fs::remove_file(&tmp) };
-}
-
-fn monitors() -> Vec<Value> {
-    output_json("hyprctl", &["monitors", "-j"]).and_then(|v| v.as_array().cloned()).unwrap_or_default()
+    if let Ok(answer) = ai::categorize(image, None, None) {
+        let _ = write(&generated().join("wallpaper/category.txt"), answer + "\n");
+    }
 }
 
 fn offer_upscale(image: &Path) {
@@ -372,7 +379,10 @@ fn offer_upscale(image: &Path) {
     let max = |k: &str| monitors.iter().filter_map(|m| m[k].as_u64()).max().unwrap_or(0);
     let (sw, sh) = (max("width"), max("height"));
     // Vector images have no resolution.
-    let Some((w, h)) = Some(image).filter(|p| p.extension().is_none_or(|e| e != "svg")).and_then(image_ops::size) else {
+    let Some((w, h)) = Some(image)
+        .filter(|p| p.extension().is_none_or(|e| !e.eq_ignore_ascii_case("svg")))
+        .and_then(|p| image_ops::size(p).ok())
+    else {
         return;
     };
     if w as u64 >= sw && h as u64 >= sh {
@@ -385,7 +395,7 @@ fn offer_upscale(image: &Path) {
     }
     // With an action, notify-send waits for an answer that may never come.
     let ask = ["300", "notify-send", "Upscale?", &text, "-A", "open_upscayl=Open Upscayl", "-a", APP];
-    if output("timeout", &ask).as_deref() == Some("open_upscayl") {
+    if chosen("timeout", &ask).as_deref() == Some("open_upscayl") {
         detach("upscayl", &[]);
     }
 }
@@ -432,13 +442,17 @@ fn set_video(video: &Path) -> Res<PathBuf> {
     let path = video.to_string_lossy();
     play_video(&path);
     let dir = state().join("quickshell/user/video_thumbnails");
-    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    fs::create_dir_all(&dir).map_err(|e| fail(&dir, e))?;
     let mut name = video.file_name().unwrap_or_default().to_owned();
     name.push(".jpg");
     let still = dir.join(name);
     let _ = fs::remove_file(&still);
     // -update: the name is a name, even with % in it.
-    quiet("ffmpeg", &["-y", "-i", &path, "-vframes", "1", "-update", "1", &still.to_string_lossy()]);
+    quiet_for(
+        image_ops::LIMIT,
+        "ffmpeg",
+        &["-nostdin", "-y", "-i", &path, "-vframes", "1", "-update", "1", &still.to_string_lossy()],
+    );
     save_setting("background.thumbnailPath", &still.to_string_lossy());
     if !still.is_file() {
         forget_video();
@@ -460,7 +474,8 @@ fn restore() -> Res<i32> {
     Ok(0)
 }
 
-fn random_wallpaper(site: &str) -> Res<i32> {
+fn random_wallpaper(a: Args) -> Res<i32> {
+    let site = a.rest[0].as_str();
     let agent = setting_str("networking.userAgent");
     let (link, agent) = match site {
         "konachan" => {
@@ -473,7 +488,7 @@ fn random_wallpaper(site: &str) -> Res<i32> {
             let n = v["backgrounds"].as_array().map_or(0, Vec::len);
             (v["backgrounds"][random(n)]["url"].clone(), "")
         }
-        _ => return Err("uso: liminal wallpaper random konachan|osu".into()),
+        _ => return Err(format!("sitio desconocido: {site} (konachan u osu)")),
     };
     let link = link.as_str().ok_or_else(|| format!("{site} no devolvió ninguna imagen"))?;
     let ext = extension(link).ok_or_else(|| format!("enlace inesperado: {link}"))?;
@@ -484,7 +499,7 @@ fn random_wallpaper(site: &str) -> Res<i32> {
         to = dir.join(format!("random_wallpaper-1.{ext}"));
     }
     download(link, &to, agent)?;
-    switch(vec!["--image".into(), to.to_string_lossy().into_owned()])
+    wallpaper(cli::parse(&COMMANDS[0], vec!["--image".into(), to.to_string_lossy().into_owned()])?)
 }
 
 fn extension(url: &str) -> Option<&str> {
@@ -499,7 +514,6 @@ mod tests {
     #[test]
     fn small_checks() {
         assert!(is_hex("#A1b2C3") && is_hex("a1b2c3") && !is_hex("#abc") && !is_hex("clear") && !is_hex("ñbcde"));
-        assert!(is_video(Path::new("/a b/c.x.mp4")) && !is_video(Path::new("/mp4")) && !is_video(Path::new("a.jpg")));
         assert_eq!(extension("https://a.b/c/d%20e.jpg?x=1.2"), Some("jpg"));
         assert_eq!(extension("https://a.b/c"), None);
     }

@@ -51,7 +51,7 @@ El paquete `liminal` instala el programa en `/usr/bin/liminal` y una copia de `d
 | `launch`, `lock`, `geoclue-agent` | Abrir el primer programa disponible, datos para hyprlock y agente de ubicación |
 | `i18n` | Mantener los archivos de traducción (para desarrollo) |
 
-La interfaz y los atajos llaman a estas órdenes. **Muchas actúan nada más ejecutarlas y solo algunas tienen `--help`.** `liminal --help` muestra la lista. La tabla completa, con las opciones, está en [`rust/CONTRACT.md`](../rust/CONTRACT.md).
+La interfaz y los atajos llaman a estas órdenes. `liminal --help` las muestra todas, y `liminal <orden> --help`, las opciones de cada una. Para añadir o cambiar órdenes, consulta [`rust/README.md`](../rust/README.md).
 
 `liminal` usa programas externos cuando hacen un trabajo propio, como `hyprctl`, `matugen`, `ffmpeg` o `wf-recorder`. Los ejecuta directamente, sin pasar por una shell. La excepción es `liminal launch`, que usa `sh -c` con las órdenes tuyas que lleven tuberías u otra sintaxis de shell.
 
@@ -181,7 +181,7 @@ GeoClue, que obtiene la ubicación, puede consultar sus propios servicios según
 
 Quien tenga la dirección puede ver la imagen mientras siga publicada. **No uses esta función con contraseñas, documentos ni conversaciones privadas.**
 
-Cambiar `search.imageSearch.imageSearchEngineBaseUrl` cambia el buscador, pero no evita la subida a uguu.se. El código está en `modules/common/utils/ScreenshotAction.qml`, y el de la alternativa que funciona sin la interfaz, en `rust/src/desktop.rs`.
+Cambiar `search.imageSearch.imageSearchEngineBaseUrl` cambia el buscador, pero no evita la subida a uguu.se. El código está en `modules/common/utils/ScreenshotAction.qml`, y el de la alternativa que funciona sin la interfaz, en `rust/src/commands/snip.rs`.
 
 El reconocimiento de texto (`Super+Shift+X`) usa `tesseract` en tu equipo y no sube la imagen.
 

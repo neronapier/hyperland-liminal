@@ -1,8 +1,9 @@
 //! Colours for KDE/Qt apps, Kate and Konsole, ported from `kde-material-you-colors` 1.10.1.
 //! Templates in `assets/kde` hold JSON pointers into the exported colours, as `{{/schemes/dark/primary}}`.
+use super::colors;
 use crate::{
-    colors,
-    m3::{self, Scheme, Variant},
+    cli::{Command, opt},
+    graphics::m3::{self, Scheme, Variant},
     util::*,
 };
 use material_colors::color::Rgb;
@@ -14,8 +15,8 @@ use std::{
 };
 
 const SCHEMES: [(&str, &str, &str); 2] = [
-    ("Light", include_str!("../assets/kde/light.colors"), include_str!("../assets/kde/light.theme")),
-    ("Dark", include_str!("../assets/kde/dark.colors"), include_str!("../assets/kde/dark.theme")),
+    ("Light", include_str!("../../assets/kde/light.colors"), include_str!("../../assets/kde/light.theme")),
+    ("Dark", include_str!("../../assets/kde/dark.colors"), include_str!("../../assets/kde/dark.theme")),
 ];
 const VARIANTS: [&str; 9] = [
     "scheme-content",
@@ -32,13 +33,15 @@ const VARIANTS: [&str; 9] = [
 const EXTRAS: [(&str, u32); 5] =
     [("link", 0x2980b9), ("visited", 0x9b59b6), ("negative", 0xda4453), ("neutral", 0xf67400), ("positive", 0x27ae60)];
 
-pub fn run(args: Vec<String>) -> Res<i32> {
-    let variant = Args(args).value(&["--scheme-variant"])?.unwrap_or_default();
-    apply_variant(&variant)?;
-    Ok(0)
-}
+pub const COMMANDS: &[Command] = &[Command {
+    name: "kde",
+    about: "Lleva el color actual a KDE, Qt, Kate y Konsole",
+    options: &[opt(&["--scheme-variant"], "<esquema>", "scheme-tonal-spot (por defecto), scheme-vibrant…")],
+    run: |a| apply_variant(a.value("--scheme-variant").unwrap_or_default()).map(|()| 0),
+    ..Command::BASE
+}];
 
-/// Same as `apply`, with the scheme already chosen (`scheme-...`, or empty for the default).
+/// `variant` is `scheme-…`, or empty for the default.
 pub fn apply_variant(variant: &str) -> Res {
     if !variant.is_empty() && !VARIANTS.contains(&variant) {
         return Err(format!("variante de esquema desconocida: {variant}"));
@@ -161,8 +164,7 @@ fn generate(source: &str, seed: Rgb, variant: Variant, custom: Option<&[Rgb]>, c
         all.extend(text.iter().map(|c| blend(edge, *c, 0.82)));
         all.push(blend(bg, fg, 0.7));
         all.extend(text.iter().map(|c| blend(bg, *c, 0.7)));
-        let numbered: Map<String, Value> =
-            all.iter().enumerate().map(|(i, c)| (format!("color{i}"), hex(*c).into())).collect();
+        let numbered: Map<String, Value> = all.iter().enumerate().map(|(i, c)| (format!("color{i}"), hex(*c).into())).collect();
         json!({
             "wallpaper": source,
             "checksum": "",
@@ -225,12 +227,7 @@ fn terminal_colors(
     let vivid = |c: Rgb| if dark { c } else { with_hsv(c, Some(1.0), None) };
 
     let own = [seed];
-    let mut out: Vec<Rgb> = custom
-        .unwrap_or(&own)
-        .iter()
-        .take(7)
-        .map(|c| readable(lighten(vivid(*c), neutral[99])))
-        .collect();
+    let mut out: Vec<Rgb> = custom.unwrap_or(&own).iter().take(7).map(|c| readable(lighten(vivid(*c), neutral[99]))).collect();
     let mut tone = 50;
     while out.len() < 7 {
         for c in [primary[tone], tertiary[tone]] {

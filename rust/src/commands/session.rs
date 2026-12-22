@@ -1,0 +1,83 @@
+//! Small pieces of the session: what the lock screen shows and the location agent.
+use crate::{cli::Command, util::*};
+use std::{fs, path::Path};
+
+pub const COMMANDS: &[Command] = &[
+    Command {
+        name: "lock status",
+        about: "Texto de la batería para la pantalla de bloqueo; vacío si no hay",
+        run: |_| {
+            println!("{}", battery(Path::new("/sys/class/power_supply")));
+            Ok(0)
+        },
+        ..Command::BASE
+    },
+    Command {
+        name: "lock capslock",
+        about: "Aviso de Bloq Mayús para la pantalla de bloqueo; vacío si está desactivado",
+        run: |_| {
+            let on = items(&hyprland("devices")["keyboards"]).any(|k| k["main"] == true && k["capsLock"] == true);
+            println!("{}", if on { "Caps Lock active" } else { "" });
+            Ok(0)
+        },
+        ..Command::BASE
+    },
+    Command {
+        name: "geoclue-agent",
+        about: "Inicia el agente que da permiso para usar la ubicación",
+        run: |_| geoclue_agent(),
+        ..Command::BASE
+    },
+];
+
+fn geoclue_agent() -> Res<i32> {
+    const AGENT: &str = "geoclue-2.0/demos/agent";
+    if processes().iter().any(|p| p.2.join(" ").contains(AGENT)) {
+        println!("GeoClue agent is already running.");
+        return Ok(0);
+    }
+    for path in ["/usr/libexec", "/usr/lib"].map(|d| format!("{d}/{AGENT}")) {
+        if is_exec(Path::new(&path)) {
+            println!("Starting GeoClue agent from: {path}");
+            detach(&path, &[]);
+            return Ok(0);
+        }
+    }
+    println!("GeoClue agent not found in known paths.\nPlease install GeoClue.");
+    Ok(1)
+}
+
+/// Text for the lock screen; empty without a battery.
+fn battery(supplies: &Path) -> String {
+    let mut all: Vec<_> = fs::read_dir(supplies).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    all.sort();
+    let Some(bat) =
+        all.iter().find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().contains("BAT")) && p.join("uevent").is_file())
+    else {
+        return String::new();
+    };
+    let read = |f: &str| fs::read_to_string(bat.join(f)).unwrap_or_default().trim().to_owned();
+    let level = read("capacity");
+    if read("status") == "Charging" { format!("(+) {level}%") } else { format!("{level}% remaining") }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn battery_text() {
+        let dir = std::env::temp_dir().join(format!("liminal-bat-{}", std::process::id()));
+        assert_eq!(battery(&dir), "");
+        for (d, status, level) in [("AC", "", ""), ("BAT0", "Charging", "80"), ("hidpp_0", "Discharging", "5")] {
+            fs::create_dir_all(dir.join(d)).unwrap();
+            for (f, v) in [("uevent", ""), ("status", status), ("capacity", level)] {
+                fs::write(dir.join(d).join(f), format!("{v}\n")).unwrap();
+            }
+        }
+        assert_eq!(battery(&dir), "(+) 80%");
+        fs::write(dir.join("BAT0/status"), "Discharging\n").unwrap();
+        assert_eq!(battery(&dir), "80% remaining");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}

@@ -1,13 +1,18 @@
 //! `gpu clean`: frees video memory by closing (SIGTERM) known local AI programs. Used by the bar's button.
 //! Any other Python program, such as a training run, is left alone.
-use crate::util::*;
+use crate::{cli::Command, util::*};
 use regex::Regex;
 use std::{fs, path::Path, thread::sleep, time::Duration};
 
-pub fn run(args: Vec<String>) -> Res<i32> {
-    if args != ["clean"] {
-        return Err("uso: liminal gpu clean".into());
-    }
+// nvidia-smi is not in `needs`: it comes with the driver, and only on computers with NVIDIA.
+pub const COMMANDS: &[Command] = &[Command {
+    name: "gpu clean",
+    about: "Libera memoria de la GPU cerrando los programas de IA conocidos",
+    run: |_| clean(),
+    ..Command::BASE
+}];
+
+fn clean() -> Res<i32> {
     let Some(before) = used_mib() else {
         tell("dialog-error", "No se pudo limpiar la GPU", "nvidia-smi no responde");
         return Ok(1);

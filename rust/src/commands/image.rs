@@ -1,55 +1,93 @@
 //! `image`: finds regions, quiet places and text colours in an image.
 use crate::{
-    image_ops::{self, Img, Part},
-    regions::{self, Rect},
+    cli::{Args, Command, flag, opt},
+    graphics::{
+        image_ops::{self, Img, Part},
+        regions::{self, Rect},
+    },
     util::*,
 };
-use std::{
-    collections::HashMap,
-    io::Read,
-    path::{Path, PathBuf},
-};
+use std::{collections::HashMap, io::Read, path::Path};
 
-pub fn run(mut args: Vec<String>) -> Res<i32> {
-    let cmd = if args.is_empty() { String::new() } else { args.remove(0) };
-    match cmd.as_str() {
-        "regions" => find_regions(Args(args)),
-        "least-busy" => least_busy(Args(args)),
-        "text-color" => {
+pub const COMMANDS: &[Command] = &[
+    Command {
+        name: "image regions",
+        about: "Encuentra las zonas que se distinguen en una captura, en JSON",
+        options: &[
+            opt(&["-i", "--image"], "<archivo>", "imagen; por defecto, la captura de la interfaz"),
+            flag(&["--hyprctl"], "imprime las zonas como las ventanas de hyprctl"),
+            flag(&["--single"], "solo la mayor"),
+            flag(&["--quality"], "busca más a fondo, más despacio"),
+            opt(&["--min-width"], "<n>", "ancho mínimo (200)"),
+            opt(&["--min-height"], "<n>", "alto mínimo (100)"),
+            opt(&["--max-width"], "<n>", "ancho máximo"),
+            opt(&["--max-height"], "<n>", "alto máximo"),
+            opt(&["--k"], "<n>", "tamaño de partida de los segmentos (3000)"),
+            opt(&["--min-size"], "<n>", "aumento de --k en cada pasada (50)"),
+            opt(&["--sigma"], "<n>", "desenfoque previo (0.6)"),
+            opt(&["--resize-factor"], "<0-1>", "reducción previa (0.1)"),
+            opt(&["-do", "--debug-output"], "<archivo>", "guarda la imagen con las zonas dibujadas"),
+        ],
+        needs: &["magick"],
+        run: find_regions,
+        ..Command::BASE
+    },
+    Command {
+        name: "image least-busy",
+        args: "<imagen>",
+        about: "Encuentra la zona más despejada de un fondo, en JSON",
+        options: &[
+            opt(&["--width"], "<n>", "ancho de la zona (300)"),
+            opt(&["--height"], "<n>", "alto de la zona (200)"),
+            opt(&["--screen-width"], "<n>", "ancho de la pantalla (1920)"),
+            opt(&["--screen-height"], "<n>", "alto de la pantalla (1080)"),
+            opt(&["--screen-mode"], "<fill|fit>", "cómo se ajusta el fondo a la pantalla (fill)"),
+            opt(&["--horizontal-padding", "-hp"], "<n>", "margen a los lados (50)"),
+            opt(&["--vertical-padding", "-vp"], "<n>", "margen arriba y abajo (50)"),
+            opt(&["--stride"], "<n>", "distancia entre los lugares que se prueban (10)"),
+            flag(&["--busiest"], "la zona más cargada en lugar de la más despejada"),
+            flag(&["-l", "--largest-region"], "la zona más grande por debajo de --variance-threshold"),
+            opt(&["-t", "--variance-threshold"], "<n>", "varianza máxima con --largest-region (1000)"),
+            opt(&["--aspect-ratio"], "<n>", "proporción con --largest-region (1.78)"),
+            flag(&["-v", "--visual-output"], "guarda output.png con la zona dibujada"),
+            flag(&["--verbose"], "explica las medidas"),
+        ],
+        needs: &["magick"],
+        run: least_busy,
+        ..Command::BASE
+    },
+    Command {
+        name: "image text-color",
+        about: "Color del fondo y del texto del recorte que llega por la entrada estándar, en JSON",
+        run: |_| {
             let mut bytes = Vec::new();
             std::io::stdin().read_to_end(&mut bytes).map_err(|e| e.to_string())?;
             println!("{}", text_color(&bytes));
             Ok(0)
-        }
-        _ => Err("uso: liminal image regions|least-busy|text-color [opciones]".into()),
-    }
-}
-
-fn no_more(a: &Args) -> Res {
-    a.0.first().map_or(Ok(()), |x| Err(format!("opción desconocida: {x}")))
-}
+        },
+        ..Command::BASE
+    },
+];
 
 fn hex(c: [u8; 3]) -> String {
     format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
 }
 
-fn find_regions(mut a: Args) -> Res<i32> {
-    let (single, quality, hyprctl) = (a.flag(&["--single"]), a.flag(&["--quality"]), a.flag(&["--hyprctl"]));
-    let path = a.value(&["-i", "--image"])?.unwrap_or_else(|| "/tmp/quickshell/media/screenshot/image".into());
-    let debug = a.value(&["-do", "--debug-output"])?;
-    let min = (a.number(&["--min-width"], 200)?, a.number(&["--min-height"], 100)?);
-    let max: (i32, i32) = (a.number(&["--max-width"], i32::MAX)?, a.number(&["--max-height"], i32::MAX)?);
-    let k = a.number(&["--k"], 3000)?;
+fn find_regions(a: Args) -> Res<i32> {
+    let (single, quality, hyprctl) = (a.flag("--single"), a.flag("--quality"), a.flag("--hyprctl"));
+    let path = a.value("--image").unwrap_or("/tmp/quickshell/media/screenshot/image");
+    let min = (a.number("--min-width", 200)?, a.number("--min-height", 100)?);
+    let max: (i32, i32) = (a.number("--max-width", i32::MAX)?, a.number("--max-height", i32::MAX)?);
+    let k = a.number("--k", 3000)?;
     // The old tool passed "min size" where OpenCV expects the increment of k; the defaults rely on it.
-    let step = a.number(&["--min-size"], 50)?;
-    let sigma: f64 = a.number(&["--sigma"], 0.6)?;
-    let factor: f64 = a.number(&["--resize-factor"], 0.1)?;
-    no_more(&a)?;
+    let step = a.number("--min-size", 50)?;
+    let sigma: f64 = a.number("--sigma", 0.6)?;
+    let factor: f64 = a.number("--resize-factor", 0.1)?;
     if !(factor > 0.0 && factor <= 1.0) {
         return Err("--resize-factor debe estar entre 0 y 1".into());
     }
 
-    let mut img = Img::rgb(&image_ops::open(Path::new(&path))?);
+    let mut img = Img::rgb(&image_ops::open(Path::new(path))?);
     let side = |v: usize| ((v as f64 * factor) as usize).max(1);
     let small = if factor == 1.0 { img.clone() } else { img.resize_area(side(img.w), side(img.h)) };
     let full = |v: i32| (v as f64 / factor) as i32;
@@ -75,11 +113,11 @@ fn find_regions(mut a: Args) -> Res<i32> {
         })
         .collect();
     println!("[{}]", list.join(", "));
-    if let Some(out) = debug {
+    if let Some(out) = a.value("--debug-output") {
         for r in &found {
             img.outline(r.x as usize, r.y as usize, r.w as usize + 1, r.h as usize + 1, 2, [255, 0, 0]);
         }
-        img.save(Path::new(&out))?;
+        img.save(Path::new(out))?;
     }
     Ok(0)
 }
@@ -198,45 +236,40 @@ impl Search {
     }
 }
 
-fn least_busy(mut a: Args) -> Res<i32> {
-    let (visual, verbose) = (a.flag(&["-v", "--visual-output"]), a.flag(&["--verbose"]));
-    let (largest, busiest) = (a.flag(&["-l", "--largest-region"]), a.flag(&["--busiest"]));
-    let (width, height): (usize, usize) = (a.number(&["--width"], 300)?, a.number(&["--height"], 200)?);
-    let screen: (usize, usize) = (a.number(&["--screen-width"], 1920)?, a.number(&["--screen-height"], 1080)?);
-    let stride = a.number(&["--stride"], 10usize)?.max(1);
-    let mode = a.value(&["--screen-mode"])?.unwrap_or_else(|| "fill".into());
-    let limit: f64 = a.number(&["-t", "--variance-threshold"], 1000.0)?;
-    let ratio: f64 = a.number(&["--aspect-ratio"], 1.78)?;
-    let pad: (usize, usize) =
-        (a.number(&["--horizontal-padding", "-hp"], 50)?, a.number(&["--vertical-padding", "-vp"], 50)?);
-    if a.0.is_empty() {
-        return Err("falta la imagen".into());
-    }
-    let path = PathBuf::from(a.0.remove(0));
-    no_more(&a)?;
-    if !["fill", "fit"].contains(&mode.as_str()) {
+fn least_busy(a: Args) -> Res<i32> {
+    let (visual, verbose) = (a.flag("-v"), a.flag("--verbose"));
+    let (largest, busiest) = (a.flag("-l"), a.flag("--busiest"));
+    let (width, height): (usize, usize) = (a.number("--width", 300)?, a.number("--height", 200)?);
+    let screen: (usize, usize) = (a.number("--screen-width", 1920)?, a.number("--screen-height", 1080)?);
+    let stride = a.number("--stride", 10usize)?.max(1);
+    let mode = a.value("--screen-mode").unwrap_or("fill");
+    let limit: f64 = a.number("-t", 1000.0)?;
+    let ratio: f64 = a.number("--aspect-ratio", 1.78)?;
+    let pad: (usize, usize) = (a.number("--horizontal-padding", 50)?, a.number("--vertical-padding", 50)?);
+    let path = Path::new(&a.rest[0]);
+    if !["fill", "fit"].contains(&mode) {
         return Err("--screen-mode debe ser fill o fit".into());
     }
     if screen.0 == 0 || screen.1 == 0 || ratio.is_nan() || ratio <= 0.0 {
         return Err("la pantalla y la proporción deben ser mayores que cero".into());
     }
 
-    let view = View::new(Img::rgb(&image_ops::open(&path)?), screen, mode == "fit");
+    let view = View::new(Img::rgb(&image_ops::open(path)?), screen, mode == "fit");
     let Part { w: vw, h: vh, .. } = view.part;
     if verbose {
         eprintln!("imagen {}x{} escalada a {}x{}, visible {vw}x{vh}", view.img.w, view.img.h, view.w, view.h);
     }
-    let png = std::fs::File::open(&path).is_ok_and(|mut f| {
+    let png = std::fs::File::open(path).is_ok_and(|mut f| {
         let mut magic = [0; 4];
         f.read_exact(&mut magic).is_ok() && magic == *b"\x89PNG"
     });
-    let gray = View { img: if png { view.img.gray_png() } else { view.img.gray() }, ..view }.pixels(Part { x: 0, y: 0, w: vw, h: vh });
+    let gray =
+        View { img: if png { view.img.gray_png() } else { view.img.gray() }, ..view }.pixels(Part { x: 0, y: 0, w: vw, h: vh });
     let sums = Integral::new(&gray);
-    let search = Search { stride, pad: if pad.0 * 2 >= vw || pad.1 * 2 >= vh {
-        (pad.0.min((vw - 1) / 2), pad.1.min((vh - 1) / 2))
-    } else {
-        pad
-    } };
+    let search = Search {
+        stride,
+        pad: if pad.0 * 2 >= vw || pad.1 * 2 >= vh { (pad.0.min((vw - 1) / 2), pad.1.min((vh - 1) / 2)) } else { pad },
+    };
 
     let (r, variance) = if largest {
         match search.largest(&sums, limit.max(0.0), ratio) {
@@ -296,7 +329,10 @@ fn dominant(img: &Img) -> [u8; 3] {
             seed ^= seed >> 7;
             seed ^= seed << 17;
             let mut left = weights.iter().sum::<f64>() * (seed >> 11) as f64 / (1u64 << 53) as f64;
-            let i = weights.iter().position(|w| { left -= w; left < 0.0 });
+            let i = weights.iter().position(|w| {
+                left -= w;
+                left < 0.0
+            });
             centers.push(points[i.unwrap_or(points.len() - 1)].0);
         }
         for _ in 0..10 {
@@ -359,7 +395,12 @@ fn text_color(bytes: &[u8]) -> String {
 /// Value at position `n` of the sorted data behind a histogram.
 fn nth(hist: &[usize], n: usize) -> usize {
     let mut seen = 0;
-    hist.iter().position(|c| { seen += c; seen > n }).unwrap_or(0)
+    hist.iter()
+        .position(|c| {
+            seen += c;
+            seen > n
+        })
+        .unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -373,7 +414,11 @@ mod tests {
     #[test]
     fn quiet_place() {
         // Noise everywhere but in a flat square at (60, 20).
-        let i = img(120, 80, |x, y| if (60..90).contains(&x) && (20..50).contains(&y) { [90; 3] } else { [(x * 37 + y * 91) as u8; 3] });
+        let i = img(
+            120,
+            80,
+            |x, y| if (60..90).contains(&x) && (20..50).contains(&y) { [90; 3] } else { [(x * 37 + y * 91) as u8; 3] },
+        );
         let s = Search { stride: 5, pad: (5, 5) };
         let sums = Integral::new(&i.gray());
         assert_eq!(s.place(&sums, 30, 30, false), (60, 20, 0.0));

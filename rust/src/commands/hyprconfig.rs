@@ -1,42 +1,44 @@
 //! Sets or removes `hl.config({...})` lines in the shell's Hyprland overrides.
-use crate::util::*;
+use crate::{
+    cli::{Args, Command, opt},
+    util::*,
+};
 use regex::Regex;
 
-pub fn run(args: Vec<String>) -> Res<i32> {
-    let mut file = config().join("hypr/hyprland/shellOverrides/main.lua");
-    let (mut set, mut reset) = (Vec::<(String, String)>::new(), Vec::<String>::new());
-    let mut it = args.into_iter();
-    while let Some(a) = it.next() {
-        let mut value = || it.next().ok_or(format!("falta el valor de {a}"));
-        match a.as_str() {
-            "--file" => file = expand(&value()?),
-            "--set" => {
-                let (k, v) = (value()?, value()?);
-                if v == "[[EMPTY]]" {
-                    reset.push(k);
-                } else if let Some(old) = set.iter_mut().find(|s| s.0 == k) {
-                    old.1 = v;
-                } else {
-                    set.push((k, v));
-                }
-            }
-            "--reset" => reset.push(value()?),
-            "-h" | "--help" => {
-                println!("Usage: liminal hyprconfig [--file FILE] [--set KEY VALUE]... [--reset KEY]...\nSubkeys use colon (:) for nesting.");
-                return Ok(0);
-            }
-            _ => {
-                eprintln!("liminal hyprconfig: error: unrecognized arguments: {a}");
-                return Ok(2);
-            }
+pub const COMMANDS: &[Command] = &[Command {
+    name: "hyprconfig",
+    about: "Guarda ajustes de Hyprland como los cambia la interfaz; las claves van con dos puntos (general:gaps_in)",
+    options: &[
+        opt(&["--file"], "<archivo>", "archivo que se modifica, en lugar del de la interfaz"),
+        opt(&["--set"], "<clave> <valor>", "pone un valor; se puede repetir"),
+        opt(&["--reset"], "<clave>", "quita un valor; se puede repetir"),
+    ],
+    run: hyprconfig,
+    ..Command::BASE
+}];
+
+/// The value the shell uses to say that an option goes back to its default.
+const EMPTY: &str = "[[EMPTY]]";
+
+fn hyprconfig(a: Args) -> Res<i32> {
+    let file = a.value("--file").map_or_else(|| config().join("hypr/hyprland/shellOverrides/main.lua"), expand);
+    let mut reset: Vec<String> = a.all("--reset").map(|v| v[0].clone()).collect();
+    let mut set = Vec::<(String, String)>::new();
+    for v in a.all("--set") {
+        let (k, v) = (v[0].clone(), v[1].clone());
+        if v == EMPTY {
+            reset.push(k);
+        } else if let Some(old) = set.iter_mut().find(|s| s.0 == k) {
+            old.1 = v;
+        } else {
+            set.push((k, v));
         }
     }
     if set.is_empty() && reset.is_empty() {
-        println!("Error: Must specify at least one key to set or reset.");
-        return Ok(0);
+        return Err("falta alguna clave: --set <clave> <valor> o --reset <clave>".into());
     }
     // A malformed key would leave a Lua file that Hyprland can't load.
-    let valid = Regex::new(r"^[A-Za-z_]\w*(:\w+)*$").unwrap();
+    let valid = Regex::new(r"^[A-Za-z_]\w*(:\w+)*$").expect("expresión fija");
     if let Some(bad) = set.iter().map(|s| &s.0).chain(&reset).find(|k| !valid.is_match(k)) {
         return Err(format!("clave no válida: {bad} (ejemplo: general:gaps_in)"));
     }
@@ -45,7 +47,7 @@ pub fn run(args: Vec<String>) -> Res<i32> {
     let text = match std::fs::read_to_string(&file) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(format!("{}: {e}", file.display())),
+        Err(e) => return Err(fail(&file, e)),
     };
     write(&file, edit(&text, &set, &reset))?;
     reset.sort();
@@ -102,7 +104,9 @@ fn line(key: &str, value: &str) -> String {
 
 /// Numbers and booleans as they are, anything else as a Lua string.
 fn lua(v: &str) -> String {
-    let number = v.parse::<f64>().is_ok() && v.starts_with(|c: char| c.is_ascii_digit() || c == '-' || c == '.') && !v.ends_with(char::is_alphabetic);
+    let number = v.parse::<f64>().is_ok()
+        && v.starts_with(|c: char| c.is_ascii_digit() || c == '-' || c == '.')
+        && !v.ends_with(char::is_alphabetic);
     if number || v == "true" || v == "false" {
         return v.to_owned();
     }

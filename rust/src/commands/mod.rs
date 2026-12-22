@@ -1,0 +1,48 @@
+//! One module per topic. To add a command, add it to the `COMMANDS` of its module; to add a module,
+//! add it to the two lists below.
+use crate::cli::Command;
+
+pub mod ai;
+pub mod colors;
+pub mod emoji;
+pub mod gcloud;
+pub mod gpu;
+pub mod hyprconfig;
+pub mod i18n;
+pub mod image;
+pub mod install;
+pub mod kde;
+pub mod keyring;
+pub mod launch;
+pub mod music;
+pub mod record;
+pub mod session;
+pub mod snip;
+pub mod thumbnails;
+pub mod wallpaper;
+
+/// In the order `liminal --help` shows them.
+const TABLES: &[&[Command]] = &[
+    install::COMMANDS,
+    wallpaper::COMMANDS,
+    colors::COMMANDS,
+    kde::COMMANDS,
+    thumbnails::COMMANDS,
+    image::COMMANDS,
+    hyprconfig::COMMANDS,
+    launch::COMMANDS,
+    record::COMMANDS,
+    music::COMMANDS,
+    emoji::COMMANDS,
+    snip::COMMANDS,
+    session::COMMANDS,
+    keyring::COMMANDS,
+    gpu::COMMANDS,
+    ai::COMMANDS,
+    gcloud::COMMANDS,
+    i18n::COMMANDS,
+];
+
+pub fn all() -> impl Iterator<Item = &'static Command> {
+    TABLES.iter().copied().flatten()
+}

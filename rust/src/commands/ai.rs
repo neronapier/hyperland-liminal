@@ -1,43 +1,75 @@
 //! Small AI helpers: Gemini for translations and wallpaper categories, Ollama for local models.
-use crate::{i18n, image_ops, keyring, util::*};
+use super::{i18n, keyring};
+use crate::{
+    cli::{Args, Command, flag, opt},
+    graphics::image_ops,
+    util::*,
+};
 use base64::{Engine, prelude::*};
 use serde_json::{Value, json};
 use std::{env, io::Cursor, path::Path};
 
 const OLLAMA: &str = "http://localhost:11434";
 
-pub fn run(mut args: Vec<String>) -> Res<i32> {
-    let cmd = if args.is_empty() { String::new() } else { args.remove(0) };
-    match cmd.as_str() {
-        "translate" => translate(args),
-        "categorize-wallpaper" => {
-            let Some(image) = args.first().filter(|a| !a.is_empty()) else {
-                println!("Usage: liminal ai categorize-wallpaper <image_path> [model] [prompt]");
-                println!("Tip: set GEMINI_WALLPAPER_MODEL and/or GEMINI_WALLPAPER_PROMPT to provide defaults.");
-                return Ok(1);
-            };
-            println!("{}", categorize(Path::new(image), args.get(1), args.get(2))?);
+const MODEL: &str = "gemini-2.5-flash";
+
+pub const COMMANDS: &[Command] = &[
+    Command {
+        name: "ai translate",
+        args: "<idioma> [modelo]",
+        about: "Traduce la interfaz con Gemini (GEMINI_MODEL cambia el modelo) y la pone en ese idioma",
+        run: translate,
+        ..Command::BASE
+    },
+    Command {
+        name: "ai categorize-wallpaper",
+        args: "<imagen> [modelo] [petición]",
+        about: "Clasifica un fondo con Gemini; también se usan GEMINI_WALLPAPER_MODEL y GEMINI_WALLPAPER_PROMPT",
+        run: |a| {
+            println!("{}", categorize(Path::new(&a.rest[0]), a.arg(1), a.arg(2))?);
             Ok(0)
-        }
-        "ollama-models" => {
+        },
+        ..Command::BASE
+    },
+    Command {
+        name: "ai ollama-models",
+        about: "Modelos instalados en Ollama, en JSON",
+        run: |_| {
             // Without Ollama there are no models, which is not an error.
             let tags = get_json(&format!("{OLLAMA}/api/tags"), "").unwrap_or_default();
             println!("{}", Value::from(names(&tags)));
             Ok(0)
-        }
-        "loaded-models" => loaded_models(args),
-        "primary-buffer" => primary_buffer(args),
-        _ => Err("uso: liminal ai translate|categorize-wallpaper|ollama-models|loaded-models|primary-buffer".into()),
-    }
-}
+        },
+        ..Command::BASE
+    },
+    Command {
+        name: "ai loaded-models",
+        about: "Modelos que Ollama tiene en memoria y el archivo de cada uno",
+        options: &[
+            flag(&["-j", "--json_output"], "solo imprime JSON; sin conexión, una lista vacía"),
+            opt(&["-p", "--port"], "<puerto>", "puerto de Ollama (11434)"),
+            opt(&["-u", "--ollama_url"], "<url>", "servidor de Ollama (http://localhost)"),
+        ],
+        run: loaded_models,
+        ..Command::BASE
+    },
+    Command {
+        name: "ai primary-buffer",
+        about: "Explica con Ollama el texto seleccionado con el ratón, en una notificación",
+        options: &[opt(&["--model"], "<modelo>", "modelo que responde; por defecto, el que esté en memoria")],
+        needs: &["wl-paste"],
+        notify: true,
+        run: primary_buffer,
+        ..Command::BASE
+    },
+];
 
 fn names(list: &Value) -> Vec<String> {
     list["models"].as_array().into_iter().flatten().filter_map(|m| Some(m["name"].as_str()?.to_owned())).collect()
 }
 
-fn pick(arg: Option<&String>, var: &str, default: &str) -> String {
-    let set = |s: &String| !s.is_empty();
-    arg.cloned().filter(set).or_else(|| env::var(var).ok().filter(set)).unwrap_or_else(|| default.to_owned())
+fn pick(arg: Option<&str>, var: &str, default: &str) -> String {
+    arg.map(str::to_owned).or_else(|| env::var(var).ok()).filter(|s| !s.is_empty()).unwrap_or_else(|| default.to_owned())
 }
 
 /// LIMINAL_GEMINI_URL replaces the server in tests.
@@ -51,7 +83,7 @@ fn gemini(model: &str, body: &Value) -> Res<String> {
     text.map(str::to_owned).ok_or_else(|| "Gemini no devolvió texto".into())
 }
 
-fn categorize(image: &Path, model: Option<&String>, prompt: Option<&String>) -> Res<String> {
+pub fn categorize(image: &Path, model: Option<&str>, prompt: Option<&str>) -> Res<String> {
     let name = image.file_name().unwrap_or_default().to_string_lossy();
     let prompt = pick(prompt, "GEMINI_WALLPAPER_PROMPT", &format!("Categorize the wallpaper. Its file name is {name}"));
     let img = image_ops::open(image)?.to_rgb8();
@@ -74,18 +106,15 @@ fn categorize(image: &Path, model: Option<&String>, prompt: Option<&String>) -> 
             "temperature": 0
         }
     });
-    gemini(&pick(model, "GEMINI_WALLPAPER_MODEL", "gemini-2.5-flash"), &body)
+    gemini(&pick(model, "GEMINI_WALLPAPER_MODEL", MODEL), &body)
 }
 
-fn translate(args: Vec<String>) -> Res<i32> {
-    let Some(locale) = args.first().filter(|a| !a.is_empty()) else {
-        println!("Usage: liminal ai translate <target_locale> [model]");
-        return Ok(1);
-    };
-    if locale.contains('/') {
+fn translate(a: Args) -> Res<i32> {
+    let locale = &a.rest[0];
+    if !locale.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
         return Err(format!("idioma no válido: {locale}"));
     }
-    let result = translate_to(locale, &pick(args.get(1), "GEMINI_MODEL", "gemini-2.5-flash"));
+    let result = translate_to(locale, &pick(a.arg(1), "GEMINI_MODEL", MODEL));
     match &result {
         Ok(file) => say("Translation complete", &format!("Enjoy! In case you wanna refine it, the file is in {file}")),
         Err(e) => say("Translation failed", e),
@@ -98,9 +127,8 @@ fn say(title: &str, body: &str) {
 }
 
 fn translate_to(locale: &str, model: &str) -> Res<String> {
-    i18n::run(["update", "-l", "en_US", "--yes"].map(String::from).to_vec())?;
-    let source = shell_dir().join("translations/en_US.json");
-    let content = std::fs::read_to_string(&source).map_err(|e| format!("{}: {e}", source.display()))?;
+    // Only read: a change in an installed file would make updates leave it alone.
+    let content = i18n::current_texts(&shell_dir())?;
     let prompt = format!(
         "You are to translate the user interface of a **desktop shell**. Given a JSON object of key-value pairs, \
          return a JSON with the same structure, with keys unchanged and values translated to {locale}. \
@@ -140,32 +168,9 @@ fn loaded(base: &str) -> Res<Vec<Value>> {
         .collect())
 }
 
-fn loaded_models(args: Vec<String>) -> Res<i32> {
-    let mut a = Args(args);
-    if a.flag(&["-h", "--help"]) {
-        print!(
-            "
- Lists the models Ollama has loaded.
-
- Usage: liminal ai loaded-models [options]
-
- Options:
-  -j, --json_output        Prints result as a json object. Other output disabled. (Default: false)
-  -p, --port [port number] Specify Ollama Server port (Default: 11434)
-  -u, --ollama_url [url]   Specify Ollama Server URL (Default: http://localhost)
-"
-        );
-        return Ok(0);
-    }
-    let json_out = a.flag(&["-j", "--json_output"]);
-    let port = a.value(&["-p", "--port"])?.unwrap_or("11434".into());
-    let url = a.value(&["-u", "--ollama_url"])?.unwrap_or("http://localhost".into());
-    if let Some(x) = a.0.first() {
-        println!("Unknown option: {x}");
-        return Ok(1);
-    }
-    let base = format!("{url}:{port}");
-    if json_out {
+fn loaded_models(a: Args) -> Res<i32> {
+    let base = format!("{}:{}", a.value("--ollama_url").unwrap_or("http://localhost"), a.number("--port", 11434u16)?);
+    if a.flag("--json_output") {
         println!("{}", Value::from(loaded(&base).unwrap_or_default()));
         return Ok(0);
     }
@@ -195,24 +200,22 @@ If you do not know the answer, simply say 'No info available'. \
 Only respond for the appropriate case and use as little text as possible.\
 The content:";
 
-fn primary_buffer(args: Vec<String>) -> Res<i32> {
-    let mut a = Args(args);
-    let model = a.value(&["--model"])?;
-    if let Some(x) = a.0.first() {
-        println!("Unknown parameter: {x}");
-        return Ok(1);
+fn primary_buffer(a: Args) -> Res<i32> {
+    let text = output("wl-paste", &["-p"]).unwrap_or_default().replace('\n', " ");
+    if text.is_empty() {
+        return Err("no hay texto seleccionado".into());
     }
-    let model = model
+    let model = a
+        .value("--model")
+        .map(str::to_owned)
         .or_else(|| Some(loaded(OLLAMA).ok()?.first()?["model"].as_str()?.to_owned()))
         .unwrap_or("llama3.2".into());
-    let text = output("wl-paste", &["-p"]).unwrap_or_default().replace('\n', " ");
     let text = &text[..text.floor_char_boundary(2000)];
     let body = json!({ "model": model, "prompt": format!("{SELECTION_PROMPT} {text}"), "stream": false });
-    let answer = post_json(&format!("{OLLAMA}/api/generate"), &[], &body, 600)
-        .map(|r| r["response"].as_str().unwrap_or("").to_owned())
-        .unwrap_or_else(|e| e);
+    let reply = post_json(&format!("{OLLAMA}/api/generate"), &[], &body, 600)?;
+    let answer = reply["response"].as_str().filter(|r| !r.trim().is_empty()).ok_or("Ollama no devolvió texto")?;
     let title = if text.chars().count() <= 30 { text } else { "AI Response" };
     // «--»: the selection may start with a dash.
-    quiet("notify-send", &["--app-name=Text selection query", "--expire-time=10000", "--", title, &answer]);
+    quiet("notify-send", &["--app-name=Text selection query", "--expire-time=10000", "--", title, answer]);
     Ok(0)
 }
