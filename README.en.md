@@ -34,8 +34,7 @@ The installation replaces whole directories in `~/.config`, including `~/.config
 ## Limits
 
 - Arch Linux and derivatives only, x86_64.
-<!-- AVISO-ARCH-LIMPIO: quitar cuando la prueba pase -->
-- The full installation has not been tested on a freshly installed Arch yet. Try it in a virtual machine first.
+- The full installation has not been tested on a freshly installed Arch yet. Try it in a virtual machine first. <!-- AVISO-ARCH-LIMPIO: quitar cuando la prueba pase -->
 - It does not install GPU drivers.
 - Some features use internet services. Image search uploads the selected region to uguu.se before opening Google Lens.
 
