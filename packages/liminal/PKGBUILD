@@ -1,0 +1,67 @@
+# Se compila desde este mismo repositorio; build.sh usa una copia limpia de HEAD.
+_repo=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgname=liminal
+pkgver=$(sed -n 's/^version = "\(.*\)"/\1/p' "$_repo/rust/Cargo.toml")
+pkgrel=1
+pkgdesc='hyperland-liminal: Hyprland and Quickshell desktop, installer and tools'
+arch=(x86_64)
+url='https://github.com/neronapier/hyperland-liminal'
+license=('GPL-3.0-or-later AND Apache-2.0 AND MIT AND LGPL-3.0-or-later')
+depends=(
+  # Las primeras, para que pacman no pregunte qué proveedor usar
+  qt6-multimedia-ffmpeg tesseract-data-eng
+  # Paquetes propios de esta misma publicación
+  bibata-modern-classic breeze-plus darkly microtex mpvpaper otf-space-grotesk qt6-avif-image-plugin
+  ttf-google-sans-flex ttf-readex-pro ttf-rubik-vf ttf-twemoji wlogout
+  # Escritorio
+  hypridle hyprland hyprlock hyprpicker hyprsunset kirigami libdbusmenu-gtk3
+  qt6-5compat qt6-base qt6-declarative qt6-imageformats qt6-multimedia qt6-positioning
+  qt6-quicktimeline qt6-sensors qt6-svg qt6-tools qt6-translations qt6-virtualkeyboard qt6-wayland
+  'quickshell>=0.3.2' syntax-highlighting
+  xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-hyprland xdg-desktop-portal-kde
+  # Aplicaciones y ajustes de KDE
+  bluedevil dolphin gnome-keyring kcmutils kdialog networkmanager plasma-nm plasma-systemmonitor
+  polkit-kde-agent systemsettings
+  # Sonido, brillo y sensores
+  bluez brightnessctl cava ddcutil geoclue pavucontrol-qt pipewire-pulse playerctl upower wireplumber
+  # Capturas y entrada
+  cliphist grim hyprshot slurp swappy tesseract wf-recorder wl-clipboard wtype ydotool
+  # Órdenes que llaman QML, Lua, fish y la propia herramienta
+  bash bc coreutils curl dbus eza ffmpeg file findutils fish fuzzel gawk glib2 glibc grep
+  gsettings-desktop-schemas imagemagick jq kconfig libgcc libnotify libqalculate libsecret mpv
+  pacman-contrib procps-ng psmisc sed shadow songrec starship sudo systemd translate-shell util-linux
+  which xdg-user-dirs xdg-utils
+  # Temas y fuentes
+  adw-gtk-theme breeze fontconfig kitty matugen ttf-jetbrains-mono-nerd ttf-material-symbols-variable
+)
+makedepends=(rust)
+optdepends=(
+  'easyeffects: audio effects toggle'
+  'ollama: local AI models'
+  'plasma-browser-integration: Firefox playback position in the media controls'
+)
+_old=(illogical-impulse-{audio,backlight,basic,fonts-themes,hyprland,kde,portal,python,quickshell,screencapture,toolkit,widgets})
+provides=("${_old[@]}")
+conflicts=("${_old[@]}" illogical-impulse-quickshell-git)
+replaces=("${_old[@]}" illogical-impulse-quickshell-git)
+options=(!lto) # Cargo ya hace LTO; el de makepkg rompe el C de ring
+
+build() {
+  cd "$_repo/rust"
+  CARGO_TARGET_DIR="$srcdir/target" cargo build --release --locked
+}
+
+check() {
+  cd "$_repo/rust"
+  CARGO_TARGET_DIR="$srcdir/target" cargo test --release --locked
+}
+
+package() {
+  local share="$pkgdir/usr/share/hyperland-liminal"
+  install -Dm755 "$srcdir/target/release/liminal" -t "$pkgdir/usr/bin/"
+  install -d "$share/dots-extra"
+  cp -r --no-preserve=ownership "$_repo/dots" "$share/"
+  cp -r --no-preserve=ownership "$_repo"/dots-extra/{emacs,fcitx5,fontsets,swaylock} "$share/dots-extra/"
+  chmod -R u=rwX,go=rX "$share"
+  install -Dm644 "$_repo/LICENSE" "$_repo"/licenses/* -t "$pkgdir/usr/share/licenses/$pkgname/"
+}

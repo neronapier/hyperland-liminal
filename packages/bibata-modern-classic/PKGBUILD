@@ -1,0 +1,21 @@
+_old=illogical-impulse-bibata-modern-classic-bin
+pkgname=bibata-modern-classic
+pkgver=2.0.7
+pkgrel=1
+pkgdesc='Bibata Modern Classic cursor theme'
+arch=(any)
+url='https://github.com/ful1e5/Bibata_Cursor'
+license=(GPL-3.0-only)
+provides=($_old)
+conflicts=($_old bibata-cursor-theme bibata-cursor-theme-bin)
+replaces=($_old)
+source=("$pkgname-$pkgver.tar.xz::$url/releases/download/v$pkgver/Bibata-Modern-Classic.tar.xz"
+        "LICENSE-$pkgver::https://raw.githubusercontent.com/ful1e5/Bibata_Cursor/v$pkgver/LICENSE")
+sha256sums=(7d3495864e5bbef02f5e77de760b2905903b63c71495a78ef6306d19a3b556d8
+            fe92c7ac268ce17193b98298336d3793a843a94eba9efc7ad112f9f48ad9b214)
+
+package() {
+  install -d "$pkgdir/usr/share/icons"
+  cp -dr --no-preserve=mode,ownership Bibata-Modern-Classic "$pkgdir/usr/share/icons/"
+  install -Dm644 LICENSE-$pkgver "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

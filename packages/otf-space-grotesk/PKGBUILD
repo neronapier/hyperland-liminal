@@ -1,0 +1,16 @@
+pkgname=otf-space-grotesk
+pkgver=2.0.0
+pkgrel=1
+_commit=7220f5d04813fe83babe76d4fd23e02275021280
+pkgdesc='Proportional sans-serif typeface based on Space Mono'
+arch=(any)
+url='https://github.com/floriankarsten/space-grotesk'
+license=(OFL-1.1)
+source=("$pkgname-$pkgver.tar.gz::$url/archive/$_commit.tar.gz")
+sha256sums=(7f4239f0da766d4c92f93bdde30aa68f3760af1988eb313d3f70e29541e7df3c)
+
+package() {
+  cd space-grotesk-$_commit
+  install -Dm644 fonts/otf/*.otf -t "$pkgdir/usr/share/fonts/OTF/"
+  install -Dm644 OFL.txt -t "$pkgdir/usr/share/licenses/$pkgname/"
+}

@@ -1,0 +1,23 @@
+# Basado en el PKGBUILD de AUR de Haden Collins
+pkgname=wlogout
+pkgver=1.2.2
+pkgrel=1
+pkgdesc='Logout menu for Wayland'
+arch=(x86_64)
+url='https://github.com/ArtsyMacaw/wlogout'
+license=(MIT)
+depends=(cairo gdk-pixbuf2 glib2 gtk-layer-shell gtk3)
+makedepends=(meson scdoc)
+backup=(etc/wlogout/{layout,style.css})
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/$pkgver.tar.gz")
+sha256sums=(4c9204bfa19c73f51176c94c67711f54f3e393301c0809c61ae379054060fa46)
+
+build() {
+  arch-meson $pkgname-$pkgver build
+  meson compile -C build
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir"
+  install -Dm644 $pkgname-$pkgver/LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+}

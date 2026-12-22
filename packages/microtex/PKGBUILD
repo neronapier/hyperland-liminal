@@ -1,0 +1,38 @@
+_old=illogical-impulse-microtex-git
+_commit=e8c6e58b1306119e51297b02f0b449fa7300416d
+pkgname=microtex
+pkgver=0.r20260605
+pkgrel=1
+pkgdesc='LaTeX formula renderer (command line only, SVG output)'
+arch=(x86_64)
+url='https://github.com/end-4/MicroTeX'
+# Código MIT; las fuentes de res/ tienen licencias propias, incluidas en el paquete
+license=('MIT AND OFL-1.1 AND GPL-3.0-or-later AND LicenseRef-Knuth AND LicenseRef-dsrom')
+depends=(cairomm fontconfig pangomm tinyxml2)
+makedepends=(cmake ninja)
+provides=($_old)
+conflicts=($_old microtex-git)
+replaces=($_old)
+source=("$pkgname-${_commit::12}.tar.gz::$url/archive/$_commit.tar.gz"
+        headless.patch)
+sha256sums=(c8513c9fc6bc2f8e09fcc7364dd0e8ef3deb9a044bb3b1ba17199998aa249094
+            4bb317fa4456cbe7de2ac77cb9c8d531e0f4f6fd5970b7bc6ed64ffa8a596fbc)
+
+prepare() {
+  patch -d MicroTeX-$_commit -Np1 -i ../headless.patch
+}
+
+build() {
+  cmake -B build -S MicroTeX-$_commit -G Ninja -DCMAKE_BUILD_TYPE=None -DHAVE_LOG=OFF
+  cmake --build build
+}
+
+package() {
+  install -Dm755 build/LaTeX -t "$pkgdir/opt/MicroTeX/"
+  cp -r build/res "$pkgdir/opt/MicroTeX/"
+  local l="$pkgdir/usr/share/licenses/$pkgname"
+  cd MicroTeX-$_commit
+  install -Dm644 LICENSE res/fonts/licences/* -t "$l/"
+  install -Dm644 res/cyrillic/LICENSE "$l/LICENSE-cyrillic"
+  install -Dm644 res/greek/LICENSE "$l/LICENSE-greek"
+}
