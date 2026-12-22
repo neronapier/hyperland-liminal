@@ -17,7 +17,7 @@ Las opciones, la salida estándar y los códigos de salida son los del script an
 | `thumbnails [opciones]` | thumbnails.rs | thumbnails/* |
 | `hyprconfig [opciones]` | hyprconfig.rs | hyprland/hyprconfigurator.py |
 | `ai translate\|categorize-wallpaper\|ollama-models\|loaded-models\|primary-buffer` | ai.rs | scripts/ai/*, hypr scripts/ai/* |
-| `gcloud token <clave>` | gcloud.rs | services/gCloud/token_from_key.py |
+| `gcloud token` (clave en `SERVICE_KEY_CONTENT`) | gcloud.rs | services/gCloud/token_from_key.py |
 | `keyring is-unlocked\|lookup\|unlock` | keyring.rs | keyring/*.sh |
 | `music recognize [-i -t -s]` | desktop.rs | recognize-music.sh |
 | `record [opciones]` | desktop.rs | videos/record.sh |

@@ -1155,7 +1155,7 @@ fn doctor(t: &Tree) -> Res<i32> {
     let os = fs::read_to_string("/etc/os-release").unwrap_or_default();
     let id = os.lines().find_map(|l| l.strip_prefix("ID=")).unwrap_or("desconocido");
     println!("sistema: {}, núcleo {}", id.trim_matches('"'), output("uname", &["-r"]).unwrap_or_default());
-    for p in ["hyperland-liminal", "hyprland", "quickshell", "qt6-base", "matugen"] {
+    for p in ["liminal", "hyprland", "quickshell", "qt6-base", "matugen"] {
         println!("paquete: {}", output("pacman", &["-Q", p]).unwrap_or_else(|| format!("{p} (no instalado)")));
     }
 

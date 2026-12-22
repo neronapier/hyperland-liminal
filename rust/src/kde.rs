@@ -38,15 +38,6 @@ pub fn run(args: Vec<String>) -> Res<i32> {
     Ok(0)
 }
 
-/// Applies the generated colours to KDE/Qt apps. Called after a wallpaper change.
-pub fn apply() -> Res {
-    let chosen = setting_str("appearance.palette.type");
-    if VARIANTS.contains(&chosen.as_str()) {
-        return apply_variant(&chosen);
-    }
-    apply_variant(colors::scheme_for(Path::new(&setting_str("background.wallpaperPath"))))
-}
-
 /// Same as `apply`, with the scheme already chosen (`scheme-...`, or empty for the default).
 pub fn apply_variant(variant: &str) -> Res {
     if !variant.is_empty() && !VARIANTS.contains(&variant) {

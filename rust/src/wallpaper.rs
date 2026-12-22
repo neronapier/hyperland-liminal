@@ -327,24 +327,15 @@ fn offer_upscale(image: &Path) {
     }
 }
 
-/// Whether video wallpapers can work; offers to install what they need.
+/// Whether video wallpapers can work. Both tools are dependencies of our package.
 fn video_tools() -> bool {
-    let tools = ["mpvpaper", "ffmpeg"];
-    let missing: Vec<&str> = tools.into_iter().filter(|t| which(t).is_none()).collect();
+    let missing: Vec<&str> = ["mpvpaper", "ffmpeg"].into_iter().filter(|t| which(t).is_none()).collect();
     if missing.is_empty() {
         return true;
     }
-    let list = missing.join(" ");
-    println!("Missing deps: {list}\nArch: sudo pacman -S {list}");
-    let body = format!("Missing dependencies: {list}");
-    let title = "Can't switch to video wallpaper";
-    let args = ["-a", APP, "-c", "im.error", "-A", "install_arch=Install (Arch)", title, &body];
-    if output("notify-send", &args).as_deref() == Some("install_arch") {
-        quiet("kitty", &[&["-1", "sudo", "pacman", "-S"], &missing[..]].concat());
-        if tools.iter().all(|t| which(t).is_some()) {
-            notify(APP, APP, "Alright, try again!");
-        }
-    }
+    let body = format!("Missing programs: {}. Reinstall hyperland-liminal to get them back", missing.join(" "));
+    eprintln!("{body}");
+    notify(APP, "Can't switch to video wallpaper", &body);
     false
 }
 
