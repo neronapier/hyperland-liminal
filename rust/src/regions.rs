@@ -305,7 +305,7 @@ pub fn search(img: &Img, k: i32, step: i32, sigma: f64, quality: bool) -> BTreeS
     if quality {
         let gray = img.gray();
         let hue = images[0].px.iter().copied().step_by(3).collect();
-        let rgi = img.px.chunks_exact(3).zip(&gray.px).flat_map(|(p, &i)| [p[0], p[1], i]).collect();
+        let rgi = img.px.as_chunks::<3>().0.iter().zip(&gray.px).flat_map(|(p, &i)| [p[0], p[1], i]).collect();
         images.extend([gray, Img { c: 1, px: hue, ..*img }, Img { px: rgi, ..*img }]);
     }
     let results: Vec<BTreeSet<Rect>> = std::thread::scope(|sc| {

@@ -43,12 +43,11 @@ liminal doctor                 diagnóstico, sin datos privados
 const TMP: &str = ".liminal-tmp";
 const FISH_CONFD: &str = ".config/fish/conf.d";
 const LOCK_COLORS: &str = ".config/hypr/hyprlock/colors.conf";
-/// Rewritten by the shell itself: a `.new` next to them would be noise.
-const GENERATED: [&str; 5] = [
+/// Rewritten by the shell itself (colours and the options chosen in its settings): the ones in use stay.
+const GENERATED: [&str; 4] = [
     LOCK_COLORS,
     ".config/hypr/hyprland/colors.lua",
     ".config/hypr/hyprland/shellOverrides/main.lua",
-    ".config/hypr/custom/scripts/__restore_video_wallpaper.sh",
     ".config/fuzzel/fuzzel_theme.ini",
 ];
 
@@ -307,8 +306,11 @@ fn copy(from: &Path, to: &Path, keep_link: bool) -> Res {
     } else {
         fs::copy(from, &tmp).map(|_| ())
     }
-    .map_err(|e| fail(from, e))?;
-    fs::rename(&tmp, to).map_err(|e| fail(to, e))
+    .and_then(|()| fs::rename(&tmp, to))
+    .map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("no se pudo copiar {} a {}: {e}", from.display(), to.display())
+    })
 }
 
 fn list(title: &str, v: &[PathBuf]) {
@@ -641,8 +643,9 @@ impl Tree {
                     continue;
                 }
                 let now = look(&p)?;
-                // Regenerated from the wallpaper.
-                if rel == Path::new(LOCK_COLORS) && now != Now::Missing {
+                let generated = GENERATED.iter().any(|g| rel == Path::new(g));
+                // Before the first installation they could be from another desktop.
+                if now != Now::Missing && (rel == Path::new(LOCK_COLORS) || generated && !self.first) {
                     continue;
                 }
                 let theirs = r.mode == Mode::Own
@@ -817,6 +820,9 @@ fn install(mut t: Tree, skip: &Skip, with_files: bool, with_setups: bool) -> Res
             }
         }
     }
+    if !t.dry {
+        advice(&old_references());
+    }
     if with_setups && !setups(&t, with_files && !skip.misc)? {
         code = 1;
     }
@@ -853,7 +859,110 @@ fn update(mut t: Tree) -> Res<i32> {
         reload();
     }
     t.report();
+    advice(&old_references());
     Ok(if t.blocked.is_empty() { 0 } else { 1 })
+}
+
+// ---------------------------------------------------------------- scripts of older versions
+
+/// Scripts that `liminal` replaces, by file name.
+const REPLACED: [(&str, &str); 38] = [
+    ("switchwall.sh", "wallpaper"),
+    ("random_konachan_wall.sh", "wallpaper random konachan"),
+    ("random_osu_wall.sh", "wallpaper random osu"),
+    ("__restore_video_wallpaper.sh", "wallpaper restore"),
+    ("generate_colors_material.py", "colors generate"),
+    ("scheme_for_image.py", "colors scheme-for"),
+    ("applycolor.sh", "colors apply"),
+    ("material-code-set-color.sh", "colors apply"),
+    ("kde-material-you-colors-wrapper.sh", "kde"),
+    ("find-regions-venv.sh", "image regions"),
+    ("find_regions.py", "image regions"),
+    ("least-busy-region-venv.sh", "image least-busy"),
+    ("least_busy_region.py", "image least-busy"),
+    ("text-color-venv.sh", "image text-color"),
+    ("text_color.py", "image text-color"),
+    ("generate-thumbnails-magick.sh", "thumbnails"),
+    ("thumbgen-venv.sh", "thumbnails"),
+    ("thumbgen.py", "thumbnails"),
+    ("hyprconfigurator.py", "hyprconfig"),
+    ("gemini-translate.sh", "ai translate"),
+    ("gemini-categorize-wallpaper.sh", "ai categorize-wallpaper"),
+    ("show-installed-ollama-models.sh", "ai ollama-models"),
+    ("show-loaded-ollama-models.sh", "ai loaded-models"),
+    ("primary-buffer-query.sh", "ai primary-buffer"),
+    ("token-from-key-venv.sh", "gcloud token"),
+    ("token_from_key.py", "gcloud token"),
+    ("is_unlocked.sh", "keyring is-unlocked"),
+    ("try_lookup.sh", "keyring lookup"),
+    ("unlock.sh", "keyring unlock"),
+    ("recognize-music.sh", "music recognize"),
+    ("record.sh", "record"),
+    ("clean-gpu.sh", "gpu clean"),
+    ("fuzzel-emoji.sh", "emoji"),
+    ("launch_first_available.sh", "launch"),
+    ("snip_to_search.sh", "snip-search"),
+    ("start_geoclue_agent.sh", "geoclue-agent"),
+    ("status.sh", "lock status"),
+    ("check-capslock.sh", "lock capslock"),
+];
+
+/// Places in the user's own files that run a script of ours that is gone, with what to use instead.
+fn old_references() -> Vec<String> {
+    let mut out = vec![];
+    let mut own = vec!["illogical-impulse/config.json".to_owned()];
+    for dir in ["hypr", "hypr/custom", "fish/conf.d"] {
+        let names = children(&config().join(dir)).unwrap_or_default();
+        own.extend(names.iter().filter(|n| [".lua", ".conf", ".fish"].iter().any(|e| n.ends_with(e))).map(|n| format!("{dir}/{n}")));
+    }
+    for rel in own {
+        let file = config().join(&rel);
+        // Only versions from before the change to Lua read these.
+        if let Some(name) = rel.strip_prefix("hypr/custom/").and_then(|n| n.strip_suffix(".conf")) {
+            if !file.with_extension("lua").exists() {
+                out.push(format!("{}: Hyprland ya no lo lee; pasa su contenido a {name}.lua", file.display()));
+            }
+            continue;
+        }
+        let text = fs::read_to_string(&file).unwrap_or_default();
+        out.extend(references(&text, |p| config().join(p).exists()).into_iter().filter_map(|(line, name, new)| {
+            // The shell translates these by itself.
+            let translated = name == "launch_first_available.sh" && (rel.ends_with("/variables.lua") || rel.ends_with(".json"));
+            let new = new.map_or("ya no existe y no tiene equivalente".into(), |n| format!("usa «liminal {n}»"));
+            (!translated).then(|| format!("{}:{line}: {name}: {new}", file.display()))
+        }));
+    }
+    out
+}
+
+/// (line, script, command that replaces it) of the scripts of ours named in a text that do not exist.
+fn references(text: &str, exists: impl Fn(&str) -> bool) -> Vec<(usize, String, Option<&'static str>)> {
+    // By folder too: the user may have scripts with the same names elsewhere.
+    let script = regex::Regex::new(concat!(
+        r"(?:hypr/hyprland/scripts|hypr/hyprlock|hypr/custom/scripts|matugen/templates/kde",
+        r"|quickshell/(?:ii|\$qsConfig|\$\{qsConfig\})/(?:scripts|services/gCloud|translations/tools))",
+        r"/[\w./-]*\.(?:sh|py)\b"
+    ))
+    .expect("expresión fija");
+    let mut out = vec![];
+    for (i, l) in text.lines().enumerate().filter(|(_, l)| !["#", "--"].iter().any(|c| l.trim_start().starts_with(c))) {
+        for path in script.find_iter(l).map(|m| m.as_str()) {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            // This one is in the user's folder and is still there, but it plays the video of back then.
+            let stale = name == "__restore_video_wallpaper.sh";
+            if stale || !exists(&path.replace("${qsConfig}", "ii").replace("$qsConfig", "ii")) {
+                out.push((i + 1, name.to_owned(), REPLACED.iter().find(|r| r.0 == name).map(|r| r.1)));
+            }
+        }
+    }
+    out
+}
+
+fn advice(old: &[String]) {
+    if !old.is_empty() {
+        println!("\nATENCIÓN: estos archivos tuyos usan cosas de versiones anteriores que ya no funcionan. Corrígelos a mano:");
+        old.iter().for_each(|l| println!("  {l}"));
+    }
 }
 
 // ---------------------------------------------------------------- system
@@ -1197,6 +1306,9 @@ fn doctor(t: &Tree) -> Res<i32> {
     println!("instalación: {} archivos, {} modificados, {} borrados", t.installed.len(), changed.len(), gone.len());
     list("modificados (los colores y ajustes que cambia la interfaz son normales):", &changed);
     list("borrados:", &gone);
+    let old = old_references();
+    bad |= !old.is_empty();
+    advice(&old);
     if state().join("quickshell/.venv/pyvenv.cfg").exists() {
         println!("queda el entorno de Python antiguo; «liminal install» lo retira");
     }
@@ -1230,6 +1342,21 @@ mod tests {
         let t = "[A]\nwidgetStyle=x\n[KDE]\nother=1\nwidgetStyle = Darkly\n";
         assert_eq!(ini_value(t, "KDE", "widgetStyle").as_deref(), Some("Darkly"));
         assert_eq!(ini_value(t, "B", "widgetStyle"), None);
+    }
+
+    #[test]
+    fn old_scripts_are_found() {
+        let text = "\
+exec ~/.config/quickshell/$qsConfig/scripts/videos/record.sh --sound
+-- exec ~/.config/quickshell/ii/scripts/videos/record.sh
+exec ~/bin/record.sh
+cmd[update:250] ${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprlock/status.sh
+a ~/.config/hypr/custom/scripts/__restore_video_wallpaper.sh; ~/.config/hypr/hyprland/scripts/mio.sh
+~/.config/hypr/custom/scripts/mio.sh";
+        let found = references(text, |p| ["hypr/hyprlock/status.sh", "hypr/custom/scripts/mio.sh"].contains(&p));
+        let found: Vec<_> = found.iter().map(|(l, n, c)| (*l, n.as_str(), *c)).collect();
+        let restore = (5, "__restore_video_wallpaper.sh", Some("wallpaper restore"));
+        assert_eq!(found, [(1, "record.sh", Some("record")), restore, (5, "mio.sh", None)]);
     }
 
     #[test]

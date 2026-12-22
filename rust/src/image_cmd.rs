@@ -271,7 +271,7 @@ fn least_busy(mut a: Args) -> Res<i32> {
 /// Centre of the largest of three k-means clusters, ignoring almost black pixels.
 fn dominant(img: &Img) -> [u8; 3] {
     let mut count: HashMap<[u8; 3], f64> = HashMap::new();
-    for p in img.px.chunks_exact(3) {
+    for p in img.px.as_chunks::<3>().0.iter() {
         *count.entry([p[0], p[1], p[2]]).or_default() += 1.0;
     }
     if count.keys().any(|c| c.iter().any(|&v| v > 10)) {
@@ -340,13 +340,13 @@ fn text_color(bytes: &[u8]) -> String {
     });
     let dist = |p: &[u8]| (0..3).map(|c| (p[c] as i32 - background[c] as i32).pow(2) as usize).sum::<usize>();
     let mut far = vec![0usize; 3 * 255 * 255 + 1];
-    img.px.chunks_exact(3).for_each(|p| far[dist(p)] += 1);
+    img.px.as_chunks::<3>().0.iter().for_each(|p| far[dist(p)] += 1);
     // 95th percentile of the distance, interpolated like NumPy.
     let pos = 0.95 * (img.w * img.h - 1) as f64;
     let (a, b) = (nth(&far, pos as usize) as f64, nth(&far, pos.ceil() as usize) as f64);
     let limit = a.sqrt() + (b.sqrt() - a.sqrt()) * pos.fract();
     let mut hist = vec![vec![0usize; 256]; 3];
-    for p in img.px.chunks_exact(3).filter(|p| (dist(p) as f64).sqrt() >= limit) {
+    for p in img.px.as_chunks::<3>().0.iter().filter(|p| (dist(&p[..]) as f64).sqrt() >= limit) {
         (0..3).for_each(|c| hist[c][p[c] as usize] += 1);
     }
     let text = [0, 1, 2].map(|c| {

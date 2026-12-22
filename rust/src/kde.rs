@@ -44,8 +44,7 @@ pub fn apply_variant(variant: &str) -> Res {
         return Err(format!("variante de esquema desconocida: {variant}"));
     }
     // Quick wallpaper changes overlap; taking turns and reading the colour afterwards lets the last one win.
-    let runtime = env::var_os("XDG_RUNTIME_DIR").map_or_else(env::temp_dir, PathBuf::from);
-    let _turn = fs::File::create(runtime.join("liminal-kde.lock")).and_then(|f| f.lock().map(|()| f));
+    let _turn = lock("kde");
 
     let source = fs::read_to_string(generated().join("color.txt")).unwrap_or_default().replace('\n', "");
     if source.is_empty() {
@@ -380,9 +379,11 @@ fn apply_scheme(dark: bool) {
     }
 }
 
+type Keys = Vec<(String, Option<String>)>;
+
 /// Minimal KDE-style configuration file: keeps order, drops comments.
 #[derive(Default)]
-struct Ini(Vec<(String, Vec<(String, Option<String>)>)>);
+struct Ini(Vec<(String, Keys)>);
 
 impl Ini {
     fn read(path: &Path) -> Self {
@@ -406,7 +407,7 @@ impl Ini {
         ini
     }
 
-    fn section(&mut self, name: &str) -> &mut Vec<(String, Option<String>)> {
+    fn section(&mut self, name: &str) -> &mut Keys {
         let i = self.0.iter().position(|s| s.0 == name).unwrap_or_else(|| {
             self.0.push((name.to_owned(), vec![]));
             self.0.len() - 1

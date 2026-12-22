@@ -170,19 +170,27 @@ fn emoji(mode: &str) -> Res<i32> {
 }
 
 /// Starts the first command that is installed. Each one is a command line such as
-/// `kitty -1 nvim` or `command -v nvim && kitty -1 nvim`.
+/// `kitty -1 nvim` or `command -v nvim && kitty -1 nvim`. They are written by the user, so
+/// whatever needs a shell (pipes, `;`, builtins…) goes to one.
 fn launch(commands: &[String]) -> Res<i32> {
     for line in commands.iter().filter(|c| !c.trim().is_empty()) {
-        let Some(steps) = parse(line) else {
-            eprintln!("liminal launch: sintaxis no admitida: {line}");
-            continue;
-        };
-        let Some((last, checks)) = steps.split_last() else { continue };
         let installed = |c: &String| if c.contains('/') { is_exec(Path::new(c)) } else { which(c).is_some() };
-        let checks_ok = checks.iter().all(|s| matches!(s.as_slice(), [a, b, c] if a == "command" && b == "-v" && installed(c)));
-        if checks_ok && installed(&last[0]) {
-            let args: Vec<&str> = last[1..].iter().map(String::as_str).collect();
-            detach(&last[0], &args);
+        let steps = parse(line).unwrap_or_default();
+        if let Some((last, checks)) = steps.split_last()
+            && checks.iter().all(|s| s.len() == 3 && s[0] == "command" && s[1] == "-v")
+        {
+            if checks.iter().all(|s| installed(&s[2])) && installed(&last[0]) {
+                let args: Vec<&str> = last[1..].iter().map(String::as_str).collect();
+                detach(&last[0], &args);
+                return Ok(0);
+            }
+            if !checks.is_empty() {
+                continue;
+            }
+        }
+        let first = line.split_whitespace().next().unwrap_or_default();
+        if quiet("sh", &["-c", &format!("command -v {first}")]) {
+            detach("sh", &["-c", line]);
             return Ok(0);
         }
     }

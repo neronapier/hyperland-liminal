@@ -35,6 +35,8 @@ pub fn run(args: Vec<String>) -> Res<i32> {
         println!("Error: Must specify at least one key to set or reset.");
         return Ok(0);
     }
+    // The shell changes several options at once, each with its own process.
+    let _turn = lock("hyprconfig");
     let text = match std::fs::read_to_string(&file) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
