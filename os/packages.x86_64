@@ -38,10 +38,15 @@ btrfs-progs
 cryptsetup
 dosfstools
 e2fsprogs
+edk2-shell
 efibootmgr
+f2fs-tools
 gptfdisk
+grub
+limine
 ntfsprogs
 parted
 squashfs-tools
+xfsprogs
 # Máquinas virtuales
 qemu-guest-agent
