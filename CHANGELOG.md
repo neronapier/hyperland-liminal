@@ -2,7 +2,35 @@
 
 Cambios de hyperland-liminal respecto a [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland), commit `21733c3`.
 
-## 22 de diciembre de 2026
+## 0.1.0: Rust y paquetes propios (22 de diciembre de 2026)
+
+### Cambiado
+
+- **Un solo programa, `liminal`,** escrito en Rust, sustituye a los scripts de Python y Bash de la interfaz, de Hyprland y de hyprlock, y al instalador. El código está en `rust/`.
+- **Sin entorno de Python.** Desaparecen `~/.local/state/quickshell/.venv` y sus 33 bibliotecas; si vienes de una versión anterior, `liminal install` borra ese entorno.
+- **Sin AUR.** Los paquetes que Arch no tiene en sus repositorios se preparan con los PKGBUILD de `packages/` y se descargan de las publicaciones de este repositorio. `install.sh` comprueba su SHA-256.
+- Un paquete, `liminal`, sustituye a los metapaquetes `illogical-impulse-*`.
+- La instalación muestra un resumen de los cambios y pregunta dos veces, una por los archivos y otra por el sistema, en lugar de confirmar orden por orden.
+- La copia de seguridad ya no es una pregunta: se hace siempre, salvo con `--skip-backup`.
+- `mpvpaper`, para los fondos de vídeo, se instala con el resto.
+- `plasma-browser-integration` pasa a ser opcional y no se instala.
+- `gnome-desktop-4` deja de ser necesario: las miniaturas las genera `liminal`.
+
+### Añadido
+
+- `liminal update`, que aplica la versión nueva sin tocar los archivos que hayas modificado.
+- `liminal uninstall`, que solo borra archivos instalados sin modificar y puede recuperar la copia de seguridad.
+- `liminal doctor`, un diagnóstico para adjuntar al informar de un fallo.
+- `--dry-run`, para ver los cambios sin hacerlos.
+
+### Eliminado
+
+- `./setup`, `./diagnose` y `sdata/`, con los archivos para Fedora, Gentoo y Nix.
+- Las opciones `--skip-sysupdate`, `--skip-plasmaintg`, `--skip-alldeps`, `--skip-allgreeting`, `--clean`, `--exp-files`, `--via-nix` e `--ignore-outdate`, y las órdenes `exp-update` y `exp-merge`.
+
+## Primera publicación (22 de diciembre de 2026)
+
+Algunos puntos describen el instalador anterior, que la 0.1.0 sustituye.
 
 ### Corregido
 

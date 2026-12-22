@@ -34,28 +34,29 @@
 <ul><li>Arch Linux o una derivada con <code class="nb">pacman</code>, como EndeavourOS o CachyOS, en un equipo x86_64.</li>
 <li>Un usuario normal con permiso para usar <code class="nb">sudo</code>. El instalador se niega a ejecutarse como root.</li>
 <li>Los controladores de tu tarjeta gráfica ya instalados. Este proyecto no los toca.</li>
-<li>Conexión a internet. Si falta <code class="nb">yay</code>, el instalador lo descarga y lo instala.</li></ul>
-<p>La instalación completa de paquetes aún no se ha probado en un Arch recién instalado. Pruébala antes en una máquina virtual.</p>
-<p>Ocho paquetes vienen de AUR y MicroTeX se compila en tu equipo. Casi todo lo demás llega ya compilado de los repositorios oficiales; el cursor Bibata y la fuente Google Sans Flex se descargan de GitHub.</p></section>
+<li>Conexión a internet y <code class="nb">curl</code>.</li></ul>
+<!-- AVISO-ARCH-LIMPIO: quitar cuando la prueba pase -->
+<p>La instalación completa aún no se ha probado en un Arch recién instalado. Pruébala antes en una máquina virtual.</p>
+<p>No se usa AUR ni se compila nada en tu equipo. Los paquetes que Arch no incluye se descargan de las <a href="https://github.com/neronapier/hyperland-liminal/releases/latest">publicaciones del proyecto</a>; los demás, de los repositorios oficiales.</p></section>
 <section id="instalar"><h2>Instalación</h2>
 <p>Abre una terminal y ejecuta este comando, que funciona igual en bash, zsh y fish:</p>
 <div class="cmd"><code>bash -c &quot;$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)&quot;</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
-<p>El comando clona el repositorio en <code>~/.local/share/hyperland-liminal</code> y lanza <code class="nb">./setup install</code>. Después ocurre esto:</p>
-<ol><li><strong>Elige cuánto quieres confirmar.</strong> Con <code class="nb">y</code>, la opción por defecto, pregunta antes de cada comando. Con <code class="nb">n</code> los ejecuta todos seguidos.</li>
-<li><strong>Dependencias.</strong> Actualiza el sistema con <code class="nb">pacman -Syu</code> e instala los paquetes en una sola transacción. También ofrece <code>plasma-browser-integration</code>, que muestra en el control multimedia la duración de lo que suena en Firefox; sin KDE arrastra unos 600 MiB.</li>
-<li><strong>Permisos y servicios.</strong> Añade tu usuario a los grupos <code class="nb">video</code>, <code class="nb">i2c</code> e <code class="nb">input</code>, y activa Bluetooth y ydotool.</li>
-<li><strong>Copia de seguridad.</strong> Te ofrece guardar en <code>~/ii-original-dots-backup</code> las carpetas que va a reemplazar. Acéptalo la primera vez.</li>
-<li><strong>Archivos.</strong> Copia la configuración a <code class="nb">~/.config</code>.</li></ol>
-<p class="note">En el modo sin preguntas la copia de seguridad se hace sola, pero únicamente si <code>~/ii-original-dots-backup</code> todavía no existe.</p>
+<p>El comando hace esto:</p>
+<ol><li><strong>Descarga.</strong> Obtiene los paquetes del proyecto y comprueba su SHA-256. Si alguno no coincide, termina sin instalar nada.</li>
+<li><strong>Paquetes.</strong> Actualiza el sistema con <code class="nb">pacman -Syu</code> e instala los paquetes. Si vienes de illogical-impulse, pacman pregunta si quieres retirar los paquetes antiguos en conflicto: responde que sí.</li>
+<li><strong>Archivos.</strong> Ejecuta <code class="nb">liminal install</code>, que muestra un resumen y pregunta antes de copiar la configuración a <code class="nb">~/.config</code>. Lo que sustituye se guarda en <code>~/ii-original-dots-backup</code>.</li>
+<li><strong>Permisos y servicios.</strong> Enumera los cambios y vuelve a preguntar. Añade tu usuario a los grupos <code class="nb">video</code>, <code class="nb">i2c</code> e <code class="nb">input</code>, y activa Bluetooth y ydotool.</li></ol>
+<p class="note">Si respondes que no a los archivos, los paquetes quedan instalados y tu configuración no cambia. Puedes seguir más tarde con <code class="nb">liminal install</code>.</p>
 <h3>Opciones</h3>
-<p>Se añaden al final del mismo comando, después de <code class="nb">--</code>. Por ejemplo, para instalar solo lo esencial y no actualizar el sistema:</p>
-<div class="cmd"><code>bash -c &quot;$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)&quot; -- <span class="nb">--core</span> <span class="nb">--skip-sysupdate</span></code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
+<p>Se añaden al final del mismo comando, después de <code class="nb">--</code>. Por ejemplo, para copiar solo lo esencial:</p>
+<div class="cmd"><code>bash -c &quot;$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)&quot; -- <span class="nb">--core</span></code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
 <table class="k"><thead><tr><th scope="col">Opción</th><th scope="col">Efecto</th></tr></thead><tbody>
-<tr><td><code class="nb">--core</code></td><td>No instala la integración con Plasma ni copia la configuración de Fish, fontconfig y otros programas (kitty, foot, mpv…).</td></tr>
-<tr><td><code class="nb">--skip-sysupdate</code></td><td>Omite <code class="nb">pacman -Syu</code>.</td></tr>
+<tr><td><code class="nb">--core</code></td><td>Copia solo Quickshell, Hyprland y los iconos. No toca Fish, fontconfig ni otros programas (kitty, foot, mpv…).</td></tr>
 <tr><td><code class="nb">--skip-fish</code></td><td>Respeta tu configuración de Fish.</td></tr>
-<tr><td><code class="nb">--skip-backup</code></td><td>No ofrece copia de seguridad.</td></tr>
-<tr><td><code class="nb">--help</code></td><td>Lista todas las opciones y termina.</td></tr></tbody></table></section>
+<tr><td><code class="nb">--skip-backup</code></td><td>No guarda copia de lo que sustituye.</td></tr>
+<tr><td><code class="nb">--force</code></td><td>No pregunta nada.</td></tr>
+<tr><td><code class="nb">--dry-run</code></td><td>Instala los paquetes, pero solo muestra lo que haría con tu configuración.</td></tr></tbody></table>
+<p>Con todo instalado, <code class="nb">liminal install --help</code> muestra la lista completa.</p></section>
 <section id="primer-inicio"><h2>Primer inicio</h2>
 <ol><li>Cierra la sesión. Así también se aplican los grupos nuevos de tu usuario.</li>
 <li>En la pantalla de inicio de sesión elige <strong>Hyprland</strong>. No elijas la entrada que menciona UWSM.</li>
@@ -71,7 +72,7 @@
 <h3>Archivo config.json</h3>
 <p>Los ajustes se guardan en <code>~/.config/illogical-impulse/config.json</code>. Contiene también opciones que la aplicación no muestra.</p>
 <h3>Configuración de Hyprland</h3>
-<p>Escribe tus cambios en <code class="nb">~/.config/hypr/custom/</code>. El instalador no sobrescribe esa carpeta si ya existe. En cambio, <code>~/.config/hypr/hyprland/</code> se reemplaza en cada actualización.</p>
+<p>Escribe tus cambios en <code class="nb">~/.config/hypr/custom/</code>. La instalación no toca esa carpeta si ya existe. En cambio, <code>~/.config/hypr/hyprland/</code> se reemplaza al repetirla.</p>
 <table class="k"><thead><tr><th scope="col">Archivo</th><th scope="col">Para qué sirve</th></tr></thead><tbody>
 <tr><td><code class="nb">general.lua</code></td><td>Monitores, HDR y opciones generales</td></tr>
 <tr><td><code class="nb">keybinds.lua</code></td><td>Tus atajos</td></tr>
@@ -81,29 +82,31 @@
 <tr><td><code class="nb">env.lua</code></td><td>Variables de entorno</td></tr></tbody></table>
 <p>Para fijar la resolución de un monitor, añade a <code class="nb">general.lua</code> una línea como esta, con el nombre que muestra <code class="nb">hyprctl monitors</code>:</p>
 <div class="cmd"><code>hl.monitor({ output = &quot;HDMI-A-1&quot;, mode = &quot;2560x1440@144&quot;, position = &quot;auto&quot;, scale = 1 })</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
-<p class="note">Si vienes de illogical-impulse y ya tenías la carpeta <code class="nb">custom</code>, no recibirás los ajustes de HDR ni los de juegos a 30 FPS. Cópialos de <code class="nb">general.lua</code> y <code class="nb">rules.lua</code>, en <code>~/.local/share/hyperland-liminal/dots/.config/hypr/custom/</code>.</p></section>
+<p class="note">Si vienes de illogical-impulse y ya tenías la carpeta <code class="nb">custom</code>, no recibirás los ajustes de HDR ni los de juegos a 30 FPS. Cópialos de <code class="nb">general.lua</code> y <code class="nb">rules.lua</code>, en <code>/usr/share/hyperland-liminal/dots/.config/hypr/custom/</code>.</p></section>
 <section id="actualizar"><h2>Actualización</h2>
-<p>Ejecuta otra vez el comando de instalación. Descarga los cambios del repositorio y repite los pasos.</p>
+<p>Ejecuta otra vez el comando de instalación. Descarga la última publicación y repite los pasos.</p>
 <div class="cmd"><code>bash -c &quot;$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)&quot;</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
 <ul><li><strong>Se conservan</strong> <code class="nb">~/.config/hypr/custom/</code> y <code class="nb">config.json</code>.</li>
-<li><strong>Se reemplazan</strong> <code class="nb">~/.config/quickshell</code>, <code>~/.config/hypr/hyprland</code> y, salvo que uses <code class="nb">--core</code>, las carpetas de programas como kitty o foot. Se borran los archivos que hayas añadido dentro.</li>
-<li><strong>Quedan a tu elección</strong> <code class="nb">hyprlock.conf</code> e <code class="nb">hypridle.conf</code>: la versión nueva se guarda al lado, con la terminación <code class="nb">.new</code>.</li></ul>
-<p>Si modificaste archivos dentro de <code>~/.local/share/hyperland-liminal</code>, git puede negarse a actualizar. Guarda tus cambios con <code class="nb">git stash</code> en esa carpeta y repite el comando.</p></section>
+<li><strong>Se reemplazan</strong> <code class="nb">~/.config/quickshell</code>, <code>~/.config/hypr/hyprland</code> y, salvo que uses <code class="nb">--core</code>, las carpetas de programas como kitty o foot. Lo que hayas cambiado o añadido dentro se guarda antes en <code>~/.local/state/hyperland-liminal/backups</code>.</li>
+<li><strong>Quedan a tu elección</strong> <code class="nb">hyprlock.conf</code> e <code class="nb">hypridle.conf</code>: si los has modificado, la versión nueva se guarda al lado, con la terminación <code class="nb">.new</code>.</li></ul>
+<h3>Conservar los archivos que has modificado</h3>
+<p>Actualiza solo los paquetes y aplica después la versión nueva con <code class="nb">liminal update</code>. Los archivos que hayas modificado se quedan como están; si hay una versión nueva, se guarda al lado con la terminación <code class="nb">.new</code>.</p>
+<div class="cmd"><code>bash -c &quot;$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)&quot; -- <span class="nb">--skip-allfiles</span> <span class="nb">--skip-allsetups</span></code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
+<div class="cmd"><code class="nb">liminal update</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div></section>
 <section id="desinstalar"><h2>Desinstalación</h2>
-<div class="cmd"><code>cd ~/.local/share/hyperland-liminal &amp;&amp; ./setup uninstall</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
-<p>El script avisa de que no revierte todo con exactitud y de que no está probado por completo. Hazlo desde otro entorno de escritorio o desde una consola de texto, porque puede retirar Hyprland. Esto es lo que hace, con preguntas antes de cada paso:</p>
-<ol><li>Muestra la lista de archivos que copió el instalador. Puedes verla con <code class="nb">v</code>, editarla con <code class="nb">e</code>, saltarla con <code class="nb">q</code> o borrar todo lo que contiene con <code class="nb">y</code>.</li>
-<li>Busca carpetas vacías en <code class="nb">~/.config</code> y ofrece borrarlas con el mismo menú.</li>
-<li>Propone sacar tu usuario de los grupos <code class="nb">video</code>, <code class="nb">i2c</code> e <code class="nb">input</code> y borrar <code>/etc/modules-load.d/i2c-dev.conf</code>. Omite con <code class="nb">s</code> lo que ya usabas antes.</li>
-<li>Quita los paquetes del proyecto con <code class="nb">yay -Rns</code>, junto con las dependencias que nadie más necesite.</li></ol>
-<p>No restaura la copia de seguridad: recupera a mano lo que quieras de <code>~/ii-original-dots-backup</code>. Tampoco borra <code>~/.local/share/hyperland-liminal</code> ni desactiva Bluetooth o ydotool.</p></section>
+<p>Hazlo desde otro entorno de escritorio o desde una consola de texto, porque el segundo comando puede retirar Hyprland. Primero, los archivos y los ajustes:</p>
+<div class="cmd"><code class="nb">liminal uninstall</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
+<ol><li>Borra los archivos instalados que no has modificado. Los demás se conservan y aparecen en una lista.</li>
+<li>Propone revertir, uno a uno, los cambios en grupos, servicios, fuente y modo oscuro. Responde que no a lo que ya usabas para otras cosas.</li>
+<li>Ofrece recuperar de <code>~/ii-original-dots-backup</code> los archivos que ahora no existen.</li></ol>
+<p>Después, los paquetes, junto con las dependencias que nadie más necesite. Revisa la lista antes de aceptar:</p>
+<div class="cmd"><code>sudo pacman -Rns liminal bibata-modern-classic breeze-plus darkly microtex mpvpaper otf-space-grotesk qt6-avif-image-plugin ttf-google-sans-flex ttf-readex-pro ttf-rubik-vf ttf-twemoji wlogout</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
+<p>No se borran las copias de seguridad ni <code>~/.config/illogical-impulse/config.json</code>.</p></section>
 <section id="problemas"><h2>Solución de problemas</h2>
 <h3>Quickshell avisa de que se compiló con otra versión de Qt</h3>
 <p>El mensaje contiene «built against Qt» y aparece cuando Qt se actualiza antes que el paquete de Quickshell. Actualiza el sistema por completo:</p>
 <div class="cmd"><code>sudo pacman -Syu quickshell</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
-<p>Si el aviso sigue, espera a que el repositorio publique el paquete recompilado. Si la shell no arranca y no puedes esperar, compílalo en tu equipo:</p>
-<div class="cmd"><code class="nb">yay -S quickshell-git</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
-<p>Al repetir el instalador, <code class="nb">quickshell-git</code> se retira y vuelve el paquete oficial.</p>
+<p>Si el aviso sigue, espera a que el repositorio publique el paquete recompilado.</p>
 <h3>No aparece la barra</h3>
 <p>Pulsa <span class="kb"><kbd>Ctrl</kbd> + <kbd>Super</kbd> + <kbd>R</kbd></span> para reiniciar la shell. Si no vuelve, abre una terminal con <span class="kb"><kbd>Super</kbd> + <kbd>Enter</kbd></span> y arráncala a mano para leer el error:</p>
 <div class="cmd"><code class="nb">qs -c ii</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
@@ -113,11 +116,11 @@
 <p>El indicador lee los datos de <code class="nb">nvidia-smi</code>. Ejecútalo en una terminal: si falla, el problema está en el controlador de NVIDIA.</p>
 <h3>Pantalla en negro con vídeo a pantalla completa</h3>
 <p>Comprueba que <code>~/.config/hypr/custom/general.lua</code> contiene <code class="nb">cm_auto_hdr = 0</code>. Si no está, lee la nota del apartado <a href="#personalizar">Personalización</a>.</p>
-<h3>Falla un paquete durante la instalación</h3>
-<p>El instalador se detiene y ofrece repetir (<code class="nb">r</code>), salir (<code class="nb">e</code>) o ignorar el error (<code class="nb">i</code>). Prueba a instalar ese paquete en otra terminal y luego repite. Puedes lanzar el instalador varias veces.</p>
+<h3>La instalación se detiene</h3>
+<p>El mensaje indica en qué paso. Si falló la descarga o <code class="nb">pacman</code>, corrige el error que aparece y repite el comando de instalación. Si los paquetes ya están instalados, sigue con <code class="nb">liminal install</code>, que se puede repetir las veces que haga falta.</p>
 <h3>Pedir ayuda</h3>
-<p>Genera un informe con <code class="nb">./diagnose</code>. Crea <code class="nb">diagnose.result</code> en la misma carpeta; revísalo antes de publicarlo.</p>
-<div class="cmd"><code>cd ~/.local/share/hyperland-liminal &amp;&amp; ./diagnose</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
+<p>Este comando comprueba programas, grupos, servicios y archivos instalados. Revisa lo que muestra antes de publicarlo.</p>
+<div class="cmd"><code class="nb">liminal doctor</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
 <p>Después abre una incidencia en <a href="https://github.com/neronapier/hyperland-liminal/issues">GitHub</a>. No escribas a end-4 por fallos de este derivado.</p></section>
 </div></div></div>
 </main>

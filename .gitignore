@@ -1,7 +1,10 @@
 /cache
 
+# Lo que kitty genera junto a sus complementos
+__pycache__/
+*.py[cod]
+
 /dots/.config/quickshell/ii/.qmlls.ini
 
-# Emacs auto backup file
+# Copias de los editores
 *~
-

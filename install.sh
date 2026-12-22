@@ -36,6 +36,11 @@ main() {
   echo ":: Instalando hyperland-liminal (si pregunta por paquetes antiguos en conflicto, responde que sí)"
   sudo pacman -U --needed "${files[@]/#/$tmp/}" || die "pacman no completó la instalación; no se ha cambiado tu configuración"
 
+  # Repetir el instalador sin opciones actualiza y conserva los archivos que hayas cambiado.
+  if (( $# == 0 )) && [[ -f ${XDG_STATE_HOME:-$HOME/.local/state}/hyperland-liminal/options ]]; then
+    liminal update || die "los paquetes están actualizados, pero no la configuración; repítelo con: liminal update"
+    return
+  fi
   liminal install "$@" || die "los paquetes están instalados, pero falló la configuración; repítela con: liminal install"
 }
 

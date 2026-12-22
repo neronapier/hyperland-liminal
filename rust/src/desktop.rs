@@ -90,6 +90,12 @@ fn music(args: Vec<String>) -> Res<i32> {
 
 fn record(args: &[String]) -> Res<i32> {
     let has = |f: &str| args.iter().any(|a| a == f);
+    let known = ["--region", "--fullscreen", "--sound"];
+    if let Some(bad) = args.iter().enumerate().find(|(i, a)| {
+        !known.contains(&a.as_str()) && (*i == 0 || args[i - 1] != "--region")
+    }) {
+        return Err(format!("opción desconocida: {}\nuso: liminal record [--region \"X,Y WxH\"|--fullscreen] [--sound]", bad.1));
+    }
     let mut region = None;
     if let Some(i) = args.iter().rposition(|a| a == "--region") {
         region = args.get(i + 1).cloned();
