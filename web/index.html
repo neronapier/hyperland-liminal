@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hyperland-liminal: escritorio Hyprland para Arch Linux</title>
+<meta name="description" content="Escritorio Hyprland libre para Arch Linux con shell en Quickshell y colores Material You tomados del fondo. Derivado corregido de illogical-impulse.">
+<link rel="canonical" href="https://liminal.mi-aula.com/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="es_ES">
+<meta property="og:title" content="hyperland-liminal: escritorio Hyprland para Arch Linux">
+<meta property="og:description" content="Escritorio Hyprland libre para Arch Linux con shell en Quickshell y colores Material You tomados del fondo. Derivado corregido de illogical-impulse.">
+<meta property="og:image" content="https://liminal.mi-aula.com/assets/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#1c2622">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/assets/fonts/google-sans-flex-display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/google-sans-flex-text.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css">
+<script src="/assets/site.js" type="module"></script>
+</head>
+<body>
+<a class="skip" href="#contenido">Saltar al contenido</a>
+<header class="nav"><div class="wrap">
+<a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 3h26v26H3zM9 10h14v13H9z" fill="none" stroke="#cdbd87" stroke-width="2"/><path d="M13.500 14h5v5h-5z" fill="#fdf7cb"/></svg>hyperland-liminal</a>
+<nav aria-label="Principal"><a href="/#escritorio" class="opt">Escritorio</a><a href="/#atajos" class="opt">Atajos</a><a href="/#cambios" class="opt">Cambios</a><a href="/guia.html">Guía</a><a href="https://github.com/neronapier/hyperland-liminal">GitHub</a></nav>
+</div></header>
+<main id="contenido">
+<section class="hero">
+<picture class="hero__bg"><source media="(max-width: 1023px)" srcset="/assets/img/pasillo-movil-900.webp"><img src="/assets/img/pasillo-1600.webp" srcset="/assets/img/pasillo-1600.webp 1600w, /assets/img/pasillo-2560.webp 2560w" sizes="100vw" width="2560" height="1440" alt="" fetchpriority="high"></picture>
+<div class="wrap">
+<h1>Escritorio Hyprland para Arch Linux</h1>
+<p class="hero__lead">hyperland-liminal instala barra, paneles, buscador y ajustes hechos con Quickshell, y toma los colores de tu fondo de pantalla. Es una versión corregida de illogical-impulse, de end-4, gratis y con licencia GPL-3.0.</p>
+<div class="cmd"><code>bash -c &quot;$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)&quot;</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar comando</span></button></div>
+<p class="hero__more"><a href="/guia.html">Leer la guía de instalación</a></p>
+</div>
+</section>
+
+<section class="sec dark"><div class="wrap"><div class="color">
+<div>
+<h2>Colores Material You sacados del fondo</h2>
+<p>Al cambiar de imagen, la barra, los paneles y los ajustes recalculan su paleta. Puedes elegir el tipo de paleta y pasar de oscuro a claro cuando quieras.</p>
+<fieldset class="seg"><legend class="vh">Tema de la captura</legend><label><input type="radio" name="tema" id="oscuro" checked>Oscuro</label><label><input type="radio" name="tema" id="claro">Claro</label></fieldset>
+</div>
+<div class="stack">
+<img src="/assets/img/ajustes-dark-945.webp" srcset="/assets/img/ajustes-dark-945.webp 945w, /assets/img/ajustes-dark-640.webp 640w" sizes="(min-width: 1024px) 55vw, 92vw" width="945" height="820" alt="Ventana de ajustes en tema oscuro, con el fondo de pantalla, el tipo de paleta y la posición de la barra" loading="lazy" decoding="async">
+<img src="/assets/img/ajustes-light-945.webp" srcset="/assets/img/ajustes-light-945.webp 945w, /assets/img/ajustes-light-640.webp 640w" sizes="(min-width: 1024px) 55vw, 92vw" width="945" height="820" alt="La misma ventana de ajustes en tema claro" loading="lazy" decoding="async">
+</div>
+</div></div></section>
+
+<section class="sec dark" id="escritorio" style="--bg:var(--wall-2)"><div class="wrap">
+<div class="head"><h2>Vista general y panel lateral</h2><p class="soft">La vista general reúne diez escritorios y un buscador que también calcula y ejecuta comandos. El panel derecho guarda conexiones, sonido, notificaciones y calendario.</p></div>
+<div class="panels">
+<div class="shot"><img src="/assets/img/vista-1280.webp" srcset="/assets/img/vista-1280.webp 1280w, /assets/img/vista-1920.webp 1920w, /assets/img/vista-800.webp 800w" sizes="(min-width: 768px) 66vw, 92vw" width="1920" height="1080" alt="Vista general con diez escritorios y el buscador encima de dos ventanas abiertas" loading="lazy" decoding="async"></div>
+<div>
+<div class="shot"><img src="/assets/img/rapidos-440.webp" width="440" height="205" alt="Panel lateral: internet, Bluetooth, micrófono, salida de audio y luz nocturna" loading="lazy" decoding="async"></div>
+<div class="shot"><img src="/assets/img/calendario-440.webp" width="440" height="360" alt="Panel lateral: calendario del mes, tareas y temporizador" loading="lazy" decoding="async"></div>
+</div>
+</div>
+</div></section>
+
+<section class="sec dark" id="atajos" style="--bg:#35412f"><div class="wrap">
+<div class="head"><h2>Atajos de teclado</h2><p class="soft">Estos doce cubren el uso diario. Dentro del escritorio, <span class="kb"><kbd>Super</kbd> + <kbd>/</kbd></span> abre la lista completa.</p></div>
+<dl class="keys">
+<div><dt>Buscar y abrir aplicaciones</dt><dd><span class="kb"><kbd>Super</kbd></span></dd></div>
+<div><dt>Vista general de escritorios</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>Tab</kbd></span></dd></div>
+<div><dt>Panel lateral derecho</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>N</kbd></span></dd></div>
+<div><dt>Panel lateral izquierdo</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>A</kbd></span></dd></div>
+<div><dt>Lista completa de atajos</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>/</kbd></span></dd></div>
+<div><dt>Ajustes</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>I</kbd></span></dd></div>
+<div><dt>Cambiar el fondo de pantalla</dt><dd><span class="kb"><kbd>Ctrl</kbd> + <kbd>Super</kbd> + <kbd>T</kbd></span></dd></div>
+<div><dt>Historial del portapapeles</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>V</kbd></span></dd></div>
+<div><dt>Capturar una región</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd></span></dd></div>
+<div><dt>Copiar el texto de una imagen</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>X</kbd></span></dd></div>
+<div><dt>Terminal</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>Enter</kbd></span></dd></div>
+<div><dt>Cerrar la ventana</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>Q</kbd></span></dd></div>
+</dl>
+</div></section>
+
+<section class="sec lit" id="cambios" style="--bg:var(--khaki)"><div class="wrap">
+<div class="head"><h2>Instalación con menos compilación</h2><p class="soft">La shell es la de illogical-impulse, en el commit 21733c3. Esto es lo que cambia al instalarla.</p></div>
+<table class="diff"><thead><tr><th scope="col"><span class="vh">Parte</span></th><th scope="col">illogical-impulse</th><th scope="col">hyperland-liminal</th></tr></thead><tbody>
+<tr><th scope="row">Quickshell</th><td data-l="illogical-impulse">Se compila durante la instalación</td><td data-l="hyperland-liminal">Llega compilado (0.3.2) desde el repositorio oficial «extra», a partir del mismo código: v0.3.2</td></tr>
+<tr><th scope="row">Iconos y tema GTK</th><td data-l="illogical-impulse">Material Symbols y adw-gtk-theme se instalan como paquetes -git de AUR</td><td data-l="hyperland-liminal">Se instalan desde los repositorios oficiales</td></tr>
+<tr><th scope="row">Dependencias</th><td data-l="illogical-impulse">Una transacción por cada grupo de paquetes</td><td data-l="hyperland-liminal">Una sola transacción de yay para todas</td></tr>
+<tr><th scope="row">Descarga del código</th><td data-l="illogical-impulse">Un repositorio con submódulos de git</td><td data-l="hyperland-liminal">Clonado superficial, sin submódulos</td></tr>
+</tbody></table>
+</div></section>
+
+<section class="sec lit" style="--bg:#dccc92"><div class="wrap">
+<h2 class="vh">Errores corregidos y funciones añadidas</h2>
+<div class="two"><div><h3>Errores corregidos</h3><ul>
+<li><strong>Monitor de las notificaciones</strong> La opción para elegirlo leía un ajuste que no existía.</li>
+<li><strong>Márgenes de la barra</strong> Uno de ellos usaba un valor sin definir.</li>
+<li><strong>Pantalla de bloqueo</strong> El instalador no copiaba los scripts que avisan de Bloq Mayús y del estado de la batería.</li>
+<li><strong>Paquetes que faltaban</strong> plasma-systemmonitor, necesario para el botón del administrador de tareas, y gnome-desktop-4, para las miniaturas.</li>
+</ul></div><div><h3>Funciones añadidas</h3><ul>
+<li><strong>VRAM de NVIDIA en la barra</strong> Al pasar el cursor muestra carga, temperatura, consumo, reloj y ventilador. Sin NVIDIA no aparece.</li>
+<li><strong>Botón «Limpiar GPU»</strong> Cierra los servidores de IA conocidos que ocupan la tarjeta, como Ollama o ComfyUI. Es opcional y viene apagado.</li>
+<li><strong>Vídeo a pantalla completa por HDMI</strong> El cambio automático a HDR está desactivado para evitar pantallas en negro.</li>
+<li><strong>Juegos en escritorios ocultos</strong> Siguen dibujándose a 30 FPS cuando cambias de escritorio.</li>
+</ul></div></div>
+</div></section>
+
+<section class="sec lit" style="--bg:var(--amber)"><div class="wrap">
+<div class="head"><h2>Requisitos y límites</h2></div>
+<ul class="limits">
+<li><strong>Arch y derivadas</strong> El instalador rápido solo funciona con pacman.</li>
+<li><strong>Cambia tu ~/.config</strong> Antes de copiar archivos te ofrece hacer una copia de seguridad.</li>
+<li><strong>Sesión Hyprland, sin UWSM</strong> En la pantalla de inicio de sesión no elijas la opción que dice UWSM.</li>
+<li><strong>Drivers de la GPU aparte</strong> No instala controladores gráficos. Déjalos funcionando antes.</li>
+<li><strong>Ocho paquetes de AUR</strong> Casi todo lo demás viene ya compilado de los repositorios oficiales.</li>
+<li><strong>MicroTeX se compila</strong> Es el componente que dibuja fórmulas y se construye en tu equipo.</li>
+</ul>
+</div></section>
+</main>
+<div class="end lit"><section class="wrap" id="instalar">
+<h2>Instalar hyperland-liminal</h2>
+<p>Ejecuta el comando con tu usuario, sin sudo. El instalador pregunta antes de cada paso, salvo que le digas lo contrario.</p>
+<div class="cmd"><code>bash -c &quot;$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)&quot;</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar comando</span></button></div>
+<dl class="opts">
+<div><dt><code class="nb">--core</code></dt><dd>Deja fuera Fish, fontconfig, la integración con Plasma y el resto de programas de ~/.config.</dd></div>
+<div><dt><code class="nb">--skip-sysupdate</code></dt><dd>No actualiza el sistema con pacman -Syu antes de instalar.</dd></div>
+<div><dt><code class="nb">--help</code></dt><dd>Muestra todas las opciones sin instalar nada. Las opciones van al final del comando, después de <code class="nb">--</code>.</dd></div>
+</dl>
+<div class="row"><a class="btn" href="/guia.html">Leer la guía</a><a class="btn btn--line" href="https://github.com/neronapier/hyperland-liminal">Ver el código en GitHub</a></div>
+</section>
+<footer class="foot"><div class="wrap">
+<p>hyperland-liminal es software libre con licencia GPL-3.0. Deriva de <a href="https://github.com/end-4/dots-hyprland">illogical-impulse, de end-4</a>.</p>
+<ul><li><a class="tap" href="https://github.com/neronapier/hyperland-liminal">Código fuente</a></li><li><a class="tap" href="https://github.com/neronapier/hyperland-liminal/blob/main/LICENSE">Licencia</a></li></ul>
+</div></footer></div>
+<div id="estado" class="vh" role="status"></div>
+</body>
+</html>

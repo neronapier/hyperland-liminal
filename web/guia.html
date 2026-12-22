@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guía de hyperland-liminal: instalación, atajos y problemas</title>
+<meta name="description" content="Cómo instalar hyperland-liminal en Arch Linux, sus atajos de teclado, personalización, actualización, desinstalación y solución de problemas.">
+<link rel="canonical" href="https://liminal.mi-aula.com/guia.html">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="es_ES">
+<meta property="og:title" content="Guía de hyperland-liminal: instalación, atajos y problemas">
+<meta property="og:description" content="Cómo instalar hyperland-liminal en Arch Linux, sus atajos de teclado, personalización, actualización, desinstalación y solución de problemas.">
+<meta property="og:image" content="https://liminal.mi-aula.com/assets/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#1c2622">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/assets/fonts/google-sans-flex-display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/google-sans-flex-text.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css">
+<script src="/assets/site.js" type="module"></script>
+</head>
+<body>
+<a class="skip" href="#contenido">Saltar al contenido</a>
+<header class="nav"><div class="wrap">
+<a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 3h26v26H3zM9 10h14v13H9z" fill="none" stroke="#cdbd87" stroke-width="2"/><path d="M13.500 14h5v5h-5z" fill="#fdf7cb"/></svg>hyperland-liminal</a>
+<nav aria-label="Principal"><a href="/#escritorio" class="opt">Escritorio</a><a href="/#atajos" class="opt">Atajos</a><a href="/#cambios" class="opt">Cambios</a><a href="/guia.html" aria-current="page">Guía</a><a href="https://github.com/neronapier/hyperland-liminal">GitHub</a></nav>
+</div></header>
+<main id="contenido">
+<div class="doc-top"><div class="wrap"><h1>Guía de instalación y uso</h1><p>Todo lo necesario para instalar hyperland-liminal, adaptarlo, actualizarlo y quitarlo.</p></div></div>
+<div class="doc lit"><div class="wrap"><nav class="toc" aria-label="Apartados de la guía"><ul><li><a href="#requisitos">Requisitos</a></li><li><a href="#instalar">Instalación</a></li><li><a href="#primer-inicio">Primer inicio</a></li><li><a href="#atajos">Atajos de teclado</a></li><li><a href="#personalizar">Personalización</a></li><li><a href="#actualizar">Actualización</a></li><li><a href="#desinstalar">Desinstalación</a></li><li><a href="#problemas">Solución de problemas</a></li></ul></nav>
+<div class="art"><section id="requisitos"><h2>Requisitos</h2>
+<ul><li>Arch Linux o una derivada con <code class="nb">pacman</code>, como EndeavourOS o CachyOS, en un equipo x86_64.</li>
+<li>Un usuario normal con permiso para usar <code class="nb">sudo</code>. El instalador se niega a ejecutarse como root.</li>
+<li>Los controladores de tu tarjeta gráfica ya instalados. Este proyecto no los toca.</li>
+<li>Conexión a internet. Si falta <code class="nb">yay</code>, el instalador lo descarga y lo instala.</li></ul>
+<p>La instalación completa de paquetes aún no se ha probado en un Arch recién instalado. Pruébala antes en una máquina virtual.</p>
+<p>Ocho paquetes vienen de AUR y MicroTeX se compila en tu equipo. Casi todo lo demás llega ya compilado de los repositorios oficiales; el cursor Bibata y la fuente Google Sans Flex se descargan de GitHub.</p></section>
+<section id="instalar"><h2>Instalación</h2>
+<p>Abre una terminal y ejecuta este comando, que funciona igual en bash, zsh y fish:</p>
+<div class="cmd"><code>bash -c &quot;$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)&quot;</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
+<p>El comando clona el repositorio en <code>~/.local/share/hyperland-liminal</code> y lanza <code class="nb">./setup install</code>. Después ocurre esto:</p>
+<ol><li><strong>Elige cuánto quieres confirmar.</strong> Con <code class="nb">y</code>, la opción por defecto, pregunta antes de cada comando. Con <code class="nb">n</code> los ejecuta todos seguidos.</li>
+<li><strong>Dependencias.</strong> Actualiza el sistema con <code class="nb">pacman -Syu</code> e instala los paquetes en una sola transacción. También ofrece <code>plasma-browser-integration</code>, que muestra en el control multimedia la duración de lo que suena en Firefox; sin KDE arrastra unos 600 MiB.</li>
+<li><strong>Permisos y servicios.</strong> Añade tu usuario a los grupos <code class="nb">video</code>, <code class="nb">i2c</code> e <code class="nb">input</code>, y activa Bluetooth y ydotool.</li>
+<li><strong>Copia de seguridad.</strong> Te ofrece guardar en <code>~/ii-original-dots-backup</code> las carpetas que va a reemplazar. Acéptalo la primera vez.</li>
+<li><strong>Archivos.</strong> Copia la configuración a <code class="nb">~/.config</code>.</li></ol>
+<p class="note">En el modo sin preguntas la copia de seguridad se hace sola, pero únicamente si <code>~/ii-original-dots-backup</code> todavía no existe.</p>
+<h3>Opciones</h3>
+<p>Se añaden al final del mismo comando, después de <code class="nb">--</code>. Por ejemplo, para instalar solo lo esencial y no actualizar el sistema:</p>
+<div class="cmd"><code>bash -c &quot;$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)&quot; -- <span class="nb">--core</span> <span class="nb">--skip-sysupdate</span></code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
+<table class="k"><thead><tr><th scope="col">Opción</th><th scope="col">Efecto</th></tr></thead><tbody>
+<tr><td><code class="nb">--core</code></td><td>No instala la integración con Plasma ni copia la configuración de Fish, fontconfig y otros programas (kitty, foot, mpv…).</td></tr>
+<tr><td><code class="nb">--skip-sysupdate</code></td><td>Omite <code class="nb">pacman -Syu</code>.</td></tr>
+<tr><td><code class="nb">--skip-fish</code></td><td>Respeta tu configuración de Fish.</td></tr>
+<tr><td><code class="nb">--skip-backup</code></td><td>No ofrece copia de seguridad.</td></tr>
+<tr><td><code class="nb">--help</code></td><td>Lista todas las opciones y termina.</td></tr></tbody></table></section>
+<section id="primer-inicio"><h2>Primer inicio</h2>
+<ol><li>Cierra la sesión. Así también se aplican los grupos nuevos de tu usuario.</li>
+<li>En la pantalla de inicio de sesión elige <strong>Hyprland</strong>. No elijas la entrada que menciona UWSM.</li>
+<li>Se abre una ventana de bienvenida con los primeros ajustes: idioma, barra, fondo y tema.</li>
+<li>Pulsa <span class="kb"><kbd>Super</kbd> + <kbd>/</kbd></span> para ver los atajos y <span class="kb"><kbd>Ctrl</kbd> + <kbd>Super</kbd> + <kbd>T</kbd></span> para elegir otro fondo.</li></ol>
+<p>El fondo inicial es el pasillo «liminal». Los colores se calculan de nuevo con cada imagen que pongas.</p></section>
+<section id="atajos"><h2>Atajos de teclado</h2>
+<p>Super es la tecla con el logotipo de Windows en la mayoría de los teclados.</p>
+<div class="shot"><img src="/assets/img/atajos-1400.webp" srcset="/assets/img/atajos-1400.webp 1400w, /assets/img/atajos-800.webp 800w" sizes="(min-width: 1024px) 70vw, 92vw" width="1400" height="866" alt="Lista de atajos dentro del escritorio, agrupada por shell, utilidades, ventanas y aplicaciones" loading="lazy" decoding="async"></div><h3>Shell</h3><table class="k"><thead><tr><th scope="col">Atajo</th><th scope="col">Acción</th></tr></thead><tbody><tr><td><span class="kb"><kbd>Super</kbd></span></td><td>Buscador de aplicaciones</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Tab</kbd></span></td><td>Vista general</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>N</kbd></span></td><td>Panel derecho</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>A</kbd></span></td><td>Panel izquierdo</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>/</kbd></span></td><td>Lista de atajos</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>M</kbd></span></td><td>Controles multimedia</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>G</kbd></span></td><td>Widgets superpuestos</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>J</kbd></span></td><td>Mostrar u ocultar la barra</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>I</kbd></span></td><td>Ajustes</td></tr><tr><td><span class="kb"><kbd>Ctrl</kbd> + <kbd>Super</kbd> + <kbd>T</kbd></span></td><td>Elegir fondo</td></tr><tr><td><span class="kb"><kbd>Ctrl</kbd> + <kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd></span></td><td>Cambiar entre claro y oscuro</td></tr><tr><td><span class="kb"><kbd>Ctrl</kbd> + <kbd>Super</kbd> + <kbd>R</kbd></span></td><td>Reiniciar la shell</td></tr><tr><td><span class="kb"><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Supr</kbd></span></td><td>Menú de sesión</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>L</kbd></span></td><td>Bloquear</td></tr></tbody></table><h3>Ventanas y escritorios</h3><table class="k"><thead><tr><th scope="col">Atajo</th><th scope="col">Acción</th></tr></thead><tbody><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Q</kbd></span></td><td>Cerrar la ventana</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Flechas</kbd></span></td><td>Mover el foco</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>Flechas</kbd></span></td><td>Mover la ventana</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Alt</kbd> + <kbd>Espacio</kbd></span></td><td>Alternar ventana flotante</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>D</kbd></span></td><td>Maximizar</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>F</kbd></span></td><td>Pantalla completa</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>1…0</kbd></span></td><td>Ir al escritorio 1 a 10</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Alt</kbd> + <kbd>1…0</kbd></span></td><td>Enviar la ventana a ese escritorio</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>S</kbd></span></td><td>Escritorio auxiliar</td></tr></tbody></table><h3>Capturas y utilidades</h3><table class="k"><thead><tr><th scope="col">Atajo</th><th scope="col">Acción</th></tr></thead><tbody><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd></span></td><td>Capturar una región</td></tr><tr><td><span class="kb"><kbd>Impr Pant</kbd></span></td><td>Copiar la pantalla al portapapeles</td></tr><tr><td><span class="kb"><kbd>Ctrl</kbd> + <kbd>Impr Pant</kbd></span></td><td>Copiarla y guardarla en Screenshots, dentro de tu carpeta de imágenes</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd></span></td><td>Grabar una región sin sonido</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>X</kbd></span></td><td>Reconocer texto y copiarlo</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>T</kbd></span></td><td>Traducir la pantalla</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd></span></td><td>Copiar un color</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>V</kbd></span></td><td>Historial del portapapeles</td></tr></tbody></table><h3>Aplicaciones</h3><table class="k"><thead><tr><th scope="col">Atajo</th><th scope="col">Acción</th></tr></thead><tbody><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Enter</kbd></span></td><td>Terminal</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>E</kbd></span></td><td>Archivos</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>W</kbd></span></td><td>Navegador</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>C</kbd></span></td><td>Editor de código</td></tr><tr><td><span class="kb"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Esc</kbd></span></td><td>Administrador de tareas</td></tr></tbody></table></section>
+<section id="personalizar"><h2>Personalización</h2>
+<h3>Aplicación de ajustes</h3>
+<p><span class="kb"><kbd>Super</kbd> + <kbd>I</kbd></span> abre los ajustes de barra, fondo, interfaz y servicios. El botón «Limpiar GPU» se activa en el apartado Barra. Solo funciona con NVIDIA. Cierra los servidores de IA conocidos que estén usando la tarjeta: llama.cpp, Ollama, vLLM, SGLang, KoboldCpp, ComfyUI y Whisper. Los demás procesos de Python, como un entrenamiento, siguen en marcha.</p>
+<h3>Archivo config.json</h3>
+<p>Los ajustes se guardan en <code>~/.config/illogical-impulse/config.json</code>. Contiene también opciones que la aplicación no muestra.</p>
+<h3>Configuración de Hyprland</h3>
+<p>Escribe tus cambios en <code class="nb">~/.config/hypr/custom/</code>. El instalador no sobrescribe esa carpeta si ya existe. En cambio, <code>~/.config/hypr/hyprland/</code> se reemplaza en cada actualización.</p>
+<table class="k"><thead><tr><th scope="col">Archivo</th><th scope="col">Para qué sirve</th></tr></thead><tbody>
+<tr><td><code class="nb">general.lua</code></td><td>Monitores, HDR y opciones generales</td></tr>
+<tr><td><code class="nb">keybinds.lua</code></td><td>Tus atajos</td></tr>
+<tr><td><code class="nb">rules.lua</code></td><td>Reglas de ventanas</td></tr>
+<tr><td><code class="nb">variables.lua</code></td><td>Terminal, navegador y otras aplicaciones por defecto</td></tr>
+<tr><td><code class="nb">execs.lua</code></td><td>Programas que arrancan con la sesión</td></tr>
+<tr><td><code class="nb">env.lua</code></td><td>Variables de entorno</td></tr></tbody></table>
+<p>Para fijar la resolución de un monitor, añade a <code class="nb">general.lua</code> una línea como esta, con el nombre que muestra <code class="nb">hyprctl monitors</code>:</p>
+<div class="cmd"><code>hl.monitor({ output = &quot;HDMI-A-1&quot;, mode = &quot;2560x1440@144&quot;, position = &quot;auto&quot;, scale = 1 })</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
+<p class="note">Si vienes de illogical-impulse y ya tenías la carpeta <code class="nb">custom</code>, no recibirás los ajustes de HDR ni los de juegos a 30 FPS. Cópialos de <code class="nb">general.lua</code> y <code class="nb">rules.lua</code>, en <code>~/.local/share/hyperland-liminal/dots/.config/hypr/custom/</code>.</p></section>
+<section id="actualizar"><h2>Actualización</h2>
+<p>Ejecuta otra vez el comando de instalación. Descarga los cambios del repositorio y repite los pasos.</p>
+<div class="cmd"><code>bash -c &quot;$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)&quot;</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
+<ul><li><strong>Se conservan</strong> <code class="nb">~/.config/hypr/custom/</code> y <code class="nb">config.json</code>.</li>
+<li><strong>Se reemplazan</strong> <code class="nb">~/.config/quickshell</code>, <code>~/.config/hypr/hyprland</code> y, salvo que uses <code class="nb">--core</code>, las carpetas de programas como kitty o foot. Se borran los archivos que hayas añadido dentro.</li>
+<li><strong>Quedan a tu elección</strong> <code class="nb">hyprlock.conf</code> e <code class="nb">hypridle.conf</code>: la versión nueva se guarda al lado, con la terminación <code class="nb">.new</code>.</li></ul>
+<p>Si modificaste archivos dentro de <code>~/.local/share/hyperland-liminal</code>, git puede negarse a actualizar. Guarda tus cambios con <code class="nb">git stash</code> en esa carpeta y repite el comando.</p></section>
+<section id="desinstalar"><h2>Desinstalación</h2>
+<div class="cmd"><code>cd ~/.local/share/hyperland-liminal &amp;&amp; ./setup uninstall</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
+<p>El script avisa de que no revierte todo con exactitud y de que no está probado por completo. Hazlo desde otro entorno de escritorio o desde una consola de texto, porque puede retirar Hyprland. Esto es lo que hace, con preguntas antes de cada paso:</p>
+<ol><li>Muestra la lista de archivos que copió el instalador. Puedes verla con <code class="nb">v</code>, editarla con <code class="nb">e</code>, saltarla con <code class="nb">q</code> o borrar todo lo que contiene con <code class="nb">y</code>.</li>
+<li>Busca carpetas vacías en <code class="nb">~/.config</code> y ofrece borrarlas con el mismo menú.</li>
+<li>Propone sacar tu usuario de los grupos <code class="nb">video</code>, <code class="nb">i2c</code> e <code class="nb">input</code> y borrar <code>/etc/modules-load.d/i2c-dev.conf</code>. Omite con <code class="nb">s</code> lo que ya usabas antes.</li>
+<li>Quita los paquetes del proyecto con <code class="nb">yay -Rns</code>, junto con las dependencias que nadie más necesite.</li></ol>
+<p>No restaura la copia de seguridad: recupera a mano lo que quieras de <code>~/ii-original-dots-backup</code>. Tampoco borra <code>~/.local/share/hyperland-liminal</code> ni desactiva Bluetooth o ydotool.</p></section>
+<section id="problemas"><h2>Solución de problemas</h2>
+<h3>Quickshell avisa de que se compiló con otra versión de Qt</h3>
+<p>El mensaje contiene «built against Qt» y aparece cuando Qt se actualiza antes que el paquete de Quickshell. Actualiza el sistema por completo:</p>
+<div class="cmd"><code>sudo pacman -Syu quickshell</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
+<p>Si el aviso sigue, espera a que el repositorio publique el paquete recompilado. Si la shell no arranca y no puedes esperar, compílalo en tu equipo:</p>
+<div class="cmd"><code class="nb">yay -S quickshell-git</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
+<p>Al repetir el instalador, <code class="nb">quickshell-git</code> se retira y vuelve el paquete oficial.</p>
+<h3>No aparece la barra</h3>
+<p>Pulsa <span class="kb"><kbd>Ctrl</kbd> + <kbd>Super</kbd> + <kbd>R</kbd></span> para reiniciar la shell. Si no vuelve, abre una terminal con <span class="kb"><kbd>Super</kbd> + <kbd>Enter</kbd></span> y arráncala a mano para leer el error:</p>
+<div class="cmd"><code class="nb">qs -c ii</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
+<h3>Los colores no cambian con el fondo</h3>
+<p>Abre el panel derecho con <span class="kb"><kbd>Super</kbd> + <kbd>N</kbd></span> y pulsa el botón de recargar, arriba a la derecha.</p>
+<h3>No se ve la VRAM</h3>
+<p>El indicador lee los datos de <code class="nb">nvidia-smi</code>. Ejecútalo en una terminal: si falla, el problema está en el controlador de NVIDIA.</p>
+<h3>Pantalla en negro con vídeo a pantalla completa</h3>
+<p>Comprueba que <code>~/.config/hypr/custom/general.lua</code> contiene <code class="nb">cm_auto_hdr = 0</code>. Si no está, lee la nota del apartado <a href="#personalizar">Personalización</a>.</p>
+<h3>Falla un paquete durante la instalación</h3>
+<p>El instalador se detiene y ofrece repetir (<code class="nb">r</code>), salir (<code class="nb">e</code>) o ignorar el error (<code class="nb">i</code>). Prueba a instalar ese paquete en otra terminal y luego repite. Puedes lanzar el instalador varias veces.</p>
+<h3>Pedir ayuda</h3>
+<p>Genera un informe con <code class="nb">./diagnose</code>. Crea <code class="nb">diagnose.result</code> en la misma carpeta; revísalo antes de publicarlo.</p>
+<div class="cmd"><code>cd ~/.local/share/hyperland-liminal &amp;&amp; ./diagnose</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
+<p>Después abre una incidencia en <a href="https://github.com/neronapier/hyperland-liminal/issues">GitHub</a>. No escribas a end-4 por fallos de este derivado.</p></section>
+</div></div></div>
+</main>
+<div class="lit" style="background:var(--light)"><footer class="foot"><div class="wrap">
+<p>hyperland-liminal es software libre con licencia GPL-3.0. Deriva de <a href="https://github.com/end-4/dots-hyprland">illogical-impulse, de end-4</a>.</p>
+<ul><li><a class="tap" href="https://github.com/neronapier/hyperland-liminal">Código fuente</a></li><li><a class="tap" href="https://github.com/neronapier/hyperland-liminal/blob/main/LICENSE">Licencia</a></li></ul>
+</div></footer></div>
+<div id="estado" class="vh" role="status"></div>
+</body>
+</html>

@@ -74,6 +74,7 @@ El detalle está en [CHANGELOG.md](CHANGELOG.md).
 ## Límites
 
 - El instalador rápido solo funciona en Arch y derivadas. Los directorios de Fedora, Gentoo y Nix se heredan del original y no se han probado aquí.
+- La instalación completa de paquetes aún no se ha probado en un Arch recién instalado; pruébala antes en una máquina virtual. Sí se han probado la descarga, la copia de archivos y el arranque de la interfaz.
 - No instala controladores de GPU ni configura el hardware.
 - Siguen haciendo falta algunos paquetes de AUR, y MicroTeX se compila en tu equipo.
 - La información de la GPU y «Limpiar GPU» solo funcionan con NVIDIA (`nvidia-smi`).
