@@ -37,7 +37,7 @@ GCloudApi {
         seq.push([ //
             "bash", "-c", //
             `curl -sL -X POST \
--H "Authorization: Bearer ${GoogleCloud.token}" \
+-H @<(printf 'Authorization: Bearer %s' "$GCLOUD_TOKEN") \
 -H "x-goog-user-project: ${GoogleCloud.projectId}" \
 -H "Content-Type: application/json" \
 -d '${StringUtils.shellSingleQuoteEscape(JSON.stringify(payload))}' \
@@ -53,5 +53,7 @@ GCloudApi {
 
     MultiTurnProcess {
         id: multiproc
+        // By environment: arguments are visible to every user in /proc
+        environment: ({ GCLOUD_TOKEN: GoogleCloud.token })
     }
 }

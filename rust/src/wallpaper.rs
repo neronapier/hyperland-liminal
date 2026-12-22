@@ -77,15 +77,23 @@ fn warn(r: Res) {
     }
 }
 
-fn save_setting(key: &str, value: &str) {
-    if setting(key).as_ref().and_then(Value::as_str) != Some(value) {
-        warn(set_setting(key, value.into()));
+/// False if it could not be saved.
+fn save_setting(key: &str, value: &str) -> bool {
+    if setting(key).as_ref().and_then(Value::as_str) == Some(value) {
+        return true;
     }
+    let done = set_setting(key, value.into());
+    let ok = done.is_ok();
+    warn(done);
+    ok
 }
 
 fn enabled(key: &str) -> bool {
     setting(key) != Some(Value::Bool(false))
 }
+
+const PATH: &str = "background.wallpaperPath";
+const ACCENT: &str = "appearance.palette.accentColor";
 
 struct Options {
     image: Option<PathBuf>,
@@ -94,9 +102,11 @@ struct Options {
     scheme: String,
     /// Accent colour that replaces the image's.
     color: Option<String>,
+    /// Whether the settings now hold this image and this colour.
+    saved: bool,
 }
 
-/// Turns the arguments and the shell's settings into what has to be applied.
+/// Turns the arguments into what has to be applied, and saves it in the shell's settings.
 fn options(args: Vec<String>) -> Res<Option<Options>> {
     let mut a = Args(args);
     let mode = a.value(&["--mode"])?.filter(|m| !m.is_empty());
@@ -106,9 +116,11 @@ fn options(args: Vec<String>) -> Res<Option<Options>> {
     let scheme = a.value(&["--type"])?.unwrap_or_default();
     let given = a.value(&["--image"])?;
     let noswitch = a.flag(&["--noswitch"]);
+    let mut color = Some(setting_str(ACCENT));
+    let mut saved = true;
     if let Some(i) = a.0.iter().position(|x| x == "--color") {
         a.0.remove(i);
-        let color = match a.0.get(i) {
+        let new = match a.0.get(i) {
             Some(c) if is_hex(c) => a.0.remove(i),
             Some(c) if c == "clear" => {
                 a.0.remove(i);
@@ -125,17 +137,18 @@ fn options(args: Vec<String>) -> Res<Option<Options>> {
                 }
             }
         };
-        save_setting("appearance.palette.accentColor", &color);
+        saved &= save_setting(ACCENT, &new);
+        color = Some(new);
     }
     if let Some(x) = a.0.iter().find(|x| x.starts_with("--")) {
         return Err(format!("opción desconocida: {x}"));
     }
 
     let mut image = given.or_else(|| a.0.first().cloned()).filter(|p| !p.is_empty()).map(PathBuf::from);
-    let mut color = Some(setting_str("appearance.palette.accentColor")).filter(|c| is_hex(c));
+    let mut color = color.filter(|c| is_hex(c));
+    let current = Some(PathBuf::from(setting_str(PATH))).filter(|p| noswitch && !p.as_os_str().is_empty());
     if noswitch {
-        let current = setting_str("background.wallpaperPath");
-        image = image.or_else(|| Some(PathBuf::from(current)).filter(|p| !p.as_os_str().is_empty()));
+        image = image.or_else(|| current.clone());
     } else {
         if image.is_none() && color.is_none() {
             image = ask();
@@ -145,14 +158,51 @@ fn options(args: Vec<String>) -> Res<Option<Options>> {
             if !p.is_file() {
                 return Err(format!("no existe el archivo {}", p.display()));
             }
-            save_setting("appearance.palette.accentColor", "");
             color = None;
         }
     }
     let image = image.map(|p| std::path::absolute(&p).unwrap_or(p));
-    let scheme = pick_scheme(scheme, image.as_deref());
     let image = image.map(|p| mode.as_deref().and_then(|m| variant_for(&p, m)).unwrap_or(p));
-    Ok(Some(Options { image, mode, scheme, color }))
+    if color.is_none() {
+        let Some(p) = &image else {
+            println!("Aborted");
+            return Ok(None);
+        };
+        if is_video(p) && !video_tools() {
+            return Ok(None);
+        }
+        if !noswitch {
+            saved &= save_setting(ACCENT, "");
+        }
+        // Only a real change: another process may be saving a new wallpaper right now.
+        if image != current {
+            saved &= save_setting(PATH, &p.to_string_lossy());
+        }
+    }
+    Ok(Some(Options { image, mode, scheme, color, saved }))
+}
+
+impl Options {
+    /// Takes what other processes have saved in the meantime.
+    fn refresh(&mut self) {
+        if !self.saved || !shell_config().is_file() {
+            return;
+        }
+        self.color = Some(setting_str(ACCENT)).filter(|c| is_hex(c));
+        if let Some(p) = Some(setting_str(PATH)).filter(|p| !p.is_empty()) {
+            self.image = Some(p.into());
+        }
+    }
+}
+
+fn gnome(key: &str, value: &str) -> bool {
+    quiet("gsettings", &["set", "org.gnome.desktop.interface", key, value])
+}
+
+/// `prefer-dark`, `prefer-light` or `default`.
+fn gnome_scheme() -> String {
+    let now = output("gsettings", &["get", "org.gnome.desktop.interface", "color-scheme"]);
+    now.unwrap_or_default().trim_matches('\'').to_owned()
 }
 
 fn ask() -> Option<PathBuf> {
@@ -187,42 +237,53 @@ fn variant_for(image: &Path, mode: &str) -> Option<PathBuf> {
 }
 
 fn switch(args: Vec<String>) -> Res<i32> {
-    let Some(o) = options(args)? else { return Ok(0) };
+    let Some(mut o) = options(args)? else { return Ok(0) };
     let out = generated();
     fs::create_dir_all(out.join("wallpaper")).map_err(|e| format!("{}: {e}", out.display()))?;
 
     if let Some(p) = o.image.clone().filter(|_| setting("background.widgets.clock.cookie.aiStyling") == Some(true.into())) {
         in_background(|| categorize(&p));
     }
+    if let Some(p) = o.image.as_ref().filter(|p| o.color.is_none() && !is_video(p)) {
+        in_background(|| offer_upscale(p));
+    }
+    let now = gnome_scheme();
+    let mut dark = o.mode.as_deref().map_or(now == "prefer-dark", |m| m == "dark");
+    let wanted = if dark { "prefer-dark" } else { "prefer-light" };
+    let mode_saved = now == wanted || gnome("color-scheme", wanted);
+    gnome("gtk-theme", if dark { "adw-gtk3-dark" } else { "adw-gtk3" });
+
+    // Quick changes overlap. Everything above is already saved, so from here on processes take turns
+    // and apply what is saved now, whoever saved it: the last change always wins.
+    // Nothing below may fork without exec, or the child would keep the turn.
+    let last = runtime_file("wallpaper.last");
+    let me = std::process::id().to_string();
+    let _ = fs::write(&last, &me);
+    let _turn = lock("wallpaper");
+    o.refresh();
+    match gnome_scheme().as_str() {
+        "prefer-dark" if mode_saved => dark = true,
+        "prefer-light" if mode_saved => dark = false,
+        _ => {}
+    }
+    let mode = if dark { "dark" } else { "light" };
     // What the colours come from: an accent, or an image (a frame if the wallpaper is a video).
     let mut frame = None;
     if o.color.is_none() {
-        let Some(image) = &o.image else {
-            println!("Aborted");
-            return Ok(0);
-        };
-        if is_video(image) {
-            if !video_tools() {
-                return Ok(0);
-            }
-            frame = Some(set_video(image)?);
+        let image = o.image.clone().ok_or("no hay fondo de pantalla")?;
+        frame = Some(if is_video(&image) {
+            set_video(&image)?
         } else {
-            in_background(|| offer_upscale(image));
             stop_video();
-            save_setting("background.wallpaperPath", &image.to_string_lossy());
             forget_video();
-            frame = Some(image.clone());
-        }
+            image
+        });
     }
-
-    let mode = o.mode.unwrap_or_else(|| {
-        let now = output("gsettings", &["get", "org.gnome.desktop.interface", "color-scheme"]);
-        if now.is_some_and(|m| m.trim_matches('\'') == "prefer-dark") { "dark" } else { "light" }.into()
-    });
-    let dark = mode == "dark";
-    let gnome = |key: &str, value: &str| quiet("gsettings", &["set", "org.gnome.desktop.interface", key, value]);
-    gnome("color-scheme", if dark { "prefer-dark" } else { "prefer-light" });
-    gnome("gtk-theme", if dark { "adw-gtk3-dark" } else { "adw-gtk3" });
+    if fs::read_to_string(&last).is_ok_and(|l| l != me) {
+        // A later process is waiting to apply the same.
+        return Ok(0);
+    }
+    let scheme = pick_scheme(o.scheme, o.image.as_deref());
 
     const THEMING: &str = "appearance.wallpaperTheming";
     if !enabled(&format!("{THEMING}.enableAppsAndShell")) {
@@ -237,7 +298,7 @@ fn switch(args: Vec<String>) -> Res<i32> {
         (None, Some(f)) => matugen.arg("image").arg(f),
         (None, None) => unreachable!("sin color ni imagen"),
     };
-    matugen.args(["--mode", &mode, "--type", &o.scheme]);
+    matugen.args(["--mode", mode, "--type", &scheme]);
     warn(match matugen.status() {
         Ok(s) if s.success() => Ok(()),
         Ok(s) => Err(format!("matugen: {s}")),
@@ -259,14 +320,14 @@ fn switch(args: Vec<String>) -> Res<i32> {
         blend: true,
     };
     let term_dark = dark || props("forceDarkMode") == Some(true.into());
-    let scss = colors::scss(source, term_dark, Variant::parse(&o.scheme), Some(term))?;
+    let scss = colors::scss(source, term_dark, Variant::parse(&scheme), Some(term))?;
     write(&out.join("material_colors.scss"), colors::print_scss(&scss))?;
     write(&out.join("color.txt"), colors::hex(source))?;
 
     warn(colors::apply_terminals());
     warn(colors::apply_editors());
     if enabled(&format!("{THEMING}.enableQtApps")) {
-        warn(kde::apply_variant(&o.scheme));
+        warn(kde::apply_variant(&scheme));
     }
     Ok(0)
 }
@@ -320,9 +381,11 @@ fn offer_upscale(image: &Path) {
     let text = format!("Image resolution ({w}x{h}) is lower than screen resolution ({sw}x{sh})");
     if which("upscayl").is_none() {
         notify(APP, "Low resolution wallpaper", &format!("{text}. Upscayl (upscayl.org) can enlarge it"));
-    } else if output("notify-send", &["Upscale?", &text, "-A", "open_upscayl=Open Upscayl", "-a", APP]).as_deref()
-        == Some("open_upscayl")
-    {
+        return;
+    }
+    // With an action, notify-send waits for an answer that may never come.
+    let ask = ["300", "notify-send", "Upscale?", &text, "-A", "open_upscayl=Open Upscayl", "-a", APP];
+    if output("timeout", &ask).as_deref() == Some("open_upscayl") {
         detach("upscayl", &[]);
     }
 }
@@ -367,7 +430,6 @@ fn play_video(video: &str) {
 /// Plays a video as wallpaper and returns a still of it.
 fn set_video(video: &Path) -> Res<PathBuf> {
     let path = video.to_string_lossy();
-    save_setting("background.wallpaperPath", &path);
     play_video(&path);
     let dir = state().join("quickshell/user/video_thumbnails");
     fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -387,7 +449,9 @@ fn set_video(video: &Path) -> Res<PathBuf> {
 }
 
 fn restore() -> Res<i32> {
-    if let Ok(video) = fs::read_to_string(video_file()) {
+    // Without the file, the video may have been set by the old scripts, which had their own way to restore it.
+    let current = || Some(setting_str(PATH)).filter(|p| is_video(Path::new(p)));
+    if let Some(video) = fs::read_to_string(video_file()).ok().or_else(current) {
         if !Path::new(&video).is_file() {
             return Err(format!("no existe el vídeo {video}"));
         }
@@ -416,7 +480,7 @@ fn random_wallpaper(site: &str) -> Res<i32> {
     let dir = pictures().join("Wallpapers");
     let mut to = dir.join(format!("random_wallpaper.{ext}"));
     // Another name than the current one, so the shell sees a change.
-    if setting_str("background.wallpaperPath") == to.to_string_lossy() {
+    if setting_str(PATH) == to.to_string_lossy() {
         to = dir.join(format!("random_wallpaper-1.{ext}"));
     }
     download(link, &to, agent)?;

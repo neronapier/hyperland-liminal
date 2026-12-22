@@ -28,7 +28,8 @@ ApiStrategy {
     }
 
     function buildAuthorizationHeader(apiKeyEnvVarName: string): string {
-        return `-H "Authorization: Bearer \$\{${apiKeyEnvVarName}\}"`;
+        // Not as an argument: those are visible to every user in /proc
+        return `-H @<(printf 'Authorization: Bearer %s' "\$\{${apiKeyEnvVarName}\}")`;
     }
 
     function parseResponseLine(line, message) {

@@ -47,7 +47,7 @@ fn shrunk(path: &Path, size: usize) -> Res<((usize, usize), Img)> {
 }
 
 fn dominant(img: &Img) -> Rgb {
-    let pixels: Vec<Rgb> = img.px.chunks_exact(3).map(|p| Rgb::new(p[0], p[1], p[2])).collect();
+    let pixels: Vec<Rgb> = img.px.as_chunks::<3>().0.iter().map(|p| Rgb::new(p[0], p[1], p[2])).collect();
     let colors: Vec<(Rgb, u32)> = quantize(&pixels, 128).into_iter().map(|(c, n)| (Rgb::from_u32(c), n)).collect();
     score(&colors)
 }
@@ -207,7 +207,7 @@ pub fn colorfulness(path: &Path) -> Res<f64> {
     }
     let n = (img.w * img.h) as f64;
     let stats = |f: &dyn Fn(f64, f64, f64) -> f64| {
-        let v: Vec<f64> = img.px.chunks_exact(3).map(|p| f(p[0] as f64, p[1] as f64, p[2] as f64)).collect();
+        let v: Vec<f64> = img.px.as_chunks::<3>().0.iter().map(|p| f(p[0] as f64, p[1] as f64, p[2] as f64)).collect();
         let mean = v.iter().sum::<f64>() / n;
         (mean, v.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / n)
     };
@@ -281,10 +281,10 @@ pub fn apply_editors() -> Res {
     let Ok(color) = fs::read_to_string(generated().join("color.txt")) else { return Ok(()) };
     for app in ["Code", "VSCodium", "Code - OSS", "Code - Insiders", "Cursor", "Antigravity", "Windsurf"] {
         let file = config().join(app).join("User/settings.json");
-        if let Ok(t) = fs::read_to_string(&file) {
-            if let Some(new) = set_editor_color(&t, color.trim()) {
-                write(&file, new)?;
-            }
+        if let Ok(t) = fs::read_to_string(&file)
+            && let Some(new) = set_editor_color(&t, color.trim())
+        {
+            write(&file, new)?;
         }
     }
     Ok(())

@@ -58,11 +58,42 @@ pub fn write(path: &Path, data: impl AsRef<[u8]>) -> Res {
     let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let mut tmp = real.clone().into_os_string();
     tmp.push(format!(".{}.tmp", std::process::id()));
-    fs::write(&tmp, data).map_err(err)?;
-    if let Ok(m) = fs::metadata(&real) {
-        let _ = fs::set_permissions(&tmp, m.permissions());
+    let done = write_new(Path::new(&tmp), &real, data.as_ref()).and_then(|()| fs::rename(&tmp, &real));
+    done.map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        err(e)
+    })
+}
+
+/// Creates `tmp` with the permissions of `like` from the start: a private file is never readable meanwhile.
+fn write_new(tmp: &Path, like: &Path, data: &[u8]) -> io::Result<()> {
+    use std::{io::Write, os::unix::fs::OpenOptionsExt};
+    let old = fs::metadata(like).ok().map(|m| m.permissions());
+    let mode = if old.is_some() { 0o600 } else { 0o666 };
+    let mut f = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(tmp)?;
+    f.write_all(data)?;
+    old.map_or(Ok(()), |p| f.set_permissions(p))
+}
+
+fn runtime() -> PathBuf {
+    env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map_or_else(env::temp_dir, PathBuf::from)
+}
+
+pub fn runtime_file(name: &str) -> PathBuf {
+    runtime().join(format!("liminal-{name}"))
+}
+
+/// Makes several liminal processes take turns while the result is alive.
+/// Gives up after a while: a hung process must not block the others forever.
+pub fn lock(name: &str) -> Option<fs::File> {
+    let f = fs::File::create(runtime_file(&format!("{name}.lock"))).ok()?;
+    for _ in 0..600 {
+        if f.try_lock().is_ok() {
+            return Some(f);
+        }
+        std::thread::sleep(Duration::from_millis(50));
     }
-    fs::rename(&tmp, &real).map_err(err)
+    None
 }
 
 pub fn read_json(path: &Path) -> Option<Value> {
@@ -88,6 +119,7 @@ pub fn set_setting(path: &str, value: Value) -> Res {
     if !file.is_file() {
         return Ok(());
     }
+    let _turn = lock("config");
     let mut root = read_json(&file).ok_or_else(|| format!("{} no es JSON válido; no se modifica", file.display()))?;
     let mut at = &mut root;
     for k in path.split('.') {
@@ -212,10 +244,14 @@ pub fn download(url: &str, to: &Path, agent: &str) -> Res {
     if let Some(d) = to.parent() {
         fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
-    let part = PathBuf::from(format!("{}.part", to.display()));
+    // Two downloads of the same file must not mix.
+    let part = PathBuf::from(format!("{}.{}.part", to.display(), std::process::id()));
     let mut f = fs::File::create(&part).map_err(|e| format!("{}: {e}", part.display()))?;
-    io::copy(&mut res.body_mut().as_reader(), &mut f).map_err(|e| format!("{url}: {e}"))?;
-    fs::rename(&part, to).map_err(|e| e.to_string())
+    let done = io::copy(&mut res.body_mut().as_reader(), &mut f).and_then(|_| fs::rename(&part, to));
+    done.map_err(|e| {
+        let _ = fs::remove_file(&part);
+        format!("{url}: {e}")
+    })
 }
 
 pub fn pictures() -> PathBuf {
@@ -256,5 +292,26 @@ impl Args {
             Some(v) => v.parse().map_err(|_| format!("valor no válido para {}: {v}", names[0])),
             None => Ok(default),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn write_keeps_links_and_permissions() {
+        let dir = env::temp_dir().join(format!("liminal-write-{}", std::process::id()));
+        let (real, link) = (dir.join("a"), dir.join("b"));
+        write(&real, "1").unwrap();
+        fs::set_permissions(&real, fs::Permissions::from_mode(0o600)).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        write(&link, "2").unwrap();
+        assert!(link.is_symlink());
+        assert_eq!(fs::read_to_string(&real).unwrap(), "2");
+        assert_eq!(fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

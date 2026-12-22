@@ -92,24 +92,24 @@ impl Img {
             let t = v as u32 * a as u32 + 128;
             (((t >> 8) + t) >> 8) as u8
         };
-        let px = b.into_raw().chunks_exact(4).flat_map(|p| [mul(p[0], p[3]), mul(p[1], p[3]), mul(p[2], p[3]), p[3]]).collect();
+        let px = b.into_raw().as_chunks::<4>().0.iter().flat_map(|p| [mul(p[0], p[3]), mul(p[1], p[3]), mul(p[2], p[3]), p[3]]).collect();
         Self { w, h, c: 4, px }
     }
 
     pub fn unpremultiplied(&self) -> Self {
         let div = |v: u8, a: u8| if a == 0 { v } else { (v as u32 * 255 / a as u32).min(255) as u8 };
-        let px = self.px.chunks_exact(4).flat_map(|p| [div(p[0], p[3]), div(p[1], p[3]), div(p[2], p[3])]).collect();
+        let px = self.px.as_chunks::<4>().0.iter().flat_map(|p| [div(p[0], p[3]), div(p[1], p[3]), div(p[2], p[3])]).collect();
         Self { c: 3, px, ..*self }
     }
 
     /// Grey as libpng computes it, which truncates.
     pub fn gray_png(&self) -> Self {
-        let luma = |p: &[u8]| ((p[0] as u32 * 9797 + p[1] as u32 * 19234 + p[2] as u32 * 3737) >> 15) as u8;
-        Self { w: self.w, h: self.h, c: 1, px: self.px.chunks_exact(3).map(luma).collect() }
+        let luma = |p: &[u8; 3]| ((p[0] as u32 * 9797 + p[1] as u32 * 19234 + p[2] as u32 * 3737) >> 15) as u8;
+        Self { w: self.w, h: self.h, c: 1, px: self.px.as_chunks::<3>().0.iter().map(luma).collect() }
     }
 
     pub fn gray(&self) -> Self {
-        let px = self.px.chunks_exact(3).map(|p| luma(p[0], p[1], p[2])).collect();
+        let px = self.px.as_chunks::<3>().0.iter().map(|p| luma(p[0], p[1], p[2])).collect();
         Self { w: self.w, h: self.h, c: 1, px }
     }
 
@@ -174,7 +174,7 @@ impl Img {
 
     /// Averages the covered area (OpenCV's INTER_AREA when shrinking).
     pub fn resize_area(&self, w: usize, h: usize) -> Self {
-        if self.w % w == 0 && self.h % h == 0 {
+        if self.w.is_multiple_of(w) && self.h.is_multiple_of(h) {
             return self.resize_blocks(w, h);
         }
         let axis = |from: usize, to: usize| -> Axis {
@@ -267,7 +267,7 @@ impl Img {
     }
 
     pub fn map3(&self, f: impl Fn(u8, u8, u8) -> [u8; 3]) -> Self {
-        let px = self.px.chunks_exact(3).flat_map(|p| f(p[0], p[1], p[2])).collect();
+        let px = self.px.as_chunks::<3>().0.iter().flat_map(|p| f(p[0], p[1], p[2])).collect();
         Self { w: self.w, h: self.h, c: 3, px }
     }
 }
