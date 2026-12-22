@@ -1,5 +1,491 @@
+//! Keeps the translation files in step with the texts used by the interface.
 use crate::util::*;
+use regex::Regex;
+use serde_json::{Map, Value};
+use std::{
+    collections::BTreeSet,
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
 
-pub fn run(_args: Vec<String>) -> Res<i32> {
-    Err("sin implementar".into())
+type Texts = BTreeSet<String>;
+type Table = Map<String, Value>;
+
+struct Job {
+    dir: PathBuf,
+    source: PathBuf,
+    yes: bool,
+}
+
+pub fn run(args: Vec<String>) -> Res<i32> {
+    let mut job = Job { dir: shell_dir().join("translations"), source: shell_dir(), yes: false };
+    let (mut lang, mut command) = (None, None);
+    let mut it = args.into_iter();
+    while let Some(a) = it.next() {
+        let mut value = || it.next().ok_or(format!("falta el valor de {a}"));
+        match a.as_str() {
+            "-l" | "--lang" => lang = Some(value()?),
+            "-t" | "--trans-dir" => job.dir = value()?.into(),
+            "-s" | "--source-dir" => job.source = value()?.into(),
+            "-y" | "--yes" => job.yes = true,
+            "-h" | "--help" => {
+                help();
+                return Ok(0);
+            }
+            "extract" | "update" | "clean" | "sync" | "status" => {
+                if command.is_some() {
+                    println!("Error: Only one command can be specified");
+                    return Ok(1);
+                }
+                command = Some(a);
+            }
+            _ => {
+                println!("Unknown option: {a}");
+                help();
+                return Ok(1);
+            }
+        }
+    }
+    let Some(command) = command else {
+        println!("Error: A command must be specified");
+        help();
+        return Ok(1);
+    };
+    let abs = |p: &Path| std::path::absolute(p).map_err(|e| e.to_string());
+    (job.dir, job.source) = (abs(&job.dir)?, abs(&job.source)?);
+    // Without sources every key would look unused.
+    if command != "sync" && !job.source.is_dir() {
+        println!("Error: Source code directory does not exist: {}", job.source.display());
+        return Ok(1);
+    }
+    match command.as_str() {
+        "extract" => job.extract()?,
+        "update" => return job.update(lang),
+        "clean" => job.clean()?,
+        "sync" => return job.sync(),
+        _ => job.status(),
+    }
+    Ok(0)
+}
+
+fn help() {
+    print!(
+        "\
+Translation Management Tool
+
+Usage: liminal i18n [options] <command>
+
+Commands:
+  extract      Show the translatable texts found in the source code
+  update       Update translation files (add missing/remove extra keys)
+  clean        Clean unused translation keys
+  sync         Sync keys across all language files
+  status       Show translation status
+
+Options:
+  -l, --lang LANG     Specify language (e.g.: zh_CN)
+  -t, --trans-dir DIR Translation files directory (default: {dir}/translations)
+  -s, --source-dir DIR Source code directory (default: {dir})
+  -y, --yes           Skip all confirmation prompts (auto-confirm)
+  -h, --help          Show this help message
+",
+        dir = shell_dir().display()
+    );
+}
+
+impl Job {
+    fn file(&self, lang: &str) -> PathBuf {
+        self.dir.join(format!("{lang}.json"))
+    }
+
+    fn languages(&self) -> Vec<String> {
+        let mut v: Vec<String> = fs::read_dir(&self.dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| Some(e.file_name().to_str()?.strip_suffix(".json")?.to_owned()))
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// A missing file is an empty table; a broken one is an error, so it is never overwritten.
+    fn load(&self, lang: &str) -> Res<Table> {
+        let file = self.file(lang);
+        if !file.exists() {
+            return Ok(Table::new());
+        }
+        let text = fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        serde_json::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))
+    }
+
+    fn backup(&self, lang: &str, t: &Table) -> Res {
+        let file = self.dir.join(format!("{lang}.json.bak"));
+        save(&file, t)?;
+        println!("Created backup: {}", file.display());
+        Ok(())
+    }
+
+    fn confirm(&self, question: &str) -> Res<bool> {
+        if self.yes {
+            println!("{question} (auto-confirmed by --yes)");
+            return Ok(true);
+        }
+        loop {
+            match ask(&format!("{question} (y/n): "))?.to_lowercase().as_str() {
+                "y" | "yes" => return Ok(true),
+                "n" | "no" => return Ok(false),
+                _ => println!("Please enter y/yes or n/no"),
+            }
+        }
+    }
+
+    fn header(&self) -> Texts {
+        println!("Translation directory: {}", self.dir.display());
+        println!("Source code directory: {}", self.source.display());
+        println!("\nExtracting translatable texts...");
+        let texts = extract(&self.source);
+        println!("Extracted {} translatable texts", texts.len());
+        texts
+    }
+
+    fn extract(&self) -> Res {
+        println!("Extracting translatable texts...");
+        let t: Table = self.header().into_iter().map(|k| (k.clone(), Value::String(k))).collect();
+        println!("\nTemporary file contents:\n{}", pretty(&t)?);
+        println!("Extract-only mode, program finished");
+        Ok(())
+    }
+
+    fn update(&self, lang: Option<String>) -> Res<i32> {
+        println!("Updating translation files...");
+        let texts = self.header();
+        let langs = match lang {
+            Some(l) => vec![l],
+            None => match self.choose()? {
+                Some(l) => l,
+                None => return Ok(0),
+            },
+        };
+        for lang in langs {
+            let line = "=".repeat(50);
+            println!("\n{line}\nProcessing language: {lang}\n{line}");
+            let mut t = self.load(&lang)?;
+            let missing: Vec<&String> = texts.iter().filter(|k| !t.contains_key(*k)).collect();
+            let (kept, extra): (Vec<String>, Vec<String>) =
+                t.keys().filter(|k| !texts.contains(*k)).cloned().partition(|k| keep(&t[k]));
+            if missing.is_empty() && extra.is_empty() && kept.is_empty() {
+                println!("Translation file for language {lang} is already up to date");
+                continue;
+            }
+            println!("Analysis results:\n  Missing keys: {}\n  Extra keys: {}", missing.len(), extra.len());
+            if !kept.is_empty() {
+                println!("  Ignored keys: {} (marked with /*keep*/)", kept.len());
+            }
+            self.apply(&lang, &mut t, &missing, extra)?;
+        }
+        Ok(0)
+    }
+
+    fn choose(&self) -> Res<Option<Vec<String>>> {
+        let langs = self.languages();
+        println!("\nAvailable languages: {}", if langs.is_empty() { "None".into() } else { langs.join(", ") });
+        if langs.is_empty() {
+            if self.yes {
+                println!("No existing translation files found, auto-skipping language creation due to --yes");
+                return Ok(None);
+            }
+            let l = ask("Enter language code to create (e.g.: zh_CN): ")?;
+            if l.is_empty() {
+                println!("No language specified, program finished");
+                return Ok(None);
+            }
+            return Ok(Some(vec![l]));
+        }
+        println!("Choose language to process:");
+        for (i, l) in langs.iter().enumerate() {
+            println!("{}. {l}", i + 1);
+        }
+        println!("a. Process all languages");
+        if self.yes {
+            println!("Auto-selecting all languages due to --yes");
+            return Ok(Some(langs));
+        }
+        let c = ask("Please choose (enter number, language code, or 'a'): ")?;
+        if c.eq_ignore_ascii_case("a") {
+            return Ok(Some(langs));
+        }
+        let by_number = c.parse::<usize>().ok().and_then(|n| langs.get(n.checked_sub(1)?));
+        let found = by_number.or_else(|| langs.iter().find(|l| **l == c)).cloned();
+        if found.is_none() {
+            println!("Invalid choice, program finished");
+        }
+        Ok(found.map(|l| vec![l]))
+    }
+
+    fn apply(&self, lang: &str, t: &mut Table, missing: &[&String], mut extra: Vec<String>) -> Res {
+        let original = t.clone();
+        let mut backed_up = false;
+        if !missing.is_empty() {
+            println!("\nFound {} missing translation keys:", missing.len());
+            for (i, k) in missing.iter().enumerate() {
+                println!("{}. \"{k}\"", i + 1);
+            }
+            if self.confirm(&format!("\nAdd these {} missing keys?", missing.len()))? {
+                self.backup(lang, &original)?;
+                backed_up = true;
+                for k in missing {
+                    t.insert(k.to_string(), Value::String(k.to_string()));
+                }
+                println!("Added {} keys", missing.len());
+            }
+        }
+        if !extra.is_empty() {
+            extra.sort();
+            println!("\nFound {} extra translation keys:", extra.len());
+            for (i, k) in extra.iter().enumerate() {
+                let v = &t[k];
+                println!("{}. \"{k}\" -> \"{}\"", i + 1, v.as_str().map_or_else(|| v.to_string(), str::to_owned));
+            }
+            if self.confirm(&format!("\nDelete these {} extra keys?", extra.len()))? {
+                if !backed_up {
+                    self.backup(lang, &original)?;
+                }
+                t.retain(|k, _| extra.binary_search(k).is_err());
+                println!("Deleted {} keys", extra.len());
+            }
+        }
+        if *t == original {
+            println!("No changes made");
+            return Ok(());
+        }
+        self.store(lang, t)
+    }
+
+    fn store(&self, lang: &str, t: &Table) -> Res {
+        save(&self.file(lang), t)?;
+        println!("Translation file saved: {}", self.file(lang).display());
+        Ok(())
+    }
+
+    fn clean(&self) -> Res {
+        println!("Cleaning unused translation keys...\nStarting translation file cleanup...");
+        println!("Extracting currently used translatable texts...");
+        let texts = extract(&self.source);
+        println!("Extracted {} currently used texts", texts.len());
+        let langs = self.languages();
+        if langs.is_empty() {
+            println!("No translation files found");
+            return Ok(());
+        }
+        println!("Found language files: {}", langs.join(", "));
+        let mut total = 0;
+        for lang in langs {
+            println!("\nProcessing language: {lang}");
+            let mut t = self.load(&lang)?;
+            let before = t.len();
+            let mut unused: Vec<String> =
+                t.iter().filter(|(k, v)| !texts.contains(*k) && !keep(v)).map(|(k, _)| k.clone()).collect();
+            unused.sort();
+            let n = unused.len();
+            if n == 0 {
+                println!("No unused keys found");
+            } else {
+                println!("Found {n} unused keys:");
+                for (i, k) in unused.iter().take(10).enumerate() {
+                    let short: String = k.chars().take(50).collect();
+                    println!("  {}. \"{short}{}\"", i + 1, if k.chars().count() > 50 { "..." } else { "" });
+                }
+                if n > 10 {
+                    println!("  ... and {} more keys", n - 10);
+                }
+                if self.confirm_once(&format!("Delete these {n} unused keys?"))? {
+                    self.backup(&lang, &t)?;
+                    t.retain(|k, _| unused.binary_search(k).is_err());
+                    self.store(&lang, &t)?;
+                    total += n;
+                    println!("Deleted {n} keys");
+                } else {
+                    println!("Skipped deletion");
+                }
+            }
+            println!("Original key count: {before}, after cleanup: {}", t.len());
+        }
+        println!("\nCleanup completed! Total deleted {total} unused keys.");
+        Ok(())
+    }
+
+    /// Anything but yes means no.
+    fn confirm_once(&self, question: &str) -> Res<bool> {
+        if self.yes {
+            return self.confirm(question);
+        }
+        Ok(matches!(ask(&format!("{question} (y/n): "))?.to_lowercase().as_str(), "y" | "yes"))
+    }
+
+    fn sync(&self) -> Res<i32> {
+        const SOURCE: &str = "en_US";
+        println!("Syncing translation keys...\nStarting translation key sync using {SOURCE} as reference...");
+        if !self.file(SOURCE).exists() {
+            println!("Error: Source language file does not exist: {}", self.file(SOURCE).display());
+            return Ok(1);
+        }
+        let source = self.load(SOURCE)?;
+        println!("Source language {SOURCE} has {} keys", source.len());
+        let langs: Vec<String> = self.languages().into_iter().filter(|l| l != SOURCE).collect();
+        if langs.is_empty() {
+            println!("No target language files found");
+            return Ok(0);
+        }
+        println!("Target languages: {}", langs.join(", "));
+        for lang in langs {
+            println!("\nSyncing language: {lang}");
+            let mut t = self.load(&lang)?;
+            let extra = t.keys().filter(|k| !source.contains_key(*k)).count();
+            let missing: Vec<_> = source.iter().filter(|(k, _)| !t.contains_key(*k)).collect();
+            println!("  Missing keys: {}\n  Extra keys: {extra}", missing.len());
+            if !missing.is_empty() {
+                println!("  Added {} missing keys", missing.len());
+                t.extend(missing.into_iter().map(|(k, v)| (k.clone(), v.clone())));
+            }
+            if extra > 0 && self.confirm_once(&format!("  Delete {extra} extra keys?"))? {
+                t.retain(|k, _| source.contains_key(k));
+                println!("  Deleted {extra} extra keys");
+            }
+            save(&self.file(&lang), &t)?;
+            println!("  Saved: {}", self.file(&lang).display());
+        }
+        Ok(0)
+    }
+
+    fn status(&self) {
+        println!("Analyzing translation status...\n=== Current Project Status ===");
+        println!("Extracted {} translatable texts", extract(&self.source).len());
+        println!("\n=== Translation File Status ===");
+        if !self.dir.is_dir() {
+            println!("  Translation directory does not exist: {}", self.dir.display());
+        }
+        for lang in self.languages() {
+            let n = self.load(&lang).map_or("error".into(), |t| t.len().to_string());
+            println!("  {lang}: {n} keys");
+        }
+    }
+}
+
+/// Values ending in this mark belong to keys built at run time, which the extractor can't see.
+fn keep(v: &Value) -> bool {
+    v.as_str().is_some_and(|s| s.trim().ends_with("/*keep*/"))
+}
+
+fn pretty(t: &Table) -> Res<String> {
+    serde_json::to_string_pretty(t).map_err(|e| e.to_string())
+}
+
+fn save(file: &Path, t: &Table) -> Res {
+    write(file, pretty(t)?)
+}
+
+fn ask(question: &str) -> Res<String> {
+    print!("{question}");
+    let _ = std::io::stdout().flush();
+    let mut s = String::new();
+    match std::io::stdin().read_line(&mut s) {
+        Ok(n) if n > 0 => Ok(s.trim().to_owned()),
+        _ => Err("sin respuesta; usa --yes para confirmar todo".into()),
+    }
+}
+
+fn extract(dir: &Path) -> Texts {
+    let patterns = [
+        r#"(?s)Translation\.tr\s*\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')\s*\)"#,
+        r"(?s)Translation\.tr\s*\(\s*`([^`]*(?:\\.[^`]*)*?)`\s*\)",
+    ]
+    .map(|p| Regex::new(p).unwrap());
+    let mut texts = Texts::new();
+    walk(dir, &mut |file| match fs::read_to_string(file) {
+        Ok(code) => {
+            for c in patterns.iter().flat_map(|p| p.captures_iter(&code)) {
+                let raw = c.iter().skip(1).flatten().next().map_or("", |m| m.as_str());
+                let text = unescape(raw);
+                if !text.trim().is_empty() {
+                    texts.insert(text.trim().to_owned());
+                }
+            }
+        }
+        Err(e) => println!("Warning: Cannot read file {}: {e}", file.display()),
+    });
+    texts
+}
+
+fn walk(dir: &Path, f: &mut impl FnMut(&Path)) {
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = e.path();
+        if e.file_type().is_ok_and(|t| t.is_dir()) {
+            walk(&path, f);
+        } else if path.extension().is_some_and(|x| x == "qml" || x == "js") {
+            f(&path);
+        }
+    }
+}
+
+/// Resolves JavaScript string escapes, giving the text the interface looks up at run time.
+fn unescape(s: &str) -> String {
+    let mut out: Vec<u16> = Vec::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(c) = rest.chars().next() {
+        rest = &rest[c.len_utf8()..];
+        let Some(e) = rest.chars().next().filter(|_| c == '\\') else {
+            out.extend(c.encode_utf16(&mut [0; 2]).iter());
+            continue;
+        };
+        rest = &rest[e.len_utf8()..];
+        let digits = match e {
+            'u' => 4,
+            'x' => 2,
+            _ => 0,
+        };
+        if let Some(n) = rest.get(..digits).filter(|_| digits > 0).and_then(|h| u16::from_str_radix(h, 16).ok()) {
+            out.push(n);
+            rest = &rest[digits..];
+            continue;
+        }
+        let plain = match e {
+            'n' => '\n',
+            't' => '\t',
+            'r' => '\r',
+            'f' => '\u{c}',
+            'b' => '\u{8}',
+            other => other,
+        };
+        out.extend(plain.encode_utf16(&mut [0; 2]).iter());
+    }
+    String::from_utf16_lossy(&out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escapes() {
+        assert_eq!(unescape(r#"a\nb \"c\" \\n é"#), "a\nb \"c\" \\n é");
+        assert_eq!(unescape(r"ñ \u00e9 \x41 \ud83d\ude00"), "ñ é A 😀");
+        assert_eq!(unescape(r"fin \u12"), "fin u12");
+    }
+
+    #[test]
+    fn finds_every_quote_style() {
+        let dir = std::env::temp_dir().join(format!("liminal-i18n-{}", std::process::id()));
+        fs::create_dir_all(dir.join("a")).unwrap();
+        fs::write(
+            dir.join("a/x.qml"),
+            r#"Translation.tr("it's") Translation.tr( 'a "b"' ) Translation.tr(`t \` x`) Translation.tr("no" + y) Translation.tr("  ")"#,
+        )
+        .unwrap();
+        fs::write(dir.join("y.txt"), r#"Translation.tr("otro")"#).unwrap();
+        let t = extract(&dir);
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(t.into_iter().collect::<Vec<_>>(), ["a \"b\"", "it's", "t ` x"]);
+    }
 }
