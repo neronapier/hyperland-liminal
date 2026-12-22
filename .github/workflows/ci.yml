@@ -22,6 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - run: sudo apt-get install -y --no-install-recommends libssl-dev
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
@@ -30,7 +31,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - run: shellcheck -S warning install.sh packages/build.sh
+      - run: shellcheck -S warning install.sh packages/build.sh os/build.sh os/airootfs/root/customize_airootfs.sh
         working-directory: .
   bibliotecas:
     runs-on: ubuntu-latest
