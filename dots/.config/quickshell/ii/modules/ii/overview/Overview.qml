@@ -104,7 +104,7 @@ Scope {
     }
 
     function toggleClipboard() {
-        if (GlobalStates.overviewOpen && overviewScope.dontAutoCancelSearch) {
+        if (GlobalStates.overviewOpen && LauncherSearch.query.startsWith(Config.options.search.prefix.clipboard)) {
             GlobalStates.overviewOpen = false;
             return;
         }
@@ -114,7 +114,7 @@ Scope {
     }
 
     function toggleEmojis() {
-        if (GlobalStates.overviewOpen && overviewScope.dontAutoCancelSearch) {
+        if (GlobalStates.overviewOpen && LauncherSearch.query.startsWith(Config.options.search.prefix.emojis)) {
             GlobalStates.overviewOpen = false;
             return;
         }

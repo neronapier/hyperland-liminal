@@ -46,8 +46,14 @@ Scope { // Scope
             implicitWidth: cheatsheetBackground.width + Appearance.sizes.elevationMargin * 2
             implicitHeight: cheatsheetBackground.height + Appearance.sizes.elevationMargin * 2
             WlrLayershell.namespace: "quickshell:cheatsheet"
-            // Setting this value makes it take its sweet time to open
-            // WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+            // Asking for the keyboard from the start makes it take its sweet time to open
+            property bool takeFocus: false
+            WlrLayershell.keyboardFocus: takeFocus ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+            Timer {
+                interval: 100
+                running: true
+                onTriggered: cheatsheetRoot.takeFocus = true
+            }
             color: "transparent"
 
             mask: Region {

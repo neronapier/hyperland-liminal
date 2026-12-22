@@ -102,8 +102,7 @@ PanelWindow {
             }
         }
 
-        ScreencopyView { // Freeze screen
-            id: screencopy
+        Image { // Freeze screen. Not a ScreencopyView: the first one captures this very window
             width: parent.width
             height: parent.height
 
@@ -112,8 +111,8 @@ PanelWindow {
             scale: root.scale
             transformOrigin: Item.TopLeft
 
-            live: false
-            captureSource: root.screen
+            cache: false
+            source: root.screenshotReady ? Qt.resolvedUrl(`file://${root.screenshotPath}`) : ""
         }
 
         Loader {

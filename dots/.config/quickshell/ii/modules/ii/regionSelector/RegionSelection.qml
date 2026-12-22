@@ -51,7 +51,7 @@ PanelWindow {
     property color imageFillColor: ColorUtils.transparentize(imageBorderColor, 0.85)
     property color onBorderColor: "#ff000000"
     property real targetRegionOpacity: Config.options.regionSelector.targetRegions.opacity
-    property bool contentRegionOpacity: Config.options.regionSelector.targetRegions.contentRegionOpacity
+    property real contentRegionOpacity: Config.options.regionSelector.targetRegions.contentRegionOpacity
 
     // Vars for indicators
     readonly property var windows: [...HyprlandData.windowList].sort((a, b) => {
@@ -81,7 +81,8 @@ PanelWindow {
     property var mouseButton: null
     property var imageRegions: []
     readonly property list<var> windowRegions: RegionFunctions.filterWindowRegionsByLayers(
-        root.windows.filter(w => w.workspace.id === root.activeWorkspaceId),
+        // Not the ones behind a fullscreen window
+        root.windows.filter(w => w.workspace.id === root.activeWorkspaceId && w.visible !== false),
         root.layerRegions
     ).map(window => {
         return {
@@ -96,6 +97,7 @@ PanelWindow {
         const topLayers = layersOfThisMonitor?.levels["2"]
         if (!topLayers) return [];
         const nonBarTopLayers = topLayers
+            .filter(layer => layer.w > 1 && layer.h > 1) // Idle.qml has an invisible one
             .filter(layer => !(layer.namespace.includes(":bar") || layer.namespace.includes(":verticalBar") || layer.namespace.includes(":dock")))
             .map(layer => {
             return {
@@ -262,6 +264,7 @@ PanelWindow {
         if (root.regionWidth <= 0 || root.regionHeight <= 0) {
             console.warn("[Region Selector] Invalid region size, skipping snip.");
             root.dismiss();
+            return;
         }
 
         // Clamp region to screen bounds
@@ -304,10 +307,10 @@ PanelWindow {
         }
     }
 
-    ScreencopyView { // For freezing
+    Image { // For freezing. Not a ScreencopyView: the first one captures this very window
         anchors.fill: parent
-        live: false
-        captureSource: root.screen
+        cache: false
+        source: root.visible ? Qt.resolvedUrl(`file://${root.screenshotPath}`) : ""
         visible: root.phase === RegionSelection.Phase.Select
 
         focus: root.visible

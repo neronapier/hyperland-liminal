@@ -59,14 +59,16 @@ hl.bind("CTRL + SUPER + P", hl.dsp.global("quickshell:panelFamilyCycle"), { desc
 --##! Utilities
 --# Screenshot, Record, OCR, Color picker, Clipboard history
 hl.bind("SUPER + V", hl.dsp.exec_cmd(
-        qsIsAlive .. " || pkill fuzzel || cliphist list | fuzzel --match-mode fzf --dmenu | cliphist decode | wl-copy"),
+        qsIsAlive .. " || pkill fuzzel || { sel=$(cliphist list | fuzzel --match-mode fzf --dmenu) && printf '%s' \"$sel\" | cliphist decode | wl-copy; }"),
     { description = "Utilities: Clipboard history >> clipboard" })
 hl.bind("SUPER + Period", hl.dsp.exec_cmd(
         qsIsAlive .. " || pkill fuzzel || liminal emoji copy"),
     { description = "Utilities: Emoji >> clipboard" })
 hl.bind("SUPER + SHIFT + S", hl.dsp.global("quickshell:regionScreenshot"), { description = "Utilities: Screen snip" })
 hl.bind("SUPER + SHIFT + S",
-    hl.dsp.exec_cmd(qsIsAlive .. " || pidof slurp || hyprshot --freeze --clipboard-only --mode region --silent"))
+    hl.dsp.exec_cmd(qsIsAlive .. " || pidof slurp || { " ..
+        -- Like `hyprshot --freeze`, which empties the clipboard when cancelled
+        "hyprpicker -r -z & sleep 0.2; region=$(slurp $SLURP_ARGS) && grim -l 1 -g \"$region\" - | wl-copy; kill $!; }"))
 hl.bind("SUPER + SHIFT + A", hl.dsp.global("quickshell:regionSearch"), { description = "Utilities: Google Lens" })
 hl.bind("SUPER + SHIFT + A", hl.dsp.exec_cmd(qsIsAlive .. " || pidof slurp || liminal snip-search"))
 --# OCR
@@ -74,19 +76,20 @@ hl.bind("SUPER + SHIFT + X", hl.dsp.global("quickshell:regionOcr"),
     { description = "Utilities: Character recognition >> clipboard" })
 hl.bind("SUPER + SHIFT + T", hl.dsp.global("quickshell:screenTranslate"),
     { description = "Utilities: Translate screen content" })
-hl.bind("SUPER + SHIFT + X", hl.dsp.exec_cmd(
-    qsIsAlive ..
-    " || pidof slurp || grim -l 0 -g \"$(slurp $SLURP_ARGS)\" \"/tmp/ocr_image.png\" && tesseract \"/tmp/ocr_image.png\" stdout -l $(tesseract --list-langs | awk 'NR>1{print $1}' | tr '\\\\n' '+' | sed 's/\\\\+$/\\\\n/') | wl-copy && rm \"/tmp/ocr_image.png\""
-))
+-- The braces matter: `||` and `&&` have the same precedence, so without them the end always runs and empties the clipboard
+hl.bind("SUPER + SHIFT + X", hl.dsp.exec_cmd(qsIsAlive .. " || pidof slurp || { " ..
+    "grim -l 0 -g \"$(slurp $SLURP_ARGS)\" /tmp/ocr_image.png && " ..
+    "tesseract /tmp/ocr_image.png stdout -l \"$(tesseract --list-langs | awk 'NR>1{print $1}' | paste -sd+)\" | wl-copy; " ..
+    "rm -f /tmp/ocr_image.png; }"))
 --# Color picker
 hl.bind("SUPER + SHIFT + C", hl.dsp.exec_cmd("hyprpicker -a"),
     { description = "Utilities: Pick color #RRGGBB >> clipboard" })
 --# Recording stuff
 hl.bind("SUPER + SHIFT + R", hl.dsp.global("quickshell:regionRecord"),
     { locked = true, description = "Utilities: Record region (no sound)" })
-hl.bind("SUPER + SHIFT + R", hl.dsp.exec_cmd(qsIsAlive .. " || liminal record"), { locked = true })
+hl.bind("SUPER + SHIFT + R", hl.dsp.exec_cmd(qsIsAlive .. " || pidof slurp || liminal record"), { locked = true })
 hl.bind("SUPER + ALT + R", hl.dsp.global("quickshell:regionRecord"), { locked = true })
-hl.bind("SUPER + ALT + R", hl.dsp.exec_cmd(qsIsAlive .. " || liminal record"), { locked = true })
+hl.bind("SUPER + ALT + R", hl.dsp.exec_cmd(qsIsAlive .. " || pidof slurp || liminal record"), { locked = true })
 hl.bind("CTRL + ALT + R", hl.dsp.exec_cmd("liminal record --fullscreen"), { locked = true })
 hl.bind("SUPER + SHIFT + ALT + R", hl.dsp.exec_cmd("liminal record --fullscreen --sound"),
     { locked = true, description = "Utilities: Record screen (with sound)" })

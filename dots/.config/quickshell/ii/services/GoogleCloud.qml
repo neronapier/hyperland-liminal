@@ -21,7 +21,11 @@ Singleton {
 
     function load() {
         // Init load will be handled by Component.onCompleted
-        if (!tokenReady) return;
+        if (!tokenReady) {
+            // The keyring may have been locked then
+            if (!KeyringStorage.loaded) KeyringStorage.fetchKeyringData();
+            return;
+        }
         // We just reload if key expired
         if (new Date() >= root.tokenExpiry) {
             root.tokenReady = false;

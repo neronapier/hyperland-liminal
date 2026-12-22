@@ -98,6 +98,13 @@ Scope {
         function toggleReleaseInterrupt() {
             GlobalStates.superReleaseMightTrigger = false;
         }
+        // Only one handler can have this target, so the task view is here too
+        function workspacesToggle() {
+            GlobalStates.overviewOpen = !GlobalStates.overviewOpen;
+        }
+        function clipboardToggle() {
+            root.toggleClipboard();
+        }
     }
 
     GlobalShortcut {

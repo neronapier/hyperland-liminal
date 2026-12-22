@@ -36,6 +36,16 @@ Item {
         }
     }
 
+    MouseArea { // The wheel moves it sideways
+        anchors.fill: flickable
+        acceptedButtons: Qt.NoButton
+        onWheel: wheel => {
+            const delta = wheel.angleDelta.x || wheel.angleDelta.y;
+            const end = Math.max(0, flickable.contentWidth - flickable.width);
+            flickable.contentX = Math.max(0, Math.min(flickable.contentX - delta, end));
+        }
+    }
+
     ScrollEdgeFade {
         target: flickable
         vertical: false

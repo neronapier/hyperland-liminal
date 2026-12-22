@@ -45,6 +45,14 @@ Item {
         cloudVision.annotateImage(screenshotPath);
     }
 
+    Connections {
+        target: KeyringStorage
+        function onLocked() {
+            root.errorMessage = Translation.tr("The keyring is locked. Unlock it and try again");
+            root.showError();
+        }
+    }
+
     function reattemptAsNeeded() {
         if (root.visionParagraphs == [] && GoogleCloud.tokenReady && !GoogleCloud.tokenError) {
             root.error = false;

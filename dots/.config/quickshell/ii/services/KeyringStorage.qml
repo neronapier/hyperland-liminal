@@ -16,6 +16,7 @@ Singleton {
     id: root
 
     signal dataChanged()
+    signal locked()
 
     property bool loaded: false
     property var keyringData: ({})
@@ -117,6 +118,8 @@ Singleton {
             }
             if (exitCode !== 2) {
                 root.loaded = true;
+            } else {
+                root.locked();
             }
         }
     }

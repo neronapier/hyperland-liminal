@@ -66,9 +66,14 @@ Singleton {
     }
 
     function randomFromCurrentFolder(darkMode = Appearance.m3colors.darkmode) {
-        if (folderModel.count === 0) return;
-        const randomIndex = Math.floor(Math.random() * folderModel.count);
-        const filePath = folderModel.get(randomIndex, "filePath");
+        // Not a folder, nor the one already in use
+        const files = [];
+        for (let i = 0; i < folderModel.count; i++) {
+            const path = folderModel.get(i, "filePath");
+            if (!folderModel.get(i, "fileIsDir") && path !== Config.options.background.wallpaperPath) files.push(path);
+        }
+        if (files.length === 0) return;
+        const filePath = files[Math.floor(Math.random() * files.length)];
         print("Randomly selected wallpaper:", filePath);
         root.select(filePath, darkMode);
     }
@@ -81,7 +86,8 @@ Singleton {
             if (/^\/*$/.test(validateDirProc.nicePath)) validateDirProc.nicePath = "/";
             validateDirProc.exec([
                 "bash", "-c",
-                `if [ -d "${validateDirProc.nicePath}" ]; then echo dir; elif [ -f "${validateDirProc.nicePath}" ]; then echo file; else echo invalid; fi`
+                `if [ -d "$1" ]; then echo dir; elif [ -f "$1" ]; then echo file; else echo invalid; fi`,
+                "bash", validateDirProc.nicePath
             ])
         }
         stdout: StdioCollector {

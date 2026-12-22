@@ -755,5 +755,6 @@
   "Fan:": "Ventilador:",
   "Clean GPU": "Limpiar GPU",
   "Cleaning GPU...": "Limpiando GPU...",
-  "NVIDIA only. Closes local AI servers using the GPU: llama.cpp, Ollama, vLLM, SGLang, KoboldCpp, ComfyUI, Whisper": "Solo NVIDIA. Cierra los servidores de IA locales que usan la GPU: llama.cpp, Ollama, vLLM, SGLang, KoboldCpp, ComfyUI, Whisper"
+  "NVIDIA only. Closes local AI servers using the GPU: llama.cpp, Ollama, vLLM, SGLang, KoboldCpp, ComfyUI, Whisper": "Solo NVIDIA. Cierra los servidores de IA locales que usan la GPU: llama.cpp, Ollama, vLLM, SGLang, KoboldCpp, ComfyUI, Whisper",
+  "The keyring is locked. Unlock it and try again": "El llavero está cerrado. Ábrelo y vuelve a intentarlo"
 }

@@ -54,8 +54,9 @@ fn record(a: Args) -> Res<i32> {
     }
     let file = format!("recording_{}.mp4", now("%Y-%m-%d_%H.%M.%S"));
     notify("Recorder", "Starting recording", &file);
+    // --no-damage: otherwise it waits for the screen to change, even to stop.
     let error = std::process::Command::new("wf-recorder")
-        .args(["--pixel-format", "yuv420p", "-f", &format!("./{file}"), "-t"])
+        .args(["--pixel-format", "yuv420p", "--no-damage", "-f", &format!("./{file}"), "-t"])
         .args(target)
         .current_dir(dir)
         .exec();

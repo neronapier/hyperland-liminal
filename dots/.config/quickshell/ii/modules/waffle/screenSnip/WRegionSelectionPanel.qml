@@ -116,11 +116,11 @@ PanelWindow {
         id: snipProc
     }
 
-    ScreencopyView {
-        id: screencopyView
+    Image { // Not a ScreencopyView: the first one captures this very window
+        id: frozenScreen
         anchors.fill: parent
-        live: false
-        captureSource: root.screen
+        cache: false
+        source: root.visible ? Qt.resolvedUrl(`file://${root.screenshotPath}`) : ""
 
         focus: root.visible
         Keys.onPressed: event => { // Esc to close
@@ -269,7 +269,7 @@ PanelWindow {
 
             WMenu {
                 id: selectionTypeMenu
-                onClosed: screencopyView.focus = true
+                onClosed: frozenScreen.focus = true
                 x: -margins
                 y: -margins - (selectionTypeBtn.parent.height - selectionTypeBtn.height) - 16
                 topMargin: -6

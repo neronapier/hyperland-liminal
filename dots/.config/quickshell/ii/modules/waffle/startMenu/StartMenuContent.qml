@@ -101,7 +101,8 @@ WBarAttachedPanelContent {
                 }
             }
             Item {
-                implicitHeight: root.searching ? 800 : 800 // TODO: Make sizes naturally inferred
+                // The rest is what the search field and the bar take
+                implicitHeight: Math.min(800, (QsWindow.window?.screen.height ?? 1080) - 140) // TODO: Make sizes naturally inferred
                 Layout.fillWidth: true
                 Loader {
                     id: pageContentLoader
