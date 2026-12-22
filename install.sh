@@ -37,7 +37,7 @@ main() {
   sudo pacman -U --needed "${files[@]/#/$tmp/}" || die "pacman no completó la instalación; no se ha cambiado tu configuración"
 
   # Repetir el instalador sin opciones actualiza y conserva los archivos que hayas cambiado.
-  if (( $# == 0 )) && [[ -f ${XDG_STATE_HOME:-$HOME/.local/state}/hyperland-liminal/options ]]; then
+  if (( $# == 0 )) && [[ -f ${XDG_CONFIG_HOME:-$HOME/.config}/illogical-impulse/installed_true && -f ${XDG_STATE_HOME:-$HOME/.local/state}/hyperland-liminal/installed ]]; then
     liminal update || die "los paquetes están actualizados, pero no la configuración; repítelo con: liminal update"
     return
   fi
