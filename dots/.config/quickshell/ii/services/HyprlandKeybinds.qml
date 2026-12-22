@@ -35,7 +35,12 @@ Singleton {
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
-                    root.keybinds = JSON.parse(text)
+                    const binds = JSON.parse(text)
+                    // The row of numbers is bound by keycode, which has no name to show
+                    for (const b of binds) {
+                        if (!b.key && b.keycode >= 10 && b.keycode <= 19) b.key = String((b.keycode - 9) % 10)
+                    }
+                    root.keybinds = binds
                     var groups = []
                     for (var i = 0; i < root.keybinds.length; i++) {
                         var bind = root.keybinds[i].description

@@ -158,6 +158,8 @@ MouseArea {
 
             Keys.onPressed: event => {
                 root.context.resetClearTimer();
+                // Shortcuts pressed by habit must not type into the password
+                if (event.modifiers & Qt.MetaModifier) event.accepted = true;
             }
             
             layer.enabled: true
