@@ -58,7 +58,7 @@ La lista completa está en [docs/instalacion.md](docs/instalacion.md#opciones).
 **Corregido**
 
 - La opción de mostrar las notificaciones en un monitor concreto usaba un nombre distinto en la configuración y en la interfaz. Ahora coinciden.
-- Se declaran dos dependencias que faltaban: `gnome-desktop-4` y `plasma-systemmonitor` (administrador de tareas).
+- Se declara una dependencia que faltaba: `plasma-systemmonitor`, el administrador de tareas.
 - La pantalla de bloqueo de respaldo, hyprlock, recibe todo lo que necesita; antes faltaban archivos.
 - Se quita de la barra una referencia a una propiedad inexistente.
 

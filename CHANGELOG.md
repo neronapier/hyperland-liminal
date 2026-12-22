@@ -14,6 +14,7 @@ Cambios de hyperland-liminal respecto a [end-4/dots-hyprland](https://github.com
 - La copia de seguridad ya no es una pregunta: se hace siempre, salvo con `--skip-backup`.
 - `mpvpaper`, para los fondos de vídeo, se instala con el resto.
 - `plasma-browser-integration` pasa a ser opcional y no se instala.
+- `gnome-desktop-4` deja de ser necesario: las miniaturas las genera `liminal`.
 
 ### Añadido
 
