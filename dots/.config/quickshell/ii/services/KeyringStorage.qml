@@ -16,9 +16,10 @@ Singleton {
     id: root
 
     signal dataChanged()
-    signal locked()
 
     property bool loaded: false
+    // Also while the system asks for its password, which may be behind our windows
+    property bool locked: false
     property var keyringData: ({})
     
     property var properties: {
@@ -91,6 +92,12 @@ Singleton {
         }
     }
 
+    Timer {
+        interval: 1500
+        running: getData.running
+        onTriggered: root.locked = true
+    }
+
     Process {
         id: getData
         command: ["liminal", "keyring", "lookup"]
@@ -117,9 +124,10 @@ Singleton {
                 saveKeyringData()
             }
             if (exitCode !== 2) {
+                root.locked = false;
                 root.loaded = true;
             } else {
-                root.locked();
+                root.locked = true;
             }
         }
     }

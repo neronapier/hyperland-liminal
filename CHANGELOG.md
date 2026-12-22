@@ -2,6 +2,29 @@
 
 Cambios de hyperland-liminal respecto a [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland), commit `21733c3`.
 
+## 0.2.1: atajos y velocidad (22 de diciembre de 2026)
+
+Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más velocidad con el mismo resultado.
+
+### Más rápido
+- Sacar los colores de un fondo 4K: de 100 a 27 ms; cambiar de fondo por completo: de 269 a 161 ms.
+- Buscar la zona despejada para el reloj: de 83 a 33 ms. Detectar las zonas de una captura 4K: de 100 a 48 ms.
+- Super+Shift+S ya no comprime la captura temporal, lo que más retrasaba el selector.
+
+### Corregido
+- Super+Shift+X (texto de la pantalla) vaciaba el portapapeles, también al cancelar. Las reservas de Super+V y Super+Shift+S lo vaciaban al cancelar.
+- Super+Alt+Espacio podía dejar la ventana flotante bajo la barra o fuera de la pantalla.
+- Super+número se ejecutaba dos veces. Ahora va por la posición de la tecla, igual que Super+Alt+número. Si en `custom/keybinds.lua` quitabas `SUPER + 1`, ahora es `SUPER + code:10`.
+- Los atajos con Super escribían su letra en la contraseña de la pantalla de bloqueo.
+- Familia «waffle»: Super abre el menú Inicio, que ya cabe en pantallas de 900 píxeles de alto.
+- La lista de atajos (Super+/) se cierra con Esc y se desplaza con la rueda.
+- Recortar con un clic una ventana a pantalla completa no copiaba nada.
+- La grabación no se detenía con la pantalla quieta.
+- El fondo aleatorio repetía el actual o elegía una carpeta.
+- El traductor de pantalla salía en negro la primera vez y esperaba sin fin con el llavero cerrado.
+- Super+Punto con el portapapeles abierto pasa a los emojis en vez de cerrarlo.
+- Avisos claros cuando falta el gestor de archivos (Super+E) u Ollama.
+
 ## 0.2.0: revisión de `liminal` (22 de diciembre de 2026)
 
 ### Corregido

@@ -45,12 +45,11 @@ Item {
         cloudVision.annotateImage(screenshotPath);
     }
 
-    Connections {
-        target: KeyringStorage
-        function onLocked() {
-            root.errorMessage = Translation.tr("The keyring is locked. Unlock it and try again");
-            root.showError();
-        }
+    readonly property bool keyringLocked: KeyringStorage.locked
+    onKeyringLockedChanged: {
+        if (!keyringLocked) return;
+        root.errorMessage = Translation.tr("The keyring is locked. Unlock it and try again");
+        root.showError();
     }
 
     function reattemptAsNeeded() {
