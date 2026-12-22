@@ -181,7 +181,8 @@ function install_google_sans_flex(){
   x cd $src_dir
   try git init -b main
   try git remote add origin $src_url
-  x git pull origin main 
+  x git fetch --depth 1 origin main
+  x git reset --hard FETCH_HEAD
   x git submodule update --init --recursive
   warning_overwrite
   rsync_dir "$src_dir" "$target_dir" 

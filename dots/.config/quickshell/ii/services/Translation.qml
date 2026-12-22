@@ -28,7 +28,11 @@ Singleton {
         if (configLang !== "auto")
             return configLang;
 
-        return Qt.locale().name;
+        // Exact locale, else another variant of the same language (es_ES, es_PE... -> es_MX)
+        const name = Qt.locale().name;
+        if (root.availableLanguages.includes(name)) return name;
+        const lang = name.split("_")[0] + "_";
+        return root.availableLanguages.find(l => l.startsWith(lang)) ?? name;
     }
 
     TranslationScanner {

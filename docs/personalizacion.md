@@ -1,0 +1,152 @@
+# Personalización
+
+## Dónde guardar tus cambios
+
+| Ubicación | Uso | Al actualizar |
+|:--|:--|:--|
+| `~/.config/illogical-impulse/config.json` | Ajustes de la interfaz | Se conserva |
+| `~/.config/hypr/custom/` | Tu configuración de Hyprland | Se conserva |
+| `~/.config/quickshell/ii/` | Código de la interfaz | Se sobrescribe |
+| `~/.config/hypr/hyprland/` | Configuración base de Hyprland | Se sobrescribe |
+
+Los nombres `ii` e `illogical-impulse` vienen del original y se mantienen por compatibilidad. [Más detalles](arquitectura.md#nombres-internos).
+
+## Ajustes de la interfaz
+
+Pulsa `Super+I`. También puedes editar `config.json`: los cambios se cargan al guardar.
+
+Todas las opciones y sus valores iniciales están en `dots/.config/quickshell/ii/modules/common/Config.qml`. En esta documentación, `bar.utilButtons.showGpuClean` equivale a:
+
+```json
+{
+  "bar": {
+    "utilButtons": {
+      "showGpuClean": true
+    }
+  }
+}
+```
+
+Modifica la clave dentro del archivo existente, sin reemplazarlo por este fragmento.
+
+## Idioma
+
+Con `language.ui` en `auto`, la interfaz busca una traducción con el nombre exacto de tu configuración regional. Si no existe, usa otra variante del mismo idioma: con `es_ES` o `es_PE` carga `es_MX`. Para fijar un idioma, elígelo en Ajustes o en `config.json`:
+
+```json
+"language": { "ui": "es_MX" }
+```
+
+## Fondo y colores
+
+`Ctrl+Super+T` abre el selector de fondos. Los colores se generan a partir de la imagen y se aplican a la interfaz, el terminal y las aplicaciones Qt; cada destino se puede desactivar en `appearance.wallpaperTheming`.
+
+`Ctrl+Super+Shift+D` alterna entre claro y oscuro. Los fondos de vídeo necesitan `mpvpaper`, que no se instala por defecto.
+
+## Familias de paneles
+
+Hay dos: `ii`, la predeterminada, y `waffle`. Cambia con `Ctrl+Super+P` o con la opción `panelFamily`. Lo añadido en este proyecto para la GPU está en `ii`.
+
+## Notificaciones en un monitor concreto
+
+Por defecto aparecen en el monitor activo. Para fijar uno, usa Ajustes o estas opciones:
+
+```json
+"notifications": {
+  "forceMonitor": { "enable": true, "name": "HDMI-A-1" }
+}
+```
+
+`hyprctl monitors` muestra los nombres.
+
+## Información de la GPU
+
+Con una GPU NVIDIA y `nvidia-smi` disponible, la barra horizontal muestra la VRAM usada. Al pasar el puntero por los recursos aparecen los demás datos. La barra vertical no tiene el indicador, pero sí los datos en la ventana emergente.
+
+El intervalo de lectura es `resources.updateInterval`, en milisegundos (3000 por defecto). Reinicia los widgets con `Ctrl+Super+R` tras cambiarlo.
+
+## Botón «Limpiar GPU»
+
+Cierra procesos de IA locales para liberar VRAM. Está desactivado de fábrica (`bar.utilButtons.showGpuClean: false`). Se activa en Ajustes, dentro de los botones de utilidad de la barra, y solo aparece en la barra horizontal, si hay sitio y se detecta una GPU NVIDIA.
+
+**Actúa al primer clic, sin pedir confirmación.** Envía SIGTERM a los procesos que cumplen estas tres condiciones:
+
+1. `nvidia-smi` los incluye entre los procesos de cómputo.
+2. Pertenecen a tu usuario.
+3. Son uno de los programas de esta tabla.
+
+| Se reconoce por | Programas |
+|:--|:--|
+| Nombre del ejecutable | `llama-server` y `llama-cli` (llama.cpp), `ollama`, `vllm`, `sglang` y los que empiezan por `koboldcpp` |
+| Script o módulo que ejecuta Python | Los que empiezan por `vllm`, `sglang`, `koboldcpp`, `comfyui` o `whisper` |
+| Carpeta de `main.py`, si es lo que ejecuta Python | Las que empiezan por `comfyui`, sin distinguir mayúsculas |
+
+Ten en cuenta que:
+
+- Los demás programas de Python no se tocan, tampoco los entrenamientos.
+- Los argumentos no cuentan: abrir un archivo llamado `whisper.mkv` en un reproductor no lo cierra.
+- Un programa conocido con otro nombre no se detecta, por ejemplo ComfyUI en una carpeta renombrada.
+- El trabajo en curso de los programas que cierra se pierde.
+- No cierra procesos de otros usuarios. Por eso no afecta a Ollama si se ejecuta como servicio con su propio usuario.
+- No fuerza el cierre. Espera unos 10 segundos y avisa si algún proceso sigue activo.
+- Un servicio configurado para reiniciarse puede volver a ocupar la VRAM.
+
+El código está en `dots/.config/quickshell/ii/scripts/gpu/clean-gpu.sh`.
+
+## Hyprland
+
+La configuración usa Lua. Edita los archivos de `~/.config/hypr/custom/`:
+
+| Archivo | Contenido |
+|:--|:--|
+| `variables.lua` | Aplicaciones predeterminadas |
+| `keybinds.lua` | Atajos |
+| `general.lua` | Opciones generales y monitores |
+| `rules.lua` | Reglas de ventanas |
+| `execs.lua` | Programas de inicio |
+| `env.lua` | Variables de entorno |
+
+### Aplicaciones predeterminadas
+
+En `variables.lua`:
+
+```lua
+terminal = "kitty -1"
+browser = "firefox"
+```
+
+### Atajos propios
+
+En `keybinds.lua`:
+
+```lua
+hl.bind("SUPER + F9", hl.dsp.exec_cmd("firefox"), { description = "App: Firefox" })
+```
+
+El texto anterior a los dos puntos es la categoría en la lista de `Super+/`.
+
+### Monitores
+
+En `general.lua`:
+
+```lua
+hl.monitor({ output = "HDMI-A-1", mode = "2560x1440@144", position = "auto", scale = 1 })
+```
+
+También se cargan `~/.config/hypr/monitors.lua` y `workspaces.lua`, si existen, para usarlos con nwg-displays.
+
+### Ajustes incluidos para juegos y vídeo
+
+`custom/general.lua` y `custom/rules.lua` traen estos valores:
+
+| Ajuste | Finalidad |
+|:--|:--|
+| `cm_auto_hdr = 0` | Evitar que la salida cambie a HDR al pasar a pantalla completa |
+| `send_content_type = false` | Evitar que el monitor cambie de modo de imagen al reproducir vídeo |
+| `render_unfocused` para `steam_app*` y `gamescope` | Que los juegos sigan dibujando en espacios de trabajo ocultos |
+| `render_unfocused_fps = 30` | Limitar a 30 FPS esas ventanas ocultas |
+| `not_shown_fifo_lock = 1` | Respetar `render_unfocused` en ventanas que no se ven |
+
+Los juegos ocultos seguirán usando la GPU. Si usas HDR automático, cambia `cm_auto_hdr`.
+
+**Si ya tenías `~/.config/hypr/custom`, el instalador no copia estos ajustes.** Cópialos a mano desde `dots/.config/hypr/custom/` si los quieres.

@@ -745,5 +745,15 @@
   "Font size": "Tamaño de fuente",
   "System": "Sistema",
   "More Internet settings": "Más ajustes de Internet",
-  "Utility buttons": "Botones de utilidad"
+  "Utility buttons": "Botones de utilidad",
+  "VRAM used:": "VRAM usada:",
+  "VRAM free:": "VRAM libre:",
+  "VRAM total:": "VRAM total:",
+  "Temp:": "Temp.:",
+  "Power:": "Consumo:",
+  "Clock:": "Reloj:",
+  "Fan:": "Ventilador:",
+  "Clean GPU": "Limpiar GPU",
+  "Cleaning GPU...": "Limpiando GPU...",
+  "NVIDIA only. Closes local AI servers using the GPU: llama.cpp, Ollama, vLLM, SGLang, KoboldCpp, ComfyUI, Whisper": "Solo NVIDIA. Cierra los servidores de IA locales que usan la GPU: llama.cpp, Ollama, vLLM, SGLang, KoboldCpp, ComfyUI, Whisper"
 }

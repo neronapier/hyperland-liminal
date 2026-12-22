@@ -56,7 +56,7 @@ Tips:
   - Used in install script.
 
 ## illogical-impulse-fonts-themes
-- `adw-gtk-theme-git`
+- `adw-gtk-theme`
   - [source](https://github.com/lassekongo83/adw-gtk3)
   - Used in Quickshell config.
 - `breeze`
@@ -84,7 +84,7 @@ Tips:
 - `ttf-jetbrains-mono-nerd`
   - Font name: `JetBrains Mono NF`, `JetBrainsMono Nerd Font`.
   - Used in foot, kdeglobals, kitty, qt5ct, qt6ct and Quickshell config.
-- `ttf-material-symbols-variable-git`
+- `ttf-material-symbols-variable`
   - Font name: `Material Symbols Rounded`, `Material Symbols Outlined`
   - Used in Hyprland, matugen, Quickshell and wlogout config.
 - `ttf-readex-pro`
@@ -197,8 +197,8 @@ Tips:
 
 
 # Actual packages
-## illogical-impulse-quickshell-git
-- Pinned commit.
+## illogical-impulse-quickshell
+- Uses the precompiled `quickshell` package from `extra` (upstream builds the same v0.3.2 source).
 - Also with extra dependencies (mainly Qt things) needed by the illogical-impulse Quickshell config.
 
 Extra dependencies.

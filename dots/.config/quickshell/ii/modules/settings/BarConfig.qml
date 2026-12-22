@@ -235,6 +235,17 @@ ContentPage {
                     Config.options.bar.utilButtons.showScreenRecord = checked;
                 }
             }
+            ConfigSwitch {
+                buttonIcon: "mop"
+                text: Translation.tr("Clean GPU")
+                checked: Config.options.bar.utilButtons.showGpuClean
+                onCheckedChanged: {
+                    Config.options.bar.utilButtons.showGpuClean = checked;
+                }
+                StyledToolTip {
+                    text: Translation.tr("NVIDIA only. Closes local AI servers using the GPU: llama.cpp, Ollama, vLLM, SGLang, KoboldCpp, ComfyUI, Whisper")
+                }
+            }
         }
     }
 

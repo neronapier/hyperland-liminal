@@ -45,6 +45,14 @@ MouseArea {
             warningThreshold: Config.options.bar.resources.cpuWarningThreshold
         }
 
+        Resource {
+            iconName: "developer_board"
+            percentage: GpuUsage.memoryUsedPercentage
+            shown: GpuUsage.available
+            Layout.leftMargin: shown ? 6 : 0
+            warningThreshold: 90
+        }
+
     }
 
     ResourcesPopup {

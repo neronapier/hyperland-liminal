@@ -1,9 +1,11 @@
 import qs
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.services
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Io
 import Quickshell.Hyprland
 import Quickshell.Services.Pipewire
 import Quickshell.Services.UPower
@@ -13,6 +15,11 @@ Item {
     property bool borderless: Config.options.bar.borderless
     implicitWidth: rowLayout.implicitWidth + rowLayout.spacing * 2
     implicitHeight: rowLayout.implicitHeight
+
+    Process {
+        id: gpuCleanProc
+        command: [Directories.cleanGpuScriptPath]
+    }
 
     RowLayout {
         id: rowLayout
@@ -151,6 +158,29 @@ Item {
                     }
                     iconSize: Appearance.font.pixelSize.large
                     color: Appearance.colors.colOnLayer2
+                }
+            }
+        }
+
+        Loader {
+            active: Config.options.bar.utilButtons.showGpuClean && GpuUsage.available
+            visible: active
+            sourceComponent: CircleUtilButton {
+                id: gpuCleanButton
+                Layout.alignment: Qt.AlignVCenter
+                enabled: !gpuCleanProc.running
+                onClicked: gpuCleanProc.running = true
+                MaterialSymbol {
+                    horizontalAlignment: Qt.AlignHCenter
+                    fill: 0
+                    text: "mop"
+                    iconSize: Appearance.font.pixelSize.large
+                    color: Appearance.colors.colOnLayer2
+
+                    StyledToolTip {
+                        extraVisibleCondition: gpuCleanButton.hovered
+                        text: gpuCleanProc.running ? Translation.tr("Cleaning GPU...") : Translation.tr("Clean GPU")
+                    }
                 }
             }
         }

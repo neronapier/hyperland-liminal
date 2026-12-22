@@ -12,6 +12,15 @@ install-yay(){
   rm -rf /tmp/buildyay
 }
 
+# Remove only packages with exactly that name (pacman also matches "provides")
+remove_exact_packages(){
+  local i
+  for i in "$@"; do
+    [[ "$(pacman -Qq "$i" 2>/dev/null)" == "$i" ]] || continue
+    try sudo pacman --noconfirm -Rdd "$i"
+  done
+}
+
 remove_deprecated_dependencies(){
   printf "${STY_CYAN}[$0]: Removing deprecated dependencies:${STY_RST}\n"
   local list=()
@@ -19,7 +28,7 @@ remove_deprecated_dependencies(){
   list+=(hyprland-qtutils)
   list+=({quickshell,hyprutils,hyprpicker,hyprlang,hypridle,hyprland-qt-support,hyprland-qtutils,hyprlock,xdg-desktop-portal-hyprland,hyprcursor,hyprwayland-scanner,hyprland}-git)
   list+=(matugen-bin)
-  for i in ${list[@]};do try sudo pacman --noconfirm -Rdd $i;done
+  remove_exact_packages "${list[@]}"
 }
 # NOTE: `implicitize_old_dependencies()` was for the old days when we just switch from dependencies.conf to local PKGBUILDs.
 # However, let's just keep it as references for other distros writing their `sdata/dist-<OS_GROUP_ID>/install-deps.sh`, if they need it.
@@ -71,14 +80,23 @@ v implicitize_old_dependencies
 
 # https://github.com/end-4/dots-hyprland/issues/581
 # yay -Bi is kinda hit or miss, instead cd into the relevant directory and manually source and install deps
+# All dependencies go in one single yay transaction, which is much faster than one per meta-package.
+install-all-dependencies() {
+  local installflags=$1; shift
+  local location; local -a deps=()
+  for location in "$@"; do
+    mapfile -t -O "${#deps[@]}" deps < <(unset depends; source "$location/PKGBUILD"; (( ${#depends[@]} )) && printf '%s\n' "${depends[@]}")
+  done
+  mapfile -t deps < <(printf '%s\n' "${deps[@]}" | sort -u)
+  # Now replaced by precompiled packages from the official repos. Removed right before installing them.
+  remove_exact_packages illogical-impulse-quickshell-git adw-gtk-theme-git ttf-material-symbols-variable-git
+  x yay -S --sudoloop $installflags --asdeps "${deps[@]}"
+}
+
 install-local-pkgbuild() {
   local location=$1
-  local installflags=$2
 
   x pushd $location
-
-  source ./PKGBUILD
-  x yay -S --sudoloop $installflags --asdeps "${depends[@]}"
   # man makepkg:
   # -A, --ignorearch: Ignore a missing or incomplete arch field in the build script.
   # -s, --syncdeps: Install missing dependencies using pacman. When build-time or run-time dependencies are not found, pacman will try to resolve them.
@@ -93,13 +111,15 @@ install-local-pkgbuild() {
 metapkgs=(./sdata/dist-arch/illogical-impulse-{audio,backlight,basic,fonts-themes,kde,portal,python,screencapture,toolkit,widgets})
 metapkgs+=(./sdata/dist-arch/illogical-impulse-hyprland)
 metapkgs+=(./sdata/dist-arch/illogical-impulse-microtex-git)
-metapkgs+=(./sdata/dist-arch/illogical-impulse-quickshell-git)
+metapkgs+=(./sdata/dist-arch/illogical-impulse-quickshell)
 metapkgs+=(./sdata/dist-arch/illogical-impulse-bibata-modern-classic-bin)
 
+metainstallflags="--needed"
+$ask && showfun install-all-dependencies || metainstallflags="$metainstallflags --noconfirm"
+v install-all-dependencies "$metainstallflags" "${metapkgs[@]}"
+if $ask; then showfun install-local-pkgbuild; fi
 for i in "${metapkgs[@]}"; do
-  metainstallflags="--needed"
-  $ask && showfun install-local-pkgbuild || metainstallflags="$metainstallflags --noconfirm"
-  v install-local-pkgbuild "$i" "$metainstallflags"
+  v install-local-pkgbuild "$i"
 done
 
 install-dinit-service-packages(){

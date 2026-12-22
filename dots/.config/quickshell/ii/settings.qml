@@ -69,7 +69,7 @@ ApplicationWindow {
 
     visible: true
     onClosing: Qt.quit()
-    title: "illogical-impulse Settings"
+    title: "hyperland-liminal"
 
     Component.onCompleted: {
         MaterialThemeLoader.reapplyTheme()

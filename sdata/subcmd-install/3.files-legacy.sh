@@ -52,6 +52,13 @@ case "${SKIP_HYPRLAND}" in
       mv "${XDG_CONFIG_HOME}/hypr/hyprland.conf" "${XDG_CONFIG_HOME}/hypr/hyprland.conf.old" # disable old config
       echo 'hyprland.conf has been renamed to hyprland.conf.old. This is to allow the new lua config to load.'
     fi
+    # hyprlock.conf runs these scripts; colors.conf is regenerated from the wallpaper, so keep an existing one
+    for i in check-capslock.sh status.sh ; do
+      install_file "dots/.config/hypr/hyprlock/$i" "${XDG_CONFIG_HOME}/hypr/hyprlock/$i"
+    done
+    if [ ! -f "${XDG_CONFIG_HOME}/hypr/hyprlock/colors.conf" ]; then
+      install_file "dots/.config/hypr/hyprlock/colors.conf" "${XDG_CONFIG_HOME}/hypr/hyprlock/colors.conf"
+    fi
     for i in hyprlock.conf ; do
       install_file__auto_backup "dots/.config/hypr/$i" "${XDG_CONFIG_HOME}/hypr/$i"
     done

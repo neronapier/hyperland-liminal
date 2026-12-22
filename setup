@@ -17,7 +17,7 @@ printf "${STY_CYAN}NOTE:
   The old \"./update.sh\"    is now \"./setup exp-update\"
   The old \"./uninstall.sh\" is now \"./setup uninstall\"${STY_RST}
 
-[$0]: Handle setup for illogical-impulse.
+[$0]: Instalador de hyperland-liminal (basado en illogical-impulse de end-4).
 
 Syntax:
   $0 <subcommand> [OPTIONS]...
