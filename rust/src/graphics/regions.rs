@@ -21,6 +21,15 @@ impl Rect {
     }
 }
 
+/// Runs `job` for every item at the same time and keeps the order.
+fn each<I: Send, O: Send>(items: impl IntoIterator<Item = I>, job: impl Fn(I) -> O + Sync) -> Vec<O> {
+    std::thread::scope(|s| {
+        let job = &job;
+        let jobs: Vec<_> = items.into_iter().map(|i| s.spawn(move || job(i))).collect();
+        jobs.into_iter().map(|j| j.join().expect("hilo")).collect()
+    })
+}
+
 fn reflect(i: isize, n: usize) -> usize {
     if n == 1 {
         return 0;
@@ -39,24 +48,28 @@ fn blur(src: &[f32], w: usize, h: usize, sigma: f64) -> Vec<f32> {
     let mut k: Vec<f64> = (-r..=r).map(|i| (-((i * i) as f64) / (2.0 * sigma * sigma)).exp()).collect();
     let t: f64 = k.iter().sum();
     k.iter_mut().for_each(|v| *v /= t);
-    let pass = |src: &[f32], horizontal: bool| -> Vec<f32> {
-        let mut out = vec![0f32; w * h];
-        for y in 0..h {
-            for x in 0..w {
-                out[y * w + x] = k
-                    .iter()
-                    .enumerate()
-                    .map(|(i, kv)| {
-                        let d = i as isize - r;
-                        let p = if horizontal { y * w + reflect(x as isize + d, w) } else { reflect(y as isize + d, h) * w + x };
-                        kv * src[p] as f64
-                    })
-                    .sum::<f64>() as f32;
-            }
+    // Row by row in both directions, which suits the processor's cache.
+    let mut mid = vec![0f32; w * h];
+    for (out, row) in mid.chunks_exact_mut(w).zip(src.chunks_exact(w)) {
+        for (x, o) in out.iter_mut().enumerate() {
+            let sum: f64 = match (x as isize - r).try_into().ok().and_then(|from: usize| row.get(from..from + size)) {
+                Some(near) => near.iter().zip(&k).map(|(v, kv)| kv * *v as f64).sum(),
+                None => k.iter().zip(-r..).map(|(kv, d)| kv * row[reflect(x as isize + d, w)] as f64).sum(),
+            };
+            *o = sum as f32;
         }
-        out
-    };
-    pass(&pass(src, true), false)
+    }
+    let mut out = Vec::with_capacity(w * h);
+    let mut sums = vec![0f64; w];
+    for y in 0..h as isize {
+        sums.fill(0.0);
+        for (kv, d) in k.iter().zip(-r..) {
+            let row = &mid[reflect(y + d, h) * w..][..w];
+            sums.iter_mut().zip(row).for_each(|(s, v)| *s += kv * *v as f64);
+        }
+        out.extend(sums.iter().map(|s| *s as f32));
+    }
+    out
 }
 
 struct Sets(Vec<(usize, i32)>);
@@ -76,10 +89,14 @@ impl Sets {
     }
 }
 
-fn segment(img: &Img, k: f32, sigma: f64, min_size: i32) -> (Vec<usize>, usize) {
+/// Difference between two neighbouring pixels.
+type Edge = (f32, usize, usize);
+
+/// Every pair of neighbours, the most alike first.
+fn edges(img: &Img, sigma: f64) -> Vec<Edge> {
     let (w, h) = (img.w, img.h);
-    let planes: Vec<Vec<f32>> = (0..img.c).map(|c| blur(&img.plane(c), w, h, sigma)).collect();
-    let mut edges: Vec<(f32, usize, usize)> = Vec::with_capacity(w * h * 4);
+    let planes = each(0..img.c, |c| blur(&img.plane(c), w, h, sigma));
+    let mut edges: Vec<Edge> = Vec::with_capacity(w * h * 4);
     for y in 0..h as isize {
         for x in 0..w as isize {
             for (dy, dx) in [(-1, 0), (0, -1), (1, 0), (0, 1)] {
@@ -94,6 +111,10 @@ fn segment(img: &Img, k: f32, sigma: f64, min_size: i32) -> (Vec<usize>, usize) 
         }
     }
     edges.sort_by(|a, b| a.0.total_cmp(&b.0));
+    edges
+}
+
+fn segment((w, h): (usize, usize), mut edges: Vec<Edge>, k: f32, min_size: i32) -> (Vec<usize>, usize) {
     let mut s = Sets((0..w * h).map(|i| (i, 1)).collect());
     let mut limit = vec![k; w * h];
     for e in &mut edges {
@@ -149,19 +170,22 @@ fn normalise(mut hist: Vec<Vec<f32>>) -> Vec<Vec<f32>> {
 }
 
 fn scharr(p: &[f32], w: usize, h: usize, dx: bool) -> Vec<f32> {
-    let at = |x: isize, y: isize| p[reflect(y, h) * w + reflect(x, w)];
     let mut out = Vec::with_capacity(w * h);
     for y in 0..h as isize {
-        for x in 0..w as isize {
-            out.push(if dx {
-                3.0 * (at(x + 1, y - 1) - at(x - 1, y - 1))
-                    + 10.0 * (at(x + 1, y) - at(x - 1, y))
-                    + 3.0 * (at(x + 1, y + 1) - at(x - 1, y + 1))
+        let row = |y: isize| &p[reflect(y, h) * w..][..w];
+        let (up, here, down) = (row(y - 1), row(y), row(y + 1));
+        let at = |l: usize, x: usize, r: usize| {
+            if dx {
+                3.0 * (up[r] - up[l]) + 10.0 * (here[r] - here[l]) + 3.0 * (down[r] - down[l])
             } else {
-                3.0 * (at(x - 1, y + 1) - at(x - 1, y - 1))
-                    + 10.0 * (at(x, y + 1) - at(x, y - 1))
-                    + 3.0 * (at(x + 1, y + 1) - at(x + 1, y - 1))
-            });
+                3.0 * (down[l] - up[l]) + 10.0 * (down[x] - up[x]) + 3.0 * (down[r] - up[r])
+            }
+        };
+        let edge = |x: usize| at(reflect(x as isize - 1, w), x, reflect(x as isize + 1, w));
+        out.push(edge(0));
+        out.extend((1..w.max(1) - 1).map(|x| at(x - 1, x, x + 1)));
+        if w > 1 {
+            out.push(edge(w - 1));
         }
     }
     out
@@ -191,30 +215,38 @@ fn rotate45(p: &[f32], w: usize, h: usize, tw: usize, th: usize, sign: f64) -> V
     out
 }
 
-fn texture_histograms(img: &Img, seg: &[usize], n: usize) -> Vec<Vec<f32>> {
-    let (w, h, bins) = (img.w, img.h, 10);
-    let mut hist = vec![vec![0f32; bins * 8 * img.c]; n];
+/// Bins of each texture histogram.
+const BINS: usize = 10;
+
+/// The bin of every pixel in each texture histogram: the slope in four directions, both signs apart.
+fn textures(img: &Img) -> Vec<Vec<u8>> {
+    let (w, h) = (img.w, img.h);
     let side = ((w + h) as f64 * std::f64::consts::FRAC_1_SQRT_2).ceil() as usize + 1;
-    for c in 0..img.c {
+    let slopes = |(c, turned): (usize, bool)| {
         let p = img.plane(c);
-        let rot = rotate45(&p, w, h, side, side, 1.0);
-        let grads = [
-            scharr(&p, w, h, true),
-            scharr(&p, w, h, false),
-            rotate45(&scharr(&rot, side, side, true), side, side, w, h, -1.0),
-            rotate45(&scharr(&rot, side, side, false), side, side, w, h, -1.0),
-        ];
-        for (g, grad) in grads.iter().enumerate() {
-            for half in 0..2 {
-                let v: Vec<f32> = grad.iter().map(|&x| if half == 0 { x.max(0.0) } else { x.min(0.0) }).collect();
-                let (lo, hi) = v.iter().fold((f32::MAX, f32::MIN), |(a, b), &x| (a.min(x), b.max(x)));
-                let range = (hi - lo).max(1e-6);
-                let slot = (c * 8 + g * 2 + half) * bins;
-                for (i, &s) in seg.iter().enumerate() {
-                    let b = (((v[i] - lo) * 255.0 / range).round() / 25.6) as usize;
-                    hist[s][slot + b.min(bins - 1)] += 1.0;
-                }
-            }
+        if turned {
+            let rot = rotate45(&p, w, h, side, side, 1.0);
+            [true, false].map(|dx| rotate45(&scharr(&rot, side, side, dx), side, side, w, h, -1.0))
+        } else {
+            [true, false].map(|dx| scharr(&p, w, h, dx))
+        }
+    };
+    let bins = |grad: &Vec<f32>, positive: bool| -> Vec<u8> {
+        let part = |x: f32| if positive { x.max(0.0) } else { x.min(0.0) };
+        let (lo, hi) = grad.iter().fold((f32::MAX, f32::MIN), |(a, b), &x| (a.min(part(x)), b.max(part(x))));
+        let range = (hi - lo).max(1e-6);
+        let bin = |x: f32| ((((part(x) - lo) * 255.0 / range).round() / 25.6) as usize).min(BINS - 1) as u8;
+        grad.iter().map(|&x| bin(x)).collect()
+    };
+    let each_slope = |job| slopes(job).iter().flat_map(|g| [bins(g, true), bins(g, false)]).collect::<Vec<_>>();
+    each((0..img.c).flat_map(|c| [(c, false), (c, true)]), each_slope).into_iter().flatten().collect()
+}
+
+fn texture_histograms(textures: &[Vec<u8>], seg: &[usize], n: usize) -> Vec<Vec<f32>> {
+    let mut hist = vec![vec![0f32; BINS * textures.len()]; n];
+    for (t, bins) in textures.iter().enumerate() {
+        for (&s, &b) in seg.iter().zip(bins) {
+            hist[s][t * BINS + b as usize] += 1.0;
         }
     }
     normalise(hist)
@@ -304,52 +336,51 @@ pub fn search(img: &Img, k: i32, step: i32, sigma: f64, quality: bool) -> BTreeS
         let rgi = img.px.as_chunks::<3>().0.iter().zip(&gray.px).flat_map(|(p, &i)| [p[0], p[1], i]).collect();
         images.extend([gray, Img { c: 1, px: hue, ..*img }, Img { px: rgi, ..*img }]);
     }
-    let results: Vec<BTreeSet<Rect>> = std::thread::scope(|sc| {
-        let jobs: Vec<_> = images
-            .iter()
-            .flat_map(|im| (0..if quality { 5 } else { 3 }).map(move |i| (im, k + step * i)))
-            .map(|(im, k)| {
-                sc.spawn(move || {
-                    let mut out = BTreeSet::new();
-                    let (seg, n) = segment(im, k as f32, sigma, 100);
-                    let mut near = BTreeSet::new();
-                    let mut sizes = vec![0i32; n];
-                    let mut lim = vec![(i32::MAX, i32::MAX, 0, 0); n];
-                    for y in 0..im.h {
-                        for x in 0..im.w {
-                            let s = seg[y * im.w + x];
-                            sizes[s] += 1;
-                            let l = &mut lim[s];
-                            *l = (l.0.min(x as i32), l.1.min(y as i32), l.2.max(x as i32), l.3.max(y as i32));
-                            if x > 0 && y > 0 {
-                                for o in [seg[y * im.w + x - 1], seg[(y - 1) * im.w + x], seg[(y - 1) * im.w + x - 1]] {
-                                    if o != s {
-                                        near.insert((s.min(o), s.max(o)));
-                                    }
-                                }
+    let passes = 0..if quality { 5 } else { 3 };
+    let results = each(&images, |im| {
+        // The same for every pass over the image.
+        let (edges, textures) = std::thread::scope(|s| {
+            let edges = s.spawn(|| edges(im, sigma));
+            let textures = textures(im);
+            (edges.join().expect("hilo"), textures)
+        });
+        each(passes.clone(), |i| {
+            let mut out = BTreeSet::new();
+            let (seg, n) = segment((im.w, im.h), edges.clone(), (k + step * i) as f32, 100);
+            let mut near = BTreeSet::new();
+            let mut sizes = vec![0i32; n];
+            let mut lim = vec![(i32::MAX, i32::MAX, 0, 0); n];
+            for y in 0..im.h {
+                for x in 0..im.w {
+                    let s = seg[y * im.w + x];
+                    sizes[s] += 1;
+                    let l = &mut lim[s];
+                    *l = (l.0.min(x as i32), l.1.min(y as i32), l.2.max(x as i32), l.3.max(y as i32));
+                    if x > 0 && y > 0 {
+                        for o in [seg[y * im.w + x - 1], seg[(y - 1) * im.w + x], seg[(y - 1) * im.w + x - 1]] {
+                            if o != s {
+                                near.insert((s.min(o), s.max(o)));
                             }
                         }
                     }
-                    let boxes: Vec<Rect> =
-                        lim.iter().map(|l| Rect { x: l.0, y: l.1, w: l.2 - l.0 + 1, h: l.3 - l.1 + 1 }).collect();
-                    let texture = Some(texture_histograms(im, &seg, n));
-                    let total = (im.w * im.h) as f32;
-                    let color = Some(color_histograms(im, &seg, n));
-                    let mut kinds = vec![(color, texture.clone(), true, true), (None, texture, true, true)];
-                    if quality {
-                        kinds.extend([(None, None, false, true), (None, None, true, false)]);
-                    }
-                    for (color, texture, size, fill) in kinds {
-                        let (sizes, boxes) = (sizes.clone(), boxes.clone());
-                        group(Strategy { color, texture, size, fill, sizes, boxes, total }, &near, &mut out);
-                    }
-                    out
-                })
-            })
-            .collect();
-        jobs.into_iter().map(|j| j.join().expect("hilo")).collect()
+                }
+            }
+            let boxes: Vec<Rect> = lim.iter().map(|l| Rect { x: l.0, y: l.1, w: l.2 - l.0 + 1, h: l.3 - l.1 + 1 }).collect();
+            let texture = Some(texture_histograms(&textures, &seg, n));
+            let total = (im.w * im.h) as f32;
+            let color = Some(color_histograms(im, &seg, n));
+            let mut kinds = vec![(color, texture.clone(), true, true), (None, texture, true, true)];
+            if quality {
+                kinds.extend([(None, None, false, true), (None, None, true, false)]);
+            }
+            for (color, texture, size, fill) in kinds {
+                let (sizes, boxes) = (sizes.clone(), boxes.clone());
+                group(Strategy { color, texture, size, fill, sizes, boxes, total }, &near, &mut out);
+            }
+            out
+        })
     });
-    results.into_iter().for_each(|r| out.extend(r));
+    results.into_iter().flatten().for_each(|r| out.extend(r));
     out
 }
 

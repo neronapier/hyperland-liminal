@@ -48,6 +48,7 @@ PanelWindow {
         screen: root.screen
         screenshotDir: root.screenshotDir
         screenshotPath: root.screenshotPath
+        compression: 6 // Sent to Google
         onExited: (_, __) => {
             root.visible = true;
             root.performTranslation();

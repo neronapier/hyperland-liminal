@@ -308,12 +308,16 @@ fn recolor(from: &Source, dark: bool, scheme: &str) -> Res<i32> {
         println!("App and shell theming disabled, skipping matugen and color generation");
         return Ok(0);
     }
-    warn(matugen(from, dark, scheme));
-
-    let source = match from {
-        Source::Color(c) => colors::parse_hex(c)?,
-        Source::Image(f) => colors::source_color(f)?,
-    };
+    // Both read the whole image, so they do it at the same time. What follows writes some of the
+    // same files as matugen and has to wait for it.
+    let source = std::thread::scope(|s| {
+        let source = s.spawn(|| match from {
+            Source::Color(c) => colors::parse_hex(c),
+            Source::Image(f) => colors::source_color(f),
+        });
+        warn(matugen(from, dark, scheme));
+        source.join().expect("panic aborts")
+    })?;
     let props = |k: &str| setting(&format!("{THEMING}.terminalGenerationProps.{k}"));
     let number = |k: &str, default: f64| props(k).and_then(|v| v.as_f64()).unwrap_or(default);
     let term = colors::Terminal {

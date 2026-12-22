@@ -39,6 +39,43 @@ pub struct Img {
 
 type Axis = Vec<(isize, Vec<f64>)>;
 
+/// Calls `job` with the number and the contents of every row, sharing them among the processors.
+fn rows<T: Send>(data: &mut [T], len: usize, job: impl Fn(usize, &mut [T]) + Sync) {
+    // More threads than this cost more to start than what they save.
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
+    let len = len.max(1);
+    let each = (data.len() / len).div_ceil(threads).max(1);
+    let part = |n: usize, rows: &mut [T]| rows.chunks_exact_mut(len).enumerate().for_each(|(i, r)| job(n * each + i, r));
+    std::thread::scope(|s| {
+        let mut parts = data.chunks_mut(each * len).enumerate();
+        let first = parts.next();
+        for (n, rows) in parts {
+            let part = &part;
+            s.spawn(move || part(n, rows));
+        }
+        if let Some((n, rows)) = first {
+            part(n, rows);
+        }
+    });
+}
+
+/// Resizes one row of `C` channels.
+fn across<const C: usize>(src: &[u8], out: &mut [f64], x: &Axis, round: fn(f64) -> f64) {
+    let src = src.as_chunks::<C>().0;
+    for (o, (first, ws)) in out.as_chunks_mut::<C>().0.iter_mut().zip(x) {
+        let mut sum = [0f64; C];
+        let mut add = |p: &[u8; C], wt: f64| (0..C).for_each(|i| sum[i] += wt * p[i] as f64);
+        match usize::try_from(*first).ok().and_then(|f| src.get(f..f + ws.len())) {
+            Some(near) => near.iter().zip(ws).for_each(|(p, wt)| add(p, *wt)),
+            // Beyond the edges, the last pixel repeats.
+            None => ws.iter().enumerate().for_each(|(k, wt)| {
+                add(&src[(first + k as isize).clamp(0, src.len() as isize - 1) as usize], *wt);
+            }),
+        }
+        *o = sum.map(round);
+    }
+}
+
 /// Rectangle inside an image.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Part {
@@ -166,21 +203,19 @@ impl Img {
         let top = y.iter().map(|a| a.0).min().unwrap_or(0).clamp(0, self.h as isize - 1) as usize;
         let end = y.iter().map(|a| a.0 + a.1.len() as isize).max().unwrap_or(0).clamp(1, self.h as isize) as usize;
         let mut mid = vec![0f64; w * (end - top) * c];
-        for (out, src) in mid.chunks_exact_mut((w * c).max(1)).zip(self.px[top * self.w * c..].chunks_exact(self.w * c)) {
-            for (o, (first, ws)) in out.chunks_exact_mut(c).zip(x) {
-                for (k, wt) in ws.iter().enumerate() {
-                    let p = (first + k as isize).clamp(0, self.w as isize - 1) as usize * c;
-                    for (o, s) in o.iter_mut().zip(&src[p..p + c]) {
-                        *o += wt * *s as f64;
-                    }
-                }
-                o.iter_mut().for_each(|o| *o = mid_round(*o));
+        rows(&mut mid, w * c, |n, out| {
+            let src = &self.px[(top + n) * self.w * c..][..self.w * c];
+            // A fixed number of channels lets the compiler unroll the inner loop.
+            match c {
+                1 => across::<1>(src, out, x, mid_round),
+                3 => across::<3>(src, out, x, mid_round),
+                _ => across::<4>(src, out, x, mid_round),
             }
-        }
+        });
         let mut px = vec![0u8; w * h * c];
-        let mut acc = vec![0f64; w * c];
-        for (out, (first, ws)) in px.chunks_exact_mut((w * c).max(1)).zip(y) {
-            acc.fill(0.0);
+        rows(&mut px, w * c, |n, out| {
+            let (first, ws) = &y[n];
+            let mut acc = vec![0f64; w * c];
             for (k, wt) in ws.iter().enumerate() {
                 let p = (first + k as isize).clamp(0, self.h as isize - 1) as usize - top;
                 for (a, m) in acc.iter_mut().zip(&mid[p * w * c..(p + 1) * w * c]) {
@@ -190,7 +225,7 @@ impl Img {
             for (o, a) in out.iter_mut().zip(&acc) {
                 *o = round(*a) as u8;
             }
-        }
+        });
         Self { w, h, c, px }
     }
 
@@ -244,8 +279,8 @@ impl Img {
     /// Averages whole blocks of pixels. OpenCV rounds ties to even, but not in blocks of 2x2.
     fn resize_blocks(&self, w: usize, h: usize) -> Self {
         let (bw, bh, c) = (self.w / w, self.h / h, self.c);
-        let mut px = Vec::with_capacity(w * h * c);
-        for y in 0..h {
+        let mut px = vec![0u8; w * h * c];
+        rows(&mut px, w * c, |y, out| {
             let mut sums = vec![0u32; w * c];
             for row in self.px[y * bh * self.w * c..(y + 1) * bh * self.w * c].chunks_exact(self.w * c) {
                 for (s, block) in sums.chunks_exact_mut(c).zip(row.chunks_exact(bw * c)) {
@@ -256,8 +291,10 @@ impl Img {
             }
             let scale = 1.0 / (bw * bh) as f32;
             let half = bw == 2 && bh == 2;
-            px.extend(sums.iter().map(|&s| if half { (s + 2) / 4 } else { (s as f32 * scale).round_ties_even() as u32 } as u8));
-        }
+            for (o, s) in out.iter_mut().zip(sums) {
+                *o = if half { (s + 2) / 4 } else { (s as f32 * scale).round_ties_even() as u32 } as u8;
+            }
+        });
         Self { w, h, c, px }
     }
 
