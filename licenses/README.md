@@ -52,10 +52,8 @@ Las publicaciones incluyen estos programas, fuentes y temas de otros autores. Ca
 | `microtex` | [end-4/MicroTeX](https://github.com/end-4/MicroTeX) | MIT; sus fuentes, OFL-1.1, GPL-3.0 o posterior y licencias propias de Knuth y dsrom | Compilar, con el parche `headless.patch` |
 | `mpvpaper` | [GhostNaN/mpvpaper](https://github.com/GhostNaN/mpvpaper) | GPL-3.0 o posterior | Compilar |
 | `otf-space-grotesk` | [floriankarsten/space-grotesk](https://github.com/floriankarsten/space-grotesk) | OFL-1.1 | Empaquetar |
-| `qt6-avif-image-plugin` | [novomesk/qt-avif-image-plugin](https://github.com/novomesk/qt-avif-image-plugin) | BSD de 2 cláusulas | Compilar |
 | `ttf-google-sans-flex` | [end-4/google-sans-flex](https://github.com/end-4/google-sans-flex) | OFL-1.1 | Empaquetar |
 | `ttf-readex-pro` | [ThomasJockin/readexpro](https://github.com/ThomasJockin/readexpro) | OFL-1.1, con nombre reservado | Empaquetar |
-| `ttf-rubik-vf` | [googlefonts/rubik](https://github.com/googlefonts/rubik) | OFL-1.1 | Empaquetar |
 | `ttf-twemoji` | [jdecked/twemoji](https://github.com/jdecked/twemoji), compilada por [JoeBlakeB](https://github.com/JoeBlakeB/ttf-twemoji-aur) | Apache-2.0 y CC BY 4.0 | Empaquetar |
 | `wlogout` | [ArtsyMacaw/wlogout](https://github.com/ArtsyMacaw/wlogout) | MIT | Compilar |
 

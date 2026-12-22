@@ -8,7 +8,10 @@ const JSON_LIMIT: u64 = 64 << 20;
 const FILE_LIMIT: u64 = 512 << 20;
 
 pub fn http(timeout: u64) -> ureq::Agent {
+    use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+    let tls = TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build();
     ureq::Agent::config_builder()
+        .tls_config(tls)
         .timeout_global(Some(Duration::from_secs(timeout)))
         .user_agent(concat!("liminal/", env!("CARGO_PKG_VERSION")))
         .build()

@@ -1,0 +1,12 @@
+[Unit]
+Description=Create the pacman keyring of the live system
+ConditionPathExists=!/etc/pacman.d/gnupg/pubring.gpg
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/pacman-key --init
+ExecStart=/usr/bin/pacman-key --populate
+
+[Install]
+WantedBy=multi-user.target

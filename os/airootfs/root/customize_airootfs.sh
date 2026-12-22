@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Lo ejecuta mkarchiso dentro del sistema de la ISO, y luego lo borra.
+set -euo pipefail
+
+# De Arch es un enlace que pertenece a «filesystem»: no puede ir en airootfs.
+rm -f /etc/os-release
+cat > /etc/os-release <<'EOF'
+NAME="Liminal OS"
+PRETTY_NAME="Liminal OS"
+ID=liminal
+ID_LIKE=arch
+BUILD_ID=rolling
+ANSI_COLOR="38;2;190;202;184"
+HOME_URL="https://liminal.mi-aula.com/"
+DOCUMENTATION_URL="https://github.com/neronapier/hyperland-liminal"
+SUPPORT_URL="https://github.com/neronapier/hyperland-liminal/issues"
+BUG_REPORT_URL="https://github.com/neronapier/hyperland-liminal/issues"
+LOGO=archlinux-logo
+EOF
+
+sed -i 's/^#\(\(en_US\|es_ES\|es_MX\|es_PE\)\.UTF-8\)/\1/' /etc/locale.gen
+locale-gen
+systemctl enable NetworkManager bluetooth sddm pacman-init qemu-guest-agent
+systemctl set-default graphical.target
+
+getent group i2c >/dev/null || groupadd -r i2c
+useradd -m -s /usr/bin/fish -G wheel,video,input,i2c liminal
+passwd -d liminal
+echo i2c-dev > /etc/modules-load.d/i2c-dev.conf
+# Aquí no hay systemd en marcha: los servicios se activan a mano.
+runuser -u liminal -- env HOME=/home/liminal USER=liminal XDG_RUNTIME_DIR=/tmp dbus-run-session liminal install --force
+systemctl --global enable ydotool

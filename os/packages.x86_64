@@ -1,0 +1,47 @@
+# Sistema
+base
+linux
+linux-firmware
+sof-firmware
+amd-ucode
+intel-ucode
+mkinitcpio
+sudo
+nano
+man-db
+zram-generator
+# Escritorio
+liminal
+sddm
+firefox
+kate
+ark
+gwenview
+# Gráficos y sonido
+mesa
+vulkan-radeon
+vulkan-intel
+vulkan-icd-loader
+pipewire-alsa
+pipewire-jack
+# Red
+networkmanager
+wpa_supplicant
+wireless-regdb
+openssh
+reflector
+# Para arrancar desde el USB e instalar en el disco
+mkinitcpio-archiso
+syslinux
+arch-install-scripts
+btrfs-progs
+cryptsetup
+dosfstools
+e2fsprogs
+efibootmgr
+gptfdisk
+ntfsprogs
+parted
+squashfs-tools
+# Máquinas virtuales
+qemu-guest-agent

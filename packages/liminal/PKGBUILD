@@ -11,10 +11,10 @@ depends=(
   # Las primeras, para que pacman no pregunte qué proveedor usar
   qt6-multimedia-ffmpeg tesseract-data-eng
   # Paquetes propios de esta misma publicación
-  bibata-modern-classic breeze-plus darkly microtex mpvpaper otf-space-grotesk qt6-avif-image-plugin
-  ttf-google-sans-flex ttf-readex-pro ttf-rubik-vf ttf-twemoji wlogout
+  bibata-modern-classic breeze-plus darkly microtex mpvpaper otf-space-grotesk
+  ttf-google-sans-flex ttf-readex-pro ttf-twemoji wlogout
   # Escritorio
-  hypridle hyprland hyprlock hyprpicker hyprsunset kirigami libdbusmenu-gtk3
+  hypridle hyprland hyprlock hyprpicker hyprsunset kimageformats kirigami libdbusmenu-gtk3
   qt6-5compat qt6-base qt6-declarative qt6-imageformats qt6-multimedia qt6-positioning
   qt6-svg qt6-translations qt6-wayland
   'quickshell>=0.3.2' syntax-highlighting
@@ -28,7 +28,7 @@ depends=(
   cliphist grim hyprshot slurp swappy tesseract wf-recorder wl-clipboard wtype ydotool
   # Órdenes que llaman QML, Lua, fish y la propia herramienta
   bash bc coreutils curl dbus eza ffmpeg file findutils fish fuzzel gawk glib2 glibc grep
-  gsettings-desktop-schemas imagemagick jq kconfig libgcc libnotify libqalculate libsecret mpv
+  gsettings-desktop-schemas imagemagick jq kconfig libgcc libheif openssl libnotify libqalculate libsecret mpv
   pacman-contrib procps-ng psmisc sed shadow songrec starship sudo systemd translate-shell util-linux
   which xdg-user-dirs xdg-utils
   # Temas y fuentes
