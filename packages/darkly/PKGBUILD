@@ -1,0 +1,32 @@
+# Basado en el PKGBUILD de AUR de DeltaCopy
+pkgname=darkly
+pkgver=0.6.1
+pkgrel=1
+pkgdesc='Modern style for Qt applications (fork of Lightly)'
+arch=(x86_64)
+url='https://github.com/Bali10050/Darkly'
+license=(GPL-2.0-or-later)
+depends=(
+  frameworkintegration kcmutils kcolorscheme kconfig kcoreaddons kdecoration
+  kguiaddons hicolor-icon-theme kiconthemes kirigami kwindowsystem libplasma qt6-base qt6-declarative
+)
+makedepends=(cmake extra-cmake-modules kwin ninja vulkan-headers)
+optdepends=('kwin: floating titlebar effect')
+provides=("darkly-bin=$pkgver")
+conflicts=(darkly-bin)
+replaces=(darkly-bin)
+options=(!emptydirs)
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=(9680a92e53e78f08fbaf96653e5f7d55dbb3f0e017a97916ad0d9cb34d907e29)
+
+build() {
+  cmake -B build -S Darkly-$pkgver -G Ninja -DCMAKE_BUILD_TYPE=None -DCMAKE_INSTALL_PREFIX=/usr \
+    -DBUILD_TESTING=OFF -DBUILD_QT6=ON -DBUILD_QT5=OFF -Wno-author
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+  rm -rf "$pkgdir/usr/lib/cmake"
+  install -Dm644 Darkly-$pkgver/COPYING -t "$pkgdir/usr/share/licenses/$pkgname/"
+}

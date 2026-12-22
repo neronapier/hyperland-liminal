@@ -16,7 +16,3 @@ __pycache__/
 # Emacs auto backup file
 *~
 
-# makepkg
-/sdata/dist-arch/*/*.pkg.tar.*
-/sdata/dist-arch/*/pkg/
-/sdata/dist-arch/*/src/

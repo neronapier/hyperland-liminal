@@ -1,0 +1,25 @@
+# Basado en el PKGBUILD de AUR de Joe Baker, que también publica la fuente ya compilada
+pkgname=ttf-twemoji
+pkgver=17.0.3
+pkgrel=1
+_build=26b26f4281aca2415bc76ac76315fd969b597bfe
+pkgdesc='Truetype build of Twemoji'
+arch=(any)
+url='https://github.com/jdecked/twemoji'
+license=('Apache-2.0 AND CC-BY-4.0')
+provides=(emoji-font twemoji-color-font)
+source=("https://github.com/JoeBlakeB/ttf-twemoji-aur/releases/download/$pkgver/Twemoji-$pkgver.ttf"
+        75-twemoji.conf
+        "LICENSE-GRAPHICS-$pkgver::https://raw.githubusercontent.com/jdecked/twemoji/v$pkgver/LICENSE-GRAPHICS"
+        "LICENSE-BUILD-$pkgver::https://raw.githubusercontent.com/JoeBlakeB/ttf-twemoji-aur/$_build/LICENSE")
+sha256sums=(e7c433a9847eeae644a76bd6b915febd97f8e7835e66b538525e08d36de73fc3
+            a77a7775557efc1c17781c0fc35a0f7ec5ccd58f233573f8875032fb8575680e
+            8ae9438818c26e4873b91d8c6ad620526c011e27e125677f13031eda903f007c
+            00078d26851f8dfa8414f5191e6908dff637386d0c7bb9afdca9b7d50c4ceb3f)
+
+package() {
+  install -Dm644 Twemoji-$pkgver.ttf "$pkgdir/usr/share/fonts/twemoji/twemoji.ttf"
+  install -Dm644 75-twemoji.conf -t "$pkgdir/usr/share/fontconfig/conf.avail/"
+  install -Dm644 LICENSE-GRAPHICS-$pkgver "$pkgdir/usr/share/licenses/$pkgname/LICENSE-GRAPHICS"
+  install -Dm644 LICENSE-BUILD-$pkgver "$pkgdir/usr/share/licenses/$pkgname/LICENSE-BUILD"
+}

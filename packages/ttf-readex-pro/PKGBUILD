@@ -1,0 +1,22 @@
+# Basado en el PKGBUILD de AUR
+pkgname=ttf-readex-pro
+pkgver=1.204
+pkgrel=2
+_commit=1a5aaa4c15edb043c37113a8cddf020235917050
+pkgdesc='World-script expansion of the Lexend font family'
+arch=(any)
+url='https://github.com/ThomasJockin/readexpro'
+license=(OFL-1.1-RFN)
+source=("$pkgname-$pkgver.tar.gz::$url/archive/$_commit.tar.gz"
+        99-ttf-readex-pro.conf)
+sha256sums=(128848eba1ae8fe0454f279a367f5ef0e932949e131382f7b3e26b9373c9a7e4
+            6264ed6a8dfee9407c7e2c020a4cc4c1db9288d30939bd077b79f11351e56430)
+
+package() {
+  install -Dm644 99-ttf-readex-pro.conf -t "$pkgdir/usr/share/fontconfig/conf.avail/"
+  install -d "$pkgdir/usr/share/fontconfig/conf.default"
+  ln -s ../conf.avail/99-ttf-readex-pro.conf "$pkgdir/usr/share/fontconfig/conf.default/"
+  cd readexpro-$_commit
+  install -Dm644 fonts/ttf/*.ttf -t "$pkgdir/usr/share/fonts/$pkgname/"
+  install -Dm644 OFL.txt "$pkgdir/usr/share/licenses/$pkgname/OFL-1.1"
+}
