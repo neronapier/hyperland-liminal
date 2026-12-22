@@ -23,7 +23,7 @@ depends=(
   bluedevil dolphin gnome-keyring kcmutils kdialog networkmanager plasma-nm plasma-systemmonitor
   polkit-kde-agent systemsettings
   # Sonido, brillo y sensores
-  bluez brightnessctl cava ddcutil geoclue pavucontrol-qt pipewire-pulse playerctl upower wireplumber
+  bluez bluez-utils brightnessctl cava ddcutil geoclue pavucontrol-qt pipewire-pulse playerctl upower wireplumber
   # Capturas y entrada
   cliphist grim hyprshot slurp swappy tesseract wf-recorder wl-clipboard wtype ydotool
   # Órdenes que llaman QML, Lua, fish y la propia herramienta

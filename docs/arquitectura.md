@@ -51,9 +51,9 @@ El paquete `liminal` instala el programa en `/usr/bin/liminal` y una copia de `d
 | `launch`, `lock`, `geoclue-agent` | Abrir el primer programa disponible, datos para hyprlock y agente de ubicación |
 | `i18n` | Mantener los archivos de traducción (para desarrollo) |
 
-La interfaz y los atajos llaman a estas órdenes. **Muchas actúan nada más ejecutarlas y solo algunas tienen `--help`**: `liminal record`, por ejemplo, empieza a grabar aunque se le añada esa opción. `liminal --help` muestra la lista. La tabla completa, con las opciones, está en [`rust/CONTRACT.md`](../rust/CONTRACT.md).
+La interfaz y los atajos llaman a estas órdenes. **Muchas actúan nada más ejecutarlas y solo algunas tienen `--help`.** `liminal --help` muestra la lista. La tabla completa, con las opciones, está en [`rust/CONTRACT.md`](../rust/CONTRACT.md).
 
-`liminal` usa programas externos cuando hacen un trabajo propio, como `hyprctl`, `matugen`, `ffmpeg` o `wf-recorder`. Los ejecuta directamente, sin pasar por una shell.
+`liminal` usa programas externos cuando hacen un trabajo propio, como `hyprctl`, `matugen`, `ffmpeg` o `wf-recorder`. Los ejecuta directamente, sin pasar por una shell. La excepción es `liminal launch`, que usa `sh -c` con las órdenes tuyas que lleven tuberías u otra sintaxis de shell.
 
 ### Estado de la instalación
 

@@ -7,8 +7,7 @@
 - Conexión a internet y `curl`.
 - Los controladores de tu GPU ya instalados: aquí no se gestionan.
 
-<!-- AVISO-ARCH-LIMPIO: quitar cuando la prueba pase -->
-La instalación completa aún no se ha probado en un Arch recién instalado. Pruébala antes en una máquina virtual.
+La instalación completa está probada en un Arch limpio y aislado, no en un equipo recién instalado desde la ISO. La descarga ronda los 650 MiB y ocupa unos 2,7 GiB.
 
 ## Instalación rápida
 
@@ -115,19 +114,15 @@ De `liminal install`:
 
 ## Actualizar
 
-Repite la orden de instalación rápida. Se conservan `~/.config/hypr/custom` y `~/.config/illogical-impulse/config.json`. Lo demás vuelve a quedar como en la tabla anterior: los cambios que hayas hecho en `~/.config/quickshell` o `~/.config/hypr/hyprland` se sustituyen, con copia previa.
+Repite la orden de instalación rápida, sin opciones. Actualiza los paquetes y ejecuta `liminal update`, que:
 
-### Sin tocar los archivos que has modificado
+- sustituye los archivos que siguen como se instalaron;
+- conserva los que has modificado o borrado y, si hay una versión nueva de uno modificado, la guarda al lado con la terminación `.new` para que la compares;
+- respeta las opciones `--skip-*` de la última instalación.
 
-Actualiza solo los paquetes y aplica después la versión nueva con `liminal update`:
+`liminal update --dry-run` muestra los cambios sin hacerlos.
 
-```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)" -- --skip-allfiles --skip-allsetups
-liminal update --dry-run   # muestra los cambios
-liminal update
-```
-
-`liminal update` sustituye los archivos que siguen como se instalaron, conserva los que has modificado o borrado y, si hay una versión nueva de uno modificado, la guarda al lado con la terminación `.new` para que la compares. Respeta las opciones `--skip-*` de la última instalación.
+Para que todo vuelva a quedar como en la tabla de [qué se sobrescribe](#qué-se-sobrescribe), ejecuta `liminal install`. Los cambios que hayas hecho en `~/.config/quickshell` o `~/.config/hypr/hyprland` se sustituyen, con copia previa; `~/.config/hypr/custom` y `~/.config/illogical-impulse/config.json` se conservan.
 
 ## Desinstalar
 
