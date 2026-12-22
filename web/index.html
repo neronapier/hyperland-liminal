@@ -80,12 +80,12 @@
 </div></section>
 
 <section class="sec lit" id="cambios" style="--bg:var(--khaki)"><div class="wrap">
-<div class="head"><h2>Instalación con menos compilación</h2><p class="soft">La shell es la de illogical-impulse, en el commit 21733c3. Esto es lo que cambia al instalarla.</p></div>
+<div class="head"><h2>Instalación sin AUR y sin compilar</h2><p class="soft">La interfaz es la de illogical-impulse, en el commit 21733c3. Esto es lo que cambia al instalarla y en los programas que usa por debajo.</p></div>
 <table class="diff"><thead><tr><th scope="col"><span class="vh">Parte</span></th><th scope="col">illogical-impulse</th><th scope="col">hyperland-liminal</th></tr></thead><tbody>
-<tr><th scope="row">Quickshell</th><td data-l="illogical-impulse">Se compila durante la instalación</td><td data-l="hyperland-liminal">Llega compilado (0.3.2) desde el repositorio oficial «extra», a partir del mismo código: v0.3.2</td></tr>
-<tr><th scope="row">Iconos y tema GTK</th><td data-l="illogical-impulse">Material Symbols y adw-gtk-theme se instalan como paquetes -git de AUR</td><td data-l="hyperland-liminal">Se instalan desde los repositorios oficiales</td></tr>
-<tr><th scope="row">Dependencias</th><td data-l="illogical-impulse">Una transacción por cada grupo de paquetes</td><td data-l="hyperland-liminal">Una sola transacción de yay para todas</td></tr>
-<tr><th scope="row">Descarga del código</th><td data-l="illogical-impulse">Un repositorio con submódulos de git</td><td data-l="hyperland-liminal">Clonado superficial, sin submódulos</td></tr>
+<tr><th scope="row">Quickshell</th><td data-l="illogical-impulse">Se compila durante la instalación</td><td data-l="hyperland-liminal">Llega compilado desde el repositorio oficial «extra»</td></tr>
+<tr><th scope="row">Paquetes que Arch no incluye</th><td data-l="illogical-impulse">Se obtienen de AUR con yay</td><td data-l="hyperland-liminal">Se descargan ya preparados de las publicaciones del proyecto y se comprueba su SHA-256</td></tr>
+<tr><th scope="row">Herramientas propias</th><td data-l="illogical-impulse">Scripts de Python y Bash, con 33 bibliotecas de Python</td><td data-l="hyperland-liminal">Un programa en Rust, liminal. La interfaz sigue en QML y la configuración, en Lua</td></tr>
+<tr><th scope="row">Desinstalación</th><td data-l="illogical-impulse">Borra todos los archivos de la lista de instalados</td><td data-l="hyperland-liminal">Borra solo los que no has modificado</td></tr>
 </tbody></table>
 </div></section>
 
@@ -94,7 +94,7 @@
 <div class="two"><div><h3>Errores corregidos</h3><ul>
 <li><strong>Monitor de las notificaciones</strong> La opción para elegirlo leía un ajuste que no existía.</li>
 <li><strong>Márgenes de la barra</strong> Uno de ellos usaba un valor sin definir.</li>
-<li><strong>Pantalla de bloqueo</strong> El instalador no copiaba los scripts que avisan de Bloq Mayús y del estado de la batería.</li>
+<li><strong>Pantalla de bloqueo</strong> Faltaban los avisos de Bloq Mayús y del estado de la batería.</li>
 <li><strong>Paquetes que faltaban</strong> plasma-systemmonitor, necesario para el botón del administrador de tareas, y gnome-desktop-4, para las miniaturas.</li>
 </ul></div><div><h3>Funciones añadidas</h3><ul>
 <li><strong>VRAM de NVIDIA en la barra</strong> Al pasar el cursor muestra carga, temperatura, consumo, reloj y ventilador. Sin NVIDIA no aparece.</li>
@@ -107,23 +107,24 @@
 <section class="sec lit" style="--bg:var(--amber)"><div class="wrap">
 <div class="head"><h2>Requisitos y límites</h2></div>
 <ul class="limits">
-<li><strong>Arch y derivadas</strong> El instalador rápido solo funciona con pacman.</li>
-<li><strong>Cambia tu ~/.config</strong> Antes de copiar archivos te ofrece hacer una copia de seguridad.</li>
+<li><strong>Arch y derivadas</strong> Solo funciona con pacman y en equipos x86_64.</li>
+<li><strong>Cambia tu ~/.config</strong> Muestra un resumen, pide permiso y guarda copia de lo que sustituye.</li>
 <li><strong>Sesión Hyprland, sin UWSM</strong> En la pantalla de inicio de sesión no elijas la opción que dice UWSM.</li>
 <li><strong>Drivers de la GPU aparte</strong> No instala controladores gráficos. Déjalos funcionando antes.</li>
-<li><strong>Ocho paquetes de AUR</strong> Casi todo lo demás viene ya compilado de los repositorios oficiales.</li>
-<li><strong>MicroTeX se compila</strong> Es el componente que dibuja fórmulas y se construye en tu equipo.</li>
+<li><strong>Actualiza todo el sistema</strong> Ejecuta pacman -Syu antes de instalar, porque Arch no admite actualizaciones parciales.</li>
+<!-- AVISO-ARCH-LIMPIO: quitar o cambiar cuando la prueba pase -->
+<li><strong>Sin probar en un Arch limpio</strong> La instalación completa aún no se ha probado en un sistema recién instalado. Usa antes una máquina virtual.</li>
 </ul>
 </div></section>
 </main>
 <div class="end lit"><section class="wrap" id="instalar">
 <h2>Instalar hyperland-liminal</h2>
-<p>Ejecuta el comando con tu usuario, sin sudo. El instalador pregunta antes de cada paso, salvo que le digas lo contrario.</p>
+<p>Ejecuta el comando con tu usuario, sin sudo. Pregunta antes de copiar los archivos y antes de cambiar el sistema.</p>
 <div class="cmd"><code>bash -c &quot;$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)&quot;</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar comando</span></button></div>
 <dl class="opts">
-<div><dt><code class="nb">--core</code></dt><dd>Deja fuera Fish, fontconfig, la integración con Plasma y el resto de programas de ~/.config.</dd></div>
-<div><dt><code class="nb">--skip-sysupdate</code></dt><dd>No actualiza el sistema con pacman -Syu antes de instalar.</dd></div>
-<div><dt><code class="nb">--help</code></dt><dd>Muestra todas las opciones sin instalar nada. Las opciones van al final del comando, después de <code class="nb">--</code>.</dd></div>
+<div><dt><code class="nb">--core</code></dt><dd>Copia solo Quickshell, Hyprland y los iconos. No toca Fish, fontconfig ni el resto de programas de ~/.config.</dd></div>
+<div><dt><code class="nb">--dry-run</code></dt><dd>Instala los paquetes, pero solo muestra lo que haría con tu configuración.</dd></div>
+<div><dt><code class="nb">--skip-fish</code></dt><dd>Deja como está tu configuración de Fish. Las opciones van al final del comando, después de <code class="nb">--</code>.</dd></div>
 </dl>
 <div class="row"><a class="btn" href="/guia.html">Leer la guía</a><a class="btn btn--line" href="https://github.com/neronapier/hyperland-liminal">Ver el código en GitHub</a></div>
 </section>

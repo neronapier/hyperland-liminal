@@ -1,5 +1,7 @@
 # Solución de problemas
 
+Empieza por `liminal doctor`: indica los programas, grupos y servicios que faltan y los archivos instalados que han cambiado.
+
 ## La interfaz no aparece
 
 Abre una terminal con `Super+Enter` y ejecuta:
@@ -14,7 +16,6 @@ Comprueba también:
 
 - Que elegiste la sesión **Hyprland**, no la de UWSM.
 - Que cerraste la sesión después de instalar.
-- Que `echo $ILLOGICAL_IMPULSE_VIRTUAL_ENV` devuelve una ruta terminada en `.local/state/quickshell/.venv`. La define `hypr/hyprland/env.lua`.
 
 ## Hyprland no carga la configuración
 
@@ -22,30 +23,33 @@ La configuración está escrita en Lua, y el proyecto original pide Hyprland 0.5
 
 Tu `hyprland.conf` anterior, si lo había, está en `~/.config/hypr/hyprland.conf.old`.
 
-## El instalador se detiene en un paquete
+## La instalación se detiene
 
-Cuando una orden falla puedes repetirla (`r`), salir (`e`) o ignorar el error (`i`). Suele ser útil instalar el paquete en otra terminal con `yay -S <paquete>` y después repetir.
+Los mensajes de `install.sh`:
 
-El instalador se puede ejecutar varias veces. Para retomar solo un paso:
-
-```bash
-./setup install-deps
-./setup install-setups
-./setup install-files
-```
-
-Si no hay terminal para responder, el instalador termina en el primer error. Ejecútalo desde una terminal interactiva.
-
-## `install.sh` da un error
-
-| Mensaje | Causa |
+| Mensaje | Qué hacer |
 |:--|:--|
 | «no lo ejecutes como root ni con sudo» | Ejecútalo con tu usuario normal |
-| «este instalador rápido es solo para Arch y derivadas» | No se encuentra `pacman` |
-| «… es otro repositorio» | La carpeta de destino tiene otro remoto `origin`. Define `LIMINAL_DIR` |
-| «… ya existe y no es un repositorio» | Mueve esa carpeta o define `LIMINAL_DIR` |
+| «solo hay paquetes para x86_64» o «este instalador es solo para Arch Linux» | Tu sistema no es compatible |
+| «no se pudo descargar …» o «no se pudieron descargar los paquetes» | Comprueba la conexión y repite |
+| «los paquetes no coinciden con SHA256SUMS…» | La descarga está dañada o incompleta. Repite; si vuelve a pasar, [avisa](#informar-de-un-fallo). No se ha instalado nada |
+| «no se pudo actualizar el sistema…» | Resuelve el error que muestra `pacman` con `sudo pacman -Syu` y repite |
+| «pacman no completó la instalación…» | Lee el error de `pacman`. Si pregunta por paquetes antiguos en conflicto, responde que sí |
+| «los paquetes están instalados, pero falló la configuración…» | Sigue con `liminal install` |
 
-Si falla `git pull`, revisa si modificaste archivos en `~/.local/share/hyperland-liminal`.
+Los de `liminal install`:
+
+| Mensaje | Qué hacer |
+|:--|:--|
+| «cancelado; no se ha cambiado nada» | Respondiste que no o no había terminal para responder. Repite, o usa `--force` para que no pregunte |
+| «opción desconocida» | Puede ser una del instalador anterior, como `--skip-sysupdate`. Mira `liminal install --help` |
+| «ya hay otra instalación en marcha» | Espera a que termine la otra |
+| «… es una carpeta y debería ser un archivo…» | Mueve esa carpeta y repite |
+| «Han fallado estas órdenes…» | Corrige la causa y ejecuta `liminal install --skip-allfiles` |
+
+`liminal install` se puede repetir. Con `--skip-allsetups` solo copia archivos y con `--skip-allfiles` solo hace los cambios del sistema.
+
+Si `liminal update` dice que «no consta una instalación completa», ejecuta antes `liminal install`.
 
 ## La interfaz está en inglés
 
@@ -91,11 +95,11 @@ systemctl --user status ydotool
 groups
 ```
 
-Deben aparecer `input` e `i2c`. Si faltan, ejecuta `./setup install-setups` y vuelve a iniciar sesión.
+Deben aparecer `input` e `i2c`. Si faltan, ejecuta `liminal install --skip-allfiles` y vuelve a iniciar sesión.
 
 ## No funciona el reconocimiento de texto en español
 
-El instalador solo incluye los datos en inglés. Añade los de español:
+La instalación solo incluye los datos en inglés. Añade los de español:
 
 ```bash
 sudo pacman -S tesseract-data-spa
@@ -103,8 +107,8 @@ sudo pacman -S tesseract-data-spa
 
 ## Recuperar la configuración anterior
 
-Si aceptaste la copia de seguridad, está en `~/ii-original-dots-backup`.
+La copia de la primera instalación está en `~/ii-original-dots-backup`, y las posteriores, en `~/.local/state/hyperland-liminal/backups`. No las hay si usaste `--skip-backup`. Al desinstalar, `liminal uninstall` ofrece recuperar la primera.
 
 ## Informar de un fallo
 
-Usa las [incidencias de este repositorio](https://github.com/neronapier/hyperland-liminal/issues), no las de end-4, salvo que el fallo también ocurra en el proyecto original. Incluye la salida de `qs -c ii` y la versión de Hyprland, y revisa que no contengan datos personales.
+Usa las [incidencias de este repositorio](https://github.com/neronapier/hyperland-liminal/issues), no las de end-4, salvo que el fallo también ocurra en el proyecto original. Incluye la salida de `liminal doctor` y la de `qs -c ii`, y revisa que no contengan datos personales.

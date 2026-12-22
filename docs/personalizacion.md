@@ -6,8 +6,10 @@
 |:--|:--|:--|
 | `~/.config/illogical-impulse/config.json` | Ajustes de la interfaz | Se conserva |
 | `~/.config/hypr/custom/` | Tu configuración de Hyprland | Se conserva |
-| `~/.config/quickshell/ii/` | Código de la interfaz | Se sobrescribe |
-| `~/.config/hypr/hyprland/` | Configuración base de Hyprland | Se sobrescribe |
+| `~/.config/quickshell/ii/` | Código de la interfaz | Se sobrescribe, con copia previa |
+| `~/.config/hypr/hyprland/` | Configuración base de Hyprland | Se sobrescribe, con copia previa |
+
+Con [`liminal update`](instalacion.md#sin-tocar-los-archivos-que-has-modificado) también se conservan los archivos que hayas modificado en las dos últimas.
 
 Los nombres `ii` e `illogical-impulse` vienen del original y se mantienen por compatibilidad. [Más detalles](arquitectura.md#nombres-internos).
 
@@ -41,7 +43,7 @@ Con `language.ui` en `auto`, la interfaz busca una traducción con el nombre exa
 
 `Ctrl+Super+T` abre el selector de fondos. Los colores se generan a partir de la imagen y se aplican a la interfaz, el terminal y las aplicaciones Qt; cada destino se puede desactivar en `appearance.wallpaperTheming`.
 
-`Ctrl+Super+Shift+D` alterna entre claro y oscuro. Los fondos de vídeo necesitan `mpvpaper`, que no se instala por defecto.
+`Ctrl+Super+Shift+D` alterna entre claro y oscuro. Los fondos de vídeo se muestran con `mpvpaper`.
 
 ## Familias de paneles
 
@@ -77,21 +79,23 @@ Cierra procesos de IA locales para liberar VRAM. Está desactivado de fábrica (
 
 | Se reconoce por | Programas |
 |:--|:--|
-| Nombre del ejecutable | `llama-server` y `llama-cli` (llama.cpp), `ollama`, `vllm`, `sglang` y los que empiezan por `koboldcpp` |
-| Script o módulo que ejecuta Python | Los que empiezan por `vllm`, `sglang`, `koboldcpp`, `comfyui` o `whisper` |
-| Carpeta de `main.py`, si es lo que ejecuta Python | Las que empiezan por `comfyui`, sin distinguir mayúsculas |
+| Nombre del ejecutable | `llama-server`, `llama-cli`, `whisper-server` y `whisper-cli`; `ollama`; `vllm` y `sglang`, también cuando sus procesos se llaman `VLLM::…`; y los que empiezan por `koboldcpp` |
+| Script o módulo que ejecuta Python | `vllm`, `sglang`, `koboldcpp` y `whisper`, solos o seguidos de un punto (`koboldcpp.py`, `vllm.entrypoints…`), y los que empiezan por `comfyui` |
+| Carpeta de `main.py`, si es lo que ejecuta Python | Los mismos nombres. Es como arranca ComfyUI: `python main.py` dentro de `ComfyUI` |
+
+No se distinguen mayúsculas.
 
 Ten en cuenta que:
 
 - Los demás programas de Python no se tocan, tampoco los entrenamientos.
 - Los argumentos no cuentan: abrir un archivo llamado `whisper.mkv` en un reproductor no lo cierra.
-- Un programa conocido con otro nombre no se detecta, por ejemplo ComfyUI en una carpeta renombrada.
+- Un programa conocido con otro nombre no se detecta, por ejemplo ComfyUI en una carpeta renombrada o `whisperx`.
 - El trabajo en curso de los programas que cierra se pierde.
 - No cierra procesos de otros usuarios. Por eso no afecta a Ollama si se ejecuta como servicio con su propio usuario.
 - No fuerza el cierre. Espera unos 10 segundos y avisa si algún proceso sigue activo.
 - Un servicio configurado para reiniciarse puede volver a ocupar la VRAM.
 
-El código está en `dots/.config/quickshell/ii/scripts/gpu/clean-gpu.sh`.
+La orden es `liminal gpu clean` y su código está en `rust/src/gpu.rs`.
 
 ## Hyprland
 
@@ -149,4 +153,4 @@ También se cargan `~/.config/hypr/monitors.lua` y `workspaces.lua`, si existen,
 
 Los juegos ocultos seguirán usando la GPU. Si usas HDR automático, cambia `cm_auto_hdr`.
 
-**Si ya tenías `~/.config/hypr/custom`, el instalador no copia estos ajustes.** Cópialos a mano desde `dots/.config/hypr/custom/` si los quieres.
+**Si ya tenías `~/.config/hypr/custom`, la instalación no copia estos ajustes.** Cópialos a mano desde `/usr/share/hyperland-liminal/dots/.config/hypr/custom/` si los quieres.

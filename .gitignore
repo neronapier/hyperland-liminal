@@ -1,22 +1,8 @@
-/diagnose.result
-/cache
-
-# Ignore Python cache files
+# Lo que kitty genera junto a sus complementos
 __pycache__/
 *.py[cod]
 
 /dots/.config/quickshell/ii/.qmlls.ini
 
-# exp-update
-/.update-lock
-
-# custom os-release
-/os-release
-
-# Emacs auto backup file
+# Copias de los editores
 *~
-
-# makepkg
-/sdata/dist-arch/*/*.pkg.tar.*
-/sdata/dist-arch/*/pkg/
-/sdata/dist-arch/*/src/

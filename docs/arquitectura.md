@@ -6,17 +6,17 @@
 |:--|:--|
 | Hyprland | Compositor: gestiona ventanas, monitores, atajos y reglas |
 | Quickshell | Ejecuta la interfaz: barra, paneles, buscador, notificaciones, bloqueo y ajustes |
-| matugen y scripts de Python | Generan los colores a partir del fondo |
-| `setup` y `sdata/` | Instalan, actualizan y desinstalan |
+| `liminal` | Programa en Rust: instala, actualiza y desinstala, y hace los trabajos que la interfaz le encarga |
+| matugen | Rellena las plantillas de color de varios programas, llamado por `liminal` |
 
 Al iniciar la sesión, Hyprland carga `hyprland.lua`. Este ejecuta la configuración base, después la de `custom/`, y lanza la interfaz con `qs -c ii`.
 
 ## Estructura del repositorio
 
 ```text
-install.sh                  descarga el repositorio y ejecuta setup
-setup                       instalador y demás subórdenes
-sdata/                      código del instalador y dependencias por distribución
+install.sh                  descarga los paquetes, los instala y ejecuta liminal install
+rust/                       código de liminal
+packages/                   PKGBUILD de los paquetes propios y build.sh, que los prepara
 dots/                       archivos que se copian a la carpeta personal
   .config/hypr/             Hyprland
     hyprland/               configuración base
@@ -27,11 +27,44 @@ dots/                       archivos que se copian a la carpeta personal
     panelFamilies/          familias de paneles
     modules/                componentes visuales
     services/               datos y acciones del sistema
-    scripts/                programas auxiliares
     translations/           traducciones
 dots-extra/                 configuraciones opcionales
 licenses/                   avisos de terceros
+web/                        página del proyecto
 ```
+
+El paquete `liminal` instala el programa en `/usr/bin/liminal` y una copia de `dots/` y `dots-extra/` en `/usr/share/hyperland-liminal`. `liminal install` copia desde ahí.
+
+## El programa `liminal`
+
+| Orden | Función |
+|:--|:--|
+| `install`, `update`, `uninstall`, `doctor` | [Instalación](instalacion.md) y diagnóstico |
+| `wallpaper`, `colors` | Cambiar el fondo y calcular la paleta |
+| `kde` | Llevar los colores a KDE, Qt, Kate y Konsole |
+| `image` | Encontrar regiones en una captura, zonas despejadas del fondo y el color del texto |
+| `thumbnails` | Miniaturas de los selectores de archivos y fondos |
+| `hyprconfig` | Guardar los ajustes de Hyprland que se cambian desde la interfaz |
+| `ai`, `gcloud`, `keyring` | Gemini y Ollama, credenciales de Google Cloud y llavero |
+| `record`, `music`, `snip-search`, `emoji` | Grabar la pantalla, reconocer música, buscar una región y elegir emojis |
+| `gpu` | [«Limpiar GPU»](personalizacion.md#botón-limpiar-gpu) |
+| `launch`, `lock`, `geoclue-agent` | Abrir el primer programa disponible, datos para hyprlock y agente de ubicación |
+| `i18n` | Mantener los archivos de traducción (para desarrollo) |
+
+La interfaz y los atajos llaman a estas órdenes. **Muchas actúan nada más ejecutarlas y solo algunas tienen `--help`**: `liminal record`, por ejemplo, empieza a grabar aunque se le añada esa opción. `liminal --help` muestra la lista. La tabla completa, con las opciones, está en [`rust/CONTRACT.md`](../rust/CONTRACT.md).
+
+`liminal` usa programas externos cuando hacen un trabajo propio, como `hyprctl`, `matugen`, `ffmpeg` o `wf-recorder`. Los ejecuta directamente, sin pasar por una shell.
+
+### Estado de la instalación
+
+En `~/.local/state/hyperland-liminal`:
+
+| Archivo | Contenido |
+|:--|:--|
+| `installed` | Suma SHA-256 y ruta de cada archivo tal como se instaló. Si la suma ya no coincide, el archivo se considera tuyo |
+| `options` | Opciones `--skip-*` de la última instalación |
+| `undo` | Cambios hechos en el sistema y la orden que revierte cada uno |
+| `backups/` | Copias de lo sustituido después de la primera instalación |
 
 ## Nombres internos
 
@@ -40,23 +73,28 @@ El proyecto se llama hyperland-liminal, pero conserva estos nombres del original
 | Nombre | Dónde |
 |:--|:--|
 | `ii` | `~/.config/quickshell/ii`, la orden `qs -c ii` y la familia de paneles predeterminada |
-| `illogical-impulse` | `~/.config/illogical-impulse`, con los ajustes, las indicaciones de IA propias y el registro de la instalación |
-| `illogical-impulse-*` | Metapaquetes de Arch |
-| `ILLOGICAL_IMPULSE_VIRTUAL_ENV` | Variable con la ruta del entorno de Python |
+| `illogical-impulse` | `~/.config/illogical-impulse`, con los ajustes y las indicaciones de IA propias |
 
 Se mantienen por compatibilidad: muchos archivos dependen de esas rutas, permite conservar los ajustes de una instalación previa del original y facilita comparar e incorporar sus cambios. Por eso **no se puede tener a la vez** la interfaz del original y esta en el mismo usuario.
 
 ## Lenguajes
 
-| Lenguaje | Uso |
-|:--|:--|
-| QML y JavaScript | Interfaz y servicios |
-| Lua | Configuración de Hyprland |
-| Bash | Instalador y scripts |
-| Python | Colores, análisis de imágenes, miniaturas y credenciales de Google Cloud |
-| GLSL | Sombreadores |
+El instalador y las herramientas propias están en Rust. El proyecto entero no: esto es lo que queda en otros lenguajes y el motivo.
 
-También hay archivos JSON (traducciones y ajustes) y de configuración de cada programa.
+| Lenguaje | Dónde | Por qué |
+|:--|:--|:--|
+| QML y JavaScript | La interfaz | Es el lenguaje de Quickshell |
+| Lua | `~/.config/hypr` | Es el formato de configuración de Hyprland |
+| Bash | `install.sh` | Arranque mínimo: instala el paquete que contiene `liminal`, así que no puede depender de él |
+| Bash | `packages/*/PKGBUILD` y `packages/build.sh` | `makepkg` exige ese formato. Solo se usan para preparar los paquetes |
+| Órdenes de shell dentro del QML | Unos 57 archivos de la interfaz | Heredadas del original: desde una orden suelta hasta tuberías con `curl`, `jq` y `magick` para el tiempo, el chat de IA, los recortes o las descargas de imágenes |
+| Python | `search.py` y `scroll_mark.py`, en `~/.config/kitty` | Son complementos de kitty, que solo los admite en Python y trae su propio intérprete como dependencia |
+| fish y zsh | `~/.config/fish` y `~/.config/zshrc.d` | Configuración de esas shells |
+| GLSL | `services/hyprlandAntiFlashbangShader` | Sombreadores que carga Hyprland |
+
+También hay archivos JSON (traducciones), plantillas de matugen y la configuración propia de cada programa.
+
+El proyecto no usa bibliotecas de Python. El intérprete puede estar instalado de todos modos, porque lo piden kitty y otros paquetes de Arch.
 
 ## Importaciones de QML
 
@@ -70,23 +108,25 @@ También hay archivos JSON (traducciones y ajustes) y de configuración de cada 
 
 El prefijo `qs` corresponde a la carpeta de la interfaz.
 
-## Python
+## Bibliotecas de Rust
 
-El instalador usa `uv` para crear un entorno de Python 3.12 en `~/.local/state/quickshell/.venv`. Las dependencias directas están en `sdata/uv/requirements.in`, y las versiones exactas, en `requirements.txt`.
+Las que `liminal` usa directamente, según `rust/Cargo.toml`:
 
-| Biblioteca | Uso en los scripts |
+| Biblioteca | Uso |
 |:--|:--|
-| `materialyoucolor`, `pillow` | Generar la paleta |
-| `opencv-contrib-python`, `numpy` | Analizar imágenes: regiones, zonas despejadas y color del texto |
-| `pygobject`, `click`, `loguru`, `tqdm` | Generar miniaturas |
-| `google-auth`, `requests` | Obtener credenciales de Google Cloud |
-| `kde-material-you-colors` | Aplicar colores a KDE y Qt |
+| `material-colors` | Espacios de color de Material Design y parte del cuantizador |
+| `image` | Leer y escribir imágenes |
+| `serde_json` | JSON |
+| `ureq` | Peticiones HTTP |
+| `ring`, `base64` | Firmar la petición de credenciales de Google Cloud |
+| `sha1`, `sha2`, `md-5` | Sumas de archivos y nombres de las miniaturas |
+| `regex`, `libc` | Expresiones regulares y llamadas al sistema |
 
-La lista incluye además `build`, `setuptools-scm`, `wheel`, `pywayland`, `psutil`, `libsass`, `material-color-utilities`, `setproctitle` y `pycairo`.
+Quedan enlazadas en el programa, no se instalan aparte. La lista completa, con sus licencias, está en [`licenses/rust-crates.txt`](../licenses/rust-crates.txt). Para compilar, consulta [Compilar desde el código](instalacion.md#compilar-desde-el-código).
 
 ## Programas externos
 
-La lista completa está en los `PKGBUILD` de `sdata/dist-arch/`.
+La lista completa está en [`packages/liminal/PKGBUILD`](../packages/liminal/PKGBUILD).
 
 | Función | Programas |
 |:--|:--|
@@ -96,13 +136,14 @@ La lista completa está en los `PKGBUILD` de `sdata/dist-arch/`.
 | Reconocimiento de texto y música | `tesseract`, `songrec` |
 | Portapapeles y entrada | `cliphist`, `wl-clipboard`, `ydotool`, `wtype` |
 | Red y Bluetooth | NetworkManager (`nmcli`), Bluedevil |
+| Fondos de vídeo | `mpvpaper`, `ffmpeg` |
 | Sesión | `hypridle`, `hyprlock`, `wlogout`, `gnome-keyring` |
 | Buscador | `fuzzel` como alternativa, `qalc` para cálculos |
 | Fórmulas | MicroTeX, en `/opt/MicroTeX` |
 | Traducción | `translate-shell` |
 | Ubicación | GeoClue |
 
-Son opcionales y no se instalan: `nvidia-smi` (viene con las utilidades del controlador NVIDIA), `mpvpaper`, `satty`, EasyEffects, Ollama y Cloudflare WARP.
+Son opcionales y no se instalan: `nvidia-smi` (viene con las utilidades del controlador NVIDIA), `satty`, EasyEffects, `plasma-browser-integration`, Ollama y Cloudflare WARP.
 
 ### GPU
 
@@ -135,12 +176,12 @@ GeoClue, que obtiene la ubicación, puede consultar sus propios servicios según
 ### Búsqueda por imagen
 
 1. La región seleccionada se recorta en tu equipo.
-2. `curl` **sube el recorte a <https://uguu.se>**, un servicio público de alojamiento temporal ajeno a este proyecto.
+2. Se **sube el recorte a <https://uguu.se>**, un servicio público de alojamiento temporal ajeno a este proyecto.
 3. Se abre Google Lens en el navegador con la dirección de esa imagen.
 
 Quien tenga la dirección puede ver la imagen mientras siga publicada. **No uses esta función con contraseñas, documentos ni conversaciones privadas.**
 
-Cambiar `search.imageSearch.imageSearchEngineBaseUrl` cambia el buscador, pero no evita la subida a uguu.se. El código está en `modules/common/utils/ScreenshotAction.qml`, y el del script de respaldo, en `hypr/hyprland/scripts/snip_to_search.sh`.
+Cambiar `search.imageSearch.imageSearchEngineBaseUrl` cambia el buscador, pero no evita la subida a uguu.se. El código está en `modules/common/utils/ScreenshotAction.qml`, y el de la alternativa que funciona sin la interfaz, en `rust/src/desktop.rs`.
 
 El reconocimiento de texto (`Super+Shift+X`) usa `tesseract` en tu equipo y no sube la imagen.
 
@@ -148,4 +189,4 @@ El reconocimiento de texto (`Super+Shift+X`) usa `tesseract` en tu equipo y no s
 
 `policies.ai` admite `0` (desactivada), `1` (activada, valor inicial) y `2` (solo modelos locales). Los modelos de Ollama se consultan en `localhost:11434`. Las claves se guardan en el llavero del sistema.
 
-El instalador, por su parte, descarga archivos de los repositorios de Arch, AUR, GitHub y el índice de paquetes de Python.
+La instalación, por su parte, descarga archivos de los repositorios de Arch y de GitHub.
