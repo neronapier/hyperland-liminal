@@ -10,11 +10,11 @@ pub fn run(args: Vec<String>) -> Res<i32> {
     match args.first().map(String::as_str) {
         Some("is-unlocked") => Ok(if is_unlocked() { 0 } else { 1 }),
         Some("lookup") => {
-            if let Some(d) = lookup() {
-                println!("{d}");
-                return Ok(0);
-            }
-            let (text, code) = if is_unlocked() { ("not found", 1) } else { ("locked", 2) };
+            let (text, code) = match search() {
+                Search::Found(d) => (d, 0),
+                Search::Nothing if is_unlocked() => ("not found".into(), 1),
+                _ => ("locked".into(), 2),
+            };
             println!("{text}");
             Ok(code)
         }
@@ -23,9 +23,31 @@ pub fn run(args: Vec<String>) -> Res<i32> {
     }
 }
 
+enum Search {
+    Found(String),
+    Nothing,
+    Failed,
+}
+
+/// The shell starts an empty keyring on `Nothing`, so any doubt must be `Failed` or keys would be lost.
+fn search() -> Search {
+    let Ok(o) = Command::new("secret-tool").args(["lookup", "application", "illogical-impulse"]).output() else {
+        return Search::Failed;
+    };
+    let text = String::from_utf8_lossy(&o.stdout).trim().to_owned();
+    match o.status.code() {
+        Some(0) if !text.is_empty() => Search::Found(text),
+        Some(1) if text.is_empty() && o.stderr.is_empty() => Search::Nothing,
+        _ => Search::Failed,
+    }
+}
+
 /// The shell's secrets (a JSON text), if there are any and they can be read.
 pub fn lookup() -> Option<String> {
-    output("secret-tool", &["lookup", "application", "illogical-impulse"]).filter(|s| !s.is_empty())
+    match search() {
+        Search::Found(d) => Some(d),
+        _ => None,
+    }
 }
 
 fn is_unlocked() -> bool {
