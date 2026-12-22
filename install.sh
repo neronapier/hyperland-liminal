@@ -9,7 +9,7 @@ die() { echo "Error: $*" >&2; exit 1; }
 
 main() {
   local url=${LIMINAL_RELEASE_URL:-https://github.com/neronapier/hyperland-liminal/releases/latest/download}
-  local id files
+  local repo=hyperland-liminal id files extra=()
 
   (( EUID != 0 )) || die "no lo ejecutes como root ni con sudo"
   [[ $(uname -m) == x86_64 ]] || die "solo hay paquetes para x86_64"
@@ -23,18 +23,51 @@ main() {
   cd "$tmp"
 
   echo ":: Descargando los paquetes"
-  curl -fsSL --retry 3 -o lista "$url/SHA256SUMS" || die "no se pudo descargar $url/SHA256SUMS"
+  # Reintenta también si la conexión se corta a medias, y abandona si se queda parada.
+  local curl=(curl -fL --retry 3 --retry-all-errors --connect-timeout 10 --speed-limit 1 --speed-time 15)
+  "${curl[@]}" -sS -o lista "$url/SHA256SUMS" || die "no se pudo descargar $url/SHA256SUMS"
   # Solo nombres de paquete sin rutas: la lista también incluye el código fuente.
   grep -E '^[0-9a-f]{64}  [A-Za-z0-9][A-Za-z0-9._+-]*\.pkg\.tar\.zst$' lista > SHA256SUMS || die "la lista de paquetes no es válida"
   mapfile -t files < <(cut -c67- SHA256SUMS)
-  curl -f#L --retry 3 --remote-name-all "${files[@]/#/$url/}" || die "no se pudieron descargar los paquetes"
+  "${curl[@]}" -Z --fail-early --remote-name-all "${files[@]/#/$url/}" || die "no se pudieron descargar los paquetes; no se ha instalado nada"
   sha256sum --quiet -c SHA256SUMS || die "los paquetes no coinciden con SHA256SUMS; no se ha instalado nada"
-  chmod 755 "$tmp"
 
-  echo ":: Actualizando el sistema (Arch no admite instalaciones parciales)"
-  sudo pacman -Syu --needed || die "no se pudo actualizar el sistema; no se ha instalado nada"
-  echo ":: Instalando hyperland-liminal (si pregunta por paquetes antiguos en conflicto, responde que sí)"
-  sudo pacman -U --needed "${files[@]/#/$tmp/}" || die "pacman no completó la instalación; no se ha cambiado tu configuración"
+  # Los paquetes propios forman un repositorio temporal: así pacman actualiza el sistema e instala todo en una sola
+  # operación, y lo descarga entero antes de cambiar nada. Tu /etc/pacman.conf se lee, pero no se modifica.
+  repo-add -q "$tmp/$repo.db.tar.gz" "${files[@]/#/$tmp/}" >/dev/null || die "no se pudo preparar el repositorio temporal; no se ha instalado nada"
+  cat > pacman.conf <<EOF
+[$repo]
+SigLevel = Optional TrustAll
+Server = file://$tmp
+[options]
+Include = /etc/pacman.conf
+EOF
+  chmod 755 "$tmp"
+  # Sin ningún JACK instalado pacman preguntaría cuál usar; este es el de PipeWire, el sonido del escritorio.
+  pacman -T jack >/dev/null 2>&1 || extra=(pipewire-jack)
+
+  echo ":: Actualizando el sistema e instalando hyperland-liminal (Arch no admite instalaciones parciales)"
+  echo "   Si pregunta por sustituir paquetes antiguos illogical-impulse, responde que sí."
+  # shellcheck disable=SC2016 # se expande en el sh de root
+  sudo sh -c '
+    conf=$1 db=$2; shift 2
+    log=$(pacman-conf LogFile); antes=$(wc -c < "$log") || antes=0
+    trap : INT
+    pacman --config "$conf" -Syu --needed "$@"; r=$?
+    rm -f "$db" "$db.sig"
+    if [ $r -eq 0 ]; then
+      [ $# -lt 2 ] || pacman -D --asdeps pipewire-jack >/dev/null
+      exit 0
+    fi
+    # Si falló cuando ya estaba cambiando paquetes, puede haber quedado alguno incompleto o faltar el núcleo en /boot.
+    nuevo=$(tail -c "+$((antes + 1))" "$log")
+    case $nuevo in *"transaction started"*)
+      rotos=$(printf "%s\n" "$nuevo" | sed -n "s/.*problem occurred while [a-z]* //p" | sort -u | tr "\n" " ")
+      echo "ATENCIÓN: la actualización del sistema quedó a medias. NO REINICIES todavía: corrige el error de arriba y ejecuta" >&2
+      echo "  sudo pacman -Syu $rotos" >&2 ;;
+    esac
+    exit $r' sh "$tmp/pacman.conf" "$(pacman-conf DBPath)/sync/$repo.db" "$repo/liminal" "${extra[@]}" ||
+    die "pacman no completó la instalación; no se ha cambiado tu configuración. Después puedes repetir el instalador"
 
   # Repetir el instalador sin opciones actualiza y conserva los archivos que hayas cambiado.
   if (( $# == 0 )) && [[ -f ${XDG_CONFIG_HOME:-$HOME/.config}/illogical-impulse/installed_true && -f ${XDG_STATE_HOME:-$HOME/.local/state}/hyperland-liminal/installed ]]; then
