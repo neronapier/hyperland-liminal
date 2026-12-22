@@ -107,13 +107,13 @@ Singleton {
 
         // console.log("[Hyprsunset] Enabling");
         root.startHyprsunset();
-        Quickshell.execDetached(["bash", "-c", `hyprctl hyprsunset temperature ${root.colorTemperature}`]);
+        Quickshell.execDetached(["hyprctl", "hyprsunset", "temperature", `${root.colorTemperature}`]);
     }
 
     function disableTemperature() {
         root.temperatureActive = false;
         // console.log("[Hyprsunset] Disabling");
-        Quickshell.execDetached(["bash", "-c", `hyprctl hyprsunset temperature ${root.defaultColorTemperature}`]);
+        Quickshell.execDetached(["hyprctl", "hyprsunset", "temperature", `${root.defaultColorTemperature}`]);
     }
 
     function setGamma(gamma) {
@@ -122,7 +122,7 @@ Singleton {
         root.gammaChangeAttempt();
 
         root.startHyprsunset();
-        Quickshell.execDetached(["bash", "-c", `hyprctl hyprsunset gamma ${root.gamma}`]);
+        Quickshell.execDetached(["hyprctl", "hyprsunset", "gamma", `${root.gamma}`]);
     }
 
     function fetchState() {
@@ -132,7 +132,7 @@ Singleton {
     Process {
         id: fetchProc
         running: true
-        command: ["bash", "-c", "hyprctl hyprsunset temperature"]
+        command: ["hyprctl", "hyprsunset", "temperature"]
         stdout: StdioCollector {
             id: stateCollector
             onStreamFinished: {

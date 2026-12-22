@@ -14,8 +14,8 @@ ContentPage {
     Process {
         id: randomWallProc
         property string status: ""
-        property string scriptPath: `${Directories.scriptPath}/colors/random/random_konachan_wall.sh`
-        command: ["bash", "-c", FileUtils.trimFileProtocol(randomWallProc.scriptPath)]
+        property string source: "konachan"
+        command: ["liminal", "wallpaper", "random", randomWallProc.source]
         stdout: SplitParser {
             onRead: data => {
                 randomWallProc.status = data.trim();
@@ -32,7 +32,7 @@ ContentPage {
         toggled: Appearance.m3colors.darkmode === dark
         colBackground: Appearance.colors.colLayer2
         onClicked: {
-            Quickshell.execDetached(["bash", "-c", `${Directories.wallpaperSwitchScriptPath} --mode ${dark ? "dark" : "light"} --noswitch`]);
+            Quickshell.execDetached(["liminal", "wallpaper", "--mode", dark ? "dark" : "light", "--noswitch"]);
         }
         contentItem: Item {
             anchors.centerIn: parent
@@ -94,7 +94,7 @@ ContentPage {
                     materialIcon: "ifl"
                     mainText: randomWallProc.running ? Translation.tr("Be patient...") : Translation.tr("Random: Konachan")
                     onClicked: {
-                        randomWallProc.scriptPath = `${Directories.scriptPath}/colors/random/random_konachan_wall.sh`;
+                        randomWallProc.source = "konachan";
                         randomWallProc.running = true;
                     }
                     StyledToolTip {
@@ -109,7 +109,7 @@ ContentPage {
                     materialIcon: "ifl"
                     mainText: randomWallProc.running ? Translation.tr("Be patient...") : Translation.tr("Random: osu! seasonal")
                     onClicked: {
-                        randomWallProc.scriptPath = `${Directories.scriptPath}/colors/random/random_osu_wall.sh`;
+                        randomWallProc.source = "osu";
                         randomWallProc.running = true;
                     }
                     StyledToolTip {
@@ -123,7 +123,7 @@ ContentPage {
                         text: Translation.tr("Pick wallpaper image on your system")
                     }
                     onClicked: {
-                        Quickshell.execDetached(`${Directories.wallpaperSwitchScriptPath}`);
+                        Quickshell.execDetached(["liminal", "wallpaper"]);
                     }
                     mainContentComponent: Component {
                         RowLayout {
@@ -174,7 +174,7 @@ ContentPage {
             currentValue: Config.options.appearance.palette.type
             onSelected: newValue => {
                 Config.options.appearance.palette.type = newValue;
-                Quickshell.execDetached(["bash", "-c", `${Directories.wallpaperSwitchScriptPath} --noswitch`]);
+                Quickshell.execDetached(["liminal", "wallpaper", "--noswitch"]);
             }
             options: [
                 {

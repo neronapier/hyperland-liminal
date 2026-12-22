@@ -358,7 +358,7 @@ Singleton {
     Process {
         id: getOllamaModels
         running: true
-        command: ["bash", "-c", `${Directories.scriptPath}/ai/show-installed-ollama-models.sh`.replace(/file:\/\//, "")]
+        command: ["liminal", "ai", "ollama-models"]
         stdout: SplitParser {
             onRead: data => {
                 try {

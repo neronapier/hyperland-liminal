@@ -43,6 +43,15 @@ Singleton {
         obj[keys[keys.length - 1]] = convertedValue;
     }
 
+    // Configs saved by older versions still name the launcher script that `liminal launch` replaced
+    function migrateApps() {
+        const apps = root.options.apps;
+        for (const key of ["bluetooth", "changePassword", "network", "manageUser", "networkEthernet", "taskManager", "terminal", "update", "volumeMixer"]) {
+            const migrated = apps[key].replace(/"?[^\s"]*\/launch_first_available\.sh"?/g, "liminal launch");
+            if (migrated !== apps[key]) apps[key] = migrated;
+        }
+    }
+
     Timer {
         id: fileReloadTimer
         interval: root.readWriteDelay
@@ -68,7 +77,10 @@ Singleton {
         blockWrites: root.blockWrites
         onFileChanged: fileReloadTimer.restart()
         onAdapterUpdated: fileWriteTimer.restart()
-        onLoaded: root.ready = true
+        onLoaded: {
+            root.migrateApps();
+            root.ready = true;
+        }
         onLoadFailed: error => {
             if (error == FileViewError.FileNotFound) {
                 writeAdapter();
@@ -158,7 +170,7 @@ Singleton {
                 property string taskManager: "plasma-systemmonitor --page-name Processes"
                 property string terminal: "kitty -1" // This is only for shell actions
                 property string update: "kitty -1 --hold=yes fish -i -c 'pkexec pacman -Syu'"
-                property string volumeMixer: `~/.config/hypr/hyprland/scripts/launch_first_available.sh "pavucontrol-qt" "pavucontrol"`
+                property string volumeMixer: `liminal launch "pavucontrol-qt" "pavucontrol"`
             }
 
             property JsonObject background: JsonObject {

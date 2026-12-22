@@ -10,7 +10,7 @@ import Quickshell.Hyprland
 
 /**
  * A service that provides access to Hyprland keybinds.
- * Uses the `get_keybinds.py` script to parse comments in config files in a certain format and convert to JSON.
+ * Reads them from `hyprctl binds -j`; their descriptions give the category.
  */
 Singleton {
     id: root

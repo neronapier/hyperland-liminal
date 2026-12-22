@@ -25,3 +25,12 @@ function workspace_in_group(i)
     -- hl.notification.create({ text = "curr " .. curr .. " floor " .. math.floor(curr / 10) .. " new " .. newVal, duration = 5000 })
     return newVal
 end
+
+-- custom/variables.lua may still name the launcher script that `liminal launch` replaced
+function migrate_app_variables()
+    for _, name in ipairs({ "terminal", "fileManager", "browser", "codeEditor", "officeSoftware", "textEditor", "volumeMixer", "settingsApp", "taskManager" }) do
+        if type(_G[name]) == "string" then
+            _G[name] = _G[name]:gsub('"?[^%s"]*/launch_first_available%.sh"?', "liminal launch")
+        end
+    end
+end

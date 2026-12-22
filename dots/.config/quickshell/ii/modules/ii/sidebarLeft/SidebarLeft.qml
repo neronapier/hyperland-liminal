@@ -34,7 +34,7 @@ Scope { // Scope
             running = true;
         }
         function doIt2(output) {
-            command = ["bash", "-c", "hyprctl dispatch 'hl.dsp.cursor.move({x=9999,y=9999})'"];
+            command = ["hyprctl", "dispatch", "hl.dsp.cursor.move({x=9999,y=9999})"];
             hook = () => {
                 doIt3();
             }

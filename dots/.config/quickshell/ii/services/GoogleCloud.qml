@@ -19,8 +19,6 @@ Singleton {
 
     readonly property bool loaded: keyReady && tokenReady
 
-    readonly property string tokenForKeyScriptPath: Quickshell.shellPath("services/gCloud/token-from-key-venv.sh")
-
     function load() {
         // Init load will be handled by Component.onCompleted
         if (!tokenReady) return;
@@ -57,10 +55,9 @@ Singleton {
             return;
         }
         tokenProc.runSequence([(() => { // prep token fetcher
-                tokenProc.environment.SERVICE_KEY_CONTENT = JSON.stringify(root.keyContent);
-                tokenProc.command = [ //
-                    "bash", "-c" //
-                    , `${tokenForKeyScriptPath} "$SERVICE_KEY_CONTENT"`];
+                // By environment: arguments are visible to every user in /proc
+                tokenProc.environment = { SERVICE_KEY_CONTENT: JSON.stringify(root.keyContent) };
+                tokenProc.command = ["liminal", "gcloud", "token"];
             }), //
             [], // run token fetcher
             ((out) => {
