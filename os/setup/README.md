@@ -1,0 +1,49 @@
+# liminal-setup
+
+Instalador de Liminal OS: un motor en Rust (este paquete) y una ventana en QML que solo pregunta.
+La ventana habla con el motor así, siempre como root (`sudo -n liminal-setup …`):
+
+| Orden | Entrada | Salida |
+|---|---|---|
+| `data` | – | un objeto JSON con todo lo que se puede elegir |
+| `plan` | respuestas | `{before:[…], after:[…], steps:["…"], warnings:["…"]}`; no cambia nada |
+| `run` | respuestas | una línea JSON por suceso |
+| `cancel` | – | pide parar a un `run` en marcha; deja los discos desmontados |
+
+Un error es `{"error":"texto para mostrar"}` y código 1. El motor vuelve a comprobarlo todo: no se fía de la ventana.
+
+## Respuestas
+```jsonc
+{
+  "disk": "/dev/vda", "serial": "…", "size": 0,        // tal como los dio «data»: si han cambiado, no se toca nada
+  "mode": "erase",       // erase | free | replace | shrink | manual
+  "part": "/dev/vda3",   // replace: la que se sustituye; shrink: la que se encoge
+  "part_size": 0,        // shrink: tamaño con el que se queda, en bytes
+  "manual": [            // manual: en orden
+    {"op":"table"},                                                    // tabla GPT nueva: borra el disco
+    {"op":"delete","part":"/dev/vda4"},
+    {"op":"create","start":0,"size":0,"fs":"btrfs","mount":"/","label":"","encrypt":false},  // bytes
+    {"op":"use","part":"/dev/vda1","format":false,"fs":"fat32","mount":"/boot","label":""}   // edita o monta una que existe
+  ],
+  "fs": "btrfs",         // btrfs | ext4 | xfs | f2fs, para la raíz
+  "bootloader": "limine",// limine | systemd-boot | grub
+  "encrypt": "",         // contraseña del disco; vacía = sin cifrar
+  "locale": "es_PE.UTF-8", "formats": "es_PE.UTF-8",
+  "model": "pc105", "layout": "latam", "variant": "",
+  "zone": "America/Lima",
+  "hostname": "…", "name": "…", "user": "…", "password": "…",
+  "root_password": "",   // vacía = cuenta root cerrada
+  "autologin": false,
+  "nvidia": false, "games": false,   // descargan paquetes: necesitan red
+  "packages": []         // claves de los grupos de «data»
+}
+```
+
+## Datos (`data`)
+`uefi`, `online`, `ram`, `min` (bytes), `disks` [{`path`,`model`,`serial`,`size`,`removable`,`table`,`blocked`,
+`parts`:[{`path`,`start`,`size`,`fs`,`label`,`os`,`min_size` (0 = no se puede encoger)}] con los huecos como `{"path":"","fs":"free",…}`}],
+`locales` [{`key`,`name`}], `zones` [{`key`,`lat`,`lon`}], `models`, `layouts` [{`key`,`name`,`variants`:[{`key`,`name`}]}],
+`bootloaders`, `filesystems`, `gpus` [{`name`,`driver`: `nvidia`|`nvidia-legacy`|`amd`|`intel`|`other`}], `packages` [{`key`,`name`,`about`,`size`,`default`}].
+
+## Sucesos de `run`
+`{"step":1,"of":6,"text":"…"}` · `{"percent":37}` (del total) · `{"log":"…"}` · `{"done":true}` · `{"error":"…","log":"/var/log/liminal-setup.log"}`
