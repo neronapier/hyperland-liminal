@@ -83,9 +83,9 @@ hl.bind("SUPER + SHIFT + T", hl.dsp.global("quickshell:screenTranslate"),
     { description = "Utilities: Translate screen content" })
 -- The braces matter: `||` and `&&` have the same precedence, so without them the end always runs and empties the clipboard
 hl.bind("SUPER + SHIFT + X", hl.dsp.exec_cmd(qsIsAlive .. " || pidof slurp || { " ..
-    "grim -l 0 -g \"$(slurp $SLURP_ARGS)\" /tmp/ocr_image.png && " ..
-    "tesseract /tmp/ocr_image.png stdout -l \"$(tesseract --list-langs | awk 'NR>1{print $1}' | paste -sd+)\" | wl-copy; " ..
-    "rm -f /tmp/ocr_image.png; }"))
+    "grim -l 0 -g \"$(slurp $SLURP_ARGS)\" $XDG_RUNTIME_DIR/umbra-ocr.png && " ..
+    "tesseract $XDG_RUNTIME_DIR/umbra-ocr.png stdout -l \"$(tesseract --list-langs | awk 'NR>1{print $1}' | paste -sd+)\" | wl-copy; " ..
+    "rm -f $XDG_RUNTIME_DIR/umbra-ocr.png; }"))
 --# Color picker
 hl.bind("SUPER + SHIFT + C", hl.dsp.exec_cmd("hyprpicker -a"),
     { description = "Utilities: Pick color #RRGGBB >> clipboard" })
