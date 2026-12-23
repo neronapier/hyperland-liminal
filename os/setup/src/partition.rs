@@ -5,7 +5,7 @@ use crate::{
     layout::{Layout, Slot, Use},
     probe,
     sys::{Job, check_cancel, cmd, firm, log},
-    ui::{Percent, gib, t},
+    ui::{Percent, gib, progress, t},
 };
 use std::{fs, os::unix::fs::OpenOptionsExt};
 
@@ -184,6 +184,7 @@ fn mapper(mount: &str) -> String {
 /// Formats what has to be formatted. The first is `/`, and the others are after the folder that contains them.
 pub fn format(l: &Layout, password: &str) -> Res<Vec<Volume>> {
     let mut v = vec![];
+    let all = l.uses().count() as f64;
     for (i, (s, used)) in l.uses().enumerate() {
         let mut volume = Volume { device: s.path.clone(), partition: s.path.clone(), used: used.clone(), mapper: String::new() };
         if used.format {
@@ -195,6 +196,7 @@ pub fn format(l: &Layout, password: &str) -> Res<Vec<Volume>> {
             make(used, &volume.device)?;
         }
         v.push(volume);
+        progress(0.1 + 0.6 * (i + 1) as f64 / all);
     }
     cmd("udevadm", &["settle", "--timeout=30"])?;
     v.sort_by_key(|v| (!v.used.mount.starts_with('/'), v.used.mount.trim_end_matches('/').matches('/').count()));
