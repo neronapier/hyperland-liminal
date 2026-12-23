@@ -15,6 +15,7 @@ end
 require("hyprland.execs")
 require("hyprland.general")
 require("hyprland.rules")
+require("hyprland.games")
 require("hyprland.colors")
 require("hyprland.keybinds")
 

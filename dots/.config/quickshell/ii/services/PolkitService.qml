@@ -28,6 +28,8 @@ Singleton {
         if (!root.flow) return "";
         const own = root.messages[root.flow.actionId];
         if (own) return own;
+        const program = root.flow.message.match(/^Authentication is needed to run `(.+)' as the super user$/);
+        if (program) return Translation.tr("Run “%1” as administrator").arg(program[1]);
         return root.flow.message.endsWith(".")
             ? root.flow.message.slice(0, -1)
             : root.flow.message

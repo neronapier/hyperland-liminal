@@ -1,0 +1,16 @@
+[Unit]
+Description=List of system copies
+RequiresMountsFor=/boot /var/lib
+ConditionPathExists=/usr/bin/liminal
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/liminal root-copies
+RuntimeDirectory=liminal
+RuntimeDirectoryPreserve=yes
+PrivateMounts=yes
+Nice=15
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target

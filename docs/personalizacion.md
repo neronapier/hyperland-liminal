@@ -151,6 +151,8 @@ También se cargan `~/.config/hypr/monitors.lua` y `workspaces.lua`, si existen,
 | `render_unfocused_fps = 30` | Limitar a 30 FPS esas ventanas ocultas |
 | `not_shown_fifo_lock = 1` | Respetar `render_unfocused` en ventanas que no se ven |
 
+Además, `hyprland/games.lua` reconoce los juegos por su ventana o por la variable `SteamGameId`: les quita animaciones, sombras y desenfoque, impide que se apague la pantalla mientras están a pantalla completa y los registra en GameMode.
+
 Los juegos ocultos seguirán usando la GPU. Si usas HDR automático, cambia `cm_auto_hdr`.
 
 **Si ya tenías `~/.config/hypr/custom`, la instalación no copia estos ajustes.** Cópialos a mano desde `/usr/share/hyperland-liminal/dots/.config/hypr/custom/` si los quieres.

@@ -43,6 +43,60 @@ De la entrada salen la ayuda, el rechazo de opciones y argumentos que no existen
 - **Secretos:** por variable de entorno o por la entrada estándar, nunca como argumento.
 - **Idioma:** la ayuda y los errores, en español; los comentarios del código, en inglés. `i18n` y las notificaciones heredadas conservan el inglés del original.
 
+## Programas (`liminal apps …`)
+
+Instala, quita y actualiza con pacman, y hace antes una copia del sistema para poder volver atrás. Se llama al programa `pacman` y no
+a su biblioteca: si una actualización trae una libalpm nueva, `liminal` sigue arrancando y puede deshacerla.
+
+| Orden | Qué hace |
+|---|---|
+| `apps install [--update] [--multilib] [--no-copy] <paquete…>` | instala |
+| `apps remove <paquete…>` | quita, con lo que solo usaban ellos |
+| `apps update` · `apps repair` | actualiza todo · termina lo que se cortó a medias |
+| `apps restore <copia>` · `apps forget <copia>` | vuelve a una copia · la borra |
+| `apps watch` | repite los sucesos de la operación en marcha desde el principio y la sigue |
+| `apps cancel` · `apps answer <pregunta> <opción>` | cancela (solo hasta que acaba la descarga) · responde |
+| `apps explore`, `search`, `show`, `installed`, `updates`, `plan`, `status` | consultas, sin permisos; un objeto JSON |
+
+Las que cambian algo se lanzan **como el usuario**: piden permiso con polkit (`pkexec`, acciones `os.liminal.*`, a través de `liminal-admin`) y no necesitan
+terminal. Esperan hasta el final y escriben un objeto JSON por línea. Un programa que ya es root usa
+`/usr/lib/liminal/liminal-admin install-packages [--update] [--multilib] [--no-copy] -- <paquete…>`, que empieza la operación y vuelve
+enseguida (código 3 si ya hay otra), y la sigue con `liminal apps watch`. Solo se admiten nombres de paquete, nunca opciones de pacman.
+
+El trabajo lo hace el servicio `liminal-apps`, que no se corta al cerrar la ventana ni la sesión. Solo hay uno a la vez.
+
+**Sucesos:**
+
+```jsonc
+{"job":"install","packages":["vlc"],"update":false}       // siempre el primero
+{"stage":"download","cancellable":true}                   // waiting (con "who") | resolve | download | copy | install | remove | restore | finish
+{"plan":{"download":0,"size":0,"packages":[],"removed":[]}}  // bytes; lo que se va a instalar y a quitar
+{"percent":37.5,"done":0,"total":0}                       // del total; al instalar, con "package", "n" y "of"
+{"replaced":{"old":"a","new":"extra/b"}}                  // la distribución ha sustituido un paquete por otro
+{"question":{"id":1,"kind":"conflict","new":"…","old":"…","default":1}}          // 0 = quitar «old», 1 = no
+{"question":{"id":2,"kind":"provider","of":"…","options":["…"],"default":0}}     // el número de la opción
+{"question":{"id":3,"kind":"key","key":"…","default":1}}                         // 0 = confiar, 1 = no
+{"answered":1}
+{"log":"…"}                                               // avisos de pacman, en inglés
+{"done":true,"copy":"20261222-203231","pacnew":[],"reboot":["kernel"],"hooks":false}  // código de salida 0; "nothing": no había nada que hacer
+{"error":"…","code":"network","copy":""}                  // código de salida 1; 126 si no se dio permiso
+```
+
+`reboot`: `kernel`, `driver`, `system` o `restore`. `code`: `running` (hay otra operación), `dismissed` (el usuario cerró la petición de
+contraseña), `denied`, `cancelled`, `stale` (hay que repetir con `--update`), `network`, `space` (el texto son los bytes necesarios y los
+libres), `boot-space`, `conflict`, `dependencies`, `files`, `missing`, `signature`, `vital` (no se puede quitar), `copy` (no se ha podido
+hacer la copia; no se ha cambiado nada), `elsewhere` (se ha arrancado una copia, o hay que reiniciar tras volver a una), `boot`,
+`interrupted` (quedó a medias: `apps repair`, o `apps restore` con `copy`), `busy`, `pacman`, `other`.
+
+**Nunca hay actualizaciones parciales.** Los repositorios se consultan en una base de datos aparte, donde se resuelve y se descarga
+todo; la del sistema solo cambia justo antes de instalar. Por eso un sistema antiguo puede contestar `stale`: lo que conoce ya no está en
+los servidores. `apps plan install <paquete>` lo dice antes (`"update":true`).
+
+**Copias.** Con la raíz en btrfs y el subvolumen `@`, cada operación guarda antes `/@liminal/<fecha>/root`, y en `/boot/liminal/copias/`
+su núcleo, si `/boot` es otra partición. Salen en el menú de Limine, GRUB y systemd-boot. Volver a una cambia `@` de un golpe, y lo que
+había pasa a ser otra copia. Se guardan tres de actualizaciones y tres de lo demás, hasta el 10 % del disco (de 4 a 20 GiB). `/home`,
+`/var/log` y los paquetes descargados son otros subvolúmenes y no cambian. Con otros sistemas de archivos no hay copias (`apps status`).
+
 ## Comprobar
 
 ```bash
