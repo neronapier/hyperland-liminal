@@ -100,7 +100,7 @@ sistema y los programas adicionales ya escritos en el disco: hasta entonces, un 
 arranca. En una partición compartida no se pone el aviso: nuestro gestor no entra en el menú del firmware hasta el final, y los demás
 sistemas arrancan como siempre.
 
-Al volver a instalar, `/etc/liminal-setup.pendiente` hace que la raíz a medias salga como «instalación sin terminar»; al reemplazarla se reutiliza
+Al volver a instalar, `/etc/liminal-setup.pendiente` hace que la raíz a medias salga como «Liminal OS (sin terminar)»; al reemplazarla se reutiliza
 la partición de arranque que se creó justo delante. `EFI/liminal/pendiente`, en una compartida, dice que los archivos con nuestros nombres son
 de ese intento y no de otro Linux.
 

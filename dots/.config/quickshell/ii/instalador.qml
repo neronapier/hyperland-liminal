@@ -72,7 +72,7 @@ ApplicationWindow {
     function back() {
         if (!backButton.enabled || (root.page?.goBack?.() ?? false))
             return;
-        root.step--;
+        root.step = root.step === 7 && Setup.mode === "" ? 4 : root.step - 1; // The disk has to be chosen again
     }
     function next() {
         if (!nextButton.enabled || (root.page?.goNext?.() ?? false))

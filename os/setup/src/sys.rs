@@ -201,9 +201,11 @@ impl<'a> Job<'a> {
     }
 }
 
-/// Progress bars redraw the same line thousands of times.
+/// Progress bars redraw the same line thousands of times, or write each percentage alone in its own.
 fn for_log(text: &str) -> String {
-    text.lines().map(|l| l.trim_end_matches('\r').rsplit('\r').next().unwrap_or(l)).fold(String::new(), |s, l| s + l + "\n")
+    let percentage = |l: &&str| l.trim().parse::<u8>().is_ok_and(|n| n <= 100);
+    let last = |l: &'_ str| l.trim_end_matches('\r').rsplit('\r').next().map(str::to_owned);
+    text.lines().filter(|l| !percentage(l)).filter_map(last).fold(String::new(), |s, l| s + &l + "\n")
 }
 
 fn forward(mut from: impl Read + Send + 'static, out: bool, to: mpsc::Sender<(bool, Vec<u8>)>) {

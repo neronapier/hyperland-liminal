@@ -237,7 +237,7 @@ fn os_name(root: &Path) -> String {
     // The subvolumes where distributions put the system.
     for sub in ["", "@", "root", "@rootfs"] {
         if root.join(sub).join(boot::UNFINISHED).is_file() {
-            return t("Liminal OS (instalación sin terminar)", "Liminal OS (unfinished installation)");
+            return t("Liminal OS (sin terminar)", "Liminal OS (unfinished)");
         }
         for file in ["etc/os-release", "usr/lib/os-release"] {
             if let Some(n) = small_text(&root.join(sub).join(file)).and_then(|t| pretty_name(&t)) {

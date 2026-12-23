@@ -131,7 +131,7 @@ pub fn install(a: &Answers) -> Res {
         Err(e) => {
             // Being asked to stop is not a failure of the network.
             check_cancel()?;
-            ui::say(json!({ "log": e }));
+            ui::say(json!({ "log": &e }));
             // As the packages have ended up: without the driver, the card needs the free one.
             let root = Path::new(ROOT);
             let there = cards::installed(root).iter().any(|p| p == "nvidia-utils");
@@ -143,10 +143,19 @@ pub fn install(a: &Answers) -> Res {
             if !there {
                 let _ = fs::remove_dir_all(root.join("var/lib/pacman/sync"));
             }
-            warn(t(
-                "Liminal OS está instalado, pero no se han podido instalar los programas adicionales. Con conexión, instálalos desde el propio sistema.",
-                "Liminal OS is installed, but the additional programs could not be installed. Once online, install them from the system itself.",
-            ));
+            // What pacman, which speaks English here, and the system say.
+            let full = ["too full", "not enough free disk space", "No space left on device"].iter().any(|s| e.contains(s));
+            warn(if full {
+                t(
+                    "Liminal OS está instalado, pero los programas adicionales no caben en el disco. Libera espacio e instálalos desde el propio sistema.",
+                    "Liminal OS is installed, but the additional programs do not fit on the disk. Free some space and install them from the system itself.",
+                )
+            } else {
+                t(
+                    "Liminal OS está instalado, pero no se han podido instalar los programas adicionales. Con conexión, instálalos desde el propio sistema.",
+                    "Liminal OS is installed, but the additional programs could not be installed. Once online, install them from the system itself.",
+                )
+            });
             Ok(())
         }
     }
