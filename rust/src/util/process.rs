@@ -3,7 +3,7 @@ use super::*;
 use std::{
     env, fs,
     io::{self, Read},
-    os::fd::AsRawFd,
+    os::fd::{AsRawFd, FromRawFd, OwnedFd},
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
     time::{Duration, Instant},
@@ -66,16 +66,32 @@ fn collect(child: &mut Child, end: Instant) -> io::Result<Option<Finished>> {
             err = None;
         }
     }
-    let mut pause = Duration::from_micros(200);
+    let watch = ending(child);
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(Some(Finished { status, stdout, stderr }));
         }
-        if Instant::now() >= end {
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
             return Ok(None);
         }
-        std::thread::sleep(pause);
-        pause = (pause * 2).min(Duration::from_millis(20));
+        match &watch {
+            Some(watch) => {
+                let mut fd = libc::pollfd { fd: watch.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+                // SAFETY: a single valid entry, whose descriptor stays open until the end of the function.
+                unsafe { libc::poll(&raw mut fd, 1, left.as_millis().clamp(1, 60_000) as i32) };
+            }
+            None => std::thread::sleep(Duration::from_millis(5)),
+        }
+    }
+}
+
+/// Something that can be waited on until the program ends, without looking every so often.
+fn ending(child: &Child) -> Option<OwnedFd> {
+    // SAFETY: the program has not been collected yet, so the number is still its own; the descriptor is new.
+    unsafe {
+        let fd = libc::syscall(libc::SYS_pidfd_open, child.id() as libc::pid_t, 0);
+        (fd >= 0).then(|| OwnedFd::from_raw_fd(fd as i32))
     }
 }
 
@@ -120,10 +136,7 @@ pub fn quiet_for(limit: Duration, cmd: &str, args: &[&str]) -> bool {
 /// Something already in memory, as the standard input of a program. It is a file and not a pipe, so nobody has to
 /// be writing while the other reads.
 pub fn input(data: &[u8]) -> Res<fs::File> {
-    use std::{
-        io::{Seek, Write},
-        os::fd::FromRawFd,
-    };
+    use std::io::{Seek, Write};
     // SAFETY: the name is a constant, and the descriptor is new and only of this file.
     let mut f = unsafe {
         match libc::memfd_create(c"liminal".as_ptr(), libc::MFD_CLOEXEC) {
