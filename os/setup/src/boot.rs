@@ -4,7 +4,7 @@
 use crate::{
     Res,
     answers::Answers,
-    disks::Disk,
+    disks::{Disk, Part},
     install::{inside, put},
     layout::Layout,
     partition::{ROOT, Volume, crypttab, fstab, uuid},
@@ -41,6 +41,12 @@ struct Windows {
 
 fn windows(l: &Layout, disks: &[Disk]) -> Option<Windows> {
     let gone = |path: &str| l.deleted.iter().any(|d| d.path == path) || l.slots.iter().any(|s| s.path == path && s.formats());
+    let is = |p: &&Part| p.found.os.starts_with("Windows");
+    let left = disks.iter().flat_map(|d| &d.parts).filter(is).any(|p| !gone(&p.path));
+    if !left && disks.iter().flat_map(|d| &d.parts).any(|p| is(&p)) {
+        // The only one there was has just been erased; its boot manager would start nothing.
+        return None;
+    }
     disks.iter().filter(|d| !(l.fresh && d.path == l.disk.path)).find_map(|d| {
         let p = d.parts.iter().find(|p| p.found.windows_boot && !gone(&p.path))?;
         let partition = d.layout.rows.iter().find(|r| r.path == p.path)?.field("uuid").to_lowercase();
@@ -101,6 +107,7 @@ pub fn loader(a: &Answers, l: &Layout, volumes: &[Volume], disks: &[Disk]) -> Re
     let ours = used.format;
     let plymouth = inside_exists("usr/bin/plymouth");
     let menu = Menu {
+        language: a.locale.clone(),
         options: options(volumes, plymouth)?,
         // Without another system there is nothing to choose, but the menu is still needed when something goes wrong.
         timeout: if windows.is_some() { 5 } else { 2 },
@@ -141,6 +148,7 @@ pub fn loader(a: &Answers, l: &Layout, volumes: &[Volume], disks: &[Disk]) -> Re
 }
 
 struct Menu {
+    language: String,
     options: String,
     timeout: u8,
     windows: Option<Windows>,
@@ -252,14 +260,14 @@ impl Menu {
         put(
             "etc/default/grub",
             &format!(
-                "# Tras cambiar algo: grub-mkconfig -o /boot/grub/grub.cfg\nGRUB_DEFAULT=0\nGRUB_TIMEOUT={}\nGRUB_TIMEOUT_STYLE=menu\nGRUB_DISTRIBUTOR=\"{NAME}\"\nGRUB_CMDLINE_LINUX_DEFAULT=\"{}\"\nGRUB_CMDLINE_LINUX=\"{}\"\nGRUB_PRELOAD_MODULES=\"part_gpt part_msdos\"\nGRUB_TERMINAL_INPUT=console\nGRUB_TERMINAL_OUTPUT=gfxterm\nGRUB_GFXMODE=auto\nGRUB_GFXPAYLOAD_LINUX=keep\nGRUB_DISABLE_RECOVERY=true\nGRUB_DISABLE_SUBMENU=y\nGRUB_DISABLE_OS_PROBER=true\n{theme}",
+                "# Tras cambiar algo: grub-mkconfig -o /boot/grub/grub.cfg\nGRUB_DEFAULT=0\nGRUB_TIMEOUT={}\nGRUB_TIMEOUT_STYLE=menu\nGRUB_DISTRIBUTOR=\"{NAME}\"\nGRUB_CMDLINE_LINUX_DEFAULT=\"{}\"\nGRUB_CMDLINE_LINUX=\"{}\"\nGRUB_PRELOAD_MODULES=\"part_gpt part_msdos\"\nGRUB_TERMINAL_INPUT=console\nGRUB_TERMINAL_OUTPUT=gfxterm\nGRUB_GFXMODE=auto\nGRUB_GFXPAYLOAD_LINUX=keep\nGRUB_DISABLE_RECOVERY=true\nGRUB_DISABLE_BOOTNEXT=true\nGRUB_DISABLE_OS_PROBER=true\n{theme}",
                 self.timeout,
                 rest.join(" "),
                 luks.join(" ")
             ),
         )?;
         if let Some(w) = &self.windows {
-            let file = "etc/grub.d/35_windows";
+            let file = "etc/grub.d/15_windows";
             put(
                 file,
                 &format!(
@@ -271,7 +279,9 @@ impl Menu {
         }
         inside("grub-install", &install)?;
         progress(0.85);
-        inside("grub-mkconfig", &["-o", "/boot/grub/grub.cfg"])?;
+        // Its texts come out in the language of whoever runs it.
+        let language = format!("LC_ALL={}", self.language);
+        inside("env", &[&language, "grub-mkconfig", "-o", "/boot/grub/grub.cfg"])?;
         let config = Path::new(ROOT).join("boot/grub/grub.cfg");
         if !fs::read_to_string(&config).is_ok_and(|c| c.contains("vmlinuz-linux")) {
             return Err(t("GRUB no ha encontrado el núcleo", "GRUB did not find the kernel"));
@@ -330,6 +340,7 @@ mod tests {
     #[test]
     fn menus() {
         let mut m = Menu {
+            language: "es_PE.UTF-8".into(),
             options: "root=UUID=x rw".into(),
             timeout: 5,
             windows: Some(Windows { path: "/dev/a1".into(), partition: "p-1".into(), files: "F".into() }),
