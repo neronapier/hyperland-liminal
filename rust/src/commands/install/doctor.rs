@@ -4,7 +4,7 @@ use crate::{commands, util::*};
 use std::{collections::BTreeSet, fs};
 
 /// Programs that only the interface or the key binds use. Those of `liminal` are in its table of commands.
-const INTERFACE: [&str; 25] = [
+const INTERFACE: [&str; 24] = [
     "bluetoothctl",
     "brightnessctl",
     "cava",
@@ -16,7 +16,6 @@ const INTERFACE: [&str; 25] = [
     "hyprctl",
     "hypridle",
     "hyprlock",
-    "hyprshot",
     "hyprsunset",
     "kitty",
     "kwriteconfig6",

@@ -84,7 +84,7 @@ Singleton {
     }
 
     function startHyprsunset() {
-        Quickshell.execDetached(["bash", "-c", `pidof hyprsunset || hyprsunset`]);
+        Quickshell.execDetached(["liminal", "once", "hyprsunset"]);
     }
 
     function load() {

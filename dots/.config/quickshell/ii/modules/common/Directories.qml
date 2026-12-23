@@ -6,6 +6,7 @@ import qs.modules.common.functions
 import QtCore
 import QtQuick
 import Quickshell
+import Quickshell.Io
 
 Singleton {
     // XDG Dirs, with "file://"
@@ -51,10 +52,15 @@ Singleton {
     property string userAvatarPathRicersAndWeirdSystems: FileUtils.trimFileProtocol(`${Directories.home}/.face`)
     property string userAvatarPathRicersAndWeirdSystems2: FileUtils.trimFileProtocol(`${Directories.home}/.face.icon`)
     Component.onCompleted: {
-        Quickshell.execDetached(["mkdir", "-p", shellConfig, favicons, aiChats, userActions, coverArt, booruPreviews, latexOutput, cliphistDecode]);
+        Quickshell.execDetached(["mkdir", "-p", shellConfig, favicons, aiChats, userActions, coverArt, booruPreviews, latexOutput, cliphistDecode, screenshotTemp]);
     }
     // Only when the shell starts: the other windows (Files, Settings...) also read this file, and would delete what it is showing
+    readonly property list<string> temporary: [coverArt, booruPreviews, latexOutput, cliphistDecode]
     function clean() {
-        Quickshell.execDetached(["bash", "-c", 'rm -rf -- "$@"; mkdir -p -- "${@:2}"', "clean", tempImages, coverArt, booruPreviews, latexOutput, cliphistDecode]);
+        cleaner.exec(["rm", "-rf", "--", tempImages, ...temporary]);
+    }
+    Process {
+        id: cleaner
+        onExited: Quickshell.execDetached(["mkdir", "-p", "--", ...temporary])
     }
 }

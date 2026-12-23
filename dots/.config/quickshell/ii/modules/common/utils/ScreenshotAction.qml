@@ -1,14 +1,8 @@
 pragma ComponentBehavior: Bound
 pragma Singleton
-import qs.modules.common
-import qs.modules.common.utils
-import qs.modules.common.functions
-import qs.modules.common.widgets
-import qs.services
 import QtQuick
-import QtQuick.Controls
-import Qt.labs.synchronizer
 import Quickshell
+import qs.modules.common
 
 Singleton {
     id: root
@@ -23,57 +17,24 @@ Singleton {
     }
 
     property string imageSearchEngineBaseUrl: Config.options.search.imageSearch.imageSearchEngineBaseUrl
-    property string fileUploadApiEndpoint: "https://uguu.se/upload"
 
     function getCommand(x, y, width, height, screenshotPath, action, saveDir = "") {
-        // Set command for action
-        const rx = Math.round(x);
-        const ry = Math.round(y);
-        const rw = Math.round(width);
-        const rh = Math.round(height);
-        const cropBase = `magick '${StringUtils.shellSingleQuoteEscape(screenshotPath)}' `
-            + `-crop ${rw}x${rh}+${rx}+${ry} +repage`
-        const cropToStdout = `${cropBase} -`
-        const cropInPlace = `${cropBase} '${StringUtils.shellSingleQuoteEscape(screenshotPath)}'`
-        const cleanup = `rm '${StringUtils.shellSingleQuoteEscape(screenshotPath)}'`
-        const slurpRegion = `${rx},${ry} ${rw}x${rh}`
-        const uploadAndGetUrl = (filePath) => {
-            return `curl -sF files[]=@'${StringUtils.shellSingleQuoteEscape(filePath)}' ${root.fileUploadApiEndpoint} | jq -r '.files[0].url'`
-        }
-        const tell = (title, text) => `liminal notify '${title}' '${text}'`; // It translates them
-        const annotationCommand = `${Config.options.regionSelector.annotation.useSatty ? "satty" : "swappy"} -f -`;
+        const region = [x, y, width, height].map(Math.round);
+        const crop = (what, ...options) => ["liminal", "shot", "crop", ...options, "--", screenshotPath, region.join(","), what];
+        const recorded = `${region[0]},${region[1]} ${region[2]}x${region[3]}`;
         switch (action) {
             case ScreenshotAction.Action.Copy:
-                if (saveDir === "") {
-                    // not saving the screenshot, just copy to clipboard
-                    return ["bash", "-c", `${cropToStdout} | wl-copy && ${cleanup} && ${tell("Screenshot copied", "Paste it wherever you want with Ctrl + V.")}`]
-                    break;
-                }
-                return [
-                    "bash", "-c",
-                    `mkdir -p '${StringUtils.shellSingleQuoteEscape(saveDir)}' && \
-                    saveFileName="screenshot-$(date '+%Y-%m-%d_%H.%M.%S').png" && \
-                    savePath='${StringUtils.shellSingleQuoteEscape(saveDir)}'/"$saveFileName" && \
-                    ${cropToStdout} | tee >(wl-copy) > "$savePath" && \
-                    ${cleanup} && ${tell("Screenshot copied and saved", "")}`
-                ]
-
-                break;
+                return saveDir === "" ? crop("copy") : crop("copy", "--save", saveDir);
             case ScreenshotAction.Action.Edit:
-                return ["bash", "-c", `${cropToStdout} | ${annotationCommand} && ${cleanup}`]
-                break;
+                return Config.options.regionSelector.annotation.useSatty ? crop("edit", "--satty") : crop("edit");
             case ScreenshotAction.Action.Search:
-                return ["bash", "-c", `${cropInPlace} && xdg-open '${StringUtils.shellSingleQuoteEscape(root.imageSearchEngineBaseUrl)}'"$(${uploadAndGetUrl(screenshotPath)})" && ${cleanup}`]
-                break;
+                return crop("search", "--engine", root.imageSearchEngineBaseUrl);
             case ScreenshotAction.Action.CharRecognition:
-                return ["bash", "-c", `${cropInPlace} && tesseract '${StringUtils.shellSingleQuoteEscape(screenshotPath)}' stdout -l $(tesseract --list-langs | awk 'NR>1{print $1}' | tr '\\n' '+' | sed 's/\\+$/\\n/') | wl-copy && ${cleanup} && ${tell("Text copied", "Paste it wherever you want with Ctrl + V.")}`]
-                break;
+                return crop("text");
             case ScreenshotAction.Action.Record:
-                return ["liminal", "record", "--region", slurpRegion]
-                break;
+                return ["liminal", "record", "--region", recorded];
             case ScreenshotAction.Action.RecordWithSound:
-                return ["liminal", "record", "--region", slurpRegion, "--sound"]
-                break;
+                return ["liminal", "record", "--region", recorded, "--sound"];
             default:
                 console.warn("[Region Selector] Unknown snip action, skipping snip.");
                 return;

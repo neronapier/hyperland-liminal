@@ -146,6 +146,51 @@ Singleton {
             return "pin";
         case "keep_off":
             return "pin-off";
+        case "wifi":
+            return "wifi-1";
+        case "bluetooth":
+        case "keyboard":
+        case "image":
+            return icon;
+        case "volume_up":
+            return "speaker";
+        case "monitor":
+        case "computer":
+            return "desktop";
+        case "bolt":
+            return "power";
+        case "notifications":
+        case "alarm":
+            return "alert";
+        case "calendar_month":
+            return "calendar-add";
+        case "group":
+            return "people";
+        case "sports_esports":
+            return "games";
+        case "movie":
+            return "video";
+        case "music_note":
+            return "music-note-2";
+        case "document_scanner":
+            return "scan-text";
+        case "shield":
+            return "shield";
+        case "schedule":
+        case "language":
+        case "hard_drive":
+        case "settings_backup_restore":
+        case "print":
+        case "accessibility_new":
+        case "instant_mix":
+        case "browse":
+        case "toast":
+        case "texture":
+        case "bottom_app_bar":
+        case "settings":
+        case "construction":
+        case "info":
+            return "settings";
         default:
             return "apps";
         }

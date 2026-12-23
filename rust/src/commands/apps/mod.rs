@@ -45,6 +45,13 @@ pub const COMMANDS: &[Command] = &[
         ..Command::BASE
     },
     Command {
+        name: "apps exists",
+        args: "<programa>",
+        about: "Si se puede ejecutar escribiendo ese nombre; responde con el código de salida",
+        run: |a| Ok(i32::from(which(&a.rest[0]).is_none())),
+        ..Command::BASE
+    },
+    Command {
         name: "apps explore",
         about: "Programas destacados y categorías, en JSON",
         options: &[LANG],
@@ -171,7 +178,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "apps guard",
         about: "Falla y avisa si apagar o suspender ahora dejaría a medias el sistema o el firmware",
-        run: |_| guard(),
+        run: |_| Ok(i32::from(!safe())),
         ..Command::BASE
     },
     Command {
@@ -460,11 +467,12 @@ fn follow() -> Res<i32> {
     }
 }
 
-/// The system refuses by itself, but without saying it anywhere that the user sees.
-fn guard() -> Res<i32> {
+/// Whether it is safe to turn off or suspend. If not, it says why: the system refuses by itself, but without saying
+/// it anywhere that the user sees.
+pub fn safe() -> bool {
     let firmware = super::system::firmware::writing();
     if !firmware && !root::delicate() {
-        return Ok(0);
+        return true;
     }
     let (title, text) = if firmware {
         (
@@ -480,7 +488,7 @@ fn guard() -> Res<i32> {
         )
     };
     detach("notify-send", &["-u", "critical", "-i", "umbra", "-a", "Umbra", title, text]);
-    Ok(1)
+    false
 }
 
 fn spanish() -> bool {

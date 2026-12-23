@@ -121,7 +121,7 @@ Scope {
 
     function lock() {
         if (Config.options.lock.useHyprlock) {
-            Quickshell.execDetached(["bash", "-c", "pidof hyprlock || hyprlock"]);
+            Quickshell.execDetached(["liminal", "once", "hyprlock"]);
             return;
         }
         GlobalStates.screenLocked = true;

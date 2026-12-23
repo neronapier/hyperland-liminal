@@ -498,6 +498,18 @@ Singleton {
             root.zone = ({ US: "America/New_York", MX: "America/Mexico_City", AR: "America/Argentina/Buenos_Aires", BR: "America/Sao_Paulo", ES: "Europe/Madrid", AU: "Australia/Sydney", CA: "America/Toronto", RU: "Europe/Moscow", CL: "America/Santiago", EC: "America/Guayaquil", CN: "Asia/Shanghai", PT: "Europe/Lisbon", DE: "Europe/Berlin", NZ: "Pacific/Auckland" })[here] ?? zone.key;
         root.chooseLayout(root.layoutOf(key));
     }
+    property bool localeChosen: false // By the person, who may want one that is not of where they are
+
+    /** Whoever lives in Lima and reads Spanish expects that of Peru. */
+    function chooseZone(key) {
+        root.zone = key;
+        const near = `${root.locale.split("_")[0]}_${root.zoneInfo?.country}.UTF-8`;
+        if (root.localeChosen || !(root.info?.locales ?? []).some(l => l.key === near))
+            return;
+        root.locale = near;
+        root.formats = near;
+        lastLocale.setText(near);
+    }
     /** Cities whose name changes in Spanish; the rest are the same in both. */
     readonly property var cities: ({
         "Africa/Algiers": "Argel", "Africa/Cairo": "El Cairo", "Africa/Johannesburg": "Johannesburgo", "Africa/Khartoum": "Jartum", "Africa/Tripoli": "Trípoli", "Africa/Tunis": "Túnez",

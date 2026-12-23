@@ -99,10 +99,9 @@ Scope {
                     }
                 }
 
-                GridLayout {
-                    columns: 4
-                    columnSpacing: 15
-                    rowSpacing: 15
+                RowLayout {
+                    Layout.alignment: Qt.AlignHCenter
+                    spacing: 15
 
                     SessionActionButton {
                         id: sessionLock
@@ -149,8 +148,25 @@ Scope {
                                 sessionRoot.subtitle = buttonText;
                         }
                         KeyNavigation.left: sessionSleep
-                        KeyNavigation.right: sessionTaskManager
+                        KeyNavigation.right: SessionWarnings.canSwitchUser ? sessionSwitch : sessionTaskManager
                         KeyNavigation.down: sessionReboot
+                    }
+                    SessionActionButton {
+                        id: sessionSwitch
+                        visible: SessionWarnings.canSwitchUser
+                        buttonIcon: "switch_account"
+                        buttonText: Translation.tr("Switch user")
+                        onClicked: {
+                            Session.switchUser();
+                            sessionRoot.hide();
+                        }
+                        onFocusChanged: {
+                            if (focus)
+                                sessionRoot.subtitle = buttonText;
+                        }
+                        KeyNavigation.left: sessionLogout
+                        KeyNavigation.right: sessionTaskManager
+                        KeyNavigation.down: sessionFirmwareReboot
                     }
                     SessionActionButton {
                         id: sessionTaskManager
@@ -164,9 +180,14 @@ Scope {
                             if (focus)
                                 sessionRoot.subtitle = buttonText;
                         }
-                        KeyNavigation.left: sessionLogout
+                        KeyNavigation.left: SessionWarnings.canSwitchUser ? sessionSwitch : sessionLogout
                         KeyNavigation.down: sessionFirmwareReboot
                     }
+                }
+
+                RowLayout {
+                    Layout.alignment: Qt.AlignHCenter
+                    spacing: 15
 
                     SessionActionButton {
                         id: sessionHibernate
@@ -227,7 +248,7 @@ Scope {
                             if (focus)
                                 sessionRoot.subtitle = buttonText;
                         }
-                        KeyNavigation.up: sessionTaskManager
+                        KeyNavigation.up: SessionWarnings.canSwitchUser ? sessionSwitch : sessionTaskManager
                         KeyNavigation.left: sessionReboot
                     }
                 }

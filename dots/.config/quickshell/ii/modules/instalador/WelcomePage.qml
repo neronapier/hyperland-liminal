@@ -75,7 +75,10 @@ ColumnLayout {
         placeholder: Setup.infoError ? "—" : Translation.tr("Looking at this computer…")
         options: Setup.localeNames
         value: Setup.locale
-        onChosen: key => Setup.chooseLocale(key)
+        onChosen: key => {
+            Setup.localeChosen = true;
+            Setup.chooseLocale(key);
+        }
     }
 
     ColumnLayout {

@@ -11,6 +11,8 @@ RowLayout {
     property alias stepSize: spinBoxWidget.stepSize
     property alias from: spinBoxWidget.from
     property alias to: spinBoxWidget.to
+    property alias lastNumber: spinBoxWidget.lastNumber
+    property alias beyond: spinBoxWidget.beyond
     spacing: 10
     Layout.leftMargin: 8
     Layout.rightMargin: 8

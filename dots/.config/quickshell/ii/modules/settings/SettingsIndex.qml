@@ -89,7 +89,7 @@ Singleton {
     readonly property var pages: groups.reduce((all, g) => all.concat(g.pages), [])
 
     function plain(text: string): string {
-        return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+        return text.normalize("NFD").replace(/[\u0300-\u036f-]/g, "").toLowerCase();
     }
 
     /** [{page, name, detail, icon, section}], the best ones first. */
