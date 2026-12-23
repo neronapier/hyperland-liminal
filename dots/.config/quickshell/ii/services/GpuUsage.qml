@@ -8,8 +8,8 @@ import Quickshell
 import Quickshell.Io
 
 /**
- * NVIDIA GPU usage via a single long-running `nvidia-smi -lms` process
- * (one line of CSV per interval, no process spawn per poll).
+ * NVIDIA GPU usage via a single long-running process (one line of CSV per reading, or `asleep`).
+ * A card that sleeps is not woken up to be shown: meanwhile it is as if there were none.
  */
 Singleton {
     id: root
@@ -43,12 +43,10 @@ Singleton {
         id: smiProc
         running: true
         environment: ({ LANG: "C", LC_ALL: "C" })
-        command: ["nvidia-smi", "-i", "0", // first GPU only
-            "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,power.limit,clocks.gr,clocks.mem,fan.speed",
-            "--format=csv,noheader,nounits",
-            "-lms", String(root.updateInterval)]
+        command: ["liminal", "gpu", "usage", String(root.updateInterval)]
         stdout: SplitParser {
             onRead: line => {
+                if (line === "asleep") root.available = false;
                 const f = line.split(",").map(s => s.trim());
                 if (f.length < 10) return;
                 root.name = f[0].replace(/^NVIDIA\s+/, "");
@@ -66,11 +64,12 @@ Singleton {
         }
         onExited: (code, status) => {
             root.available = false;
-            restartTimer.start();
+            if (code !== 0) // 0: this computer has none
+                restartTimer.start();
         }
     }
 
-    // If nvidia-smi exits (driver reload, etc.), try again later
+    // If it stops answering (driver reload, etc.), try again later
     Timer {
         id: restartTimer
         interval: 10000

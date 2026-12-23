@@ -8,7 +8,7 @@ use std::{
 };
 
 pub const DEVICES: &str = "/sys/bus/pci/devices";
-const NVIDIA: u32 = 0x10de;
+pub const NVIDIA: u32 = 0x10de;
 /// The open modules, which are the only ones that Arch packages, start at Turing (GTX 16 and RTX 20, 2018).
 /// All the identifiers of the list of the driver are above this one, and all those it calls legacy, below.
 const TURING: u32 = 0x1e00;
