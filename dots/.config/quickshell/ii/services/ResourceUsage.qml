@@ -24,7 +24,7 @@ Singleton {
 
     property string maxAvailableMemoryString: kbToGbString(ResourceUsage.memoryTotal)
     property string maxAvailableSwapString: kbToGbString(ResourceUsage.swapTotal)
-    property string maxAvailableCpuString: "--"
+    property string maxAvailableCpuString: ""
 
     readonly property int historyLength: Config?.options.resources.historyLength ?? 60
     property list<real> cpuUsageHistory: []
@@ -111,7 +111,8 @@ Singleton {
         stdout: StdioCollector {
             id: outputCollector
             onStreamFinished: {
-                root.maxAvailableCpuString = (parseFloat(outputCollector.text) / 1000).toFixed(0) + " GHz"
+                const mhz = parseFloat(outputCollector.text); // Virtual machines do not say it
+                if (mhz > 0) root.maxAvailableCpuString = (mhz / 1000).toFixed(0) + " GHz"
             }
         }
     }

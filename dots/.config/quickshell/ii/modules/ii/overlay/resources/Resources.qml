@@ -94,6 +94,7 @@ StyledOverlayWidget {
                 }
             }
             StyledText {
+                visible: resourceSummary.maxAvailableString !== ""
                 text: Translation.tr("of %1").arg(resourceSummary.maxAvailableString)
                 font {
                     // family: Appearance.font.family.numbers
