@@ -23,25 +23,9 @@ Rectangle {
         }
     }
 
-    // Tab goes around inside the dialog, and not to what is behind.
-    readonly property Item keyboardAt: root.show ? root.Window.activeFocusItem : null
-    onKeyboardAtChanged: {
-        const inside = item => {
-            for (let i = item; i; i = i.parent) if (i === root) return true;
-            return false;
-        };
-        const reason = root.keyboardAt?.focusReason;
-        const back = reason === Qt.BacktabFocusReason;
-        if (!root.keyboardAt || inside(root.keyboardAt) || !(back || reason === Qt.TabFocusReason)) return;
-        const first = root.nextItemInFocusChain(true);
-        if (!first || !inside(first)) return root.forceActiveFocus();
-        let last = first;
-        for (let next = first; back && next && inside(next); next = next.nextItemInFocusChain(true)) {
-            last = next;
-            if (next.nextItemInFocusChain(true) === first) break;
-        }
-        const to = back ? last : first;
-        Qt.callLater(() => to.forceActiveFocus(reason));
+    FocusTrap {
+        target: root
+        active: root.show
     }
 
     color: root.show ? Appearance.colors.colScrim : ColorUtils.transparentize(Appearance.colors.colScrim)

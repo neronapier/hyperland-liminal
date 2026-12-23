@@ -102,6 +102,7 @@ Item {
     }
 
     Item {
+        id: addDialog
         anchors.fill: parent
         z: 9999
 
@@ -118,8 +119,15 @@ Item {
         onVisibleChanged: {
             if (!visible) {
                 todoInput.text = ""
-                fabButton.focus = true
+                fabButton.forceActiveFocus()
+            } else {
+                todoInput.forceActiveFocus()
             }
+        }
+
+        FocusTrap {
+            target: addDialog
+            active: root.showAddDialog
         }
 
         Rectangle { // Scrim
@@ -131,6 +139,7 @@ Item {
                 anchors.fill: parent
                 preventStealing: true
                 propagateComposedEvents: false
+                onClicked: root.showAddDialog = false
             }
         }
 

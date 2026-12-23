@@ -17,6 +17,12 @@ Item {
     signal canceled();
     signal selected(var result);
 
+    Component.onCompleted: root.forceActiveFocus()
+    Keys.onEscapePressed: root.canceled()
+    FocusTrap {
+        target: root
+    }
+
     Rectangle { // Scrim
         id: scrimOverlay
         anchors.fill: parent
