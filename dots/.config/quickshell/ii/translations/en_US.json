@@ -929,5 +929,6 @@
   "Pictures": "Pictures",
   "Videos": "Videos",
   "Wallpapers": "Wallpapers",
-  "Secure Boot is on, and Liminal OS is not signed. Turn it off in the firmware settings before starting the installed system.": "Secure Boot is on, and Liminal OS is not signed. Turn it off in the firmware settings before starting the installed system."
+  "Turn off Secure Boot before starting Liminal OS": "Turn off Secure Boot before starting Liminal OS",
+  "With it on, this computer only starts signed systems, and Liminal OS is not signed. Restart, enter the settings of the board (usually with Del or F2), look for «Secure Boot» and turn it off. If Windows uses BitLocker, save its recovery key first.": "With it on, this computer only starts signed systems, and Liminal OS is not signed. Restart, enter the settings of the board (usually with Del or F2), look for «Secure Boot» and turn it off. If Windows uses BitLocker, save its recovery key first."
 }

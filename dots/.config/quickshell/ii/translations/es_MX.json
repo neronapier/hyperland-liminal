@@ -1067,12 +1067,13 @@
   "Pictures": "Imágenes",
   "Videos": "Vídeos",
   "Wallpapers": "Fondos",
-  "Secure Boot is on, and Liminal OS is not signed. Turn it off in the firmware settings before starting the installed system.": "El arranque seguro (Secure Boot) está activado y Liminal OS no está firmado. Desactívalo en la configuración del equipo antes de arrancar el sistema instalado.",
   "Mo": "Lu",
   "Tu": "Ma",
   "We": "Mi",
   "Th": "Ju",
   "Fr": "Vi",
   "Sa": "Sá",
-  "Su": "Do"
+  "Su": "Do",
+  "Turn off Secure Boot before starting Liminal OS": "Desactiva el arranque seguro antes de arrancar Liminal OS",
+  "With it on, this computer only starts signed systems, and Liminal OS is not signed. Restart, enter the settings of the board (usually with Del or F2), look for «Secure Boot» and turn it off. If Windows uses BitLocker, save its recovery key first.": "Con él activado, este equipo solo arranca sistemas firmados, y Liminal OS no lo está. Reinicia, entra en la configuración de la placa (suele ser con Supr o F2), busca «Secure Boot» y desactívalo. Si Windows usa BitLocker, guarda antes su clave de recuperación."
 }

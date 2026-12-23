@@ -82,3 +82,9 @@ arranque (`/etc/mkinitcpio.conf.d/liminal.conf`) y se arranca con `splash`.
 Los menús nombran siempre `vmlinuz-linux` e `initramfs-linux.img`, que pacman sustituye al actualizar el núcleo. Unos «hooks» en
 `/etc/pacman.d/hooks` ponen al día el propio gestor; con GRUB, otro quita de `/etc/grub.d/10_linux` la palabra «Linux» que añade al nombre. Windows se arranca desde su propia partición EFI, en la que solo se
 escribe si en el modo manual se elige como partición de arranque; aun entonces, sin tocar sus archivos.
+
+### Probar el reinicio en QEMU
+
+Con `bootindex=0` en el USB, el firmware (OVMF) rehace el orden en cada arranque y borra la entrada «Liminal OS», así que
+«Reiniciar» vuelve a la ISO. No es un fallo del motor: sin `bootindex`, la entrada se conserva la primera y arranca el disco
+aunque el USB siga puesto.
