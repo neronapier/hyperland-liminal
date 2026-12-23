@@ -191,8 +191,13 @@ pub const COMMANDS: &[Command] = &[
 ];
 
 fn lang(a: &crate::cli::Args) -> String {
-    let own = || std::env::var("LANG").unwrap_or_default();
-    a.value("--lang").map_or_else(own, str::to_owned).to_lowercase()
+    a.value("--lang").map_or_else(language, str::to_owned).to_lowercase()
+}
+
+/// The one chosen for the desktop, which may not be the one of the system.
+fn language() -> String {
+    let chosen = setting_str("language.ui");
+    if chosen.is_empty() || chosen == "auto" { std::env::var("LANG").unwrap_or_default() } else { chosen }
 }
 
 fn print(v: &Value) -> Res<i32> {
@@ -467,7 +472,7 @@ fn guard() -> Res<i32> {
 }
 
 fn spanish() -> bool {
-    std::env::var("LANG").is_ok_and(|l| l.starts_with("es"))
+    language().starts_with("es")
 }
 
 /// At the start of the session and after looking for updates. It waits for the answer to the notification.

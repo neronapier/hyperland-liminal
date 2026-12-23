@@ -38,7 +38,7 @@ Singleton {
     readonly property var categories: ({
         internet: { icon: "language", name: Translation.tr("Internet") },
         office: { icon: "description", name: Translation.tr("Office") },
-        graphics: { icon: "brush", name: Translation.tr("Graphics and photography") },
+        graphics: { icon: "brush", name: Translation.tr("Graphics and photos") },
         media: { icon: "play_circle", name: Translation.tr("Music and video") },
         games: { icon: "stadia_controller", name: Translation.tr("Games") },
         education: { icon: "school", name: Translation.tr("Education and science") },

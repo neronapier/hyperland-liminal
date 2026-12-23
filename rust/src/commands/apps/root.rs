@@ -369,8 +369,10 @@ impl Work {
                 yes(true)
             }
             Question::Conflict { new, old } => {
+                // name-version-release
+                let new = new.rsplitn(3, '-').nth(2).unwrap_or(new);
                 let v = json!({ "kind": "conflict", "new": new, "old": old, "default": 1 });
-                self.ask(format!("conflict {old}"), v, 2).map(|n| if n == 0 { "y" } else { "n" }.into())
+                self.agree(format!("conflict {old}"), v)
             }
             Question::Provider { of, options, default } => {
                 let v = json!({ "kind": "provider", "of": of, "options": options, "default": default });
@@ -383,7 +385,7 @@ impl Work {
                     return yes(false);
                 }
                 let v = json!({ "kind": "key", "key": text, "default": 1 });
-                self.ask(format!("key {text}"), v, 2).map(|n| if n == 0 { "y" } else { "n" }.into())
+                self.agree(format!("key {text}"), v)
             }
             Question::Corrupt { file } => {
                 note(file);
@@ -392,6 +394,13 @@ impl Work {
             Question::Ignored => yes(true),
             Question::Other { yes: default } => yes(*default),
         }
+    }
+
+    /// Whoever says no has not found an error: it is as good as cancelling.
+    fn agree(&mut self, key: String, question: Value) -> Option<String> {
+        let yes = self.ask(key, question, 2)? == 0;
+        self.cancelled |= !yes && !self.firm;
+        Some(if yes { "y" } else { "n" }.into())
     }
 
     fn pacman(&mut self, db: &Path, args: &[&str], packages: &[String], phase: Phase) -> Result<Ran, Failure> {
