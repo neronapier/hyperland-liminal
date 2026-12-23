@@ -1633,12 +1633,9 @@
   "With Proton, which runs Windows games": "With Proton, which runs Windows games",
   "Something is missing for the games to run well": "Something is missing for the games to run well",
   "The game store and Proton, which runs Windows games. It also adds the tools to play better and what controllers need.": "The game store and Proton, which runs Windows games. It also adds the tools to play better and what controllers need.",
-  "Complete": "Complete",
-  "Gives priority to the game. It turns on by itself with those of Steam.": "Gives priority to the game. It turns on by itself with those of Steam.",
   "Gives priority to the game. It will start working the next time you log in.": "Gives priority to the game. It will start working the next time you log in.",
   "Shows the frames per second and the temperatures over the game": "Shows the frames per second and the temperatures over the game",
   "Puts the game in a screen of its own, to change its size or resolution": "Puts the game in a screen of its own, to change its size or resolution",
-  "To use MangoHud or Gamescope, copy it and paste it in Steam, in the launch options of the properties of the game.": "To use MangoHud or Gamescope, copy it and paste it in Steam, in the launch options of the properties of the game.",
   "Controllers": "Controllers",
   "None connected": "None connected",
   "Those of Xbox, PlayStation and Nintendo work by cable or Bluetooth": "Those of Xbox, PlayStation and Nintendo work by cable or Bluetooth",
@@ -1652,5 +1649,8 @@
   "graphics card driver nvidia amd steam proton gamepad play": "graphics card driver nvidia amd steam proton gamepad play",
   "Nothing has been changed: permission is needed": "Nothing has been changed: permission is needed",
   "Waiting for another program to finish installing…": "Waiting for another program to finish installing…",
-  "No card in this computer uses it. It can be installed again from here.": "No card in this computer uses it. It can be installed again from here."
+  "No card in this computer uses it. It can be installed again from here.": "No card in this computer uses it. It can be installed again from here.",
+  "To use MangoHud or Gamescope, paste it in Steam: Properties of the game, Launch options.": "To use MangoHud or Gamescope, paste it in Steam: Properties of the game, Launch options.",
+  "Gives priority to the game. It turns on by itself with Steam games.": "Gives priority to the game. It turns on by itself with Steam games.",
+  "Install the rest": "Install the rest"
 }

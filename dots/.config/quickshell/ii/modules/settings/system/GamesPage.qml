@@ -242,7 +242,7 @@ SettingPage {
                 visible: !steam.whole && !steam.active
                 enabled: !root.working
                 primary: true
-                buttonText: root.info?.steam ? Translation.tr("Complete") : Translation.tr("Install")
+                buttonText: root.info?.steam ? Translation.tr("Install the rest") : Translation.tr("Install")
                 onClicked: root.install("games")
             }
             SettingButton {
@@ -265,7 +265,7 @@ SettingPage {
         Repeater {
             model: [
                 { name: "gamemode", title: "GameMode", icon: "speed", copy: "",
-                    text: root.info?.gamemode ?? true ? Translation.tr("Gives priority to the game. It turns on by itself with those of Steam.") : Translation.tr("Gives priority to the game. It will start working the next time you log in.") },
+                    text: root.info?.gamemode ?? true ? Translation.tr("Gives priority to the game. It turns on by itself with Steam games.") : Translation.tr("Gives priority to the game. It will start working the next time you log in.") },
                 { name: "mangohud", title: "MangoHud", icon: "monitoring", copy: "mangohud %command%", text: Translation.tr("Shows the frames per second and the temperatures over the game") },
                 { name: "gamescope", title: "Gamescope", icon: "aspect_ratio", copy: "gamescope -f -- %command%", text: Translation.tr("Puts the game in a screen of its own, to change its size or resolution") }
             ].filter(t => (root.info?.parts ?? []).some(p => p.name === t.name && p.installed))
@@ -305,7 +305,7 @@ SettingPage {
             wrapMode: Text.Wrap
             font.pixelSize: Appearance.font.pixelSize.smallie
             color: Appearance.colors.colOnSurfaceVariant
-            text: Translation.tr("To use MangoHud or Gamescope, copy it and paste it in Steam, in the launch options of the properties of the game.")
+            text: Translation.tr("To use MangoHud or Gamescope, paste it in Steam: Properties of the game, Launch options.")
         }
     }
 

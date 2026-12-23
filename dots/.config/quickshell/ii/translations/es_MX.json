@@ -1743,12 +1743,9 @@
   "With Proton, which runs Windows games": "Con Proton, que ejecuta los juegos de Windows",
   "Something is missing for the games to run well": "Falta algo para que los juegos vayan bien",
   "The game store and Proton, which runs Windows games. It also adds the tools to play better and what controllers need.": "La tienda de juegos y Proton, que ejecuta los de Windows. Añade también las herramientas para jugar mejor y lo que necesitan los mandos.",
-  "Complete": "Completar",
-  "Gives priority to the game. It turns on by itself with those of Steam.": "Da prioridad al juego. Se activa solo con los de Steam.",
   "Gives priority to the game. It will start working the next time you log in.": "Da prioridad al juego. Empezará a funcionar la próxima vez que inicies sesión.",
   "Shows the frames per second and the temperatures over the game": "Muestra los fotogramas por segundo y las temperaturas sobre el juego",
   "Puts the game in a screen of its own, to change its size or resolution": "Pone el juego en una pantalla propia, para cambiar su tamaño o resolución",
-  "To use MangoHud or Gamescope, copy it and paste it in Steam, in the launch options of the properties of the game.": "Para usar MangoHud o Gamescope, cópialo y pégalo en Steam, en los parámetros de lanzamiento de las propiedades del juego.",
   "Controllers": "Mandos",
   "None connected": "Ninguno conectado",
   "Those of Xbox, PlayStation and Nintendo work by cable or Bluetooth": "Los de Xbox, PlayStation y Nintendo funcionan por cable o Bluetooth",
@@ -1762,5 +1759,8 @@
   "graphics card driver nvidia amd steam proton gamepad play": "tarjeta gráfica controlador driver nvidia amd steam proton mando jugar",
   "Nothing has been changed: permission is needed": "No se ha cambiado nada: hace falta dar permiso",
   "Waiting for another program to finish installing…": "Esperando a que otro programa termine de instalar…",
-  "No card in this computer uses it. It can be installed again from here.": "Ninguna tarjeta de este equipo lo usa. Se puede volver a instalar desde aquí."
+  "No card in this computer uses it. It can be installed again from here.": "Ninguna tarjeta de este equipo lo usa. Se puede volver a instalar desde aquí.",
+  "To use MangoHud or Gamescope, paste it in Steam: Properties of the game, Launch options.": "Para usar MangoHud o Gamescope, pégalo en Steam: Propiedades del juego, Parámetros de lanzamiento.",
+  "Gives priority to the game. It turns on by itself with Steam games.": "Da prioridad al juego. Se activa solo con los juegos de Steam.",
+  "Install the rest": "Instalar lo que falta"
 }
