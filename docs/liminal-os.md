@@ -71,6 +71,7 @@ No hace falta tocar el gestor de arranque: systemd anota en una variable de UEFI
 
 - Sin Secure Boot, y sin instalación en modo BIOS.
 - Probado en máquinas virtuales. Faltan por probar en equipos físicos las tarjetas NVIDIA, los juegos, la suspensión y la hibernación.
+- En una máquina virtual de QEMU con placa `q35`, hibernar necesita `-action watchdog=none`: si no, su temporizador la reinicia pocos segundos después de volver.
 - Las tarjetas NVIDIA anteriores a las GTX 16 y RTX 20 usan el controlador libre, más lento.
 - systemd-boot no admite temas: su menú es texto sobre negro. Limine y GRUB llevan el nuestro.
 
