@@ -54,6 +54,23 @@ impl Object<'_> {
         R::read(&mut answer.iter_init()).map_err(|e| format!("respuesta inesperada de {method}: {e}"))
     }
 
+    /// With its own limit and the error as the service gives it, whose name says more than its text. The service is not told
+    /// that it can ask for permission; in exchange, `args` can carry open files.
+    pub fn attempt<A: AppendAll, R: ReadAll>(
+        &self,
+        limit: Duration,
+        interface: &str,
+        method: &str,
+        args: A,
+    ) -> Result<R, dbus::Error> {
+        let wrong = |e: String| dbus::Error::new_failed(&e);
+        let mut m = Message::new_method_call(self.service, self.path.clone(), interface, method).map_err(wrong)?;
+        m.append_all(args);
+        let mut answer = self.bus.0.channel().send_with_reply_and_block(m, limit)?;
+        answer.as_result()?;
+        R::read(&mut answer.iter_init()).map_err(|e| wrong(format!("respuesta inesperada de {method}: {e}")))
+    }
+
     /// A property, or None if it does not exist or is of another type.
     pub fn get<T: for<'b> Get<'b> + Arg>(&self, interface: &str, name: &str) -> Option<T> {
         self.call::<_, (Variant<T>,)>("org.freedesktop.DBus.Properties", "Get", (interface, name)).ok().map(|v| v.0.0)
@@ -98,6 +115,32 @@ fn text(e: &dbus::Error) -> String {
         return "el sistema no responde".into();
     }
     if message.is_empty() { name.to_owned() } else { message.to_owned() }
+}
+
+/// What a service answers, as JSON: easier to go through, and to write down in a test.
+pub fn json_of(v: &dyn RefArg) -> serde_json::Value {
+    use serde_json::Value;
+    let inside = || v.as_iter().into_iter().flatten();
+    match v.arg_type() {
+        ArgType::Variant => inside().next().map_or(Value::Null, json_of),
+        ArgType::Array if v.signature().starts_with("a{") => {
+            let mut all = serde_json::Map::new();
+            let mut pairs = inside();
+            while let (Some(k), Some(v)) = (pairs.next(), pairs.next()) {
+                all.insert(ref_str(k), json_of(v));
+            }
+            Value::Object(all)
+        }
+        ArgType::Array | ArgType::Struct => inside().map(json_of).collect(),
+        ArgType::Boolean => (v.as_i64() == Some(1)).into(),
+        ArgType::Double => v.as_f64().into(),
+        _ => v
+            .as_str()
+            .map(Value::from)
+            .or_else(|| v.as_u64().map(Value::from))
+            .or_else(|| v.as_i64().map(Value::from))
+            .unwrap_or_default(),
+    }
 }
 
 /// The value of a property as text; paths and numbers too.

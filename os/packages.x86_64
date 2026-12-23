@@ -35,6 +35,8 @@ sane
 sane-airscan
 firewalld
 restic
+# Firmware de la placa, los discos y los accesorios
+fwupd
 # Gráficos y sonido
 mesa
 vulkan-radeon

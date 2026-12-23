@@ -44,6 +44,7 @@ makedepends=(rust)
 optdepends=(
   'cups: printers page of the settings'
   'firewalld: firewall page of the settings'
+  'fwupd: firmware page of the settings'
   'restic: backups of the personal folders'
   'sane: scanner'
   'sane-airscan: network scanners without drivers'

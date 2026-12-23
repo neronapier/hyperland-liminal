@@ -40,6 +40,7 @@ Actualiza en cuanto salga esta versión: la 0.2.0 y las anteriores tienen estos 
 - Páginas nuevas para red, Bluetooth, sonido, pantallas, teclado y ratón, energía, fecha, alarmas, calendario, usuarios, idioma, almacenamiento y accesibilidad, con un buscador que las encuentra por varias palabras.
 - «Impresoras» permite añadirlas, probarlas, ver su cola y quitarlas. También hay páginas para el escáner y el cortafuegos.
 - «Copias de seguridad»: tus carpetas, cifradas en un disco externo, cada hora, día o semana. Se recuperan archivos sueltos o todo.
+- «Firmware»: actualiza la placa, los discos y los accesorios cuyo fabricante publica en LVFS. Dice qué corrige cada versión y si pide reiniciar, comprueba la corriente e impide apagar o suspender mientras escribe. Avisa si Windows usa BitLocker. No envía informes si no lo pides.
 
 ### Aplicaciones propias
 

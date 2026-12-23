@@ -552,8 +552,13 @@ impl Work {
     /// Waits for any other program that is changing packages, and only removes the mark of one that is no longer there.
     fn wait_for_others(&mut self) -> Result<(), Failure> {
         let mut told = String::new();
-        while Path::new(LCK).exists() {
-            match holder() {
+        loop {
+            // An update can change fwupd itself, or ask for a restart in the middle.
+            let firmware = crate::commands::system::firmware::writing();
+            if !firmware && !Path::new(LCK).exists() {
+                return Ok(());
+            }
+            match if firmware { Some("fwupd".to_owned()) } else { holder() } {
                 Some(who) => {
                     if who != told {
                         self.say(json!({ "stage": "waiting", "who": who, "cancellable": !self.firm }));
@@ -568,7 +573,6 @@ impl Work {
                 }
             }
         }
-        Ok(())
     }
 
     fn transaction(&mut self, kind: &str, packages: &[String], options: &Options) -> Result<Value, Failure> {
