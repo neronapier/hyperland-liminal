@@ -47,7 +47,7 @@ end)
 EXECS
 # El dock aparece al cerrar la ventana, con el instalador el primero (su lanzador es del paquete liminal-setup).
 cat > "$home/.config/illogical-impulse/config.json" <<'CONFIG'
-{"dock": {"enable": true, "hoverToReveal": false, "monochromeIcons": false, "pinnedApps": ["liminal-setup", "firefox", "org.kde.dolphin", "kitty"]}}
+{"dock": {"enable": true, "hoverToReveal": false, "monochromeIcons": false, "pinnedApps": ["liminal-setup", "firefox", "liminal-archivos", "kitty"]}}
 CONFIG
 chown -R liminal: "$home"
 
