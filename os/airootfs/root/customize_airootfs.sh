@@ -47,6 +47,11 @@ end)
 EXECS
 # El dock aparece al cerrar la ventana, con el instalador el primero (su lanzador es del paquete liminal-setup).
 cat > "$home/.config/illogical-impulse/config.json" <<'CONFIG'
-{"dock": {"enable": true, "hoverToReveal": false, "monochromeIcons": false, "pinnedApps": ["liminal-setup", "firefox", "org.kde.dolphin", "kitty"]}}
+{"dock": {"enable": true, "hoverToReveal": false, "monochromeIcons": false, "pinnedApps": ["liminal-setup", "firefox", "liminal-archivos", "kitty"]}}
 CONFIG
 chown -R liminal: "$home"
+
+# Cancelar un aviso de permiso cuenta como contraseña errónea. Con los 3 intentos de fábrica, tres cancelaciones
+# dejaban la cuenta bloqueada 10 minutos.
+sed -i 's/^# *deny *=.*/deny = 10/' /etc/security/faillock.conf
+grep -qx 'deny = 10' /etc/security/faillock.conf

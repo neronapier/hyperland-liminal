@@ -20,6 +20,9 @@ Cambios de Umbra respecto a [end-4/dots-hyprland](https://github.com/end-4/dots-
 ## Sin publicar
 
 ### Nuevo
+- Página «Juegos» en los ajustes: enseña la tarjeta gráfica, su controlador y los mandos, e instala el de NVIDIA o Steam con sus herramientas. Se puede cancelar mientras descarga.
+- Los juegos se reconocen al abrirse: sin animaciones ni efectos encima, sin que se apague la pantalla y con GameMode si está instalado.
+- El instalador elige el controlador de NVIDIA por la generación de la tarjeta (de Turing en adelante; las anteriores siguen con el libre) y reintenta las descargas que se cortan.
 - Archivos, el administrador de archivos de Umbra. Se abre con Super+E y es el que abre las carpetas; Dolphin sigue instalado como reserva.
 - Las imágenes se abren con Gwenview, y los guiones de consola, con Kate, si no has elegido otro programa.
 

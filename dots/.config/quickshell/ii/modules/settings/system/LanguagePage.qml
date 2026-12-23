@@ -27,7 +27,7 @@ SettingPage {
         return `${clean} (${place})${extra}`;
     }
     readonly property var choices: {
-        const all = root.info.available.filter(a => !a.id.startsWith("C")).map(a => ({ value: a.id, name: root.nameOf(a.id), detail: a.id.split(".")[0] }));
+        const all = root.info.available.filter(a => !a.id.startsWith("C")).map(a => ({ value: a.id, name: root.nameOf(a.id), detail: a.id.split(".")[0], search: a.words }));
         return all.sort((a, b) => a.name.localeCompare(b.name));
     }
     readonly property var sample: Qt.locale((root.info.formats ?? "C").split(/[.@]/)[0])

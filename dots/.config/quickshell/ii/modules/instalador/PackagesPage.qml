@@ -10,7 +10,9 @@ ColumnLayout {
     id: root
 
     readonly property bool canNext: true
-    readonly property var gpu: (Setup.info?.gpus ?? []).find(g => g.driver.startsWith("nvidia")) ?? null
+    readonly property var gpus: Setup.info?.gpus ?? []
+    // Con dos, manda la que puede usar el controlador nuevo.
+    readonly property var gpu: root.gpus.find(g => g.driver === "nvidia") ?? root.gpus.find(g => g.driver.startsWith("nvidia")) ?? null
     readonly property var packages: Setup.info?.packages ?? []
     readonly property real total: root.packages.filter(p => Setup.packages.includes(p.key)).reduce((sum, p) => sum + p.size, 0)
     readonly property string hint: Setup.online && root.total > 0 ? Translation.tr("About %1 will be downloaded.").arg(Setup.size(root.total)) : ""

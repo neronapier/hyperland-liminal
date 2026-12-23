@@ -266,7 +266,7 @@ SettingPage {
             enabled: root.screen?.on ?? false
             value: (root.screen?.transform ?? 0) % 4
             options: [
-                { value: 0, name: Translation.tr("None") },
+                { value: 0, name: Translation.tr("Not rotated") },
                 { value: 1, name: Translation.tr("90° to the left") },
                 { value: 3, name: Translation.tr("90° to the right") },
                 { value: 2, name: Translation.tr("Upside down") }
