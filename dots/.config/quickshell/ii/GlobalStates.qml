@@ -22,6 +22,9 @@ Singleton {
     property bool regionSelectorOpen: false
     property bool searchOpen: false
     property bool screenLocked: false
+    // Monitors whose background has really been painted over the windows since the screen was locked
+    property var lockBackdrops: ({})
+    onScreenLockedChanged: root.lockBackdrops = ({})
     property bool screenLockContainsCharacters: false
     property bool screenUnlockFailed: false
     property bool screenTranslatorOpen: false
