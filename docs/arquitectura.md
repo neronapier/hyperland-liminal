@@ -9,7 +9,7 @@
 | `liminal` | Programa en Rust: instala, actualiza y desinstala, y hace los trabajos que la interfaz le encarga |
 | matugen | Rellena las plantillas de color de varios programas, llamado por `liminal` |
 
-Al iniciar la sesión, Hyprland carga `hyprland.lua`. Este ejecuta la configuración base, después la de `custom/`, y lanza la interfaz con `qs -c ii`.
+Al iniciar la sesión, Hyprland carga `hyprland.lua`. Este ejecuta la configuración base, después la de `custom/`, y lanza la interfaz con `liminal shell`, que la vuelve a abrir si se cierra por un fallo.
 
 ## Estructura del repositorio
 

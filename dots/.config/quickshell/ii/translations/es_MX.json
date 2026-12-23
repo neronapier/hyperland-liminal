@@ -2209,6 +2209,7 @@
   "Screenshot": "Capturar la pantalla",
   "Record screen": "Grabar la pantalla",
   "Next page": "Página siguiente",
+  "The interface closes as soon as it opens. Ctrl+Super+R tries again": "La interfaz se cierra nada más abrirse. Ctrl+Super+R lo intenta de nuevo",
   "The interface could not be reloaded": "No se pudo recargar la interfaz",
   "Interface reloaded": "Interfaz recargada",
   "Color copied": "Color copiado",

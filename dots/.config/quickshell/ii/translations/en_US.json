@@ -2105,6 +2105,7 @@
   "Record region": "Record region",
   "Record screen": "Record screen",
   "Next page": "Next page",
+  "The interface closes as soon as it opens. Ctrl+Super+R tries again": "The interface closes as soon as it opens. Ctrl+Super+R tries again",
   "The interface could not be reloaded": "The interface could not be reloaded",
   "Interface reloaded": "Interface reloaded",
   "Color copied": "Color copied",
