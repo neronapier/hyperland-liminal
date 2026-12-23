@@ -12,6 +12,7 @@ depends=(
   adwaita-fonts bibata-modern-classic hyprland layer-shell-qt liminal plymouth qt6-declarative qt6-wayland sddm
   ttf-google-sans-flex ttf-material-symbols-variable
 )
+backup=(etc/pam.d/polkit-1)
 install=liminal-os.install
 
 package() {
