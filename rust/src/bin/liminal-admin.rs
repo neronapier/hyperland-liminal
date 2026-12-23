@@ -25,6 +25,10 @@ fn main() {
         ["autologin", user] => autologin(user),
         ["lid", action] => lid(action),
         ["clean-packages"] => clean_packages(),
+        ["firewall", "on"] => firewall_on(),
+        ["firewall", "off"] => firewall(&["--set-default-zone=trusted"]),
+        ["firewall", "allow", ref what @ ..] => firewall_rules("add", what),
+        ["firewall", "deny", ref what @ ..] => firewall_rules("remove", what),
         ["games", ref what @ ..] => games::run(what),
         ["add-user", account, name, kind @ ("admin" | "standard")] => add_user(account, name, kind == "admin"),
         ["install-packages", ref rest @ ..] => work("install", rest),
@@ -76,6 +80,54 @@ fn add_user(account: &str, name: &str, admin: bool) -> Result<(), String> {
         let _ = run("/usr/bin/userdel", &["-r", account]);
     }
     ready
+}
+
+/// Off is not stopped: it lets everything in, so that printers or containers that talk to it go on working.
+fn firewall_on() -> Result<(), String> {
+    run("/usr/bin/systemctl", &["enable", "--now", "firewalld.service"])?;
+    let own = Path::new("/usr/lib/firewalld/zones/liminal.xml").exists();
+    firewall(&[if own { "--set-default-zone=liminal" } else { "--set-default-zone=public" }])
+}
+
+fn firewall(args: &[&str]) -> Result<(), String> {
+    run("/usr/bin/firewall-cmd", &[&["--quiet"], args].concat())
+}
+
+/// Now and for the next time the computer starts, in the zone in use.
+fn firewall_rules(verb: &str, what: &[&str]) -> Result<(), String> {
+    let rule = |w: &&str| {
+        let kind = if valid_port(w) {
+            "port"
+        } else if valid_service(w) {
+            "service"
+        } else {
+            return Err("eso no es un servicio ni un puerto".to_owned());
+        };
+        Ok(format!("--{verb}-{kind}={w}"))
+    };
+    // All of them are looked at before changing anything.
+    let rules = what.iter().map(rule).collect::<Result<Vec<_>, _>>()?;
+    if rules.is_empty() {
+        return Err("falta decir qué servicio o puerto".into());
+    }
+    let rules: Vec<&str> = rules.iter().map(String::as_str).collect();
+    firewall(&[&["--permanent"], &rules[..]].concat())?;
+    firewall(&rules)
+}
+
+/// `8080/tcp` or `6881-6889/udp`.
+fn valid_port(text: &str) -> bool {
+    let Some((ports, "tcp" | "udp")) = text.split_once('/') else { return false };
+    let number = |t: &str| t.parse::<u16>().ok().filter(|n| *n > 0 && t.bytes().all(|b| b.is_ascii_digit()));
+    match ports.split_once('-') {
+        Some((a, b)) => number(a).zip(number(b)).is_some_and(|(a, b)| a < b),
+        None => number(ports).is_some(),
+    }
+}
+
+fn valid_service(name: &str) -> bool {
+    let fine = name.starts_with(|c: char| c.is_ascii_alphanumeric()) && name.len() <= 40;
+    fine && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))
 }
 
 fn valid_account(name: &str) -> bool {
@@ -231,6 +283,22 @@ mod tests {
         }
         assert!(valid_name("Pérez Ñuñez 'Juan' $x") && !valid_name("a:b") && !valid_name("a\nb") && !valid_name(" "));
         assert!(valid_hash("$y$j9T$abc./$X") && !valid_hash("") && !valid_hash("*") && !valid_hash("$y$a:b"));
+    }
+
+    #[test]
+    fn exceptions_of_the_firewall() {
+        for good in ["8080/tcp", "6881-6889/udp"] {
+            assert!(valid_port(good), "{good}");
+        }
+        for bad in ["0/tcp", "70000/tcp", "80", "80/icmp", "9-3/tcp", "+5/tcp", "1-2-3/tcp", "80/tcp --panic-on"] {
+            assert!(!valid_port(bad) && !valid_service(bad) || bad == "80", "{bad}");
+        }
+        assert!(
+            valid_service("kdeconnect")
+                && valid_service("steam-lan-transfer")
+                && !valid_service("--panic-on")
+                && !valid_service("")
+        );
     }
 
     #[test]

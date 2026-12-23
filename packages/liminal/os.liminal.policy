@@ -146,4 +146,17 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/liminal/liminal-admin</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">games</annotate>
   </action>
+  <action id="os.liminal.firewall">
+    <description>Change the firewall</description>
+    <description xml:lang="es">Cambiar el cortafuegos</description>
+    <message>Authentication is required to change the firewall</message>
+    <message xml:lang="es">Hace falta permiso para cambiar el cortafuegos</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/liminal/liminal-admin</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">firewall</annotate>
+  </action>
 </policyconfig>

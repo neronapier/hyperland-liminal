@@ -1,0 +1,9 @@
+[Unit]
+Description=Backup of the personal folders, if it is due
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/liminal system backup run --scheduled
+Nice=15
+IOSchedulingClass=idle
+TimeoutStopSec=30

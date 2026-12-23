@@ -173,7 +173,7 @@ La lista completa está en [`packages/liminal/PKGBUILD`](../packages/liminal/PKG
 
 | Función | Programas |
 |:--|:--|
-| Sonido | PipeWire, WirePlumber (`wpctl`), `playerctl`, `cava`, `pavucontrol-qt` |
+| Sonido | PipeWire, WirePlumber (`wpctl`), `playerctl`, `cava` |
 | Brillo y luz nocturna | `brightnessctl`, `ddcutil`, `hyprsunset` |
 | Capturas y grabación | `grim`, `slurp`, `hyprshot`, `swappy`, `wf-recorder`, `hyprpicker`, ImageMagick |
 | Reconocimiento de texto y música | `tesseract`, `songrec` |

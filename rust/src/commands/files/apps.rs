@@ -151,23 +151,25 @@ impl Apps {
     }
 
     /// The programs that open this type, best first.
-    pub fn for_type(&self, t: &str) -> Vec<&App> {
-        fn add<'a>(me: &'a Apps, out: &mut Vec<&'a App>, a: &'a App, t: &str) {
-            let removed = me.removed.get(t).is_some_and(|r| r.contains(&a.id));
+    pub fn for_type<'a>(&'a self, t: &str) -> Vec<&'a App> {
+        // Removed for this type, it does not come back as something that opens its family: a document is also a ZIP.
+        let first = mime::database().canonical(t).to_owned();
+        let add = |out: &mut Vec<&'a App>, a: &'a App, t: &str| {
+            let removed = [t, &first].iter().any(|t| self.removed.get(*t).is_some_and(|r| r.contains(&a.id)));
             if !removed && !out.iter().any(|o| o.id == a.id) {
                 out.push(a);
             }
-        }
+        };
         let mut out: Vec<&App> = vec![];
         let family = mime::database().family(t);
         for t in &family {
             for id in self.defaults.get(t).into_iter().flatten().chain(self.added.get(t).into_iter().flatten()) {
-                self.all.get(id).into_iter().for_each(|a| add(self, &mut out, a, t));
+                self.all.get(id).into_iter().for_each(|a| add(&mut out, a, t));
             }
             let mut own: Vec<&App> =
                 self.all.values().filter(|a| a.types.iter().any(|x| mime::database().canonical(x) == t)).collect();
             own.sort_by_key(|a| (!a.shown, a.name.to_lowercase(), a.id.clone()));
-            own.into_iter().for_each(|a| add(self, &mut out, a, t));
+            own.into_iter().for_each(|a| add(&mut out, a, t));
         }
         out
     }
