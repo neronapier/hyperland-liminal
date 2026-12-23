@@ -13,6 +13,8 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - La contraseña del Wi-Fi ya no queda a la vista de otros programas mientras se conecta.
 - El teclado en pantalla ya no necesita que tu usuario pueda leer todo lo que se teclea en el equipo.
 - Cerrar el aviso de contraseña ya no cuenta como intento fallido: diez avisos cerrados, incluso desde otra cuenta, dejaban al administrador sin poder entrar.
+- Un programa malicioso con tu cuenta ya no puede colar archivos en el sistema al volver a una copia, ni influir en los permisos de lo que se crea con tu contraseña de administrador.
+- Al eliminar una cuenta y conservar sus archivos, solo el administrador puede abrirlos.
 
 ### Liminal OS
 
@@ -34,6 +36,7 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - Al actualizar Umbra, la interfaz nueva se estrena al cerrar la sesión y volver a entrar. Lo que hayas modificado se conserva.
 - Después de actualizar el núcleo, lo que conectes sigue funcionando hasta que reinicies.
 - Una descarga estropeada o un repositorio de Liminal OS que no responde ya no impiden instalar y actualizar lo demás.
+- Volver a una versión anterior del núcleo y actualizar después ya no falla.
 
 ### Configuración
 
@@ -41,6 +44,10 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - «Impresoras» permite añadirlas, probarlas, ver su cola y quitarlas. También hay páginas para el escáner y el cortafuegos.
 - Almacenamiento cambia la contraseña del disco cifrado y crea otra clave de recuperación. Un corte de luz a medias no deja el disco sin una clave que valga.
 - Energía permite hibernar: reserva el espacio en el disco y lo devuelve al desactivarlo. El botón solo sale en el menú de sesión si después se puede volver; antes salía siempre y no funcionaba.
+- Al volver de hibernar, algunos equipos con chipset Intel se reiniciaban a los pocos segundos y se perdía lo abierto. Ya no.
+- VPN de OpenVPN: dos perfiles con el mismo nombre ya no se pisan las claves, avisa si falta un archivo del perfil y puedes elegir si todo internet pasa por ella.
+- Eliminar una cuenta cierra lo que dejó abierto y borra también su fondo y sus colores de la pantalla de entrada. No deja eliminar al último administrador.
+- «Cambiar de usuario» vuelve al menú de sesión, y al regresar a tu sesión solo pide la contraseña una vez.
 - «Copias de seguridad»: tus carpetas, cifradas en un disco externo, cada hora, día o semana. Se recuperan archivos sueltos o todo.
 - «Firmware»: actualiza la placa, los discos y los accesorios cuyo fabricante publica en LVFS. Dice qué corrige cada versión y si pide reiniciar, comprueba la corriente e impide apagar o suspender mientras escribe. Avisa si Windows usa BitLocker. No envía informes si no lo pides.
 
@@ -69,6 +76,8 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 ### Corregido
 
 - `Alt+F4` cierra la ventana.
+- La pantalla de entrada vuelve a salir si una sesión se cierra a la fuerza; antes quedaba en negro.
+- El registro del arranque ya no crece sin límite.
 - El buscador encuentra las páginas de Configuración, y solo ofrece ejecutar una orden si empieza por `$` o es un programa que existe.
 - Las capturas se guardan en «Capturas de pantalla» si el sistema está en español. Las anteriores se quedan donde estaban.
 - La barra y los avisos dicen el nombre de cada programa, no su identificador.

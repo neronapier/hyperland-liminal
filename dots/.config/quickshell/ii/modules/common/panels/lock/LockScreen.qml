@@ -157,6 +157,16 @@ Scope {
         }
     }
 
+    GlobalShortcut {
+        name: "unlock"
+        description: "Unlocks the screen when logind says so: coming back from the login screen, the password has just been typed"
+
+        onPressed: {
+            GlobalStates.screenLocked = false;
+            lockContext.reset();
+        }
+    }
+
     function initIfReady() {
         if (!Config.ready || !Persistent.ready) return;
         if (Config.options.lock.launchOnStartup && Persistent.isNewHyprlandInstance) {

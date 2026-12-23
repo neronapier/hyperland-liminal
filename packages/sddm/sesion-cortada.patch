@@ -1,0 +1,16 @@
+Sin esto, si el ayudante de SDDM muere por SIGHUP (lo que hace «loginctl terminate-user»), SDDM lo toma por una contraseña
+equivocada y no vuelve a abrir la pantalla de entrada: el equipo se queda en negro.
+
+diff --git a/src/auth/Auth.cpp b/src/auth/Auth.cpp
+index 6c9b5c6..0b0ec5a 100644
+--- a/src/auth/Auth.cpp
++++ b/src/auth/Auth.cpp
+@@ -223,6 +223,8 @@ namespace SDDM {
+                      qPrintable(child->arguments().join(QLatin1Char(' '))),
+                      HelperExitStatus(exitStatus));
+             Q_EMIT qobject_cast<Auth*>(parent())->error(child->errorString(), ERROR_INTERNAL);
++            // Here the code is the number of the signal, and SIGHUP is the same as HELPER_AUTH_ERROR
++            exitCode = HELPER_OTHER_ERROR;
+         }
+ 
+         if (exitCode == HELPER_SUCCESS)

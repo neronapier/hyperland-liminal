@@ -7,9 +7,13 @@ use crate::{hibernation, util::*};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
+    ffi::CString,
     fs,
-    io::Read,
-    os::unix::fs::MetadataExt,
+    io::{self, Read},
+    os::{
+        fd::{AsRawFd, FromRawFd},
+        unix::fs::{MetadataExt, OpenOptionsExt},
+    },
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -493,13 +497,8 @@ impl Disk {
         kernel::forget_slot();
         // Containers, virtual machines…: in a snapshot, a subvolume inside another is an empty folder.
         for inner in nested(&self.top, &format!("{FOLDER}/{new}/root")) {
-            let Some(rest) = inner.strip_prefix(&format!("{FOLDER}/{new}/root/")) else { continue };
-            let to = system.join(rest);
-            // It may be from after the copy, and then there is not even the folder that contains it.
-            let _ = fs::remove_dir(&to);
-            let _ = to.parent().map(fs::create_dir_all);
-            if !to.exists() {
-                let _ = fs::rename(self.top.join(&inner), &to);
+            if let Some(rest) = inner.strip_prefix(&format!("{FOLDER}/{new}/root/")) {
+                let _ = bring(&self.top, &inner, &format!("@/{rest}"));
             }
         }
         step(0.9);
@@ -536,7 +535,7 @@ fn limit(top: &Path) -> u64 {
 
 /// Size and free space, in bytes.
 pub fn space(at: &Path) -> (u64, u64) {
-    let Ok(path) = std::ffi::CString::new(at.as_os_str().as_encoded_bytes()) else { return (0, 0) };
+    let Ok(path) = CString::new(at.as_os_str().as_encoded_bytes()) else { return (0, 0) };
     // SAFETY: `s` is written by statvfs, whose result is checked before reading it.
     unsafe {
         let mut s: libc::statvfs = std::mem::zeroed();
@@ -556,12 +555,55 @@ pub fn separate_boot() -> bool {
 }
 
 /// Swaps two folders at once: there is no moment without a system.
-fn exchange(a: &Path, b: &Path) -> std::io::Result<()> {
-    let [a, b] = [a, b].map(|p| std::ffi::CString::new(p.as_os_str().as_encoded_bytes()));
+fn exchange(a: &Path, b: &Path) -> io::Result<()> {
+    let [a, b] = [a, b].map(|p| CString::new(p.as_os_str().as_encoded_bytes()));
     let (a, b) = (a?, b?);
     // SAFETY: both paths are valid strings while the call lasts.
     let r = unsafe { libc::renameat2(libc::AT_FDCWD, a.as_ptr(), libc::AT_FDCWD, b.as_ptr(), libc::RENAME_EXCHANGE) };
-    if r == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+    if r == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+}
+
+/// Moves a folder to the place of another one that is empty or does not exist, both from the top of the disk.
+///
+/// Anyone can create subvolumes in the folders that are everybody's, and leave in the copy a link with the name of one of the
+/// folders of the way: no link is followed, or they could put their own files among those of the system.
+fn bring(top: &Path, from: &str, to: &str) -> io::Result<()> {
+    let split = |p: &str| -> io::Result<(String, CString)> {
+        let (dir, name) = p.rsplit_once('/').ok_or(io::ErrorKind::InvalidInput)?;
+        Ok((dir.to_owned(), CString::new(name)?))
+    };
+    let ((from, old), (to, new)) = (split(from)?, split(to)?);
+    let (from, to) = (inside(top, &from, false)?, inside(top, &to, true)?);
+    // SAFETY: the descriptors are open and the names are valid strings while the calls last.
+    let r = unsafe {
+        libc::unlinkat(to.as_raw_fd(), new.as_ptr(), libc::AT_REMOVEDIR);
+        libc::renameat2(from.as_raw_fd(), old.as_ptr(), to.as_raw_fd(), new.as_ptr(), libc::RENAME_NOREPLACE)
+    };
+    if r == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+}
+
+/// A folder under another one, without following links. `make`: creates those that are missing.
+fn inside(top: &Path, path: &str, make: bool) -> io::Result<fs::File> {
+    let open = |o: &mut fs::OpenOptions, p: &Path| o.read(true).open(p);
+    let mut at = open(fs::OpenOptions::new().custom_flags(libc::O_DIRECTORY), top)?;
+    for part in path.split('/').filter(|p| !p.is_empty()) {
+        if part == ".." {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let name = CString::new(part)?;
+        // SAFETY: `at` is open and the name is a valid string; the descriptor that is returned is only ours.
+        at = unsafe {
+            if make {
+                libc::mkdirat(at.as_raw_fd(), name.as_ptr(), 0o755);
+            }
+            let fd = libc::openat(at.as_raw_fd(), name.as_ptr(), libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC);
+            if fd < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            fs::File::from_raw_fd(fd)
+        };
+    }
+    Ok(at)
 }
 
 /// Copies through a temporary file of the same folder.
@@ -619,19 +661,23 @@ pub fn matches(kernel: &Path, root: &Path) -> bool {
     size(kernel).is_some() && size(kernel) == size(&own) && digest(&[kernel.into()]).ok() == digest(&[own]).ok()
 }
 
+/// Not in a temporary folder: anyone could have left there one of their own before the copy, with links inside.
+const NEXT: &str = "var/lib/liminal-kernel";
+
 fn next_kernel(root: &Path) -> PathBuf {
-    root.join("var/tmp/liminal-kernel")
+    root.join(NEXT)
 }
 
 /// The kernel of a copy that did not fit in `/boot`: its modules bring it, and its image is made again.
 fn rebuild(root: &Path) -> Res {
     let version = modules(root).ok_or("la copia no tiene núcleo")?;
     let to = next_kernel(root);
-    fs::create_dir_all(&to).map_err(|e| fail(&to, e))?;
+    let _ = fs::remove_dir_all(&to);
+    fs::create_dir(&to).map_err(|e| fail(&to, e))?;
     replace(&root.join("usr/lib/modules").join(&version).join("vmlinuz"), &to.join(KERNEL[0]))?;
     let at = root.to_string_lossy();
     let mounts = ["proc", "sys", "dev"].map(|d| format!("{at}/{d}"));
-    let image = format!("/var/tmp/liminal-kernel/{}", KERNEL[1]);
+    let image = format!("/{NEXT}/{}", KERNEL[1]);
     let done = ["/proc", "/sys", "/dev"]
         .iter()
         .zip(&mounts)
@@ -700,6 +746,26 @@ mod tests {
             assert_eq!(modules(&root).as_deref(), Some(v));
         }
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn links_are_not_followed_when_bringing_folders_back() {
+        let top = std::env::temp_dir().join(format!("liminal-bring-{}", std::process::id()));
+        for d in ["old/var/tmp/a/hooks", "old/var/b/c", "@/etc/pacman.d", "@/var/tmp", "@/var/b/c"] {
+            fs::create_dir_all(top.join(d)).unwrap();
+        }
+        fs::write(top.join("old/var/tmp/a/hooks/x.hook"), "").unwrap();
+        std::os::unix::fs::symlink("../../etc/pacman.d", top.join("@/var/tmp/a")).unwrap();
+        assert!(bring(&top, "old/var/tmp/a/hooks", "@/var/tmp/a/hooks").is_err());
+        assert!(!top.join("@/etc/pacman.d/hooks").exists() && top.join("old/var/tmp/a/hooks/x.hook").exists());
+        assert!(bring(&top, "old/var/tmp/a/hooks", "@/var/../etc/hooks").is_err());
+        // The usual: in the place of an empty one, or where there was nothing. What has something inside stays.
+        fs::write(top.join("old/var/b/c/f"), "").unwrap();
+        bring(&top, "old/var/b/c", "@/var/b/c").unwrap();
+        bring(&top, "old/var/tmp/a/hooks", "@/srv/new/hooks").unwrap();
+        assert!(top.join("@/var/b/c/f").exists() && top.join("@/srv/new/hooks/x.hook").exists());
+        assert!(bring(&top, "old/var/tmp", "@/var/b/c").is_err());
+        fs::remove_dir_all(&top).unwrap();
     }
 
     #[test]

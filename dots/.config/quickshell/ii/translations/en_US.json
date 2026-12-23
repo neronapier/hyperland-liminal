@@ -1269,6 +1269,7 @@
   "With a password (WPA3)": "With a password (WPA3)",
   "With a user and a password": "With a user and a password",
   "Connect automatically": "Connect automatically",
+  "Use it for all the internet": "Use it for all the internet",
   "Leave it empty to keep the saved one": "Leave it empty to keep the saved one",
   "IP address by hand": "IP address by hand",
   "Write it with its prefix, like 192.168.1.20/24": "Write it with its prefix, like 192.168.1.20/24",
