@@ -123,7 +123,15 @@ impl Layout {
                 let old = l.delete(&a.part)?;
                 let end = (old.start + old.size) / MIB * MIB;
                 let start = old.start.next_multiple_of(MIB);
-                l.system(a, start, end.saturating_sub(start))?;
+                let size = end.saturating_sub(start);
+                // The boot partition of what is replaced is no use to anyone, and it could be the first one that the computer finds.
+                match l.slots.iter_mut().find(|s| s.size >= ESP - 2 * MIB && s.old.as_ref().is_some_and(|b| b.started(&old))) {
+                    Some(boot) if size >= MIN - 2 * MIB => {
+                        boot.used = Some(esp_use());
+                        l.create(start, size, root_use(a))?;
+                    }
+                    _ => l.system(a, start, size)?,
+                }
             }
             Mode::Shrink => {
                 l.needs_gpt()?;
@@ -588,7 +596,8 @@ impl Layout {
                 "The boot files of Windows are erased: Windows will not start.",
             ));
         }
-        if lost.iter().any(|p| p.found.boots && p.found.os.is_empty()) {
+        let needed = |p: &Part| p.found.boots && p.found.os.is_empty() && !self.deleted.iter().any(|d| p.started(d));
+        if lost.iter().any(|p| needed(p)) {
             let closed = |p: &Part| ["crypto_LUKS", "LVM2_member"].contains(&p.fs.as_str());
             let others = left().filter(|p| closed(p) || (!p.found.os.is_empty() && !windows(p)));
             let others: Vec<String> = others
@@ -892,6 +901,19 @@ mod tests {
         d.parts[2].fs = "BitLocker".into();
         d.parts[2].found = crate::probe::look("/dev/vdb3", "BitLocker", d.parts[2].size);
         assert!(Layout::build(&sample(json!({"mode":"shrink","part":"/dev/vdb3","part_size":40 * G})), &d).is_err());
+        // The boot partition of the system that is replaced goes with it, unless it is of another one.
+        let replaced = |starts: &str| {
+            let mut d = windows();
+            let free = (147245056 + 1433600) * 512u64;
+            (d.layout.rows[0].start, d.layout.rows[0].size) = (free, G);
+            (d.parts[0].start, d.parts[0].size) = (free, G);
+            (d.parts[2].uuid, d.parts[2].fs) = ("AB-1".into(), "ext4".into());
+            (d.parts[0].found.starts, d.parts[0].found.boots) = (Some(starts.into()), true);
+            let l = Layout::build(&sample(json!({"mode":"replace","part":"/dev/vdb3"})), &d).unwrap();
+            (l.esp().unwrap().0.path.clone(), l.slots.len(), l.warnings(&[d]).iter().any(|w| w.contains("depender")))
+        };
+        assert_eq!(replaced("ab-1"), ("/dev/vdb1".into(), 4, false));
+        assert_eq!(replaced("cd-2").1, 5);
         // A partition of which another system starts.
         let shared = |taken: &[&'static str], loader: &str| {
             let mut d = windows();
