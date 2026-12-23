@@ -24,6 +24,7 @@ Singleton {
     property bool screenLocked: false
     // Monitors whose background has really been painted over the windows since the screen was locked
     property var lockBackdrops: ({})
+    property string lockPicture // The wallpaper, or a still of it
     onScreenLockedChanged: root.lockBackdrops = ({})
     property bool screenLockContainsCharacters: false
     property bool screenUnlockFailed: false

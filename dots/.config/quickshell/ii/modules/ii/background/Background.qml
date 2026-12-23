@@ -42,6 +42,11 @@ Variants {
         // Wallpaper
         property bool wallpaperIsVideo: CF.FileUtils.isVideo(Config.options.background.wallpaperPath)
         property string wallpaperPath: wallpaperIsVideo ? Config.options.background.thumbnailPath : Config.options.background.wallpaperPath
+        Binding {
+            target: GlobalStates
+            property: "lockPicture"
+            value: bgRoot.wallpaperSafetyTriggered ? "" : bgRoot.wallpaperPath
+        }
         property bool wallpaperSafetyTriggered: {
             const enabled = Config.options.workSafety.enable.wallpaper;
             const sensitiveWallpaper = (CF.StringUtils.stringListContainsSubstring(wallpaperPath.toLowerCase(), Config.options.workSafety.triggerCondition.fileKeywords));

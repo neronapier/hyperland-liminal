@@ -40,13 +40,11 @@ LockScreen {
             height: parent.height
             onStatusChanged: {
                 if (status === Image.Ready) {
-                    print("Lock wallpaper loaded");
-                    print(lockSurfaceItem.height);
                     y = -lockSurfaceItem.height;
                     openAnim.restart();
                 }
             }
-            source: Config.options.background.wallpaperPath
+            source: GlobalStates.lockPicture
             fillMode: Image.PreserveAspectCrop
 
             PropertyAnimation {
