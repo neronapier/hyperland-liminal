@@ -79,6 +79,20 @@ Button {
         animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
     }
 
+    // The keyboard does the same as the mouse
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_Menu && root.altAction) {
+            root.altAction();
+            event.accepted = true;
+        }
+        if (![Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)) return;
+        event.accepted = true;
+        if (event.isAutoRepeat) return;
+        if (root.downAction) root.downAction();
+        if (root.releaseAction) root.releaseAction();
+        root.click();
+    }
+
     property alias mouseArea: buttonMouseArea
     MouseArea {
         id: buttonMouseArea
@@ -117,7 +131,6 @@ Button {
         };
     }
 
-    property bool tabbedTo: root.focus && (focusReason === Qt.TabFocusReason || focusReason === Qt.BacktabFocusReason)
     background: Rectangle {
         id: buttonBackground
         topLeftRadius: root.leftRadius
@@ -130,9 +143,13 @@ Button {
         Behavior on color {
             animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
         }
-
-        border.width: root.tabbedTo ? 2 : 0
-        border.color: Appearance.colors.colSecondary
+    }
+    FocusOutline {
+        parent: buttonBackground.parent
+        anchors.fill: buttonBackground
+        target: root
+        gap: 1
+        radius: Math.min(height / 2, Math.max(root.leftRadius, root.rightRadius) + gap)
     }
 
     contentItem: StyledText {

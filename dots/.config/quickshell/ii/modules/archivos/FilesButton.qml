@@ -19,8 +19,6 @@ RippleButton {
     pointingHandCursor: false
     focusPolicy: Qt.TabFocus
     Accessible.name: tip
-    Keys.onReturnPressed: click()
-    Keys.onEnterPressed: click()
     colBackgroundToggled: Appearance.colors.colSecondaryContainer
     colBackgroundToggledHover: Appearance.colors.colSecondaryContainerHover
     colRippleToggled: Appearance.colors.colSecondaryContainerActive
@@ -33,14 +31,7 @@ RippleButton {
             color: root.toggled ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer1
         }
     }
-    Rectangle {
-        anchors.fill: parent
-        visible: root.visualFocus
-        radius: height / 2
-        color: "transparent"
-        border.width: 2
-        border.color: Appearance.colors.colPrimary
-    }
+    focusGap: 0
     ToolTip {
         id: tooltip
         visible: root.tip !== "" && root.hovered && !root.down
