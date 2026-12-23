@@ -626,7 +626,8 @@ impl Work {
         let before = cut.as_ref().filter(|_| kind == "repair").and_then(|c| c["copy"].as_str());
         let before = before.filter(|id| Disk::open().is_ok_and(|d| d.list().iter().any(|c| c.id == **id)));
         let copy = match copies::place() {
-            _ if before.is_some() => before.unwrap_or_default().to_owned(),
+            // Without that one, the kernel is kept all the same: its hook sees that there is no copy.
+            _ if kind == "repair" && cut.is_some() => before.unwrap_or_default().to_owned(),
             Ok(_) if !options.no_copy => match Disk::open().and_then(|d| d.make(reason, asked)) {
                 Ok(c) => c.id,
                 Err(e) => return failure("copy", e),
