@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Welcome to Umbra
+Name[es]=Bienvenida a Umbra
+Comment=Appearance, bar and essential shortcuts
+Comment[es]=Aspecto, barra y atajos esenciales
+Exec=sh -c "exec qs -n -p \\"\\$HOME/.config/quickshell/ii/welcome.qml\\""
+Icon=umbra
+StartupWMClass=umbra
+Categories=Settings;

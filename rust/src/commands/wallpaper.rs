@@ -217,7 +217,7 @@ fn ask() -> Option<PathBuf> {
     let base = pictures();
     let dirs = [base.join("Wallpapers/showcase"), base.join("Wallpapers"), base];
     let dir = dirs.iter().find(|d| d.is_dir())?.to_str()?.to_owned();
-    chosen("kdialog", &["--getopenfilename", &dir, "--title", "Choose wallpaper"]).map(PathBuf::from)
+    chosen("kdialog", &["--getopenfilename", &dir, "--title", "Elegir fondo de pantalla"]).map(PathBuf::from)
 }
 
 fn pick_scheme(mut scheme: String, image: Option<&Path>) -> String {
@@ -337,7 +337,42 @@ fn recolor(from: &Source, dark: bool, scheme: &str) -> Res<i32> {
     if enabled(&format!("{THEMING}.enableQtApps")) {
         warn(kde::apply_variant(scheme));
     }
+    warn(login_screen(from));
     Ok(0)
+}
+
+/// Leaves the wallpaper, small and blurred, and the colours where the login screen of Liminal OS reads them.
+/// Only there does the folder exist: the system creates one for each user, because their home is private.
+fn login_screen(from: &Source) -> Res {
+    // SAFETY: getuid(2) cannot fail.
+    let dir = Path::new("/var/lib/liminal-os/login").join(unsafe { libc::getuid() }.to_string());
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    let image = match from {
+        Source::Image(f) => f.clone(),
+        Source::Color(_) => {
+            let current = PathBuf::from(setting_str(PATH));
+            if is_video(&current) { setting_str("background.thumbnailPath").into() } else { current }
+        }
+    };
+    if image.is_file() {
+        let small = image_ops::open(&image)?.thumbnail(2048, 288).to_rgb8();
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 92)
+            .encode_image(&image::imageops::blur(&small, 7.0))
+            .map_err(|e| fail(&image, e))?;
+        public(&dir.join("background.jpg"), &jpeg)?;
+    }
+    let colors = generated().join("colors.json");
+    public(&dir.join("colors.json"), &fs::read(&colors).map_err(|e| fail(&colors, e))?)
+}
+
+/// Writes a file that everybody can read.
+fn public(path: &Path, data: &[u8]) -> Res {
+    use std::os::unix::fs::PermissionsExt;
+    write(path, data)?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o644)).map_err(|e| fail(path, e))
 }
 
 /// Fills the templates of the shell and the applications.
@@ -410,7 +445,7 @@ fn video_tools() -> bool {
     if missing.is_empty() {
         return true;
     }
-    let body = format!("Missing programs: {}. Reinstall hyperland-liminal to get them back", missing.join(" "));
+    let body = format!("Missing programs: {}. Reinstall Umbra to get them back", missing.join(" "));
     eprintln!("{body}");
     notify(APP, "Can't switch to video wallpaper", &body);
     false

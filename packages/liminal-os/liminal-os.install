@@ -1,0 +1,9 @@
+# plymouthd.conf es del paquete «plymouth» y solo admite un archivo: se escribe aquí mientras nadie lo haya cambiado.
+_splash() {
+  local conf=etc/plymouth/plymouthd.conf
+  grep -qsE '^[[:space:]]*Theme=' "$conf" && return
+  # Con UseSimpledrm la animación sale en la pantalla que deja el firmware, un segundo antes que la tarjeta gráfica.
+  printf '[Daemon]\nTheme=liminal\nUseSimpledrm=1\n' > "$conf"
+}
+post_install() { _splash; }
+post_upgrade() { _splash; }

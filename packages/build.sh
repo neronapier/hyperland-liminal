@@ -67,7 +67,7 @@ in_root bash -euc '
   cat > /etc/makepkg.conf.d/liminal.conf <<C
 OPTIONS+=(!debug)
 COMPRESSZST=(zstd -c -T0 --ultra -20 -)
-PACKAGER="hyperland-liminal <https://github.com/neronapier/hyperland-liminal>"
+PACKAGER="Liminal OS <https://github.com/neronapier/hyperland-liminal>"
 SRCDEST=/build/src
 PKGDEST=/build/out
 SRCPKGDEST=/build/out

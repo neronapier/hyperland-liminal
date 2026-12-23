@@ -1,5 +1,8 @@
 //! Reads and unlocks the login keyring.
-use crate::{cli::Command, util::*};
+use crate::{
+    cli::{Command, flag},
+    util::*,
+};
 use std::{
     io::{IsTerminal, Write},
     process::Stdio,
@@ -17,8 +20,13 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "keyring lookup",
         about: "Imprime los secretos de la interfaz; sale con 1 si no hay y con 2 si no se pueden leer",
+        options: &[flag(&["--if-unlocked"], "no lo intenta si está cerrado, para que nadie pida la contraseña")],
         needs: &["secret-tool"],
-        run: |_| {
+        run: |a| {
+            if a.flag("--if-unlocked") && !is_unlocked() {
+                println!("locked");
+                return Ok(2);
+            }
             let (text, code) = match search() {
                 Search::Found(d) => (d, 0),
                 Search::Nothing if is_unlocked() => ("not found".into(), 1),

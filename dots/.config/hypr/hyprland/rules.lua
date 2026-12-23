@@ -11,9 +11,9 @@ hl.window_rule({match = {title = "^(Open File)(.*)$" },                      cen
 hl.window_rule({match = {title = "^(Open File)(.*)$" },                      float = true})
 hl.window_rule({match = {title = "^(Select a File)(.*)$" },                  center = true})
 hl.window_rule({match = {title = "^(Select a File)(.*)$" },                  float = true})
-hl.window_rule({match = {title = "^(Choose wallpaper)(.*)$" },               center = true})
-hl.window_rule({match = {title = "^(Choose wallpaper)(.*)$" },               float = true})
-hl.window_rule({match = {title = "^(Choose wallpaper)(.*)$" },               size = {"(monitor_w*0.60)", "(monitor_h*0.65)"} })
+hl.window_rule({match = {title = "^(Choose wallpaper|Elegir fondo de pantalla)(.*)$" },               center = true})
+hl.window_rule({match = {title = "^(Choose wallpaper|Elegir fondo de pantalla)(.*)$" },               float = true})
+hl.window_rule({match = {title = "^(Choose wallpaper|Elegir fondo de pantalla)(.*)$" },               size = {"(monitor_w*0.60)", "(monitor_h*0.65)"} })
 hl.window_rule({match = {title = "^(Open Folder)(.*)$" },                    center = true})
 hl.window_rule({match = {title = "^(Open Folder)(.*)$" },                    float = true})
 hl.window_rule({match = {title = "^(Select the mod file to import)(.*)$" },  center = true}) -- Gale
@@ -42,8 +42,7 @@ hl.window_rule({match = {class = "^(nm-connection-editor)$" },               cen
 hl.window_rule({match = {class = ".*plasmawindowed.*" },                     float = true})
 hl.window_rule({match = {class = "kcm_.*" },                                  float = true})
 hl.window_rule({match = {class = ".*bluedevilwizard" },                      float = true})
-hl.window_rule({match = {title = ".*Welcome" },                              float = true})
-hl.window_rule({match = {title = "^(illogical-impulse Settings)$" },         float = true})
+hl.window_rule({match = {title = "^Umbra$" },                                float = true, center = true})
 hl.window_rule({match = {title = "^(Install Liminal OS|Instalar Liminal OS)$" }, float = true, center = true})
 hl.window_rule({match = {title = ".*Shell conflicts.*" },                    float = true})
 hl.window_rule({match = {class = "org.freedesktop.impl.portal.desktop.kde" }, float = true})
@@ -133,7 +132,7 @@ hl.layer_rule({ match = { namespace = "osk[0-9]*" }, blur = true})
 hl.layer_rule({ match = { namespace = "osk[0-9]*" }, ignore_alpha = 0.6})
 
 -- Quickshell
--- Quickshell: illogical-impulse
+-- Quickshell: Umbra
 hl.layer_rule({ match = { namespace = "quickshell:.*" }, blur_popups = true})
 hl.layer_rule({ match = { namespace = "quickshell:.*" }, blur = true})
 hl.layer_rule({ match = { namespace = "quickshell:.*" }, ignore_alpha = 0.79})
