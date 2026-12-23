@@ -228,7 +228,7 @@ impl Engine {
         let mut o = match r {
             Ok(Value::Null) => json!({}),
             Ok(o) => o,
-            Err(e) => json!({ "error": e }),
+            Err(e) => json!({ "error": readable(&e) }),
         };
         o["ev"] = "reply".into();
         o["id"] = v["id"].clone();
@@ -328,7 +328,7 @@ impl Engine {
             };
             let Some(app) = app else {
                 return Ok(
-                    json!({ "choose": true, "error": format!("ningún programa abre los archivos de tipo «{}»", mime::describe(&t)) }),
+                    json!({ "choose": true, "error": readable(&format!("ningún programa abre los archivos de tipo «{}»", mime::describe(&t))) }),
                 );
             };
             let _ = list::remember(&f, &t);
@@ -452,7 +452,7 @@ impl Engine {
         });
         if thread.is_err() {
             held(&self.jobs).remove(&job);
-            self.out.send(json!({ "ev": "done", "job": job, "state": "failed", "error": "no queda memoria" }));
+            self.out.send(json!({ "ev": "done", "job": job, "state": "failed", "error": readable("no queda memoria") }));
         }
     }
 
@@ -548,7 +548,7 @@ impl Engine {
             Ok(()) => "ok",
             Err(Stop::Cancelled) => "cancelled",
             Err(Stop::Failed(e)) => {
-                o["error"] = e.clone().into();
+                o["error"] = readable(e).into();
                 "failed"
             }
         };
@@ -574,8 +574,8 @@ fn describe(q: &Question) -> Value {
         Question::Exists { from, to, merge, nested } => {
             json!({ "what": "exists", "from": file(from), "to": file(to), "merge": merge, "nested": nested })
         }
-        Question::Failed { path, error } => json!({ "what": "failed", "from": file(path), "error": error }),
-        Question::NoTrash { path, error } => json!({ "what": "notrash", "from": file(path), "error": error }),
+        Question::Failed { path, error } => json!({ "what": "failed", "from": file(path), "error": readable(error) }),
+        Question::NoTrash { path, error } => json!({ "what": "notrash", "from": file(path), "error": readable(error) }),
         Question::NoSpace { need, free } => json!({ "what": "nospace", "need": need, "free": free }),
     }
 }

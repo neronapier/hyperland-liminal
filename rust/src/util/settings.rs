@@ -45,8 +45,7 @@ pub fn tr(text: &str) -> String {
     static WORDS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
     let words = WORDS.get_or_init(|| {
         let dir = shell_dir().join("translations");
-        let set = setting_str("language.ui");
-        let code = if set.is_empty() || set == "auto" { session_language() } else { set };
+        let code = language();
         let exact = read_json(&dir.join(format!("{code}.json")));
         exact
             .or_else(|| {
@@ -61,6 +60,12 @@ pub fn tr(text: &str) -> String {
     });
     let found = words[text].as_str().filter(|t| !t.is_empty()).unwrap_or(text);
     found.trim_end_matches("/*keep*/").trim_end().to_owned()
+}
+
+/// The one of the interface: the chosen one, or the one of the session.
+pub fn language() -> String {
+    let set = setting_str("language.ui");
+    if set.is_empty() || set == "auto" { session_language() } else { set }
 }
 
 /// `es_PE`, from the environment.

@@ -1,6 +1,7 @@
 //! What every command shares.
 mod bus;
 mod dates;
+mod errors;
 mod hypr;
 pub mod ipp;
 mod net;
@@ -10,6 +11,7 @@ mod settings;
 
 pub use bus::*;
 pub use dates::*;
+pub use errors::readable;
 pub use hypr::*;
 pub use net::*;
 pub use paths::*;

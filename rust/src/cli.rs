@@ -108,6 +108,7 @@ pub fn run(args: Vec<String>) -> i32 {
             Err(e) => (1, e),
         },
     };
+    let error = crate::util::readable(&error);
     eprintln!("liminal: {error}");
     if command.notify && !std::io::stderr().is_terminal() {
         notify("liminal", &crate::util::tr("That did not work"), &error);
