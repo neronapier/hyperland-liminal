@@ -13,16 +13,18 @@ Web: <https://liminal.mi-aula.com> · [Guía de Liminal OS](docs/liminal-os.md) 
 - **Prueba sin instalar.** El USB abre el escritorio completo. Lo que hagas en él no se guarda.
 - **Instalador con vista previa.** Enseña el disco antes y después, y no cambia nada hasta que lo confirmas.
 - **Programas.** Busca, instala, quita y actualiza en una ventana. Antes de cada cambio guarda una copia del sistema, con Btrfs, y se puede volver a ella también desde el menú de arranque.
-- **Umbra.** Barra, paneles, buscador y configuración hechos con [Quickshell](https://quickshell.org) sobre [Hyprland](https://hyprland.org). Los colores salen del fondo de pantalla.
+- **Disco cifrado, si quieres.** Con una clave de recuperación por si olvidas la contraseña.
+- **Hibernación.** Se activa en Configuración, en «Energía».
+- **Umbra.** Barra, paneles, buscador y configuración hechos con [Quickshell](https://quickshell.org) sobre [Hyprland](https://hyprland.org). Los colores salen del fondo de pantalla. Si la interfaz se cierra por un fallo, vuelve sola.
 - **Aplicaciones propias.** Archivos, Imágenes, Calculadora, Cámara, Grabadora de voz y Escáner.
 
 ## Descarga
 
 **Todavía no hay una imagen ISO publicada.** Cuando la haya estará en la [web](https://liminal.mi-aula.com/#descarga), con su suma SHA-256. Mientras tanto se puede [construir](docs/liminal-os.md#construir-la-imagen).
 
-Pide un equipo x86_64 con UEFI, 4 GiB de memoria, 20 GiB de disco (mejor 40) y Secure Boot desactivado.
+Pide un equipo x86_64 con UEFI, 4 GiB de memoria, 20 GiB de disco (mejor 40) y Secure Boot desactivado: no es compatible.
 
-Las pruebas se han hecho en máquinas virtuales. Faltan por probar en equipos físicos las tarjetas NVIDIA, los juegos y la suspensión. Compartir el equipo con Windows no tiene soporte. [Límites conocidos](docs/liminal-os.md#límites-conocidos).
+Las pruebas se han hecho en máquinas virtuales. **Faltan por probar en equipos físicos** las tarjetas NVIDIA, los juegos, la suspensión, la hibernación, el Wi-Fi, el Bluetooth, las impresoras y los escáneres. Compartir el equipo con Windows no tiene soporte. [Límites conocidos](docs/liminal-os.md#límites-conocidos).
 
 ## Umbra sobre Arch
 
@@ -40,7 +42,7 @@ La orden funciona en bash, zsh y fish. Descarga los paquetes de la [última publ
 
 Al terminar, cierra la sesión y elige **Hyprland** en la pantalla de acceso. **No elijas la sesión UWSM.**
 
-Dentro del escritorio, `Super` abre el buscador, `Super+F1` muestra los atajos y `Super+Enter` abre la terminal.
+Dentro del escritorio, `Super` abre el buscador, `Super+F1` muestra los atajos y `Super+Intro` abre la terminal.
 
 ### Opciones
 
@@ -112,6 +114,7 @@ Borra solo los archivos instalados que no has modificado y propone revertir los 
 - [Personalización](docs/personalizacion.md)
 - [Solución de problemas](docs/solucion-de-problemas.md)
 - [Arquitectura, compilación y servicios de internet](docs/arquitectura.md)
+- [Publicar una versión](docs/publicar.md)
 
 ## Créditos y licencia
 
@@ -119,4 +122,4 @@ Borra solo los archivos instalados que no has modificado y propone revertir los 
 - [end-4/rounded-polygon-qmljs](https://github.com/end-4/rounded-polygon-qmljs): formas de Material Design, Apache-2.0. Se incluye en `dots/.config/quickshell/ii/modules/common/widgets/shapes`.
 - Código portado, bibliotecas de Rust y paquetes de terceros: [licenses/README.md](licenses/README.md).
 
-Liminal OS y Umbra se distribuyen bajo la [GPL-3.0](LICENSE), igual que el original. **Esta es una versión modificada: los cambios se hicieron el 22 de diciembre de 2026** y se describen en el [CHANGELOG](CHANGELOG.md). Se ofrece sin garantía. Liminal OS no forma parte del proyecto Arch Linux ni cuenta con su respaldo.
+Liminal OS y Umbra se distribuyen bajo la [GPL-3.0](LICENSE), igual que el original. **Esta es una versión modificada: los cambios se hacen desde el 22 de diciembre de 2026** y se describen en el [CHANGELOG](CHANGELOG.md). Se ofrece sin garantía. Liminal OS no forma parte del proyecto Arch Linux ni cuenta con su respaldo.
