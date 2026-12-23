@@ -703,7 +703,7 @@ impl Work {
         if update {
             self.progress(0.5, json!({}));
             let ran = self.pacman(ours, &["-Sy"], &[], Phase::Download)?;
-            if !ran.ok && !pacman::only_ours(&ran.errors) {
+            if !ran.ok && !pacman::only_ours(&ran.errors, ours) {
                 let f = ran.failure();
                 return failure(if f.code == "pacman" { "network" } else { f.code }, f.text);
             }
