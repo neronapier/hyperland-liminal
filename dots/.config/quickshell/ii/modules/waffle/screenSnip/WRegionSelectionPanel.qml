@@ -42,6 +42,7 @@ PanelWindow {
 
     property var mediaType: WRegionSelectionPanel.MediaType.Image
     property var imageAction: WRegionSelectionPanel.ImageAction.Copy
+    property var videoAction: WRegionSelectionPanel.VideoAction.Record
     property var selectionMode: WRegionSelectionPanel.SelectionMode.Rect
 
     visible: false
@@ -76,13 +77,29 @@ PanelWindow {
         screenshotDir: root.screenshotDir
         screenshotPath: root.screenshotPath
         onExited: (exitCode, exitStatus) => {
-            root.preparationDone = true;
+            root.preparationDone = !recordingProc.running;
+        }
+    }
+    // The shortcut to record, pressed again, stops the recording
+    property bool stopsRecording: false
+    Process {
+        id: recordingProc
+        running: root.mediaType === WRegionSelectionPanel.MediaType.Video && !root.preparationDone
+        command: ["pidof", "wf-recorder"]
+        onExited: code => {
+            root.stopsRecording = code === 0;
+            root.preparationDone = !screenshotProc.running;
         }
     }
     property bool preparationDone: false
     onPreparationDoneChanged: {
         if (!preparationDone)
             return;
+        if (root.stopsRecording) {
+            Quickshell.execDetached(["liminal", "record"]);
+            root.close();
+            return;
+        }
         root.visible = true;
     }
 
@@ -144,7 +161,7 @@ PanelWindow {
 
             property bool isWindowSelection: root.selectionMode === WRegionSelectionPanel.SelectionMode.Window
             property var hoveredWindow: root.windows.find(w => {
-                const inCurrentWorkspace = w.workspace.id === HyprlandData.activeWorkspace.id;
+                const inCurrentWorkspace = w.workspace.id === HyprlandData.activeWorkspace?.id;
                 const withinXRange = w.at[0] <= dragArea.mouseX && dragArea.mouseX <= w.at[0] + w.size[0];
                 const withinYRange = w.at[1] <= dragArea.mouseY && dragArea.mouseY <= w.at[1] + w.size[1];
                 return inCurrentWorkspace && withinXRange && withinYRange;

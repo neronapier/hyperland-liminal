@@ -205,8 +205,8 @@ PanelWindow {
         running: isRecording
         command: ["pidof", "wf-recorder"]
         onExited: (exitCode, exitStatus) => {
+            root.recordingShouldStop = (exitCode === 0); // Before the next one, which already looks at it
             root.preparationDone = !screenshotProc.running
-            root.recordingShouldStop = (exitCode === 0);
         }
     }
     property bool preparationDone: false
