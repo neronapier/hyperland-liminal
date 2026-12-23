@@ -161,6 +161,17 @@ Singleton {
         }
     }
 
+    // For the settings window, which is another process
+    IpcHandler {
+        target: "nightLight"
+        function set(on: bool): void {
+            root.toggleTemperature(on);
+        }
+        function active(): string {
+            return root.temperatureActive ? "on" : "off";
+        }
+    }
+
     // Change temp
     Connections {
         target: Config.options.light.night

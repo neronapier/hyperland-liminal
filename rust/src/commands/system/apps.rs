@@ -265,7 +265,14 @@ fn terminals_file() -> PathBuf {
 fn current(kind: &str, all: &[Entry]) -> Option<String> {
     if kind == "terminal" {
         let text = fs::read_to_string(terminals_file()).unwrap_or_default();
-        return text.lines().map(str::trim).find(|l| all.iter().any(|e| e.id == *l)).map(str::to_owned);
+        let own = text.lines().map(str::trim).find(|l| all.iter().any(|e| e.id == *l)).map(str::to_owned);
+        // Without a choice, the one that the interface opens.
+        let used = setting_str("apps.terminal");
+        let used = used.split_whitespace().next().unwrap_or("kitty");
+        let runs = |e: &&Entry| {
+            e.list("Categories").any(|c| c == "TerminalEmulator") && e.command().is_some_and(|c| c.0.ends_with(used))
+        };
+        return own.or_else(|| all.iter().find(runs).map(|e| e.id.clone()));
     }
     let mime = KINDS.iter().find(|k| k.0 == kind)?.1.first()?;
     let mut files =

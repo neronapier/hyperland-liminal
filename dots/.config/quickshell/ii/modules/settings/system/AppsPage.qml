@@ -1,0 +1,111 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import Quickshell
+import qs.modules.common
+import qs.modules.common.widgets
+import qs.services
+
+SettingPage {
+    id: root
+    title: Translation.tr("Applications")
+    loading: !status.loaded && status.error.length === 0
+    error: change.error || status.error
+    onErrorClosed: change.error = status.error = ""
+
+    readonly property var kinds: ({
+        browser: { icon: "language", name: Translation.tr("Web browser") },
+        mail: { icon: "mail", name: Translation.tr("Email") },
+        files: { icon: "folder", name: Translation.tr("Files") },
+        images: { icon: "image", name: Translation.tr("Images") },
+        video: { icon: "movie", name: Translation.tr("Video") },
+        music: { icon: "music_note", name: Translation.tr("Music") },
+        pdf: { icon: "picture_as_pdf", name: Translation.tr("PDF documents") },
+        text: { icon: "description", name: Translation.tr("Text") },
+        terminal: { icon: "terminal", name: Translation.tr("Terminal") }
+    })
+    function refresh() {
+        status.ask(["liminal", "system", "apps"]);
+        startup.ask(["liminal", "system", "startup"]);
+    }
+    Component.onCompleted: refresh()
+    SystemCommand { id: status }
+    SystemCommand { id: startup }
+    SystemCommand {
+        id: change
+        onDone: root.refresh()
+        onFailed: root.refresh()
+    }
+
+    SettingGroup {
+        section: "defaults"
+        title: Translation.tr("Default applications")
+        description: Translation.tr("The ones that open files and links")
+        Repeater {
+            model: ScriptModel { values: status.result ?? []; objectProp: "kind" }
+            SettingChoice {
+                id: kind
+                required property var modelData
+                icon: root.kinds[modelData.kind].icon
+                title: root.kinds[modelData.kind].name
+                subtitle: modelData.options.length === 0 ? Translation.tr("No application installed for this") : ""
+                enabled: modelData.options.length > 0
+                value: modelData.current ?? ""
+                options: modelData.options.map(o => ({ value: o.id, name: o.name }))
+                onPicked: value => change.ask(["liminal", "system", "apps", "default", kind.modelData.kind, value])
+            }
+        }
+    }
+
+    SettingGroup {
+        section: "startup"
+        title: Translation.tr("Applications at startup")
+        description: Translation.tr("They open on their own when you enter")
+        actions: SettingButton {
+            symbol: "add"
+            buttonText: Translation.tr("Add")
+            enabled: startup.loaded
+            onClicked: picker.open()
+        }
+        StyledText {
+            visible: (startup.result?.entries ?? []).length === 0
+            Layout.fillWidth: true
+            Layout.margins: 16
+            text: Translation.tr("No application opens at the start")
+            color: Appearance.colors.colOnSurfaceVariant
+        }
+        Repeater {
+            model: ScriptModel { values: startup.result?.entries ?? []; objectProp: "id" }
+            SettingRow {
+                id: entry
+                required property var modelData
+                leading: AppIcon {
+                    implicitSize: 28
+                    source: entry.modelData.icon
+                }
+                title: modelData.name
+                subtitle: modelData.installed ? "" : Translation.tr("It is no longer installed")
+                SettingButton {
+                    symbol: "delete"
+                    tip: Translation.tr("Remove %1").arg(entry.modelData.name)
+                    onClicked: change.ask(["liminal", "system", "startup", "remove", entry.modelData.id])
+                }
+                StyledSwitch {
+                    checked: entry.modelData.on
+                    activeFocusOnTab: true
+                    Accessible.name: entry.modelData.name
+                    onToggled: change.ask(["liminal", "system", "startup", "set", entry.modelData.id, checked ? "on" : "off"])
+                    FocusRing { radius: height / 2 }
+                }
+            }
+        }
+    }
+
+    SettingPicker {
+        id: picker
+        title: Translation.tr("Open at startup")
+        searchHint: Translation.tr("Search applications")
+        items: (startup.result?.available ?? []).map(a => ({ name: a.name, icon: a.icon, value: a.id }))
+        onPicked: value => change.ask(["liminal", "system", "startup", "add", value])
+    }
+}

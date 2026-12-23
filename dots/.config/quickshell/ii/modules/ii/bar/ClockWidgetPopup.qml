@@ -48,6 +48,26 @@ StyledPopup {
             value: root.formattedUptime
         }
 
+        Repeater {
+            model: CalendarEvents.upcoming
+            StyledPopupValueRow {
+                required property var modelData
+                icon: "event"
+                label: modelData.title.length > 32 ? modelData.title.slice(0, 31) + "…" : modelData.title
+                value: {
+                    const day = modelData.firstDay === CalendarEvents.today ? "" : Qt.locale().toString(new Date(`${modelData.firstDay}T12:00`), "ddd d ");
+                    return day + CalendarEvents.timeText(modelData);
+                }
+            }
+        }
+
+        StyledPopupValueRow {
+            visible: Alarms.next !== null
+            icon: "alarm"
+            label: Translation.tr("Alarm")
+            value: Alarms.next ? Qt.locale().toString(new Date(Alarms.next.next * 1000), `ddd ${DateTime.shortTimeFormat}`) : ""
+        }
+
         // Tasks
         Column {
             spacing: 0
