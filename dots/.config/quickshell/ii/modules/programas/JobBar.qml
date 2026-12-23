@@ -57,7 +57,7 @@ Rectangle {
         const o = root.outcome;
         if (!o) return "";
         if (o.ok) {
-            if (o.kind === "restore") return Translation.tr("Restart to use it. What you had is kept as another copy.");
+            if (o.kind === "restore") return o.kept === false ? Translation.tr("Restart to use it.") : Translation.tr("Restart to use it. What you had is kept as another copy.");
             if ((o.reboot ?? []).length > 0) return o.reboot.includes("kernel") ? Translation.tr("Restart when you can: the kernel has changed.")
                 : o.reboot.includes("driver") ? Translation.tr("Restart when you can: the graphics driver has changed.") : Translation.tr("Restart when you can: basic parts of the system have changed.");
             if (o.hooks) return Translation.tr("Something could not be configured at the end. If you notice anything strange, go back to the earlier copy.");

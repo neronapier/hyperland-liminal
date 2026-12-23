@@ -59,7 +59,7 @@ SettingPage {
                     color: Appearance.colors.colPrimary
                 }
                 SettingButton {
-                    buttonText: Translation.tr("Go back")
+                    buttonText: row.inUse ? Translation.tr("Stay with this one") : Translation.tr("Go back")
                     enabled: !Programs.busy && root.status.elsewhere !== "restored"
                     Accessible.description: row.title
                     onClicked: root.restoreAsked(row.modelData)

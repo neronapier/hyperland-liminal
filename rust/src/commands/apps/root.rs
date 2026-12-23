@@ -93,7 +93,7 @@ pub fn refresh() -> Res<i32> {
     turn.lock().map_err(|e| fail(run, e))?;
     let disk = Disk::open()?;
     // What there is, at once; the sizes take a few seconds.
-    disk.publish(0)?;
+    disk.publish()?;
     disk.refresh()?;
     Ok(0)
 }
@@ -237,7 +237,9 @@ struct Ran {
 
 impl Ran {
     fn failure(&self) -> Failure {
-        Failure { code: classify(&self.errors), text: self.errors.trim().to_owned() }
+        // The answers are echoed among the errors.
+        let text: Vec<&str> = self.errors.lines().filter(|l| !["y", "n"].contains(&l.trim())).collect();
+        Failure { code: classify(&self.errors), text: text.join("\n").trim().to_owned() }
     }
 
     /// `Total Download Size:   12.26 MiB`
@@ -589,6 +591,13 @@ impl Work {
         let mark = Path::new(STATE).join("pending.json");
         write(&mark, json!({ "kind": kind, "packages": list, "copy": copy, "update": update }).to_string())?;
         run_sync();
+        if !copy.is_empty() {
+            // Nothing has changed yet.
+            Disk::open().and_then(|d| d.menu_now()).or_else(|e| {
+                let _ = fs::remove_file(&mark);
+                failure("copy", e)
+            })?;
+        }
 
         self.stage(if kind == "remove" { "remove" } else { "install" });
         let old = if update { Some(adopt(&ours, system)?) } else { None };
@@ -711,6 +720,15 @@ impl Work {
         if !ran.ok && ran.errors.contains("invalid or corrupted package") {
             ran = self.pacman(db, &args, packages, Phase::Download)?;
         }
+        // One server that stops for a moment among hundreds of files: what is already here is not asked for again.
+        for _ in 0..2 {
+            if ran.ok || self.cancelled || classify(&ran.errors) != "network" {
+                break;
+            }
+            std::thread::sleep(Duration::from_secs(3));
+            self.check()?;
+            ran = self.pacman(db, &args, packages, Phase::Download)?;
+        }
         if ran.ok { Ok(()) } else { Err(ran.failure()) }
     }
 
@@ -736,6 +754,10 @@ impl Work {
             let _ = copies::run("paccache", &args);
         }
         let _ = fs::remove_file(Path::new(STATE).join("pending.json"));
+        run_sync();
+        if !copy.is_empty() {
+            let _ = Disk::open().and_then(|d| d.menu_now()).inspect_err(|e| note(e));
+        }
         let reboot = reboot(list);
         if !reboot.is_empty() {
             write(&Path::new(RUN).join("reboot"), reboot.join(" "))?;
@@ -792,10 +814,11 @@ pub fn work(a: &Args) -> Res<i32> {
             w.stage("restore");
             let mut step = |f: f64| w.progress(f * 100.0, json!({}));
             let done = Disk::open().and_then(|d| d.restore(&what[0], &mut step));
-            done.map(|c| json!({ "restored": c.id, "reboot": ["restore"] })).map_err(|text| Failure { code: "restore", text })
+            done.map(|kept| json!({ "restored": what[0], "kept": kept, "reboot": ["restore"] }))
+                .map_err(|text| Failure { code: "restore", text })
         }
         "forget" => {
-            let done = Disk::open().and_then(|d| d.remove(&what[0]).and_then(|()| d.publish(0)));
+            let done = Disk::open().and_then(|d| d.remove(&what[0]).and_then(|()| d.publish()));
             done.map(|()| json!({})).map_err(Failure::from)
         }
         _ => {

@@ -929,7 +929,7 @@
   "Back to the summary": "Volver al resumen",
   "Leave the installer?": "¿Salir del instalador?",
   "Leave": "Salir",
-  "Stay": "Quedarse",
+  "Stay": "Quedarme",
   "Nothing on your disks has been changed. You can open it again from the desktop with «Install Liminal OS».": "No se ha cambiado nada en tus discos. Puedes abrirlo de nuevo desde el escritorio con «Instalar Liminal OS».",
   "Stop the installation?": "¿Detener la instalación?",
   "Stop": "Detener",
@@ -1712,7 +1712,6 @@
   "Monitor name to show notifications on (e.g., eDP-1)": "Nombre de la pantalla para las notificaciones (por ejemplo, eDP-1)",
   "To download": "Descarga",
   "The last change of programs was cut halfway. Finish it, or go back to how the system was before.": "El último cambio de programas se cortó a medias. Termínalo o vuelve a como estaba el sistema antes.",
-  "You are using an earlier copy of the system. To stay with it, go back to it; to return to the usual one, restart.": "Estás usando una copia anterior del sistema. Para quedarte con ella, vuelve a ella; para usar la de siempre, reinicia.",
   "Restart to finish going back to the earlier copy.": "Reinicia para terminar de volver a la copia anterior.",
   "Finish it": "Terminarlo",
   "The programs could not be read": "No se han podido leer los programas",
@@ -1857,5 +1856,11 @@
   "Checking…": "Comprobando…",
   "Everything is up to date": "Todo está al día",
   "Settings files to review": "Archivos de ajustes por revisar",
-  "An update brought a new version of files that had been changed on this computer. Yours are still the ones in use; the new one is next to each, ending in .pacnew.": "Una actualización ha traído una versión nueva de archivos que se habían cambiado en este equipo. Los tuyos siguen en uso; el nuevo está al lado de cada uno y termina en .pacnew."
+  "An update brought a new version of files that had been changed on this computer. Yours are still the ones in use; the new one is next to each, ending in .pacnew.": "Una actualización ha traído una versión nueva de archivos que se habían cambiado en este equipo. Los tuyos siguen en uso; el nuevo está al lado de cada uno y termina en .pacnew.",
+  "Restart to use it.": "Reinicia para usarla.",
+  "The system will be as it was on %1, before the change that was cut. Your personal files are not touched. It takes effect when you restart.": "El sistema quedará como estaba en esa fecha (%1), antes del cambio que se cortó. Tus archivos personales no se tocan. Se aplica al reiniciar.",
+  "The last change was cut halfway, because the computer went off. It has started from the copy made just before, which is fine. Stay with it to keep using the computer as usual.": "El último cambio se cortó a medias porque se apagó el equipo. Ha arrancado con la copia de justo antes, que está bien. Quédate con ella para seguir como siempre.",
+  "You are using an earlier copy of the system. The usual one comes back when you restart, unless you stay with this one.": "Estás usando una copia anterior del sistema. Al reiniciar volverá el de siempre, salvo que te quedes con esta.",
+  "Stay with this one": "Quedarme con esta",
+  "Stay with this copy?": "¿Quedarte con esta copia?"
 }

@@ -1602,7 +1602,6 @@
   "Check interval (mins)": "Check interval (mins)",
   "To download": "To download",
   "The last change of programs was cut halfway. Finish it, or go back to how the system was before.": "The last change of programs was cut halfway. Finish it, or go back to how the system was before.",
-  "You are using an earlier copy of the system. To stay with it, go back to it; to return to the usual one, restart.": "You are using an earlier copy of the system. To stay with it, go back to it; to return to the usual one, restart.",
   "Restart to finish going back to the earlier copy.": "Restart to finish going back to the earlier copy.",
   "Finish it": "Finish it",
   "The programs could not be read": "The programs could not be read",
@@ -1747,5 +1746,11 @@
   "Checking…": "Checking…",
   "Everything is up to date": "Everything is up to date",
   "Settings files to review": "Settings files to review",
-  "An update brought a new version of files that had been changed on this computer. Yours are still the ones in use; the new one is next to each, ending in .pacnew.": "An update brought a new version of files that had been changed on this computer. Yours are still the ones in use; the new one is next to each, ending in .pacnew."
+  "An update brought a new version of files that had been changed on this computer. Yours are still the ones in use; the new one is next to each, ending in .pacnew.": "An update brought a new version of files that had been changed on this computer. Yours are still the ones in use; the new one is next to each, ending in .pacnew.",
+  "Restart to use it.": "Restart to use it.",
+  "The system will be as it was on %1, before the change that was cut. Your personal files are not touched. It takes effect when you restart.": "The system will be as it was on %1, before the change that was cut. Your personal files are not touched. It takes effect when you restart.",
+  "The last change was cut halfway, because the computer went off. It has started from the copy made just before, which is fine. Stay with it to keep using the computer as usual.": "The last change was cut halfway, because the computer went off. It has started from the copy made just before, which is fine. Stay with it to keep using the computer as usual.",
+  "You are using an earlier copy of the system. The usual one comes back when you restart, unless you stay with this one.": "You are using an earlier copy of the system. The usual one comes back when you restart, unless you stay with this one.",
+  "Stay with this one": "Stay with this one",
+  "Stay with this copy?": "Stay with this copy?"
 }

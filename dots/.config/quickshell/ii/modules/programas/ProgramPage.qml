@@ -136,7 +136,10 @@ StyledFlickable {
                     symbol: root.working ? "" : "download"
                     buttonText: root.working ? Translation.tr("Installing…") : Translation.tr("Install")
                     enabled: !Programs.busy
-                    onClicked: root.installAsked(root.info)
+                    onClicked: {
+                        root.forceActiveFocus(); // The button is turned off, and the keyboard would jump to the next thing
+                        root.installAsked(root.info);
+                    }
                 }
             }
         }

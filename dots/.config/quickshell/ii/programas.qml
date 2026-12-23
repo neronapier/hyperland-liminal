@@ -175,25 +175,28 @@ ApplicationWindow {
                             Layout.margins: 16
                             Layout.bottomMargin: 0
                             visible: text.length > 0 && !Programs.busy && Programs.outcome === null
-                            error: Programs.status?.pending !== null && Programs.status?.pending !== undefined
+                            readonly property bool cut: Programs.status?.pending !== null && Programs.status?.pending !== undefined
+                            error: cut && state !== "copy"
                             icon: error ? "error" : "history"
                             readonly property string state: Programs.status?.elsewhere ?? ""
-                            text: error ? Translation.tr("The last change of programs was cut halfway. Finish it, or go back to how the system was before.")
-                                : state === "copy" ? Translation.tr("You are using an earlier copy of the system. To stay with it, go back to it; to return to the usual one, restart.")
+                            text: cut && state === "copy" ? Translation.tr("The last change was cut halfway, because the computer went off. It has started from the copy made just before, which is fine. Stay with it to keep using the computer as usual.")
+                                : error ? Translation.tr("The last change of programs was cut halfway. Finish it, or go back to how the system was before.")
+                                : state === "copy" ? Translation.tr("You are using an earlier copy of the system. The usual one comes back when you restart, unless you stay with this one.")
                                 : state === "restored" ? Translation.tr("Restart to finish going back to the earlier copy.") : ""
                             SettingButton {
-                                visible: parent.parent.parent.error
+                                visible: Programs.status?.pending && Programs.status.elsewhere === ""
                                 buttonText: Translation.tr("Finish it")
                                 onClicked: Programs.repair()
                             }
                             SettingButton {
-                                readonly property string copy: Programs.status?.pending?.copy ?? (Programs.status?.elsewhere === "copy" ? Programs.status.running : "")
+                                readonly property string copy: Programs.status?.elsewhere === "copy" ? Programs.status.running : Programs.status?.pending?.copy ?? ""
                                 visible: (Programs.status?.copies ?? []).some(c => c.id === copy)
-                                buttonText: Translation.tr("Go back")
+                                buttonText: Programs.status?.elsewhere === "copy" ? Translation.tr("Stay with this one") : Translation.tr("Go back")
+                                primary: true
                                 onClicked: root.restore(copy)
                             }
                             SettingButton {
-                                visible: (Programs.status?.elsewhere ?? "").length > 0
+                                visible: Programs.status?.elsewhere === "restored" || (Programs.status?.elsewhere === "copy" && !Programs.status.pending)
                                 buttonText: Translation.tr("Restart")
                                 onClicked: Session.reboot()
                             }

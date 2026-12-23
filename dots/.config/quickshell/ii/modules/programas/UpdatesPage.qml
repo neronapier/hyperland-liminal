@@ -83,7 +83,10 @@ Item {
                         implicitHeight: 40
                         buttonText: Translation.tr("Update everything")
                         enabled: !Programs.busy
-                        onClicked: Programs.update()
+                        onClicked: {
+                            root.forceActiveFocus(); // The button is turned off, and the keyboard would jump to the list
+                            Programs.update();
+                        }
                     }
                 }
             }
