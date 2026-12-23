@@ -159,4 +159,56 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/liminal/liminal-admin</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">firewall</annotate>
   </action>
+  <action id="os.liminal.disk-status">
+    <description>See if the disk has a recovery key</description>
+    <description xml:lang="es">Ver si el disco tiene clave de recuperación</description>
+    <message>Authentication is required to see if the disk has a recovery key</message>
+    <message xml:lang="es">Hace falta permiso para ver si el disco tiene clave de recuperación</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/liminal/liminal-admin</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">disk-status</annotate>
+  </action>
+  <action id="os.liminal.disk-password">
+    <description>Change the password of the disk</description>
+    <description xml:lang="es">Cambiar la contraseña del disco</description>
+    <message>Authentication is required to change the password of the disk</message>
+    <message xml:lang="es">Hace falta permiso para cambiar la contraseña del disco</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/liminal/liminal-admin</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">disk-password</annotate>
+  </action>
+  <action id="os.liminal.disk-recovery">
+    <description>Create a recovery key for the disk</description>
+    <description xml:lang="es">Crear una clave de recuperación del disco</description>
+    <message>Authentication is required to create a recovery key for the disk</message>
+    <message xml:lang="es">Hace falta permiso para crear una clave de recuperación del disco</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/liminal/liminal-admin</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">disk-recovery</annotate>
+  </action>
+  <action id="os.liminal.hibernation">
+    <description>Turn hibernation on or off</description>
+    <description xml:lang="es">Activar o desactivar la hibernación</description>
+    <message>Authentication is required to change hibernation</message>
+    <message xml:lang="es">Hace falta permiso para cambiar la hibernación</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/liminal/liminal-admin</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">hibernation</annotate>
+  </action>
 </policyconfig>

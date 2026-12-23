@@ -214,11 +214,18 @@ fn disk(a: &Answers, l: &Layout, recovery: &mut String) -> Res<Vec<partition::Vo
     // One for all of them, as with the password: the startup opens the rest with what was typed for the first.
     for v in volumes.iter().filter(|v| !v.mapper.is_empty()) {
         sys::check_cancel()?;
-        if recovery.is_empty() {
-            *recovery = luks::recovery_key()?;
-        }
         log(&format!("Clave de recuperación para {}", v.partition));
-        luks::enrol(&v.partition, &a.encrypt, recovery)?;
+        let made = if recovery.is_empty() { luks::recovery_key().map(|k| *recovery = k) } else { Ok(()) };
+        if let Err(e) = made.and_then(|()| luks::enrol(&v.partition, &a.encrypt, recovery)) {
+            // The password works, and the installed system can create it: it is no reason to leave the computer without one.
+            log(&e);
+            recovery.clear();
+            warn(t(
+                "No se ha creado la clave de recuperación del disco. Créala en Ajustes, Almacenamiento, después de reiniciar.",
+                "The recovery key of the disk was not created. Create it in Settings, Storage, after restarting.",
+            ));
+            break;
+        }
     }
     partition::mount(&volumes)?;
     Ok(volumes)

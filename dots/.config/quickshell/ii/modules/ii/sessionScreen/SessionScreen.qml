@@ -19,8 +19,10 @@ Scope {
         id: sessionLoader
         active: GlobalStates.sessionOpen
         onActiveChanged: {
-            if (sessionLoader.active)
+            if (sessionLoader.active) {
                 SessionWarnings.refresh();
+                Session.refresh();
+            }
         }
 
         Connections {
@@ -99,10 +101,9 @@ Scope {
                     }
                 }
 
-                GridLayout {
-                    columns: 4
-                    columnSpacing: 15
-                    rowSpacing: 15
+                RowLayout {
+                    Layout.alignment: Qt.AlignHCenter
+                    spacing: 15
 
                     SessionActionButton {
                         id: sessionLock
@@ -118,7 +119,7 @@ Scope {
                                 sessionRoot.subtitle = buttonText;
                         }
                         KeyNavigation.right: sessionSleep
-                        KeyNavigation.down: sessionHibernate
+                        KeyNavigation.down: Session.canHibernate ? sessionHibernate : sessionShutdown
                     }
                     SessionActionButton {
                         id: sessionSleep
@@ -167,9 +168,15 @@ Scope {
                         KeyNavigation.left: sessionLogout
                         KeyNavigation.down: sessionFirmwareReboot
                     }
+                }
+
+                RowLayout {
+                    Layout.alignment: Qt.AlignHCenter
+                    spacing: 15
 
                     SessionActionButton {
                         id: sessionHibernate
+                        visible: Session.canHibernate
                         buttonIcon: "downloading"
                         buttonText: Translation.tr("Hibernate")
                         onClicked: {
@@ -195,7 +202,7 @@ Scope {
                             if (focus)
                                 sessionRoot.subtitle = buttonText;
                         }
-                        KeyNavigation.left: sessionHibernate
+                        KeyNavigation.left: Session.canHibernate ? sessionHibernate : null
                         KeyNavigation.right: sessionReboot
                         KeyNavigation.up: sessionSleep
                     }

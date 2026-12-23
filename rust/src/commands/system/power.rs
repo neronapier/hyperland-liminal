@@ -199,19 +199,16 @@ fn hibernate(a: Args) -> Res<i32> {
     let why = match unsafe_now() {
         Some("copy") => "esta es una copia del sistema, o acabas de volver a una: reinicia antes de hibernar",
         Some(_) => "el núcleo del sistema se ha actualizado: reinicia antes de hibernar",
-        None => "",
+        None if a.flag("--safe") => return Ok(0),
+        None if can(&Bus::system()?.object("org.freedesktop.login1", "/org/freedesktop/login1")) => "",
+        None => "ahora no se puede hibernar: actívalo en Ajustes, Energía, o cierra algún programa",
     };
+    if a.flag("--check") {
+        // The interface asks in order to show its button or not: it is not a failure.
+        return Ok(i32::from(!why.is_empty()));
+    }
     if !why.is_empty() {
         return Err(why.into());
-    }
-    if a.flag("--safe") {
-        return Ok(0);
-    }
-    if !can(&Bus::system()?.object("org.freedesktop.login1", "/org/freedesktop/login1")) {
-        return Err("ahora no se puede hibernar: actívalo en Ajustes, Energía, o cierra algún programa".into());
-    }
-    if a.flag("--check") {
-        return Ok(0);
     }
     // On returning, nobody should see what was open before the password.
     crate::commands::session::lock_now()?;

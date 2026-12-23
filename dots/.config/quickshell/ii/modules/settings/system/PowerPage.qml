@@ -11,8 +11,9 @@ SettingPage {
     title: Translation.tr("Power")
     loading: !status.loaded && status.error.length === 0
     errorSource: change
-    error: status.error
-    onErrorClosed: change.error = status.error = ""
+    error: status.error || root.hibernationError
+    onErrorClosed: change.error = status.error = root.hibernationError = ""
+    property string hibernationError
     readonly property var info: status.result ?? ({ idle: {}, lid: null })
     readonly property UPowerDevice battery: UPower.displayDevice
 
@@ -23,7 +24,33 @@ SettingPage {
     SystemCommand {
         id: change
         onDone: status.ask(["liminal", "system", "power"])
-        onFailed: status.ask(["liminal", "system", "power"])
+        onFailed: error => {
+            // Those that are only a word have their text here.
+            const known = { busy: Translation.tr("Another change is being made. Wait a moment."), memory: Translation.tr("What is open does not fit without that space. Close some program and try again.") };
+            const word = error.toLowerCase();
+            root.hibernationError = known[word] ?? (["space", "copy", "kernel", "firmware", "filesystem"].includes(word) ? root.hibernationText(Object.assign({}, root.hibernation, { why: word })) : "");
+            if (root.hibernationError.length > 0) change.error = "";
+            status.ask(["liminal", "system", "power"]);
+        }
+    }
+
+    readonly property var hibernation: root.info.hibernation ?? null
+    /** Why it can't be turned on, or why it can't be used right now. */
+    function hibernationText(h: var): string {
+        switch (h.why) {
+        case "kernel": return Translation.tr("This computer does not allow it. With Secure Boot on, it is never possible.");
+        case "firmware": return Translation.tr("It needs a computer that starts with UEFI");
+        case "filesystem": return Translation.tr("The disk of the system uses a format in which the memory can't be saved");
+        case "copy": return Translation.tr("You have gone back to a copy of the system: restart first");
+        case "restart": return Translation.tr("The system has been updated: restart before hibernating");
+        case "space": return Translation.tr("It needs %1 of the disk, with some space to spare, and there is %2 free").arg(root.size(h.size)).arg(root.size(h.free));
+        case "memory": return Translation.tr("There is too much open for now. Close some program to hibernate.");
+        }
+        return h.on ? Translation.tr("The memory is saved in %1 of the disk. It is in the session menu.").arg(root.size(h.size))
+            : Translation.tr("Saves what is open to the disk and turns off the computer. When you come back, everything is as it was.");
+    }
+    function size(bytes: real): string {
+        return `${(bytes / 1e9).toLocaleString(Qt.locale(), "f", bytes < 1e11 ? 1 : 0)} GB`;
     }
 
     function lengthText(seconds: real): string {
@@ -136,6 +163,46 @@ SettingPage {
                 { value: "ignore", name: Translation.tr("Do nothing") }
             ]
             onPicked: value => change.ask(["liminal", "system", "power", "lid", value])
+        }
+    }
+
+    SettingGroup {
+        section: "hibernation"
+        visible: root.hibernation !== null
+        title: Translation.tr("Hibernation")
+        SettingSwitch {
+            icon: "downloading"
+            title: Translation.tr("Allow hibernating")
+            subtitle: root.hibernation ? root.hibernationText(root.hibernation) : ""
+            checked: root.hibernation?.on ?? false
+            // Without space or a system that allows it, it can still be turned off.
+            enabled: checked || (root.hibernation?.why ?? "") === ""
+            busy: change.busy
+            onChanged: on => {
+                if (on) turnOn.open();
+                else change.ask(["liminal", "system", "power", "hibernation", "off"]);
+            }
+        }
+        SettingNotice {
+            Layout.margins: 8
+            icon: "lock_open"
+            text: root.hibernation?.on && !root.hibernation.encrypted ? Translation.tr("The disk is not encrypted: when hibernating, whoever takes it can read what was open, passwords included.") : ""
+        }
+    }
+
+    SettingDialog {
+        id: turnOn
+        readonly property var info: root.hibernation ?? ({ size: 0, free: 0, encrypted: true })
+        title: Translation.tr("Allow hibernating?")
+        description: Translation.tr("%1 of the disk are set aside, as much as the memory of the computer. There will be %2 left free. Turning it off gives the space back.").arg(root.size(info.size)).arg(root.size(info.free - info.size))
+        acceptText: Translation.tr("Allow")
+        onAccepted: {
+            turnOn.close();
+            change.ask(["liminal", "system", "power", "hibernation", "on"]);
+        }
+        SettingNotice {
+            icon: "lock_open"
+            text: turnOn.info.encrypted ? "" : Translation.tr("The disk is not encrypted: when hibernating, whoever takes it can read what was open, passwords included.")
         }
     }
 }

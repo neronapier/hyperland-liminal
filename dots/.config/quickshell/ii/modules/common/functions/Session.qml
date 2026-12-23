@@ -57,7 +57,19 @@ Singleton {
     }
 
     function hibernate() {
-        root.unlessInstalling("systemctl hibernate || loginctl hibernate", false);
+        root.unlessInstalling("liminal system power hibernate", false);
+    }
+
+    /** Only true if afterwards it would be possible to come back: there is space in the disk and the kernel is the same. */
+    property bool canHibernate: false
+    function refresh() {
+        hibernateProc.running = true;
+    }
+    Component.onCompleted: refresh()
+    Process {
+        id: hibernateProc
+        command: ["liminal", "system", "power", "hibernate", "--check"]
+        onExited: exitCode => root.canHibernate = exitCode === 0
     }
 
     // Without --no-wall the notice for other terminals is what is seen on screen when the session closes.
