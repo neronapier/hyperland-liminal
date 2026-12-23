@@ -60,7 +60,7 @@ LazyLoader {
 
         Component.onCompleted: {
             GlobalFocusGrab.addDismissable(panel);
-            offsets.running = Config.options.time.worldClocks.length > 0;
+            zoneList.running = Config.options.time.worldClocks.length > 0;
         }
         Component.onDestruction: GlobalFocusGrab.removeDismissable(panel)
         Connections {
@@ -69,10 +69,10 @@ LazyLoader {
                 root.close();
             }
         }
-        property var zones: ({})
+        property var zones: []
         Process {
-            id: offsets
-            command: ["liminal", "system", "time", "offsets", ...Config.options.time.worldClocks]
+            id: zoneList
+            command: ["liminal", "system", "time", "zones"]
             stdout: StdioCollector { onStreamFinished: panel.zones = JSON.parse(text) }
         }
 
@@ -176,11 +176,12 @@ LazyLoader {
                     model: Config.options.time.worldClocks
                     Line {
                         required property string modelData
+                        readonly property var zone: panel.zones.find(z => z.zone === modelData)
                         icon: "public"
-                        text: modelData.split("/").pop().replace(/_/g, " ")
+                        text: zone?.city ?? modelData.split("/").pop().replace(/_/g, " ")
                         value: {
                             const now = DateTime.clock.date;
-                            const there = panel.zones[modelData];
+                            const there = zone?.offset;
                             return there === undefined ? "" : Qt.locale().toString(new Date(now.getTime() + (there + now.getTimezoneOffset()) * 60000), DateTime.shortTimeFormat);
                         }
                     }
