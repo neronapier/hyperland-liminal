@@ -2259,5 +2259,6 @@
   "Share the screen": "Compartir pantalla",
   "Choose what the other program will see": "Elige qué verá el otro programa",
   "Screens": "Pantallas",
-  "The whole screen": "Toda la pantalla"
+  "The whole screen": "Toda la pantalla",
+  "The state of the firewall could not be read": "No se ha podido leer el estado del cortafuegos"
 }

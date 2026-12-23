@@ -45,6 +45,7 @@ Actualiza en cuanto salga esta versión: la 0.2.0 y las anteriores tienen estos 
 
 - Archivos, el administrador de archivos. Se abre con `Super+E` y maneja discos, comprimidos y papelera.
 - Imágenes, Calculadora, Cámara, Grabadora de voz y Escáner. Imágenes también recorta, gira y guarda, y enseña e instala tipografías.
+- Compartir pantalla abre una ventana propia para elegir la pantalla o la ventana, también en equipos sin aceleración 3D.
 - Cada tipo de archivo corriente se abre con un solo programa. Si falta el adecuado, «Abrir con» dice cuál hace falta.
 - Dolphin, Gwenview y Kate dejan de venir incluidos.
 
@@ -69,6 +70,12 @@ Actualiza en cuanto salga esta versión: la 0.2.0 y las anteriores tienen estos 
 - El diálogo del llavero no aparece al iniciar la sesión.
 - Al iniciar la sesión ya no se ve un instante en inglés, y el puntero espera a que esté la barra.
 - Una cuenta con el fondo o los colores dañados ya no impide que entren las demás.
+
+- En un equipo lento, una letra de la contraseña ya no se escribe dos veces en la pantalla de bloqueo ni al iniciar la sesión.
+- La pantalla de bloqueo dice cuánto falta cuando la cuenta se bloquea por demasiados intentos.
+- El fondo y la vista general se ajustan al cambiar la resolución o la escala de la pantalla.
+- El panel derecho cabe en pantallas bajas.
+- La página «Cortafuegos» ya no dice que está apagado cuando no ha podido leer su estado.
 
 ### Atajos y velocidad
 

@@ -2188,5 +2188,6 @@
   "Share the screen": "Share the screen",
   "Choose what the other program will see": "Choose what the other program will see",
   "Screens": "Screens",
-  "The whole screen": "The whole screen"
+  "The whole screen": "The whole screen",
+  "The state of the firewall could not be read": "The state of the firewall could not be read"
 }
