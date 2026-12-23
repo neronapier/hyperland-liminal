@@ -183,4 +183,14 @@ Singleton {
             if (v?.busy && v.mine) root.follow();
         }
     }
+    // The list of copies is written a little after the operation ends
+    FileView {
+        path: "/run/liminal/apps/copies.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: {
+            this.reload();
+            statusCommand.ask(["liminal", "apps", "status"]);
+        }
+    }
 }
