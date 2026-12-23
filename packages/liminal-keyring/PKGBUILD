@@ -1,0 +1,19 @@
+# La clave pública con la que se firman los paquetes propios, y de dónde se descargan. build.sh lo omite mientras no estén
+# «liminal.gpg» y «liminal-mirrorlist»: cómo se crean, en docs/repositorio.md.
+pkgname=liminal-keyring
+pkgver=1
+pkgrel=1
+pkgdesc='Signing key and server of the Liminal OS packages'
+arch=(any)
+url='https://github.com/neronapier/hyperland-liminal'
+license=(GPL-3.0-or-later)
+depends=(pacman)
+backup=(etc/pacman.d/liminal-mirrorlist)
+install=$pkgname.install
+source=(liminal.gpg liminal-trusted liminal-revoked liminal-mirrorlist)
+sha256sums=(SKIP SKIP SKIP SKIP)
+
+package() {
+  install -Dm644 -t "$pkgdir/usr/share/pacman/keyrings" liminal.gpg liminal-trusted liminal-revoked
+  install -Dm644 -t "$pkgdir/etc/pacman.d" liminal-mirrorlist
+}

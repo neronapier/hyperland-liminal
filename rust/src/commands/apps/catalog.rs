@@ -14,7 +14,7 @@ use std::{
 
 const SOURCE: &str = "/usr/share/swcatalog";
 /// Changes with the format of the files, so that an old one is not read.
-const FORMAT: &str = "2";
+const FORMAT: &str = "3";
 
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Entry {
@@ -342,7 +342,8 @@ fn components(xml: &str, lang: &str, source: &Path) -> Result<Vec<(Entry, Value)
     let doc = roxmltree::Document::parse_with_options(xml, options)?;
     let root = doc.root_element();
     let origin = root.attribute("origin").unwrap_or_default();
-    let kinds = ["desktop-application", "console-application", "web-application"];
+    // Those of the console are found like any other package.
+    let kinds = ["desktop-application", "web-application"];
     let wanted = |n: &Node| n.has_tag_name("component") && n.attribute("type").is_some_and(|t| kinds.contains(&t));
     Ok(root.children().filter(wanted).filter_map(|c| component(c, lang, &source.join("icons").join(origin))).collect())
 }
@@ -390,7 +391,11 @@ fn component(c: Node, lang: &str, icons: &Path) -> Option<(Entry, Value)> {
     if entry.package.is_empty() || entry.id.is_empty() || entry.name.is_empty() {
         return None;
     }
-    let description = local(c, "description", lang).map(paragraphs).unwrap_or_default();
+    let mut description = local(c, "description", lang).map(paragraphs).unwrap_or_default();
+    // Those without a description repeat the line of the package, which says nothing new under the summary.
+    if matches!(&description[..], [one] if one.chars().count() < 90) {
+        description.clear();
+    }
     let web = |kind: &str| {
         let url = c.children().find(|n| n.has_tag_name("url") && n.attribute("type") == Some(kind)).map(text).unwrap_or_default();
         if url.starts_with("https://") || url.starts_with("http://") { url } else { String::new() }

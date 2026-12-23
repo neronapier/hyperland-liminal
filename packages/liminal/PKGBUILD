@@ -32,7 +32,7 @@ depends=(
   sound-theme-freedesktop xkeyboard-config
   # Órdenes que llaman QML, Lua, fish y la propia herramienta
   bash bc coreutils curl dbus eza ffmpeg file findutils fish fuzzel gawk glib2 glibc grep
-  gsettings-desktop-schemas imagemagick jq kconfig libarchive libgcc libheif openssl libnotify libqalculate libsecret mpv
+  gsettings-desktop-schemas imagemagick jq kconfig libarchive libgcc libheif libnotify libqalculate libsecret mpv
   pacman-contrib poppler procps-ng psmisc sed shadow songrec starship sudo systemd translate-shell udisks2 util-linux
   which xdg-user-dirs xdg-utils
   # Temas y fuentes

@@ -11,6 +11,8 @@ mkdir "$work"/{repo,profile}
 cp "$repo"/*.pkg.tar.zst "$work/repo/"
 ( cd "$work/repo"; repo-add -q liminal.db.tar.gz ./*.pkg.tar.zst )
 cp -r "$here"/{airootfs,grub,syslinux,packages.x86_64,pacman.conf,profiledef.sh} "$work/profile/"
+# Con él, el sistema instalado recibe también las versiones nuevas de los paquetes propios.
+if compgen -G "$repo/liminal-keyring-*.pkg.tar.zst" >/dev/null; then echo liminal-keyring >> "$work/profile/packages.x86_64"; fi
 # El menú del USB se ve como el del sistema instalado.
 bsdtar -xf "$repo"/liminal-os-[0-9]*.pkg.tar.zst -C "$work/profile/grub" --strip-components 3 usr/share/grub/themes
 sed -i "s#@REPO@#$work/repo#" "$work/profile/pacman.conf"

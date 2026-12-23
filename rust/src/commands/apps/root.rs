@@ -93,7 +93,7 @@ pub fn refresh() -> Res<i32> {
     turn.lock().map_err(|e| fail(run, e))?;
     let disk = Disk::open()?;
     // What there is, at once; the sizes take a few seconds.
-    disk.publish(0)?;
+    disk.publish()?;
     disk.refresh()?;
     Ok(0)
 }
@@ -212,7 +212,7 @@ fn classify(errors: &str) -> &'static str {
         "network"
     } else if has(&["error: 404"]) {
         "stale"
-    } else if has(&["PGP signature", "unknown trust", "required key missing", "keyring"]) {
+    } else if has(&["PGP signature", "unknown trust", "required key missing", "keyring", "corrupted package"]) {
         "signature"
     } else if has(&["failed retrieving", "failed to synchronize", "failed to retrieve"]) {
         "network"
@@ -237,7 +237,15 @@ struct Ran {
 
 impl Ran {
     fn failure(&self) -> Failure {
-        Failure { code: classify(&self.errors), text: self.errors.trim().to_owned() }
+        // The answers are echoed among the errors.
+        let text: Vec<&str> = self.errors.lines().filter(|l| !["y", "n"].contains(&l.trim())).collect();
+        Failure {
+            code: classify(&self.errors),
+            text: match text.join("\n").trim() {
+                "" => "pacman ha terminado de golpe".into(),
+                t => t.to_owned(),
+            },
+        }
     }
 
     /// `Total Download Size:   12.26 MiB`
@@ -361,8 +369,10 @@ impl Work {
                 yes(true)
             }
             Question::Conflict { new, old } => {
+                // name-version-release
+                let new = new.rsplitn(3, '-').nth(2).unwrap_or(new);
                 let v = json!({ "kind": "conflict", "new": new, "old": old, "default": 1 });
-                self.ask(format!("conflict {old}"), v, 2).map(|n| if n == 0 { "y" } else { "n" }.into())
+                self.agree(format!("conflict {old}"), v)
             }
             Question::Provider { of, options, default } => {
                 let v = json!({ "kind": "provider", "of": of, "options": options, "default": default });
@@ -375,7 +385,7 @@ impl Work {
                     return yes(false);
                 }
                 let v = json!({ "kind": "key", "key": text, "default": 1 });
-                self.ask(format!("key {text}"), v, 2).map(|n| if n == 0 { "y" } else { "n" }.into())
+                self.agree(format!("key {text}"), v)
             }
             Question::Corrupt { file } => {
                 note(file);
@@ -384,6 +394,13 @@ impl Work {
             Question::Ignored => yes(true),
             Question::Other { yes: default } => yes(*default),
         }
+    }
+
+    /// Whoever says no has not found an error: it is as good as cancelling.
+    fn agree(&mut self, key: String, question: Value) -> Option<String> {
+        let yes = self.ask(key, question, 2)? == 0;
+        self.cancelled |= !yes && !self.firm;
+        Some(if yes { "y" } else { "n" }.into())
     }
 
     fn pacman(&mut self, db: &Path, args: &[&str], packages: &[String], phase: Phase) -> Result<Ran, Failure> {
@@ -555,7 +572,9 @@ impl Work {
             let again = cut.as_ref().map(|c| c["packages"].clone()).unwrap_or_default();
             let known = pacman::repositories(system)?;
             let names = again.as_array().into_iter().flatten().filter_map(Value::as_str);
+            self.wait_for_others()?;
             packages = names.filter(|n| pacman::valid(n) && known.contains_key(*n)).map(str::to_owned).collect();
+            drop_unwritten(&system.join("local"), &packages)?;
             extra = vec!["--overwrite", "*"];
         }
 
@@ -566,7 +585,14 @@ impl Work {
             self.prepare(system, &ours, update, options.multilib)?;
             self.plan(&ours, if update { "-Su" } else { "-S" }, &extra, &packages)?
         };
-        let Some(list) = list else { return Ok(json!({ "nothing": true })) };
+        let Some(list) = list else {
+            // The system is up to date with the new lists: with them, installing something later is not a partial update.
+            if update {
+                self.wait_for_others()?;
+                adopt(&ours, system)?;
+            }
+            return Ok(json!({ "nothing": true }));
+        };
         if kind != "remove" {
             self.stage("download");
             self.download(&ours, if update { "-Suw" } else { "-Sw" }, &extra, &packages)?;
@@ -579,7 +605,11 @@ impl Work {
         self.progress(61.0, json!({}));
         let reason = if ["repair", "update"].contains(&kind) { "update" } else { kind };
         let asked = if kind == "update" { &list } else { &packages };
+        // The one from before the cut is the good one: a copy of a half changed system is of no use.
+        let before = cut.as_ref().filter(|_| kind == "repair").and_then(|c| c["copy"].as_str());
+        let before = before.filter(|id| Disk::open().is_ok_and(|d| d.list().iter().any(|c| c.id == **id)));
         let copy = match copies::place() {
+            _ if before.is_some() => before.unwrap_or_default().to_owned(),
             Ok(_) if !options.no_copy => match Disk::open().and_then(|d| d.make(reason, asked)) {
                 Ok(c) => c.id,
                 Err(e) => return failure("copy", e),
@@ -587,8 +617,31 @@ impl Work {
             _ => String::new(),
         };
         let mark = Path::new(STATE).join("pending.json");
-        write(&mark, json!({ "kind": kind, "packages": list, "copy": copy, "update": update }).to_string())?;
+        // What was not asked for by name: finishing it later names everything, and it would no longer go away with its program.
+        let deps = match &cut {
+            Some(c) if kind == "repair" => c["deps"].clone(),
+            _ => {
+                let names = |q: &str| {
+                    pacman::ask(system, &[q])
+                        .unwrap_or_default()
+                        .lines()
+                        .map(str::to_owned)
+                        .collect::<std::collections::HashSet<_>>()
+                };
+                let (all, deps) = (names("-Qq"), names("-Qdq"));
+                list.iter().filter(|n| deps.contains(*n) || !all.contains(*n) && !packages.contains(n)).cloned().collect()
+            }
+        };
+        let doing = json!({ "kind": kind, "packages": list, "deps": deps, "copy": copy, "update": update });
+        write(&mark, doing.to_string())?;
         run_sync();
+        if !copy.is_empty() {
+            // Nothing has changed yet.
+            Disk::open().and_then(|d| d.menu_now()).or_else(|e| {
+                let _ = fs::remove_file(&mark);
+                failure("copy", e)
+            })?;
+        }
 
         self.stage(if kind == "remove" { "remove" } else { "install" });
         let old = if update { Some(adopt(&ours, system)?) } else { None };
@@ -610,16 +663,27 @@ impl Work {
                 if let Some(old) = old {
                     old.back(system)?;
                 }
+                if let Some(c) = cut.as_ref().filter(|_| before.is_some()) {
+                    write(&mark, c.to_string())?;
+                    return Err(ran.failure());
+                }
                 let _ = fs::remove_file(&mark);
                 if !copy.is_empty() {
                     let _ = Disk::open().and_then(|d| d.remove(&copy));
                 }
                 return Err(ran.failure());
             }
-            let text = if ran.errors.trim().is_empty() { "pacman ha terminado de golpe".into() } else { ran.errors };
-            return failure("interrupted", text);
+            return failure("interrupted", ran.failure().text);
         }
         self.stage("finish");
+        if kind == "repair" {
+            let deps: Vec<&str> =
+                deps.as_array().into_iter().flatten().filter_map(Value::as_str).filter(|n| pacman::valid(n)).collect();
+            // It only says why each one is there, and one that is missing is no reason to fail.
+            for some in deps.chunks(200) {
+                quiet("pacman", &[&["-D", "--asdeps", "--"], some].concat());
+            }
+        }
         self.finish(&ran, &list, &copy, kind)
     }
 
@@ -634,12 +698,12 @@ impl Work {
         // It is only ours, and there is only one of us.
         let _ = fs::remove_file(ours.join("db.lck"));
         let conf = fs::read_to_string("/etc/pacman.conf").map_err(|e| format!("/etc/pacman.conf: {e}"))?;
-        let conf = if multilib { with_multilib(&conf) } else { conf };
+        let conf = if multilib { crate::cards::with_multilib(&conf) } else { conf };
         write(&ours.join("pacman.conf"), conf)?;
         if update {
             self.progress(0.5, json!({}));
             let ran = self.pacman(ours, &["-Sy"], &[], Phase::Download)?;
-            if !ran.ok {
+            if !ran.ok && !pacman::only_ours(&ran.errors, ours) {
                 let f = ran.failure();
                 return failure(if f.code == "pacman" { "network" } else { f.code }, f.text);
             }
@@ -711,6 +775,15 @@ impl Work {
         if !ran.ok && ran.errors.contains("invalid or corrupted package") {
             ran = self.pacman(db, &args, packages, Phase::Download)?;
         }
+        // One server that stops for a moment among hundreds of files: what is already here is not asked for again.
+        for _ in 0..2 {
+            if ran.ok || self.cancelled || classify(&ran.errors) != "network" {
+                break;
+            }
+            std::thread::sleep(Duration::from_secs(3));
+            self.check()?;
+            ran = self.pacman(db, &args, packages, Phase::Download)?;
+        }
         if ran.ok { Ok(()) } else { Err(ran.failure()) }
     }
 
@@ -736,12 +809,16 @@ impl Work {
             let _ = copies::run("paccache", &args);
         }
         let _ = fs::remove_file(Path::new(STATE).join("pending.json"));
+        run_sync();
+        if !copy.is_empty() {
+            let _ = Disk::open().and_then(|d| d.menu_now()).inspect_err(|e| note(e));
+        }
         let reboot = reboot(list);
         if !reboot.is_empty() {
             write(&Path::new(RUN).join("reboot"), reboot.join(" "))?;
         }
         run_sync();
-        Ok(json!({ "copy": copy, "pacnew": pacnew, "reboot": reboot, "hooks": failed }))
+        Ok(json!({ "copy": copy, "pacnew": pacnew, "reboot": reboot, "session": has("liminal"), "hooks": failed }))
     }
 }
 
@@ -792,10 +869,11 @@ pub fn work(a: &Args) -> Res<i32> {
             w.stage("restore");
             let mut step = |f: f64| w.progress(f * 100.0, json!({}));
             let done = Disk::open().and_then(|d| d.restore(&what[0], &mut step));
-            done.map(|c| json!({ "restored": c.id, "reboot": ["restore"] })).map_err(|text| Failure { code: "restore", text })
+            done.map(|kept| json!({ "restored": what[0], "kept": kept, "reboot": ["restore"] }))
+                .map_err(|text| Failure { code: "restore", text })
         }
         "forget" => {
-            let done = Disk::open().and_then(|d| d.remove(&what[0]).and_then(|()| d.publish(0)));
+            let done = Disk::open().and_then(|d| d.remove(&what[0]).and_then(|()| d.publish()));
             done.map(|()| json!({})).map_err(Failure::from)
         }
         _ => {
@@ -905,6 +983,23 @@ fn copy_databases(from: &Path, to: &Path) -> Res {
     Ok(())
 }
 
+/// Packages that were being noted down when it was cut. Pacman cannot do anything with them there, and they are installed again.
+fn drop_unwritten(local: &Path, names: &[String]) -> Res {
+    for f in fs::read_dir(local).map_err(|e| fail(local, e))?.flatten() {
+        let dir = f.path();
+        // `files` is empty in the packages that only bring others.
+        let whole = fs::metadata(dir.join("desc")).is_ok_and(|m| m.len() > 0) && dir.join("files").is_file();
+        let folder = f.file_name().to_string_lossy().into_owned();
+        // name-version-release
+        let name = folder.rsplitn(3, '-').nth(2).unwrap_or_default();
+        if dir.is_dir() && !whole && names.iter().any(|n| n == name) {
+            note(&format!("sin terminar de anotar: {}", dir.display()));
+            fs::remove_dir_all(&dir).map_err(|e| fail(&dir, e))?;
+        }
+    }
+    Ok(())
+}
+
 /// What the system had, to put it back if nothing gets installed.
 struct Previous {
     lists: PathBuf,
@@ -942,15 +1037,6 @@ fn keyrings() -> Vec<PathBuf> {
         all.filter(ours).max_by_key(|p| fs::metadata(p).and_then(|m| m.modified()).ok())
     };
     ["archlinux-keyring-", "liminal-keyring-"].into_iter().filter_map(newest).collect()
-}
-
-fn with_multilib(conf: &str) -> String {
-    if conf.lines().any(|l| l.trim() == "[multilib]") {
-        return conf.into();
-    }
-    let section = "[multilib]\nInclude = /etc/pacman.d/mirrorlist";
-    let off = "#[multilib]\n#Include = /etc/pacman.d/mirrorlist";
-    if conf.contains(off) { conf.replacen(off, section, 1) } else { format!("{}\n\n{section}\n", conf.trim_end()) }
 }
 
 /// Our end and the one of the program. So wide that no list is cut in several lines.
@@ -1024,8 +1110,8 @@ mod tests {
 
     #[test]
     fn repository() {
-        let on = with_multilib("[core]\nInclude = x\n\n#[multilib]\n#Include = /etc/pacman.d/mirrorlist\n");
+        let on = crate::cards::with_multilib("[core]\nInclude = x\n\n#[multilib]\n#Include = /etc/pacman.d/mirrorlist\n");
         assert!(on.contains("\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n"));
-        assert_eq!(with_multilib(&on), on);
+        assert_eq!(crate::cards::with_multilib(&on), on);
     }
 }

@@ -111,6 +111,12 @@ fn same_build(share: &Path, state: &Path) -> bool {
     read(share).is_none_or(|new| read(state).is_some_and(|old| old == new))
 }
 
+/// The interface in use is not the one of the package: it was updated, or the system went back to an earlier copy.
+/// It changes the next time that the session starts.
+pub fn outdated() -> bool {
+    state_dir().join("installed").is_file() && !same_build(&share(), &state_dir())
+}
+
 fn save_build() -> Res {
     match fs::read_to_string(share().join("build")) {
         Ok(build) => write(&state_dir().join("build"), build),
