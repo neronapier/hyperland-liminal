@@ -25,11 +25,12 @@ Item {
         clip: true
         anchors.fill: parent
         anchors.margins: Appearance.rounding.small
-        contentHeight: height
+        contentHeight: flow.height
         contentWidth: flow.implicitWidth
         Flow {
             id: flow
-            height: flickable.height
+            // In a very low screen the longest category does not fit, and it scrolls
+            height: Math.max(flickable.height, ...[...flow.children].map(c => c.implicitHeight))
             flow: Flow.TopToBottom
             spacing: 10 * root.fit
             Repeater {
@@ -43,13 +44,17 @@ Item {
         }
     }
 
-    MouseArea { // The wheel moves it sideways
+    MouseArea { // The wheel moves it sideways, after what is left below
         anchors.fill: flickable
         acceptedButtons: Qt.NoButton
         onWheel: wheel => {
             const delta = wheel.angleDelta.x || wheel.angleDelta.y;
             const end = Math.max(0, flickable.contentWidth - flickable.width);
-            flickable.contentX = Math.max(0, Math.min(flickable.contentX - delta, end));
+            const bottom = Math.max(0, flickable.contentHeight - flickable.height);
+            if (delta < 0 ? flickable.contentY < bottom : flickable.contentX <= 0)
+                flickable.contentY = Math.max(0, Math.min(flickable.contentY - delta, bottom));
+            else
+                flickable.contentX = Math.max(0, Math.min(flickable.contentX - delta, end));
         }
     }
 
