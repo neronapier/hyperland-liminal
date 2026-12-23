@@ -34,6 +34,8 @@ un argumento opcional: `liminal-setup data en`. Un idioma desconocido se trata c
     {"op":"delete","part":"/dev/vda4"},
     {"op":"create","start":0,"size":0,"fs":"btrfs","mount":"/","label":"","encrypt":false},  // bytes
     {"op":"use","part":"/dev/vda1","format":false,"fs":"fat32","mount":"/boot","label":""}   // edita o monta una que existe
+    // Hace falta una raíz («/», al menos 18 GiB, formateada) y una fat32 en «/boot» de 300 MiB o más. Con GRUB también vale una
+    // fat32 en «/efi» o «/boot/efi» si el núcleo queda en ext4 o btrfs sin cifrar. La memoria de intercambio: fs y mount «swap».
   ],
   "fs": "btrfs",         // btrfs | ext4 | xfs | f2fs, para la raíz
   "bootloader": "limine",// limine | systemd-boot | grub
@@ -78,4 +80,5 @@ El motor escribe las entradas; el aspecto sale de la imagen del sistema, si est�
 arranque (`/etc/mkinitcpio.conf.d/liminal.conf`) y se arranca con `splash`.
 
 Los menús nombran siempre `vmlinuz-linux` e `initramfs-linux.img`, que pacman sustituye al actualizar el núcleo. Unos «hooks» en
-`/etc/pacman.d/hooks` ponen al día el propio gestor. Windows se arranca desde su partición EFI, en la que nunca se escribe.
+`/etc/pacman.d/hooks` ponen al día el propio gestor. Windows se arranca desde su propia partición EFI, en la que solo se
+escribe si en el modo manual se elige como partición de arranque; aun entonces, sin tocar sus archivos.

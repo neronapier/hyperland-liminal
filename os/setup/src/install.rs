@@ -109,6 +109,8 @@ pub fn cancel() -> Res {
 
 pub fn run(a: &Answers) -> Res {
     prepare()?;
+    // Before being findable, so that nobody can stop it without cleaning.
+    sys::catch_signals();
     let busy = || t("ya hay una instalación en marcha", "an installation is already running");
     let mut lock = lock(false)?.ok_or_else(busy)?;
     let mut note = || -> std::io::Result<()> {
@@ -118,7 +120,6 @@ pub fn run(a: &Answers) -> Res {
         lock.flush()
     };
     note().map_err(|e| format!("{LOCK}: {e}"))?;
-    sys::catch_signals();
     sys::start_log()?;
     // From here on, a failure leaves details in the log.
     let done = steps(a);
@@ -132,7 +133,7 @@ pub fn run(a: &Answers) -> Res {
         drop(lock);
         std::process::exit(1);
     }
-    say(json!({ "percent": 100 }));
+    progress(1.0);
     say(json!({ "done": true, "warnings": warnings() }));
     Ok(())
 }

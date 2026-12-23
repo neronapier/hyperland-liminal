@@ -185,6 +185,7 @@ pub fn format(l: &Layout, password: &str) -> Res<Vec<Volume>> {
         }
         v.push(volume);
     }
+    cmd("udevadm", &["settle", "--timeout=30"])?;
     v.sort_by_key(|v| (!v.used.mount.starts_with('/'), v.used.mount.trim_end_matches('/').matches('/').count()));
     Ok(v)
 }
@@ -269,7 +270,7 @@ pub fn mount(volumes: &[Volume]) -> Res {
         let mut create = v.used.mount == "/" && v.used.fs == "btrfs";
         for l in lines(v, volumes) {
             if create {
-                cmd("mount", &[&v.device, ROOT])?;
+                cmd("mount", &["-t", "btrfs", &v.device, ROOT])?;
                 for (name, _) in VOLUMES {
                     cmd("btrfs", &["subvolume", "create", &format!("{ROOT}/{name}")])?;
                 }

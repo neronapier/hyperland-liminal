@@ -180,7 +180,7 @@ impl<'a> Job<'a> {
                     signal_group(child.id(), libc::SIGTERM);
                     Instant::now()
                 });
-                if since.elapsed() > Duration::from_secs(8) {
+                if since.elapsed() > Duration::from_secs(4) {
                     signal_group(child.id(), libc::SIGKILL);
                 }
             }
