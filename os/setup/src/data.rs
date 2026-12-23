@@ -1,5 +1,5 @@
 //! What the window offers.
-use crate::{Res, boot, disks, extras, sys::ask, ui};
+use crate::{Res, boot, cards, disks, extras, sys::ask, ui};
 use serde_json::{Value, json};
 use std::{collections::HashMap, fs, path::Path};
 
@@ -214,47 +214,14 @@ fn ram() -> u64 {
     kib.unwrap_or(0) * 1024
 }
 
+/// The kinds are the ones that the window knows: `nvidia`, `nvidia-legacy`, `amd`, `intel` and `other`.
 fn gpus() -> Vec<Value> {
     let names = ask("lspci", &["-Dmm"]).unwrap_or_default();
-    let mut v = vec![];
-    for dir in fs::read_dir("/sys/bus/pci/devices").into_iter().flatten().flatten() {
-        let hex = |f: &str| {
-            let t = fs::read_to_string(dir.path().join(f)).ok()?;
-            u32::from_str_radix(t.trim().trim_start_matches("0x"), 16).ok()
-        };
-        let (Some(class), Some(vendor), Some(device)) = (hex("class"), hex("vendor"), hex("device")) else { continue };
-        if class >> 16 == 3 {
-            let slot = dir.file_name().to_string_lossy().into_owned();
-            v.push(json!({ "name": gpu_name(&names, &slot), "driver": driver(vendor, device) }));
-        }
-    }
-    v
+    cards().iter().map(|c| json!({ "name": cards::name(&names, &c.slot), "driver": c.kind() })).collect()
 }
 
-/// The open modules of NVIDIA start at Turing (2018), whose identifiers are the first above these.
-pub fn driver(vendor: u32, device: u32) -> &'static str {
-    match vendor {
-        0x10de if device >= 0x1e00 => "nvidia",
-        0x10de => "nvidia-legacy",
-        0x1002 | 0x1022 => "amd",
-        0x8086 => "intel",
-        _ => "other",
-    }
-}
-
-/// The kinds of graphics card there are.
-pub fn drivers() -> Vec<String> {
-    gpus().iter().filter_map(|g| g["driver"].as_str().map(str::to_owned)).collect()
-}
-
-/// `0000:01:00.0 "VGA compatible controller" "NVIDIA Corporation" "TU117M [GeForce GTX 1650 Mobile]" …`
-fn gpu_name(lspci: &str, slot: &str) -> String {
-    let fields: Vec<&str> = lspci.lines().find(|l| l.starts_with(slot)).map(|l| l.split('"').collect()).unwrap_or_default();
-    let (vendor, model) = (fields.get(3).copied().unwrap_or_default(), fields.get(5).copied().unwrap_or_default());
-    let inside = |s: &str| s.rsplit_once('[').and_then(|(_, r)| r.split(']').next()).map(str::to_owned);
-    let vendor = inside(vendor)
-        .unwrap_or_else(|| vendor.split(',').next().unwrap_or_default().trim_end_matches(" Corporation").to_owned());
-    format!("{} {}", vendor.split('/').next().unwrap_or_default(), inside(model).unwrap_or(model.into())).trim().to_owned()
+pub fn cards() -> Vec<cards::Card> {
+    cards::read(Path::new(cards::DEVICES))
 }
 
 pub fn data() -> Res<Value> {
@@ -349,15 +316,6 @@ mod tests {
             (Some(-12.05), Some(-77.05), Some("PE"))
         );
         assert_eq!((v[1]["lat"].as_f64(), v[1]["lon"].as_f64()), (Some(-69.0061), Some(39.59)));
-    }
-
-    #[test]
-    fn cards() {
-        let l = "0000:01:00.0 \"VGA compatible controller\" \"NVIDIA Corporation\" \"TU117M [GeForce GTX 1650 Mobile / Max-Q]\" -ra1\n0000:06:00.0 \"VGA compatible controller\" \"Advanced Micro Devices, Inc. [AMD/ATI]\" \"Renoir\" -rc6\n";
-        assert_eq!(gpu_name(l, "0000:01:00.0"), "NVIDIA GeForce GTX 1650 Mobile / Max-Q");
-        assert_eq!(gpu_name("00:01.0 \"VGA\" \"Red Hat, Inc.\" \"Virtio GPU\"", "00:01.0"), "Red Hat Virtio GPU");
-        assert_eq!(gpu_name(l, "0000:06:00.0"), "AMD Renoir");
-        assert_eq!((driver(0x10de, 0x1f9d), driver(0x10de, 0x1b80), driver(0x1af4, 1)), ("nvidia", "nvidia-legacy", "other"));
     }
 
     #[test]
