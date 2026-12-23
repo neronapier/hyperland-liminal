@@ -1,0 +1,14 @@
+# Lleva a cada usuario la interfaz del paquete «liminal» que haya instalado, sea más nueva o, al volver a una copia
+# del sistema, más antigua. Lo que el usuario haya modificado se conserva. La sesión no empieza hasta que acaba.
+[Unit]
+Description=Umbra files for this version
+DefaultDependencies=no
+Before=basic.target
+After=liminal-account.service
+ConditionUser=!@system
+ConditionPathExists=%h/.local/state/hyperland-liminal/installed
+
+[Service]
+Type=oneshot
+TimeoutStartSec=60
+ExecStart=/usr/bin/liminal update --if-new --force

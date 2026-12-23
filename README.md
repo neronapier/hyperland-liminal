@@ -4,7 +4,7 @@ Configuración de escritorio para [Hyprland](https://hyprland.org) en Arch Linux
 
 Es una versión modificada de [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland) (illogical-impulse), a partir del commit `21733c3`. La mayor parte del trabajo es del proyecto original; aquí se corrigen algunos fallos, las herramientas pasan a Rust, se simplifica la instalación en Arch y se añade información de la GPU. No es un proyecto oficial de end-4.
 
-Umbra es también el escritorio de Liminal OS. Antes se llamaba hyperland-liminal, nombre que conservan el repositorio y algunas carpetas.
+Umbra es también el escritorio de [Liminal OS](docs/liminal-os.md). Antes se llamaba hyperland-liminal, nombre que conservan el repositorio y algunas carpetas.
 
 Web: <https://liminal.mi-aula.com> · [English](README.en.md)
 

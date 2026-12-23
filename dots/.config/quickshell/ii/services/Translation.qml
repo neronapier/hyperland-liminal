@@ -94,8 +94,11 @@ Singleton {
         // Special cases
         if (!text) return "";
         var key = text.toString();
-        if (root.isLoading || (!root?.translations?.hasOwnProperty(key) && !root?.generatedTranslations?.hasOwnProperty(key)))
-            return key;
+        if (root.isLoading || (!root?.translations?.hasOwnProperty(key) && !root?.generatedTranslations?.hasOwnProperty(key))) {
+            // The files have the texts without the spaces around them.
+            const inner = key.trim();
+            return inner === key || inner === "" ? key : key.replace(inner, () => root.tr(inner));
+        }
         
         // Normal cases
         var translation = root.translations[key] || root.generatedTranslations[key] || key;
