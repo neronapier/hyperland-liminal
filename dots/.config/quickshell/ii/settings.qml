@@ -69,7 +69,7 @@ ApplicationWindow {
 
     visible: true
     onClosing: Qt.quit()
-    title: "hyperland-liminal"
+    title: Translation.tr("Settings")
 
     Component.onCompleted: {
         MaterialThemeLoader.reapplyTheme()

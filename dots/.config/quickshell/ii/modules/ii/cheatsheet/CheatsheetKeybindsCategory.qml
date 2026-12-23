@@ -15,7 +15,8 @@ Column {
     required property string categoryName
     readonly property bool isCategorized: categoryName?.length > 0
     property int maxBindWidth: 0
-    property real columnSpacing: 40
+    property real fit: 1 // Reduces the letters and the gaps
+    property real columnSpacing: 12 * fit
     property real titleSpacing: 7
 
     // Excellent symbol explaination and source :
@@ -60,17 +61,38 @@ Column {
         "Page_↑/↓": "⇞/⇟",
     })
 
+    readonly property var titles: ({
+        "": Translation.tr("Other shortcuts"),
+        "App": Translation.tr("Apps"),
+        "Media": Translation.tr("Media"),
+        "Screen": Translation.tr("Screen"),
+        "Session": Translation.tr("Session"),
+        "Shell": Translation.tr("Shell"),
+        "Utilities": Translation.tr("Utilities"),
+        "Window": Translation.tr("Windows"),
+        "Workspace": Translation.tr("Workspaces")
+    })
+
     property var keyBlacklist: ["SUPER_L", "SUPER_R"]
     property var keySubstitutions: Object.assign({
         "Super": "",
         "mouse_up": "Scroll ↓",    // ikr, weird
         "mouse_down": "Scroll ↑",  // trust me bro
-        "mouse:272": "LMB",
-        "mouse:273": "RMB",
+        "mouse:272": Translation.tr("Left click"),
+        "mouse:273": Translation.tr("Right click"),
         "mouse:275": "MouseBack",
         "Slash": "/",
         "Hash": "#",
-        "Return": "Enter",
+        "Return": Translation.tr("Enter"),
+        "Period": ".",
+        "Minus": "-",
+        "Equal": "=",
+        "Space": Translation.tr("Space"),
+        "Print": Translation.tr("Print Screen"),
+        "Delete": Translation.tr("Delete key"),
+        "Escape": Translation.tr("Esc"),
+        "Page_Up": Translation.tr("Page Up"),
+        "Page_Down": Translation.tr("Page Down"),
         // "Shift": "",
       },
       !!Config.options.cheatsheet.superKey ? {
@@ -99,8 +121,8 @@ Column {
     spacing: titleSpacing
 
     StyledText {
-        text: root.isCategorized ? root.categoryName : "Uncategorized"
-        font.pixelSize: Appearance.font.pixelSize.title
+        text: root.titles[root.categoryName] ?? root.categoryName
+        font.pixelSize: Math.round(Appearance.font.pixelSize.title * root.fit)
     }
 
     function hasDescription(bind) {
@@ -132,8 +154,8 @@ Column {
 
     function transformKey(key) {
         const replaced = root.keySubstitutions[key] || key;
-        const denumbered = replaced.replace("1", "<Number>");
-        const dedirectioned = denumbered.replace("Left", "<Direction>");
+        const denumbered = replaced === "1" ? "1 … 0" : replaced;
+        const dedirectioned = denumbered.replace("Left", root.categoryName === "Workspace" ? "← →" : "← ↑ ↓ →");
         return dedirectioned;
     }
 
@@ -171,7 +193,7 @@ Column {
         property string categoryName: ""
 
         Row {
-            spacing: 16
+            spacing: 16 * root.fit
             Row {
                 id: modRow
                 Component.onCompleted: root.maxBindWidth = Math.max(root.maxBindWidth, implicitWidth)
@@ -187,7 +209,7 @@ Column {
                     delegate: KeyboardKey {
                         required property var modelData
                         key: root.transformKey(modelData)
-                        pixelSize: Config.options.cheatsheet.fontSize.key
+                        pixelSize: Math.round(Config.options.cheatsheet.fontSize.key * root.fit)
                     }
                 }
                 StyledText {
@@ -201,7 +223,7 @@ Column {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: !keyBlacklist.includes(bindLine.keyData.key)
                     key: root.transformKey(bindLine.keyData.key)
-                    pixelSize: Config.options.cheatsheet.fontSize.key
+                    pixelSize: Math.round(Config.options.cheatsheet.fontSize.key * root.fit)
                     color: Appearance.colors.colOnLayer0
                 }
             }
@@ -213,8 +235,8 @@ Column {
                     id: commentText
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
-                    font.pixelSize: Config.options.cheatsheet.fontSize.comment || Appearance.font.pixelSize.smaller
-                    text: root.transformDescription(bindLine.keyData, bindLine.categoryName)
+                    font.pixelSize: Math.round((Config.options.cheatsheet.fontSize.comment || Appearance.font.pixelSize.smaller) * root.fit)
+                    text: Translation.tr(root.transformDescription(bindLine.keyData, bindLine.categoryName).trim())
                 }
             }
         }

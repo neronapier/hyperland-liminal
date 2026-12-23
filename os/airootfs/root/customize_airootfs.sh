@@ -2,22 +2,6 @@
 # Lo ejecuta mkarchiso dentro del sistema de la ISO, y luego lo borra.
 set -euo pipefail
 
-# De Arch es un enlace que pertenece a «filesystem»: no puede ir en airootfs.
-rm -f /etc/os-release
-cat > /etc/os-release <<'EOF'
-NAME="Liminal OS"
-PRETTY_NAME="Liminal OS"
-ID=liminal
-ID_LIKE=arch
-BUILD_ID=rolling
-ANSI_COLOR="38;2;190;202;184"
-HOME_URL="https://liminal.mi-aula.com/"
-DOCUMENTATION_URL="https://github.com/neronapier/hyperland-liminal"
-SUPPORT_URL="https://github.com/neronapier/hyperland-liminal/issues"
-BUG_REPORT_URL="https://github.com/neronapier/hyperland-liminal/issues"
-LOGO=archlinux-logo
-EOF
-
 sed -i 's/^#\(\(en_US\|es_ES\|es_MX\|es_PE\)\.UTF-8\)/\1/' /etc/locale.gen
 locale-gen
 # Sin hora local, systemd-firstboot se para a preguntar en cada arranque.

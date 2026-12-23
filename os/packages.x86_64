@@ -12,6 +12,7 @@ man-db
 zram-generator
 # Escritorio
 liminal
+liminal-os
 sddm
 firefox
 kate

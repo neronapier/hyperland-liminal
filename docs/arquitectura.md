@@ -68,14 +68,15 @@ En `~/.local/state/hyperland-liminal`:
 
 ## Nombres internos
 
-El proyecto se llama hyperland-liminal, pero conserva estos nombres del original:
+El proyecto se llama Umbra, pero conserva estos nombres, del original y de antes de llamarse así:
 
 | Nombre | Dónde |
 |:--|:--|
 | `ii` | `~/.config/quickshell/ii`, la orden `qs -c ii` y la familia de paneles predeterminada |
-| `illogical-impulse` | `~/.config/illogical-impulse`, con los ajustes y las indicaciones de IA propias |
+| `illogical-impulse` | `~/.config/illogical-impulse`, con los ajustes y las indicaciones de IA propias, y el atributo de las claves en el llavero |
+| `hyperland-liminal` | El repositorio, `/usr/share/hyperland-liminal` y `~/.local/state/hyperland-liminal` |
 
-Se mantienen por compatibilidad: muchos archivos dependen de esas rutas, permite conservar los ajustes de una instalación previa del original y facilita comparar e incorporar sus cambios. Por eso **no se puede tener a la vez** la interfaz del original y esta en el mismo usuario.
+Se mantienen por compatibilidad: muchos archivos dependen de esas rutas, permite conservar los ajustes de una instalación previa, del original o de este proyecto, y facilita comparar e incorporar sus cambios. Por eso **no se puede tener a la vez** la interfaz del original y esta en el mismo usuario.
 
 ## Lenguajes
 

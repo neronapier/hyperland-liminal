@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>hyperland-liminal: escritorio Hyprland para Arch Linux</title>
+<title>Umbra: escritorio Hyprland para Arch Linux</title>
 <meta name="description" content="Escritorio Hyprland libre para Arch Linux con shell en Quickshell y colores Material You tomados del fondo. Derivado corregido de illogical-impulse.">
 <link rel="canonical" href="https://liminal.mi-aula.com/">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="es_ES">
-<meta property="og:title" content="hyperland-liminal: escritorio Hyprland para Arch Linux">
+<meta property="og:title" content="Umbra: escritorio Hyprland para Arch Linux">
 <meta property="og:description" content="Escritorio Hyprland libre para Arch Linux con shell en Quickshell y colores Material You tomados del fondo. Derivado corregido de illogical-impulse.">
 <meta property="og:image" content="https://liminal.mi-aula.com/assets/share.jpg">
 <meta property="og:image:width" content="1200">
@@ -24,7 +24,7 @@
 <body>
 <a class="skip" href="#contenido">Saltar al contenido</a>
 <header class="nav"><div class="wrap">
-<a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 3h26v26H3zM9 10h14v13H9z" fill="none" stroke="#cdbd87" stroke-width="2"/><path d="M13.500 14h5v5h-5z" fill="#fdf7cb"/></svg>hyperland-liminal</a>
+<a class="brand" href="/"><svg viewBox="0 0 64 64" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M8 4h48v32a24 24 0 0 1-48 0zM28 4v28a10 10 0 0 0 20 0V4z"/></svg>Umbra</a>
 <nav aria-label="Principal"><a href="/#escritorio" class="opt">Escritorio</a><a href="/#atajos" class="opt">Atajos</a><a href="/#cambios" class="opt">Cambios</a><a href="/guia.html">Guía</a><a href="https://github.com/neronapier/hyperland-liminal">GitHub</a></nav>
 </div></header>
 <main id="contenido">
@@ -32,7 +32,7 @@
 <picture class="hero__bg"><source media="(max-width: 1023px)" srcset="/assets/img/pasillo-movil-900.webp"><img src="/assets/img/pasillo-1600.webp" srcset="/assets/img/pasillo-1600.webp 1600w, /assets/img/pasillo-2560.webp 2560w" sizes="100vw" width="2560" height="1440" alt="" fetchpriority="high"></picture>
 <div class="wrap">
 <h1>Escritorio Hyprland para Arch Linux</h1>
-<p class="hero__lead">hyperland-liminal instala barra, paneles, buscador y ajustes hechos con Quickshell, y toma los colores de tu fondo de pantalla. Es una versión corregida de illogical-impulse, de end-4, gratis y con licencia GPL-3.0.</p>
+<p class="hero__lead">Umbra instala barra, paneles, buscador y ajustes hechos con Quickshell, y toma los colores de tu fondo de pantalla. Es una versión corregida de illogical-impulse, de end-4, gratis y con licencia GPL-3.0.</p>
 <div class="cmd"><code>bash -c &quot;$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)&quot;</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar comando</span></button></div>
 <p class="hero__more"><a href="/guia.html">Leer la guía de instalación</a></p>
 </div>
@@ -62,13 +62,13 @@
 </div></section>
 
 <section class="sec dark" id="atajos" style="--bg:#35412f"><div class="wrap">
-<div class="head"><h2>Atajos de teclado</h2><p class="soft">Estos doce cubren el uso diario. Dentro del escritorio, <span class="kb"><kbd>Super</kbd> + <kbd>/</kbd></span> abre la lista completa.</p></div>
+<div class="head"><h2>Atajos de teclado</h2><p class="soft">Estos doce cubren el uso diario. Dentro del escritorio, <span class="kb"><kbd>Super</kbd> + <kbd>F1</kbd></span> abre la lista completa.</p></div>
 <dl class="keys">
 <div><dt>Buscar y abrir aplicaciones</dt><dd><span class="kb"><kbd>Super</kbd></span></dd></div>
 <div><dt>Vista general de escritorios</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>Tab</kbd></span></dd></div>
 <div><dt>Panel lateral derecho</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>N</kbd></span></dd></div>
 <div><dt>Panel lateral izquierdo</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>A</kbd></span></dd></div>
-<div><dt>Lista completa de atajos</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>/</kbd></span></dd></div>
+<div><dt>Lista completa de atajos</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>F1</kbd></span></dd></div>
 <div><dt>Ajustes</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>I</kbd></span></dd></div>
 <div><dt>Cambiar el fondo de pantalla</dt><dd><span class="kb"><kbd>Ctrl</kbd> + <kbd>Super</kbd> + <kbd>T</kbd></span></dd></div>
 <div><dt>Historial del portapapeles</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>V</kbd></span></dd></div>
@@ -81,11 +81,11 @@
 
 <section class="sec lit" id="cambios" style="--bg:var(--khaki)"><div class="wrap">
 <div class="head"><h2>Instalación sin AUR y sin compilar</h2><p class="soft">La interfaz es la de illogical-impulse, en el commit 21733c3. Esto es lo que cambia al instalarla y en los programas que usa por debajo.</p></div>
-<table class="diff"><thead><tr><th scope="col"><span class="vh">Parte</span></th><th scope="col">illogical-impulse</th><th scope="col">hyperland-liminal</th></tr></thead><tbody>
-<tr><th scope="row">Quickshell</th><td data-l="illogical-impulse">Se compila durante la instalación</td><td data-l="hyperland-liminal">Llega compilado desde el repositorio oficial «extra»</td></tr>
-<tr><th scope="row">Paquetes que Arch no incluye</th><td data-l="illogical-impulse">Se obtienen de AUR con yay</td><td data-l="hyperland-liminal">Se descargan ya preparados de las publicaciones del proyecto y se comprueba su SHA-256</td></tr>
-<tr><th scope="row">Herramientas propias</th><td data-l="illogical-impulse">Scripts de Python y Bash, con 33 bibliotecas de Python</td><td data-l="hyperland-liminal">Un programa en Rust, liminal. La interfaz sigue en QML y la configuración, en Lua</td></tr>
-<tr><th scope="row">Desinstalación</th><td data-l="illogical-impulse">Borra todos los archivos de la lista de instalados</td><td data-l="hyperland-liminal">Borra solo los que no has modificado</td></tr>
+<table class="diff"><thead><tr><th scope="col"><span class="vh">Parte</span></th><th scope="col">illogical-impulse</th><th scope="col">Umbra</th></tr></thead><tbody>
+<tr><th scope="row">Quickshell</th><td data-l="illogical-impulse">Se compila durante la instalación</td><td data-l="Umbra">Llega compilado desde el repositorio oficial «extra»</td></tr>
+<tr><th scope="row">Paquetes que Arch no incluye</th><td data-l="illogical-impulse">Se obtienen de AUR con yay</td><td data-l="Umbra">Se descargan ya preparados de las publicaciones del proyecto y se comprueba su SHA-256</td></tr>
+<tr><th scope="row">Herramientas propias</th><td data-l="illogical-impulse">Scripts de Python y Bash, con 33 bibliotecas de Python</td><td data-l="Umbra">Un programa en Rust, liminal. La interfaz sigue en QML y la configuración, en Lua</td></tr>
+<tr><th scope="row">Desinstalación</th><td data-l="illogical-impulse">Borra todos los archivos de la lista de instalados</td><td data-l="Umbra">Borra solo los que no has modificado</td></tr>
 </tbody></table>
 </div></section>
 
@@ -117,7 +117,7 @@
 </div></section>
 </main>
 <div class="end lit"><section class="wrap" id="instalar">
-<h2>Instalar hyperland-liminal</h2>
+<h2>Instalar Umbra</h2>
 <p>Ejecuta el comando con tu usuario, sin sudo. Pregunta antes de copiar los archivos y antes de cambiar el sistema.</p>
 <div class="cmd"><code>bash -c &quot;$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)&quot;</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar comando</span></button></div>
 <dl class="opts">
@@ -128,7 +128,7 @@
 <div class="row"><a class="btn" href="/guia.html">Leer la guía</a><a class="btn btn--line" href="https://github.com/neronapier/hyperland-liminal">Ver el código en GitHub</a></div>
 </section>
 <footer class="foot"><div class="wrap">
-<p>hyperland-liminal es software libre con licencia GPL-3.0. Deriva de <a href="https://github.com/end-4/dots-hyprland">illogical-impulse, de end-4</a>.</p>
+<p>Umbra es software libre con licencia GPL-3.0. Deriva de <a href="https://github.com/end-4/dots-hyprland">illogical-impulse, de end-4</a>.</p>
 <ul><li><a class="tap" href="https://github.com/neronapier/hyperland-liminal">Código fuente</a></li><li><a class="tap" href="https://github.com/neronapier/hyperland-liminal/blob/main/LICENSE">Licencia</a></li></ul>
 </div></footer></div>
 <div id="estado" class="vh" role="status"></div>

@@ -3,7 +3,7 @@ _repo=$(realpath "${BASH_SOURCE[0]%/*}/../..")
 pkgname=liminal
 pkgver=$(sed -n 's/^version = "\(.*\)"/\1/p' "$_repo/rust/Cargo.toml")
 pkgrel=1
-pkgdesc='hyperland-liminal: Hyprland and Quickshell desktop, installer and tools'
+pkgdesc='Umbra: Hyprland and Quickshell desktop, installer and tools'
 arch=(x86_64)
 url='https://github.com/neronapier/hyperland-liminal'
 license=('GPL-3.0-or-later AND Apache-2.0 AND MIT AND LGPL-3.0-or-later')
@@ -70,5 +70,8 @@ package() {
   ln -s ../conf.avail/60-liminal-nerd-font.conf "$pkgdir/usr/share/fontconfig/conf.default/"
   install -d "$pkgdir/etc/fonts/conf.d"
   ln -s /usr/share/fontconfig/conf.default/60-liminal-nerd-font.conf "$pkgdir/etc/fonts/conf.d/"
+  install -Dm644 "$_repo/packages/liminal/umbra.desktop" -t "$pkgdir/usr/share/applications/"
+  install -Dm644 "$_repo/packages/liminal-os/marca/umbra-app.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/umbra.svg"
+  install -Dm644 "$_repo/packages/liminal-os/marca/umbra-symbolic.svg" -t "$pkgdir/usr/share/icons/hicolor/symbolic/apps/"
   install -Dm644 "$_repo/LICENSE" "$_repo"/licenses/* -t "$pkgdir/usr/share/licenses/$pkgname/"
 }

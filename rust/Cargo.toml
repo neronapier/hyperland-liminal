@@ -3,7 +3,7 @@ name = "liminal"
 version = "0.2.1"
 edition = "2024"
 license = "GPL-3.0-or-later"
-description = "Herramienta de hyperland-liminal: instalador, colores y utilidades del escritorio"
+description = "Herramienta de Umbra: instalador, colores y utilidades del escritorio"
 repository = "https://github.com/neronapier/hyperland-liminal"
 
 [dependencies]

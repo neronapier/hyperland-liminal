@@ -58,6 +58,7 @@ Singleton {
 
             // Update the distroIcon property based on distroId
             switch (distroId) {
+                case "liminal": distroIcon = "liminal-symbolic"; break;
                 case "artix":
                 case "arch": distroIcon = "arch-symbolic"; break;
                 case "manjaro": distroIcon = "manjaro-symbolic"; break;

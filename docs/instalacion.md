@@ -108,7 +108,7 @@ De `liminal install`:
 1. Cierra la sesión. Así se aplican también los grupos nuevos.
 2. En la pantalla de acceso elige **Hyprland**. **No elijas la sesión UWSM.**
 3. En el primer inicio se aplica el fondo predeterminado y se abre la ventana de bienvenida.
-4. Pulsa `Super+/` para ver los atajos y `Super+I` para abrir los ajustes.
+4. Pulsa `Super+F1` para ver los atajos y `Super+I` para abrir los ajustes.
 
 `liminal doctor` comprueba programas, grupos, servicios y archivos.
 

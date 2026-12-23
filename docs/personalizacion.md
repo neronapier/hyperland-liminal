@@ -127,7 +127,7 @@ En `keybinds.lua`:
 hl.bind("SUPER + F9", hl.dsp.exec_cmd("firefox"), { description = "App: Firefox" })
 ```
 
-El texto anterior a los dos puntos es la categoría en la lista de `Super+/`.
+El texto anterior a los dos puntos es la categoría en la lista de `Super+F1`.
 
 ### Monitores
 

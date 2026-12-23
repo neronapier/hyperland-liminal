@@ -1,0 +1,3 @@
+#!/bin/sh
+# GRUB siempre escribe qué arranca. En gris oscuro casi no se nota, y la consola y los errores siguen leyéndose.
+echo 'set color_normal=dark-gray/black'

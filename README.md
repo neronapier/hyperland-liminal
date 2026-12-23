@@ -1,8 +1,10 @@
-# hyperland-liminal
+# Umbra
 
 Configuración de escritorio para [Hyprland](https://hyprland.org) en Arch Linux y derivadas, con barra, paneles laterales, buscador, ajustes y pantalla de bloqueo hechos con [Quickshell](https://quickshell.org).
 
 Es una versión modificada de [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland) (illogical-impulse), a partir del commit `21733c3`. La mayor parte del trabajo es del proyecto original; aquí se corrigen algunos fallos, las herramientas pasan a Rust, se simplifica la instalación en Arch y se añade información de la GPU. No es un proyecto oficial de end-4.
+
+Umbra es también el escritorio de Liminal OS. Antes se llamaba hyperland-liminal, nombre que conservan el repositorio y algunas carpetas.
 
 Web: <https://liminal.mi-aula.com> · [English](README.en.md)
 
@@ -26,7 +28,7 @@ La orden funciona en bash, zsh y fish. Descarga los paquetes de la [última publ
 
 Al terminar, cierra la sesión y elige **Hyprland** en la pantalla de acceso. **No elijas la sesión UWSM.**
 
-Dentro del escritorio, `Super` abre el buscador, `Super+/` muestra los atajos y `Super+Enter` abre la terminal.
+Dentro del escritorio, `Super` abre el buscador, `Super+F1` muestra los atajos y `Super+Enter` abre la terminal.
 
 ## Opciones
 
@@ -105,4 +107,4 @@ Borra solo los archivos instalados que no has modificado y propone revertir los 
 - [end-4/rounded-polygon-qmljs](https://github.com/end-4/rounded-polygon-qmljs): formas de Material Design, Apache-2.0. Se incluye en `dots/.config/quickshell/ii/modules/common/widgets/shapes`.
 - Código portado, bibliotecas de Rust y paquetes de terceros: [licenses/README.md](licenses/README.md).
 
-hyperland-liminal se distribuye bajo la [GPL-3.0](LICENSE), igual que el original. **Esta es una versión modificada: los cambios se hicieron el 22 de diciembre de 2026** y se describen en el [CHANGELOG](CHANGELOG.md). Se ofrece sin garantía.
+Umbra se distribuye bajo la [GPL-3.0](LICENSE), igual que el original. **Esta es una versión modificada: los cambios se hicieron el 22 de diciembre de 2026** y se describen en el [CHANGELOG](CHANGELOG.md). Se ofrece sin garantía.

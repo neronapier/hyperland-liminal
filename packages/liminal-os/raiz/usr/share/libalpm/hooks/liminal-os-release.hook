@@ -1,0 +1,12 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Path
+# El de Arch llega con «filesystem» y dejaría el sistema con su nombre y su logotipo.
+Target = usr/lib/os-release
+Target = usr/share/liminal-os/os-release
+
+[Action]
+Description = Setting the name of the system...
+When = PostTransaction
+Exec = /usr/bin/ln -sf ../usr/share/liminal-os/os-release /etc/os-release
