@@ -620,5 +620,8 @@
   "The AI wants to change an option": "The AI wants to change an option",
   "The AI wants to run this command": "The AI wants to run this command",
   "Option": "Option",
-  "It would be": "It would be"
+  "It would be": "It would be",
+  "The AI has switched to search mode to continue with this request": "The AI has switched to search mode to continue with this request",
+  "The AI wants to read the settings of the desktop": "The AI wants to read the settings of the desktop",
+  "They will be sent to %1 (%2), without passwords, folders, addresses nor your city": "They will be sent to %1 (%2), without passwords, folders, addresses nor your city"
 }

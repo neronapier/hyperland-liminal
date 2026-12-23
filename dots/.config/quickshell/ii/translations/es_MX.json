@@ -764,5 +764,8 @@
   "The AI wants to change an option": "La IA quiere cambiar una opción",
   "The AI wants to run this command": "La IA quiere ejecutar esta orden",
   "Option": "Opción",
-  "It would be": "Pasaría a ser"
+  "It would be": "Pasaría a ser",
+  "The AI has switched to search mode to continue with this request": "La IA ha pasado al modo de búsqueda para seguir con esta petición",
+  "The AI wants to read the settings of the desktop": "La IA quiere leer los ajustes del escritorio",
+  "They will be sent to %1 (%2), without passwords, folders, addresses nor your city": "Se enviarán a %1 (%2), sin claves, carpetas, direcciones ni tu ciudad"
 }

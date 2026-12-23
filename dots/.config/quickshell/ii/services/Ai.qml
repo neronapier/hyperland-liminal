@@ -793,6 +793,12 @@ Singleton {
             return;
         }
 
+        if (request.settings !== undefined) {
+            addFunctionOutputMessage(request.name, request.settings);
+            requester.makeRequest();
+            return;
+        }
+
         const responseMessage = createFunctionOutputMessage(request.name, "", false);
         const id = idForMessage(responseMessage);
         root.messageIDs = [...root.messageIDs, id];
@@ -813,10 +819,31 @@ Singleton {
         return at;
     }
 
+    // They are run as commands, decide where files and searches go, protect the session or limit the AI itself
+    readonly property var reservedSettings: /^(apps|ai|policies|lock|networking|search|workSafety)(\.|$)|(^|\.)savePath$/
+
+    /** The settings that can leave the computer: without the reserved ones, nor what says who the user is or where. */
+    function shareable(value, path = "") {
+        if (root.reservedSettings.test(path)) return undefined;
+        if (Array.isArray(value)) return value.map(v => root.shareable(v, path)).filter(v => v !== undefined);
+        if (value !== null && typeof value === "object") {
+            const kept = {};
+            for (const k in value) {
+                const v = root.shareable(value[k], path ? `${path}.${k}` : k);
+                if (v !== undefined) kept[k] = v;
+            }
+            return kept;
+        }
+        if (typeof value !== "string") return value;
+        const personal = /(key|token|secret|password|user|city|path|url|source|text|systemprompt)[^.]*$/i.test(path);
+        // Folders, addresses of the web, of mail and of the network
+        const place = /(^|[\s"'=:])(~|\/|file:)|:\/\/|@|\d+\.\d+\.\d+\.\d+|([0-9a-f]{0,4}:){2,}/i.test(value);
+        return personal || place ? undefined : value;
+    }
+
     /** Why the AI cannot change an option, not even with permission. */
     function settingProblem(key: string): string {
-        // They are run as commands, decide where files and searches go, protect the session or limit the AI itself
-        if (/^(apps|ai|policies|lock|networking|search)(\.|$)|(^|\.)savePath$/.test(key))
+        if (root.reservedSettings.test(key))
             return Translation.tr("Only the user can change this option, in the settings: %1").arg(key);
         const value = root.settingValue(key);
         if (value === undefined || (value !== null && typeof value === "object" && !Array.isArray(value)))
@@ -849,12 +876,11 @@ Singleton {
             const modelId = root.currentModelId;
             root.currentTool = "search"
             root.postResponseHook = () => { root.currentTool = "functions" }
+            root.addMessage(Translation.tr("The AI has switched to search mode to continue with this request"), root.interfaceRole);
             addFunctionOutputMessage(name, Translation.tr("Switched to search mode. Continue with the user's request."))
             requester.makeRequest();
         } else if (name === "get_shell_config") {
-            const configJson = CF.ObjectUtils.toPlainObject(Config.options)
-            addFunctionOutputMessage(name, JSON.stringify(configJson));
-            requester.makeRequest();
+            root.askPermission(message, { name, settings: JSON.stringify(root.shareable(CF.ObjectUtils.toPlainObject(Config.options))) });
         } else if (name === "set_shell_config") {
             if (!args.key || !args.value) {
                 addFunctionOutputMessage(name, Translation.tr("Invalid arguments. Must provide `key` and `value`."));
