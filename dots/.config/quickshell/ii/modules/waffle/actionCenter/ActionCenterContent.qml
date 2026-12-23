@@ -29,6 +29,7 @@ WBarAttachedPanelContent {
 
         WPane {
             opacity: (MprisController.activePlayer != null && MprisController.isRealPlayer(MprisController.activePlayer)) ? 1 : 0
+            enabled: opacity > 0 // Tab would stop where nothing is seen
             Layout.fillWidth: true
             contentItem: MediaPaneContent {}
         }

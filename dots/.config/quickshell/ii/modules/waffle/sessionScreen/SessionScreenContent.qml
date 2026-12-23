@@ -112,21 +112,7 @@ Item {
         colBackgroundActive: Qt.lighter(Looks.darkColors.bg1Base, 1.1)
         colForeground: Looks.darkColors.fg
 
-        property bool keyboardDown: false
-
-        Keys.onPressed: event => {
-            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                keyboardDown = true;
-                event.accepted = true;
-            }
-        }
-        Keys.onReleased: event => {
-            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                keyboardDown = false;
-                root.clicked();
-                event.accepted = true;
-            }
-        }
+        focusOutline: false
 
         contentItem: WText {
             text: Translation.tr("Cancel")

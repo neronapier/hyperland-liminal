@@ -387,7 +387,7 @@ Singleton {
             }
 
             property JsonObject launcher: JsonObject {
-                property list<string> pinnedApps: [ "liminal-archivos", "kitty", "cmake-gui"]
+                property list<string> pinnedApps: [ "liminal-archivos", "kitty"]
             }
 
             property JsonObject light: JsonObject {

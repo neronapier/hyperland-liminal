@@ -11,9 +11,8 @@ TextField {
     verticalAlignment: Text.AlignVCenter
     color: Looks.colors.fg
 
-    palette {
-        active: Looks.colors.accent
-    }
+    selectionColor: Looks.colors.accent
+    selectedTextColor: Looks.colors.accentFg
 
     font {
         hintingPreference: Font.PreferDefaultHinting

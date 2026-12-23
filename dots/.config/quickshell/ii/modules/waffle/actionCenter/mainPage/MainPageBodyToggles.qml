@@ -45,6 +45,15 @@ Item {
         }
     }
 
+    // Tab stays in the page in sight
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_PageDown) root.increasePage();
+        else if (event.key === Qt.Key_PageUp) root.decreasePage();
+        else return;
+        event.accepted = true;
+        swipeView.currentItem?.nextItemInFocusChain()?.forceActiveFocus(Qt.TabFocusReason);
+    }
+
     clip: true
     SwipeView {
         id: swipeView
@@ -60,6 +69,7 @@ Item {
 
         orientation: Qt.Vertical
         clip: true
+        activeFocusOnTab: false // Its buttons are, not the list itself
         Synchronizer on currentIndex {
             property alias source: root.currentPage
         }

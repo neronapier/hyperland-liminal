@@ -51,7 +51,9 @@ Scope {
             Connections {
                 target: GlobalStates
                 function onSearchOpenChanged() {
-                    if (!GlobalStates.searchOpen)
+                    if (GlobalStates.searchOpen)
+                        content.open();
+                    else
                         content.close();
                 }
             }

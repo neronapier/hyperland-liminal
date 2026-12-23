@@ -83,6 +83,7 @@ BodyRectangle {
         implicitWidth: calendarView.buttonSize
         implicitHeight: calendarView.buttonSize
         radius: height / 2
+        focusPolicy: Qt.NoFocus // It does nothing yet
 
         required property int index
 
