@@ -28,8 +28,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-lim
 **1. Paquetes** (`install.sh`)
 
 - Descarga a una carpeta temporal los paquetes de la [última publicación](https://github.com/neronapier/hyperland-liminal/releases/latest) y su lista `SHA256SUMS`. Si alguno no coincide, termina sin instalar nada.
-- Actualiza el sistema con `sudo pacman -Syu`. No se puede omitir, porque Arch no admite actualizaciones parciales.
-- Instala los paquetes con `sudo pacman -U`. Las demás dependencias salen de los repositorios oficiales. Si vienes de illogical-impulse, `pacman` pregunta si quieres retirar los paquetes antiguos en conflicto: responde que sí.
+- Actualiza el sistema e instala los paquetes en una sola operación, con `sudo pacman -Syu`. No se puede omitir, porque Arch no admite actualizaciones parciales. Las demás dependencias salen de los repositorios oficiales. Si vienes de illogical-impulse, `pacman` pregunta si quieres retirar los paquetes antiguos en conflicto: responde que sí.
 
 Los paquetes propios son `liminal` y los que Arch no tiene en sus repositorios: `bibata-modern-classic`, `breeze-plus`, `darkly`, `microtex`, `mpvpaper`, `otf-space-grotesk`, `ttf-google-sans-flex`, `ttf-readex-pro`, `ttf-twemoji` y `wlogout`. No se usa AUR ni se compila nada en tu equipo.
 
@@ -63,7 +62,7 @@ Enumera las órdenes que faltan por hacer y pregunta «¿Hacerlos?». Son estas:
 | `~/.config/fontconfig` | Se sustituye entera |
 | `foot`, `fuzzel`, `kitty`, `Kvantum`, `matugen`, `mpv`, `wlogout`, `xdg-desktop-portal`, `zshrc.d` y `kde-material-you-colors`, en `~/.config` | Se sustituyen enteras |
 | `kdeglobals`, `dolphinrc`, `konsolerc`, `darklyrc`, `starship.toml` y los archivos `*-flags.conf` de Chrome, Code y Thorium, en `~/.config` | Se sobrescriben |
-| `konsole` e `icons`, en `~/.local/share` | Se añaden o sobrescriben los archivos del proyecto; los demás se quedan |
+| `konsole`, `icons` y `dbus-1`, en `~/.local/share` | Se añaden o sobrescriben los archivos del proyecto; los demás se quedan |
 
 «Se sustituye entera» significa que también se borran los archivos que no están en el proyecto.
 

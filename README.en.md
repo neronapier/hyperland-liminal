@@ -28,7 +28,7 @@ The installation replaces whole directories in `~/.config`, including `~/.config
 
 ### Changes from the original
 
-- The original's Python and Bash scripts have been rewritten in Rust as a single program, `liminal`, so there is no Python environment to set up. The interface is still QML and the Hyprland configuration is still Lua. Two kitty plugins remain in Python, because kitty requires it, and the QML still runs some shell commands.
+- The original's Python and Bash scripts have been rewritten in Rust as a single program, `liminal`, so there is no Python environment to set up. The interface is still QML and the Hyprland configuration is still Lua. Nothing of this project remains in Python, and the QML only goes through a shell for the commands that you write or approve yourself.
 - Packages that Arch does not ship are downloaded ready-made from this repository's releases. Nothing is compiled on your machine.
 - Fixed: hyprlock, the fallback lock screen, now gets every file it needs; the "notifications on a specific monitor" option now uses the same key in the configuration and the interface; a missing dependency, `plasma-systemmonitor`, is declared.
 - Added: NVIDIA VRAM in the horizontal bar, with more GPU details in its popup; an optional "Clean GPU" button; Hyprland settings for games on hidden workspaces and full-screen video.

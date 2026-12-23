@@ -26,6 +26,7 @@ Lista extraída de `dots/.config/hypr/hyprland/keybinds.lua`. En el escritorio, 
 | `Ctrl+Super+P` | Cambiar de familia de paneles (`ii` o `waffle`) |
 | `Ctrl+Super+R` | Reiniciar los widgets |
 | `Super+Shift+F1` | Ventana de bienvenida |
+| `Ctrl+Super+Alt+/` | Editar tus atajos |
 
 ## Aplicaciones
 
@@ -50,7 +51,7 @@ Cada atajo abre el primer programa instalado de una lista definida en `hyprland/
 | `Super+.` | Emojis |
 | `Super+Shift+S` | Capturar una región |
 | `Impr Pant` | Copiar el monitor activo al portapapeles |
-| `Ctrl+Impr Pant` | Lo mismo, y guardarlo en `Screenshots`, dentro de tu carpeta de imágenes |
+| `Ctrl+Impr Pant` | Lo mismo, y guardarlo en `Capturas de pantalla` (`Screenshots` si la interfaz está en otro idioma), dentro de tu carpeta de imágenes |
 | `Super+Shift+X` | Reconocer texto de una región y copiarlo |
 | `Super+Shift+T` | Traducir el contenido de la pantalla |
 | `Super+Shift+A` | Buscar una región en Google Lens ([la sube a uguu.se](arquitectura.md#búsqueda-por-imagen)) |
@@ -124,7 +125,3 @@ Las teclas multimedia, de volumen, de silencio y de brillo también funcionan. E
 ## Máquinas virtuales
 
 `Super+Alt+F1` desactiva los demás atajos para que lleguen a la máquina virtual. Púlsalo otra vez para recuperarlos.
-
-## Pruebas
-
-`Super+Alt+F11`, `Super+Alt+F12` y `Super+Alt+=` envían notificaciones de prueba heredadas del original.

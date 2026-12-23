@@ -92,13 +92,17 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - El traductor de pantalla ya no espera sin fin cuando no hay texto.
 - La batería se lee en tu idioma en la pantalla de bloqueo.
 - Imágenes ya no guarda encima de un TIFF de varias páginas o un WebP animado: solo quedaba la primera.
+- En portátiles con dos tarjetas, la barra ya no mantiene despierta la NVIDIA ni la despierta para leer su uso.
+- El nombre de la red Wi-Fi se ve también cuando no tiene salida a internet.
+- Cambiar de estilo de paneles con la pantalla bloqueada ya no deja la sesión sin pantalla de desbloqueo.
 
 ### Atajos y velocidad
+
+Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más velocidad con el mismo resultado.
 
 - Con poca memoria caben más programas abiertos: la que no se usa se guarda comprimida.
 - El escritorio lanza muchos menos programas auxiliares y gasta menos procesador al cambiar de ventana y de espacio.
 - El registro del sistema no pasa de 500 MB.
-Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más velocidad con el mismo resultado.
 
 #### Más rápido
 - Sacar los colores de un fondo 4K: de 100 a 27 ms; cambiar de fondo por completo: de 269 a 161 ms.

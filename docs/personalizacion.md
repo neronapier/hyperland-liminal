@@ -65,6 +65,8 @@ Por defecto aparecen en el monitor activo. Para fijar uno, usa Ajustes o estas o
 
 Con una GPU NVIDIA y `nvidia-smi` disponible, la barra horizontal muestra la VRAM usada. Al pasar el puntero por los recursos aparecen los demás datos. La barra vertical no tiene el indicador, pero sí los datos en la ventana emergente.
 
+En un portátil con dos tarjetas, la NVIDIA se apaga cuando nadie la usa. La barra no la despierta: mientras duerme, el indicador desaparece, y si está encendida sin trabajo se lee como mucho cada 30 segundos.
+
 El intervalo de lectura es `resources.updateInterval`, en milisegundos (3000 por defecto). Reinicia los widgets con `Ctrl+Super+R` tras cambiarlo.
 
 ## Botón «Limpiar GPU»
@@ -137,7 +139,7 @@ En `general.lua`:
 hl.monitor({ output = "HDMI-A-1", mode = "2560x1440@144", position = "auto", scale = 1 })
 ```
 
-También se cargan `~/.config/hypr/monitors.lua` y `workspaces.lua`, si existen, para usarlos con nwg-displays.
+También se cargan `~/.config/hypr/monitors.lua` y `workspaces.lua`, si existen, El primero lo escribe Ajustes › Pantallas y manda sobre `general.lua`. Los dos sirven también con nwg-displays.
 
 ### Ajustes incluidos para juegos y vídeo
 
