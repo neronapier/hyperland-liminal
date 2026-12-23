@@ -53,6 +53,7 @@ Rectangle {
         id: entry
         property string text: ""
         property bool on: false
+        property bool centered: false
         property color ink: root.ink
         property color paper: root.color
         implicitWidth: label.implicitWidth + 20
@@ -60,7 +61,7 @@ Rectangle {
         color: on ? ink : "transparent"
         Mono {
             id: label
-            x: 10
+            x: entry.centered ? (entry.width - width) / 2 : 10
             anchors.verticalCenter: parent.verticalCenter
             text: entry.text
             color: entry.on ? entry.paper : entry.ink
@@ -112,10 +113,26 @@ Rectangle {
             Entry {
                 required property string modelData
                 required property int index
-                width: 340
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 120
                 text: modelData
+                centered: true
                 on: index === 0
             }
+        }
+        Item {
+            width: 170
+            height: 14
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width
+                height: 1
+                color: root.ink
+            }
+        }
+        Mono {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: `Boot in ${root.windows ? 5 : 2}s.`
         }
     }
     Item { // GRUB

@@ -554,7 +554,7 @@ Singleton {
         if (bytes >= 1024 * root.gib)
             return `${(bytes / root.gib / 1024).toLocaleString(root.numbers, "f", 2)} TiB`;
         if (bytes >= root.gib)
-            return `${(bytes / root.gib).toLocaleString(root.numbers, "f", bytes % root.gib === 0 ? 0 : 1)} GiB`;
+            return `${(bytes / root.gib).toLocaleString(root.numbers, "f", Math.round(bytes / root.gib * 10) % 10 === 0 ? 0 : 1)} GiB`;
         return `${Math.round(bytes / root.mib).toLocaleString(root.numbers, "f", 0)} MiB`;
     }
     function fsName(fs) {
