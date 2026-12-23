@@ -23,7 +23,9 @@ const NAME: &str = "Liminal OS";
 const HOOKS: &str = "etc/pacman.d/hooks";
 /// Where the look of each menu comes from, if the image has it. `limine.conf` holds only global options.
 const LIMINE_THEME: &str = "usr/share/liminal-os/limine";
-const GRUB_THEME: &str = "usr/share/grub/themes/liminal/theme.txt";
+const GRUB_THEME: &str = "usr/share/grub/themes/liminal";
+/// Changes `Liminal OS Linux` to `Liminal OS`: GRUB adds the word to the name of any distribution.
+const GRUB_TITLE: [&str; 2] = [r#"s/^\( *OS="${GRUB_DISTRIBUTOR}\) Linux"/\1"/"#, "/etc/grub.d/10_linux"];
 
 /// The boot loaders that the image brings, the default one first.
 pub fn available() -> Vec<&'static str> {
@@ -252,7 +254,13 @@ impl Menu {
         let mut install = vec!["--target=x86_64-efi", "--efi-directory", &folder, "--no-nvram"];
         // With --removable it goes to the place where any firmware looks.
         install.extend(if self.ours { ["--removable", "--recheck"] } else { ["--bootloader-id=liminal", "--recheck"] });
-        let theme = if inside_exists(GRUB_THEME) { format!("GRUB_THEME=\"/{GRUB_THEME}\"\n") } else { String::new() };
+        // GRUB cannot read an encrypted root, so it uses a copy next to its menu.
+        let mut theme = String::new();
+        if inside_exists(&format!("{GRUB_THEME}/theme.txt")) {
+            inside("mkdir", &["-p", "/boot/grub/themes"])?;
+            inside("cp", &["-rT", "--no-preserve=all", &format!("/{GRUB_THEME}"), "/boot/grub/themes/liminal"])?;
+            theme = "GRUB_THEME=\"/boot/grub/themes/liminal/theme.txt\"\n".into();
+        }
         // The root is added by grub-mkconfig, except what it does not know: the encryption.
         let (luks, rest): (Vec<_>, Vec<_>) = self.options.split(' ').partition(|o| o.starts_with("rd.luks."));
         let own = |o: &&&str| !["root=", "rootflags="].iter().any(|p| o.starts_with(p)) && **o != "rw";
@@ -277,6 +285,7 @@ impl Menu {
             )?;
             cmd("chmod", &["755", &format!("{ROOT}/{file}")])?;
         }
+        inside("sed", &["-i", GRUB_TITLE[0], GRUB_TITLE[1]])?;
         inside("grub-install", &install)?;
         progress(0.85);
         // Its texts come out in the language of whoever runs it.
@@ -288,6 +297,9 @@ impl Menu {
         }
         // The loader and its modules must be of the same version; other kernels get their entry.
         hook("91-liminal-grub", "usr/bin/grub-install", "", &format!("/usr/bin/grub-install {}", install.join(" ")))?;
+        // A new version of GRUB brings its script again.
+        let title = format!("/usr/bin/sed -i '{}' {}", GRUB_TITLE[0], GRUB_TITLE[1]);
+        hook("90-liminal-grub-title", GRUB_TITLE[1].trim_start_matches('/'), "", &title)?;
         let remove = "Operation = Remove\n";
         hook("95-liminal-grub-menu", "usr/lib/modules/*/vmlinuz", remove, "/usr/bin/grub-mkconfig -o /boot/grub/grub.cfg")?;
         Ok(if self.ours { FALLBACK } else { "/EFI/liminal/grubx64.efi" }.into())

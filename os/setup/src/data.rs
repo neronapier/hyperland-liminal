@@ -195,6 +195,12 @@ pub fn uefi() -> bool {
     Path::new("/sys/firmware/efi/efivars").is_dir()
 }
 
+/// Whether the firmware only starts signed systems: four bytes of attributes and the value.
+pub fn secure_boot() -> bool {
+    let file = "/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c";
+    fs::read(file).is_ok_and(|b| b.get(4) == Some(&1))
+}
+
 pub fn online() -> bool {
     std::process::Command::new("nmcli")
         .args(["--wait", "6", "-t", "networking", "connectivity", "check"])
@@ -273,6 +279,7 @@ pub fn data() -> Res<Value> {
     });
     Ok(json!({
         "uefi": uefi(),
+        "secureBoot": secure_boot(),
         "online": online,
         "ram": ram(),
         "min": disks::MIN,

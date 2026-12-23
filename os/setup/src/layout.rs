@@ -3,7 +3,7 @@ use crate::{
     Res,
     answers::{Answers, Mode, Op},
     disks::{self, Disk, ESP, ESP_TYPE, MIB, MIN, Part, holes},
-    ui::{gib, t},
+    ui::{fs_name, gib, t},
 };
 use serde_json::{Value, json};
 
@@ -314,14 +314,14 @@ impl Layout {
             };
             if u.format && s.size < min {
                 return err(
-                    &format!("{p} es demasiado pequeña para {}: necesita {}", u.fs, gib(min)),
-                    &format!("{p} is too small for {}: it needs {}", u.fs, gib(min)),
+                    &format!("{p} es demasiado pequeña para {}: necesita {}", fs_name(&u.fs), gib(min)),
+                    &format!("{p} is too small for {}: it needs {}", fs_name(&u.fs), gib(min)),
                 );
             }
             if u.format && u.fs != "swap" && !disks::can_format(&u.fs) {
                 return err(
-                    &format!("falta el programa para crear {}", u.fs),
-                    &format!("the program to create {} is missing", u.fs),
+                    &format!("falta el programa para crear {}", fs_name(&u.fs)),
+                    &format!("the program to create {} is missing", fs_name(&u.fs)),
                 );
             }
             let longest = match u.fs.as_str() {
@@ -336,8 +336,8 @@ impl Layout {
             };
             if u.label.len() > longest || u.label.starts_with('-') || u.label.chars().any(odd) {
                 return err(
-                    &format!("la etiqueta de {p} no vale para {}: como mucho {longest} letras, sin signos", u.fs),
-                    &format!("the label of {p} is not valid for {}: at most {longest} letters, without symbols", u.fs),
+                    &format!("la etiqueta de {p} no vale para {}: como mucho {longest} letras, sin signos", fs_name(&u.fs)),
+                    &format!("the label of {p} is not valid for {}: at most {longest} letters, without symbols", fs_name(&u.fs)),
                 );
             }
             if (u.fs == "swap") != (u.mount == "swap") && !u.mount.is_empty() {
@@ -367,8 +367,8 @@ impl Layout {
         };
         if !used.format || !disks::ROOTS.contains(&used.fs.as_str()) {
             return err(
-                "la partición del sistema se tiene que formatear con btrfs, ext4, xfs o f2fs",
-                "the system partition must be formatted with btrfs, ext4, xfs or f2fs",
+                "la partición del sistema se tiene que formatear con Btrfs, ext4, XFS o F2FS",
+                "the system partition must be formatted with Btrfs, ext4, XFS or F2FS",
             );
         }
         if root.size < MIN - 2 * ESP {
@@ -383,13 +383,13 @@ impl Layout {
         let Some((esp, used)) = self.esp() else {
             return if grub {
                 err(
-                    "falta la partición de arranque: una fat32 en «/boot», «/efi» o «/boot/efi»",
-                    "the boot partition is missing: a fat32 one on “/boot”, “/efi” or “/boot/efi”",
+                    "falta la partición de arranque: una FAT32 en «/boot», «/efi» o «/boot/efi»",
+                    "the boot partition is missing: a FAT32 one on “/boot”, “/efi” or “/boot/efi”",
                 )
             } else {
                 err(
-                    "falta la partición de arranque: una fat32 en «/boot»",
-                    "the boot partition is missing: a fat32 one on “/boot”",
+                    "falta la partición de arranque: una FAT32 en «/boot»",
+                    "the boot partition is missing: a FAT32 one on “/boot”",
                 )
             };
         };
@@ -484,7 +484,7 @@ impl Layout {
         let mut v = vec![];
         let d = &self.disk;
         let name = |p: &Part| {
-            let inside = [&p.found.os, &p.label, &p.fs].into_iter().find(|s| !s.is_empty());
+            let inside = [&*p.found.os, &*p.label, fs_name(&p.fs)].into_iter().find(|s| !s.is_empty());
             inside.map_or(format!("{} ({})", p.path, gib(p.size)), |i| format!("{} ({i}, {})", p.path, gib(p.size)))
         };
         if self.fresh {
@@ -505,7 +505,7 @@ impl Layout {
             ));
         }
         for (s, u) in self.uses() {
-            let (p, size, fs) = (&s.path, gib(s.size), &u.fs);
+            let (p, size, fs) = (&s.path, gib(s.size), fs_name(&u.fs));
             let (es, en) = match u.mount.as_str() {
                 "" => (String::new(), String::new()),
                 "/" => (" para el sistema".into(), " for the system".into()),
@@ -609,7 +609,7 @@ fn check_folder(u: &Use) -> Res {
     }
     // The system needs in them permissions and links that FAT does not have.
     if u.fs == "fat32" && ["/home", "/var", "/opt", "/srv"].contains(&top.as_str()) {
-        return Err(t(&format!("{m} no puede ser fat32"), &format!("{m} can't be fat32")));
+        return Err(t(&format!("{m} no puede ser FAT32"), &format!("{m} can't be FAT32")));
     }
     Ok(())
 }
