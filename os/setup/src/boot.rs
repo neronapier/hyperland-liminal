@@ -72,8 +72,10 @@ fn options(volumes: &[Volume], plymouth: bool) -> Res<String> {
     let mut s = if root.mapper.is_empty() {
         format!("root=UUID={}", uuid(&root.device)?)
     } else {
-        // Asks until it is right: at the third failure, systemd would leave a black screen with an emergency console.
-        format!("rd.luks.name={}={} rd.luks.options=tries=0 root={}", uuid(&root.partition)?, root.mapper, root.device)
+        // Asks until it is right: at the third failure, systemd would leave a black screen with an emergency console. And it
+        // waits for whoever is slow to type: after two minutes, it would give up going back to what was hibernated.
+        let wait = "rd.luks.options=tries=0 resumeflags=x-systemd.device-timeout=infinity";
+        format!("rd.luks.name={}={} {wait} root={}", uuid(&root.partition)?, root.mapper, root.device)
     };
     if root.used.fs == "btrfs" {
         s += " rootflags=subvol=@";

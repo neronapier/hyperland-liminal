@@ -105,7 +105,6 @@ fun ask_setup()
     ask.field = place(ask.normal, cx, y, 10);
     local.icon = Math.Int(22 * unit);
     ask.lock = place(Image("candado.png").Scale(icon, icon), cx - ask.width / 2 + 28 * unit, y, 11);
-    ask.caps = place(Image("mayus.png").Scale(icon, icon), cx + ask.width / 2 - 28 * unit, y, 11);
     ask.dot = Image("punto.png").Scale(Math.Int(9 * unit), Math.Int(9 * unit));
     ask.note = Sprite();
     ask.shake = 0;
@@ -116,7 +115,6 @@ fun ask_opacity(o)
   {
     ask.field.SetOpacity(o);
     ask.lock.SetOpacity(o);
-    ask.caps.SetOpacity(0);
     ask.note.SetOpacity(o);
     for (i = 0; ask.dots[i]; i++) ask.dots[i].SetOpacity(0);
   }
@@ -157,8 +155,8 @@ fun password(prompt, count)
     if (String(prompt).SubString(0, 23) != "Please enter passphrase") ask_note(prompt, 0);
     else if (had && count == 0) ask_note("error", "error.png");
     else ask_note("disco", "disco.png");
-    if (Plymouth.GetCapslockState()) ask.caps.SetOpacity(1);
-    else ask.caps.SetOpacity(0);
+    # Sin aviso de mayúsculas: Plymouth.GetCapslockState() a veces mira un teclado que ya no existe, y Plymouth se cierra a media
+    # contraseña, con la pantalla en negro.
 
     local.gap = 15 * unit;
     local.most = Math.Int((ask.width - 116 * unit) / gap);
