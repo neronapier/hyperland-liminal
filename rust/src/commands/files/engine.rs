@@ -15,7 +15,7 @@ use std::{
     process::Command,
     sync::{
         Arc, Condvar, Mutex, MutexGuard, OnceLock,
-        atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
+        atomic::{AtomicBool, Ordering::Relaxed},
         mpsc::{self, Sender},
     },
     time::{Duration, Instant},
@@ -46,8 +46,8 @@ struct Engine {
     looks: Mutex<Vec<(PathBuf, String)>>,
     look: Condvar,
     bus: OnceLock<Option<zbus::blocking::Connection>>,
-    /// The last details asked for: those before are no longer measured.
-    asked: AtomicU64,
+    /// Folders whose size is being added up. What is no longer here stops.
+    measuring: Mutex<HashSet<u64>>,
     drives: Mutex<Value>,
     /// Nobody is left to answer questions.
     alone: AtomicBool,
@@ -80,7 +80,7 @@ pub fn run() -> Res<i32> {
         looks: Default::default(),
         look: Condvar::new(),
         bus: OnceLock::new(),
-        asked: AtomicU64::new(0),
+        measuring: Default::default(),
         drives: Default::default(),
         alone: AtomicBool::new(false),
     });
@@ -203,8 +203,12 @@ impl Engine {
                     let _ = j.answers.send((0, cancel()));
                 }
             }
+            "stop-measuring" => drop(held(&self.measuring).remove(&number(&v, "measure"))),
             "job" => self.start(v),
-            _ => {
+            what => {
+                if what == "measure" {
+                    held(&self.measuring).insert(number(&v, "id"));
+                }
                 let me = self.clone();
                 std::thread::spawn(move || me.answer(&v));
             }
@@ -237,7 +241,6 @@ impl Engine {
             }
             "info" => {
                 let list = paths(v);
-                self.asked.store(number(v, "id"), Relaxed);
                 return Ok(match &list[..] {
                     [one] => info::of(one).ok_or("ya no existe")?,
                     _ => json!({ "many": list.len() }),
@@ -253,8 +256,9 @@ impl Engine {
                 let id = number(v, "id");
                 info::measure(&paths(v), |b, f, d, end| {
                     self.out.send(json!({ "ev": "measured", "id": id, "bytes": b, "files": f, "dirs": d, "done": end }));
-                    self.asked.load(Relaxed) <= number(v, "for") && !self.alone.load(Relaxed)
+                    held(&self.measuring).contains(&id) && !self.alone.load(Relaxed)
                 });
+                held(&self.measuring).remove(&id);
             }
             "programs" => return Ok(info::programs(&apps::Apps::load(), &paths(v))),
             "open" => return self.open(v),
@@ -451,6 +455,13 @@ impl Engine {
         match text(v, "kind") {
             "copy" => j.transfer(&list, &to()?, false),
             "move" => j.transfer(&list, &to()?, true),
+            // As in other systems: within the same disk things are moved, and to another they are copied.
+            "drop" => {
+                use std::os::unix::fs::MetadataExt;
+                let (to, dev) = (to()?, |p: &Path| fs::symlink_metadata(p).ok().map(|m| m.dev()));
+                let here = fs::metadata(&to).ok().map(|m| m.dev());
+                j.transfer(&list, &to, list.iter().all(|p| dev(p) == here))
+            }
             "paste" => self.paste(j, &to()?),
             "duplicate" => {
                 let pairs: Vec<_> = list.iter().map(|p| (p.clone(), p.clone())).collect();
