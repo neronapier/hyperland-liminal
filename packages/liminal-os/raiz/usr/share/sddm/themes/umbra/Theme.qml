@@ -1,4 +1,5 @@
 import QtQuick
+import Qt.labs.folderlistmodel
 
 // The colours of the last session of each user, which «liminal wallpaper» leaves in a folder that
 // everybody can read. Without them, those of the default wallpaper.
@@ -34,31 +35,34 @@ QtObject {
         r.send();
     }
 
-    // What a user leaves may be of any size, and this screen is everybody's.
-    function readSmall(path, done) {
-        const r = new XMLHttpRequest();
-        r.onreadystatechange = () => {
-            if (r.readyState !== XMLHttpRequest.DONE) return;
-            const size = Number(r.getResponseHeader("Content-Length"));
-            if (size > 0 && size < 65536) read(path, done);
-            else done("");
-        };
-        r.open("HEAD", "file://" + path);
-        r.send();
+    // What a user leaves may be of any size, and this screen is everybody's: it is measured before opening it.
+    readonly property FolderListModel left: FolderListModel {
+        nameFilters: ["colors.json"]
+        showDirs: false
+        onStatusChanged: if (status === FolderListModel.Ready) root.take()
     }
 
     function load() {
         const uid = uids[user];
         if (uid === undefined) return;
-        const dir = `/var/lib/liminal-os/login/${uid}`, asked = user;
-        readSmall(`${dir}/colors.json`, text => {
+        const dir = `file:///var/lib/liminal-os/login/${uid}`;
+        if (String(left.folder) === dir) take();
+        else left.folder = dir;
+    }
+
+    function take() {
+        const dir = `/var/lib/liminal-os/login/${uids[user]}`, asked = user;
+        if (String(left.folder) !== `file://${dir}`) return;
+        const use = text => {
             if (asked !== root.user) return;
             let found = {};
             try { found = JSON.parse(text); } catch (e) {}
             const valid = found && typeof found.surface === "string";
             root.c = valid ? found : {};
             root.background = valid ? `file://${dir}/background.jpg` : root.fallback;
-        });
+        };
+        if (left.count === 1 && left.get(0, "fileSize") < 65536) read(`${dir}/colors.json`, use);
+        else use("");
     }
 
     onUserChanged: load()
