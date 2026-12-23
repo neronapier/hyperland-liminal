@@ -91,7 +91,7 @@ FilesDialog {
                 StyledText {
                     Layout.rightMargin: 10
                     visible: program.modelData.best ?? false
-                    text: program.modelData.id === root.programs.best[0]?.id ? Translation.tr("Default") : Translation.tr("Recommended")
+                    text: program.modelData.id === root.programs.best[0]?.id ? Translation.tr("Default program") : Translation.tr("Recommended")
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     color: program.toggled ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colSubtext
                 }
