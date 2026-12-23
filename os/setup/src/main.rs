@@ -1,6 +1,7 @@
 //! Installer of Liminal OS. The window (`setup.qml`) only asks; everything that touches a disk is here.
 //!
 //!     liminal-setup data            what can be chosen: disks, languages, keyboards, time zones (JSON)
+//!     liminal-setup keys  <layout> [variant]   what each key types, to draw the keyboard
 //!     liminal-setup plan  < answers what would be done, without doing it
 //!     liminal-setup run   < answers does it; one JSON line per step
 //!
@@ -9,6 +10,7 @@ mod answers;
 mod data;
 mod disks;
 mod install;
+mod keys;
 mod sys;
 
 use answers::Answers;
@@ -28,10 +30,14 @@ fn main() {
     let arg: Vec<String> = std::env::args().skip(1).collect();
     let result = match arg.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["data"] => data::data().map(|d| println!("{d}")),
+        ["keys", layout] => keys::keys(layout, "").map(|k| println!("{k}")),
+        ["keys", layout, variant] => keys::keys(layout, variant).map(|k| println!("{k}")),
         ["plan"] => read_answers().and_then(|a| install::plan(&a)).map(|p| println!("{}", json!(p))),
         ["run"] => read_answers().and_then(|a| install::run(&a)),
         _ => {
-            eprintln!("uso: liminal-setup data | plan | run   (plan y run leen las respuestas de la entrada)");
+            eprintln!(
+                "uso: liminal-setup data | keys <distribución> [variante] | plan | run   (plan y run leen las respuestas de la entrada)"
+            );
             std::process::exit(2);
         }
     };

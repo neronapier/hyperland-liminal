@@ -47,3 +47,7 @@ Un error es `{"error":"texto para mostrar"}` y código 1. El motor vuelve a comp
 
 ## Sucesos de `run`
 `{"step":1,"of":6,"text":"…"}` · `{"percent":37}` (del total) · `{"log":"…"}` · `{"done":true}` · `{"error":"…","log":"/var/log/liminal-setup.log"}`
+
+## Teclas (`keys <distribución> [variante]`)
+Lo que escribe cada tecla, para dibujar el teclado: `{"AE01":["1","!","|","¡"],…}` (sola, con Mayús, con AltGr y con las dos).
+Los nombres son los de xkb: `TLDE`, `AE01`–`AE12`, `AD01`–`AD12`, `AC01`–`AC11`, `BKSL`, `LSGT` y `AB01`–`AB10`. No necesita root.
