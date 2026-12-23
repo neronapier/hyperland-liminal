@@ -1,3 +1,5 @@
+#[allow(dead_code, reason = "part of it is only for liminal-admin")]
+mod accounts;
 #[allow(dead_code, reason = "installing is for liminal-admin")]
 mod cards;
 mod cli;

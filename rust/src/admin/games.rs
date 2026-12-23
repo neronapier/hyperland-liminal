@@ -6,7 +6,10 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::{Read, Seek, Write},
-    os::{fd::AsRawFd, unix::process::CommandExt},
+    os::{
+        fd::AsRawFd,
+        unix::{fs::OpenOptionsExt, process::CommandExt},
+    },
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
@@ -315,7 +318,9 @@ fn answer(question: &Value) {
     let swap = question["kind"] == "conflict" && question["old"].as_str().is_some_and(|o| o.starts_with("nvidia-open"));
     let choice = if swap { 0 } else { question["default"].as_u64().unwrap_or(1) };
     let line = format!("answer {} {choice}\n", question["id"]);
-    if let Err(e) = fs::OpenOptions::new().write(true).open(CONTROL).and_then(|mut f| f.write_all(line.as_bytes())) {
+    // Without waiting: if the engine has just ended, nobody is going to read it.
+    let control = fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(CONTROL);
+    if let Err(e) = control.and_then(|mut f| f.write_all(line.as_bytes())) {
         log(&format!("{CONTROL}: {e}"));
     }
 }
