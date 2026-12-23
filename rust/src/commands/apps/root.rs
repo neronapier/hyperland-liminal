@@ -807,6 +807,16 @@ impl Work {
         if !ran.ok && ran.errors.contains("invalid or corrupted package") {
             ran = self.pacman(db, &args, packages, Phase::Download)?;
         }
+        // A half that is as long as the whole, or longer, cannot be continued, and pacman would stumble over it forever.
+        let stuck = ["could not find package in cache", "failed to resume", "annot resume", "error: 416"];
+        if !ran.ok && stuck.iter().any(|t| ran.errors.contains(t)) {
+            for f in
+                fs::read_dir(CACHE).into_iter().flatten().flatten().filter(|f| f.path().extension().is_some_and(|e| e == "part"))
+            {
+                let _ = fs::remove_file(f.path());
+            }
+            ran = self.pacman(db, &args, packages, Phase::Download)?;
+        }
         // One server that stops for a moment among hundreds of files: what is already here is not asked for again.
         for _ in 0..2 {
             if ran.ok || self.cancelled || classify(&ran.errors) != "network" {
