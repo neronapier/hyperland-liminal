@@ -111,7 +111,7 @@ pub fn run(args: Vec<String>) -> i32 {
     let error = crate::util::readable(&error);
     eprintln!("liminal: {error}");
     if command.notify && !std::io::stderr().is_terminal() {
-        notify("liminal", &crate::util::tr("That did not work"), &error);
+        notify("Umbra", &crate::util::tr("That did not work"), &crate::util::capital(&error));
     }
     code
 }

@@ -90,6 +90,12 @@ pub fn translated(domain: &str, text: &str) -> String {
     unsafe { std::ffi::CStr::from_ptr(dgettext(d.as_ptr(), t.as_ptr())) }.to_string_lossy().into_owned()
 }
 
+/// With its first letter as a capital.
+pub fn capital(text: &str) -> String {
+    let mut c = text.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

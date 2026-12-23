@@ -2094,7 +2094,7 @@
   "Shortcuts on again": "Shortcuts on again/*keep*/",
   "You left the mode for virtual machines.": "You left the mode for virtual machines./*keep*/",
   "Shortcuts off": "Shortcuts off/*keep*/",
-  "All the keys go to the virtual machine. Super + Alt + F1 turns the shortcuts on again.": "All the keys go to the virtual machine. Super + Alt + F1 turns the shortcuts on again./*keep*/",
+  "Turn them on again with Super + Alt + F1.": "Turn them on again with Super + Alt + F1./*keep*/",
   "Screenshot copied": "Screenshot copied",
   "Paste it wherever you want with Ctrl + V.": "Paste it wherever you want with Ctrl + V.",
   "Screenshot copied and saved": "Screenshot copied and saved",

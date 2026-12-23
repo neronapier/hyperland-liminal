@@ -694,11 +694,6 @@ fn tell(title: &str, body: &str) {
     quiet_for(Duration::from_secs(10), "notify-send", &["-a", &tr("Backups"), "--", title, body]);
 }
 
-fn capital(text: &str) -> String {
-    let mut c = text.chars();
-    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
-}
-
 fn save_state(old: &Value, new: Value) -> Res {
     let mut all = old.as_object().cloned().unwrap_or_default();
     all.remove("error");
