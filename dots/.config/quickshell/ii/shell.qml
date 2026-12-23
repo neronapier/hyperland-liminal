@@ -44,7 +44,7 @@ ShellRoot {
     component PanelFamilyLoader: LazyLoader {
         required property string identifier
         property bool extraCondition: true
-        active: Config.ready && Config.options.panelFamily === identifier && extraCondition
+        active: Config.ready && Translation.ready && Config.options.panelFamily === identifier && extraCondition
     }
     
     PanelFamilyLoader {

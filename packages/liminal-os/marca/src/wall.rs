@@ -39,6 +39,9 @@ struct Room {
     sky: [C; 3],
     beam: C,
     glow: f32,
+    /// Colour of the light on the wall, and how much of it near and far.
+    halo: C,
+    reach: [f32; 2],
 }
 
 /// The mark of Liminal OS as a place: the opening, and its light on the floor.
@@ -51,7 +54,7 @@ fn room(x: f32, y: f32, px: f32, p: &Room) -> C {
     if y < GROUND {
         let out = d.max(0.0);
         let mut wall = mix(p.wall[0], p.wall[1], step(-0.1, 1.9, x * 0.55 + y));
-        wall = add(wall, c(0xf0885a), p.glow * ((-out / 0.05).exp() * 0.12 + (-out / 0.34).exp() * 0.13));
+        wall = add(wall, p.halo, (-out / 0.05).exp() * p.reach[0] + (-out / 0.34).exp() * p.reach[1]);
         // Where the wall meets the floor there is always less light.
         wall = mix(wall, p.floor[1], 0.35 * (-(GROUND - y) / 0.03).exp());
         let v = (y - TOP) / (GROUND - TOP);
@@ -113,13 +116,16 @@ fn eclipse(x: f32, y: f32, px: f32) -> C {
 
 pub fn all(out: &Path, w: u32, h: u32) -> Res {
     std::fs::create_dir_all(out)?;
+    // The wall is lit in apricot, not mauve: the colours of the desktop come from it.
     let night = Room {
-        wall: [c(0x16182b), c(0x1f2142)],
+        wall: [c(0x181a26), c(0x1d1d2a)],
         floor: [c(0x171930), c(0x0f1020)],
         jamb: c(0x9a5f55),
-        sky: [c(0xb0708c), c(0xf58a4b), c(0xffd09f)],
+        sky: [c(0xbd7f70), c(0xfaa05a), c(0xffd09f)],
         beam: c(0xffb27c),
         glow: 1.0,
+        halo: c(0xe88a42),
+        reach: [0.18, 0.26],
     };
     let day = Room {
         wall: [c(0xeee3dc), c(0xe0d3d0)],
@@ -128,6 +134,8 @@ pub fn all(out: &Path, w: u32, h: u32) -> Res {
         sky: [c(0x9e9bd6), c(0xffab78), c(0xffe6c8)],
         beam: c(0xffeedd),
         glow: 0.35,
+        halo: c(0xf0885a),
+        reach: [0.042, 0.0455],
     };
     let px = 0.8 / h as f32;
     type Paint<'a> = Box<dyn Fn(f32, f32) -> C + Sync + 'a>;

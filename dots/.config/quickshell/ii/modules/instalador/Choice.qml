@@ -70,7 +70,7 @@ AbstractButton {
         readonly property bool up: below < 260 && root.mapToItem(null, 0, 0).y > below
         y: up ? -height - 4 : root.height + 4
         width: Math.max(root.width, 220)
-        height: Math.min(320, (up ? root.mapToItem(null, 0, 0).y : below) - 16, list.contentHeight + (search.visible ? search.height + 6 : 0) + 2 * padding)
+        height: Math.min(320, (up ? root.mapToItem(null, 0, 0).y : below) - 16, Math.max(36, list.contentHeight) + (search.visible ? search.height + 6 : 0) + 2 * padding)
         margins: 8
         padding: 8
         onAboutToShow: {

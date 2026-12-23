@@ -1,4 +1,5 @@
 //! Thumbnails following the freedesktop specification, at the paths ThumbnailImage.qml looks up.
+use super::files::uri;
 use crate::{
     cli::{Args, Command, flag, opt},
     graphics::image_ops,
@@ -131,32 +132,42 @@ fn all(files: &[PathBuf], cache: &Path, px: u32, workers: usize, progress: bool)
     });
 }
 
-/// Same encoding as JavaScript's encodeURIComponent on each path component.
-fn uri(path: &Path) -> String {
-    use std::os::unix::ffi::OsStrExt;
-    let mut s = String::from("file://");
-    for &b in path.as_os_str().as_bytes() {
-        if b.is_ascii_alphanumeric() || b"/-_.!~*'()".contains(&b) {
-            s.push(b as char);
-        } else {
-            s += &format!("%{b:02X}");
-        }
+/// Makes the thumbnail if it is missing and returns where it is. None for what has none.
+pub fn thumbnail(path: &Path, size: &str) -> Res<Option<PathBuf>> {
+    let px = SIZES.iter().find(|s| s.0 == size).ok_or_else(|| format!("tamaño desconocido: {size}"))?.1;
+    let cache = cache().join("thumbnails").join(size);
+    // The thumbnails themselves don't need another one.
+    if path.starts_with(&cache) {
+        return Ok(Some(path.into()));
     }
-    s
+    fs::create_dir_all(&cache).map_err(|e| fail(&cache, e))?;
+    make(path, &cache, px)?;
+    Ok(Some(target(path, &cache)).filter(|t| t.exists()))
+}
+
+fn target(path: &Path, cache: &Path) -> PathBuf {
+    let name: String = Md5::digest(uri::of(path)).iter().map(|b| format!("{b:02x}")).collect();
+    cache.join(name + ".png")
+}
+
+fn is_pdf(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
 }
 
 fn make(path: &Path, cache: &Path, px: u32) -> Res {
-    let Some(kind) = image_ops::kind(path) else { return Ok(()) };
-    let uri = uri(path);
-    let name: String = Md5::digest(&uri).iter().map(|b| format!("{b:02x}")).collect();
-    let out = cache.join(name + ".png");
+    let kind = image_ops::kind(path);
+    if kind.is_none() && !is_pdf(path) {
+        return Ok(());
+    }
+    let (uri, out) = (uri::of(path), target(path, cache));
     let mtime = fs::metadata(path).map_err(|e| fail(path, e))?.mtime().to_string();
     if thumb_mtime(&out).as_deref() == Some(&mtime) {
         return Ok(());
     }
     let img = match kind {
-        image_ops::Kind::Image => image_ops::open(path)?,
-        image_ops::Kind::Video => frame(path, px)?,
+        Some(image_ops::Kind::Image) => image_ops::open(path)?,
+        Some(image_ops::Kind::Video) => frame(path, px)?,
+        None => page(path, px)?,
     };
     let img = shrink(img, px);
     let mut png = Cursor::new(Vec::new());
@@ -180,6 +191,14 @@ fn frame(path: &Path, px: u32) -> Res<DynamicImage> {
     ffmpeg.args(["-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"]);
     let out = run_for(image_ops::LIMIT, ffmpeg.stdout(Stdio::piped()).stderr(Stdio::null()))?;
     image_ops::from_bytes(&out.stdout).ok_or_else(|| format!("no se pudo leer el vídeo {}", path.display()))
+}
+
+/// First page of a PDF, if the program that draws them is installed.
+fn page(path: &Path, px: u32) -> Res<DynamicImage> {
+    let mut c = std::process::Command::new("pdftoppm");
+    c.args(["-png", "-singlefile", "-f", "1", "-l", "1", "-scale-to", &px.to_string()]).arg(path);
+    let out = run_for(image_ops::LIMIT, c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()))?;
+    image_ops::from_bytes(&out.stdout).ok_or_else(|| format!("no se pudo leer el PDF {}", path.display()))
 }
 
 /// Adds text chunks right after the PNG header, which always takes 25 bytes.
@@ -230,8 +249,8 @@ mod tests {
     #[test]
     fn encodes_like_javascript() {
         // encodeURIComponent("Año nuevo & (1)!'*~.png") from a JavaScript engine.
-        assert_eq!(uri(Path::new("/f/Año nuevo & (1)!'*~.png")), "file:///f/A%C3%B1o%20nuevo%20%26%20(1)!'*~.png");
-        assert_eq!(uri(Path::new("/a+b,c;d=e@f:g$#?%[].jpg")), "file:///a%2Bb%2Cc%3Bd%3De%40f%3Ag%24%23%3F%25%5B%5D.jpg");
+        assert_eq!(uri::of(Path::new("/f/Año nuevo & (1)!'*~.png")), "file:///f/A%C3%B1o%20nuevo%20%26%20(1)!'*~.png");
+        assert_eq!(uri::of(Path::new("/a+b,c;d=e@f:g$#?%[].jpg")), "file:///a%2Bb%2Cc%3Bd%3De%40f%3Ag%24%23%3F%25%5B%5D.jpg");
         assert_eq!(decode("/A%C3%B1o%20100%"), "/Año 100%");
     }
 
