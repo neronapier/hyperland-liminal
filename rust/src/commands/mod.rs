@@ -5,6 +5,7 @@ use crate::cli::Command;
 pub mod ai;
 pub mod colors;
 pub mod emoji;
+pub mod files;
 pub mod gcloud;
 pub mod gpu;
 pub mod hyprconfig;
@@ -32,6 +33,7 @@ const TABLES: &[&[Command]] = &[
     image::COMMANDS,
     hyprconfig::COMMANDS,
     launch::COMMANDS,
+    files::COMMANDS,
     record::COMMANDS,
     music::COMMANDS,
     emoji::COMMANDS,

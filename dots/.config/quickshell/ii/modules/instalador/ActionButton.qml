@@ -12,14 +12,21 @@ RippleButton {
     property bool danger: false
     readonly property color colContent: !enabled ? Appearance.colors.colOnSurfaceVariant : danger ? Appearance.colors.colOnErrorContainer : primary ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer
 
+    /** Hovered and pressed, away from the colour of the text: it can always be read at least as well as at rest. */
+    function away(base, amount) {
+        return root.colContent.hslLightness < base.hslLightness ? Qt.lighter(base, amount) : Qt.darker(base, amount);
+    }
+
     implicitHeight: 38
-    opacity: enabled ? 1 : 0.6
+    opacity: enabled ? 1 : 0.8
     implicitWidth: Math.max(96, row.implicitWidth + 36)
     buttonRadius: Appearance.rounding.full
     toggled: primary && !danger
     colBackground: danger ? Appearance.colors.colErrorContainer : Appearance.colors.colSecondaryContainer
-    colBackgroundHover: danger ? Appearance.colors.colErrorContainerHover : Appearance.colors.colSecondaryContainerHover
-    colRipple: danger ? Appearance.colors.colErrorContainerActive : Appearance.colors.colSecondaryContainerActive
+    colBackgroundHover: away(colBackground, 1.12)
+    colRipple: away(colBackground, 1.25)
+    colBackgroundToggledHover: away(colBackgroundToggled, 1.12)
+    colRippleToggled: away(colBackgroundToggled, 1.25)
     activeFocusOnTab: true
     focusPolicy: Qt.StrongFocus
     Accessible.name: buttonText

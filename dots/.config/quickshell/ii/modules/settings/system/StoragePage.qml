@@ -165,7 +165,7 @@ SettingPage {
         id: emptying
         title: Translation.tr("Empty the trash?")
         description: Translation.tr("What it contains will be deleted for good")
-        acceptText: Translation.tr("Empty")
+        acceptText: Translation.tr("Empty it")
         danger: true
         onAccepted: {
             change.ask(["liminal", "system", "storage", "clean", "trash"]);

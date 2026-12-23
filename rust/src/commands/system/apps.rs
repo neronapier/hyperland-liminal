@@ -139,6 +139,11 @@ impl Entry {
     }
 
     /// In the language of the session.
+    /// kitty brings another hidden entry, only to open links.
+    fn terminal(&self) -> bool {
+        self.get("NoDisplay") != "true" && self.list("Categories").any(|c| c == "TerminalEmulator")
+    }
+
     fn name(&self) -> String {
         let set = |v: &str| env::var(v).ok().filter(|v| !v.is_empty());
         let lang = set("LC_ALL").or_else(|| set("LC_MESSAGES")).or_else(|| set("LANG")).unwrap_or_default();
@@ -269,9 +274,7 @@ fn current(kind: &str, all: &[Entry]) -> Option<String> {
         // Without a choice, the one that the interface opens.
         let used = setting_str("apps.terminal");
         let used = used.split_whitespace().next().unwrap_or("kitty");
-        let runs = |e: &&Entry| {
-            e.list("Categories").any(|c| c == "TerminalEmulator") && e.command().is_some_and(|c| c.0.ends_with(used))
-        };
+        let runs = |e: &&Entry| e.terminal() && e.command().is_some_and(|c| c.0.ends_with(used));
         return own.or_else(|| all.iter().find(runs).map(|e| e.id.clone()));
     }
     let mime = KINDS.iter().find(|k| k.0 == kind)?.1.first()?;
@@ -286,7 +289,7 @@ fn candidates<'a>(kind: &str, mimes: &'a [&str], all: &'a [Entry]) -> Vec<&'a En
     let mut out: Vec<&Entry> = all
         .iter()
         .filter(|e| match kind {
-            "terminal" => e.list("Categories").any(|c| c == "TerminalEmulator"),
+            "terminal" => e.terminal(),
             // Editors and viewers also say that they open folders.
             "files" => e.list("Categories").any(|c| c == "FileManager"),
             _ => e.get("NoDisplay") != "true" && e.list("MimeType").any(|m| mimes.contains(&m)),

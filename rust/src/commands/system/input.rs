@@ -195,6 +195,8 @@ fn set(a: Args) -> Res<i32> {
         }
     }
     hyprconfig::write_options(&hyprconfig::overrides(), &set, &reset)?;
+    // Hyprland misses the last of several quick changes, as when dragging a slider.
+    quiet("hyprctl", &["reload", "config-only"]);
     Ok(0)
 }
 

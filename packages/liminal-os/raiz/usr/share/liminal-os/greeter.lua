@@ -36,6 +36,12 @@ hl.config({
     xwayland = { enabled = false },
 })
 
+-- There is nothing to point at until the theme is there
+hl.config({ cursor = { invisible = true } })
+local function show_cursor() hl.config({ cursor = { invisible = false } }) end
+hl.on("layer.opened", show_cursor)
+hl.timer(show_cursor, { timeout = 4000, type = "oneshot" })
+
 -- The theme cannot talk to the compositor: it writes here the layout that the user picks.
 local last = ""
 hl.timer(function()

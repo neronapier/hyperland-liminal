@@ -82,19 +82,17 @@ pub fn locales() -> Res<Vec<String>> {
         .collect())
 }
 
-/// The name of a language in that language: «Español (Perú)».
-fn locale_name(key: &str, file: &impl Fn(&str) -> Option<String>) -> String {
+/// The name of a language in that language: «Español (Perú)». Those that do not say it are not offered.
+fn locale_name(key: &str, file: &impl Fn(&str) -> Option<String>) -> Option<String> {
     let base = key.split('.').next().unwrap_or(key);
     let value = |field: &str| locale_field(base, field, file, 0);
-    let (Some(lang), country) = (value("lang_name").or_else(|| value("language")), value("country_name")) else {
-        return key.to_owned();
-    };
+    let (lang, country) = (value("lang_name").or_else(|| value("language"))?, value("country_name"));
     let mut c = lang.chars();
     let lang = c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect());
-    match country.or_else(|| value("territory")) {
+    Some(match country.or_else(|| value("territory")) {
         Some(c) => format!("{lang} ({c})"),
         None => lang,
-    }
+    })
 }
 
 fn locale_field(name: &str, field: &str, file: &impl Fn(&str) -> Option<String>, depth: u8) -> Option<String> {
@@ -235,11 +233,13 @@ pub fn data() -> Res<Value> {
     let layouts: Vec<Value> = keyboards
         .layouts
         .iter()
+        .filter(|(k, _)| k != "custom") // A file that the user writes
         .map(|(k, n)| json!({ "key": k, "name": say(n), "variants": variants.remove(k.as_str()).unwrap_or_default() }))
         .collect();
     let models: Vec<Value> = keyboards.models.iter().map(|(k, n)| json!({ "key": k, "name": say(n) })).collect();
     let file = |name: &str| fs::read_to_string(Path::new(LOCALE_FILES).join(name)).ok();
-    let locales: Vec<Value> = locales()?.iter().map(|k| json!({ "key": k, "name": locale_name(k, &file) })).collect();
+    let locales: Vec<Value> =
+        locales()?.iter().filter_map(|k| Some(json!({ "key": k, "name": locale_name(k, &file)? }))).collect();
     let (disks, online) = std::thread::scope(|s| {
         let online = s.spawn(online);
         (disks::list(), online.join().unwrap_or(false))
@@ -301,10 +301,10 @@ mod tests {
                 _ => return None,
             })
         };
-        assert_eq!(locale_name("es_PE.UTF-8", &file), "Español (Perú)");
-        assert_eq!(locale_name("quz_PE.UTF-8", &file), "Español (Perú)");
-        assert_eq!(locale_name("loop.UTF-8", &file), "loop.UTF-8");
-        assert_eq!(locale_name("xx.UTF-8", &file), "xx.UTF-8");
+        assert_eq!(locale_name("es_PE.UTF-8", &file).as_deref(), Some("Español (Perú)"));
+        assert_eq!(locale_name("quz_PE.UTF-8", &file).as_deref(), Some("Español (Perú)"));
+        assert_eq!(locale_name("loop.UTF-8", &file), None);
+        assert_eq!(locale_name("xx.UTF-8", &file), None);
     }
 
     #[test]

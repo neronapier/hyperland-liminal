@@ -45,8 +45,8 @@ fn autologin(user: &str) -> Result<(), String> {
     write(AUTOLOGIN, &format!("[Autologin]\nUser={user}\nSession=hyprland\n"))
 }
 
-/// Creates an account with its desktop ready, as the installer does with the first one. The password
-/// comes already encrypted through the standard input, and is set last: until then nobody can enter.
+/// Creates an account with what Umbra needs (groups and shell); its desktop is copied the first time
+/// it logs in. The password comes already encrypted through the standard input.
 fn add_user(account: &str, name: &str, admin: bool) -> Result<(), String> {
     let mut hash = String::new();
     std::io::stdin().take(1024).read_to_string(&mut hash).map_err(|e| format!("entrada: {e}"))?;
@@ -60,50 +60,11 @@ fn add_user(account: &str, name: &str, admin: bool) -> Result<(), String> {
     }
     let groups = if admin { "wheel,video,input,i2c" } else { "video,input,i2c" };
     run("/usr/bin/useradd", &["-m", "-d", &home, "-c", name, "-s", "/usr/bin/fish", "-G", groups, account])?;
-    let ready = desktop(account, &home).and_then(|()| run("/usr/bin/usermod", &["-p", hash, account]));
+    let ready = run("/usr/bin/usermod", &["-p", hash, account]);
     if ready.is_err() {
-        let _ = run("/usr/bin/userdel", &["-r", "-f", account]);
+        let _ = run("/usr/bin/userdel", &["-r", account]);
     }
     ready
-}
-
-fn desktop(account: &str, home: &str) -> Result<(), String> {
-    let locale = fs::read_to_string("/etc/locale.conf").unwrap_or_default();
-    let lang = locale.lines().find(|l| l.starts_with("LANG=")).unwrap_or("LANG=C.UTF-8");
-    let runtime = format!("{home}/.cache/first-run");
-    let (home_is, user_is, runtime_is) =
-        (format!("HOME={home}"), format!("USER={account}"), format!("XDG_RUNTIME_DIR={runtime}"));
-    let as_user = |order: &[&str]| {
-        let who = ["-u", account, "--", "/usr/bin/env", &home_is, &user_is, lang, &runtime_is];
-        run("/usr/bin/runuser", &[&who, order].concat())
-    };
-    as_user(&["/usr/bin/mkdir", "-p", "-m", "700", &runtime])?;
-    // What it changes in the system is already done: the first account was born with it.
-    as_user(&["/usr/bin/liminal", "install", "--force", "--skip-allsetups"]).map_err(|e| {
-        let why = e.lines().rev().find_map(|l| l.strip_prefix("liminal: ")).unwrap_or("mira el registro del sistema");
-        eprintln!("{e}");
-        format!("no se ha podido preparar el escritorio de la cuenta: {why}")
-    })?;
-    for (key, value) in [("font-name", "Google Sans Flex Medium 11 @opsz=11,wght=500"), ("color-scheme", "prefer-dark")] {
-        as_user(&["/usr/bin/dbus-run-session", "/usr/bin/gsettings", "set", "org.gnome.desktop.interface", key, value])?;
-    }
-    let _ = as_user(&["/usr/bin/rm", "-rf", &runtime]);
-    let keyboard = fs::read_to_string("/etc/X11/xorg.conf.d/00-keyboard.conf").unwrap_or_default();
-    let Some(layout) = layout(&keyboard) else { return Ok(()) };
-    // Nobody else has touched this folder yet: the account still has no password.
-    let file = format!("{home}/.config/hypr/custom/general.lua");
-    let old = fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?;
-    let text = format!("{old}\nhl.config({{ input = {{ kb_layout = \"{layout}\" }} }})\n");
-    // Over the same file, which keeps its owner.
-    fs::write(&file, text).map_err(|e| format!("{file}: {e}"))
-}
-
-/// The layouts of the login screen.
-fn layout(config: &str) -> Option<&str> {
-    let line = config.lines().map(str::trim).find(|l| l.starts_with("Option \"XkbLayout\""))?;
-    let value = line.split('"').nth(3)?;
-    let fits = |c: char| c.is_ascii_alphanumeric() || "_-,".contains(c);
-    (!value.is_empty() && value.chars().all(fits)).then_some(value)
 }
 
 fn valid_account(name: &str) -> bool {
@@ -174,8 +135,6 @@ mod tests {
         }
         assert!(valid_name("Pérez Ñuñez 'Juan' $x") && !valid_name("a:b") && !valid_name("a\nb") && !valid_name(" "));
         assert!(valid_hash("$y$j9T$abc./$X") && !valid_hash("") && !valid_hash("*") && !valid_hash("$y$a:b"));
-        let of = |v: &str| layout(&format!("Section \"InputClass\"\n    Option \"XkbLayout\" \"{v}\"\n")).map(str::to_owned);
-        assert_eq!((of("latam,us"), of("a\\"), of("")), (Some("latam,us".into()), None, None));
     }
 
     #[test]
