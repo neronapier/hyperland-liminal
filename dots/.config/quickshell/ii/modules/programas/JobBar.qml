@@ -66,13 +66,15 @@ Rectangle {
             return "";
         }
         const spaces = String(o.error).split(" ").map(Number);
+        const bootSpace = Number(String(o.error).match(/^\/boot: (\d+)$/)?.[1] ?? 0);
         return ({
             running: Translation.tr("There is another operation in progress. Try again when it ends."),
             denied: Translation.tr("Permission could not be asked for."),
             network: Translation.tr("The connection was lost or the servers do not answer. Nothing has changed; what was already downloaded is kept."),
             space: spaces.length === 2 && spaces.every(n => n >= 0) ? Translation.tr("There is not enough space: it needs %1 and there are %2 free. Nothing has changed.").replace("%1", Programs.size(spaces[0])).replace("%2", Programs.size(spaces[1]))
                 : Translation.tr("There is not enough space on the disk. Nothing has changed."),
-            "boot-space": Translation.tr("There is not enough space in the startup partition. Nothing has changed."),
+            "boot-space": bootSpace > 0 ? Translation.tr("There is not enough space in the startup partition to keep the current kernel while it changes: free %1 in /boot. Nothing has changed.").replace("%1", Programs.size(bootSpace))
+                : Translation.tr("There is not enough space in the startup partition. Nothing has changed."),
             conflict: Translation.tr("It is not compatible with something that is installed. Nothing has changed."),
             dependencies: Translation.tr("Something that is installed needs a version that would no longer be there. Nothing has changed."),
             files: Translation.tr("There are files in the way that belong to no program. Nothing has changed."),

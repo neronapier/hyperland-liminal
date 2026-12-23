@@ -81,11 +81,12 @@ si la interfaz de su carpeta no es la del sistema (`session`) y, tras un corte, 
 {"question":{"id":3,"kind":"key","key":"…","default":1}}                         // 0 = confiar, 1 = no
 {"answered":1}
 {"log":"…"}                                               // avisos de pacman, en inglés
-{"done":true,"copy":"20261222-203231","pacnew":[],"reboot":["kernel"],"session":false,"hooks":false}  // código de salida 0; "nothing": no había nada que hacer
+{"done":true,"copy":"20261222-203231","pacnew":[],"reboot":["kernel"],"session":false,"hooks":false,"ours":""}  // código de salida 0; "nothing": no había nada que hacer
 {"error":"…","code":"network","copy":""}                  // código de salida 1; 126 si no se dio permiso
 ```
 
-`session`: ha cambiado Umbra y basta con cerrar la sesión. `reboot`: `kernel`, `driver`, `system` o `restore`. `code`: `running` (hay otra operación), `dismissed` (el usuario cerró la petición de
+`session`: ha cambiado Umbra y basta con cerrar la sesión. `ours`, también en `apps updates`: `away` si el repositorio propio no responde y
+`refused` si su firma no es válida; en los dos casos lo demás sigue. `reboot`: `kernel`, `driver`, `system` o `restore`. `code`: `running` (hay otra operación), `dismissed` (el usuario cerró la petición de
 contraseña), `denied`, `cancelled`, `stale` (hay que repetir con `--update`), `network`, `space` (el texto son los bytes necesarios y los
 libres), `boot-space`, `conflict`, `dependencies`, `files`, `missing`, `signature`, `vital` (no se puede quitar), `copy` (no se ha podido
 hacer la copia; no se ha cambiado nada), `elsewhere` (se ha arrancado una copia, o hay que reiniciar tras volver a una), `boot`,
@@ -99,6 +100,15 @@ los servidores. `apps plan install <paquete>` lo dice antes (`"update":true`).
 su núcleo, si `/boot` es otra partición. Salen en el menú de Limine, GRUB y systemd-boot. Volver a una cambia `@` de un golpe, y lo que
 había pasa a ser otra copia. Se guardan tres de actualizaciones y tres de lo demás, hasta el 10 % del disco (de 4 a 20 GiB). `/home`,
 `/var/log` y los paquetes descargados son otros subvolúmenes y no cambian. Con otros sistemas de archivos no hay copias (`apps status`).
+
+**Núcleo anterior** (`root-kernel`, solo con el paquete `liminal-os`). `06-liminal-nucleo.hook` llama a `begin` antes de que mkinitcpio y
+DKMS borren nada: copia el núcleo y su imagen en `/boot/liminal/anterior`, enlaza sus módulos en `/usr/lib/liminal/anterior`, apunta en
+`pending.json` lo que cambia (para `apps repair`) y lo deja como entrada predeterminada. `99-liminal-nucleo.hook` llama a `end`, que
+devuelve el menú al nuevo solo si su núcleo y su imagen están completos. Al arrancar el anterior, `liminal-kernel-modules.service` repone
+sus módulos y, si el resto del controlador de NVIDIA ya es de otra versión, no lo carga: la pantalla funciona sin aceleración o con la otra
+tarjeta. `liminal-kernel.timer` lo borra cuando alguien ha llegado a su escritorio con el nuevo. Si en Btrfs ya hay una copia que arranca
+sola, no hace falta y no se hace. Para volver a instalar a mano ese mismo núcleo mientras está en uso:
+`pacman -U --overwrite '/usr/lib/modules/*' <paquete>`.
 
 ## Comprobar
 

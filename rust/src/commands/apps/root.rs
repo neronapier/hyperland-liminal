@@ -690,6 +690,10 @@ impl Work {
                 if !copy.is_empty() {
                     let _ = Disk::open().and_then(|d| d.remove(&copy));
                 }
+                // Our hook is the one that has stopped it: something else than the kernel makes its image again.
+                if let Some(more) = kernel::lacking().filter(|_| ran.errors.contains("hook")) {
+                    return failure("boot-space", format!("/boot: {more}"));
+                }
                 return Err(ran.failure());
             }
             return failure("interrupted", ran.failure().text);

@@ -116,6 +116,7 @@ La ventana solo presenta. `liminal apps` llama a pacman, y el trabajo lo hace un
 
 - **Copias.** Con la raíz en Btrfs, cada cambio guarda antes una copia del sistema con su núcleo. Con ext4, XFS o F2FS no hay copias, y lo dicen el instalador y la ventana.
 - **Rescate.** Mientras dura un cambio, la copia recién hecha es la entrada predeterminada del arranque. Si se va la luz a medias, el equipo arranca en ella y avisa.
+- **Núcleo anterior.** En cualquier disco, y también con `pacman` a mano, unos hooks de `liminal-os` guardan el núcleo, su imagen y sus módulos (con los de NVIDIA) antes de cambiarlos. Mientras dura el cambio arranca ese; después queda en el menú hasta que alguien entra en su escritorio con el nuevo. Si en `/boot` no cabe otro, no se empieza.
 - **Carpeta personal.** Volver a una copia no toca tus archivos, salvo los de la interfaz que no hayas modificado: vuelven a los de ese sistema en el arranque siguiente.
 
 Las órdenes, los sucesos y los errores están en [`rust/README.md`](../rust/README.md), y el repositorio propio, en [Repositorio](repositorio.md).

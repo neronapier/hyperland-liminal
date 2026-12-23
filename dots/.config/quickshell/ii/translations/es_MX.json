@@ -2215,5 +2215,6 @@
   "Remove this page?": "¿Quitar esta página?",
   "To have it again you will have to scan it again.": "Para volver a tenerla habrá que escanearla otra vez.",
   "Leave without saving?": "¿Salir sin guardar?",
-  "Leave without saving": "Salir sin guardar"
+  "Leave without saving": "Salir sin guardar",
+  "There is not enough space in the startup partition to keep the current kernel while it changes: free %1 in /boot. Nothing has changed.": "No hay sitio en la partición de arranque para conservar el núcleo actual mientras se cambia: libera %1 en /boot. No se ha cambiado nada."
 }
