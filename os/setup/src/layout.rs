@@ -647,12 +647,6 @@ impl Layout {
                 ));
             }
         }
-        if self.uses().any(|(_, u)| u.encrypt) {
-            v.push(t(
-                "Al terminar verás una clave de recuperación del disco. Sin ella ni la contraseña, tus archivos no se pueden recuperar.",
-                "At the end you will see a recovery key for the disk. Without it or the password, your files cannot be recovered.",
-            ));
-        }
         if self.at("/").is_some_and(|(_, u)| u.encrypt) {
             let open =
                 self.uses().filter(|(_, u)| !u.encrypt && !["", "/", "/boot", "/efi", "/boot/efi"].contains(&u.mount.as_str()));
@@ -664,6 +658,12 @@ impl Layout {
                     &format!("Only the system is encrypted. Not encrypted: {}.", name("swap")),
                 ));
             }
+        }
+        if self.uses().any(|(_, u)| u.encrypt) {
+            v.push(t(
+                "Al terminar verás una clave de recuperación del disco. Sin ella ni la contraseña, tus archivos no se pueden recuperar.",
+                "At the end you will see a recovery key for the disk. Without it or the password, your files cannot be recovered.",
+            ));
         }
         if let Some((_, root)) = self.at("/").filter(|(_, u)| u.fs != "btrfs") {
             let fs = fs_name(&root.fs);
