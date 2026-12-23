@@ -26,6 +26,8 @@ Singleton {
         "org.freedesktop.accounts.user-administration": Translation.tr("Change the users of this computer"),
         "org.freedesktop.accounts.change-own-user-data": Translation.tr("Change your user"),
         "org.freedesktop.NetworkManager.settings.modify.system": Translation.tr("Change a network used by everyone"),
+        "org.fedoraproject.FirewallD1.config": Translation.tr("Change the firewall"),
+        "org.fedoraproject.FirewallD1.all": Translation.tr("Change the firewall"),
     })
     readonly property var diskMessages: ({
         "mount": Translation.tr("Open the disk %1"),
