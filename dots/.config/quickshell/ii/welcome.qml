@@ -23,7 +23,7 @@ ApplicationWindow {
     property int page: 0
     readonly property bool last: page === pages.count - 1
 
-    visible: true
+    visible: Translation.ready
     title: "Umbra" // rules.lua finds the window by it
     width: 900
     height: 660

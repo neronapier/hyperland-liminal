@@ -10,15 +10,15 @@ QtObject {
     property var c: ({})
     property var uids: ({})
 
-    readonly property color surface: c.surface_container ?? "#241e24"
-    readonly property color field: c.surface_container_high ?? "#2f282f"
-    readonly property color hover: c.surface_container_highest ?? "#3a333a"
-    readonly property color text: c.on_surface ?? "#ebdfe8"
-    readonly property color subtext: c.on_surface_variant ?? "#d0c3ce"
-    readonly property color primary: c.primary ?? "#ebb5ed"
-    readonly property color primaryInk: c.on_primary ?? "#48204d"
-    readonly property color selected: c.secondary_container ?? "#534152"
-    readonly property color selectedInk: c.on_secondary_container ?? "#f4dbf1"
+    readonly property color surface: c.surface_container ?? "#271d1a"
+    readonly property color field: c.surface_container_high ?? "#322824"
+    readonly property color hover: c.surface_container_highest ?? "#3d322f"
+    readonly property color text: c.on_surface ?? "#f1dfd9"
+    readonly property color subtext: c.on_surface_variant ?? "#d8c2bb"
+    readonly property color primary: c.primary ?? "#ffb59b"
+    readonly property color primaryInk: c.on_primary ?? "#55200a"
+    readonly property color selected: c.secondary_container ?? "#5d4036"
+    readonly property color selectedInk: c.on_secondary_container ?? "#ffdbcf"
     readonly property color error: c.error_container ?? "#93000a"
     readonly property color errorInk: c.on_error_container ?? "#ffdad6"
     // Over the wallpaper, which is dark or light like the rest.

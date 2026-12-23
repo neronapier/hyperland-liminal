@@ -34,7 +34,7 @@ ApplicationWindow {
     readonly property var page: loader.item
     property bool leaving: false
 
-    visible: true
+    visible: Translation.ready
     title: Translation.tr("Install Liminal OS")
     width: 1100
     height: 690

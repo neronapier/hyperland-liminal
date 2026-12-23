@@ -67,7 +67,7 @@ ApplicationWindow {
     ]
     property int currentPage: 0
 
-    visible: true
+    visible: Translation.ready
     onClosing: Qt.quit()
     title: Translation.tr("Settings")
 
