@@ -63,7 +63,7 @@ GridLayout {
                 id: categoryGrid
                 Layout.fillWidth: true
                 aggregatedCategory: categoryItem.aggregatedCategory
-                knownCategories: root.aggregatedCategories.flatMap(c => [...c.categories])
+                knownCategories: [].concat(...Array.from(root.aggregatedCategories).map(c => Array.from(c.categories)))
             }
 
             WButton {
