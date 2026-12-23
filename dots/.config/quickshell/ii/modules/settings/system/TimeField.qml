@@ -27,6 +27,7 @@ RowLayout {
         property int most: 59
         property int least: 0
         signal typed(int value)
+        signal complete()
         property string buffer: ""
         Layout.preferredWidth: 64
         Layout.preferredHeight: 52
@@ -49,6 +50,8 @@ RowLayout {
                 if (Number(next) > digits.most) next = event.text;
                 digits.buffer = next.length >= 2 ? "" : next;
                 if (Number(next) >= digits.least) digits.typed(Number(next));
+                // "1949" is written in one go
+                if (next.length >= 2 || Number(next) * 10 > digits.most) digits.complete();
             } else return;
             event.accepted = true;
         }
@@ -73,6 +76,7 @@ RowLayout {
         readonly property int hour: Math.floor(root.minutes / 60)
         number: DateTime.twelveHours ? (hour + 11) % 12 + 1 : hour
         Accessible.name: Translation.tr("Hour")
+        onComplete: minuteDigits.forceActiveFocus(Qt.TabFocusReason)
         onTyped: value => root.set((DateTime.twelveHours ? value % 12 + (hour >= 12 ? 12 : 0) : value) * 60 + root.minutes % 60)
     }
     StyledText {
@@ -81,6 +85,7 @@ RowLayout {
         color: Appearance.colors.colOnSurface
     }
     Digits {
+        id: minuteDigits
         number: root.minutes % 60
         Accessible.name: Translation.tr("Minutes")
         onTyped: value => root.set(Math.floor(root.minutes / 60) * 60 + value)

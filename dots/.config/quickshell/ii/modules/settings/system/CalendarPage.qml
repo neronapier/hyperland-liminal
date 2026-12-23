@@ -11,7 +11,7 @@ import qs.services
 SettingPage {
     id: root
     title: Translation.tr("Calendar")
-    error: change.error
+    errorSource: change
     onErrorClosed: change.error = ""
     property string said
 

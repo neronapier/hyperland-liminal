@@ -10,7 +10,8 @@ SettingPage {
     id: root
     title: Translation.tr("Date and time")
     loading: !status.loaded && status.error.length === 0
-    error: change.error || status.error
+    errorSource: change
+    error: status.error
     onErrorClosed: change.error = status.error = ""
 
     readonly property var info: status.result ?? ({})
@@ -30,7 +31,7 @@ SettingPage {
     }
     // The language's own short date and 24 or 12 hours, in the interface and in the programs that ask.
     function setTwelveHours(on: bool) {
-        Config.options.time.format = on ? "h:mm AP" : "hh:mm";
+        Config.options.time.format = on ? "h:mm ap" : "hh:mm";
         Quickshell.execDetached(["gsettings", "set", "org.gnome.desktop.interface", "clock-format", on ? "12h" : "24h"]);
     }
 
@@ -122,7 +123,7 @@ SettingPage {
         SettingSwitch {
             icon: "history_toggle_off"
             title: Translation.tr("24-hour clock")
-            subtitle: Translation.tr("Now it reads %1").arg(DateTime.time)
+            subtitle: Translation.tr("Now it reads %1").arg(Qt.locale().toString(ticker.date, DateTime.shortTimeFormat))
             checked: !DateTime.twelveHours
             onChanged: on => root.setTwelveHours(!on)
         }

@@ -18,7 +18,7 @@ MouseArea { // Notification group area
     property bool multipleNotifications: notificationCount > 1
     // Those of an alarm open with their buttons in sight, and stay until answered.
     readonly property bool critical: notifications.some(n => n.urgency == NotificationUrgency.Critical)
-    property bool expanded: popup && critical && !multipleNotifications
+    property bool expanded: popup && critical
     property bool popup: false
     property real padding: 10
     implicitHeight: background.implicitHeight

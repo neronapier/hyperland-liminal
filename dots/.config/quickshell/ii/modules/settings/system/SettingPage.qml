@@ -74,7 +74,8 @@ StyledFlickable {
             }
         }
         SettingNotice {
-            error: true
+            error: root.error.length > 0 || !(root.errorSource?.denied ?? false)
+            icon: error ? "error" : "lock"
             text: root.shownError
             onVisibleChanged: if (visible) root.contentY = 0
             SettingButton {

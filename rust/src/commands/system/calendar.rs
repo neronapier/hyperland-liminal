@@ -393,7 +393,12 @@ pub fn reminders(after: i64, until: i64) -> Vec<Reminder> {
             if s.day() < days(after) - 1 || at <= after || at > until {
                 continue;
             }
-            let when = if t.whole { s.date() } else { s.to_string().replace('T', " ") };
+            let (day, hour) = (s.weekday_name(), s.to_string()[11..].to_owned());
+            let when = match t.whole {
+                true => day,
+                false if s.day() == Wall::now().day() => hour,
+                false => format!("{day}, {hour}"),
+            };
             let place = text(e, "LOCATION");
             let when = if place.is_empty() { when } else { format!("{when} · {place}") };
             out.push(Reminder { at, title: text(e, "SUMMARY"), when });

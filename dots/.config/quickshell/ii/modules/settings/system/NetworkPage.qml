@@ -12,7 +12,8 @@ SettingPage {
     id: root
     title: Translation.tr("Network")
     loading: !status.loaded && status.error.length === 0
-    error: change.error || status.error
+    errorSource: change
+    error: status.error
     onErrorClosed: change.error = status.error = ""
 
     readonly property var info: status.result ?? ({ devices: [], connections: [], wifi: {} })
@@ -123,7 +124,7 @@ SettingPage {
         title: Translation.tr("Wi-Fi")
         actions: [
             SettingButton {
-                visible: root.info.wifi.on ?? false
+                visible: (root.info.wifi.on && root.info.wifi.present) ?? false
                 symbol: "refresh"
                 enabled: !wifi.busy
                 tip: Translation.tr("Search again")
@@ -443,7 +444,7 @@ SettingPage {
             id: address
             visible: !options.tunnel && options.manual
             label: Translation.tr("IP address")
-            placeholder: "192.168.1.20/24"
+            hint: Translation.tr("For example, %1").arg("192.168.1.20/24")
             problem: text.length > 0 && !options.addressRight ? Translation.tr("Write it with its prefix, like 192.168.1.20/24") : ""
             onAccepted: options.submit()
         }
@@ -451,7 +452,7 @@ SettingPage {
             id: gateway
             visible: !options.tunnel && options.manual
             label: Translation.tr("Gateway")
-            placeholder: "192.168.1.1"
+            hint: Translation.tr("For example, %1").arg("192.168.1.1")
             onAccepted: options.submit()
         }
         SettingField {

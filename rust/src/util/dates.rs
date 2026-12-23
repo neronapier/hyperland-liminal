@@ -104,6 +104,22 @@ impl Wall {
         }
     }
 
+    /// "Thursday 24", in the language of the session.
+    pub fn weekday_name(self) -> String {
+        let (y, m, d) = civil(self.day());
+        let mut text = [0u8; 80];
+        // SAFETY: `t` is complete for this format, and the length of the buffer is respected.
+        let n = unsafe {
+            libc::setlocale(libc::LC_CTYPE, c"C.UTF-8".as_ptr());
+            libc::setlocale(libc::LC_TIME, c"".as_ptr());
+            let mut t: libc::tm = std::mem::zeroed();
+            (t.tm_year, t.tm_mon, t.tm_mday) = ((y - 1900) as i32, m as i32 - 1, d as i32);
+            t.tm_wday = (weekday(self.day()) % 7) as i32;
+            libc::strftime(text.as_mut_ptr().cast(), text.len(), c"%A %-d".as_ptr(), &t)
+        };
+        String::from_utf8_lossy(&text[..n]).into_owned()
+    }
+
     pub fn date(self) -> String {
         let (y, m, d) = civil(self.day());
         format!("{y:04}-{m:02}-{d:02}")

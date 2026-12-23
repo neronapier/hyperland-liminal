@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.common.functions
 import qs.services
 
 /** A window inside the window: Escape and clicking outside cancel, Enter accepts. */
@@ -50,6 +51,14 @@ Popup {
     background: Rectangle {
         radius: Appearance.rounding.large
         color: Appearance.m3colors.m3surfaceContainerHigh
+    }
+
+    // A closed drop-down swallows Enter
+    readonly property Item focused: contentItem.Window.activeFocusItem
+    Shortcut {
+        sequences: ["Return", "Enter"]
+        enabled: root.opened && root.focused instanceof ComboBox && !root.focused.popup.visible
+        onActivated: root.submit()
     }
 
     contentItem: ColumnLayout {
@@ -119,7 +128,7 @@ Popup {
                 enabled: root.acceptEnabled && !root.busy
                 colBackground: root.danger ? Appearance.colors.colError : Appearance.colors.colPrimary
                 colBackgroundHover: root.danger ? Appearance.colors.colErrorHover : Appearance.colors.colPrimaryHover
-                colText: root.danger ? Appearance.colors.colOnError : Appearance.colors.colOnPrimary
+                colText: !enabled ? ColorUtils.transparentize(Appearance.colors.colOnSurface, 0.55) : root.danger ? Appearance.colors.colOnError : Appearance.colors.colOnPrimary
                 onClicked: root.submit()
             }
         }

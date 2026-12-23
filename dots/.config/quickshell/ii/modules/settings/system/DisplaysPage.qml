@@ -12,7 +12,8 @@ SettingPage {
     id: root
     title: Translation.tr("Displays")
     loading: !status.loaded && status.error.length === 0
-    error: change.error || status.error
+    errorSource: change
+    error: status.error
     onErrorClosed: change.error = status.error = ""
 
     /** What is on the page; it is not applied until asked. */

@@ -77,9 +77,13 @@ SettingPage {
                 id: alarm
                 required property var modelData
                 leading: StyledText {
+                    id: hourText
                     text: DateTime.clockText(alarm.modelData.time)
                     font.pixelSize: 26
                     font.family: Appearance.font.family.numbers
+                    font.features: ({ "tnum": 1 })
+                    Layout.minimumWidth: widest.width
+                    TextMetrics { id: widest; text: DateTime.clockText("22:00"); font: hourText.font }
                     color: alarm.modelData.enabled ? Appearance.colors.colOnLayer1 : Appearance.colors.colOnSurfaceVariant
                 }
                 title: modelData.label || Alarms.daysText(modelData.days)

@@ -108,6 +108,109 @@ fn offset(zone: &str, when: i64) -> i64 {
     }
 }
 
+/// Cities whose Spanish name is not the one of the zone database, which is in English and without accents.
+const SPANISH: &[(&str, &str)] = &[
+    ("Addis Ababa", "Adís Abeba"),
+    ("Aden", "Adén"),
+    ("Algiers", "Argel"),
+    ("Amman", "Amán"),
+    ("Andorra", "Andorra la Vieja"),
+    ("Araguaina", "Araguaína"),
+    ("Ashgabat", "Asjabad"),
+    ("Asuncion", "Asunción"),
+    ("Athens", "Atenas"),
+    ("Baghdad", "Bagdad"),
+    ("Bahia", "Bahía"),
+    ("Bahrain", "Baréin"),
+    ("Baku", "Bakú"),
+    ("Belem", "Belém"),
+    ("Belgrade", "Belgrado"),
+    ("Berlin", "Berlín"),
+    ("Bermuda", "Bermudas"),
+    ("Bishkek", "Biskek"),
+    ("Bissau", "Bisáu"),
+    ("Bogota", "Bogotá"),
+    ("Brunei", "Brunéi"),
+    ("Brussels", "Bruselas"),
+    ("Bucharest", "Bucarest"),
+    ("Cairo", "El Cairo"),
+    ("Canary", "Canarias"),
+    ("Cancun", "Cancún"),
+    ("Cape Verde", "Cabo Verde"),
+    ("Cayenne", "Cayena"),
+    ("Copenhagen", "Copenhague"),
+    ("Cordoba", "Córdoba"),
+    ("Cuiaba", "Cuiabá"),
+    ("Curacao", "Curazao"),
+    ("Damascus", "Damasco"),
+    ("Dhaka", "Daca"),
+    ("Djibouti", "Yibuti"),
+    ("Dushanbe", "Dusambé"),
+    ("Easter", "Isla de Pascua"),
+    ("El Aaiun", "El Aaiún"),
+    ("Faroe", "Islas Feroe"),
+    ("Havana", "La Habana"),
+    ("Istanbul", "Estambul"),
+    ("Jakarta", "Yakarta"),
+    ("Jerusalem", "Jerusalén"),
+    ("Johannesburg", "Johannesburgo"),
+    ("Kathmandu", "Katmandú"),
+    ("Khartoum", "Jartum"),
+    ("Kolkata", "Calcuta"),
+    ("Kyiv", "Kiev"),
+    ("Lisbon", "Lisboa"),
+    ("Ljubljana", "Liubliana"),
+    ("Lome", "Lomé"),
+    ("London", "Londres"),
+    ("Los Angeles", "Los Ángeles"),
+    ("Luxembourg", "Luxemburgo"),
+    ("Macau", "Macao"),
+    ("Maceio", "Maceió"),
+    ("Merida", "Mérida"),
+    ("Mexico City", "Ciudad de México"),
+    ("Mogadishu", "Mogadiscio"),
+    ("Monaco", "Mónaco"),
+    ("Moscow", "Moscú"),
+    ("Muscat", "Mascate"),
+    ("Ndjamena", "Yamena"),
+    ("New York", "Nueva York"),
+    ("Noumea", "Numea"),
+    ("Panama", "Panamá"),
+    ("Paris", "París"),
+    ("Phnom Penh", "Nom Pen"),
+    ("Port of Spain", "Puerto España"),
+    ("Port-au-Prince", "Puerto Príncipe"),
+    ("Prague", "Praga"),
+    ("Pyongyang", "Pionyang"),
+    ("Qatar", "Catar"),
+    ("Reykjavik", "Reikiavik"),
+    ("Riyadh", "Riad"),
+    ("Rome", "Roma"),
+    ("Samarkand", "Samarcanda"),
+    ("Sao Paulo", "São Paulo"),
+    ("Sao Tome", "Santo Tomé"),
+    ("Seoul", "Seúl"),
+    ("Shanghai", "Shanghái"),
+    ("Singapore", "Singapur"),
+    ("Sofia", "Sofía"),
+    ("Stockholm", "Estocolmo"),
+    ("Tashkent", "Taskent"),
+    ("Tbilisi", "Tiflis"),
+    ("Tehran", "Teherán"),
+    ("Thimphu", "Timbu"),
+    ("Tokyo", "Tokio"),
+    ("Tripoli", "Trípoli"),
+    ("Tucuman", "Tucumán"),
+    ("Tunis", "Túnez"),
+    ("Ulaanbaatar", "Ulán Bator"),
+    ("Vatican", "Ciudad del Vaticano"),
+    ("Vienna", "Viena"),
+    ("Vilnius", "Vilna"),
+    ("Warsaw", "Varsovia"),
+    ("Yerevan", "Ereván"),
+    ("Zurich", "Zúrich"),
+];
+
 /// One entry for each city of the database, with every country that uses its time.
 fn zones() -> Res<Value> {
     let read = |f: &str| {
@@ -121,13 +224,20 @@ fn zones() -> Res<Value> {
         .map(|(code, name)| (code.to_owned(), country(code, name)))
         .collect();
     let now = epoch();
+    let spanish = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .find_map(|v| std::env::var(v).ok().filter(|v| !v.is_empty()))
+        .is_some_and(|l| l.starts_with("es"));
     let mut all: Vec<Value> = read("zone.tab")?
         .lines()
         .filter(|l| !l.starts_with('#'))
         .filter_map(|l| {
             let f: Vec<&str> = l.split('\t').collect();
             let (code, zone) = (*f.first()?, *f.get(2)?);
-            let city = zone.rsplit('/').next()?.replace('_', " ");
+            let mut city = zone.rsplit('/').next()?.replace('_', " ");
+            if spanish && let Some((_, name)) = SPANISH.iter().find(|(english, _)| *english == city) {
+                city = (*name).to_owned();
+            }
             Some(json!({"zone": zone, "city": city, "country": countries.get(code)?, "offset": offset(zone, now)}))
         })
         .collect();

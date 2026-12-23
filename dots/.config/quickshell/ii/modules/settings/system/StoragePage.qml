@@ -10,7 +10,8 @@ SettingPage {
     id: root
     title: Translation.tr("Storage")
     loading: !status.loaded && status.error.length === 0
-    error: change.error || status.error || usage.error
+    errorSource: change
+    error: status.error || usage.error
     onErrorClosed: change.error = status.error = usage.error = ""
 
     readonly property var names: ({

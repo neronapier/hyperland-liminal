@@ -1173,5 +1173,17 @@
   "Missed at %1": "No sonó a las %1/*keep*/",
   "Clock": "Reloj/*keep*/",
   "Built-in screen": "Pantalla integrada/*keep*/",
-  "Also with Super + and Super −": "También con Super + y Super −"
+  "Also with Super + and Super −": "También con Super + y Super −",
+  "For example, %1": "Por ejemplo, %1",
+  "Change the automatic time": "Cambiar la hora automática",
+  "Change the date and time": "Cambiar la fecha y la hora",
+  "Change the time zone": "Cambiar la zona horaria",
+  "Change the name of the computer": "Cambiar el nombre del equipo",
+  "Change the language of the system": "Cambiar el idioma del sistema",
+  "Change the keyboard of the login screen": "Cambiar el teclado de la pantalla de inicio",
+  "Change the users of this computer": "Cambiar los usuarios de este equipo",
+  "Change your user": "Cambiar tu usuario",
+  "Change a network used by everyone": "Cambiar una red que usan todos",
+  "Now": "Ahora",
+  "Yesterday": "Ayer"
 }

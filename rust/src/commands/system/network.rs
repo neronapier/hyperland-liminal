@@ -457,7 +457,6 @@ fn join(a: Args) -> Res<i32> {
     if name.len() > 32 {
         return Err("el nombre de una red no pasa de 32 caracteres".into());
     }
-    let password = stdin_text()?.trim_end_matches(['\n', '\r']).to_owned();
     let bus = Bus::system()?;
     let cards = wireless(&bus);
     let seen = wifi(&bus)?;
@@ -466,6 +465,7 @@ fn join(a: Args) -> Res<i32> {
         Some(k) => k.to_owned(),
         None => found.and_then(|n| n["security"].as_str()).ok_or("la red ya no está al alcance")?.to_owned(),
     };
+    let password = if kind == "open" { String::new() } else { stdin_text()?.trim_end_matches(['\n', '\r']).to_owned() };
     let mut wireless = vec![("ssid", variant(name.to_vec())), ("mode", variant("infrastructure".to_owned()))];
     if a.flag("--hidden") {
         wireless.push(("hidden", variant(true)));

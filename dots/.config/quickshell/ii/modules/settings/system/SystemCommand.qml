@@ -10,6 +10,8 @@ Process {
 
     property var result: null
     property string error: ""
+    /** The last failure was only that permission was not given. */
+    property bool denied: false
     property bool loaded: false
     readonly property bool busy: running || queue.length > 0
     property var queue: []
@@ -28,13 +30,13 @@ Process {
         if (root.running || root.current || root.queue.length === 0) return;
         root.current = root.queue[0];
         root.queue = root.queue.slice(1);
-        root.stdinEnabled = root.current.input !== undefined && root.current.input !== null;
+        root.stdinEnabled = true;
         root.exec(root.current.args);
     }
 
     onStarted: {
-        if (!root.stdinEnabled) return;
-        root.write(root.current.input);
+        // Always closed, or whoever reads it would wait forever.
+        root.write(root.current?.input ?? "");
         root.stdinEnabled = false;
     }
 
@@ -58,6 +60,7 @@ Process {
             root.done(value);
             if (call?.then) call.then(value);
         } else {
+            root.denied = code === 126;
             const text = err.text.trim().split("\n").pop().replace(/^liminal: /, "");
             root.error = text.length > 0 ? text.charAt(0).toUpperCase() + text.slice(1) : Translation.tr("Something went wrong");
             root.failed(root.error);

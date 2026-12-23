@@ -49,7 +49,7 @@ fn admin(args: &[&str]) -> Res<String> {
     let text = |b: &[u8]| String::from_utf8_lossy(b).trim().to_owned();
     match done.status.code() {
         Some(0) => Ok(text(&done.stdout)),
-        Some(126 | 127) => Err("no se ha dado permiso para hacer el cambio".into()),
+        Some(126 | 127) => Err(crate::util::DENIED.into()),
         _ => Err(text(&done.stderr).trim_start_matches("liminal-admin: ").to_owned()),
     }
 }

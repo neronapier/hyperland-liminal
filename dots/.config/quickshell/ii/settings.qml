@@ -58,6 +58,7 @@ ApplicationWindow {
         const [page, section] = (Quickshell.env("LIMINAL_SETTINGS_PAGE") ?? "").split("/");
         root.currentPage = SettingsIndex.pages.some(p => p.id === page) ? page : SettingsIndex.pages[0].id;
         root.pendingSection = section ?? "";
+        if (!root.compact) Qt.callLater(sidebar.focusSearch); // Typing already searches
     }
 
     // `liminal settings <page>` with the window already open
@@ -109,20 +110,37 @@ ApplicationWindow {
                     variableAxes: Appearance.font.variableAxes.title
                 }
             }
-            SettingButton {
-                id: closeButton
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.right: parent.right
-                symbol: "close"
-                tip: Translation.tr("Close")
-                onClicked: root.close()
-            }
         }
 
         Item {
             id: body
             Layout.fillWidth: true
             Layout.fillHeight: true
+
+            MouseArea { // Outside the open sidebar
+                anchors.fill: parent
+                z: 1
+                visible: root.compact && root.sidebarOpen
+                onClicked: root.sidebarOpen = false
+            }
+            Rectangle {
+                z: 1
+                anchors { top: parent.top; bottom: parent.bottom; left: parent.left }
+                width: root.compact && !root.sidebarOpen ? 56 : 248
+                color: Appearance.m3colors.m3background
+                radius: Appearance.rounding.normal
+                border.width: root.compact && root.sidebarOpen ? 1 : 0
+                border.color: Appearance.colors.colOutlineVariant
+                SettingsSidebar {
+                    id: sidebar
+                    anchors.fill: parent
+                    anchors.margins: root.compact && root.sidebarOpen ? 8 : 0
+                    compact: root.compact && !root.sidebarOpen
+                    current: root.currentPage
+                    onExpandRequested: root.sidebarOpen = true
+                    onOpened: (page, section) => root.open(page, section)
+                }
+            }
 
             Rectangle { // Content container
                 anchors {
@@ -152,29 +170,16 @@ ApplicationWindow {
                     }
                 }
             }
-
-            MouseArea { // Outside the open sidebar
-                anchors.fill: parent
-                visible: root.compact && root.sidebarOpen
-                onClicked: root.sidebarOpen = false
-            }
-            Rectangle {
-                anchors { top: parent.top; bottom: parent.bottom; left: parent.left }
-                width: root.compact && !root.sidebarOpen ? 56 : 248
-                color: Appearance.m3colors.m3background
-                radius: Appearance.rounding.normal
-                border.width: root.compact && root.sidebarOpen ? 1 : 0
-                border.color: Appearance.colors.colOutlineVariant
-                SettingsSidebar {
-                    id: sidebar
-                    anchors.fill: parent
-                    anchors.margins: root.compact && root.sidebarOpen ? 8 : 0
-                    compact: root.compact && !root.sidebarOpen
-                    current: root.currentPage
-                    onExpandRequested: root.sidebarOpen = true
-                    onOpened: (page, section) => root.open(page, section)
-                }
-            }
         }
+    }
+
+    // The last one with the Tab key
+    SettingButton {
+        id: closeButton
+        visible: Config.options?.windows.showTitlebar ?? true
+        anchors { top: parent.top; right: parent.right; margins: root.contentPadding }
+        symbol: "close"
+        tip: Translation.tr("Close")
+        onClicked: root.close()
     }
 }

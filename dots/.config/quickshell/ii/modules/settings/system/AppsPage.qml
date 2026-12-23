@@ -10,7 +10,8 @@ SettingPage {
     id: root
     title: Translation.tr("Applications")
     loading: !status.loaded && status.error.length === 0
-    error: change.error || status.error
+    errorSource: change
+    error: status.error
     onErrorClosed: change.error = status.error = ""
 
     readonly property var kinds: ({

@@ -79,13 +79,17 @@ fn interactive(mut m: Message) -> Option<Message> {
     Message::demarshal(&bytes).ok()?.duplicate().ok()
 }
 
+/// The user said no, or does not have the right: the interface tells it apart by the exit code, as with pkexec.
+pub const DENIED: &str = "no se ha dado permiso para hacer el cambio";
+pub const DENIED_CODE: i32 = 126;
+
 /// What the user can understand of an error.
 fn text(e: &dbus::Error) -> String {
     let name = e.name().unwrap_or_default();
     let message = e.message().unwrap_or_default().trim();
     let denied = ["NotAuthorized", "PermissionDenied", "AccessDenied", "InteractiveAuthorizationRequired"];
     if denied.iter().any(|d| name.contains(d)) {
-        return "no se ha dado permiso para hacer el cambio".into();
+        return DENIED.into();
     }
     if name.ends_with("ServiceUnknown") || name.ends_with("NameHasNoOwner") {
         return "el servicio del sistema que hace esto no está en marcha".into();

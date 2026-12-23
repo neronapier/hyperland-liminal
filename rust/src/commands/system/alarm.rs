@@ -10,7 +10,7 @@ use std::{
     fs,
     path::PathBuf,
     process::{Child, Stdio},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const LABEL: crate::cli::Opt = opt(&["--label"], "<texto>", "nombre que se muestra al sonar");
@@ -247,9 +247,15 @@ fn list(s: &Value, now: i64) -> Value {
 
 /// Moves to `ringing` what is due, and returns what was missed.
 fn collect(s: &mut Value, now: i64) -> Vec<Value> {
-    let last = s["checked"].as_i64().unwrap_or(now - LATE).min(now);
+    let checked = s["checked"].as_i64().unwrap_or(now - LATE);
+    // The clock was days ahead and has been put right: what was noted then is worth nothing.
+    let back = checked > now + LATE;
+    let last = if back { now - LATE } else { checked.min(now) };
     let mut due = vec![];
     for alarm in s["alarms"].as_array_mut().into_iter().flatten() {
+        if alarm["since"].as_i64().is_some_and(|since| since > now + LATE) {
+            alarm["since"] = json!(now);
+        }
         let Some(at) = next(alarm, last).filter(|at| *at <= now) else { continue };
         due.push(json!({"id": alarm["id"], "kind": "alarm", "label": alarm["label"], "at": at, "since": now}));
         alarm["snoozed"] = Value::Null;
@@ -266,7 +272,7 @@ fn collect(s: &mut Value, now: i64) -> Vec<Value> {
         all.retain(|t| t["end"].as_i64().is_none_or(|end| end > now));
     }
     // Not at every turn: the interface reads the file each time it changes.
-    if !due.is_empty() || now - last >= 60 {
+    if back || !due.is_empty() || now - last >= 60 {
         s["checked"] = json!(now);
     }
     let (ringing, missed): (Vec<_>, Vec<_>) = due.into_iter().partition(|d| now - d["at"].as_i64().unwrap_or(0) <= LATE);
@@ -310,9 +316,12 @@ pub fn schedule() -> Res {
     }
     let header = "# Lo escribe «liminal system alarm»; se sustituye con cada cambio\n[Unit]\nDescription=Alarmas, temporizadores y avisos del calendario\n\n";
     let service = format!("{header}[Service]\nExecStart=liminal system alarm ring\n");
+    // An alarm is at the hour of the clock of the wall: if this changes, the moments are others.
     // Persistent: what was due while the session was closed is announced at the next login.
     let lines: String = when.iter().map(|w| format!("OnCalendar={w}\n")).collect();
-    let text = format!("{header}[Timer]\n{lines}AccuracySec=200ms\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n");
+    let text = format!(
+        "{header}[Timer]\n{lines}OnClockChange=true\nOnTimezoneChange=true\nAccuracySec=200ms\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n"
+    );
     let same = |p: &PathBuf, t: &str| fs::read_to_string(p).is_ok_and(|old| old == t);
     let service_file = dir.join(format!("{UNIT}.service"));
     if same(&timer, &text) && same(&service_file, &service) && quiet("systemctl", &["--user", "is-active", &unit]) {
@@ -340,7 +349,11 @@ struct Notice {
     /// The service that shows it: if it changes, the interface restarted and the notice is gone.
     owner: String,
     child: Child,
+    /// When it went away without choosing anything.
+    closed: Option<Instant>,
 }
+
+const SETTLE: Duration = Duration::from_millis(900);
 
 const NOTIFIER: &str = "org.freedesktop.Notifications";
 
@@ -362,11 +375,15 @@ fn ring() -> Res<i32> {
             let before = s.clone();
             let missed = collect(&mut s, now);
             for n in &mut notices {
-                match read_choice(&mut n.child) {
-                    Some(c) if c == "snooze" => snooze(&mut s, &n.id, now),
-                    // Closed by the user, not by an interface that went away.
-                    Some(_) if owner().as_ref() == Some(&n.owner) => drop_id(&mut s, "ringing", &n.id),
-                    _ => {}
+                match read_choice(&mut n.child).as_deref() {
+                    Some("snooze") => snooze(&mut s, &n.id, now),
+                    Some("stop") => drop_id(&mut s, "ringing", &n.id),
+                    Some(_) => n.closed = Some(Instant::now()),
+                    None => {}
+                }
+                // An interface that goes away closes its notices too: it is the user if a moment later it is still there.
+                if n.closed.is_some_and(|c| c.elapsed() > SETTLE) && owner().as_ref() == Some(&n.owner) {
+                    drop_id(&mut s, "ringing", &n.id);
                 }
             }
             if let Some(all) = s["ringing"].as_array_mut() {
@@ -391,7 +408,7 @@ fn ring() -> Res<i32> {
         let here = owner();
         notices.retain_mut(|n| {
             let keep = here.as_ref() == Some(&n.owner) && ringing.iter().any(|r| r["id"] == n.id.as_str());
-            let keep = keep && n.child.try_wait().is_ok_and(|s| s.is_none());
+            let keep = keep && (n.closed.is_some() || n.child.try_wait().is_ok_and(|s| s.is_none()));
             if !keep {
                 // SIGINT makes notify-send take its notice away.
                 signal(n.child.id() as i32, libc::SIGINT);
@@ -420,7 +437,7 @@ fn ring() -> Res<i32> {
             if let Some(owner) = here.clone().filter(|_| !notices.iter().any(|n| n.id == id))
                 && let Some(child) = show(r)
             {
-                notices.push(Notice { id, owner, child });
+                notices.push(Notice { id, owner, child, closed: None });
             }
         }
         std::thread::sleep(Duration::from_millis(400));
@@ -531,6 +548,23 @@ mod tests {
         assert!(items(&s["ringing"]).next().is_none());
         collect(&mut s, now + 600);
         assert_eq!((items(&s["ringing"]).count(), &s["alarms"][0]["enabled"]), (2, &json!(false)));
+    }
+
+    #[test]
+    fn a_clock_that_goes_back() {
+        let now = at("2026-12-24T08:00");
+        let ahead = now + 4 * 86_400;
+        let mut s = json!({
+            "checked": ahead,
+            "ringing": [],
+            "alarms": [{"id": "a", "label": "", "time": "08:00", "days": [], "enabled": true, "since": now - 60},
+                       {"id": "b", "label": "", "time": "08:05", "days": [], "enabled": true, "since": ahead}],
+            "timers": [],
+        });
+        collect(&mut s, now);
+        assert_eq!(items(&s["ringing"]).map(|m| &m["id"]).collect::<Vec<_>>(), ["a"]);
+        collect(&mut s, now + 300);
+        assert_eq!(items(&s["ringing"]).map(|m| &m["id"]).collect::<Vec<_>>(), ["a", "b"]);
     }
 
     #[test]

@@ -1027,5 +1027,17 @@
   "Missed at %1": "Missed at %1/*keep*/",
   "Clock": "Clock/*keep*/",
   "Built-in screen": "Built-in screen/*keep*/",
-  "Also with Super + and Super −": "Also with Super + and Super −"
+  "Also with Super + and Super −": "Also with Super + and Super −",
+  "For example, %1": "For example, %1",
+  "Change the automatic time": "Change the automatic time",
+  "Change the date and time": "Change the date and time",
+  "Change the time zone": "Change the time zone",
+  "Change the name of the computer": "Change the name of the computer",
+  "Change the language of the system": "Change the language of the system",
+  "Change the keyboard of the login screen": "Change the keyboard of the login screen",
+  "Change the users of this computer": "Change the users of this computer",
+  "Change your user": "Change your user",
+  "Change a network used by everyone": "Change a network used by everyone",
+  "Now": "Now",
+  "Yesterday": "Yesterday"
 }

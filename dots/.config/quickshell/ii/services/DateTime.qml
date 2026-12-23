@@ -25,7 +25,7 @@ Singleton {
     property string collapsedCalendarFormat: Qt.locale().toString(clock.date, "dddd, MMMM dd")
     property string uptime: "0h, 0m"
     readonly property bool twelveHours: /a/i.test((Config.options?.time.format ?? "hh:mm").replace(/'[^']*'/g, ""))
-    readonly property string shortTimeFormat: twelveHours ? "h:mm AP" : "hh:mm"
+    readonly property string shortTimeFormat: twelveHours ? (/AP/.test(Config.options?.time.format ?? "") ? "h:mm AP" : "h:mm ap") : "hh:mm"
     // Like Date.getDay(): 0 is Sunday
     readonly property int firstDayOfWeek: (Config.options?.time.firstDayOfWeek ?? 0) > 0 ? Config.options.time.firstDayOfWeek % 7 : Qt.locale().firstDayOfWeek
 

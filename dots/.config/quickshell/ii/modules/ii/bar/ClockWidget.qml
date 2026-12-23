@@ -47,6 +47,9 @@ Item {
         Accessible.name: `${DateTime.time}, ${DateTime.longDate}`
         onClicked: panel.toggle()
 
+        // Read before the first time it is shown
+        readonly property var events: CalendarEvents.upcoming
+
         ClockWidgetPopup {
             hoverTarget: panel.open ? null : mouseArea
         }
