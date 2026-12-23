@@ -206,6 +206,8 @@ FocusScope {
             }
             onTextEdited: root.failed = false
             Keys.onPressed: event => {
+                // On a slow computer a short press can count as a held key
+                if (event.isAutoRepeat && event.text >= " " && event.key !== Qt.Key_Delete) event.accepted = true;
                 if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                     root.login();
                     event.accepted = true;
