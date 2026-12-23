@@ -1,0 +1,53 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import qs.services
+import qs.modules.common
+import qs.modules.common.widgets
+
+RowLayout {
+    id: root
+
+    readonly property bool canNext: Setup.bootloader !== ""
+    readonly property var about: ({
+        "limine": { name: "Limine", text: Translation.tr("Modern and simple. It finds Windows by itself and is the recommended one for Liminal OS.") },
+        "systemd-boot": { name: "systemd-boot", text: Translation.tr("The smallest: a plain list that comes with the system. A good choice if Liminal OS is the only one on the computer.") },
+        "grub": { name: "GRUB", text: Translation.tr("The best known, with the most options. It starts a little slower than the others.") }
+    })
+    readonly property var current: root.about[Setup.bootloader] ?? { name: Setup.bootloader, text: "" }
+
+    function focusFirst() {
+        list.focusList();
+    }
+
+    spacing: 20
+
+    PickList {
+        id: list
+        Layout.preferredWidth: 210
+        Layout.fillHeight: true
+        label: Translation.tr("Boot loader")
+        options: (Setup.info?.bootloaders ?? []).map(b => ({ key: b, name: root.about[b]?.name ?? b }))
+        value: Setup.bootloader
+        onChosen: key => Setup.bootloader = key
+    }
+    ColumnLayout {
+        spacing: 14
+        PageTitle {
+            text: root.current.name
+        }
+        BootPreview {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            kind: Setup.bootloader
+        }
+        StyledText {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 42
+            text: root.current.text
+            color: Appearance.colors.colOnSurfaceVariant
+            wrapMode: Text.Wrap
+            verticalAlignment: Text.AlignTop
+        }
+    }
+}

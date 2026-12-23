@@ -1,0 +1,128 @@
+import QtQuick
+import QtQuick.Layouts
+import Quickshell
+import qs.services
+import qs.modules.common
+import qs.modules.common.widgets
+
+ColumnLayout {
+    id: root
+
+    readonly property bool usable: Setup.info !== null && Setup.info.uefi && Setup.disks.some(d => !d.blocked)
+    readonly property bool canNext: root.usable
+    readonly property var notices: {
+        const i = Setup.info;
+        if (!i)
+            return [];
+        const list = [];
+        if (!i.uefi)
+            list.push({ kind: "warn", text: Translation.tr("This computer started in BIOS mode. Liminal OS needs UEFI: turn it on in the firmware settings and start again from the USB drive.") });
+        if (Setup.disks.length === 0)
+            list.push({ kind: "warn", text: Translation.tr("No disk was found. Check that it is connected, and that the firmware is not using it in RAID mode.") });
+        else if (!Setup.disks.some(d => !d.blocked))
+            list.push({ kind: "warn", text: Translation.tr("No disk can be used. At least %1 are needed on one that is not in use.").arg(Setup.size(i.min)) });
+        if (i.ram < 3.5 * Setup.gib)
+            list.push({ kind: "warn", text: Translation.tr("This computer has %1 of memory. 4 GiB or more are recommended.").arg(Setup.size(i.ram)) });
+        if (Battery.available && !Battery.isPluggedIn && !Battery.isFull)
+            list.push({ kind: "warn", text: Translation.tr("It is running on battery. Plug it in so that it does not turn off halfway.") });
+        if (!i.online)
+            list.push({ kind: "info", text: Translation.tr("There is no Internet. The system can be installed anyway, but not the additional programs or the NVIDIA driver."), connect: true });
+        return list;
+    }
+
+    function focusFirst() {
+        language.forceActiveFocus();
+    }
+
+    spacing: 0
+
+    Item { Layout.fillHeight: true; Layout.preferredHeight: 1 }
+    StyledText {
+        Layout.fillWidth: true
+        horizontalAlignment: Text.AlignHCenter
+        text: Translation.tr("Welcome to the Liminal OS installer")
+        color: Appearance.colors.colOnSurface
+        wrapMode: Text.Wrap
+        font {
+            family: Appearance.font.family.title
+            pixelSize: 28
+            variableAxes: Appearance.font.variableAxes.title
+        }
+    }
+    StyledText {
+        Layout.fillWidth: true
+        Layout.topMargin: 6
+        horizontalAlignment: Text.AlignHCenter
+        text: Translation.tr("It will ask you a few questions and set up Liminal OS on this computer.")
+        color: Appearance.colors.colOnSurfaceVariant
+        wrapMode: Text.Wrap
+    }
+    Illustration {
+        Layout.alignment: Qt.AlignHCenter
+        Layout.topMargin: 24
+        Layout.bottomMargin: 24
+    }
+    Choice {
+        id: language
+        Layout.alignment: Qt.AlignHCenter
+        Layout.preferredWidth: 480
+        symbol: "translate"
+        enabled: Setup.info !== null
+        placeholder: Setup.infoError ? "—" : Translation.tr("Looking at this computer…")
+        options: Setup.localeNames
+        value: Setup.locale
+        onChosen: key => Setup.chooseLocale(key)
+    }
+
+    ColumnLayout {
+        Layout.alignment: Qt.AlignHCenter
+        Layout.topMargin: 20
+        Layout.preferredWidth: 640
+        Layout.fillWidth: false
+        spacing: 8
+
+        Repeater {
+            model: root.notices
+            delegate: RowLayout {
+                id: notice
+                required property var modelData
+                spacing: 12
+                Hint {
+                    Layout.fillWidth: true
+                    kind: notice.modelData.kind
+                    text: notice.modelData.text
+                }
+                ActionButton {
+                    visible: notice.modelData.connect ?? false
+                    implicitHeight: 34
+                    symbol: "wifi"
+                    buttonText: Translation.tr("Connect")
+                    onClicked: Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "sidebarRight", "open"])
+                }
+            }
+        }
+        RowLayout {
+            visible: Setup.infoError !== ""
+            spacing: 12
+            Hint {
+                Layout.fillWidth: true
+                kind: "warn"
+                text: Setup.infoError
+            }
+            ActionButton {
+                implicitHeight: 34
+                symbol: "refresh"
+                buttonText: Translation.tr("Try again")
+                onClicked: Setup.load()
+            }
+        }
+        Hint {
+            Layout.alignment: Qt.AlignHCenter
+            Layout.fillWidth: false
+            visible: Setup.info !== null && Setup.infoError === "" && root.notices.length === 0
+            kind: "ok"
+            text: Translation.tr("This computer is ready to install Liminal OS.")
+        }
+    }
+    Item { Layout.fillHeight: true; Layout.preferredHeight: 1 }
+}

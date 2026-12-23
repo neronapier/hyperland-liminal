@@ -151,6 +151,9 @@ fn install(mut t: Tree, skip: &Skip, with_files: bool, with_setups: bool) -> Res
         code = 1;
     }
     if !t.dry {
+        if with_files && !skip.quickshell {
+            first_wallpaper();
+        }
         reload();
         println!(
             "\nTerminado. Cierra la sesión y elige «Hyprland» (NO la opción UWSM).\n\
@@ -158,6 +161,26 @@ fn install(mut t: Tree, skip: &Skip, with_files: bool, with_setups: bool) -> Res
         );
     }
     Ok(code)
+}
+
+/// The shell creates its settings when it starts, and would do it at the same time as the wallpaper is saved in them
+/// for the first time, losing it. With both ready beforehand, the first session already starts with its background and colours.
+fn first_wallpaper() {
+    let image = shell_dir().join("assets/images/liminal_wallpaper.jpg");
+    if shell_config().exists() || !image.is_file() {
+        return;
+    }
+    let settings = serde_json::json!({ "background": { "wallpaperPath": image } });
+    let done = write_json(&shell_config(), &settings).and_then(|()| {
+        let me = std::env::current_exe().map_err(|e| e.to_string())?;
+        let mut cmd = std::process::Command::new(me);
+        cmd.arg("wallpaper").arg(&image).stdin(std::process::Stdio::null());
+        let done = run_for(std::time::Duration::from_secs(120), &mut cmd)?;
+        if done.status.success() { Ok(()) } else { Err(format!("liminal wallpaper: {}", done.status)) }
+    });
+    if let Err(e) = done {
+        println!("Aviso: no se han podido preparar los colores del fondo: {e}");
+    }
 }
 
 fn reload() {
