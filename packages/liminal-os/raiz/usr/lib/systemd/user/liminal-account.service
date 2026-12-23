@@ -1,0 +1,17 @@
+# Prepara Umbra en una cuenta creada con «useradd», la primera vez que entra. La sesión no empieza hasta que acaba.
+[Unit]
+Description=Umbra for a new account
+DefaultDependencies=no
+Before=basic.target
+ConditionUser=!@system
+# Una cuenta con «.config» ya se ha usado: no se toca. La marca queda si se apaga el equipo a medias.
+ConditionPathExists=|!%h/.config
+ConditionPathExists=|%h/.local/state/liminal-account
+
+[Service]
+Type=oneshot
+TimeoutStartSec=90
+ExecStartPre=/usr/bin/install -D /dev/null %h/.local/state/liminal-account
+# Con un bus propio: los servicios del de la sesión esperan a que acabe este. Lo que pide contraseña no se puede hacer aquí.
+ExecStart=/usr/bin/dbus-run-session -- /usr/bin/liminal install --force --skip-allsetups
+ExecStartPost=/usr/bin/rm -f %h/.local/state/liminal-account
