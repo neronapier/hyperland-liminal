@@ -1,6 +1,6 @@
 //! Accounts of the computer, through AccountsService. Passwords arrive by the standard input and
 //! leave this program already encrypted.
-use super::admin;
+use super::{admin, admin_with};
 use crate::{
     cli::{Args, Command, flag},
     util::*,
@@ -223,17 +223,9 @@ fn add(a: Args) -> Res<i32> {
     let password = secrets()?.into_iter().next().unwrap_or_default();
     good_password(&password)?;
     let hash = encrypt(&password)?;
-    let bus = Bus::system()?;
-    let kind = i32::from(a.flag("--admin"));
-    let accounts = bus.object(SERVICE, ROOT);
-    let (path,): (Path<'static>,) = accounts.call(SERVICE, "CreateUser", (account, name.as_str(), kind))?;
-    let new = bus.object(SERVICE, path);
-    if let Err(e) = new.call::<_, ()>(USER, "SetPassword", (hash.as_str(), "")) {
-        // An account without a password would be of no use, or open.
-        let id = new.get::<u64>(USER, "Uid").unwrap_or(0) as i64;
-        let _ = accounts.call::<_, ()>(SERVICE, "DeleteUser", (id, true));
-        return Err(e);
-    }
+    let kind = if a.flag("--admin") { "admin" } else { "standard" };
+    // Not with AccountsService: its accounts are born without the desktop.
+    admin_with(&["add-user", account, &name, kind], &hash)?;
     Ok(0)
 }
 

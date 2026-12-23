@@ -40,11 +40,20 @@ pub const TABLES: &[&[Command]] = &[
 const ADMIN: &str = "/usr/lib/liminal/liminal-admin";
 
 fn admin(args: &[&str]) -> Res<String> {
+    admin_with(args, "")
+}
+
+/// `input` arrives through its standard input: the arguments can be seen by any program.
+fn admin_with(args: &[&str], input: &str) -> Res<String> {
     if !is_exec(std::path::Path::new(ADMIN)) {
         return Err(format!("falta {ADMIN}: actualiza el paquete liminal"));
     }
+    let (reader, mut writer) = std::io::pipe().map_err(|e| format!("pkexec: {e}"))?;
+    // It fits in the pipe: nobody has to be reading yet.
+    std::io::Write::write_all(&mut writer, input.as_bytes()).map_err(|e| format!("pkexec: {e}"))?;
+    drop(writer);
     let mut c = std::process::Command::new("pkexec");
-    c.arg(ADMIN).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    c.arg(ADMIN).args(args).stdin(reader).stdout(Stdio::piped()).stderr(Stdio::piped());
     let done = run_for(Duration::from_secs(600), &mut c)?;
     let text = |b: &[u8]| String::from_utf8_lossy(b).trim().to_owned();
     match done.status.code() {

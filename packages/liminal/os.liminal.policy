@@ -42,4 +42,17 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/liminal/liminal-admin</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">clean-packages</annotate>
   </action>
+  <action id="os.liminal.add-user">
+    <description>Add a user</description>
+    <description xml:lang="es">Agregar un usuario</description>
+    <message>Authentication is required to add a user to this computer</message>
+    <message xml:lang="es">Hace falta permiso para agregar un usuario a este equipo</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/liminal/liminal-admin</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">add-user</annotate>
+  </action>
 </policyconfig>

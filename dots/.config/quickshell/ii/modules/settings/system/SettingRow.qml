@@ -10,6 +10,8 @@ Item {
     property string title
     property string subtitle
     property bool clickable: false
+    /** The whole row answers to the mouse for the control that it has. */
+    property bool tappable: false
     /** Leaves the place of the arrow, to line up with other rows that have it. */
     property bool arrowSpace: root.clickable
     property Component leading: null
@@ -44,9 +46,9 @@ Item {
     MouseArea {
         id: mouse
         anchors.fill: parent
-        enabled: root.clickable
-        hoverEnabled: root.clickable
-        cursorShape: root.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor
+        enabled: root.clickable || root.tappable
+        hoverEnabled: enabled
+        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
         onClicked: root.clicked()
     }
     Rectangle {

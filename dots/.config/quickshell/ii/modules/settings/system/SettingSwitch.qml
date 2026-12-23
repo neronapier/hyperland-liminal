@@ -11,6 +11,9 @@ SettingRow {
 
     signal changed(bool on)
 
+    tappable: true
+    onClicked: root.toggle()
+
     function toggle() {
         if (!root.enabled || root.busy) return;
         root.wanted = !root.shown;
@@ -39,9 +42,5 @@ SettingRow {
             control.checked = Qt.binding(() => root.shown);
         }
         FocusRing { radius: height / 2 }
-    }
-    TapHandler {
-        onTapped: root.toggle()
-        gesturePolicy: TapHandler.DragThreshold
     }
 }

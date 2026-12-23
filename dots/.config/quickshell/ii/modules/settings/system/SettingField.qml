@@ -64,6 +64,9 @@ ColumnLayout {
         HoverHandler { cursorShape: Qt.IBeamCursor }
         SettingButton {
             visible: root.secret
+            // Between a password and its repetition it would only be in the way.
+            activeFocusOnTab: false
+            focusPolicy: Qt.NoFocus
             anchors { right: parent.right; rightMargin: 3; verticalCenter: parent.verticalCenter }
             implicitWidth: 34
             implicitHeight: 34

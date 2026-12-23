@@ -9,6 +9,9 @@ SettingRow {
     property bool active: false
     signal chosen()
 
+    tappable: true
+    onClicked: root.chosen()
+
     leading: StyledRadioButton {
         implicitWidth: 24
         checked: root.active
@@ -22,6 +25,4 @@ SettingRow {
         }
         FocusRing { radius: height / 2 }
     }
-    HoverHandler { cursorShape: Qt.PointingHandCursor }
-    TapHandler { onTapped: root.chosen() }
 }
