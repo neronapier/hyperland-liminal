@@ -25,7 +25,11 @@ Singleton {
     // Monitors whose background has really been painted over the windows since the screen was locked
     property var lockBackdrops: ({})
     property string lockPicture // The wallpaper, or a still of it
-    onScreenLockedChanged: root.lockBackdrops = ({})
+    onScreenLockedChanged: {
+        root.lockBackdrops = ({});
+        if (root.screenLocked)
+            root.regionSelectorOpen = false; // It would come back with a frozen picture of before
+    }
     property bool screenLockContainsCharacters: false
     property bool screenUnlockFailed: false
     property bool screenTranslatorOpen: false
