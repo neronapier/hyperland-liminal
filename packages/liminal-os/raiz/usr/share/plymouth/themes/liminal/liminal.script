@@ -6,34 +6,44 @@ Window.SetBackgroundBottomColor(night.r, night.g, night.b);
 FRAMES = 26;
 closing = Plymouth.GetMode() == "shutdown" || Plymouth.GetMode() == "reboot";
 
-w = Window.GetWidth();
-h = Window.GetHeight();
-short = Math.Min(w, h);
-unit = Math.Max(1, short / 900);
-size = Math.Int(150 * unit);
-cx = Window.GetX() + w / 2;
-cy = Window.GetY() + h * 0.44;
+now = 0;
+if (closing) now = FRAMES - 1;
+
+halo.source = Image("halo.png");
+for (i = 0; i < FRAMES; i++) door[i].source = Image("puerta-" + i + ".png");
+halo.sprite = Sprite();
+door_sprite = Sprite();
+
+fun move(sprite, image, x, y, z)
+  {
+    sprite.SetPosition(Math.Int(x - image.GetWidth() / 2), Math.Int(y - image.GetHeight() / 2), z);
+  }
 
 fun place(image, x, y, z)
   {
     local.s = Sprite(image);
-    s.SetPosition(Math.Int(x - image.GetWidth() / 2), Math.Int(y - image.GetHeight() / 2), z);
+    move(s, image, x, y, z);
     return s;
   }
 
-halo.image = Image("halo.png");
-halo.image = halo.image.Scale(Math.Int(size * 3.4), Math.Int(size * 3.4));
-halo.sprite = place(halo.image, cx, cy, 1);
-halo.sprite.SetOpacity(0);
-
-for (i = 0; i < FRAMES; i++)
+fun measure()
   {
-    door[i] = Image("puerta-" + i + ".png");
-    door[i] = door[i].Scale(size, size);
+    global.w = Window.GetWidth();
+    global.h = Window.GetHeight();
+    global.unit = Math.Max(1, Math.Min(w, h) / 900);
+    global.cx = Window.GetX() + w / 2;
+    global.cy = Window.GetY() + h * 0.44;
+    local.size = Math.Int(150 * unit);
+    halo.image = halo.source.Scale(Math.Int(size * 3.4), Math.Int(size * 3.4));
+    halo.sprite.SetImage(halo.image);
+    move(halo.sprite, halo.image, cx, cy, 1);
+    for (i = 0; i < FRAMES; i++) door[i].image = door[i].source.Scale(size, size);
+    door_sprite.SetImage(door[now].image);
+    move(door_sprite, door[now].image, cx, cy, 2);
   }
-now = 0;
-if (closing) now = FRAMES - 1;
-door_sprite = place(door[now], cx, cy, 2);
+
+measure();
+halo.sprite.SetOpacity(0);
 if (!closing) door_sprite.SetOpacity(0);
 light = 0;
 shown = 0;
@@ -41,11 +51,17 @@ tick = 0;
 
 fun refresh()
   {
+    # La primera pantalla es la que deja el firmware; la de la tarjeta gráfica puede tener otro tamaño.
+    if (Window.GetWidth() != w || Window.GetHeight() != h)
+      {
+        measure();
+        ask_again();
+      }
     if (closing)
       {
         if (now > 0) global.now--;
         else if (shown < 25) { global.shown++; door_sprite.SetOpacity(1 - shown / 50); }
-        door_sprite.SetImage(door[now]);
+        door_sprite.SetImage(door[now].image);
         halo.sprite.SetOpacity(now / (FRAMES - 1));
         return;
       }
@@ -58,7 +74,7 @@ fun refresh()
     if (now < FRAMES - 1)
       {
         global.now++;
-        door_sprite.SetImage(door[now]);
+        door_sprite.SetImage(door[now].image);
         halo.sprite.SetOpacity(now / (FRAMES - 1));
         return;
       }
@@ -112,6 +128,8 @@ fun ask_note(text)
 
 fun password(prompt, count)
   {
+    global.last_prompt = prompt;
+    global.last_count = count;
     if (!global.ask) ask_setup();
     if (!asking)
       {
@@ -154,6 +172,17 @@ fun normal()
     global.asking = 0;
   }
 Plymouth.SetDisplayNormalFunction(normal);
+
+# Lo dibuja de nuevo en la pantalla que haya ahora.
+fun ask_again()
+  {
+    if (!global.ask) return;
+    ask_opacity(0);
+    global.ask = 0;
+    if (!asking) return;
+    global.asking = 0;
+    password(last_prompt, last_count);
+  }
 
 #--- Mensajes (la revisión de un disco, por ejemplo)
 

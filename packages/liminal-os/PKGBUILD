@@ -1,0 +1,32 @@
+# Se compila desde este mismo repositorio; build.sh usa una copia limpia de HEAD.
+# «raiz» se instala tal cual. Las imágenes las dibuja «marca», y las letras de GRUB salen de grub-mkfont (ver marca/README.md).
+_repo=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgname=liminal-os
+pkgver=$(sed -n 's/^version = "\(.*\)"/\1/p' "$_repo/rust/Cargo.toml")
+pkgrel=1
+pkgdesc='Liminal OS branding: boot menus and animation, login screen and system name'
+arch=(any)
+url='https://github.com/neronapier/hyperland-liminal'
+license=('GPL-3.0-or-later AND OFL-1.1')
+depends=(
+  adwaita-fonts bibata-modern-classic hyprland layer-shell-qt liminal plymouth qt6-declarative qt6-wayland sddm
+  ttf-google-sans-flex ttf-material-symbols-variable
+)
+install=liminal-os.install
+
+package() {
+  cp -r --no-preserve=ownership "$_repo/packages/liminal-os/raiz/." "$pkgdir/"
+  chmod -R u=rwX,go=rX "$pkgdir"
+  local svg="$_repo/packages/liminal-os/marca" icons="$pkgdir/usr/share/icons/hicolor" i
+  for i in liminal-os:liminal umbra:umbra; do
+    install -Dm644 "$svg/${i#*:}-app.svg" "$icons/scalable/apps/${i%:*}.svg"
+    install -Dm644 "$svg/${i#*:}-symbolic.svg" "$icons/symbolic/apps/${i%:*}-symbolic.svg"
+  done
+  install -Dm644 "$svg/liminal.svg" "$pkgdir/usr/share/pixmaps/liminal-os.svg"
+  # Los fondos son de «liminal»; aquí, donde los buscan otros escritorios.
+  install -d "$pkgdir/usr/share/backgrounds/liminal"
+  for i in liminal_wallpaper.jpg liminal_wallpaper-light.jpg arcadas-dark.jpg arcadas-light.jpg eclipse.jpg; do
+    ln -s "/usr/share/hyperland-liminal/dots/.config/quickshell/ii/assets/images/$i" "$pkgdir/usr/share/backgrounds/liminal/$i"
+  done
+  install -Dm644 "$_repo/LICENSE" -t "$pkgdir/usr/share/licenses/$pkgname/"
+}
