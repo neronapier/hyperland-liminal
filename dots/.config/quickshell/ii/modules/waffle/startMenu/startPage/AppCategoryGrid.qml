@@ -13,10 +13,12 @@ import qs.modules.waffle.looks
 Rectangle {
     id: root
     property AggregatedAppCategoryModel aggregatedCategory
+    property list<string> knownCategories
     property list<DesktopEntry> desktopEntries: [...DesktopEntries.applications.values.filter(app => {
         const appCategories = app.categories;
         const gridCategories = root.aggregatedCategory.categories;
-        return appCategories.some(cat => gridCategories.indexOf(cat) !== -1);
+        return appCategories.some(cat => gridCategories.indexOf(cat) !== -1)
+            || (root.aggregatedCategory.rest && !appCategories.some(cat => root.knownCategories.indexOf(cat) !== -1));
     })].sort((a, b) => a.name.localeCompare(b.name));
 
     property Item windowRootItem: {

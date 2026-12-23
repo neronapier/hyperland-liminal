@@ -661,7 +661,6 @@
   "Terminal: Harmony (%)": "Terminal: parecido con el fondo (%)",
   "Title font": "Fuente de título",
   "Fully charged": "Completamente cargado",
-  "+%1 notifications": "+%1 notificaciones",
   "**Instructions**: Log into Mistral account, go to Keys on the sidebar, click Create new key": "**Instrucciones**: Inicia sesión en tu cuenta de Mistral, ve a Claves en la barra lateral, haz clic en Crear nueva clave",
   "Unknown Application": "Aplicación desconocida",
   "Power Profile": "Perfil de energía",
@@ -2248,5 +2247,6 @@
   "File": "Archivo",
   "Show in folder": "Mostrar en la carpeta",
   "Account locked for %1 min": "Cuenta bloqueada %1 min",
-  "Image": "Imagen"
+  "Image": "Imagen",
+  "Show %1 more": "Mostrar %1 más"
 }

@@ -322,7 +322,7 @@ Singleton {
             }
 
             property JsonObject calendar: JsonObject {
-                property string locale: "en-GB"
+                property string locale: "" // Empty for the one of the system
             }
 
             property JsonObject cheatsheet: JsonObject {

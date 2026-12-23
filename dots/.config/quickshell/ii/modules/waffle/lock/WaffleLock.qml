@@ -140,10 +140,11 @@ LockScreen {
                     rightMargin: 31
                 }
                 IconIndicator {
-                    baseIcon: "wifi-1"
+                    baseIcon: Network.ethernet ? "" : "wifi-1"
                     icon: WIcons.internetIcon
                 }
                 IconIndicator {
+                    visible: Battery.available
                     baseIcon: WIcons.batteryIcon
                     icon: WIcons.batteryLevelIcon
                 }
