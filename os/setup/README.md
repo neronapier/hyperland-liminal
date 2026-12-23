@@ -60,7 +60,8 @@ un argumento opcional: `liminal-setup data en`. Un idioma desconocido se trata c
 `parts`:[{`path`,`start`,`size`,`fs`,`label`,`os`,`min_size` (0 = no se puede encoger, y `why` dice por qué)}] con los huecos como `{"path":"","fs":"free",…}`}],
 `locales` [{`key`,`name`}], `zones` [{`key`,`lat`,`lon`,`country`}] (`country`: código de dos letras de `zone.tab`), `models`, `layouts` [{`key`,`name`,`variants`:[{`key`,`name`}]}],
 `bootloaders` y `filesystems` (listas de claves, `["limine","systemd-boot","grub"]`, solo con lo posible en ese equipo; los nombres y las
-descripciones los pone la ventana), `gpus` [{`name`,`driver`: `nvidia`|`nvidia-legacy`|`amd`|`intel`|`other`}], `packages` [{`key`,`name`,`about`,`size`,`default`}].
+descripciones los pone la ventana), `gpus` [{`name`,`driver`: `nvidia`|`nvidia-legacy`|`amd`|`intel`|`other`}], `packages` [{`key`,`name`,`about`,`size`,`default`}],
+`taken` (nombres que no puede tener el usuario nuevo: los de los usuarios y grupos del sistema).
 
 ## Sucesos de `run`
 `{"step":1,"of":6,"text":"…"}` · `{"percent":37}` (del total) · `{"log":"…"}` · `{"done":true,"warnings":["…"]}` (lo que no ha salido bien

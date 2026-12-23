@@ -17,7 +17,7 @@ Item {
             return Translation.tr("Only lowercase letters without accents, numbers, - and _. It starts with a letter");
         if (u.length > 32)
             return Translation.tr("It is too long");
-        if (["root", "bin", "daemon", "mail", "ftp", "http", "nobody", "dbus", "sddm", "polkitd", "avahi", "uuidd", "rtkit", "geoclue", "git", "tss"].includes(u))
+        if ((Setup.info?.taken ?? []).includes(u))
             return Translation.tr("The system uses that name");
         return "";
     }

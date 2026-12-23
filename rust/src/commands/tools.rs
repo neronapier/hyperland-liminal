@@ -197,6 +197,10 @@ fn save(a: Args) -> Res<i32> {
     if !EDITABLE.contains(&extension.as_str()) {
         return Err("este tipo de imagen se puede ver, pero no modificar".into());
     }
+    // Only the first page would be left. A photo of a phone may also have several inside, but those are not pages.
+    if ["tiff", "webp"].contains(&extension.as_str()) && pages(&file)? > 1 {
+        return Err("tiene varias páginas o movimiento, y se perderían: se puede ver, pero no modificar".into());
+    }
     let turn: u32 = a.number("--rotate", 0)?;
     if !turn.is_multiple_of(90) || turn >= 360 {
         return Err("el giro tiene que ser de 0, 90, 180 o 270 grados".into());
@@ -225,6 +229,13 @@ fn save(a: Args) -> Res<i32> {
     done?;
     println!("{}", files::uri::of(&to));
     Ok(0)
+}
+
+fn pages(file: &Path) -> Res<usize> {
+    let mut c = std::process::Command::new("magick");
+    c.args(["identify", "-ping", "-format", "%p\n"]).arg(file).stdout(Stdio::piped()).stderr(Stdio::null());
+    let out = run_for(Duration::from_secs(20), &mut c)?;
+    Ok(String::from_utf8_lossy(&out.stdout).lines().count())
 }
 
 fn rectangle(text: &str) -> Res<[u32; 4]> {
@@ -384,12 +395,12 @@ fn is_number(text: &str) -> bool {
 
 fn takes(what: &str) -> Res<i32> {
     let (dir, folder, name, ending) = match what {
-        "photos" => ("pictures", "Camera", "Photo", "jpg"),
-        "videos" => ("videos", "Camera", "Video", "mp4"),
-        "sounds" => ("music", "Recordings", "Recording", "ogg"),
+        "photos" => ("pictures", tr("Camera"), tr("Photo"), "jpg"),
+        "videos" => ("videos", tr("Camera"), tr("Video"), "mp4"),
+        "sounds" => ("music", tr("Recordings"), tr("Recording"), "ogg"),
         _ => return Err(format!("no existe «{what}»")),
     };
-    let dir = files::user_dir(dir).unwrap_or_else(home).join(tr(folder));
+    let dir = files::user_dir(dir).unwrap_or_else(home).join(folder);
     fs::create_dir_all(&dir).map_err(|e| fail(&dir, e))?;
     let mut all: Vec<(std::time::SystemTime, PathBuf, u64)> = fs::read_dir(&dir)
         .into_iter()
@@ -399,7 +410,7 @@ fn takes(what: &str) -> Res<i32> {
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path(), e.metadata().ok()?.len())))
         .collect();
     all.sort_by_key(|x| std::cmp::Reverse(x.0));
-    let next = files::free_name(&dir.join(format!("{} {}.{ending}", tr(name), now("%Y-%m-%d %H.%M.%S"))));
+    let next = files::free_name(&dir.join(format!("{} {}.{ending}", name, now("%Y-%m-%d %H.%M.%S"))));
     let row = |x: &(std::time::SystemTime, PathBuf, u64)| {
         let when = x.0.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let name = x.1.file_stem().unwrap_or_default().to_string_lossy();

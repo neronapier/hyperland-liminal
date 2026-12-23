@@ -76,10 +76,12 @@ pub fn download(url: &str, to: &Path, agent: &str) -> Res {
     save(url, agent_or_ours(http(1800).get(url), agent).call().map_err(net(url))?, to, FILE_LIMIT)
 }
 
-/// A picture of a web page: small, and soon or never. Many networks announce IPv6 and do not carry it, so that comes second.
+/// A picture of a web page: small, and soon or never; more time only if a larger one is accepted. Many networks announce
+/// IPv6 and do not carry it, so that comes second.
 pub fn download_small(url: &str, to: &Path, agent_name: &str, limit: u64) -> Res {
     use ureq::config::IpFamily;
-    let get = |f| agent_or_ours(agent(Some(Duration::from_secs(60)), f).get(url), agent_name).call();
+    let time = Duration::from_secs((3 * (limit >> 20)).max(60));
+    let get = |f| agent_or_ours(agent(Some(time), f).get(url), agent_name).call();
     let res = get(IpFamily::Ipv4Only).or_else(|e| match e {
         ureq::Error::StatusCode(_) => Err(e),
         _ => get(IpFamily::Any),

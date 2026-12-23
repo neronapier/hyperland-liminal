@@ -64,6 +64,7 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 20
         QrCode {
+            Layout.alignment: Qt.AlignTop
             implicitWidth: 156
             implicitHeight: 156
             rows: qr.result?.rows ?? []

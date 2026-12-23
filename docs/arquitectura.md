@@ -30,6 +30,7 @@ dots/                       archivos que se copian a la carpeta personal
     translations/           traducciones
 dots-extra/                 configuraciones opcionales
 licenses/                   avisos de terceros
+os/                         imagen ISO de Liminal OS (build.sh) y su instalador (setup/)
 web/                        página del proyecto
 ```
 
@@ -50,10 +51,11 @@ El paquete `liminal` instala el programa en `/usr/bin/liminal` y una copia de `d
 | `system` | Lo que consultan y cambian las páginas de «Sistema» de los [ajustes](#la-ventana-de-ajustes). Responde en JSON |
 | `settings` | Abrir los ajustes en una página: `liminal settings displays`, o `displays/night` para ir a un grupo |
 | `hyprconfig` | Guardar los ajustes de Hyprland que se cambian desde la interfaz |
-| `ai`, `gcloud`, `keyring` | Gemini y Ollama, credenciales de Google Cloud y llavero |
+| `ai`, `gcloud`, `keyring` | Consultas a la IA (Gemini, Ollama y otros), a Google Cloud, y llavero |
 | `shot`, `record`, `music`, `emoji`, `clipboard` | Capturas, recortes y texto de la pantalla, grabación, reconocer música, emojis e historial del portapapeles |
-| `session`, `key`, `fetch`, `weather`, `ai chat`, `gcloud` | Apagar y cerrar la sesión, los atajos cuando la interfaz no responde, descargas, el tiempo, y las consultas a la IA y a Google Cloud |
-| `gpu` | [«Limpiar GPU»](personalizacion.md#botón-limpiar-gpu) |
+| `session`, `key`, `fetch`, `weather`, `calc` | Apagar y cerrar la sesión, los atajos cuando la interfaz no responde, descargas, el tiempo y los cálculos del buscador |
+| `share` | Elegir qué pantalla o ventana se comparte |
+| `gpu` | Uso de la tarjeta NVIDIA y [«Limpiar GPU»](personalizacion.md#botón-limpiar-gpu) |
 | `launch`, `lock`, `geoclue-agent` | Abrir el primer programa disponible, datos para hyprlock y agente de ubicación |
 | `i18n` | Mantener los archivos de traducción (para desarrollo) |
 
@@ -154,6 +156,7 @@ El instalador y las herramientas propias están en Rust. El proyecto entero no: 
 | Lua | `~/.config/hypr` | Es el formato de configuración de Hyprland |
 | Bash | `install.sh` | Arranque mínimo: instala el paquete que contiene `liminal`, así que no puede depender de él |
 | Bash | `packages/*/PKGBUILD` y `packages/build.sh` | `makepkg` exige ese formato. Solo se usan para preparar los paquetes |
+| Bash | `os/build.sh`, `os/profiledef.sh` y `customize_airootfs.sh` | Son los de `mkarchiso`. Solo se usan para preparar la imagen ISO |
 | Órdenes que escribe el usuario | `UserOrder.qml`, un solo sitio | Los programas de `apps` en la configuración, lo que sigue a `$` en el buscador y lo que propone la IA y se aprueba se escriben en el lenguaje de la shell. Todo lo demás son listas de argumentos u órdenes de `liminal`, y `rust/tests/interface.rs` lo comprueba |
 | fish y zsh | `~/.config/fish` y `~/.config/zshrc.d` | Configuración de esas shells |
 | GLSL | `services/hyprlandAntiFlashbangShader` | Sombreadores que carga Hyprland |
@@ -184,9 +187,10 @@ Las que `liminal` usa directamente, según `rust/Cargo.toml`:
 | `image` | Leer y escribir imágenes |
 | `serde_json` | JSON |
 | `ureq` | Peticiones HTTP. El cifrado es `rustls`, enlazado dentro: con el OpenSSL del sistema, una actualización a medias podría impedir que `liminal` arranque |
-| `roxmltree` | Leer el catálogo de programas (AppStream) |
+| `roxmltree`, `flate2` | Leer el catálogo de programas (AppStream), que viene comprimido |
 | `ring`, `base64` | Firmar la petición de credenciales de Google Cloud |
 | `dbus` | Hablar con los servicios del sistema desde los ajustes: cuentas, red, hora, energía |
+| `zbus`, `wl-clipboard-rs` | Archivos: discos (UDisks2) y listas de archivos en el portapapeles |
 | `sha1`, `sha2`, `md-5` | Sumas de archivos y nombres de las miniaturas |
 | `regex`, `libc` | Expresiones regulares y llamadas al sistema |
 
@@ -203,7 +207,7 @@ La lista completa está en [`packages/liminal/PKGBUILD`](../packages/liminal/PKG
 | Capturas y grabación | `grim`, `slurp`, `swappy`, `wf-recorder`, `hyprpicker`, ImageMagick |
 | Reconocimiento de texto y música | `tesseract`, `songrec` |
 | Portapapeles y entrada | `cliphist`, `wl-clipboard`, `ydotool`, `wtype` |
-| Red y Bluetooth | NetworkManager (`nmcli`), Bluedevil |
+| Red y Bluetooth | NetworkManager (`nmcli`), BlueZ |
 | Fondos de vídeo | `mpvpaper`, `ffmpeg` |
 | Sesión | `hypridle`, `hyprlock`, `wlogout`, `gnome-keyring` |
 | Buscador | `fuzzel` como alternativa, `qalc` para cálculos |
@@ -215,7 +219,9 @@ Son opcionales y no se instalan: `nvidia-smi` (viene con las utilidades del cont
 
 ### GPU
 
-`services/GpuUsage.qml` mantiene un único proceso `nvidia-smi` que entrega una línea de datos por intervalo. Si termina, lo intenta de nuevo a los 10 segundos. No envía datos fuera del equipo.
+`services/GpuUsage.qml` mantiene un único proceso, `liminal gpu usage`, que entrega una línea de datos por intervalo. Si falla, lo intenta de nuevo a los 10 segundos; si no hay tarjeta NVIDIA o falta `nvidia-smi`, termina y no se repite. No envía datos fuera del equipo.
+
+Con una tarjeta que no se apaga, ese proceso pasa a ser `nvidia-smi`. Si el núcleo puede dormirla (`power/control` en `auto`), mira antes su `runtime_status` en `/sys`, que no la despierta: dormida no se consulta, y sin trabajo se deja en paz 30 segundos para que pueda dormirse.
 
 ## Servicios de internet
 

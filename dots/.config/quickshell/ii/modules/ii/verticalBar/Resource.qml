@@ -16,7 +16,7 @@ Item {
     ClippedFilledCircularProgress {
         id: resourceProgress
         anchors.centerIn: parent
-        value: percentage
+        value: Math.round(percentage * 100) / 100 // Each new value draws the bar again
         enableAnimation: false
         colPrimary: root.warning ? Appearance.colors.colError : Appearance.colors.colOnSecondaryContainer
         accountForLightBleeding: !root.warning

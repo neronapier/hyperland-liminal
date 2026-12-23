@@ -12,6 +12,7 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 
 - La contraseña del Wi-Fi ya no queda a la vista de otros programas mientras se conecta.
 - El teclado en pantalla ya no necesita que tu usuario pueda leer todo lo que se teclea en el equipo.
+- Cerrar el aviso de contraseña ya no cuenta como intento fallido: diez avisos cerrados, incluso desde otra cuenta, dejaban al administrador sin poder entrar.
 
 ### Liminal OS
 
@@ -30,6 +31,8 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - Antes de cada cambio se guarda una copia del sistema, si el disco usa Btrfs. Se vuelve a ella desde Programas o desde el menú de arranque.
 - Si se va la luz a medias, el equipo arranca solo en la última copia buena y lo avisa.
 - Al actualizar Umbra, la interfaz nueva se estrena al cerrar la sesión y volver a entrar. Lo que hayas modificado se conserva.
+- Después de actualizar el núcleo, lo que conectes sigue funcionando hasta que reinicies.
+- Una descarga estropeada o un repositorio de Liminal OS que no responde ya no impiden instalar y actualizar lo demás.
 
 ### Configuración
 
@@ -78,16 +81,32 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - El diálogo del llavero no aparece al iniciar la sesión.
 - Al iniciar la sesión ya no se ve un instante en inglés, y el puntero espera a que esté la barra.
 - Una cuenta con el fondo o los colores dañados ya no impide que entren las demás.
+- El aviso de contraseña dice de qué administrador es y, si hay varios, deja elegir otro.
 
 - En un equipo lento, una letra de la contraseña ya no se escribe dos veces en la pantalla de bloqueo ni al iniciar la sesión.
 - La pantalla de bloqueo dice cuánto falta cuando la cuenta se bloquea por demasiados intentos.
 - El fondo y la vista general se ajustan al cambiar la resolución o la escala de la pantalla.
 - El panel derecho cabe en pantallas bajas.
 - La página «Cortafuegos» ya no dice que está apagado cuando no ha podido leer su estado.
+- Grabar una zona de la pantalla acierta también con escala y con varias pantallas. Con los paneles Waffle, elegir una ventana también.
+- Un texto copiado que empiece por «BMW», «P1» o «GIF89a» ya no se guarda en el historial como si fuera una imagen.
+- Si desenchufas una pantalla mientras pruebas una disposición, las demás vuelven a como estaban.
+- Calendario: «el segundo martes de cada mes» cae en su día, y una repetición movida ya no sale dos veces al importar.
+- «Abrir terminal» en Archivos usa el terminal que has elegido.
+- El traductor de pantalla ya no espera sin fin cuando no hay texto.
+- La batería se lee en tu idioma en la pantalla de bloqueo.
+- Imágenes ya no guarda encima de un TIFF de varias páginas o un WebP animado: solo quedaba la primera.
+- En portátiles con dos tarjetas, la barra ya no mantiene despierta la NVIDIA ni la despierta para leer su uso.
+- El nombre de la red Wi-Fi se ve también cuando no tiene salida a internet.
+- Cambiar de estilo de paneles con la pantalla bloqueada ya no deja la sesión sin pantalla de desbloqueo.
 
 ### Atajos y velocidad
 
 Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más velocidad con el mismo resultado.
+
+- Con poca memoria caben más programas abiertos: la que no se usa se guarda comprimida.
+- El escritorio lanza muchos menos programas auxiliares y gasta menos procesador al cambiar de ventana y de espacio.
+- El registro del sistema no pasa de 500 MB.
 
 #### Más rápido
 - Sacar los colores de un fondo 4K: de 100 a 27 ms; cambiar de fondo por completo: de 269 a 161 ms.

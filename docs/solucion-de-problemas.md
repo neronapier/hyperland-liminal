@@ -35,8 +35,8 @@ Los mensajes de `install.sh`:
 | «solo hay paquetes para x86_64» o «este instalador es solo para Arch Linux» | Tu sistema no es compatible |
 | «no se pudo descargar …» o «no se pudieron descargar los paquetes» | Comprueba la conexión y repite |
 | «los paquetes no coinciden con SHA256SUMS…» | La descarga está dañada o incompleta. Repite; si vuelve a pasar, [avisa](#informar-de-un-fallo). No se ha instalado nada |
-| «no se pudo actualizar el sistema…» | Resuelve el error que muestra `pacman` con `sudo pacman -Syu` y repite |
-| «pacman no completó la instalación…» | Lee el error de `pacman`. Si pregunta por paquetes antiguos en conflicto, responde que sí |
+| «la actualización del sistema quedó a medias…» | **No reinicies.** Corrige el error de `pacman` y ejecuta la orden que indica el mensaje |
+| «pacman no completó la instalación…» | Resuelve el error que muestra `pacman` y repite. Si pregunta por paquetes antiguos en conflicto, responde que sí |
 | «los paquetes están instalados, pero falló la configuración…» | Sigue con `liminal install` |
 
 Los de `liminal install`:
@@ -61,7 +61,8 @@ Tu configuración regional no está en español. Elige `es_MX` en Ajustes: consu
 
 1. Comprueba que `nvidia-smi` funciona en una terminal. AMD e Intel no son compatibles con esta función.
 2. Comprueba que usas la familia `ii` con la barra horizontal.
-3. Reinicia los widgets con `Ctrl+Super+R`.
+3. En un portátil con dos tarjetas, el indicador desaparece mientras la NVIDIA duerme.
+4. Reinicia los widgets con `Ctrl+Super+R`.
 
 Con varias GPU NVIDIA, el indicador muestra solo la primera.
 

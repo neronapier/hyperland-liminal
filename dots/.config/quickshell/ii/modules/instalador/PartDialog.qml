@@ -96,7 +96,6 @@ SetupDialog {
         const p = root.part;
         const label = labelField.text.trim();
         if (root.creating) {
-            Setup.encrypt = root.encrypted || root.parts.some(q => q.encrypted && q.start !== p.start);
             root.saved(p.change, { op: "create", start: p.start, size: root.megas * Setup.mib, fs: root.fs, mount: root.mount, label: label, encrypt: root.encrypted });
         } else if (!root.format && root.mount === "") {
             root.saved(p.change, null);
@@ -227,9 +226,14 @@ SetupDialog {
             }
         }
     }
-    Hint {
+    Item { // Always there, so that the buttons do not move while typing
         Layout.fillWidth: true
-        kind: root.problem ? "warn" : "danger"
-        text: root.problem || (root.format && !root.creating ? Translation.tr("Everything on that partition will be erased.") : "")
+        implicitHeight: Math.max(20, note.implicitHeight)
+        Hint {
+            id: note
+            width: parent.width
+            kind: root.problem ? "warn" : "danger"
+            text: root.problem || (root.format && !root.creating ? Translation.tr("Everything on that partition will be erased.") : "")
+        }
     }
 }

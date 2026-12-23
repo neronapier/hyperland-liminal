@@ -1,16 +1,80 @@
 //! `gpu clean`: frees video memory by closing (SIGTERM) known local AI programs. Used by the bar's button.
 //! Any other Python program, such as a training run, is left alone.
-use crate::{cli::Command, util::*};
+//! `gpu usage`: what the bar shows of the card, without keeping awake one that could sleep.
+use crate::{cards, cli::Command, util::*};
 use regex::Regex;
-use std::{fs, path::Path, thread::sleep, time::Duration};
+use std::{
+    fs,
+    os::unix::process::CommandExt,
+    path::Path,
+    thread::sleep,
+    time::{Duration, Instant},
+};
 
 // nvidia-smi is not in `needs`: it comes with the driver, and only on computers with NVIDIA.
-pub const COMMANDS: &[Command] = &[Command {
-    name: "gpu clean",
-    about: "Libera memoria de la GPU cerrando los programas de IA conocidos",
-    run: |_| clean(),
-    ..Command::BASE
-}];
+pub const COMMANDS: &[Command] = &[
+    Command {
+        name: "gpu clean",
+        about: "Libera memoria de la GPU cerrando los programas de IA conocidos",
+        run: |_| clean(),
+        ..Command::BASE
+    },
+    Command {
+        name: "gpu usage",
+        args: "<ms>",
+        about: "Uso de la tarjeta NVIDIA cada tantos milisegundos, sin despertarla si duerme; termina si no hay ninguna",
+        run: |a| usage(a.rest[0].parse().map_err(|_| "los milisegundos deben ser un número")?),
+        ..Command::BASE
+    },
+];
+
+/// Asking the card wakes it up, and counts as using it. One that rests is left alone for this long, so that it can sleep.
+const REST: Duration = Duration::from_secs(30);
+
+fn usage(ms: u64) -> Res<i32> {
+    let every = Duration::from_millis(ms.max(500));
+    // It may be a long time without writing anything, and would not notice that the interface has gone.
+    // SAFETY: only affects this process.
+    unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) };
+    let mut slots: Vec<String> =
+        cards::read(Path::new(cards::DEVICES)).into_iter().filter(|c| c.vendor == cards::NVIDIA).map(|c| c.slot).collect();
+    slots.sort();
+    let Some(slot) = slots.first().filter(|_| which("nvidia-smi").is_some()) else { return Ok(0) };
+    let power = Path::new(cards::DEVICES).join(slot).join("power");
+    let is = |file: &str, value: &str| fs::read_to_string(power.join(file)).is_ok_and(|t| t.trim() == value);
+
+    const ASK: [&str; 4] = [
+        "-i",
+        "0",
+        "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,power.limit,clocks.gr,clocks.mem,fan.speed",
+        "--format=csv,noheader,nounits",
+    ];
+    if !is("control", "auto") {
+        // It never sleeps: a single program for the whole session is the cheapest.
+        let e = std::process::Command::new("nvidia-smi").args(ASK).args(["-lms", &every.as_millis().to_string()]).exec();
+        return Err(format!("nvidia-smi: {e}"));
+    }
+    let (mut asleep, mut rest) = (false, Instant::now());
+    loop {
+        if is("runtime_status", "suspended") {
+            if !asleep {
+                println!("asleep");
+            }
+            (asleep, rest) = (true, Instant::now());
+        } else if asleep || Instant::now() >= rest {
+            let line = output("nvidia-smi", &ASK).ok_or("nvidia-smi no responde")?;
+            println!("{line}");
+            (asleep, rest) = (false, Instant::now() + if idle(&line) { REST } else { Duration::ZERO });
+        }
+        sleep(every);
+    }
+}
+
+/// Nothing is being done with the card. With more memory in use than this, the driver does not let it sleep anyway.
+fn idle(line: &str) -> bool {
+    let value = |i: usize| line.split(',').nth(i).and_then(|v| v.trim().parse::<f64>().ok()).unwrap_or(0.0);
+    value(1) == 0.0 && value(2) <= 200.0
+}
 
 fn clean() -> Res<i32> {
     let Some(before) = used_mib() else {
@@ -100,6 +164,18 @@ mod tests {
 
     fn ai(cmd: &str, cwd: &str) -> bool {
         is_ai(&cmd.split(' ').map(str::to_owned).collect::<Vec<_>>(), Path::new(cwd))
+    }
+
+    #[test]
+    fn only_a_card_without_work_rests() {
+        for (line, rests) in [
+            ("NVIDIA GeForce RTX 4060, 0, 4, 8188, 41, 3.2, 80, 210, 405, 0", true),
+            ("NVIDIA GeForce RTX 4060, 12, 4, 8188, 41, 3.2, 80, 210, 405, 0", false),
+            ("NVIDIA GeForce RTX 4060, 0, 6100, 8188, 41, 3.2, 80, 210, 405, 0", false),
+            ("NVIDIA GeForce RTX 4060, [N/A], 4, 8188, 41, [N/A], [N/A], 210, 405, [N/A]", true),
+        ] {
+            assert_eq!(idle(line), rests, "{line}");
+        }
     }
 
     #[test]

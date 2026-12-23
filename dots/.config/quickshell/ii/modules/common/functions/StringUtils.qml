@@ -79,27 +79,6 @@ Singleton {
     }
 
     /**
-     * Returns the base url of the passed in url or null
-     * @param { string } url
-     * @returns { string | null }
-     */
-    function getBaseUrl(url) {
-        const match = url.match(/^(https?:\/\/[^\/]+)(\/.*)?$/);
-        return match ? match[1] : null;
-    }
-
-    /**
-     * Escapes single quotes in shell commands
-     * @param { string } str
-     * @returns { string }
-     */
-    function shellSingleQuoteEscape(str) {
-        return String(str)
-        // .replace(/\\/g, '\\\\')
-        .replace(/'/g, "'\\''");
-    }
-
-    /**
      * Splits markdown blocks into three different types: text, think, and code.
      * @param { string } markdown
      * @returns {Array<{type: "text" | "think" | "code", content: string, lang?: string, completed?: boolean}>}
@@ -200,15 +179,6 @@ Singleton {
         }
         // console.log(JSON.stringify(result, null, 2));
         return result;
-    }
-
-    /**
-     * Returns the original string with backslashes escaped
-     * @param { string } str
-     * @returns { string }
-     */
-    function escapeBackslashes(str) {
-        return str.replace(/\\/g, '\\\\');
     }
 
     /**
@@ -338,15 +308,5 @@ Singleton {
             }
         }
         return str;
-    }
-
-    function toTitleCase(str) {
-        // Replace "-" and "_" with space, then capitalize each word
-        return str.replace(/[-_]/g, " ").replace(
-            /\w\S*/g,
-            function(txt) {
-            return txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase();
-            }
-        );
     }
 }

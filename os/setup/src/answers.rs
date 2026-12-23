@@ -145,7 +145,7 @@ fn can_shrink(disk: &str) -> Res {
 
 impl Answers {
     /// Everything that does not depend on the machine.
-    fn check_text(&self, taken: &str) -> Res {
+    fn check_text(&self, taken: &[String]) -> Res {
         let err = |es: &str, en: &str| Err(t(es, en));
         if !word(&self.user, 32, "_-") || !self.user.starts_with(|c: char| c.is_ascii_lowercase() || c == '_') {
             return err(
@@ -153,7 +153,7 @@ impl Answers {
                 "the user name can only have unaccented lowercase letters, digits, “-” and “_”, and starts with a letter",
             );
         }
-        if taken.lines().any(|l| l.split(':').next() == Some(&self.user)) {
+        if taken.contains(&self.user) {
             return err("ese nombre de usuario lo usa el sistema", "that user name is used by the system");
         }
         if !word(&self.hostname.to_lowercase(), 63, "-") || self.hostname.starts_with('-') || self.hostname.ends_with('-') {
@@ -161,6 +161,9 @@ impl Answers {
                 "el nombre del equipo solo puede tener letras sin tilde, números y «-»",
                 "the computer name can only have unaccented letters, digits and “-”",
             );
+        }
+        if self.hostname.eq_ignore_ascii_case("localhost") {
+            return err("ese nombre de equipo lo usa el sistema", "that computer name is used by the system");
         }
         if self.name.chars().any(|c| c.is_control() || ":,=\\\"".contains(c)) || self.name.len() > 100 {
             return err(
@@ -186,10 +189,7 @@ impl Answers {
     }
 
     fn check_system(&self) -> Res {
-        // Those of the live system will not be in the installed one.
-        let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
-        let passwd: String = passwd.lines().filter(|l| !l.starts_with("liminal:")).map(|l| format!("{l}\n")).collect();
-        self.check_text(&passwd)?;
+        self.check_text(&data::taken_names())?;
         let locales = data::locales()?;
         for l in [&self.locale, &self.formats] {
             if !locales.contains(l) && (l == &self.locale || !l.is_empty()) {
@@ -300,11 +300,13 @@ pub mod tests {
 
     #[test]
     fn texts() {
-        let ok = |v| sample(v).check_text("root:x:0:0::/root:/bin/sh\n").is_ok();
+        let ok = |v| sample(v).check_text(&["root".into(), "games".into()]).is_ok();
         assert!(ok(json!({})) && ok(json!({"hostname":"PC-1","root_password":"otra"})));
         for bad in [
             json!({"user":""}),
             json!({"user":"root"}),
+            json!({"user":"games"}),
+            json!({"hostname":"LocalHost"}),
             json!({"user":"Alberto"}),
             json!({"user":"1a"}),
             json!({"user":"-a"}),

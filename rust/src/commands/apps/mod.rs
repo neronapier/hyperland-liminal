@@ -7,6 +7,8 @@ pub mod menu;
 mod pacman;
 mod root;
 
+pub use kernel::LENT;
+
 use crate::{
     cli::{Command, Opt, flag, opt},
     util::*,

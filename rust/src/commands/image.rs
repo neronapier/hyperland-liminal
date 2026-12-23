@@ -62,8 +62,9 @@ pub const COMMANDS: &[Command] = &[
         args: "[imagen] [x,y,ancho,alto]",
         about: "Color del fondo y del texto de una zona de una imagen, o de la que llega por la entrada estándar, en JSON",
         run: |a| {
-            if let (Some(file), Some(region)) = (a.arg(0), a.arg(1)) {
-                println!("{}", text_color(&super::shot::cut(&image_ops::open(Path::new(file))?, region)?));
+            if let Some(file) = a.arg(0) {
+                let whole = image_ops::open(Path::new(file))?;
+                println!("{}", text_color(&a.arg(1).map_or(Ok(whole.clone()), |zone| super::shot::cut(&whole, zone))?));
                 return Ok(0);
             }
             let mut bytes = Vec::new();

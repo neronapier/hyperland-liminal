@@ -10,6 +10,8 @@ use std::time::Duration;
 
 /// Reading is immediate, but a change may wait until the user types a password.
 const ASK: Duration = Duration::from_secs(300);
+/// Those of systemd do not wait for the password longer than this, and then answer that there was no reply.
+const PATIENCE: Duration = Duration::from_secs(24);
 
 pub struct Bus(LocalConnection);
 
@@ -49,7 +51,11 @@ impl Object<'_> {
         let mut m = Message::new_method_call(self.service, self.path.clone(), interface, method)?;
         m.append_all(args);
         let m = interactive(m).ok_or_else(|| format!("llamada no válida: {method}"))?;
-        let mut answer = self.bus.0.channel().send_with_reply_and_block(m, ASK).map_err(|e| text(&e))?;
+        let asked = std::time::Instant::now();
+        let mut answer = self.bus.0.channel().send_with_reply_and_block(m, ASK).map_err(|e| {
+            let late = (PATIENCE..ASK).contains(&asked.elapsed()) && e.name().is_some_and(|n| n.ends_with("NoReply"));
+            if late { "ha pasado demasiado tiempo sin escribir la contraseña: vuelve a intentarlo".into() } else { text(&e) }
+        })?;
         answer.as_result().map_err(|e| text(&e))?;
         R::read(&mut answer.iter_init()).map_err(|e| format!("respuesta inesperada de {method}: {e}"))
     }

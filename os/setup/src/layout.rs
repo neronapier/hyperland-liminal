@@ -123,7 +123,15 @@ impl Layout {
                 let old = l.delete(&a.part)?;
                 let end = (old.start + old.size) / MIB * MIB;
                 let start = old.start.next_multiple_of(MIB);
-                l.system(a, start, end.saturating_sub(start))?;
+                let size = end.saturating_sub(start);
+                // The boot partition of what is replaced is no use to anyone, and it could be the first one that the computer finds.
+                match l.slots.iter_mut().find(|s| s.size >= ESP - 2 * MIB && s.old.as_ref().is_some_and(|b| b.started(&old))) {
+                    Some(boot) if size >= MIN - 2 * MIB => {
+                        boot.used = Some(esp_use());
+                        l.create(start, size, root_use(a))?;
+                    }
+                    _ => l.system(a, start, size)?,
+                }
             }
             Mode::Shrink => {
                 l.needs_gpt()?;
@@ -424,10 +432,10 @@ impl Layout {
             let p = &esp.path;
             return err(
                 &format!(
-                    "{p} ya tiene el arranque de otro Linux («{file}»), y se perdería. Crea otra partición y deja esta como está."
+                    "{p} ya tiene el arranque de otro Linux («{file}»), y se perdería. Formatéala si ya no lo usas; si no, crea otra partición y deja esta como está."
                 ),
                 &format!(
-                    "{p} already has the boot files of another Linux (“{file}”), and they would be lost. Create another partition and leave this as it is."
+                    "{p} already has the boot files of another Linux (“{file}”), and they would be lost. Format it if you no longer use it; if you do, create another partition and leave this as it is."
                 ),
             );
         }
@@ -486,8 +494,10 @@ impl Layout {
         Ok(s)
     }
 
-    /// The parts of the disk once it is done, as `data` gives them plus `mount`, `new` and `encrypt`.
+    /// The parts of the disk once it is done, as `data` gives them plus `mount`, `new`, `encrypt` and, in the
+    /// created ones, the `order` in which they were.
     pub fn after(&self) -> Vec<Value> {
+        let created: Vec<u64> = self.slots.iter().filter(|s| s.old.is_none()).map(|s| s.start).collect();
         let mut v: Vec<(Part, Use)> = self
             .slots
             .iter()
@@ -509,6 +519,9 @@ impl Layout {
             .map(|(p, u)| {
                 let mut j = json!(p);
                 (j["mount"], j["new"], j["encrypt"]) = (json!(u.mount), json!(u.format), json!(u.encrypt));
+                if let Some(i) = created.iter().position(|&s| s == p.start) {
+                    j["order"] = json!(i + 1);
+                }
                 j
             })
             .collect()
@@ -523,10 +536,11 @@ impl Layout {
             inside.map_or(format!("{} ({})", p.path, gib(p.size)), |i| format!("{} ({i}, {})", p.path, gib(p.size)))
         };
         if self.fresh {
-            let model = if d.model.is_empty() { &d.path } else { &d.model };
+            // Virtual disks and some cards do not say their model.
+            let name = if d.model.is_empty() { d.path.clone() } else { format!("{} ({})", d.model, d.path) };
             v.push(t(
-                &format!("Borrar el disco {model} entero ({}, {})", d.path, gib(d.size)),
-                &format!("Erase the whole disk {model} ({}, {})", d.path, gib(d.size)),
+                &format!("Borrar entero el disco {name}, de {}", gib(d.size)),
+                &format!("Erase the whole disk {name}, of {}", gib(d.size)),
             ));
         }
         for p in self.deleted.iter().filter(|_| !self.fresh) {
@@ -582,7 +596,8 @@ impl Layout {
                 "The boot files of Windows are erased: Windows will not start.",
             ));
         }
-        if lost.iter().any(|p| p.found.boots && p.found.os.is_empty()) {
+        let needed = |p: &Part| p.found.boots && p.found.os.is_empty() && !self.deleted.iter().any(|d| p.started(d));
+        if lost.iter().any(|p| needed(p)) {
             let closed = |p: &Part| ["crypto_LUKS", "LVM2_member"].contains(&p.fs.as_str());
             let others = left().filter(|p| closed(p) || (!p.found.os.is_empty() && !windows(p)));
             let others: Vec<String> = others
@@ -629,6 +644,18 @@ impl Layout {
                 v.push(t(
                     "La próxima vez que arranque, Windows revisará su disco. Es normal.",
                     "The next time it starts, Windows will check its disk. This is normal.",
+                ));
+            }
+        }
+        if self.at("/").is_some_and(|(_, u)| u.encrypt) {
+            let open =
+                self.uses().filter(|(_, u)| !u.encrypt && !["", "/", "/boot", "/efi", "/boot/efi"].contains(&u.mount.as_str()));
+            let open: Vec<&str> = open.map(|(_, u)| u.mount.as_str()).collect();
+            if !open.is_empty() {
+                let name = |swap: &str| open.iter().map(|m| if *m == "swap" { swap } else { m }).collect::<Vec<_>>().join(", ");
+                v.push(t(
+                    &format!("Solo se cifra el sistema. Queda sin cifrar: {}.", name("el intercambio")),
+                    &format!("Only the system is encrypted. Not encrypted: {}.", name("swap")),
                 ));
             }
         }
@@ -795,6 +822,13 @@ mod tests {
         .unwrap();
         assert_eq!((untouched(&l), l.slots.len()), (4, 7));
         no_overlap(&l);
+        let orders: Vec<Value> = l.after().into_iter().filter(|p| p["new"] == true).map(|p| p["order"].clone()).collect();
+        assert_eq!(orders, [1, 2, 3]);
+        let mut open =
+            json!([create(0, G, "fat32", "/boot"), create(G, 25 * G, "ext4", "/"), create(26 * G, 10 * G, "xfs", "/home")]);
+        open[1]["encrypt"] = json!(true);
+        let ops = json!({"mode":"manual","manual":open,"bootloader":"limine","encrypt":"ocho o más"});
+        assert!(build(ops).warnings(&[]).iter().any(|w| w == "Solo se cifra el sistema. Queda sin cifrar: /home."));
         let both = json!([{"op":"table"}, {"op":"create","start":0,"size":G,"fs":"fat32","mount":"/boot"}, {"op":"create","start":G,"size":100 * G,"fs":"f2fs","mount":"/"}]);
         let l = manual(both, "systemd-boot").unwrap();
         assert!(l.fresh && l.slots.len() == 2);
@@ -867,6 +901,19 @@ mod tests {
         d.parts[2].fs = "BitLocker".into();
         d.parts[2].found = crate::probe::look("/dev/vdb3", "BitLocker", d.parts[2].size);
         assert!(Layout::build(&sample(json!({"mode":"shrink","part":"/dev/vdb3","part_size":40 * G})), &d).is_err());
+        // The boot partition of the system that is replaced goes with it, unless it is of another one.
+        let replaced = |starts: &str| {
+            let mut d = windows();
+            let free = (147245056 + 1433600) * 512u64;
+            (d.layout.rows[0].start, d.layout.rows[0].size) = (free, G);
+            (d.parts[0].start, d.parts[0].size) = (free, G);
+            (d.parts[2].uuid, d.parts[2].fs) = ("AB-1".into(), "ext4".into());
+            (d.parts[0].found.starts, d.parts[0].found.boots) = (Some(starts.into()), true);
+            let l = Layout::build(&sample(json!({"mode":"replace","part":"/dev/vdb3"})), &d).unwrap();
+            (l.esp().unwrap().0.path.clone(), l.slots.len(), l.warnings(&[d]).iter().any(|w| w.contains("depender")))
+        };
+        assert_eq!(replaced("ab-1"), ("/dev/vdb1".into(), 4, false));
+        assert_eq!(replaced("cd-2").1, 5);
         // A partition of which another system starts.
         let shared = |taken: &[&'static str], loader: &str| {
             let mut d = windows();

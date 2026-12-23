@@ -13,6 +13,7 @@ airootfs_image_type=squashfs
 # zstd: ocupa algo más que xz, pero arranca e instala varias veces más rápido.
 airootfs_image_tool_options=(-comp zstd -Xcompression-level 19 -b 1M)
 file_permissions=(
+  [/etc/initcpio/install/kms-live]=0:0:755
   [/etc/shadow]=0:0:400
   [/etc/sudoers.d]=0:0:750
   [/etc/sudoers.d/live]=0:0:440

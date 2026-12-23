@@ -147,7 +147,7 @@ Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 8 * root.unit
             Repeater {
-                model: ["Liminal OS", Setup.lang === "es" ? "Opciones avanzadas para Liminal OS" : "Advanced options for Liminal OS", ...root.entries.slice(1), "UEFI Firmware Settings"]
+                model: ["Liminal OS", Setup.lang === "es" ? "Opciones avanzadas para Liminal OS" : "Advanced options for Liminal OS", ...root.entries.slice(1), Setup.lang === "es" ? "Configuración del equipo (UEFI)" : "UEFI Firmware Settings"]
                 Rectangle {
                     id: line
                     required property string modelData

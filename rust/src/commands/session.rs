@@ -262,7 +262,7 @@ fn battery(supplies: &Path) -> String {
     };
     let read = |f: &str| fs::read_to_string(bat.join(f)).unwrap_or_default().trim().to_owned();
     let level = read("capacity");
-    if read("status") == "Charging" { format!("(+) {level}%") } else { format!("{level}% remaining") }
+    if read("status") == "Charging" { format!("(+) {level}%") } else { tr("%1% remaining").replace("%1", &level) }
 }
 
 #[cfg(test)]

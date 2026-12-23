@@ -22,7 +22,7 @@ depends=(
   # Aplicaciones y servicios del escritorio
   gnome-keyring kdialog networkmanager plasma-systemmonitor plasma-workspace power-profiles-daemon
   # Sonido, brillo y sensores
-  bluez bluez-utils brightnessctl cava ddcutil geoclue pipewire-pulse playerctl upower wireplumber
+  bluez bluez-utils brightnessctl cava ddcutil geoclue pipewire-pulse playerctl rtkit upower wireplumber
   # Capturas y entrada
   cliphist grim slurp swappy tesseract wf-recorder wl-clipboard wtype ydotool
   # Ventana de Programas: catálogo con iconos y capturas, y copias del sistema

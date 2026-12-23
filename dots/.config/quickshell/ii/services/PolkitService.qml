@@ -11,6 +11,9 @@ Singleton {
     property alias active: polkitAgent.isActive
     property alias flow: polkitAgent.flow
     property bool interactionAvailable: false
+    // Changing who answers also ends the attempt as failed, with nothing typed.
+    property bool submitted: false
+    property bool wrong: false
     // The system does not bring most of these in other languages.
     readonly property var messages: ({
         "org.freedesktop.timedate1.set-ntp": Translation.tr("Change the automatic time"),
@@ -44,14 +47,20 @@ Singleton {
             ? root.flow.message.slice(0, -1)
             : root.flow.message
     }
+    // Whoever does not manage the computer has to ask someone who does, and their own password is of no use.
+    readonly property var other: flow?.selectedIdentity && flow.selectedIdentity.string !== Quickshell.env("USER") ? flow.selectedIdentity : null
     property string cleanPrompt: {
+        if (root.other) return Translation.tr("Password of %1").arg(root.other.displayName || root.other.string);
         const inputPrompt = PolkitService.flow?.inputPrompt.trim() ?? "";
         const cleanedInputPrompt = inputPrompt.endsWith(":") ? inputPrompt.slice(0, -1) : inputPrompt;
         const usePasswordChars = !PolkitService.flow?.responseVisible ?? true
-        // Who is not an administrator has to know that it is not their own password
-        const who = root.flow?.selectedIdentity;
-        if (usePasswordChars && who && !who.isGroup && who.string !== SystemInfo.username) return Translation.tr("Password of %1").arg(who.displayName || who.string);
         return (cleanedInputPrompt && Translation.tr(cleanedInputPrompt)) || (usePasswordChars ? Translation.tr("Password") : Translation.tr("Input"))
+    }
+
+    function nextIdentity() {
+        root.wrong = false;
+        const all = root.flow.identities;
+        root.flow.selectedIdentity = all[(all.indexOf(root.flow.selectedIdentity) + 1) % all.length];
     }
 
     function cancel() {
@@ -60,6 +69,7 @@ Singleton {
     }
 
     function submit(string) {
+        root.submitted = true
         root.flow.submit(string)
         root.interactionAvailable = false
     }
@@ -67,6 +77,8 @@ Singleton {
     Connections {
         target: root.flow
         function onAuthenticationFailed() {
+            root.wrong = root.submitted;
+            root.submitted = false;
             root.interactionAvailable = true;
         }
     }
@@ -74,6 +86,8 @@ Singleton {
     PolkitAgent {
         id: polkitAgent
         onAuthenticationRequestStarted: {
+            root.submitted = false;
+            root.wrong = false;
             root.interactionAvailable = true;
         }
     }

@@ -27,7 +27,7 @@ Item {
             id: resourceCircProg
             Layout.alignment: Qt.AlignVCenter
             lineWidth: Appearance.rounding.unsharpen
-            value: percentage
+            value: Math.round(percentage * 100) / 100 // As the number next to it: each new value draws the bar again
             implicitSize: 20
             colPrimary: root.warning ? Appearance.colors.colError : Appearance.colors.colOnSecondaryContainer
             accountForLightBleeding: !root.warning

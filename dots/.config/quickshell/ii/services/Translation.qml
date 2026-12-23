@@ -22,7 +22,7 @@ Singleton {
     property bool ready: false
     Timer {
         running: !root.ready
-        interval: 1000
+        interval: 6000 // Only if something fails: from a USB drive the first reading takes more than a second
         onTriggered: root.ready = true
     }
     property string translationKeepSuffix: "/*keep*/"
@@ -114,14 +114,14 @@ Singleton {
         required property string translationsDir
         signal languagesScanned(var languages)
 
-        command: ["find", translationScanner.translationsDir, "-name", "*.json", "-exec", "basename", "{}", ".json", ";"]
+        command: ["find", translationScanner.translationsDir, "-name", "*.json", "-printf", "%f\\n"]
         running: true
 
         stdout: StdioCollector {
             id: languagesCollector
             onStreamFinished: {
                 const output = languagesCollector.text;
-                const files = output.trim().split('\n').map(f => f.trim());
+                const files = output.trim().split('\n').map(f => f.trim().replace(/\.json$/, ""));
                 translationScanner.languagesScanned(files);
             }
         }
