@@ -133,7 +133,7 @@ pub fn run(a: &Answers) -> Res {
         drop(lock);
         std::process::exit(1);
     }
-    say(json!({ "percent": 100 }));
+    progress(1.0);
     say(json!({ "done": true, "warnings": warnings() }));
     Ok(())
 }
