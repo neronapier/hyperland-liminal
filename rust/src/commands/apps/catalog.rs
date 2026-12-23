@@ -14,7 +14,7 @@ use std::{
 
 const SOURCE: &str = "/usr/share/swcatalog";
 /// Changes with the format of the files, so that an old one is not read.
-const FORMAT: &str = "1";
+const FORMAT: &str = "2";
 
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Entry {
@@ -33,32 +33,69 @@ pub struct Entry {
 }
 
 /// The first ones that are seen when opening the window.
-const FEATURED: [&str; 24] = [
-    "vlc",
-    "libreoffice-fresh",
-    "gimp",
-    "telegram-desktop",
-    "chromium",
-    "obs-studio",
-    "thunderbird",
-    "krita",
-    "steam",
-    "kdenlive",
-    "inkscape",
-    "audacity",
-    "blender",
-    "discord",
-    "keepassxc",
-    "code",
-    "qbittorrent",
-    "calibre",
-    "signal-desktop",
-    "godot",
-    "darktable",
-    "okular",
-    "supertuxkart",
-    "gcompris-qt",
+/// Package, its main program, the name that everybody knows it by and what it is for, in Spanish and in English: AppStream often
+/// names another program of the package first, or has no translation.
+const FEATURED: [[&str; 5]; 25] = [
+    ["vlc", "org.videolan.vlc", "VLC", "Reproduce casi cualquier vídeo o canción", "Plays almost any video or song"],
+    [
+        "libreoffice-fresh",
+        "libreoffice-startcenter.desktop",
+        "LibreOffice",
+        "Textos, hojas de cálculo y presentaciones",
+        "Documents, spreadsheets and presentations",
+    ],
+    ["gimp", "org.gimp.GIMP", "GIMP", "Retoca fotografías y crea imágenes", "Edit photographs and create images"],
+    ["telegram-desktop", "org.telegram.desktop", "Telegram", "Mensajes, grupos y llamadas", "Messages, groups and calls"],
+    ["chromium", "chromium.desktop", "Chromium", "Navegador web de código abierto", "Open source web browser"],
+    [
+        "obs-studio",
+        "com.obsproject.Studio",
+        "OBS Studio",
+        "Graba la pantalla y emite en directo",
+        "Record the screen and stream live",
+    ],
+    [
+        "thunderbird",
+        "net.thunderbird.Thunderbird",
+        "Thunderbird",
+        "Correo, calendario y contactos",
+        "Mail, calendar and contacts",
+    ],
+    ["krita", "org.kde.krita", "Krita", "Dibujo y pintura digital", "Digital drawing and painting"],
+    ["steam", "steam.desktop", "Steam", "Tienda y biblioteca de juegos", "Game store and library"],
+    ["kdenlive", "org.kde.kdenlive.desktop", "Kdenlive", "Edición de vídeo", "Video editing"],
+    [
+        "inkscape",
+        "org.inkscape.Inkscape",
+        "Inkscape",
+        "Dibujo vectorial, logotipos y carteles",
+        "Vector drawing, logos and posters",
+    ],
+    ["audacity", "org.audacityteam.Audacity", "Audacity", "Graba y edita sonido", "Record and edit sound"],
+    ["blender", "org.blender.Blender", "Blender", "Modelado, animación y render en 3D", "3D modelling, animation and rendering"],
+    ["discord", "discord.desktop", "Discord", "Voz, vídeo y chat para comunidades", "Voice, video and chat for communities"],
+    [
+        "keepassxc",
+        "org.keepassxc.KeePassXC.desktop",
+        "KeePassXC",
+        "Guarda las contraseñas en un archivo cifrado",
+        "Keeps passwords in an encrypted file",
+    ],
+    ["code", "code-oss.desktop", "Code - OSS", "Editor de código", "Code editor"],
+    ["qbittorrent", "org.qbittorrent.qBittorrent", "qBittorrent", "Descargas por BitTorrent", "BitTorrent downloads"],
+    ["calibre", "calibre-gui.desktop", "calibre", "Organiza y convierte libros electrónicos", "Organize and convert e-books"],
+    ["signal-desktop", "signal.desktop", "Signal", "Mensajes y llamadas cifrados", "Encrypted messages and calls"],
+    ["godot", "org.godotengine.Godot", "Godot", "Motor para crear juegos en 2D y 3D", "Engine for making 2D and 3D games"],
+    ["darktable", "org.darktable.darktable", "darktable", "Revelado de fotografías RAW", "RAW photo development"],
+    ["okular", "org.kde.okular.desktop", "Okular", "Lee y anota documentos PDF", "Read and annotate PDF documents"],
+    ["supertuxkart", "net.supertuxkart.SuperTuxKart", "SuperTuxKart", "Carreras de karts en 3D", "3D kart racing"],
+    ["gcompris-qt", "org.kde.gcompris", "GCompris", "Juegos educativos para niños", "Educational games for children"],
+    ["firefox", "org.mozilla.firefox", "Firefox", "Navegador web", "Web browser"],
 ];
+
+fn main(e: &Entry) -> Option<&'static [&'static str; 5]> {
+    FEATURED.iter().find(|f| f[0] == e.package && f[1] == e.id)
+}
 
 pub const CATEGORIES: [&str; 9] = ["internet", "office", "graphics", "media", "games", "education", "develop", "tools", "system"];
 
@@ -203,12 +240,12 @@ impl Catalog {
 
     pub fn featured(&self) -> Vec<&Entry> {
         let by = self.by_package();
-        FEATURED.iter().filter_map(|p| by.get(p).copied()).filter(|e| !e.id.is_empty()).collect()
+        FEATURED.iter().filter_map(|f| by.get(f[0]).copied()).filter(|e| !e.id.is_empty()).collect()
     }
 
     pub fn in_category(&self, category: &str) -> Vec<&Entry> {
         let mut v: Vec<&Entry> = self.entries.iter().filter(|e| e.category == category).collect();
-        let rank = |e: &Entry| FEATURED.iter().position(|f| *f == e.package).unwrap_or(FEATURED.len());
+        let rank = |e: &Entry| FEATURED.iter().position(|f| f[0] == e.package).unwrap_or(FEATURED.len());
         v.sort_by_cached_key(|e| (rank(e), plain(&e.name)));
         v
     }
@@ -251,7 +288,7 @@ fn score(e: &Entry, text: &str, words: &[&str]) -> Option<i32> {
     }
     // People look for programs; libraries come after them.
     total += if e.id.is_empty() { 0 } else { 30 };
-    total += if FEATURED.contains(&e.package.as_str()) { 15 } else { 0 };
+    total += if FEATURED.iter().any(|f| f[0] == e.package) { 15 } else { 0 };
     Some(total)
 }
 
@@ -268,11 +305,16 @@ fn build(db: &Path, lang: &str) -> Res<(Vec<Entry>, Map<String, Value>)> {
             if e.summary.is_empty() {
                 e.summary = p.summary.clone();
             }
+            if let Some([_, _, name, es, en]) = main(&e) {
+                (e.name, e.summary) = (name.to_string(), if lang == "es" { es } else { en }.to_string());
+            }
             described.insert(e.package.clone());
             more.insert(e.id.clone(), d);
             entries.push(e);
         }
     }
+    // The first one of each package is the one that represents it.
+    entries.sort_by_key(|e| main(e).is_none());
     packages.retain(|name, _| !described.contains(name));
     let mut rest: Vec<Entry> = packages.into_values().collect();
     rest.sort_by(|a, b| a.package.cmp(&b.package));

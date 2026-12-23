@@ -153,6 +153,12 @@ pub const COMMANDS: &[Command] = &[
         ..Command::BASE
     },
     Command {
+        name: "apps guard",
+        about: "Falla y avisa si apagar o suspender ahora dejaría el sistema a medias",
+        run: |_| guard(),
+        ..Command::BASE
+    },
+    Command {
         name: "root-copies",
         about: "Pone al día la lista de copias (lo hace un servicio)",
         run: |_| root::refresh(),
@@ -320,7 +326,7 @@ fn status() -> Res<i32> {
         "supported": place.is_ok(), "filesystem": place.err().unwrap_or_else(|| "btrfs".into()),
         "copies": known["copies"].as_array().cloned().unwrap_or_default(), "limit": known["limit"].as_u64().unwrap_or(0),
         "elsewhere": copies::elsewhere().unwrap_or_default(), "running": copies::running().unwrap_or_default(),
-        "busy": busy, "pending": if busy { None } else { root::pending() },
+        "busy": busy, "mine": fs::File::open(root::events_file()).is_ok(), "pending": if busy { None } else { root::pending() },
         "reboot": list("reboot").split_whitespace().collect::<Vec<_>>(), "pacnew": pacnew,
     }))
 }
@@ -378,7 +384,12 @@ fn change(command: &'static str, a: &crate::cli::Args) -> Res<i32> {
 /// Repeats the events from the beginning, so a window that has just opened knows everything.
 fn follow() -> Res<i32> {
     let path = root::events_file();
-    let Ok(file) = fs::File::open(&path) else { return Ok(0) };
+    let file = match fs::File::open(&path) {
+        Ok(f) => f,
+        // It belongs to another user.
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => return say_error("running", "la ha empezado otro usuario"),
+        Err(_) => return Ok(0),
+    };
     let mut from = BufReader::new(file);
     let mut line = String::new();
     let mut asked = Instant::now();
@@ -409,11 +420,32 @@ fn follow() -> Res<i32> {
     }
 }
 
+/// The system refuses by itself, but without saying it anywhere that the user sees.
+fn guard() -> Res<i32> {
+    if !root::delicate() {
+        return Ok(0);
+    }
+    let spanish = std::env::var("LANG").is_ok_and(|l| l.starts_with("es"));
+    let (title, text) = if spanish {
+        ("Se están instalando programas", "Apagar o suspender ahora podría dejar el sistema a medias. Inténtalo cuando termine.")
+    } else {
+        (
+            "Programs are being installed",
+            "Turning off or suspending now could leave the system half changed. Try again when it ends.",
+        )
+    };
+    detach("notify-send", &["-u", "critical", "-i", "umbra", "-a", "Umbra", title, text]);
+    Ok(1)
+}
+
 fn send(what: &str) -> Res<i32> {
     use std::os::unix::fs::OpenOptionsExt;
     let path = root::control_file();
     // If nobody is reading, opening it fails instead of waiting.
     let f = fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(&path);
-    f.and_then(|mut f| f.write_all(format!("{what}\n").as_bytes())).map_err(|_| "no hay ninguna operación en marcha")?;
+    f.and_then(|mut f| f.write_all(format!("{what}\n").as_bytes())).map_err(|e| match e.kind() {
+        std::io::ErrorKind::PermissionDenied => "la ha empezado otro usuario",
+        _ => "no hay ninguna operación en marcha",
+    })?;
     Ok(0)
 }
