@@ -13,6 +13,8 @@ fn main() {
     // Die quietly when a reader closes the pipe, like any other command.
     // SAFETY: called before any thread exists.
     unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
-    let args = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    let mut args = std::env::args_os().map(|a| a.to_string_lossy().into_owned());
+    let share = args.next().is_some_and(|name| name.ends_with(commands::share::LINK));
+    let args = if share { vec!["share".into()] } else { args.collect() };
     std::process::exit(cli::run(args));
 }

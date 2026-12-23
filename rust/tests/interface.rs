@@ -46,7 +46,20 @@ const TRUSTED: &[(&str, &[&str])] = &[
         "GCloudVision.qml",
         &["GoogleCloud.projectId", "Directories.screenshotTemp", "niceFilePath", "imageBase64FilePath", "payloadFilePath"],
     ),
-    ("ScreenshotAction.qml", &["cropToStdout", "cropInPlace", "cleanup", "annotationCommand", "uploadAndGetUrl(screenshotPath)"]),
+    // `tell` only with texts written there.
+    (
+        "ScreenshotAction.qml",
+        &[
+            "cropToStdout",
+            "cropInPlace",
+            "cleanup",
+            "annotationCommand",
+            "uploadAndGetUrl(screenshotPath)",
+            "tell(\"Screenshot copied\", \"Paste it wherever you want with Ctrl + V.\")",
+            "tell(\"Screenshot copied and saved\", \"\")",
+            "tell(\"Text copied\", \"Paste it wherever you want with Ctrl + V.\")",
+        ],
+    ),
     ("CliphistImage.qml", &["imageDecodeFilePath", "Cliphist.cliphistBinary"]),
     ("AiChat.qml", &["imageDecodeFilePath", "Cliphist.cliphistBinary"]),
     ("TempScreenshotProcess.qml", &["screenshotProc.compression"]),

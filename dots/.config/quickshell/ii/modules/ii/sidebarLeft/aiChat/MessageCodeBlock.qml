@@ -93,7 +93,7 @@ ColumnLayout {
                         Quickshell.execDetached(["notify-send", 
                             Translation.tr("Code saved to file"), 
                             Translation.tr("Saved to %1").arg(`${downloadPath}/code.${segmentLang || "txt"}`),
-                            "-a", "Shell"
+                            "-a", "Umbra"
                         ])
                         saveCodeButton.activated = true
                         saveIconTimer.restart()

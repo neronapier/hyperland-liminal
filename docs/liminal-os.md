@@ -43,6 +43,7 @@ El instalador también puede encoger Windows, pero un corte de corriente o un fa
 
 - **Programas** busca, instala, quita y actualiza. Antes de cada cambio guarda una copia del sistema, y se puede volver a ella desde la ventana o desde el menú de arranque. Solo con Btrfs, que es lo que se elige por defecto.
 - **Ajustes** (`Super+I`) reúne red, sonido, pantallas, usuarios, juegos y lo demás.
+- **Ajustes › Firmware** actualiza la placa, los discos y los accesorios, si su fabricante lo publica en LVFS. Con el equipo enchufado y sin prisa: un corte a medias puede dejar un aparato inservible. Si Windows usa BitLocker, ten a mano su clave de recuperación antes de actualizar la placa.
 - La interfaz se pone al día al iniciar sesión después de actualizar, sin tocar los archivos que hayas modificado.
 
 ## Disco cifrado
@@ -70,7 +71,7 @@ No hace falta tocar el gestor de arranque: systemd anota en una variable de UEFI
 ## Límites conocidos
 
 - Sin Secure Boot, y sin instalación en modo BIOS.
-- Probado en máquinas virtuales. Faltan por probar en equipos físicos las tarjetas NVIDIA, los juegos, la suspensión y la hibernación.
+- Probado en máquinas virtuales. Faltan por probar en equipos físicos las tarjetas NVIDIA, los juegos, la suspensión, la hibernación y la actualización del firmware de una placa.
 - En una máquina virtual de QEMU con placa `q35`, hibernar necesita `-action watchdog=none`: si no, su temporizador la reinicia pocos segundos después de volver.
 - Las tarjetas NVIDIA anteriores a las GTX 16 y RTX 20 usan el controlador libre, más lento.
 - systemd-boot no admite temas: su menú es texto sobre negro. Limine y GRUB llevan el nuestro.

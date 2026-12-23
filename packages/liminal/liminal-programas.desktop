@@ -16,11 +16,13 @@ StartupWMClass=liminal-programas
 Actions=updates;installed;
 
 [Desktop Action updates]
+Icon=system-software-update
 Name=Updates
 Name[es]=Actualizaciones
 Exec=liminal apps open updates
 
 [Desktop Action installed]
+Icon=view-list-details
 Name=Installed
 Name[es]=Instalados
 Exec=liminal apps open installed

@@ -11,6 +11,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
+import Quickshell.Hyprland
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -43,6 +44,15 @@ ApplicationWindow {
             return;
         page = to;
         nextButton.forceActiveFocus();
+    }
+
+    // It floats above everything: when another window opens, it goes beside it instead of covering it
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) {
+            if (event.name !== "openwindow" || /^[^,]*,[^,]*,umbra,/.test(event.data)) return;
+            Hyprland.dispatch(`hl.dsp.window.float({ action = "off", window = "class:^umbra$" })`);
+        }
     }
 
     Shortcut { sequence: "Esc"; onActivated: root.close() }

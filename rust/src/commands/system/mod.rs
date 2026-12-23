@@ -15,6 +15,7 @@ mod calendar;
 mod displays;
 mod encryption;
 mod firewall;
+pub mod firmware;
 mod games;
 mod input;
 mod locale;
@@ -43,6 +44,7 @@ pub const TABLES: &[&[cli::Command]] = &[
     storage::COMMANDS,
     encryption::COMMANDS,
     firewall::COMMANDS,
+    firmware::COMMANDS,
     backup::COMMANDS,
     printers::COMMANDS,
     scanner::COMMANDS,

@@ -17,10 +17,9 @@ Singleton {
     property bool wifi: true
     property bool ethernet: false
 
+    property bool wifiPresent: true
     property bool wifiEnabled: false
     property bool wifiScanning: false
-    property bool wifiConnecting: connectProc.running
-    property WifiAccessPoint wifiConnectTarget
     readonly property list<WifiAccessPoint> wifiNetworks: []
     readonly property WifiAccessPoint active: wifiNetworks.find(n => n.active) ?? null
     readonly property list<var> friendlyWifiNetworks: [...wifiNetworks].sort((a, b) => {
@@ -68,12 +67,22 @@ Singleton {
         rescanProcess.running = true;
     }
 
-    function connectToWifiNetwork(accessPoint: WifiAccessPoint): void {
-        accessPoint.askingPassword = false;
-        root.wifiConnectTarget = accessPoint;
-        // We use this instead of `nmcli connection up SSID` because this also creates a connection profile
-        connectProc.exec(["nmcli", "dev", "wifi", "connect", accessPoint.ssid])
+    // What is being done with a network, by its name: the access points come and go
+    property string wifiJoining: ""
+    property string wifiAsking: "" // It needs a password
+    property string wifiError: ""
 
+    function connectToWifiNetwork(accessPoint: WifiAccessPoint): void {
+        root.wifiError = "";
+        root.wifiAsking = "";
+        root.wifiJoining = accessPoint.ssid;
+        savedNetworks.running = true;
+    }
+
+    function join(args: var, password = ""): void {
+        joinProc.password = password;
+        joinProc.stdinEnabled = true;
+        joinProc.exec(["liminal", "system", "network", ...args]);
     }
 
     function disconnectWifiNetwork(): void {
@@ -84,13 +93,11 @@ Singleton {
         Quickshell.execDetached(["xdg-open", "https://nmcheck.gnome.org/"]) // From some StackExchange thread, seems to work
     }
 
-    function changePassword(network: WifiAccessPoint, password: string, username = ""): void {
-        // TODO: enterprise wifi with username
-        network.askingPassword = false;
-        changePasswordProc.network = network;
-        changePasswordProc.password = password;
-        changePasswordProc.stdinEnabled = true;
-        changePasswordProc.exec(["liminal", "system", "network", "join", "--", network.ssid]);
+    function changePassword(network: WifiAccessPoint, password: string): void {
+        root.wifiError = "";
+        root.wifiAsking = "";
+        root.wifiJoining = network.ssid;
+        root.join(["join", "--", network.ssid], password);
     }
 
     Process {
@@ -98,28 +105,21 @@ Singleton {
     }
 
     Process {
-        id: connectProc
-        environment: ({
-            LANG: "C",
-            LC_ALL: "C"
-        })
-        stdout: SplitParser {
-            onRead: line => {
-                // print(line)
-                getNetworks.running = true
+        id: savedNetworks
+        command: ["liminal", "system", "network", "wifi"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let found = null;
+                try {
+                    found = JSON.parse(text).find(n => n.ssid === root.wifiJoining);
+                } catch (e) {}
+                if (found?.uuid)
+                    return root.join(["up", found.uuid]);
+                if (found?.security === "open")
+                    return root.join(["join", "--security", "open", "--", found.ssid]);
+                root.wifiAsking = root.wifiJoining;
+                root.wifiJoining = "";
             }
-        }
-        stderr: SplitParser {
-            onRead: line => {
-                // print("err:", line)
-                if (line.includes("Secrets were required")) {
-                    root.wifiConnectTarget.askingPassword = true
-                }
-            }
-        }
-        onExited: (exitCode, exitStatus) => {
-            root.wifiConnectTarget.askingPassword = (exitCode !== 0)
-            root.wifiConnectTarget = null
         }
     }
 
@@ -131,8 +131,7 @@ Singleton {
     }
 
     Process {
-        id: changePasswordProc
-        property WifiAccessPoint network
+        id: joinProc
         property string password
         // Through the input: everybody sees the arguments
         onStarted: {
@@ -140,9 +139,16 @@ Singleton {
             password = "";
             stdinEnabled = false;
         }
+        stderr: StdioCollector { id: joinError }
         onExited: exitCode => {
-            if (network) network.askingPassword = exitCode !== 0;
+            if (exitCode !== 0) {
+                const text = joinError.text.trim().split("\n").pop().replace(/^liminal: /, "");
+                root.wifiError = text.charAt(0).toUpperCase() + text.slice(1);
+                root.wifiAsking = root.wifiJoining;
+            }
+            root.wifiJoining = "";
             getNetworks.running = true;
+            root.update();
         }
     }
 
@@ -155,6 +161,7 @@ Singleton {
                 getNetworks.running = true;
             }
         }
+        onExited: root.wifiScanning = false // Without a card there is nothing to read
     }
 
     // Status update
@@ -194,8 +201,9 @@ Singleton {
             let hasEthernet = false;
             let hasWifi = false;
             let wifiStatus = "disconnected";
+            root.wifiPresent = lines.some(line => line.startsWith("wifi:"));
             lines.forEach(line => {
-                if (line.includes("ethernet") && line.includes("connected"))
+                if (line.startsWith("ethernet:connected"))
                     hasEthernet = true;
                 else if (line.includes("wifi:")) {
                     if (line.includes("disconnected")) {

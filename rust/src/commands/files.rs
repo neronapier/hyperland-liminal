@@ -7,13 +7,14 @@
 //! - [`apps`], [`clip`], [`drives`], [`service`], [`window`]: the rest of the desktop.
 //! - [`engine`]: attends to the window.
 use crate::{
-    cli::{Args, Command, flag},
+    cli::{Args, Command, flag, opt},
     util::*,
 };
 use serde_json::Value;
 use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 mod apps;
@@ -44,6 +45,28 @@ pub const COMMANDS: &[Command] = &[
         needs: &["qs"],
         notify: true,
         run: open,
+    },
+    Command {
+        name: "files find",
+        args: "<palabras...>",
+        about: "Archivos de la carpeta personal con esas palabras en el nombre, los más cercanos primero, en JSON",
+        options: &[opt(&["--max"], "<n>", "cuántos como mucho; 5 si falta")],
+        run: |a| {
+            let (max, end) = (a.number("--max", 5)?, Instant::now() + Duration::from_secs(2));
+            let mut found = vec![];
+            let words = list::words(&a.rest.join(" "));
+            if !words.is_empty() && max > 0 {
+                let each = |e: list::Entry| {
+                    found.push(e);
+                    found.len() < max
+                };
+                list::search(&home(), &words, false, each, || Instant::now() < end);
+            }
+            found.sort_by(|a, b| a.path.parent().cmp(&b.path.parent()).then_with(|| a.key.cmp(&b.key)));
+            println!("{}", Value::from(found.iter().map(list::Entry::json).collect::<Vec<_>>()));
+            Ok(0)
+        },
+        ..Command::BASE
     },
     Command {
         name: "files serve",

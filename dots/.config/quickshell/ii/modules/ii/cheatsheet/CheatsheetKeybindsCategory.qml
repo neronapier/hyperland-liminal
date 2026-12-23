@@ -86,7 +86,7 @@ Column {
         "Return": Translation.tr("Enter"),
         "Period": ".",
         "Minus": "-",
-        "Equal": "=",
+        "Equal": /^(es|latam|pt|it|de|ch|at|no|se|fi|dk|is)/.test(HyprlandXkb.currentLayoutCode) ? "+" : "=", // There, = needs Shift and + has its key
         "Space": Translation.tr("Space"),
         "Print": Translation.tr("Print Screen"),
         "Delete": Translation.tr("Delete key"),
@@ -155,7 +155,7 @@ Column {
     function transformKey(key) {
         const replaced = root.keySubstitutions[key] || key;
         const denumbered = replaced === "1" ? "1 … 0" : replaced;
-        const dedirectioned = denumbered.replace("Left", root.categoryName === "Workspace" ? "← →" : "← ↑ ↓ →");
+        const dedirectioned = denumbered.replace(/^Left$/, root.categoryName === "Workspace" ? "← →" : "← ↑ ↓ →");
         return dedirectioned;
     }
 

@@ -152,8 +152,8 @@ impl Layout {
             return Ok(());
         }
         Err(t(
-            &format!("{} no tiene una tabla de particiones GPT: solo se puede borrar entero", self.disk.path),
-            &format!("{} has no GPT partition table: it can only be erased", self.disk.path),
+            &format!("{} no tiene una tabla de particiones GPT: hay que borrarlo entero o crear una tabla nueva", self.disk.path),
+            &format!("{} has no GPT partition table: erase it or create a new table", self.disk.path),
         ))
     }
 

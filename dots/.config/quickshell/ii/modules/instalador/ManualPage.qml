@@ -10,7 +10,7 @@ ColumnLayout {
     id: root
 
     readonly property bool canNext: Setup.manual.length > 0 && !Setup.planning && Setup.planned !== null
-    readonly property string hint: !visible || Setup.planning ? "" : root.missing !== "" ? root.missing : Setup.planError || (Setup.planned?.warnings ?? [])[0] || ""
+    readonly property string hint: !visible || Setup.planning ? "" : root.missing !== "" ? root.missing : Setup.planError || (Setup.planned?.warnings ?? [])[Setup.info?.secureBoot ? 1 : 0] || ""
     readonly property string hintKind: root.missing !== "" ? "info" : "warn"
     readonly property string missing: {
         const mounts = Setup.manual.map(o => o.mount ?? "");
@@ -21,16 +21,20 @@ ColumnLayout {
         return "";
     }
 
+    // It needs a table before anything else, and there is nothing in it to lose
+    readonly property bool blank: !Setup.disk?.table && (Setup.disk?.parts.every(p => p.fs === "free") ?? false)
+
     /** The disk with the changes made here. It is only a drawing: the engine checks and decides. */
     readonly property var parts: {
         const disk = Setup.disk;
         if (!disk)
             return [];
-        let list = disk.parts.map(p => Object.assign({}, p, { mount: "" }));
+        const empty = [{ path: "", start: Setup.mib, size: disk.size - 2 * Setup.mib, fs: "free", label: "", os: "", min_size: 0, mount: "" }];
+        let list = root.blank ? empty : disk.parts.map(p => Object.assign({}, p, { mount: "" }));
         let made = 0;
         for (const o of Setup.manual) {
             if (o.op === "table") {
-                list = [{ path: "", start: Setup.mib, size: disk.size - 2 * Setup.mib, fs: "free", label: "", os: "", min_size: 0, mount: "" }];
+                list = empty;
             } else if (o.op === "delete") {
                 list = root.join(list.map(p => p.path === o.part ? Object.assign({}, p, { path: "", fs: "free", label: "", os: "", min_size: 0 }) : p));
             } else if (o.op === "use") {
@@ -67,7 +71,7 @@ ColumnLayout {
     readonly property var selected: root.parts.find(p => p.start === root.selectedStart) ?? null
 
     function change(ops) {
-        Setup.manual = ops;
+        Setup.manual = root.blank && ops.length && ops[0].op !== "table" ? [{ op: "table" }, ...ops] : ops;
         Setup.planned = null;
         Setup.planError = "";
         Setup.replan();

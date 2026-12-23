@@ -46,7 +46,7 @@ SettingPage {
     }
     function join(network: var) {
         if (network.uuid) root.run(network.ssid, ["liminal", "system", "network", "up", network.uuid]);
-        else if (network.security === "open") root.run(network.ssid, ["liminal", "system", "network", "join", network.ssid, "--security", "open"]);
+        else if (network.security === "open") root.run(network.ssid, ["liminal", "system", "network", "join", "--security", "open", "--", network.ssid]);
         else password.ask(network);
     }
 
@@ -296,11 +296,12 @@ SettingPage {
         onOpened: (password.hidden ? ssid : password.company ? user : secret).focusInput()
         onAccepted: {
             password.error = "";
-            const args = ["liminal", "system", "network", "join", password.hidden ? ssid.text : password.network.ssid];
+            const args = ["liminal", "system", "network", "join"];
             // Of a visible network, the exact kind is already known.
             if (password.hidden) args.push("--hidden", "--security", password.security);
             else args.push("--security", password.network.security);
-            if (password.company) args.push("--user", user.text);
+            if (password.company) args.push(`--user=${user.text}`);
+            args.push("--", password.hidden ? ssid.text : password.network.ssid);
             joining.ask(args, password.open_ ? "" : secret.text);
         }
         SystemCommand {

@@ -13,6 +13,12 @@ MaterialShape { // App icon
     property var urgency: NotificationUrgency.Normal
     property bool isUrgent: urgency === NotificationUrgency.Critical
     property var image: ""
+    // As a file it can fail, and then the icon is shown; as an icon it would be a chequered square
+    readonly property string shownImage: String(root.image).replace(/^image:\/\/icon\/(?=\/)/, "file://")
+    property bool imageBroken: false
+    onShownImageChanged: root.imageBroken = false
+    readonly property bool hasImage: root.shownImage !== "" && !root.imageBroken
+    readonly property string shownIcon: root.appIcon ? Quickshell.iconPath(root.appIcon, true) : ""
     property real materialIconScale: 0.57
     property real appIconScale: 0.8
     property real smallAppIconScale: 0.49
@@ -30,7 +36,7 @@ MaterialShape { // App icon
     color: isUrgent ? Appearance.colors.colPrimaryContainer : Appearance.colors.colSecondaryContainer
     Loader {
         id: materialSymbolLoader
-        active: root.appIcon == "" && root.image == ""
+        active: root.shownIcon === "" && !root.hasImage
         anchors.fill: parent
         sourceComponent: MaterialSymbol {
             text: {
@@ -48,18 +54,18 @@ MaterialShape { // App icon
     }
     Loader {
         id: appIconLoader
-        active: root.image == "" && root.appIcon != ""
+        active: !root.hasImage && root.shownIcon !== ""
         anchors.centerIn: parent
         sourceComponent: IconImage {
             id: appIconImage
             implicitSize: root.appIconSize
             asynchronous: true
-            source: Quickshell.iconPath(root.appIcon, "image-missing")
+            source: root.shownIcon
         }
     }
     Loader {
         id: notifImageLoader
-        active: root.image != ""
+        active: root.hasImage
         anchors.fill: parent
         sourceComponent: Item {
             anchors.fill: parent
@@ -68,7 +74,8 @@ MaterialShape { // App icon
                 anchors.fill: parent
                 readonly property int size: parent.width
 
-                source: root.image
+                source: root.shownImage
+                onStatusChanged: if (status === Image.Error) root.imageBroken = true
                 fillMode: Image.PreserveAspectCrop
                 cache: false
                 antialiasing: true
@@ -85,13 +92,13 @@ MaterialShape { // App icon
             }
             Loader {
                 id: notifImageAppIconLoader
-                active: root.appIcon != ""
+                active: root.shownIcon !== ""
                 anchors.bottom: parent.bottom
                 anchors.right: parent.right
                 sourceComponent: IconImage {
                     implicitSize: root.smallAppIconSize
                     asynchronous: true
-                    source: Quickshell.iconPath(root.appIcon, "image-missing")
+                    source: root.shownIcon
                 }
             }
         }

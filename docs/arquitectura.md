@@ -120,6 +120,16 @@ La ventana solo presenta. `liminal apps` llama a pacman, y el trabajo lo hace un
 
 Las órdenes, los sucesos y los errores están en [`rust/README.md`](../rust/README.md), y el repositorio propio, en [Repositorio](repositorio.md).
 
+## Firmware
+
+La página solo presenta; `liminal system firmware` habla con [fwupd](https://fwupd.org) por D-Bus, que conoce los aparatos, comprueba las firmas y escribe. Lo nuestro es lo que rodea a eso:
+
+- **Descarga.** Se comprueba la suma antes de entregar el archivo. Se puede cancelar hasta que empieza la escritura.
+- **Mientras se escribe.** Lo hace un proceso aparte, que sigue aunque se cierre la ventana. Se pide a logind que no apague ni suspenda, y `liminal apps guard` lo explica a quien lo intente. Programas espera a que termine, y no se empieza si Programas está trabajando.
+- **Al reiniciar.** Las placas se actualizan con una cápsula que fwupd deja en la partición EFI (`/boot`, `/efi` o `/boot/efi`) y una entrada para el siguiente arranque (`BootNext`). El orden de arranque no cambia, sea cual sea el cargador. Al volver, se avisa de cómo ha ido.
+- **Avisos.** Una sola vez por versión. El número de aparatos con algo nuevo también sale en Programas › Actualizaciones, pero no entra en «Actualizar todo»: tiene otros riesgos y se confirma aparato por aparato.
+- **Privacidad.** Se descarga la lista de LVFS, como mucho una vez al día. Los informes de cómo ha ido solo se envían si se activa en la página.
+
 ## Nombres internos
 
 El sistema se llama Liminal OS y su escritorio, Umbra, pero el código conserva estos nombres, del original y de antes de llamarse así:
@@ -226,6 +236,7 @@ La interfaz puede conectarse a los siguientes servicios. La mayoría depende de 
 | Iconos de sitios | Google | Al mostrar las fuentes de una respuesta de IA. Envía el dominio, no la dirección completa; el icono queda guardado |
 | Carátulas | La dirección que indique el reproductor | Al mostrar los controles multimedia |
 | Actualizaciones pendientes | Los servidores de paquetes, mediante `liminal apps updates` | Cada 120 minutos, y al abrir Programas; lo periódico se desactiva con `updates.enableCheck` |
+| Firmware nuevo | LVFS (`cdn.fwupd.org` y `fwupd.org`), mediante fwupd | Una vez al día y al abrir Ajustes › Firmware; lo periódico se desactiva con `updates.enableCheck`. Enviar cómo fue cada actualización está desactivado |
 | Capturas de los programas | La dirección que da el catálogo de cada programa | Al abrir su ficha en Programas |
 | Portal de redes públicas | nmcheck.gnome.org | Al abrir el portal de una red Wi-Fi |
 

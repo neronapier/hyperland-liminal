@@ -31,12 +31,15 @@ Item {
     }
 
     // Placeholder when list is empty
-    PagePlaceholder {
-        shown: Notifications.list.length === 0
-        icon: "notifications_active"
-        description: Translation.tr("Nothing")
-        shape: MaterialShape.Shape.Ghostish
-        descriptionHorizontalAlignment: Text.AlignHCenter
+    Item {
+        anchors.fill: listview
+        PagePlaceholder {
+            shown: Notifications.list.length === 0 && listview.height > 130 // Without room while the toggles are being edited
+            icon: "notifications_active"
+            description: Translation.tr("You are up to date")
+            shape: MaterialShape.Shape.Ghostish
+            descriptionHorizontalAlignment: Text.AlignHCenter
+        }
     }
 
     ButtonGroup {
@@ -58,7 +61,7 @@ Item {
         NotificationStatusButton {
             enabled: false
             Layout.fillWidth: true
-            buttonText: Translation.tr("%1 notifications").arg(Notifications.list.length)
+            buttonText: Notifications.list.length === 1 ? Translation.tr("1 notification") : Translation.tr("%1 notifications").arg(Notifications.list.length)
         }
         NotificationStatusButton {
             Layout.fillWidth: false

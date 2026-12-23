@@ -170,7 +170,7 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         name: "apps guard",
-        about: "Falla y avisa si apagar o suspender ahora dejaría el sistema a medias",
+        about: "Falla y avisa si apagar o suspender ahora dejaría a medias el sistema o el firmware",
         run: |_| guard(),
         ..Command::BASE
     },
@@ -362,6 +362,7 @@ fn status() -> Res<i32> {
         "elsewhere": copies::elsewhere().unwrap_or_default(), "running": copies::running().unwrap_or_default(),
         "busy": busy, "mine": fs::File::open(root::events_file()).is_ok(), "pending": if busy { None } else { root::pending().or_else(|| known.get("cut").filter(|c| c.is_object()).cloned()) },
         "reboot": list("reboot").split_whitespace().collect::<Vec<_>>(), "pacnew": pacnew,
+        "firmware": super::system::firmware::known(),
     }))
 }
 
@@ -375,6 +376,11 @@ fn leftovers(dir: &Path, to: &mut Vec<String>) {
             to.push(path.display().to_string());
         }
     }
+}
+
+/// Whether programs are being installed or removed.
+pub fn busy() -> bool {
+    root::busy()
 }
 
 const ADMIN: &str = "/usr/lib/liminal/liminal-admin";
@@ -456,10 +462,16 @@ fn follow() -> Res<i32> {
 
 /// The system refuses by itself, but without saying it anywhere that the user sees.
 fn guard() -> Res<i32> {
-    if !root::delicate() {
+    let firmware = super::system::firmware::writing();
+    if !firmware && !root::delicate() {
         return Ok(0);
     }
-    let (title, text) = if spanish() {
+    let (title, text) = if firmware {
+        (
+            &*tr("Firmware is being updated"),
+            &*tr("Turning off or suspending now could leave a device useless. Try again when it ends."),
+        )
+    } else if spanish() {
         ("Se están instalando programas", "Apagar o suspender ahora podría dejar el sistema a medias. Inténtalo cuando termine.")
     } else {
         (

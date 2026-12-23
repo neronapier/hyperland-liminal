@@ -32,6 +32,16 @@ Singleton {
     signal thumbnailGeneratedFile(filePath: string)
 
     function load () {} // For forcing initialization
+
+    // Until the user has a folder of wallpapers, open on the ones that come with the system
+    Process {
+        running: true
+        command: ["test", "-d", FileUtils.trimFileProtocol(root.defaultFolder.toString())]
+        onExited: exitCode => {
+            if (exitCode !== 0)
+                root.directory = Qt.resolvedUrl(`${Directories.assetsPath}/images`);
+        }
+    }
     
     function openFallbackPicker(darkMode = Appearance.m3colors.darkmode) {
         Quickshell.execDetached(["liminal", "wallpaper", "--mode", darkMode ? "dark" : "light"]);

@@ -4,6 +4,22 @@ import Quickshell
 Singleton {
     id: root
 
+    /** Decimal number written as in the region of the user */
+    function decimal(number, digits = 1) {
+        return Number(number).toLocaleString(Qt.locale(), "f", digits);
+    }
+
+    /** Size of a file or disk, the same everywhere: 950 KB, 4.3 GB, 120 GB */
+    function size(bytes) {
+        const units = ["B", "KB", "MB", "GB", "TB", "PB"];
+        let n = bytes, i = 0;
+        while (n >= 999.5 && i < units.length - 1) {
+            n /= 1000;
+            i++;
+        }
+        return `${root.decimal(n, i === 0 || n >= 99.95 ? 0 : 1)} ${units[i]}`;
+    }
+
     /**
      * Formats a string according to the args that are passed inc
      * @param { string } str

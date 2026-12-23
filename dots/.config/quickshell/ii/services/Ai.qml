@@ -474,7 +474,7 @@ Singleton {
     function addApiKeyAdvice(model) {
         root.addMessage(
             Translation.tr('To set an API key, pass it with the %4 command\n\nTo view the key, pass "get" with the command<br/>\n\n### For %1:\n\n**Link**: %2\n\n%3')
-                .arg(model.name).arg(model.key_get_link).arg(model.key_get_description ?? Translation.tr("<i>No further instruction provided</i>")).arg("/key"), 
+                .arg(model.name).arg(model.key_get_link).arg(Translation.tr(model.key_get_description ?? "<i>No further instruction provided</i>")).arg("/key"), 
             Ai.interfaceRole
         );
     }
@@ -720,7 +720,27 @@ Singleton {
     function sendUserMessage(message) {
         if (message.length === 0) return;
         root.addMessage(message, "user");
-        requester.makeRequest();
+        root.answer();
+    }
+
+    property bool waitingForKeys: false
+    function answer() {
+        if (!root.currentModelHasApiKey && !root.apiKeysLoaded) {
+            root.waitingForKeys = true;
+            KeyringStorage.fetchKeyringData();
+            return;
+        }
+        if (root.currentModelHasApiKey) requester.makeRequest();
+        else root.addApiKeyAdvice(root.models[root.currentModelId]);
+    }
+    Connections {
+        target: KeyringStorage
+        enabled: root.waitingForKeys
+        function onFetched() {
+            root.waitingForKeys = false;
+            if (root.currentModelHasApiKey) requester.makeRequest();
+            else root.addApiKeyAdvice(root.models[root.currentModelId]);
+        }
     }
 
     function attachFile(filePath: string) {

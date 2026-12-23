@@ -40,13 +40,7 @@ SettingPage {
     }
 
     function size(bytes: real): string {
-        const units = ["B", "KB", "MB", "GB", "TB"];
-        let i = 0;
-        while (bytes >= 1000 && i < 4) {
-            bytes /= 1000;
-            i++;
-        }
-        return `${bytes.toLocaleString(Qt.locale(), "f", i < 3 || bytes >= 100 ? 0 : 1)} ${units[i]}`;
+        return StringUtils.size(bytes);
     }
     function install(what: string) {
         root.seen = root.job?.id ?? root.seen;

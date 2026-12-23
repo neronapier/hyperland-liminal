@@ -74,6 +74,7 @@ Item { // Bar content region
             tooltipText: Translation.tr("Scroll to change brightness")
             side: "left"
             anchors.left: parent.left
+            anchors.leftMargin: 4 // Not cut by the round corner of the screen
             anchors.verticalCenter: parent.verticalCenter
         }
 
@@ -214,6 +215,7 @@ Item { // Bar content region
             tooltipText: Translation.tr("Scroll to change volume")
             side: "right"
             anchors.right: parent.right
+            anchors.rightMargin: 4
             anchors.verticalCenter: parent.verticalCenter
         }
 

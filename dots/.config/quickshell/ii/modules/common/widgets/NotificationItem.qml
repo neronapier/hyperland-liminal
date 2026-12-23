@@ -224,6 +224,7 @@ Item { // Notification item area
                     }
 
                     ScrollEdgeFade {
+                        visible: actionsFlickable.contentWidth > actionsFlickable.width + 1
                         target: actionsFlickable
                         vertical: false
                     }
