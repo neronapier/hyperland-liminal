@@ -99,10 +99,9 @@ Scope {
                     }
                 }
 
-                GridLayout {
-                    columns: SessionWarnings.canSwitchUser ? 5 : 4
-                    columnSpacing: 15
-                    rowSpacing: 15
+                RowLayout {
+                    Layout.alignment: Qt.AlignHCenter
+                    spacing: 15
 
                     SessionActionButton {
                         id: sessionLock
@@ -184,6 +183,11 @@ Scope {
                         KeyNavigation.left: SessionWarnings.canSwitchUser ? sessionSwitch : sessionLogout
                         KeyNavigation.down: sessionFirmwareReboot
                     }
+                }
+
+                RowLayout {
+                    Layout.alignment: Qt.AlignHCenter
+                    spacing: 15
 
                     SessionActionButton {
                         id: sessionHibernate
