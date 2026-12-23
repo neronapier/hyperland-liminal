@@ -1,0 +1,459 @@
+//! Programs: searching, installing, removing and updating them, and going back if something fails.
+//! What the window reads and the format of the events is explained in the README.
+mod catalog;
+mod copies;
+mod menu;
+mod pacman;
+mod root;
+
+use crate::{
+    cli::{Command, Opt, flag, opt},
+    util::*,
+};
+use catalog::{CATEGORIES, Catalog, Entry};
+use serde_json::{Value, json};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    io::{BufRead, BufReader, Write},
+    path::Path,
+    process,
+    time::{Duration, Instant},
+};
+
+/// Lost when the computer is turned off: the operation in progress and the list of copies.
+const RUN: &str = "/run/liminal/apps";
+/// Part of the system, so it goes back with it.
+const STATE: &str = "/var/lib/liminal";
+
+const LANG: Opt = opt(&["--lang"], "<es|en>", "idioma de los nombres y las descripciones");
+const INSTALL: &[Opt] = &[
+    flag(&["--update"], "actualiza también el sistema, si lo instalado es antiguo"),
+    flag(&["--multilib"], "activa antes el repositorio de 32 bits (Steam); incluye --update"),
+    flag(&["--no-copy"], "sin copia para volver atrás"),
+];
+const UPDATE: &[Opt] = &[flag(&["--no-copy"], "sin copia para volver atrás")];
+
+pub const COMMANDS: &[Command] = &[
+    Command {
+        name: "apps explore",
+        about: "Programas destacados y categorías, en JSON",
+        options: &[LANG],
+        run: |a| explore(&lang(&a)),
+        ..Command::BASE
+    },
+    Command {
+        name: "apps search",
+        args: "[texto...]",
+        about: "Busca programas y paquetes, en JSON",
+        options: &[
+            LANG,
+            opt(&["--category"], "<categoría>", "todos los de una categoría"),
+            opt(&["--limit"], "<n>", "cuántos como mucho (60)"),
+        ],
+        run: |a| search(&a.rest.join(" "), a.value("--category"), a.number("--limit", 60)?, &lang(&a)),
+        ..Command::BASE
+    },
+    Command {
+        name: "apps show",
+        args: "<paquete>",
+        about: "Ficha de un programa, en JSON",
+        options: &[LANG, opt(&["--id"], "<id>", "cuál, si el paquete trae varios")],
+        run: |a| show(&a.rest[0], a.value("--id"), &lang(&a)),
+        ..Command::BASE
+    },
+    Command {
+        name: "apps installed",
+        about: "Programas instalados, en JSON",
+        options: &[LANG, flag(&["--all"], "también los paquetes sin ventana")],
+        run: |a| installed(a.flag("--all"), &lang(&a)),
+        ..Command::BASE
+    },
+    Command {
+        name: "apps updates",
+        about: "Actualizaciones pendientes, en JSON",
+        options: &[LANG, flag(&["--cached"], "sin volver a preguntar a los repositorios")],
+        needs: &["unshare", "pacman"],
+        run: |a| updates(a.flag("--cached"), &lang(&a)),
+        ..Command::BASE
+    },
+    Command {
+        name: "apps plan",
+        args: "<install|remove> <paquete...>",
+        about: "Qué cambiaría al instalar o quitar, en JSON",
+        run: |a| plan(&a.rest[0], &a.rest[1..]),
+        ..Command::BASE
+    },
+    Command {
+        name: "apps status",
+        about: "Copias, operaciones a medias y si conviene reiniciar, en JSON",
+        run: |_| status(),
+        ..Command::BASE
+    },
+    Command {
+        name: "apps install",
+        args: "<paquete...>",
+        about: "Instala, pidiendo permiso; un suceso JSON por línea",
+        options: INSTALL,
+        needs: &["pkexec"],
+        run: |a| change("root-install", &a),
+        ..Command::BASE
+    },
+    Command {
+        name: "apps remove",
+        args: "<paquete...>",
+        about: "Quita programas y lo que solo usaban ellos",
+        options: UPDATE,
+        run: |a| change("root-remove", &a),
+        ..Command::BASE
+    },
+    Command {
+        name: "apps update",
+        about: "Actualiza todo el sistema",
+        options: UPDATE,
+        run: |a| change("root-update", &a),
+        ..Command::BASE
+    },
+    Command {
+        name: "apps repair",
+        about: "Termina una operación que se cortó a medias",
+        options: UPDATE,
+        run: |a| change("root-repair", &a),
+        ..Command::BASE
+    },
+    Command {
+        name: "apps restore",
+        args: "<copia>",
+        about: "Vuelve a una copia del sistema",
+        run: |a| change("root-restore", &a),
+        ..Command::BASE
+    },
+    Command {
+        name: "apps forget",
+        args: "<copia>",
+        about: "Borra una copia del sistema",
+        run: |a| change("root-forget", &a),
+        ..Command::BASE
+    },
+    Command { name: "apps watch", about: "Sigue la operación en marcha", run: |_| follow(), ..Command::BASE },
+    Command {
+        name: "apps cancel",
+        about: "Cancela la operación en marcha, si aún está descargando",
+        run: |_| send("cancel"),
+        ..Command::BASE
+    },
+    Command {
+        name: "apps answer",
+        args: "<pregunta> <opción>",
+        about: "Responde a una pregunta de la operación en marcha",
+        run: |a| match (a.rest[0].parse::<u32>(), a.rest[1].parse::<u32>()) {
+            (Ok(q), Ok(n)) => send(&format!("answer {q} {n}")),
+            _ => Err("la pregunta y la opción son números".into()),
+        },
+        ..Command::BASE
+    },
+    Command {
+        name: "root-install",
+        args: "<paquete...>",
+        about: "Como «apps install», ya con permisos",
+        options: INSTALL,
+        run: |a| root::packages("install", &a),
+        ..Command::BASE
+    },
+    Command {
+        name: "root-remove",
+        args: "<paquete...>",
+        about: "Como «apps remove», ya con permisos",
+        options: UPDATE,
+        run: |a| root::packages("remove", &a),
+        ..Command::BASE
+    },
+    Command {
+        name: "root-update",
+        about: "Como «apps update», ya con permisos",
+        options: UPDATE,
+        run: |a| root::packages("update", &a),
+        ..Command::BASE
+    },
+    Command {
+        name: "root-repair",
+        about: "Como «apps repair», ya con permisos",
+        options: UPDATE,
+        run: |a| root::packages("repair", &a),
+        ..Command::BASE
+    },
+    Command {
+        name: "root-restore",
+        args: "<copia>",
+        about: "Como «apps restore», ya con permisos",
+        run: |a| root::on_copy("restore", &a),
+        ..Command::BASE
+    },
+    Command {
+        name: "root-forget",
+        args: "<copia>",
+        about: "Como «apps forget», ya con permisos",
+        run: |a| root::on_copy("forget", &a),
+        ..Command::BASE
+    },
+    Command {
+        name: "root-copies",
+        about: "Pone al día la lista de copias (lo hace un servicio)",
+        run: |_| root::refresh(),
+        ..Command::BASE
+    },
+    Command {
+        name: "root-work",
+        args: "<operación> [qué...]",
+        about: "Hace el trabajo de las anteriores (lo hace un servicio)",
+        options: INSTALL,
+        run: |a| root::work(&a),
+        ..Command::BASE
+    },
+];
+
+fn lang(a: &crate::cli::Args) -> String {
+    let own = || std::env::var("LANG").unwrap_or_default();
+    a.value("--lang").map_or_else(own, str::to_owned).to_lowercase()
+}
+
+fn print(v: &Value) -> Res<i32> {
+    println!("{v}");
+    Ok(0)
+}
+
+fn list(entries: &[&Entry]) -> Vec<Value> {
+    let versions = pacman::versions();
+    entries.iter().map(|e| e.json(&versions)).collect()
+}
+
+fn explore(lang: &str) -> Res<i32> {
+    let c = Catalog::open(lang)?;
+    let count = |k: &str| c.entries.iter().filter(|e| e.category == k).count();
+    let categories: Vec<Value> =
+        CATEGORIES.iter().map(|k| json!({ "key": k, "count": count(k) })).filter(|v| v["count"] != 0).collect();
+    print(&json!({ "categories": categories, "featured": list(&c.featured()), "packages": c.entries.len() }))
+}
+
+fn search(text: &str, category: Option<&str>, limit: usize, lang: &str) -> Res<i32> {
+    let c = Catalog::open(lang)?;
+    let found = category.map_or_else(|| c.search(text, limit), |k| c.in_category(k));
+    print(&json!({ "text": text, "items": list(&found) }))
+}
+
+fn show(package: &str, id: Option<&str>, lang: &str) -> Res<i32> {
+    let c = Catalog::open(lang)?;
+    let entry = c.entries.iter().find(|e| e.package == package && id.is_none_or(|i| i.is_empty() || e.id == i));
+    let entry = entry.ok_or_else(|| format!("no existe el paquete {package}"))?;
+    let mut v = entry.json(&pacman::versions());
+    if let (Some(v), Value::Object(more)) = (v.as_object_mut(), c.details(&entry.id)) {
+        v.extend(more);
+    }
+    v["vital"] = root::vital(package).into();
+    // The same package may bring several programs: installing or removing one does it with all of them.
+    let same = c.entries.iter().filter(|e| e.package == package && e.id != entry.id && !e.id.is_empty());
+    v["with"] = same.map(|e| e.name.clone()).collect();
+    print(&v)
+}
+
+fn installed(all: bool, lang: &str) -> Res<i32> {
+    let c = Catalog::open(lang)?;
+    let by = c.by_package();
+    let mut items = vec![];
+    for p in pacman::installed()? {
+        let entry = by.get(p.name.as_str()).filter(|e| !e.id.is_empty());
+        if entry.is_none() && !all {
+            continue;
+        }
+        items.push(json!({
+            "package": p.name, "id": entry.map_or("", |e| &e.id), "name": entry.map_or(&p.name, |e| &e.name),
+            "summary": entry.map_or(&p.summary, |e| &e.summary), "icon": entry.map_or("", |e| &e.icon),
+            "installed": p.version, "size": p.size, "explicit": p.explicit, "vital": root::vital(&p.name), "required": p.required.len(),
+        }));
+    }
+    items.sort_by_cached_key(|i| catalog::plain(i["name"].as_str().unwrap_or_default()));
+    print(&json!({ "items": items }))
+}
+
+fn updates(cached: bool, lang: &str) -> Res<i32> {
+    let mut error = String::new();
+    if !cached || pacman::age().is_none() {
+        // Without connection, what was known is still shown.
+        error = pacman::refresh().err().unwrap_or_default();
+    }
+    let db = pacman::database();
+    let targets = if pacman::age().is_some() { pacman::targets(&db, "-Su", &[])? } else { vec![] };
+    let c = Catalog::open(lang)?;
+    let (by, versions) = (c.by_package(), pacman::versions());
+    let old: HashMap<String, u64> =
+        if targets.is_empty() { HashMap::new() } else { pacman::installed()?.into_iter().map(|p| (p.name, p.size)).collect() };
+    let (mut download, mut change) = (0, 0i64);
+    let mut items = vec![];
+    for t in &targets {
+        let e = by.get(t.name.as_str());
+        let size = e.map_or(0, |e| e.size);
+        download += t.download;
+        change += size as i64 - old.get(&t.name).copied().unwrap_or(0) as i64;
+        items.push(json!({
+            "package": t.name, "name": e.map_or(&t.name, |e| &e.name), "summary": e.map_or("", |e| &e.summary),
+            "icon": e.map_or("", |e| &e.icon), "id": e.map_or("", |e| &e.id), "old": versions.get(&t.name).cloned().unwrap_or_default(), "new": t.version,
+            "download": t.download, "size": size, "repo": t.repo,
+        }));
+    }
+    items.sort_by_cached_key(|i| (i["id"] == "", catalog::plain(i["name"].as_str().unwrap_or_default())));
+    let names: Vec<String> = targets.into_iter().map(|t| t.name).collect();
+    print(&json!({
+        "items": items, "count": names.len(), "download": download, "change": change, "reboot": root::reboot(&names),
+        "age": pacman::age(), "error": error,
+    }))
+}
+
+fn plan(what: &str, packages: &[String]) -> Res<i32> {
+    if let Some(bad) = packages.iter().find(|p| !pacman::valid(p)) {
+        return Err(format!("nombre de paquete no válido: {bad:?}"));
+    }
+    let versions = pacman::versions();
+    let system = Path::new(pacman::SYSTEM);
+    if what == "remove" {
+        return print(&match root::removal(packages) {
+            Ok(list) => {
+                let sizes: u64 = pacman::installed()?.iter().filter(|p| list.contains(&p.name)).map(|p| p.size).sum();
+                let vital = list.iter().find(|p| root::vital(p));
+                json!({ "removed": list, "size": sizes, "vital": vital })
+            }
+            Err(e) => {
+                // `:: removing gtk3 breaks dependency 'gtk3' required by firefox`
+                let by: HashSet<&str> = e.lines().filter_map(|l| Some(l.split_once(" required by ")?.1.trim())).collect();
+                json!({ "error": e, "required": by })
+            }
+        });
+    }
+    if what != "install" {
+        return Err("solo se puede planear «install» o «remove»".into());
+    }
+    let own = pacman::own_database();
+    let fresh = pacman::age().is_some();
+    let now = pacman::targets(system, "-S", packages);
+    let new = if fresh { Some(pacman::targets(&own, "-S", packages)?) } else { None };
+    // If the servers already have other versions, the ones that the system knows may no longer be there.
+    let update = match (&now, &new) {
+        (Err(_), _) => true,
+        (Ok(a), Some(b)) => a != b,
+        _ => false,
+    };
+    let list = if update && fresh { pacman::targets(&own, "-Su", packages)? } else { now? };
+    let sizes = pacman::repositories(if update { &own } else { system })?;
+    let size = |n: &str| sizes.get(n).map_or(0, |e| e.size);
+    let added: Vec<&str> = list.iter().map(|t| t.name.as_str()).filter(|n| !versions.contains_key(*n)).collect();
+    print(&json!({
+        "update": update, "download": list.iter().map(|t| t.download).sum::<u64>(), "size": added.iter().map(|n| size(n)).sum::<u64>(),
+        "added": added, "updated": list.len() - added.len(),
+    }))
+}
+
+fn status() -> Res<i32> {
+    let place = copies::place();
+    let known: Value =
+        fs::read(Path::new(RUN).join("copies.json")).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
+    let list = |v: &str| fs::read_to_string(Path::new(RUN).join(v)).unwrap_or_default();
+    let busy = root::busy();
+    // What pacman has left next to a file that someone had changed.
+    let mut pacnew = vec![];
+    leftovers(Path::new("/etc"), &mut pacnew);
+    print(&json!({
+        "supported": place.is_ok(), "filesystem": place.err().unwrap_or_else(|| "btrfs".into()),
+        "copies": known["copies"].as_array().cloned().unwrap_or_default(), "limit": known["limit"].as_u64().unwrap_or(0),
+        "elsewhere": copies::elsewhere().unwrap_or_default(), "running": copies::running().unwrap_or_default(),
+        "busy": busy, "pending": if busy { None } else { root::pending() },
+        "reboot": list("reboot").split_whitespace().collect::<Vec<_>>(), "pacnew": pacnew,
+    }))
+}
+
+fn leftovers(dir: &Path, to: &mut Vec<String>) {
+    for f in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let Ok(kind) = f.file_type() else { continue };
+        let path = f.path();
+        if kind.is_dir() {
+            leftovers(&path, to);
+        } else if path.extension().is_some_and(|e| e == "pacnew") {
+            to.push(path.display().to_string());
+        }
+    }
+}
+
+fn say_error(code: &str, text: &str) -> Res<i32> {
+    println!("{}", json!({ "error": text, "code": code, "copy": "" }));
+    Ok(1)
+}
+
+/// Asks for permission, starts the operation and tells how it goes until it ends.
+fn change(command: &'static str, a: &crate::cli::Args) -> Res<i32> {
+    // The same checks as with permissions, before asking for the password in vain.
+    let bad = |p: &&String| !pacman::valid(p);
+    if let Some(p) = a.rest.iter().find(bad) {
+        return say_error("missing", &format!("nombre no válido: {p:?}"));
+    }
+    if root::busy() {
+        return say_error("running", "ya hay otra operación en marcha");
+    }
+    let mut c = process::Command::new("pkexec");
+    c.args(["/usr/bin/liminal", command]);
+    for o in ["--update", "--multilib", "--no-copy"] {
+        if a.has(o) && (a.flag(o) || (o == "--update" && a.flag("--multilib"))) {
+            c.arg(o);
+        }
+    }
+    c.arg("--").args(&a.rest).stdin(process::Stdio::null()).stdout(process::Stdio::null()).stderr(process::Stdio::piped());
+    // Without a limit: it waits for the password.
+    let done = c.output().map_err(|e| format!("pkexec: {e}"))?;
+    match done.status.code() {
+        Some(0) => follow(),
+        Some(root::RUNNING) => say_error("running", "ya hay otra operación en marcha"),
+        Some(126) => say_error("dismissed", "no se ha dado permiso"),
+        Some(127) => say_error("denied", "no se ha podido pedir permiso"),
+        _ => say_error("other", String::from_utf8_lossy(&done.stderr).trim()),
+    }
+}
+
+/// Repeats the events from the beginning, so a window that has just opened knows everything.
+fn follow() -> Res<i32> {
+    let path = root::events_file();
+    let Ok(file) = fs::File::open(&path) else { return Ok(0) };
+    let mut from = BufReader::new(file);
+    let mut line = String::new();
+    let mut asked = Instant::now();
+    let mut gone = false;
+    loop {
+        if from.read_line(&mut line).map_err(|e| fail(&path, e))? > 0 && line.ends_with('\n') {
+            print!("{line}");
+            std::io::stdout().flush().map_err(|e| e.to_string())?;
+            let v: Value = serde_json::from_str(&line).unwrap_or_default();
+            if v["done"] == true {
+                return Ok(0);
+            }
+            if v["error"].is_string() {
+                return Ok(1);
+            }
+            line.clear();
+            continue;
+        }
+        if gone {
+            return say_error("interrupted", "la operación se ha cortado");
+        }
+        // It may write the last line and end between two readings, so there is one more after seeing it closed.
+        if asked.elapsed() > Duration::from_secs(1) {
+            gone = !root::busy();
+            asked = Instant::now();
+        }
+        std::thread::sleep(Duration::from_millis(60));
+    }
+}
+
+fn send(what: &str) -> Res<i32> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let path = root::control_file();
+    // If nobody is reading, opening it fails instead of waiting.
+    let f = fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(&path);
+    f.and_then(|mut f| f.write_all(format!("{what}\n").as_bytes())).map_err(|_| "no hay ninguna operación en marcha")?;
+    Ok(0)
+}

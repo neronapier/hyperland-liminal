@@ -3,6 +3,7 @@
 use crate::cli::Command;
 
 pub mod ai;
+pub mod apps;
 pub mod colors;
 pub mod emoji;
 pub mod gcloud;
@@ -24,6 +25,7 @@ pub mod wallpaper;
 /// In the order `liminal --help` shows them.
 const TABLES: &[&[Command]] = &[
     install::COMMANDS,
+    apps::COMMANDS,
     wallpaper::COMMANDS,
     colors::COMMANDS,
     kde::COMMANDS,
