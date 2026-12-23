@@ -61,7 +61,8 @@ fn first_argument(text: &str) -> &str {
 fn interpreters(name: &str, text: &str) -> Vec<String> {
     let names = "bash|sh|dash|zsh|fish|ksh|python[0-9.]*|perl|ruby|node|lua|awk|gawk|env";
     // Alone in quotes, with its path, or followed by its options.
-    let started = Regex::new(&format!(r#"["'`](/usr)?(/bin/)?({names})["'`]|\b({names})\s+-[a-zA-Z]*c\b|\beval\s"#)).unwrap();
+    let started =
+        Regex::new(&format!(r#"["'`](/usr)?(/bin/)?({names})["'`]|\b({names})\s+(-\w+\s+)*-[a-zA-Z]*c\b|\beval\s"#)).unwrap();
     let mut bad = vec![];
     let text = text.lines().map(|l| if l.trim_start().starts_with("//") || l.trim_start().starts_with("--") { "" } else { l });
     let text = text.collect::<Vec<_>>().join("\n");
@@ -69,7 +70,9 @@ fn interpreters(name: &str, text: &str) -> Vec<String> {
         // The name of a language in a block of code is not an order.
         let language = name == "MessageCodeBlock.qml" && line.contains("property var displayLang");
         let code = line.split(" // ").next().unwrap();
-        if name != INTERPRETER && !language && started.is_match(code) {
+        // The old values that `migrateApps` recognises in order to replace them.
+        let replaced = name == "Config.qml" && line.contains("kitty -1 --hold=yes fish -i -c");
+        if name != INTERPRETER && !language && !replaced && started.is_match(code) {
             bad.push(format!("{name}:{}: {}", n + 1, line.trim()));
         }
         // Lua: these two go through /bin/sh and stop the compositor.
@@ -132,7 +135,7 @@ fn only_the_orders_of_the_user_reach_an_interpreter() {
     for (name, bad) in [
         ("X.qml", r#"command: ["bash", "-c", `echo ${title}`]"#),
         ("X.qml", r#"Quickshell.execDetached(["/usr/bin/sh", "-c", order])"#),
-        ("X.qml", r#"Quickshell.execDetached(["kitty", "fish -c ls"])"#),
+        ("X.qml", r#"Quickshell.execDetached(["kitty", "fish -i -c ls"])"#),
         ("X.qml", r#"command: ["python3", script]"#),
         ("X.qml", "UserOrder.run(title)"),
         ("X.qml", "UserOrder.run(`${Config.options.apps.terminal} ${title}`)"),
