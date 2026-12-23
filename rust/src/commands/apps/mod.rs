@@ -223,7 +223,19 @@ fn show(package: &str, id: Option<&str>, lang: &str) -> Res<i32> {
     let c = Catalog::open(lang)?;
     let entry = c.entries.iter().find(|e| e.package == package && id.is_none_or(|i| i.is_empty() || e.id == i));
     let entry = entry.ok_or_else(|| format!("no existe el paquete {package}"))?;
-    let mut v = entry.json(&pacman::versions());
+    let versions = pacman::versions();
+    let mut v = entry.json(&versions);
+    if !versions.contains_key(package) {
+        // With the components that it needs and are not there yet.
+        let by = c.by_package();
+        let needed = pacman::targets(&pacman::database(), "-S", &[package.to_owned()]).unwrap_or_default();
+        let new: Vec<_> =
+            needed.iter().filter(|t| !versions.contains_key(&t.name)).filter_map(|t| by.get(t.name.as_str())).collect();
+        if !new.is_empty() {
+            v["download"] = new.iter().map(|e| e.download).sum::<u64>().into();
+            v["size"] = new.iter().map(|e| e.size).sum::<u64>().into();
+        }
+    }
     if let (Some(v), Value::Object(more)) = (v.as_object_mut(), c.details(&entry.id)) {
         v.extend(more);
     }
@@ -312,11 +324,12 @@ fn plan(what: &str, packages: &[String]) -> Res<i32> {
     let own = pacman::own_database();
     let fresh = pacman::age().is_some();
     let now = pacman::targets(system, "-S", packages);
-    let new = if fresh { Some(pacman::targets(&own, "-S", packages)?) } else { None };
+    let new = fresh.then(|| pacman::targets(&own, "-S", packages));
     // If the servers already have other versions, the ones that the system knows may no longer be there.
     let update = match (&now, &new) {
-        (Err(_), _) => true,
-        (Ok(a), Some(b)) => a != b,
+        (Ok(a), Some(Ok(b))) => a != b,
+        // The new version may need others that are also new.
+        (Err(_), _) | (_, Some(Err(_))) => true,
         _ => false,
     };
     let list = if update && fresh { pacman::targets(&own, "-Su", packages)? } else { now? };
