@@ -87,13 +87,10 @@ Singleton {
     function changePassword(network: WifiAccessPoint, password: string, username = ""): void {
         // TODO: enterprise wifi with username
         network.askingPassword = false;
-        changePasswordProc.exec({
-            "environment": {
-                "PASSWORD": password,
-                "SSID": network.ssid
-            },
-            "command": ["bash", "-c", 'nmcli connection modify "$SSID" wifi-sec.psk "$PASSWORD"']
-        })
+        changePasswordProc.network = network;
+        changePasswordProc.password = password;
+        changePasswordProc.stdinEnabled = true;
+        changePasswordProc.exec(["liminal", "system", "network", "join", network.ssid]);
     }
 
     Process {
@@ -135,9 +132,17 @@ Singleton {
 
     Process {
         id: changePasswordProc
-        onExited: { // Re-attempt connection after changing password
-            connectProc.running = false
-            connectProc.running = true
+        property WifiAccessPoint network
+        property string password
+        // Through the input: everybody sees the arguments
+        onStarted: {
+            write(`${password}\n`);
+            password = "";
+            stdinEnabled = false;
+        }
+        onExited: exitCode => {
+            if (network) network.askingPassword = exitCode !== 0;
+            getNetworks.running = true;
         }
     }
 
