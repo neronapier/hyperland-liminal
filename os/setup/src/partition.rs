@@ -1,6 +1,6 @@
 //! Writes in the disk what `layout` worked out, and mounts it.
 use crate::{
-    Res,
+    Res, boot,
     disks::{self, Disk, Table},
     layout::{Layout, Slot, Use},
     probe,
@@ -10,7 +10,7 @@ use crate::{
 use std::{fs, os::unix::fs::OpenOptionsExt};
 
 pub const ROOT: &str = "/run/liminal-setup/root";
-const WORK: &str = "/run/liminal-setup/work";
+pub const WORK: &str = "/run/liminal-setup/work";
 /// Subvolumes and where they go. The snapshots of `/` then leave out logs and downloaded packages.
 const VOLUMES: [(&str, &str); 4] = [("@", "/"), ("@home", "/home"), ("@log", "/var/log"), ("@pkg", "/var/cache/pacman/pkg")];
 
@@ -44,12 +44,49 @@ fn still(d: &Disk) -> Res {
     })
 }
 
+fn busy(e: &str) -> bool {
+    e.contains("in use") || e.contains("busy")
+}
+
+/// The system looks at the partitions for a moment whenever something changes in the disk, and nothing can be done meanwhile.
+fn waiting(what: impl Fn() -> Res) -> Res {
+    for _ in 0..15 {
+        firm("udevadm", &["settle", "--timeout=30"])?;
+        match what() {
+            Err(e) if busy(&e) => std::thread::sleep(std::time::Duration::from_secs(1)),
+            done => return done,
+        }
+    }
+    what()
+}
+
+/// Has the kernel read the table again, which it only does if nobody has any of the partitions open.
+fn reread(disk: &str) -> Res {
+    waiting(|| firm("blockdev", &["--rereadpt", disk]).map(drop))?;
+    firm("udevadm", &["settle", "--timeout=30"]).map(drop)
+}
+
 /// From here on the disk changes.
 pub fn apply(l: &Layout) -> Res {
     let d = &l.disk;
     let script = l.script()?;
     log(&format!("Tabla de {} antes:\n{}\nTabla nueva:\n{script}", d.path, d.layout.text));
     still(d)?;
+    reread(&d.path).map_err(|e| {
+        if !busy(&e) {
+            return e;
+        }
+        t(
+            &format!(
+                "Otro programa está usando {}. No se ha escrito nada. Ciérralo, o reinicia el equipo, y vuelve a intentarlo.",
+                d.path
+            ),
+            &format!(
+                "Another program is using {}. Nothing has been written. Close it, or restart the computer, and try again.",
+                d.path
+            ),
+        )
+    })?;
     check_cancel()?;
     for s in &l.slots {
         if s.shrunk().is_some() {
@@ -77,10 +114,12 @@ pub fn apply(l: &Layout) -> Res {
     }
     let write = |script: &str| {
         let args = ["--lock=yes", "--wipe", "never", "--wipe-partitions", "never", &d.path];
-        Job::new("sfdisk", &args).input(script).firm().run()?;
+        // It refuses, before writing anything, while anyone has a partition open.
+        waiting(|| Job::new("sfdisk", &args).input(script).firm().run().map(drop))?;
         firm("udevadm", &["settle", "--timeout=30"])
     };
-    let result = write(&script).and_then(|_| verify(l));
+    // If someone opened a partition meanwhile, the table is written but the kernel goes on with the old one.
+    let result = write(&script).and_then(|_| verify(l).or_else(|_| reread(&d.path).and_then(|()| verify(l))));
     if let Err(e) = result {
         if !l.fresh {
             // Nothing has been formatted yet: with the old table everything is where it was.
@@ -107,7 +146,11 @@ fn verify(l: &Layout) -> Res {
     for s in &l.slots {
         let row = now.rows.iter().find(|r| r.path == s.path).ok_or_else(|| bad(&s.path))?;
         let size: u64 = cmd("blockdev", &["--getsize64", &s.path])?.trim().parse().unwrap_or(0);
-        if (row.start, row.size, row.field("uuid").to_uppercase()) != (s.start, s.size, s.uuid().to_uppercase()) || size != s.size
+        // In sectors of 512, whatever those of the disk are.
+        let start = fs::read_to_string(format!("/sys/class/block/{}/start", s.path.trim_start_matches("/dev/")));
+        let start = start.ok().and_then(|n| n.trim().parse::<u64>().ok()).map(|n| n * 512);
+        if (row.start, row.size, row.field("uuid").to_uppercase()) != (s.start, s.size, s.uuid().to_uppercase())
+            || (start, size) != (Some(s.start), s.size)
         {
             return Err(bad(&s.path));
         }
@@ -184,19 +227,29 @@ fn mapper(mount: &str) -> String {
 /// Formats what has to be formatted. The first is `/`, and the others are after the folder that contains them.
 pub fn format(l: &Layout, password: &str) -> Res<Vec<Volume>> {
     let mut v = vec![];
-    let all = l.uses().count() as f64;
-    for (i, (s, used)) in l.uses().enumerate() {
+    // What there was at the same place of the disk before could pass for the content of a new partition.
+    for (s, _) in l.uses().filter(|(_, u)| u.format) {
+        cmd("wipefs", &["-af", &s.path])?;
+    }
+    // The boot partition first: from then on, whoever starts the disk is told that the installation did not end.
+    let boot = |s: &Slot| l.esp().is_some_and(|(e, _)| e.path == s.path);
+    let mut uses: Vec<_> = l.uses().enumerate().collect();
+    uses.sort_by_key(|(_, (s, _))| !boot(s));
+    let all = uses.len() as f64;
+    for (done, (i, (s, used))) in uses.into_iter().enumerate() {
         let mut volume = Volume { device: s.path.clone(), partition: s.path.clone(), used: used.clone(), mapper: String::new() };
         if used.format {
-            cmd("wipefs", &["-af", &s.path])?;
             if used.encrypt {
                 volume.mapper = if used.mount.is_empty() { format!("liminal-{i}") } else { mapper(&used.mount) };
                 encrypt(&mut volume, password)?;
             }
             make(used, &volume.device)?;
+            if boot(s) {
+                boot::warn_unfinished(&volume.device)?;
+            }
         }
         v.push(volume);
-        progress(0.1 + 0.6 * (i + 1) as f64 / all);
+        progress(0.1 + 0.6 * (done + 1) as f64 / all);
     }
     cmd("udevadm", &["settle", "--timeout=30"])?;
     v.sort_by_key(|v| (!v.used.mount.starts_with('/'), v.used.mount.trim_end_matches('/').matches('/').count()));

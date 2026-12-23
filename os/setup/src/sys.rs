@@ -201,9 +201,11 @@ impl<'a> Job<'a> {
     }
 }
 
-/// Progress bars redraw the same line thousands of times.
+/// Progress bars redraw the same line thousands of times, or write each percentage alone in its own.
 fn for_log(text: &str) -> String {
-    text.lines().map(|l| l.trim_end_matches('\r').rsplit('\r').next().unwrap_or(l)).fold(String::new(), |s, l| s + l + "\n")
+    let percentage = |l: &&str| l.trim().parse::<u8>().is_ok_and(|n| n <= 100);
+    let last = |l: &'_ str| l.trim_end_matches('\r').rsplit('\r').next().map(str::to_owned);
+    text.lines().filter(|l| !percentage(l)).filter_map(last).fold(String::new(), |s, l| s + &l + "\n")
 }
 
 fn forward(mut from: impl Read + Send + 'static, out: bool, to: mpsc::Sender<(bool, Vec<u8>)>) {
@@ -243,6 +245,24 @@ pub fn write(path: &Path, text: &str) -> Res {
         fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Puts a file that the computer reads when it starts: whole, or as it was. A copy that is cut would leave half a loader.
+pub fn replace(path: &Path, content: &[u8]) -> Res {
+    let error = |e: std::io::Error| format!("{}: {e}", path.display());
+    if fs::read(path).is_ok_and(|old| old == content) {
+        return Ok(());
+    }
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(error)?;
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".nuevo");
+    let written = fs::File::create(&tmp).and_then(|mut f| f.write_all(content).and_then(|()| f.sync_all()));
+    written.and_then(|()| fs::rename(&tmp, path)).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        error(e)
+    })
 }
 
 /// Mounts made from here on are only seen by this program and its children, and vanish with it, however it ends.
