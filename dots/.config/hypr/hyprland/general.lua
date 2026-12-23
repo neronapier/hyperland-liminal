@@ -287,6 +287,12 @@ hl.config({
         focus_on_activate = true
     },
 
+    -- Its windows about new versions and donations are in English and look like nothing here; updates come with the system
+    ecosystem = {
+        no_update_news = true,
+        no_donation_nag = true
+    },
+
     binds = {
         scroll_event_delay = 0,
         hide_special_on_workspace_change = true
