@@ -26,7 +26,11 @@ SettingDialog {
         const words = root.plain(search.text).split(/\s+/).filter(w => w.length > 0);
         const index = root.index;
         if (words.length === 0) return root.items;
-        return root.items.filter((item, i) => words.every(w => index[i].includes(w)));
+        // "ruso" is Ruso, then Ruso (Georgia), then Bielorruso.
+        const all = words.join(" ");
+        const rank = e => root.plain(e.item.name) === all ? 0 : e.text.startsWith(all) ? 1 : e.text.includes(` ${all}`) || e.text.includes(`(${all}`) ? 2 : 3;
+        return root.items.map((item, i) => ({ item, text: index[i] })).filter(e => words.every(w => e.text.includes(w)))
+            .sort((a, b) => rank(a) - rank(b)).map(e => e.item);
     }
     readonly property var index: root.items.map(i => root.plain(`${i.name} ${i.detail ?? ""} ${i.search ?? ""}`))
 

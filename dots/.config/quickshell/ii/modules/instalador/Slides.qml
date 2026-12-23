@@ -54,7 +54,7 @@ Rectangle {
                     required property var modelData
                     required property int index
                     anchors.fill: parent
-                    source: Quickshell.shellPath(`assets/images/instalador/${modelData.image}-${Setup.lang}.webp`)
+                    source: Quickshell.shellPath(`modules/instalador/slides/${modelData.image}-${Setup.lang}.webp`)
                     fillMode: Image.PreserveAspectFit
                     opacity: index === root.current ? 1 : 0
                     Behavior on opacity {

@@ -18,6 +18,13 @@ Singleton {
     }
     property bool isScanning: scanLanguagesProcess.running
     property bool isLoading: false
+    // False until the texts are there: what waits for it is never seen in English for an instant
+    property bool ready: false
+    Timer {
+        running: !root.ready
+        interval: 1000
+        onTriggered: root.ready = true
+    }
     property string translationKeepSuffix: "/*keep*/"
     property string translationsDir: Quickshell.shellPath("translations")
     property string generatedTranslationsDir: Directories.shellConfig + "/translations"
@@ -40,6 +47,8 @@ Singleton {
         translationsDir: root.translationsDir
         onLanguagesScanned: (languages) => {
             root.availableLanguages = [...languages];
+            if (translationFileView.loaded) // The language was right from the start
+                root.ready = true;
         }
     }
 
@@ -66,6 +75,8 @@ Singleton {
         onContentLoaded: (data) => {
             root.translations = data;
             root.isLoading = false;
+            if (!root.isScanning)
+                root.ready = true;
         }
     }
 

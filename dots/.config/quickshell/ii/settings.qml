@@ -27,7 +27,7 @@ ApplicationWindow {
     property bool sidebarOpen: false
     readonly property var pageInfo: SettingsIndex.pages.find(p => p.id === root.currentPage) ?? SettingsIndex.pages[0]
 
-    visible: true
+    visible: Translation.ready
     onClosing: Qt.quit()
     title: Translation.tr("Settings")
 

@@ -178,7 +178,7 @@ SettingPage {
             files.checked = false;
             removing.open();
         }
-        title: Translation.tr("Delete %1?").arg(removing.user?.realName ?? "")
+        title: Translation.tr("Delete the account of %1?").arg(removing.user?.realName ?? "")
         description: files.checked ? Translation.tr("All their files will be deleted. It cannot be undone.") : Translation.tr("Their files will remain in %1").arg(removing.user?.home ?? "")
         acceptText: Translation.tr("Delete")
         danger: true
