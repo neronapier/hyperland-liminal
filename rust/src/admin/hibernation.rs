@@ -63,7 +63,7 @@ pub fn off() -> Res {
 fn create(place: &Place, size: u64) -> Res {
     if place.kind == "btrfs" {
         whole_disk(place, |top| run("/usr/bin/btrfs", &["--quiet", "subvolume", "create", &format!("{top}/{SUBVOLUME}")]))?;
-        fs::DirBuilder::new().recursive(true).mode(0o700).create(FOLDER).map_err(|e| format!("{FOLDER}: {e}"))?;
+        folder()?;
         let id = uuid(&place.device)?;
         let text = format!(
             "{NOTE}[Unit]\nDescription=Disk space for hibernation\n\n[Mount]\nWhat=/dev/disk/by-uuid/{id}\nWhere={FOLDER}\nType=btrfs\nOptions=subvol=/{SUBVOLUME},noatime,nosuid,nodev,noexec\n"
@@ -75,7 +75,7 @@ fn create(place: &Place, size: u64) -> Res {
         // Without copies on write or holes, which swap does not admit.
         run("/usr/bin/btrfs", &["--quiet", "filesystem", "mkswapfile", "--size", &size.to_string(), FILE])?;
     } else {
-        fs::DirBuilder::new().recursive(true).mode(0o700).create(FOLDER).map_err(|e| format!("{FOLDER}: {e}"))?;
+        folder()?;
         reserve(size).map_err(|e| format!("{FILE}: {e}"))?;
         run("/usr/bin/mkswap", &["--quiet", FILE])?;
     }
@@ -88,6 +88,16 @@ fn create(place: &Place, size: u64) -> Res {
     systemctl(&["--quiet", "enable", SWAP])?;
     systemctl(&["start", SWAP])?;
     if active() { Ok(()) } else { Err("el sistema no ha aceptado el archivo de intercambio".into()) }
+}
+
+/// Private, but not the one that it is in: pacman downloads its lists there as another user.
+fn folder() -> Res {
+    let parent = Path::new(FOLDER).parent().unwrap_or(Path::new("/"));
+    fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    match fs::DirBuilder::new().mode(0o700).create(FOLDER) {
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => Err(format!("{FOLDER}: {e}")),
+        _ => Ok(()),
+    }
 }
 
 fn unit(name: &str) -> String {
