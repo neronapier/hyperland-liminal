@@ -26,7 +26,7 @@ Actualiza en cuanto salga esta versión: la 0.2.0 y las anteriores tienen estos 
 - Menú de arranque, animación de inicio y pantalla de entrada con la misma imagen.
 - Cortafuegos activado de fábrica.
 - Las impresoras modernas, de red o USB, se añaden sin instalar controladores.
-- Necesita UEFI y Secure Boot desactivado. Las pruebas se han hecho en máquinas virtuales: faltan equipos físicos con NVIDIA, juegos, la suspensión y la convivencia con un Windows real.
+- Necesita UEFI y Secure Boot desactivado. Las pruebas se han hecho en máquinas virtuales: faltan equipos físicos con NVIDIA, juegos y la suspensión. Compartir el equipo con Windows no tiene soporte.
 
 ### Programas y copias del sistema
 
