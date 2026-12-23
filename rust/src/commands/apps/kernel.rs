@@ -238,10 +238,55 @@ pub fn end() -> Res {
         Previous { changing: false, boot: boot_id(), ..p }.save()?;
         show_menu()?;
     }
+    // Only a convenience until the restart: the new kernel is already in its place.
+    if let Err(e) = keep_running() {
+        eprintln!("{e}");
+    }
     if root::pending().is_some_and(|p| p["hand"] == true) {
         let _ = fs::remove_file(Path::new(STATE).join("pending.json"));
     }
     Ok(())
+}
+
+/// In the folder of modules of a kernel that has no package any more.
+pub const LENT: &str = ".liminal";
+
+/// Pacman has taken away the modules of the kernel that is running, and until the restart no USB drive, printer or network adapter
+/// that is plugged in would work. They come back from what was kept, or from the copy of the system.
+fn keep_running() -> Res {
+    let running = text("/proc/sys/kernel/osrelease");
+    let to = Path::new(MODULES).join(&running);
+    if running.is_empty() || to.join("modules.dep").exists() {
+        return Ok(());
+    }
+    let error = |e: io::Error| fail(&to, e);
+    let kept = Path::new(STORE).join("modules");
+    if noted().is_some_and(|p| p.version == running) && kept.is_dir() {
+        write(&to.join(LENT), "")?;
+        return link(&kept, &to, false, &[]).map_err(error);
+    }
+    let copy = root::pending().and_then(|p| p["copy"].as_str().map(str::to_owned)).filter(|c| copies::valid(c));
+    let Some(from) = copy.and_then(|c| Some(Disk::open().ok()?.root(&c).join("usr/lib/modules").join(&running))) else {
+        return Ok(());
+    };
+    if !from.is_dir() {
+        return Ok(());
+    }
+    write(&to.join(LENT), "")?;
+    run("cp", &["-a", "--reflink=auto", "-T", &from.to_string_lossy(), &to.to_string_lossy()])?;
+    // It is the one that tells the kernels that can start.
+    fs::remove_file(to.join("vmlinuz")).map_err(error)
+}
+
+/// Those that were lent to a kernel that is no longer running.
+pub fn sweep_lent() {
+    let running = text("/proc/sys/kernel/osrelease");
+    for f in fs::read_dir(MODULES).into_iter().flatten().flatten() {
+        let version = f.file_name().to_string_lossy().into_owned();
+        if f.path().join(LENT).is_file() && version != running && !hibernation::installed(Path::new("/"), &version) {
+            let _ = fs::remove_dir_all(f.path());
+        }
+    }
 }
 
 /// Someone has got to their desktop. Where there is none, it is enough with a session.

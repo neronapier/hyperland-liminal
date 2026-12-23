@@ -94,6 +94,7 @@ pub fn refresh() -> Res<i32> {
     }
     let run = Path::new(RUN);
     fs::create_dir_all(run).map_err(|e| fail(run, e))?;
+    kernel::sweep_lent();
     if copies::place().is_err() {
         copies::sweep_hibernation();
         write(&run.join("copies.json"), r#"{"copies":[],"limit":0}"#)?;

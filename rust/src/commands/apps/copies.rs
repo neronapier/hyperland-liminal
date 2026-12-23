@@ -150,7 +150,7 @@ impl Disk {
         self.top.join(FOLDER)
     }
 
-    fn root(&self, id: &str) -> PathBuf {
+    pub fn root(&self, id: &str) -> PathBuf {
         self.folder().join(id).join("root")
     }
 

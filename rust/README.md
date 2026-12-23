@@ -107,7 +107,8 @@ DKMS borren nada: copia el núcleo y su imagen en `/boot/liminal/anterior`, enla
 devuelve el menú al nuevo solo si su núcleo y su imagen están completos. Al arrancar el anterior, `liminal-kernel-modules.service` repone
 sus módulos y, si el resto del controlador de NVIDIA ya es de otra versión, no lo carga: la pantalla funciona sin aceleración o con la otra
 tarjeta. `liminal-kernel.timer` lo borra cuando alguien ha llegado a su escritorio con el nuevo. Si en Btrfs ya hay una copia que arranca
-sola, no hace falta y no se hace. Para volver a instalar a mano ese mismo núcleo mientras está en uso:
+sola, no hace falta y no se hace. En los dos casos, `end` devuelve a `/usr/lib/modules` los módulos del núcleo que
+sigue en marcha, con una marca `.liminal`, para que hasta reiniciar funcione lo que se conecte; se quitan en el arranque siguiente. Para volver a instalar a mano ese mismo núcleo mientras está en uso:
 `pacman -U --overwrite '/usr/lib/modules/*' <paquete>`.
 
 ## Firmware (`liminal system firmware …`)
