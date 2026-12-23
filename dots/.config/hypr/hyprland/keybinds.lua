@@ -87,7 +87,7 @@ hl.bind("SUPER + SHIFT + X", hl.dsp.exec_cmd(qsIsAlive .. " || pidof slurp || { 
     "tesseract /tmp/ocr_image.png stdout -l \"$(tesseract --list-langs | awk 'NR>1{print $1}' | paste -sd+)\" | wl-copy; " ..
     "rm -f /tmp/ocr_image.png; }"))
 --# Color picker
-hl.bind("SUPER + SHIFT + C", hl.dsp.exec_cmd("hyprpicker -a"),
+hl.bind("SUPER + SHIFT + C", hl.dsp.exec_cmd("liminal pick-color"),
     { description = "Utilities: Pick color #RRGGBB >> clipboard" })
 --# Recording stuff
 hl.bind("SUPER + SHIFT + R", hl.dsp.global("quickshell:regionRecord"),

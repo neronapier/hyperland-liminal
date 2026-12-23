@@ -34,6 +34,20 @@ pub const COMMANDS: &[Command] = &[
         ..Command::BASE
     },
     Command {
+        name: "pick-color",
+        about: "Copia el color del punto de la pantalla que se elija",
+        needs: &["hyprpicker"],
+        notify: true,
+        run: |_| {
+            // Without a colour, it was cancelled.
+            if let Some(color) = chosen("hyprpicker", &["-a"]).filter(|c| !c.is_empty()) {
+                notify("Umbra", &tr("Color copied"), &color);
+            }
+            Ok(0)
+        },
+        ..Command::BASE
+    },
+    Command {
         name: "geoclue-agent",
         about: "Inicia el agente que da permiso para usar la ubicación",
         run: |_| geoclue_agent(),

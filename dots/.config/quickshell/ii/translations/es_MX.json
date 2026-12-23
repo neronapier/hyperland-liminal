@@ -362,7 +362,7 @@
   "Turn on from sunset to sunrise": "Activar del atardecer al amanecer",
   "Close": "Cerrar",
   "Workspaces": "Espacios de trabajo",
-  "Record region": "Grabar región",
+  "Record region": "Grabar una zona",
   "Shell & utilities theming must also be enabled": "También hay que activar «Interfaz y utilidades»",
   "Superpaste": "Superpegar",
   "You'll need to enter your Gemini API key first.\nType /key on the sidebar for instructions.": "Primero necesitas ingresar tu clave API de Gemini.\nEscribe /key en la barra lateral para ver las instrucciones.",
@@ -2227,5 +2227,17 @@
   "Paste it wherever you want with Ctrl + V.": "Pégala donde quieras con Ctrl + V.",
   "Screenshot copied and saved": "Captura copiada y guardada",
   "It is in Screenshots, inside your pictures folder.": "Está en Screenshots, dentro de tu carpeta de imágenes.",
-  "Text copied": "Texto copiado"
+  "Text copied": "Texto copiado",
+  "Crosshair": "Punto de mira",
+  "FPS limit": "Límite de FPS",
+  "Floating image": "Imagen flotante",
+  "Move to the center": "Llevar al centro",
+  "Use it with the mouse while pinned": "Usar con el ratón mientras está anclado",
+  "Screenshot region": "Capturar una zona",
+  "Screenshot": "Capturar la pantalla",
+  "Record screen": "Grabar la pantalla",
+  "Next page": "Página siguiente",
+  "The interface could not be reloaded": "No se pudo recargar la interfaz",
+  "Interface reloaded": "Interfaz recargada",
+  "Color copied": "Color copiado"
 }

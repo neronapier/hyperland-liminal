@@ -2155,5 +2155,17 @@
   "Paste it wherever you want with Ctrl + V.": "Paste it wherever you want with Ctrl + V.",
   "Screenshot copied and saved": "Screenshot copied and saved",
   "It is in Screenshots, inside your pictures folder.": "It is in Screenshots, inside your pictures folder.",
-  "Text copied": "Text copied"
+  "Text copied": "Text copied",
+  "FPS limit": "FPS limit",
+  "Floating image": "Floating image",
+  "Move to the center": "Move to the center",
+  "Use it with the mouse while pinned": "Use it with the mouse while pinned",
+  "Screenshot region": "Screenshot region",
+  "Screenshot": "Screenshot",
+  "Record region": "Record region",
+  "Record screen": "Record screen",
+  "Next page": "Next page",
+  "The interface could not be reloaded": "The interface could not be reloaded",
+  "Interface reloaded": "Interface reloaded",
+  "Color copied": "Color copied"
 }

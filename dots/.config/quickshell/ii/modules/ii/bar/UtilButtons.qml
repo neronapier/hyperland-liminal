@@ -67,7 +67,7 @@ Item {
             sourceComponent: CircleUtilButton {
                 tip: Translation.tr("Pick a color")
                 Layout.alignment: Qt.AlignVCenter
-                onClicked: Quickshell.execDetached(["hyprpicker", "-a"])
+                onClicked: Quickshell.execDetached(["liminal", "pick-color"])
                 MaterialSymbol {
                     horizontalAlignment: Qt.AlignHCenter
                     fill: 1
