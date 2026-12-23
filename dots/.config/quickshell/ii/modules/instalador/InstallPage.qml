@@ -10,7 +10,7 @@ ColumnLayout {
 
     property bool showLog: false
     function focusFirst() {
-        logButton.forceActiveFocus();
+        logButton.forceActiveFocus(Qt.TabFocusReason);
     }
 
     spacing: 14

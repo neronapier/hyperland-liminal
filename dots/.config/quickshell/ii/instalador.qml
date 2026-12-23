@@ -144,12 +144,13 @@ ApplicationWindow {
                 anchors.fill: parent
                 focus: true
                 source: `modules/instalador/${root.steps[root.step].component}.qml`
-                onLoaded: Qt.callLater(() => {
-                    if (loader.item?.focusFirst)
-                        loader.item.focusFirst();
+                onLoaded: Qt.callLater(focusPage)
+                function focusPage() {
+                    if (item?.focusFirst)
+                        item.focusFirst();
                     else if (nextButton.visible)
-                        nextButton.forceActiveFocus();
-                })
+                        nextButton.forceActiveFocus(Qt.TabFocusReason);
+                }
             }
         }
 
@@ -297,6 +298,8 @@ ApplicationWindow {
             Setup.install();
             root.step = 8;
         }
+        // Closing gives the focus back to a button that is no longer there
+        onClosed: if (Setup.installing) loader.focusPage()
         StyledText {
             Layout.fillWidth: true
             wrapMode: Text.Wrap

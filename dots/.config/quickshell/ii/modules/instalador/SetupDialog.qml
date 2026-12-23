@@ -27,6 +27,9 @@ Popup {
     padding: 24
     closePolicy: Popup.CloseOnEscape
 
+    // So that it can be seen which one answers to the keyboard; a dialog with fields takes the focus afterwards.
+    onAboutToShow: (root.danger ? rejectButton : acceptButton).forceActiveFocus(Qt.TabFocusReason)
+
     function accept() {
         if (!root.canAccept)
             return;
@@ -55,8 +58,9 @@ Popup {
     contentItem: FocusScope {
         focus: true
         implicitHeight: outer.implicitHeight
-        Keys.onReturnPressed: root.accept()
-        Keys.onEnterPressed: root.accept()
+        // What erases needs its own button pressed
+        Keys.onReturnPressed: if (!root.danger) root.accept()
+        Keys.onEnterPressed: if (!root.danger) root.accept()
         ColumnLayout {
             id: outer
             anchors.fill: parent
@@ -91,11 +95,13 @@ Popup {
                 Layout.alignment: Qt.AlignRight
                 spacing: 8
                 ActionButton {
+                    id: rejectButton
                     buttonText: root.rejectText
                     focus: root.danger
                     onClicked: root.close()
                 }
                 ActionButton {
+                    id: acceptButton
                     buttonText: root.acceptText
                     primary: !root.danger
                     danger: root.danger

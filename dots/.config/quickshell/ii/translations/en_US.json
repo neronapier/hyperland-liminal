@@ -657,7 +657,6 @@
   "Progress": "Progress",
   "Hide log": "Hide log",
   "Show log": "Show log",
-  "Alt + Shift switches between this layout and Latin letters.": "Alt + Shift switches between this layout and Latin letters.",
   "Keyboard model:": "Keyboard model:",
   "Layout": "Layout",
   "Variant": "Variant",
@@ -745,8 +744,6 @@
   "Open programs, find files, do sums or look something up, without leaving the keyboard.": "Open programs, find files, do sums or look something up, without leaving the keyboard.",
   "What you need, on one side": "What you need, on one side",
   "Super + N opens the settings you use every day: network, sound, Bluetooth, notifications and calendar.": "Super + N opens the settings you use every day: network, sound, Bluetooth, notifications and calendar.",
-  "No need to learn it by heart": "No need to learn it by heart",
-  "Super + / shows all the keyboard shortcuts.": "Super + / shows all the keyboard shortcuts.",
   "Previous": "Previous",
   "Next": "Next",
   "Checking everything…": "Checking everything…",
@@ -827,5 +824,7 @@
   "This disk uses an old partition table (MBR), and sharing it needs GPT.": "This disk uses an old partition table (MBR), and sharing it needs GPT.",
   "it does not have enough free space": "it does not have enough free space",
   "There is no room for %1.": "There is no room for %1.",
-  "(%1 more in the summary)": "(%1 more in the summary)"
+  "(%1 more in the summary)": "(%1 more in the summary)",
+  "Room for everything": "Room for everything",
+  "Super + Tab shows your workspaces and their windows. With Super and a number you go straight to one.": "Super + Tab shows your workspaces and their windows. With Super and a number you go straight to one."
 }

@@ -801,7 +801,6 @@
   "Progress": "Progreso",
   "Hide log": "Ocultar registro",
   "Show log": "Ver registro",
-  "Alt + Shift switches between this layout and Latin letters.": "Alt + Mayús cambia entre esta distribución y las letras latinas.",
   "Keyboard model:": "Modelo de teclado:",
   "Layout": "Distribución",
   "Variant": "Variante",
@@ -888,8 +887,6 @@
   "Open programs, find files, do sums or look something up, without leaving the keyboard.": "Abre programas, encuentra archivos, haz cuentas o busca algo sin soltar el teclado.",
   "What you need, on one side": "Lo que necesitas, a un lado",
   "Super + N opens the settings you use every day: network, sound, Bluetooth, notifications and calendar.": "Super + N abre los ajustes de cada día: red, sonido, Bluetooth, notificaciones y calendario.",
-  "No need to learn it by heart": "No hace falta memorizar",
-  "Super + / shows all the keyboard shortcuts.": "Super + / muestra todos los atajos de teclado.",
   "Previous": "Anterior",
   "Next": "Siguiente",
   "Checking everything…": "Comprobando todo…",
@@ -969,5 +966,7 @@
   "This disk uses an old partition table (MBR), and sharing it needs GPT.": "Este disco usa una tabla de particiones antigua (MBR), y para compartirlo hace falta GPT.",
   "it does not have enough free space": "no tiene suficiente espacio libre",
   "There is no room for %1.": "No hay sitio para %1.",
-  "(%1 more in the summary)": "(%1 más en el resumen)"
+  "(%1 more in the summary)": "(%1 más en el resumen)",
+  "Room for everything": "Sitio para todo",
+  "Super + Tab shows your workspaces and their windows. With Super and a number you go straight to one.": "Super + Tab muestra tus espacios de trabajo y sus ventanas. Con Super y un número vas directo a uno."
 }

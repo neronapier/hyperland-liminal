@@ -34,7 +34,7 @@ Item {
     }
     function focusFirst() {
         const i = Math.max(0, Setup.modes.indexOf(Setup.mode));
-        (modeRepeater.itemAt(i) ?? diskChoice).forceActiveFocus();
+        (modeRepeater.itemAt(i) ?? diskChoice).forceActiveFocus(Qt.TabFocusReason);
     }
     // Coming back, with other answers since
     Component.onCompleted: if (Setup.mode)

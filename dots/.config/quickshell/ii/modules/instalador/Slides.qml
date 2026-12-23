@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Widgets
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -16,7 +17,7 @@ Rectangle {
         { image: "escritorio", title: Translation.tr("This is Umbra"), text: Translation.tr("The desktop takes its colors from the wallpaper. Change it with Ctrl + Super + T and everything changes with it.") },
         { image: "buscar", title: Translation.tr("Press Super and type"), text: Translation.tr("Open programs, find files, do sums or look something up, without leaving the keyboard.") },
         { image: "lateral", title: Translation.tr("What you need, on one side"), text: Translation.tr("Super + N opens the settings you use every day: network, sound, Bluetooth, notifications and calendar.") },
-        { image: "atajos", title: Translation.tr("No need to learn it by heart"), text: Translation.tr("Super + / shows all the keyboard shortcuts.") }
+        { image: "espacios", title: Translation.tr("Room for everything"), text: Translation.tr("Super + Tab shows your workspaces and their windows. With Super and a number you go straight to one.") }
     ]
 
     function go(i) {
@@ -41,16 +42,19 @@ Rectangle {
         anchors.margins: 24
         spacing: 28
 
-        Item {
-            Layout.fillHeight: true
-            Layout.preferredWidth: Math.min(root.width * 0.62, height * 16 / 9)
+        ClippingRectangle {
+            Layout.alignment: Qt.AlignVCenter
+            Layout.preferredWidth: root.width * 0.62
+            Layout.preferredHeight: width * 9 / 16
+            radius: Appearance.rounding.normal
+            color: "transparent"
             Repeater {
                 model: root.slides
                 StyledImage {
                     required property var modelData
                     required property int index
                     anchors.fill: parent
-                    source: Quickshell.shellPath(`assets/images/instalador/${modelData.image}.webp`)
+                    source: Quickshell.shellPath(`assets/images/instalador/${modelData.image}-${Setup.lang}.webp`)
                     fillMode: Image.PreserveAspectFit
                     opacity: index === root.current ? 1 : 0
                     Behavior on opacity {
