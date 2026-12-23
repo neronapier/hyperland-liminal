@@ -1,7 +1,10 @@
 //! What the user chose, checked as if the window had not done it.
 use crate::{
-    Res, data,
+    Res, boot, data,
     disks::{self, Disk},
+    extras,
+    layout::Layout,
+    ui::t,
 };
 use serde::Deserialize;
 
@@ -10,8 +13,51 @@ use serde::Deserialize;
 pub enum Mode {
     /// The whole disk, and everything in it is lost.
     Erase,
-    /// Only the space without partitions.
+    /// Only the largest space without partitions.
     Free,
+    /// In the place of a partition, which is lost.
+    Replace,
+    /// In the space that a partition leaves when it shrinks.
+    Shrink,
+    /// What the user says, step by step.
+    Manual,
+}
+
+#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Op {
+    Table,
+    Delete {
+        part: String,
+    },
+    Create {
+        start: u64,
+        size: u64,
+        fs: String,
+        #[serde(default)]
+        mount: String,
+        #[serde(default)]
+        label: String,
+        #[serde(default)]
+        encrypt: bool,
+    },
+    Use {
+        part: String,
+        format: bool,
+        #[serde(default)]
+        fs: String,
+        #[serde(default)]
+        mount: String,
+        #[serde(default)]
+        label: String,
+    },
+}
+
+fn btrfs() -> String {
+    "btrfs".into()
+}
+fn limine() -> String {
+    "limine".into()
 }
 
 #[derive(Deserialize)]
@@ -19,22 +65,58 @@ pub enum Mode {
 pub struct Answers {
     pub disk: String,
     /// The disk as it was shown. If it is another one now, nothing is touched.
+    #[serde(default)]
     pub serial: String,
     pub size: u64,
     pub mode: Mode,
+    #[serde(default)]
+    pub part: String,
+    #[serde(default)]
+    pub part_size: u64,
+    #[serde(default)]
+    pub manual: Vec<Op>,
+    #[serde(default = "btrfs")]
+    pub fs: String,
+    #[serde(default = "limine")]
+    pub bootloader: String,
     /// Password of the disk; empty for no encryption.
     #[serde(default)]
     pub encrypt: String,
+    #[serde(default)]
     pub locale: String,
+    /// Dates, numbers and money; empty for those of the language.
+    #[serde(default)]
+    pub formats: String,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
     pub layout: String,
+    #[serde(default)]
+    pub variant: String,
+    #[serde(default)]
     pub zone: String,
+    #[serde(default)]
     pub hostname: String,
     #[serde(default)]
     pub name: String,
+    #[serde(default)]
     pub user: String,
+    #[serde(default)]
     pub password: String,
+    /// Empty to leave root without a password, and so closed.
+    #[serde(default)]
+    pub root_password: String,
     #[serde(default)]
     pub autologin: bool,
+    #[serde(default)]
+    pub nvidia: bool,
+    #[serde(default)]
+    pub games: bool,
+    #[serde(default)]
+    pub packages: Vec<String>,
+    /// Language of the texts for the user.
+    #[serde(default)]
+    pub lang: String,
 }
 
 fn word(s: &str, max: usize, extra: &str) -> bool {
@@ -44,62 +126,136 @@ fn word(s: &str, max: usize, extra: &str) -> bool {
 impl Answers {
     /// Everything that does not depend on the machine.
     fn check_text(&self, taken: &str) -> Res {
-        let err = |m: &str| Err(m.to_owned());
+        let err = |es: &str, en: &str| Err(t(es, en));
         if !word(&self.user, 32, "_-") || !self.user.starts_with(|c: char| c.is_ascii_lowercase() || c == '_') {
-            return err("el usuario solo puede tener minúsculas sin tilde, números, «-» y «_», y empieza por letra");
+            return err(
+                "el usuario solo puede tener minúsculas sin tilde, números, «-» y «_», y empieza por letra",
+                "the user name can only have unaccented lowercase letters, digits, “-” and “_”, and starts with a letter",
+            );
         }
         if taken.lines().any(|l| l.split(':').next() == Some(&self.user)) {
-            return err("ese nombre de usuario lo usa el sistema");
+            return err("ese nombre de usuario lo usa el sistema", "that user name is used by the system");
         }
         if !word(&self.hostname.to_lowercase(), 63, "-") || self.hostname.starts_with('-') || self.hostname.ends_with('-') {
-            return err("el nombre del equipo solo puede tener letras sin tilde, números y «-»");
+            return err(
+                "el nombre del equipo solo puede tener letras sin tilde, números y «-»",
+                "the computer name can only have unaccented letters, digits and “-”",
+            );
         }
         if self.name.chars().any(|c| c.is_control() || ":,=\\\"".contains(c)) || self.name.len() > 100 {
-            return err("el nombre no puede tener «:», «,», «=», «\\» ni comillas");
+            return err(
+                "el nombre no puede tener «:», «,», «=», «\\» ni comillas",
+                "the name can't have “:”, “,”, “=”, “\\” or quotes",
+            );
         }
         if self.password.is_empty() {
-            return err("falta la contraseña");
+            return err("falta la contraseña", "the password is missing");
         }
-        if [&self.password, &self.encrypt].iter().any(|p| p.chars().any(char::is_control) || p.len() > 500) {
-            return err("la contraseña tiene caracteres que no se pueden teclear");
-        }
-        if !self.encrypt.is_empty() && self.encrypt.chars().count() < 8 {
-            return err("la contraseña del disco necesita al menos 8 caracteres");
+        if [&self.password, &self.root_password].iter().any(|p| p.chars().any(char::is_control) || p.len() > 500) {
+            return err(
+                "la contraseña tiene caracteres que no se pueden teclear",
+                "the password has characters that can't be typed",
+            );
         }
         Ok(())
     }
 
-    /// The disk, if everything is right.
-    pub fn check(&self) -> Res<Disk> {
+    /// `plan` is asked before there is a user, only about the disk.
+    pub fn only_disk(&self) -> bool {
+        self.user.is_empty() && self.password.is_empty()
+    }
+
+    fn check_system(&self) -> Res {
         // Those of the live system will not be in the installed one.
         let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
         let passwd: String = passwd.lines().filter(|l| !l.starts_with("liminal:")).map(|l| format!("{l}\n")).collect();
         self.check_text(&passwd)?;
-        if !data::locales()?.contains(&self.locale) {
-            return Err(format!("idioma desconocido: {}", self.locale));
+        let locales = data::locales()?;
+        for l in [&self.locale, &self.formats] {
+            if !locales.contains(l) && (l == &self.locale || !l.is_empty()) {
+                return Err(t(&format!("idioma desconocido: {l}"), &format!("unknown language: {l}")));
+            }
         }
-        if !data::layouts()?.iter().any(|l| l.0 == self.layout) {
-            return Err(format!("teclado desconocido: {}", self.layout));
+        let k = data::Keyboards::read()?;
+        if !k.layouts.iter().any(|l| l.0 == self.layout)
+            || (!self.variant.is_empty() && !k.variants.iter().any(|v| v.0 == self.layout && v.1 == self.variant))
+            || (!self.model.is_empty() && !k.models.iter().any(|m| m.0 == self.model))
+        {
+            let k = [&*self.model, &*self.layout, &*self.variant].join(" ");
+            return Err(t(&format!("teclado desconocido: {k}"), &format!("unknown keyboard: {k}")));
         }
-        if !data::zones()?.contains(&self.zone) {
-            return Err(format!("zona horaria desconocida: {}", self.zone));
+        if !data::zone_names()?.contains(&self.zone) {
+            return Err(t(&format!("zona horaria desconocida: {}", self.zone), &format!("unknown time zone: {}", self.zone)));
         }
-        if !data::uefi() {
-            return Err("este equipo ha arrancado en modo BIOS; Liminal OS necesita UEFI".into());
+        if let Some(p) = self.packages.iter().find(|p| !extras::GROUPS.iter().any(|g| g.key == **p)) {
+            return Err(t(&format!("programas desconocidos: {p}"), &format!("unknown programs: {p}")));
         }
-        self.pick(disks::list()?)
+        Ok(())
     }
 
-    fn pick(&self, disks: Vec<Disk>) -> Res<Disk> {
-        let d = disks.into_iter().find(|d| d.path == self.disk).ok_or(format!("no está el disco {}", self.disk))?;
+    fn check_encrypt(&self) -> Res {
+        if self.encrypt.is_empty() {
+            return Ok(());
+        }
+        if self.encrypt.chars().any(char::is_control) || self.encrypt.len() > 500 {
+            return Err(t(
+                "la contraseña del disco tiene caracteres que no se pueden teclear",
+                "the password of the disk has characters that can't be typed",
+            ));
+        }
+        if self.encrypt.chars().count() < 8 {
+            return Err(t(
+                "la contraseña del disco necesita al menos 8 caracteres",
+                "the password of the disk needs at least 8 characters",
+            ));
+        }
+        Ok(())
+    }
+
+    /// What will be done to the disk, if everything is right. Also gives all the disks.
+    pub fn check(&self, only_disk: bool) -> Res<(Layout, Vec<Disk>)> {
+        if !only_disk {
+            self.check_system()?;
+        }
+        self.check_encrypt()?;
+        if !data::uefi() {
+            return Err(t(
+                "este equipo ha arrancado en modo BIOS; Liminal OS necesita UEFI",
+                "this computer has started in BIOS mode; Liminal OS needs UEFI",
+            ));
+        }
+        if !boot::available().contains(&self.bootloader.as_str()) {
+            let b = &self.bootloader;
+            return Err(t(
+                &format!("no se puede usar el gestor de arranque «{b}»"),
+                &format!("the boot loader “{b}” can't be used"),
+            ));
+        }
+        if !disks::ROOTS.contains(&self.fs.as_str()) || !disks::can_format(&self.fs) {
+            let f = &self.fs;
+            return Err(t(
+                &format!("no se puede usar el sistema de archivos «{f}»"),
+                &format!("the file system “{f}” can't be used"),
+            ));
+        }
+        let all = disks::list()?;
+        Ok((Layout::build(self, self.pick(&all)?)?, all))
+    }
+
+    fn pick<'a>(&self, disks: &'a [Disk]) -> Res<&'a Disk> {
+        let name = &self.disk;
+        let d = disks
+            .iter()
+            .find(|d| d.path == *name)
+            .ok_or_else(|| t(&format!("no está el disco {name}"), &format!("the disk {name} is not there")))?;
         if d.serial != self.serial || d.size != self.size {
-            return Err(format!("{} ya no es el disco que elegiste; vuelve a elegirlo", self.disk));
+            return Err(t(
+                &format!("{name} ya no es el disco que elegiste; vuelve a elegirlo"),
+                &format!("{name} is no longer the disk you chose; choose it again"),
+            ));
         }
         if !d.blocked.is_empty() {
-            return Err(format!("{} no se puede usar: {}", d.path, d.blocked));
-        }
-        if self.mode == Mode::Free && d.free < disks::MIN {
-            return Err(format!("en {} no hay 20 GiB seguidos sin particiones", d.path));
+            return Err(t(&format!("{name} no se puede usar: {}", d.blocked), &format!("{name} can't be used: {}", d.blocked)));
         }
         Ok(d)
     }
@@ -111,7 +267,7 @@ pub mod tests {
     use serde_json::json;
 
     pub fn sample(change: serde_json::Value) -> Answers {
-        let mut v = json!({"disk":"/dev/sda","serial":"X1","size":500u64 << 30,"mode":"erase","locale":"es_PE.UTF-8","layout":"latam",
+        let mut v = json!({"disk":"/dev/vdb","serial":"WINDOWS","size":120u64 << 30,"mode":"erase","locale":"es_PE.UTF-8","layout":"latam",
             "zone":"America/Lima","hostname":"mi-equipo","name":"Gonzales Alberto","user":"alberto","password":"una clave: $rara"});
         v.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
         serde_json::from_value(v).unwrap()
@@ -120,7 +276,7 @@ pub mod tests {
     #[test]
     fn texts() {
         let ok = |v| sample(v).check_text("root:x:0:0::/root:/bin/sh\n").is_ok();
-        assert!(ok(json!({})) && ok(json!({"hostname":"PC-1","encrypt":"ocho o más"})));
+        assert!(ok(json!({})) && ok(json!({"hostname":"PC-1","root_password":"otra"})));
         for bad in [
             json!({"user":""}),
             json!({"user":"root"}),
@@ -136,31 +292,54 @@ pub mod tests {
             json!({"name":"a\nb"}),
             json!({"password":""}),
             json!({"password":"a\nroot:b"}),
-            json!({"encrypt":"corta"}),
+            json!({"root_password":"a\nb"}),
         ] {
             assert!(!ok(bad.clone()), "{bad}");
         }
     }
 
     #[test]
+    fn disk_password() {
+        let ok = |p: &str| sample(json!({ "encrypt": p })).check_encrypt().is_ok();
+        assert!(ok("") && ok("ocho o más") && !ok("corta") && !ok("ocho o más\n"));
+    }
+
+    #[test]
     fn same_disk() {
-        let disk = |serial: &str, blocked: &str, free| Disk {
-            path: "/dev/sda".into(),
-            model: String::new(),
-            serial: serial.into(),
-            size: 500 << 30,
-            removable: false,
-            parts: vec![],
-            free,
-            blocked: blocked.into(),
+        let disk = |serial: &str, blocked: &str| {
+            vec![Disk {
+                serial: serial.into(),
+                size: 500 << 30,
+                path: "/dev/sda".into(),
+                blocked: blocked.into(),
+                ..disks::tests::windows()
+            }]
         };
-        let a = sample(json!({}));
-        assert!(a.pick(vec![disk("X1", "", 0)]).is_ok());
-        assert!(a.pick(vec![disk("X2", "", 0)]).is_err());
-        assert!(a.pick(vec![disk("X1", "está en uso", 0)]).is_err());
-        assert!(a.pick(vec![]).is_err());
-        let f = sample(json!({"mode":"free"}));
-        assert!(f.pick(vec![disk("X1", "", 5 << 30)]).is_err());
-        assert!(f.pick(vec![disk("X1", "", 50 << 30)]).is_ok());
+        let a = sample(json!({"disk":"/dev/sda","serial":"X1","size":500u64 << 30}));
+        assert!(a.pick(&disk("X1", "")).is_ok());
+        assert!(a.pick(&disk("X2", "")).is_err());
+        assert!(a.pick(&disk("X1", "está en uso")).is_err());
+        assert!(a.pick(&[]).is_err());
+    }
+
+    #[test]
+    fn contract() {
+        // Before there is a user, only the disk is given.
+        let v = json!({"disk":"/dev/sda","serial":"","size":1,"mode":"free","lang":"en"});
+        assert!(serde_json::from_value::<Answers>(v).is_ok_and(|a| a.only_disk() && a.bootloader == "limine" && a.fs == "btrfs"));
+        for bad in [
+            json!({"disk":"/dev/sda","size":-1,"mode":"free"}),
+            json!({"disk":"/dev/sda","size":1,"mode":"format"}),
+            json!({"op":1}),
+        ] {
+            assert!(serde_json::from_value::<Answers>(bad).is_err());
+        }
+        assert!(
+            serde_json::from_value::<Op>(
+                json!({"op":"use","part":"/dev/sda1","format":false,"fs":"fat32","mount":"/boot","label":""})
+            )
+            .is_ok()
+        );
+        assert!(serde_json::from_value::<Op>(json!({"op":"create","start":-5,"size":1,"fs":"btrfs"})).is_err());
     }
 }
