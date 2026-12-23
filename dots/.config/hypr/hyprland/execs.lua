@@ -36,3 +36,8 @@ hl.on("hyprland.start", function ()
     -- Cursor
     hl.exec_cmd("hyprctl setcursor Bibata-Modern-Classic 24")
 end)
+
+-- It aborts, leaving a core dump, if the compositor goes away first
+hl.on("hyprland.shutdown", function ()
+    os.execute("pkill -x hyprsunset && timeout 0.5 pidwait -x hyprsunset")
+end)

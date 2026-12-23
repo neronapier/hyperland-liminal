@@ -1,0 +1,15 @@
+# Al salir de la sesión, pone la interfaz del paquete «liminal» si ha cambiado, para estrenarla al volver a entrar.
+# «liminal-update.service» no basta: systemd conserva los servicios del usuario al cerrar la sesión y no lo repite.
+[Unit]
+Description=Umbra files for this version, when the session ends
+PartOf=graphical-session.target
+Before=graphical-session.target
+ConditionUser=!@system
+ConditionPathExists=%h/.local/state/hyperland-liminal/installed
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/true
+ExecStop=/usr/bin/liminal update --if-new --force
+TimeoutStopSec=60
