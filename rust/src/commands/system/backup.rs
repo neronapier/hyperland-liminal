@@ -573,7 +573,7 @@ fn run(scheduled: bool) -> Res<i32> {
         if !open_keyring() {
             if ago("reminded") > 86_400 {
                 let how = tr("The keyring with its password is locked. Open Settings, Backups, and choose “Back up now”.");
-                notify(&tr("Backups"), &tr("It is time to back up"), &how);
+                tell(&tr("It is time to back up"), &how);
                 save_state(&old, json!({"reminded": epoch()}))?;
             }
             return Ok(0);
@@ -589,11 +589,16 @@ fn run(scheduled: bool) -> Res<i32> {
         Err(e) => {
             save_state(&old, json!({"tried": epoch(), "error": e}))?;
             if scheduled {
-                notify(&tr("Backups"), &tr("The backup could not be made"), &format!("{}.", capital(&e)));
+                tell(&tr("The backup could not be made"), &format!("{}.", capital(&e)));
             }
             Err(e)
         }
     }
+}
+
+/// Waits for it to arrive: systemd ends everything that a finished service leaves behind.
+fn tell(title: &str, body: &str) {
+    quiet_for(Duration::from_secs(10), "notify-send", &["-a", &tr("Backups"), title, body]);
 }
 
 fn capital(text: &str) -> String {
