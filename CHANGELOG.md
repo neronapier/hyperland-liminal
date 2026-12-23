@@ -21,6 +21,7 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - Menú de arranque, animación de inicio y pantalla de entrada con la misma imagen.
 - Cortafuegos activado de fábrica.
 - Clave de recuperación del disco cifrado: el instalador la enseña al terminar, con su código QR, y la guarda en una memoria USB. Abre el disco si olvidas la contraseña.
+- Al encender, el equipo pide la contraseña del disco o la clave de recuperación hasta que una sea correcta, con el teclado elegido al instalar.
 - Las impresoras modernas, de red o USB, se añaden sin instalar controladores.
 - Necesita UEFI y Secure Boot desactivado. Las pruebas se han hecho en máquinas virtuales: faltan equipos físicos con NVIDIA, juegos, la suspensión y la hibernación. Compartir el equipo con Windows no tiene soporte.
 
