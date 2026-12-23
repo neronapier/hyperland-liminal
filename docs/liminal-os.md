@@ -45,10 +45,32 @@ El instalador también puede encoger Windows, pero un corte de corriente o un fa
 - **Ajustes** (`Super+I`) reúne red, sonido, pantallas, usuarios, juegos y lo demás.
 - La interfaz se pone al día al iniciar sesión después de actualizar, sin tocar los archivos que hayas modificado.
 
+## Disco cifrado
+
+Si marcas «Cifrar el sistema», el disco se abre con tu contraseña o con la **clave de recuperación** que el instalador enseña al terminar, una sola vez. Apúntala o guárdala en una memoria USB, lejos del equipo: quien la tenga puede abrir el disco.
+
+- Al encender, escribe cualquiera de las dos. Los guiones de la clave no hacen falta.
+- **Ajustes → Almacenamiento → Cifrado del disco** cambia la contraseña y crea otra clave, que anula la anterior. Sirve para hacerlo cualquiera de las dos.
+- Lo nuevo se añade y se comprueba antes de quitar lo viejo, así que un corte de luz no deja el disco sin una clave que valga.
+- Sin la contraseña ni la clave, los datos no se pueden recuperar.
+
+## Hibernar
+
+Guarda en el disco lo que hay abierto y apaga el equipo. Viene desactivado: se activa en **Ajustes → Energía**, y entonces aparece en el menú de sesión.
+
+- Ocupa tanto como la memoria del equipo y 1 GiB más. Al desactivarlo se recupera el espacio. En Btrfs va en un subvolumen propio, `@liminal-swap`, que no entra en las copias del sistema. También vale con ext4, XFS y F2FS.
+- La memoria comprimida (zram) se sigue usando primero.
+- Al volver, la sesión está bloqueada.
+- Con el disco cifrado, lo guardado queda dentro del cifrado. Sin cifrar, quien se lleve el disco puede leerlo.
+- Después de actualizar el núcleo o de volver a una copia del sistema hay que reiniciar antes de hibernar. Si con el equipo hibernado eliges una copia en el menú de arranque, arranca limpio y lo que había abierto se pierde.
+- Con Windows en el mismo equipo, no abras desde allí las particiones que Liminal OS tuviera en uso al hibernar.
+
+No hace falta tocar el gestor de arranque: systemd anota en una variable de UEFI dónde está la memoria guardada, y la borra al usarla o en el siguiente arranque normal.
+
 ## Límites conocidos
 
 - Sin Secure Boot, y sin instalación en modo BIOS.
-- Probado en máquinas virtuales. Faltan por probar en equipos físicos las tarjetas NVIDIA, los juegos y la suspensión.
+- Probado en máquinas virtuales. Faltan por probar en equipos físicos las tarjetas NVIDIA, los juegos, la suspensión y la hibernación.
 - Las tarjetas NVIDIA anteriores a las GTX 16 y RTX 20 usan el controlador libre, más lento.
 - systemd-boot no admite temas: su menú es texto sobre negro. Limine y GRUB llevan el nuestro.
 

@@ -25,8 +25,9 @@ Actualiza en cuanto salga esta versión: la 0.2.0 y las anteriores tienen estos 
 - Hasta que confirmas en el resumen no cambia nada. Avisa si Secure Boot está activado, si un disco está fallando o si vas a borrar el arranque de otro sistema.
 - Menú de arranque, animación de inicio y pantalla de entrada con la misma imagen.
 - Cortafuegos activado de fábrica.
+- Clave de recuperación del disco cifrado: el instalador la enseña al terminar, con su código QR, y la guarda en una memoria USB. Abre el disco si olvidas la contraseña.
 - Las impresoras modernas, de red o USB, se añaden sin instalar controladores.
-- Necesita UEFI y Secure Boot desactivado. Las pruebas se han hecho en máquinas virtuales: faltan equipos físicos con NVIDIA, juegos, la suspensión y la convivencia con un Windows real.
+- Necesita UEFI y Secure Boot desactivado. Las pruebas se han hecho en máquinas virtuales: faltan equipos físicos con NVIDIA, juegos, la suspensión, la hibernación y la convivencia con un Windows real.
 
 ### Programas y copias del sistema
 
@@ -39,6 +40,8 @@ Actualiza en cuanto salga esta versión: la 0.2.0 y las anteriores tienen estos 
 
 - Páginas nuevas para red, Bluetooth, sonido, pantallas, teclado y ratón, energía, fecha, alarmas, calendario, usuarios, idioma, almacenamiento y accesibilidad, con un buscador que las encuentra por varias palabras.
 - «Impresoras» permite añadirlas, probarlas, ver su cola y quitarlas. También hay páginas para el escáner y el cortafuegos.
+- Almacenamiento cambia la contraseña del disco cifrado y crea otra clave de recuperación. Un corte de luz a medias no deja el disco sin una clave que valga.
+- Energía permite hibernar: reserva el espacio en el disco y lo devuelve al desactivarlo. El botón solo sale en el menú de sesión si después se puede volver; antes salía siempre y no funcionaba.
 - «Copias de seguridad»: tus carpetas, cifradas en un disco externo, cada hora, día o semana. Se recuperan archivos sueltos o todo.
 
 ### Aplicaciones propias

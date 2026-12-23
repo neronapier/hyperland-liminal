@@ -192,7 +192,8 @@ SettingPage {
 
     SettingDialog {
         id: turnOn
-        readonly property var info: root.hibernation ?? ({ size: 0, free: 0, encrypted: true })
+        // The dialog hides for good what has no height when it is created, so the notice starts by being there.
+        readonly property var info: root.hibernation ?? ({ size: 0, free: 0, encrypted: false })
         title: Translation.tr("Allow hibernating?")
         description: Translation.tr("%1 of the disk are set aside, as much as the memory of the computer. There will be %2 left free. Turning it off gives the space back.").arg(root.size(info.size)).arg(root.size(info.free - info.size))
         acceptText: Translation.tr("Allow")
