@@ -4,7 +4,7 @@
 
 pkgname=quickshell
 pkgver=0.3.2
-pkgrel=1.1
+pkgrel=1.2
 pkgdesc='Flexible toolkit for making desktop shells with QtQuick'
 arch=(x86_64)
 url="https://git.outfoxxed.me/$pkgname/$pkgname"
@@ -44,7 +44,7 @@ build() {
 		-D CMAKE_BUILD_TYPE=Release
 		-D DISTRIBUTOR='Arch Linux'
 		-D DISTRIBUTOR_DEBUGINFO_AVAILABLE=No
-		-D CRASH_REPORTER=Off
+		-D CRASH_HANDLER=Off # Its window is in English; `liminal shell` opens the interface again and systemd keeps the fall
 		-D CMAKE_INSTALL_PREFIX=/usr
 		-D INSTALL_QML_PREFIX=lib/qt6/qml
 	)

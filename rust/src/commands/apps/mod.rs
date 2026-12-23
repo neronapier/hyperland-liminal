@@ -562,7 +562,12 @@ fn notice() -> Res<i32> {
     };
     let mut c = process::Command::new("notify-send");
     let open = format!("--action=open={}", say("Abrir", "Open"));
-    c.args(["-u", urgency, "-i", "liminal-programas", "-a", &say("Programas", "Programs"), &open, &title, &text]);
+    c.args(["-u", urgency, "-i", "liminal-programas", "-a", &say("Programas", "Programs"), &open]);
+    if page == "copies" {
+        // It speaks of this start: after another one it would be a lie.
+        c.arg("--hint=boolean:x-liminal-now:true");
+    }
+    c.args([&title, &text]);
     let answer = run_for(Duration::from_secs(3600), c.stdout(process::Stdio::piped()).stdin(process::Stdio::null()))?;
     if String::from_utf8_lossy(&answer.stdout).trim() == "open" {
         return super::launch::window("programas.qml", "programs", "LIMINAL_APPS_PAGE", page);

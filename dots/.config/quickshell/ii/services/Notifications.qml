@@ -26,6 +26,7 @@ Singleton {
         })) ?? []
         property bool popup: false
         property bool isTransient: notification?.hints.transient ?? false
+        property bool onlyNow: notification?.hints["x-liminal-now"] ?? false // Not true after restarting: it is not kept
         property string appIcon: notification?.appIcon ?? ""
         property string appName: notification?.appName ?? ""
         property string body: notification?.body ?? ""
@@ -97,7 +98,7 @@ Singleton {
     }
 
     function stringifyList(list) {
-        return JSON.stringify(list.map((notif) => notifToJSON(notif)), null, 2);
+        return JSON.stringify(list.filter((notif) => !notif.onlyNow).map((notif) => notifToJSON(notif)), null, 2);
     }
     
     onListChanged: {
