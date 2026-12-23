@@ -26,16 +26,19 @@ pub const COMMANDS: &[Command] = &[
     },
 ];
 
-/// A single window: if it is open, it changes of page and comes to the front.
 fn settings(a: Args) -> Res<i32> {
-    let page = a.arg(0).unwrap_or_default();
-    let file = shell_dir().join("settings.qml");
+    window("settings.qml", "settings", "LIMINAL_SETTINGS_PAGE", a.arg(0).unwrap_or_default())
+}
+
+/// A single window: if it is open, it changes of page and comes to the front.
+pub fn window(file: &str, target: &str, variable: &str, page: &str) -> Res<i32> {
+    let file = shell_dir().join(file);
     let file = file.to_string_lossy();
-    if quiet("qs", &["-p", &file, "ipc", "call", "settings", "open", page]) {
+    if quiet("qs", &["-p", &file, "ipc", "call", target, "open", page]) {
         return Ok(0);
     }
     let mut c = std::process::Command::new("qs");
-    c.args(["-p", &file]).env("LIMINAL_SETTINGS_PAGE", page);
+    c.args(["-p", &file]).env(variable, page);
     use std::{os::unix::process::CommandExt, process::Stdio};
     c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
     c.spawn().map_err(|e| format!("qs: {e}"))?;

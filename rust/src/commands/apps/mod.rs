@@ -36,6 +36,15 @@ const UPDATE: &[Opt] = &[flag(&["--no-copy"], "sin copia para volver atrás")];
 
 pub const COMMANDS: &[Command] = &[
     Command {
+        name: "apps open",
+        args: "[página]",
+        about: "Abre la ventana: explore, installed, updates, copies, category/<una> o package/<paquete>",
+        needs: &["qs"],
+        notify: true,
+        run: |a| super::launch::window("programas.qml", "programs", "LIMINAL_APPS_PAGE", a.arg(0).unwrap_or_default()),
+        ..Command::BASE
+    },
+    Command {
         name: "apps explore",
         about: "Programas destacados y categorías, en JSON",
         options: &[LANG],
