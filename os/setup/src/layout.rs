@@ -75,6 +75,12 @@ fn esp_use() -> Use {
 }
 
 fn small(size: u64) -> String {
+    if size == 0 {
+        return t(
+            "no hay espacio sin particiones; Liminal OS necesita 20 GiB seguidos",
+            "there is no space without partitions; Liminal OS needs 20 GiB in one piece",
+        );
+    }
     t(
         &format!("ahí caben {} y Liminal OS necesita 20 GiB", gib(size)),
         &format!("there is room for {} and Liminal OS needs 20 GiB", gib(size)),
