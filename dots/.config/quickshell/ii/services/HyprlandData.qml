@@ -89,7 +89,25 @@ Singleton {
         function onRawEvent(event) {
             // console.log("Hyprland raw event:", event.name);
             if (["openlayer", "closelayer", "screencast"].includes(event.name)) return;
-            updateAll()
+            // Opening a window or changing workspace sends many events at once: one answer is enough for all
+            if (!["windowtitle", "windowtitlev2", "activewindow", "activewindowv2"].includes(event.name)) coalesce.everything = true;
+            if (!coalesce.running) coalesce.start();
+        }
+    }
+    Timer {
+        id: coalesce
+        property bool everything: false // Titles change many times a second in a terminal, and only concern the windows
+        interval: 16
+        onTriggered: {
+            // What is being read may be from before the event
+            if (getClients.running || getMonitors.running || getLayers.running || getWorkspaces.running || getActiveWorkspace.running) {
+                coalesce.start();
+            } else if (everything) {
+                everything = false;
+                root.updateAll();
+            } else {
+                root.updateWindowList();
+            }
         }
     }
 

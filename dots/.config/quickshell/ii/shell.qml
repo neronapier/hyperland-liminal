@@ -8,7 +8,7 @@
 
 import "modules/common"
 import "services"
-import "panelFamilies"
+import "panelFamilies" // Quickshell only finds the modules of the files that are imported from here
 
 import QtQuick
 import QtQuick.Window
@@ -33,7 +33,7 @@ ShellRoot {
     }
 
 
-    // Panel families
+    // Panel families. A Loader reads its file when it is created: with the components written here, both would be read at the start.
     property list<string> families: ["ii", "waffle"]
     function cyclePanelFamily() {
         const currentIndex = families.indexOf(Config.options.panelFamily)
@@ -49,12 +49,12 @@ ShellRoot {
     
     PanelFamilyLoader {
         identifier: "ii"
-        component: IllogicalImpulseFamily {}
+        component: Loader { source: "panelFamilies/IllogicalImpulseFamily.qml" }
     }
 
     PanelFamilyLoader {
         identifier: "waffle"
-        component: WaffleFamily {}
+        component: Loader { source: "panelFamilies/WaffleFamily.qml" }
     }
 
 
