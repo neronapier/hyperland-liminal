@@ -81,8 +81,11 @@ fn again(id: &str) -> Res {
     to_clipboard(&data, kind(&data))
 }
 
-/// Only pictures and text are kept.
+/// Only pictures and text are kept. Some pictures are known by two letters, such as «BM», which also start a text.
 fn kind(data: &[u8]) -> &'static str {
+    if std::str::from_utf8(data).is_ok_and(|t| !t.contains('\0')) {
+        return "text/plain";
+    }
     image::guess_format(data).map_or("text/plain", |f| f.to_mime_type())
 }
 
@@ -121,7 +124,10 @@ mod tests {
     #[test]
     fn what_is_copied_says_what_it_is() {
         assert_eq!(kind(b"\x89PNG\r\n\x1a\n...."), "image/png");
-        assert_eq!((kind(b"<html>hola"), kind(b""), kind("ñ".as_bytes())), ("text/plain", "text/plain", "text/plain"));
+        assert_eq!(kind(b"BM\x9a\0\0\0\0\0\0\0"), "image/bmp");
+        for text in ["<html>hola", "", "ñ", "BMW o tren", "P1 y P3", "GIF89a"] {
+            assert_eq!(kind(text.as_bytes()), "text/plain", "{text}");
+        }
     }
 
     #[test]

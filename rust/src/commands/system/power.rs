@@ -85,12 +85,7 @@ const STEPS: &[Step] = &[
         mark: &["dpms"],
         lines: "    on-timeout = hyprctl dispatch 'hl.dsp.dpms({ action = \"disable\" })'\n    on-resume = hyprctl dispatch 'hl.dsp.dpms({ action = \"enable\" })'\n",
     },
-    Step {
-        name: "sleep",
-        option: "--sleep",
-        mark: &["suspend"],
-        lines: "    on-timeout = systemctl suspend || loginctl suspend\n",
-    },
+    Step { name: "sleep", option: "--sleep", mark: &["suspend"], lines: "    on-timeout = liminal session suspend\n" },
 ];
 
 fn file() -> PathBuf {

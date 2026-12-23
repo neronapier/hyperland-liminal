@@ -158,6 +158,10 @@ Item {
             gcr.initializeWithData(outputData);
             root.visionParagraphs = gcr.coherentParagraphs;
             // print(gcr.coherentParagraphs)
+            if (gcr.coherentParagraphs.length === 0) {
+                root.handleError(outputData.responses?.[0]?.error?.message ?? Translation.tr("No text found"));
+                return;
+            }
             root.translationKeys = gcr.coherentParagraphs.map(p => p.text);
             // print("TRANSLATION KEYS:", JSON.stringify(root.translationKeys));
             cloudTrans.translateStrings(root.translationKeys);

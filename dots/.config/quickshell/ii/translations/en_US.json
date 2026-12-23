@@ -2376,5 +2376,6 @@
   "Up to date": "Up to date",
   "And 1 that is not updated from here": "And 1 that is not updated from here",
   "Firmware is the program that each device carries inside.": "Firmware is the program that each device carries inside.",
-  "The computer is running on battery: plug it in before continuing.": "The computer is running on battery: plug it in before continuing."
+  "The computer is running on battery: plug it in before continuing.": "The computer is running on battery: plug it in before continuing.",
+  "%1% remaining": "%1% remaining"
 }

@@ -23,7 +23,7 @@ NestableObject {
         root.rawData = apiOutputData
 
         // Raw blocks
-        var pages = apiOutputData.responses[0].fullTextAnnotation.pages
+        var pages = apiOutputData.responses?.[0]?.fullTextAnnotation?.pages ?? [] // Without text there is no annotation
         var blocks = [];
         for (var i = 0; i < pages.length; i++) {
             // print("this page", JSON.stringify(pages[i]))

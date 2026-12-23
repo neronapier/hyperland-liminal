@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 pragma Singleton
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import qs.modules.common
 
 Singleton {
@@ -18,10 +19,13 @@ Singleton {
 
     property string imageSearchEngineBaseUrl: Config.options.search.imageSearch.imageSearchEngineBaseUrl
 
-    function getCommand(x, y, width, height, screenshotPath, action, saveDir = "") {
-        const region = [x, y, width, height].map(Math.round);
+    // The region is in the units of the screen, counted from its corner
+    function getCommand(x, y, width, height, screen, screenshotPath, action, saveDir = "") {
+        const scale = Hyprland.monitorFor(screen)?.scale ?? 1;
+        const region = [x, y, width, height].map(n => Math.round(n * scale)); // Of the picture
         const crop = (what, ...options) => ["liminal", "shot", "crop", ...options, "--", screenshotPath, region.join(","), what];
-        const recorded = `${region[0]},${region[1]} ${region[2]}x${region[3]}`;
+        // The recorder counts from the corner of the whole desktop, and without the scale
+        const recorded = `${Math.round(screen.x + x)},${Math.round(screen.y + y)} ${Math.round(width)}x${Math.round(height)}`;
         switch (action) {
             case ScreenshotAction.Action.Copy:
                 return saveDir === "" ? crop("copy") : crop("copy", "--save", saveDir);

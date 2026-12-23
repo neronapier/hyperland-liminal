@@ -84,6 +84,14 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - El fondo y la vista general se ajustan al cambiar la resolución o la escala de la pantalla.
 - El panel derecho cabe en pantallas bajas.
 - La página «Cortafuegos» ya no dice que está apagado cuando no ha podido leer su estado.
+- Grabar una zona de la pantalla acierta también con escala y con varias pantallas. Con los paneles Waffle, elegir una ventana también.
+- Un texto copiado que empiece por «BMW», «P1» o «GIF89a» ya no se guarda en el historial como si fuera una imagen.
+- Si desenchufas una pantalla mientras pruebas una disposición, las demás vuelven a como estaban.
+- Calendario: «el segundo martes de cada mes» cae en su día, y una repetición movida ya no sale dos veces al importar.
+- «Abrir terminal» en Archivos usa el terminal que has elegido.
+- El traductor de pantalla ya no espera sin fin cuando no hay texto.
+- La batería se lee en tu idioma en la pantalla de bloqueo.
+- Imágenes ya no guarda encima de un TIFF de varias páginas o un WebP animado: solo quedaba la primera.
 
 ### Atajos y velocidad
 
