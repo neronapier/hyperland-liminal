@@ -1709,5 +1709,9 @@
   "Can only be turned on using the 'Dots' or 'Full' dial style for aesthetic reasons": "Solo con las esferas «Puntos» y «Completa»",
   "Can't be turned on when using 'Numbers' dial style for aesthetic reasons": "No se puede con la esfera «Números»",
   "If you have multiple monitors and want notifications to only show on one of them, enable this and enter the monitor name below (e.g., eDP-1)": "Si tienes varias pantallas y quieres las notificaciones solo en una, actívalo y escribe abajo su nombre (por ejemplo, eDP-1)",
-  "Monitor name to show notifications on (e.g., eDP-1)": "Nombre de la pantalla para las notificaciones (por ejemplo, eDP-1)"
+  "Monitor name to show notifications on (e.g., eDP-1)": "Nombre de la pantalla para las notificaciones (por ejemplo, eDP-1)",
+  "Your files, in order": "Tus archivos, en orden",
+  "Super + E opens Files, with tabs, previews and your drives always at hand.": "Super + E abre Archivos, con pestañas, vista previa y tus unidades siempre a mano.",
+  "Every setting in one window": "Todos los ajustes en una ventana",
+  "Super + I opens the settings: network, displays, users, language and the look of the desktop. Type what you need and it finds it.": "Super + I abre los ajustes: red, pantallas, usuarios, idioma y el aspecto del escritorio. Escribe lo que buscas y lo encuentra."
 }

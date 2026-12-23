@@ -17,6 +17,8 @@ Rectangle {
         { image: "escritorio", title: Translation.tr("This is Umbra"), text: Translation.tr("The desktop takes its colors from the wallpaper. Change it with Ctrl + Super + T and everything changes with it.") },
         { image: "buscar", title: Translation.tr("Press Super and type"), text: Translation.tr("Open programs, find files, do sums or look something up, without leaving the keyboard.") },
         { image: "lateral", title: Translation.tr("What you need, on one side"), text: Translation.tr("Super + N opens the settings you use every day: network, sound, Bluetooth, notifications and calendar.") },
+        { image: "archivos", title: Translation.tr("Your files, in order"), text: Translation.tr("Super + E opens Files, with tabs, previews and your drives always at hand.") },
+        { image: "ajustes", title: Translation.tr("Every setting in one window"), text: Translation.tr("Super + I opens the settings: network, displays, users, language and the look of the desktop. Type what you need and it finds it.") },
         { image: "espacios", title: Translation.tr("Room for everything"), text: Translation.tr("Super + Tab shows your workspaces and their windows. With Super and a number you go straight to one.") }
     ]
 

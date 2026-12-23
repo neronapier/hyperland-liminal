@@ -1599,5 +1599,9 @@
   "Screenshot Path (leave empty to just copy)": "Screenshot Path (leave empty to just copy)",
   "System updates (Arch only)": "System updates (Arch only)",
   "Enable update checks": "Enable update checks",
-  "Check interval (mins)": "Check interval (mins)"
+  "Check interval (mins)": "Check interval (mins)",
+  "Your files, in order": "Your files, in order",
+  "Super + E opens Files, with tabs, previews and your drives always at hand.": "Super + E opens Files, with tabs, previews and your drives always at hand.",
+  "Every setting in one window": "Every setting in one window",
+  "Super + I opens the settings: network, displays, users, language and the look of the desktop. Type what you need and it finds it.": "Super + I opens the settings: network, displays, users, language and the look of the desktop. Type what you need and it finds it."
 }
