@@ -13,9 +13,10 @@ use std::{fs, io::Seek, io::Write, os::fd::AsRawFd, path::Path, process::Stdio, 
 
 const LOCK: &str = "/run/liminal-setup/lock";
 /// Only for the live system.
-const LIVE: [&str; 9] = [
+const LIVE: [&str; 10] = [
     "etc/sudoers.d/live",
     "etc/sddm.conf.d/live.conf",
+    "etc/initcpio/install/kms-live",
     "etc/mkinitcpio.conf.d/archiso.conf",
     "etc/mkinitcpio.d/linux.preset",
     "etc/systemd/journald.conf.d/live.conf",

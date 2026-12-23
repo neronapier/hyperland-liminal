@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Como «kms», sin las tarjetas NVIDIA: su firmware son 105 MB, casi la mitad de lo que hay que leer del USB antes de ver nada.
+# Hasta que se monta el sistema dibujan con la pantalla que deja el firmware del equipo (simpledrm); después se cargan igual.
+build() {
+    add_checked_modules '/drivers/char/agp/'
+    add_checked_modules -f '/gpu/(drm/)?(nouveau|nova)' '/drivers/gpu/drm/'
+    add_checked_modules_from_symbol 'drm_privacy_screen_register' '=drivers/platform'
+}
+
+help() {
+    echo "Adds the KMS drivers to the image of the live system, except the ones for NVIDIA."
+}
