@@ -17,9 +17,17 @@ const LOADER: &str = "/boot/loader/loader.conf";
 const GRUB: &str = "liminal-copias.cfg";
 
 /// What the kernel is told now, with the folder of a copy as its system.
+///
+/// If the computer was hibernated, a copy starts clean, and the memory that was saved must never be used after that: the disk
+/// would have changed underneath. With `resume=`, systemd forgets it before mounting anything, and looks for it at the
+/// beginning of the disk of the system, where there is none. `noresume` would forget it later, with the disk already in use.
 fn options(running: &str, id: &str) -> String {
-    let own = |o: &&str| !["BOOT_IMAGE=", "initrd=", "rootflags="].iter().any(|p| o.starts_with(p));
-    let kept: Vec<&str> = running.split_whitespace().filter(own).collect();
+    let not = ["BOOT_IMAGE=", "initrd=", "rootflags=", "resume=", "resume_offset="];
+    let own = |o: &&str| !not.iter().any(|p| o.starts_with(p));
+    let mut kept: Vec<String> = running.split_whitespace().filter(own).map(str::to_owned).collect();
+    if let Some(disk) = running.split_whitespace().find_map(|o| o.strip_prefix("root=")) {
+        kept.push(format!("resume={disk}"));
+    }
     format!("{} rootflags=subvol={FOLDER}/{id}/root", kept.join(" "))
 }
 
@@ -223,7 +231,7 @@ mod tests {
         let once = limine(base, &[&c], None, running, true);
         assert!(once.contains("//Antes de actualizar - 22/12 20:10\n"), "{once}");
         assert!(once.contains("    path: boot():/liminal/copias/abc/vmlinuz-linux\n"));
-        assert!(once.contains("cmdline: root=UUID=x rw quiet rootflags=subvol=@liminal/20261222-201005/root\n"));
+        assert!(once.contains("cmdline: root=UUID=x rw quiet resume=UUID=x rootflags=subvol=@liminal/20261222-201005/root\n"));
         assert_eq!(limine(&once, &[&c], None, running, true), once);
         assert_eq!(limine(&once, &[], None, running, true), base);
     }
@@ -250,6 +258,13 @@ mod tests {
         assert_eq!(prefer(&during, "default", None, ' '), base);
         let none = prefer("timeout 5\n", "default", Some("b.conf"), ' ');
         assert_eq!(prefer(&none, "default", None, ' '), "timeout 5\n");
+    }
+
+    #[test]
+    fn a_copy_never_uses_the_memory_of_the_system() {
+        let first = options("root=/dev/mapper/liminal-root rootflags=subvol=@ rw resume=UUID=y resume_offset=77", "A");
+        assert_eq!(first, "root=/dev/mapper/liminal-root rw resume=/dev/mapper/liminal-root rootflags=subvol=@liminal/A/root");
+        assert_eq!(options(&first, "A"), first);
     }
 
     #[test]

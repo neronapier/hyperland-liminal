@@ -60,7 +60,7 @@ pub fn control_file() -> PathBuf {
 }
 
 /// Whoever can open a file can lock it, and the list of copies would never be made again.
-fn private_lock(path: &Path) -> std::io::Result<fs::File> {
+pub(super) fn private_lock(path: &Path) -> std::io::Result<fs::File> {
     let f = fs::OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).open(path)?;
     f.set_permissions(fs::Permissions::from_mode(0o600))?;
     Ok(f)
@@ -93,6 +93,7 @@ pub fn refresh() -> Res<i32> {
     let run = Path::new(RUN);
     fs::create_dir_all(run).map_err(|e| fail(run, e))?;
     if copies::place().is_err() {
+        copies::sweep_hibernation();
         write(&run.join("copies.json"), r#"{"copies":[],"limit":0}"#)?;
         return Ok(0);
     }

@@ -4,6 +4,7 @@ use crate::{
     answers::Answers,
     boot, data, extras,
     layout::Layout,
+    luks,
     partition::{self, ROOT, close},
     sys::{self, Job, LOG, cmd, log, write},
     ui::{Percent, gib, phase, progress, say, t, warn, warnings},
@@ -124,7 +125,8 @@ pub fn run(a: &Answers) -> Res {
     note().map_err(|e| format!("{LOCK}: {e}"))?;
     sys::start_log()?;
     // From here on, a failure leaves details in the log.
-    let done = steps(a);
+    let mut recovery = String::new();
+    let done = steps(a, &mut recovery);
     if done.is_ok() || Path::new(ROOT).join("var/log").is_dir() {
         let _ = fs::copy(LOG, format!("{ROOT}/var/log/liminal-setup.log"));
     }
@@ -136,11 +138,15 @@ pub fn run(a: &Answers) -> Res {
         std::process::exit(1);
     }
     progress(1.0);
+    if !recovery.is_empty() {
+        // Only here: `say` does not write in the log, and the window shows it once.
+        say(json!({ "recovery": recovery }));
+    }
     say(json!({ "done": true, "warnings": warnings() }));
     Ok(())
 }
 
-fn steps(a: &Answers) -> Res {
+fn steps(a: &Answers, recovery: &mut String) -> Res {
     let image = ["/run/archiso/copytoram/airootfs.sfs", "/run/archiso/bootmnt/liminal/x86_64/airootfs.sfs"];
     let image = image.into_iter().find(|p| Path::new(p).is_file()).ok_or_else(|| {
         t("esto solo funciona arrancando desde el USB de Liminal OS", "this only works when started from the USB of Liminal OS")
@@ -183,7 +189,7 @@ fn steps(a: &Answers) -> Res {
     let _awake = std::process::Command::new("systemd-inhibit").args(awake).stdin(quiet()).stdout(quiet()).stderr(quiet()).spawn();
 
     step(5.0);
-    let volumes = disk(a, &l)?;
+    let volumes = disk(a, &l, recovery)?;
     step(57.0);
     copy(image)?;
     step(4.0);
@@ -201,10 +207,19 @@ fn steps(a: &Answers) -> Res {
     cmd("sync", &["-f", ROOT]).map(drop)
 }
 
-fn disk(a: &Answers, l: &Layout) -> Res<Vec<partition::Volume>> {
+fn disk(a: &Answers, l: &Layout, recovery: &mut String) -> Res<Vec<partition::Volume>> {
     partition::apply(l)?;
     progress(0.5);
     let volumes = partition::format(l, &a.encrypt)?;
+    // One for all of them, as with the password: the startup opens the rest with what was typed for the first.
+    for v in volumes.iter().filter(|v| !v.mapper.is_empty()) {
+        sys::check_cancel()?;
+        if recovery.is_empty() {
+            *recovery = luks::recovery_key()?;
+        }
+        log(&format!("Clave de recuperación para {}", v.partition));
+        luks::enrol(&v.partition, &a.encrypt, recovery)?;
+    }
     partition::mount(&volumes)?;
     Ok(volumes)
 }

@@ -1,0 +1,162 @@
+//! The space of the disk where the memory is kept while the computer is off. Shared by `liminal`, which says how things are, and
+//! `liminal-admin`, which changes them.
+//!
+//! It is a swap file in a place of its own: in Btrfs, a subvolume that the copies of the system leave out. zram is still used
+//! first. Nothing is written in the boot menus: `systemd` notes where the memory is in a variable of the firmware, removes the
+//! note before going back to it, and a normal start also removes it. So the same memory is never used twice, and it works the
+//! same with any boot loader.
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+/// Where the system says that swap and mounts are.
+pub const FOLDER: &str = "/var/lib/liminal/swap";
+pub const FILE: &str = "/var/lib/liminal/swap/file";
+/// From the top of the disk, next to `@`.
+pub const SUBVOLUME: &str = "@liminal-swap";
+pub const UNITS: &str = "etc/systemd/system";
+pub const MOUNT: &str = "var-lib-liminal-swap.mount";
+pub const SWAP: &str = "var-lib-liminal-swap-file.swap";
+/// Held by whoever is changing this.
+pub const LOCK: &str = "/run/liminal/hibernation.lock";
+/// What has to be left free: a disk without room stops the updates, and Btrfs works badly.
+const SPARE: u64 = 4 << 30;
+const GIB: u64 = 1 << 30;
+
+/// Size of the file for a computer with this memory. The memory is saved compressed and never more than half of it at once, but
+/// the rest has to go somewhere: with this, there is always enough.
+pub fn needed(memory: u64) -> u64 {
+    (memory.div_ceil(GIB) + 1) * GIB
+}
+
+/// Memory of the computer, in bytes.
+pub fn memory() -> Option<u64> {
+    let text = fs::read_to_string("/proc/meminfo").ok()?;
+    let line = text.lines().find_map(|l| l.strip_prefix("MemTotal:"))?;
+    line.trim().strip_suffix("kB")?.trim().parse::<u64>().ok().map(|k| k * 1024)
+}
+
+/// Folder of the disk, type and device of what is mounted in `/`.
+fn root(mountinfo: &str) -> Option<(String, String, String)> {
+    mountinfo.lines().rev().find_map(|l| {
+        let (left, right) = l.split_once(" - ")?;
+        let mut left = left.split(' ').skip(3);
+        let folder = left.next()?;
+        if left.next()? != "/" {
+            return None;
+        }
+        let mut right = right.split(' ');
+        Some((folder.to_owned(), right.next()?.to_owned(), right.next()?.to_owned()))
+    })
+}
+
+pub struct Place {
+    pub kind: String,
+    pub device: String,
+}
+
+/// Where the file would go, or a word that says why hibernating is not possible here:
+/// `kernel` (it does not allow it: Secure Boot, for example), `firmware`, `copy` (started from a copy of the system, or it has
+/// just gone back to one), `filesystem`.
+pub fn place() -> Result<Place, &'static str> {
+    let read = |p: &str| fs::read_to_string(p).unwrap_or_default();
+    // The mode in use is the one between brackets.
+    if !read("/sys/power/state").split_whitespace().any(|s| s == "disk") || read("/sys/power/disk").contains("[disabled]") {
+        return Err("kernel");
+    }
+    if !Path::new("/sys/firmware/efi/efivars").is_dir() {
+        return Err("firmware");
+    }
+    let (folder, kind, device) = root(&read("/proc/self/mountinfo")).ok_or("filesystem")?;
+    if kind == "btrfs" && folder.starts_with("/@liminal/") {
+        return Err("copy");
+    }
+    if !["btrfs", "ext4", "xfs", "f2fs"].contains(&kind.as_str()) || disks_of(&kind, &device) > 1 {
+        return Err("filesystem");
+    }
+    Ok(Place { kind, device })
+}
+
+/// Btrfs can use several disks, and then the place of a file means nothing to who reads it at startup.
+fn disks_of(kind: &str, device: &str) -> usize {
+    if kind != "btrfs" {
+        return 1;
+    }
+    let Some(name) = fs::canonicalize(device).ok().and_then(|d| Some(d.file_name()?.to_owned())) else { return 1 };
+    let all = fs::read_dir("/sys/fs/btrfs").into_iter().flatten().flatten().map(|d| d.path().join("devices"));
+    all.filter(|d| d.join(&name).exists()).map(|d| fs::read_dir(d).map_or(1, Iterator::count)).next().unwrap_or(1)
+}
+
+/// Whether the disk of the system has room for it.
+pub fn fits(size: u64, free: u64) -> bool {
+    free >= size + SPARE
+}
+
+/// Whether the memory of the running system can be loaded by the kernel that starts next time. After updating it, the modules
+/// of this one are no longer there, and the boot menu starts the other.
+pub fn same_kernel() -> bool {
+    let release = fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
+    Path::new("/usr/lib/modules").join(release.trim()).join("vmlinuz").is_file()
+}
+
+/// It is set up and in use.
+pub fn active() -> bool {
+    configured(Path::new("/")) && in_use(&fs::read_to_string("/proc/swaps").unwrap_or_default())
+}
+
+fn in_use(swaps: &str) -> bool {
+    swaps.lines().any(|l| l.split_whitespace().next() == Some(FILE))
+}
+
+/// The settings of a system, which is not always the one that is running.
+pub fn configured(root: &Path) -> bool {
+    root.join(UNITS).join(SWAP).is_file()
+}
+
+/// What is left by something that was cut, or by going back to a copy of the system from before turning it on: `top` is the
+/// whole disk, and `system` the one that starts. Only for root.
+pub fn leftover(top: &Path, system: &Path) -> Option<PathBuf> {
+    let there = top.join(SUBVOLUME);
+    (there.is_dir() && !configured(system)).then_some(there)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes() {
+        assert_eq!(needed(15 * GIB + 1), 17 * GIB);
+        assert_eq!(needed(16 * GIB), 17 * GIB);
+        assert!(memory().is_some_and(|m| m > 256 << 20));
+        assert!(fits(5 * GIB, 9 * GIB) && !fits(5 * GIB, 9 * GIB - 1) && !fits(5 * GIB, 0));
+    }
+
+    #[test]
+    fn where_the_system_is() {
+        let t = "29 1 0:25 /@ / rw,noatime shared:1 - btrfs /dev/mapper/liminal-root rw\n40 29 0:25 /@home /home rw - btrfs /dev/mapper/liminal-root rw\n";
+        assert_eq!(root(t), Some(("/@".into(), "btrfs".into(), "/dev/mapper/liminal-root".into())));
+        assert_eq!(root("40 29 0:25 / /home rw - ext4 /dev/sda1 rw\n"), None);
+    }
+
+    #[test]
+    fn in_use_or_not() {
+        let head = "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n/dev/zram0 partition 1996\t0\t100\n";
+        assert!(!in_use(head));
+        assert!(in_use(&format!("{head}{FILE}                             file\t\t5242876\t\t0\t\t1\n")));
+    }
+
+    #[test]
+    fn leftovers() {
+        let top = std::env::temp_dir().join(format!("liminal-hibernation-{}", std::process::id()));
+        let system = top.join("@");
+        fs::create_dir_all(system.join(UNITS)).unwrap();
+        assert_eq!(leftover(&top, &system), None);
+        fs::create_dir_all(top.join(SUBVOLUME)).unwrap();
+        assert_eq!(leftover(&top, &system), Some(top.join(SUBVOLUME)));
+        fs::write(system.join(UNITS).join(SWAP), "").unwrap();
+        assert_eq!(leftover(&top, &system), None);
+        fs::remove_dir_all(&top).unwrap();
+    }
+}

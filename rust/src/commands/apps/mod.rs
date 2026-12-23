@@ -1,7 +1,7 @@
 //! Programs: searching, installing, removing and updating them, and going back if something fails.
 //! What the window reads and the format of the events is explained in the README.
 mod catalog;
-mod copies;
+pub mod copies;
 mod menu;
 mod pacman;
 mod root;

@@ -12,8 +12,18 @@ use std::{
 #[path = "../cards.rs"]
 #[allow(dead_code, reason = "the names of the cards are only for the interface")]
 mod cards;
+#[path = "../admin/disk.rs"]
+mod disk;
 #[path = "../admin/games.rs"]
 mod games;
+#[path = "../admin/hibernation.rs"]
+mod hibernation;
+#[path = "../luks.rs"]
+#[allow(dead_code, reason = "the first keys of the disk are created by the installer")]
+mod luks;
+#[path = "../hibernation.rs"]
+#[allow(dead_code, reason = "part of it is only for the interface")]
+mod space;
 
 const AUTOLOGIN: &str = "/etc/sddm.conf.d/autologin.conf";
 const LID: &str = "/etc/systemd/logind.conf.d/60-liminal.conf";
@@ -29,6 +39,11 @@ fn main() {
         ["firewall", "off"] => firewall(&["--set-default-zone=trusted"]),
         ["firewall", "allow", ref what @ ..] => firewall_rules("add", what),
         ["firewall", "deny", ref what @ ..] => firewall_rules("remove", what),
+        ["disk-status"] => disk::status(),
+        ["disk-password"] => disk::password(),
+        ["disk-recovery"] => disk::recovery(),
+        ["hibernation", "on"] => hibernation::on(),
+        ["hibernation", "off"] => hibernation::off(),
         ["games", ref what @ ..] => games::run(what),
         ["add-user", account, name, kind @ ("admin" | "standard")] => add_user(account, name, kind == "admin"),
         ["install-packages", ref rest @ ..] => work("install", rest),

@@ -3,7 +3,7 @@
 //! Everything is in `/@liminal/<id>/` of the disk, outside of the system itself: `root` (the snapshot) and `info.json`.
 //! `@home`, `@log` and `@pkg` are other subvolumes, so neither making a copy nor going back to one touches them.
 use super::{RUN, STATE, menu};
-use crate::util::*;
+use crate::{hibernation, util::*};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
@@ -313,6 +313,10 @@ impl Disk {
             }
         }
         self.sweep_kernels();
+        // Gigabytes that nobody would see: hibernation was being turned on when it was cut, or a copy from before was restored.
+        if let (Some(_turn), Some(old)) = (hibernation_turn(), hibernation::leftover(&self.top, &self.top.join("@"))) {
+            let _ = run("btrfs", &["subvolume", "delete", &old.to_string_lossy()]);
+        }
     }
 
     /// Never the one in use.
@@ -487,6 +491,18 @@ impl Disk {
         }
         self.finish()?;
         Ok(!broken)
+    }
+}
+
+fn hibernation_turn() -> Option<fs::File> {
+    let lock = super::root::private_lock(Path::new(hibernation::LOCK)).ok()?;
+    lock.try_lock().ok().map(|()| lock)
+}
+
+/// The same leftovers when the disk has no copies.
+pub fn sweep_hibernation() {
+    if let Some(_turn) = hibernation_turn().filter(|_| !hibernation::configured(Path::new("/"))) {
+        let _ = fs::remove_file(hibernation::FILE);
     }
 }
 

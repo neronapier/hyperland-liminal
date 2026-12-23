@@ -18,6 +18,10 @@ mod extras;
 mod install;
 mod keys;
 mod layout;
+/// The same rules for the keys of the disk as in the installed system.
+#[path = "../../../rust/src/luks.rs"]
+#[allow(dead_code, reason = "changing them is only for the installed system")]
+mod luks;
 mod partition;
 mod probe;
 mod sys;

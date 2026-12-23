@@ -38,7 +38,7 @@ pub const COMMANDS: &[Command] = &[
 ];
 
 /// That the shell is running does not mean that it locks: it may be stuck, or be only a window.
-fn lock_now() -> Res<i32> {
+pub fn lock_now() -> Res<i32> {
     let locked = || hyprland("locked")["locked"] == true;
     if locked() {
         return Ok(0);

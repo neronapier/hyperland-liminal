@@ -20,7 +20,7 @@ mod apps;
 mod archive;
 mod clip;
 mod disk;
-mod drives;
+pub mod drives;
 mod engine;
 mod info;
 mod list;

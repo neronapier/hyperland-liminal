@@ -1,12 +1,17 @@
 //! Energy: when the session locks, the screen turns off and the computer sleeps (hypridle), and
 //! what closing the lid does (logind). The profiles and the battery are read by the interface.
-use super::admin;
+use super::{admin, admin_slow};
 use crate::{
-    cli::{Args, Command, opt},
+    cli::{Args, Command, flag, opt},
+    commands::apps::copies,
+    hibernation, luks,
     util::*,
 };
 use serde_json::{Value, json};
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 pub const COMMANDS: &[Command] = &[
     Command { name: "system power", about: "Tiempos de espera, tapa y batería, en JSON", run: |_| status(), ..Command::BASE },
@@ -32,6 +37,29 @@ pub const COMMANDS: &[Command] = &[
             admin(&["lid", &a.rest[0]])?;
             Ok(0)
         },
+        ..Command::BASE
+    },
+    Command {
+        name: "system power hibernation",
+        args: "<on|off>",
+        about: "Reserva en el disco el sitio para hibernar, o lo devuelve",
+        run: |a| {
+            on_off(&a.rest[0])?;
+            // Bringing back what is in the disk can take minutes.
+            admin_slow(&["hibernation", &a.rest[0]])?;
+            Ok(0)
+        },
+        ..Command::BASE
+    },
+    Command {
+        name: "system power hibernate",
+        about: "Bloquea la sesión, guarda la memoria en el disco y apaga el equipo",
+        options: &[
+            flag(&["--check"], "no hace nada: acaba en 1 si no se puede hibernar"),
+            flag(&["--safe"], "lo mismo, mirando solo si después se podría volver (lo usa el servicio de hibernar)"),
+        ],
+        notify: true,
+        run: hibernate,
         ..Command::BASE
     },
 ];
@@ -136,7 +164,59 @@ fn status() -> Res<i32> {
     } else {
         Value::Null
     };
+    out["hibernation"] = space(&logind);
     answer(&out)
+}
+
+/// `why`: a word that says why it can't be turned on, or why it can't be used now although it is.
+fn space(logind: &Object) -> Value {
+    let on = hibernation::active();
+    let size = hibernation::memory().map_or(0, hibernation::needed);
+    let free = copies::free(Path::new("/"));
+    let why = match hibernation::place() {
+        Err(why) => why,
+        Ok(_) if !on && !hibernation::fits(size, free) => "space",
+        Ok(_) if on => unsafe_now().unwrap_or(if can(logind) { "" } else { "memory" }),
+        Ok(_) => "",
+    };
+    json!({ "on": on, "why": why, "size": size, "free": free, "encrypted": luks::encrypted() })
+}
+
+fn can(logind: &Object) -> bool {
+    let answer = logind.call::<_, (String,)>("org.freedesktop.login1.Manager", "CanHibernate", ());
+    answer.is_ok_and(|a| ["yes", "challenge"].contains(&a.0.as_str()))
+}
+
+/// Why the memory of now would not be of use to the system that starts next time.
+fn unsafe_now() -> Option<&'static str> {
+    if copies::elsewhere().is_some() {
+        return Some("copy");
+    }
+    (!hibernation::same_kernel()).then_some("restart")
+}
+
+fn hibernate(a: Args) -> Res<i32> {
+    let why = match unsafe_now() {
+        Some("copy") => "esta es una copia del sistema, o acabas de volver a una: reinicia antes de hibernar",
+        Some(_) => "el núcleo del sistema se ha actualizado: reinicia antes de hibernar",
+        None => "",
+    };
+    if !why.is_empty() {
+        return Err(why.into());
+    }
+    if a.flag("--safe") {
+        return Ok(0);
+    }
+    if !can(&Bus::system()?.object("org.freedesktop.login1", "/org/freedesktop/login1")) {
+        return Err("ahora no se puede hibernar: actívalo en Ajustes, Energía, o cierra algún programa".into());
+    }
+    if a.flag("--check") {
+        return Ok(0);
+    }
+    // On returning, nobody should see what was open before the password.
+    crate::commands::session::lock_now()?;
+    let done = std::process::Command::new("systemctl").arg("hibernate").status().map_err(|e| format!("systemctl: {e}"))?;
+    if done.success() { Ok(0) } else { Err("no se ha podido hibernar".into()) }
 }
 
 fn idle(a: Args) -> Res<i32> {
