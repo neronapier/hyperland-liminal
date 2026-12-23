@@ -17,18 +17,25 @@ const LOADER: &str = "/boot/loader/loader.conf";
 const GRUB: &str = "liminal-copias.cfg";
 
 /// What the kernel is told now, with the folder of a copy as its system.
-///
-/// If the computer was hibernated, a copy starts clean, and the memory that was saved must never be used after that: the disk
-/// would have changed underneath. With `resume=`, systemd forgets it before mounting anything, and looks for it at the
-/// beginning of the disk of the system, where there is none. `noresume` would forget it later, with the disk already in use.
 fn options(running: &str, id: &str) -> String {
-    let not = ["BOOT_IMAGE=", "initrd=", "rootflags=", "resume=", "resume_offset="];
-    let own = |o: &&str| !not.iter().any(|p| o.starts_with(p));
-    let mut kept: Vec<String> = running.split_whitespace().filter(own).map(str::to_owned).collect();
-    if let Some(disk) = running.split_whitespace().find_map(|o| o.strip_prefix("root=")) {
+    let own = |o: &&str| !["BOOT_IMAGE=", "initrd=", "rootflags="].iter().any(|p| o.starts_with(p));
+    let kept: Vec<&str> = running.split_whitespace().filter(own).collect();
+    format!("{} rootflags=subvol={FOLDER}/{id}/root", clean_start(&kept.join(" ")))
+}
+
+/// The same options, for an entry that never goes back to the memory of a hibernated computer. It is for all those that are not
+/// the usual start: another copy of the system or another kernel.
+///
+/// The disk would have changed underneath, and neither systemd nor the kernel notice. With `resume=`, systemd forgets that
+/// memory before mounting anything, and looks for it at the beginning of the disk of the system, where there is none.
+/// `noresume` would forget it later, with the disk already in use.
+pub fn clean_start(options: &str) -> String {
+    let own = |o: &&str| !["resume=", "resume_offset=", "noresume"].iter().any(|p| o.starts_with(p));
+    let mut kept: Vec<String> = options.split_whitespace().filter(own).map(str::to_owned).collect();
+    if let Some(disk) = options.split_whitespace().find_map(|o| o.strip_prefix("root=")) {
         kept.push(format!("resume={disk}"));
     }
-    format!("{} rootflags=subvol={FOLDER}/{id}/root", kept.join(" "))
+    kept.join(" ")
 }
 
 /// Without accents: the letters of the menus are few.

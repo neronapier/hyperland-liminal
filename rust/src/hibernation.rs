@@ -93,11 +93,20 @@ pub fn fits(size: u64, free: u64) -> bool {
     free >= size + SPARE
 }
 
-/// Whether the memory of the running system can be loaded by the kernel that starts next time. After updating it, the modules
-/// of this one are no longer there, and the boot menu starts the other.
+/// Whether the usual start is with the kernel that is running: after updating it, or having chosen the previous one in the
+/// menu, it is not. That its files are there says nothing, because those of the previous one are kept; its package does.
 pub fn same_kernel() -> bool {
     let release = fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
-    Path::new("/usr/lib/modules").join(release.trim()).join("vmlinuz").is_file()
+    installed(Path::new("/"), release.trim())
+}
+
+fn installed(root: &Path, release: &str) -> bool {
+    let Ok(name) = fs::read_to_string(root.join("usr/lib/modules").join(release).join("pkgbase")) else { return false };
+    let start = format!("{}-", name.trim());
+    let image = format!("usr/lib/modules/{release}/vmlinuz");
+    let packages = fs::read_dir(root.join("var/lib/pacman/local")).into_iter().flatten().flatten();
+    let own = packages.filter(|p| p.file_name().to_string_lossy().starts_with(&start));
+    own.filter_map(|p| fs::read_to_string(p.path().join("files")).ok()).any(|f| f.lines().any(|l| l == image))
 }
 
 /// It is set up and in use.
@@ -145,6 +154,23 @@ mod tests {
         let head = "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n/dev/zram0 partition 1996\t0\t100\n";
         assert!(!in_use(head));
         assert!(in_use(&format!("{head}{FILE}                             file\t\t5242876\t\t0\t\t1\n")));
+    }
+
+    #[test]
+    fn the_previous_kernel_is_not_the_usual_one() {
+        let root = std::env::temp_dir().join(format!("liminal-nucleos-{}", std::process::id()));
+        for release in ["7.3.8-arch1-1", "7.3.9-arch1-1"] {
+            let modules = root.join("usr/lib/modules").join(release);
+            fs::create_dir_all(&modules).unwrap();
+            fs::write(modules.join("vmlinuz"), "").unwrap();
+            fs::write(modules.join("pkgbase"), "linux\n").unwrap();
+        }
+        let package = root.join("var/lib/pacman/local/linux-7.3.9.arch1-1");
+        fs::create_dir_all(&package).unwrap();
+        fs::write(package.join("files"), "%FILES%\nusr/lib/modules/7.3.9-arch1-1/vmlinuz\n").unwrap();
+        assert!(installed(&root, "7.3.9-arch1-1"));
+        assert!(!installed(&root, "7.3.8-arch1-1") && !installed(&root, "7.3.7-arch1-1"));
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

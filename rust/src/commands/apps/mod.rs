@@ -2,7 +2,7 @@
 //! What the window reads and the format of the events is explained in the README.
 mod catalog;
 pub mod copies;
-mod menu;
+pub mod menu;
 mod pacman;
 mod root;
 
