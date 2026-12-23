@@ -1951,5 +1951,7 @@
   "If you can read this, the printer works.": "If you can read this, the printer works.",
   "Scanned page": "Scanned page",
   "Start copying": "Start copying",
-  "You need %1, which is not installed.": "You need %1, which is not installed."
+  "You need %1, which is not installed.": "You need %1, which is not installed.",
+  "MMMM d": "MMMM d",
+  "MMMM d, yyyy": "MMMM d, yyyy"
 }

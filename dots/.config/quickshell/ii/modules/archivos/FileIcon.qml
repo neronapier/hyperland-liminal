@@ -18,7 +18,7 @@ Item {
     readonly property bool isSmall: size < 40
     readonly property string special: isFolder ? (FilesEngine.userDirs.find(d => d.uri === uri)?.key ?? (uri !== "" && uri === FilesEngine.home ? "home" : "")) : ""
     readonly property var symbols: ({
-        image: "image", video: "movie", audio: "music_note", font: "match_case", mail: "mail", pdf: "picture_as_pdf",
+        image: "image", video: "movie", audio: "music_note", font: "match_case", mail: "mail", pdf: "picture_as_pdf", book: "menu_book",
         sheet: "table_chart", slides: "slideshow", doc: "article", disk: "album", archive: "folder_zip", app: "apps", exec: "terminal",
         package: "deployed_code", key: "key", database: "database", torrent: "download", text: "notes", code: "code", file: "draft",
         desktop: "desktop_windows", documents: "description", downloads: "download", pictures: "image", music: "music_note",

@@ -2024,5 +2024,7 @@
   "If you can read this, the printer works.": "Si puedes leer esto, la impresora funciona.",
   "Scanned page": "Escaneo",
   "Start copying": "Empezar a copiar",
-  "You need %1, which is not installed.": "Hace falta %1, que no está instalado."
+  "You need %1, which is not installed.": "Hace falta %1, que no está instalado.",
+  "MMMM d": "d 'de' MMMM",
+  "MMMM d, yyyy": "d 'de' MMMM 'de' yyyy"
 }
