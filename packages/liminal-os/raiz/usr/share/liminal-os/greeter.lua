@@ -7,8 +7,12 @@ local function read(path)
     return text
 end
 
-local keys = read("/etc/vconsole.conf")
-local function xkb(name) return keys:match("XKB" .. name .. '="?([^"\n]*)') or "" end
+-- The same as the installed system: a password may not be typed with another layout. Older installations only have the second file.
+local keys, x11 = read("/etc/vconsole.conf"), read("/etc/X11/xorg.conf.d/00-keyboard.conf")
+local function xkb(name)
+    if keys:match("XKBLAYOUT=") then return keys:match("XKB" .. name .. '="?([^"\n]*)') or "" end
+    return x11:match('"Xkb' .. name:sub(1, 1) .. name:sub(2):lower() .. '"%s+"([^"]*)"') or ""
+end
 
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
 hl.config({

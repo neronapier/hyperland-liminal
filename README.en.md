@@ -20,7 +20,7 @@ The command works in bash, zsh and fish. It downloads the packages from the [lat
 
 The installation replaces whole directories in `~/.config`, including `~/.config/quickshell`. It shows a summary and asks first, and backs up what it replaces to `~/ii-original-dots-backup`. When it finishes, log out and choose the **Hyprland** session, **not the UWSM one**.
 
-`Super` opens search, `Super+/` lists the keybinds, `Super+Enter` opens a terminal.
+`Super` opens search, `Super+F1` lists the keybinds, `Super+Enter` opens a terminal.
 
 ## Changes from the original
 

@@ -26,7 +26,7 @@ La orden funciona en bash, zsh y fish. Descarga los paquetes de la [última publ
 
 Al terminar, cierra la sesión y elige **Hyprland** en la pantalla de acceso. **No elijas la sesión UWSM.**
 
-Dentro del escritorio, `Super` abre el buscador, `Super+/` muestra los atajos y `Super+Enter` abre la terminal.
+Dentro del escritorio, `Super` abre el buscador, `Super+F1` muestra los atajos y `Super+Enter` abre la terminal.
 
 ## Opciones
 

@@ -10,7 +10,7 @@ Singleton {
     property string firstRunFilePath: `${Directories.state}/user/first_run.txt`
     property string firstRunFileContent: "This file is just here to confirm you've been greeted :>"
     property string firstRunNotifSummary: "Welcome!"
-    property string firstRunNotifBody: "Hit Super+/ for a list of keybinds"
+    property string firstRunNotifBody: "Hit Super+F1 for a list of keybinds"
     property string defaultWallpaperPath: FileUtils.trimFileProtocol(`${Directories.assetsPath}/images/liminal_wallpaper.jpg`)
     property string welcomeQmlPath: FileUtils.trimFileProtocol(Quickshell.shellPath("welcome.qml"))
 

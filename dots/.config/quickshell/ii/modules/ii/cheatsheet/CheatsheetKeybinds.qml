@@ -11,8 +11,13 @@ import Quickshell
 Item {
     id: root
     property real padding: 4
-    implicitWidth: QsWindow?.window?.screen.width * 0.7 ?? 0
-    implicitHeight: QsWindow?.window?.screen.height * 0.7 ?? 0
+    // As wide as the list, if it fits
+    implicitWidth: Math.min(flow.implicitWidth + 2 * Appearance.rounding.small, (QsWindow?.window?.screen.width ?? 0) - 100)
+    implicitHeight: (QsWindow?.window?.screen.height ?? 0) * 0.72
+
+    // The long ones first, so that the short ones fill the column below them
+    readonly property var order: ["Shell", "Session", "Utilities", "Media", "Screen", "Window", "Workspace", "App"]
+    readonly property var categories: [...HyprlandKeybinds.keybindCategories].sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99))
 
     StyledFlickable {
         id: flickable
@@ -27,7 +32,7 @@ Item {
             flow: Flow.TopToBottom
             spacing: 10
             Repeater {
-                model: [...HyprlandKeybinds.keybindCategories, ""]
+                model: [...root.categories, ""]
                 delegate: CheatsheetKeybindsCategory {
                     required property var modelData
                     categoryName: modelData

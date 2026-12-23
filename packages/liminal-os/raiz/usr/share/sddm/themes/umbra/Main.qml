@@ -71,13 +71,19 @@ FocusScope {
 
     Component.onCompleted: {
         look.read("/etc/vconsole.conf", text => {
-            const own = (text.match(/^XKBLAYOUT="?([a-z,]+)"?/m)?.[1] ?? "us").split(",");
-            const codes = [...own, ...Object.keys(common).filter(c => !own.includes(c))];
-            root.layouts = codes.map(c => ({ code: c, name: common[c] ?? c, detail: "" }));
-            // The file may keep the one chosen before the last session.
-            setLayout(0);
+            const own = text.match(/^XKBLAYOUT="?([a-z,]+)"?/m)?.[1];
+            if (own) offerLayouts(own);
+            else look.read("/etc/X11/xorg.conf.d/00-keyboard.conf", x11 => offerLayouts(x11.match(/"XkbLayout"\s+"([a-z,]+)"/i)?.[1] ?? "us"));
         });
         password.forceActiveFocus();
+    }
+
+    function offerLayouts(installed) {
+        const own = installed.split(",");
+        const codes = [...own, ...Object.keys(common).filter(c => !own.includes(c))];
+        root.layouts = codes.map(c => ({ code: c, name: common[c] ?? c, detail: "" }));
+        // The file may keep the one chosen before the last session.
+        setLayout(0);
     }
 
     function login() {
