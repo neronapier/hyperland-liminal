@@ -1922,6 +1922,7 @@
   "Connect the backup disk": "Connect the backup disk",
   "Your files have not been copied for more than a week": "Your files have not been copied for more than a week",
   "The keyring with its password is locked. Open Settings, Backups, and choose “Back up now”.": "The keyring with its password is locked. Open Settings, Backups, and choose “Back up now”.",
+  "Opening its disk needs your password. Open Settings, Backups, and choose “Back up now”.": "Opening its disk needs your password. Open Settings, Backups, and choose “Back up now”.",
   "It is time to back up": "It is time to back up",
   "The backup could not be made": "The backup could not be made",
   "Calculator": "Calculator",

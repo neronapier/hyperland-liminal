@@ -1993,6 +1993,7 @@
   "Connect the backup disk": "Conecta el disco de las copias",
   "Your files have not been copied for more than a week": "Tus archivos llevan más de una semana sin copiarse",
   "The keyring with its password is locked. Open Settings, Backups, and choose “Back up now”.": "El llavero que guarda su contraseña está cerrado. Abre Configuración, Copias de seguridad, y elige «Copiar ahora».",
+  "Opening its disk needs your password. Open Settings, Backups, and choose “Back up now”.": "Para abrir su disco hace falta tu contraseña. Abre Configuración, Copias de seguridad, y elige «Copiar ahora».",
   "It is time to back up": "Toca hacer una copia",
   "The backup could not be made": "No se ha podido hacer la copia",
   "Calculator": "Calculadora",

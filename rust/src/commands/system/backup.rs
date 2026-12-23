@@ -13,6 +13,7 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::Stdio,
+    sync::atomic::{AtomicBool, Ordering::Relaxed},
     time::Duration,
 };
 
@@ -207,13 +208,19 @@ fn read_disks(all: &Value) -> Vec<Disk> {
     out
 }
 
+/// It is copying because it is time, without anybody having asked for it.
+static ALONE: AtomicBool = AtomicBool::new(false);
+
 /// The disk of the copies, mounted.
 fn ready(uuid: &str) -> Res<(Disk, PathBuf)> {
     let find = || disks().into_iter().find(|d| d.uuid == uuid);
     let mut disk = find().ok_or(AWAY)?;
     if disk.at.is_none() {
-        // The service of the disks lets the user in the session do it without a password.
-        quiet_for(Duration::from_secs(40), "udisksctl", &["mount", "--no-user-interaction", "-b", &disk.device]);
+        // An external one opens without a password. An internal one asks for it, and then somebody has to be there.
+        let alone = ALONE.load(Relaxed);
+        let mut args = vec!["mount", "-b", &disk.device];
+        args.extend(alone.then_some("--no-user-interaction"));
+        quiet_for(Duration::from_secs(if alone { 40 } else { 300 }), "udisksctl", &args);
         disk = find().ok_or(AWAY)?;
     }
     let at = disk.at.clone().ok_or("no se ha podido abrir el disco de las copias")?;
@@ -579,6 +586,7 @@ fn since(when: &Value) -> i64 {
 
 fn run(scheduled: bool) -> Res<i32> {
     let old = read_json(&state_file()).unwrap_or_default();
+    ALONE.store(scheduled, Relaxed);
     if scheduled {
         let Some(s) = read_json(&config_file()) else { return Ok(0) };
         let wait = EVERY.iter().find(|e| s["every"] == e.0).map_or(86_400, |e| e.1);
@@ -599,10 +607,16 @@ fn run(scheduled: bool) -> Res<i32> {
             return Ok(0);
         }
         // Whoever logs in without a password has the keyring closed, and nobody wants to be asked out of the blue.
-        if !open_keyring() {
+        let why = if !open_keyring() {
+            "The keyring with its password is locked. Open Settings, Backups, and choose “Back up now”."
+        } else if ready(s["disk"].as_str().unwrap_or_default()).is_err() {
+            "Opening its disk needs your password. Open Settings, Backups, and choose “Back up now”."
+        } else {
+            ""
+        };
+        if !why.is_empty() {
             if ago("reminded") > 86_400 {
-                let how = tr("The keyring with its password is locked. Open Settings, Backups, and choose “Back up now”.");
-                tell(&tr("It is time to back up"), &how);
+                tell(&tr("It is time to back up"), &tr(why));
                 save_state(&old, json!({"reminded": epoch()}))?;
             }
             return Ok(0);
