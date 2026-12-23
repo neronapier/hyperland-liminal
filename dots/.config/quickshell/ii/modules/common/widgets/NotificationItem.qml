@@ -280,6 +280,7 @@ Item { // Notification item area
                                     urgency: notificationObject.urgency
                                     onClicked: {
                                         Notifications.attemptInvokeAction(notificationObject.notificationId, modelData.identifier);
+                                        GlobalStates.sidebarRightOpen = false;
                                     }
                                 }
                             }
