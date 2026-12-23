@@ -9,6 +9,7 @@ import qs.modules.common.widgets
 import qs.modules.common.functions
 
 ContentPage {
+    id: root
     forceWidth: true
 
     component SmallLightDarkPreferenceButton: RippleButton {
@@ -92,6 +93,7 @@ ContentPage {
                                 color: Appearance.colors.colOnSecondaryContainer
                             }
                             RowLayout {
+                                visible: root.width >= 600
                                 spacing: 3
                                 KeyboardKey {
                                     key: "Ctrl"

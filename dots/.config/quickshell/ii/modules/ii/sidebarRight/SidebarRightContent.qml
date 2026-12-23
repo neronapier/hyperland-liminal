@@ -96,12 +96,14 @@ Item {
             }
 
             CenterWidgetGroup {
+                visible: !bottomGroup.tight || bottomGroup.collapsed
                 Layout.alignment: Qt.AlignHCenter
                 Layout.fillHeight: true
                 Layout.fillWidth: true
             }
 
             BottomWidgetGroup {
+                id: bottomGroup
                 Layout.alignment: Qt.AlignHCenter
                 Layout.fillHeight: false
                 Layout.fillWidth: true

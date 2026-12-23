@@ -83,6 +83,13 @@ Singleton {
         updateAll();
     }
 
+    // Hyprland sends no event when only the resolution or the scale changes
+    readonly property string screenSizes: Quickshell.screens.map(s => `${s.name} ${s.x},${s.y} ${s.width}x${s.height} ${s.devicePixelRatio}`).join("; ")
+    onScreenSizesChanged: {
+        Hyprland.refreshMonitors();
+        updateMonitors();
+    }
+
     Connections {
         target: Hyprland
 

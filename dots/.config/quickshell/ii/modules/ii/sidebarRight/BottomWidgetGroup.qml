@@ -16,7 +16,10 @@ Rectangle {
     implicitHeight: collapsed ? collapsedBottomWidgetGroupRow.implicitHeight : 350
     property int selectedTab: Persistent.states.sidebar.bottomGroup.tab
     property int previousIndex: -1
-    property bool collapsed: Persistent.states.sidebar.bottomGroup.collapsed
+    // On a low screen the calendar and the notifications don't fit together
+    readonly property bool tight: Screen.height < 700
+    property bool openedWhenTight: false
+    property bool collapsed: Persistent.states.sidebar.bottomGroup.collapsed || (tight && !openedWhenTight)
     property var tabs: [
         {
             "type": "calendar",
@@ -48,6 +51,7 @@ Rectangle {
 
     function setCollapsed(state) {
         Persistent.states.sidebar.bottomGroup.collapsed = state;
+        root.openedWhenTight = !state;
         if (collapsed) {
             bottomWidgetGroupRow.opacity = 0;
         } else {
