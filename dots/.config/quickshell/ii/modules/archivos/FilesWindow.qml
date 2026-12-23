@@ -167,7 +167,7 @@ ApplicationWindow {
                 return;
             }
             if (r.state === "cancelled") {
-                toast.show(Translation.tr("Cancelled"), false, r.undo === kind ? Translation.tr("Undo") : "", root.undo);
+                toast.show(Translation.tr("Cancelled"), false, r.changed && !["undo", "redo"].includes(kind) ? Translation.tr("Undo") : "", root.undo);
                 return;
             }
             const said = root.summary(kind, n, request.toName ?? "");

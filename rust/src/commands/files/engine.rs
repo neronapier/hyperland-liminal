@@ -532,6 +532,7 @@ impl Engine {
     fn end(&self, v: &Value, result: R, steps: Vec<Step>, mut o: Value) {
         let kind = text(v, "kind");
         // What was done until it was cancelled can also be undone.
+        o["changed"] = (!steps.is_empty()).into();
         if !steps.is_empty() {
             let past = Past { kind: v["past"].as_str().unwrap_or(kind).to_owned(), steps };
             let to = if kind == "undo" { &self.redo } else { &self.undo };

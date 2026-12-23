@@ -159,10 +159,12 @@ fn files(cards: &[Card], driver: bool, laptop: bool) -> [(&'static str, Option<S
     let nvidia = cards.iter().any(|c| c.vendor == NVIDIA);
     let driver = driver && has(cards, "nvidia");
     // «kms» would put nouveau in the start image, with 110 MB of firmware that fill a boot partition shared with
-    // Windows, and it would take the card before the driver of NVIDIA. The other card is still ready from the start.
+    // Windows, and it would take the card before the driver of NVIDIA. The other card is still ready from the start if it
+    // draws the screen. If it does not, as in a desktop computer whose processor has graphics too, it can wait: it has no
+    // screen to ask for the password of the disk on.
     let image = nvidia.then(|| {
         let mut modules: Vec<&str> =
-            cards.iter().map(|c| c.module.as_str()).filter(|m| ["amdgpu", "i915", "xe"].contains(m)).collect();
+            cards.iter().filter(|c| c.main).map(|c| c.module.as_str()).filter(|m| ["amdgpu", "i915", "xe"].contains(m)).collect();
         modules.sort_unstable();
         modules.dedup();
         let more = if modules.is_empty() { String::new() } else { format!("MODULES+=({})\n", modules.join(" ")) };
@@ -376,6 +378,12 @@ mod tests {
         assert!(image.ends_with("HOOKS=(${HOOKS[@]/kms/})\nMODULES+=(i915)\n") && load.ends_with("\nnvidia_drm\n"));
         assert!(saving.contains("=0x02") && rules.matches("power/control}=\"auto\"").count() == 2);
         assert!(text(&both, true, false)[2].is_empty() && text(&both, false, true)[2].is_empty());
+        // A desktop computer with the screen on the NVIDIA one, and a processor with graphics that nobody uses.
+        let desktop = [card(NVIDIA, 0x2b85, true, "nouveau"), card(0x1002, 0x13c0, false, "amdgpu")];
+        let [image, load, saving, rules] = text(&desktop, true, false);
+        assert!(!hybrid(&desktop) && !image.contains("MODULES") && load.ends_with("\nnvidia_drm\n"));
+        assert!(saving.is_empty() && rules.is_empty());
+        assert!(!driver_packages(&desktop, &["linux".into()]).contains(&"nvidia-prime".into()));
         // One without a driver in Arch keeps nouveau, whatever is installed.
         let old = text(&[card(NVIDIA, 0x1b80, true, "nouveau")], true, true);
         assert!(old[1].ends_with("\nnouveau\n") && !old[0].contains("MODULES") && old[2].is_empty());
