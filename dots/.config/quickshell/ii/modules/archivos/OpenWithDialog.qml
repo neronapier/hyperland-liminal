@@ -19,7 +19,12 @@ FilesDialog {
     property string chosen: programs.best[0]?.id ?? ""
     wide: 440
     title: Translation.tr("Open with")
-    text: note !== "" ? note : about
+    text: (note !== "" ? note : about) + (missing !== "" ? " " + Translation.tr("You need %1, which is not installed.").arg(missing) : "")
+
+    /** What usually opens these files, when there is nothing for them. */
+    readonly property string missing: programs.best.length > 0 ? ""
+        : /officedocument|opendocument|msword|ms-excel|ms-powerpoint/.test(programs.mime ?? "") ? "LibreOffice"
+        : /epub|mobipocket/.test(programs.mime ?? "") ? "Foliate" : ""
 
     readonly property var shown: {
         const plain = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -28,7 +33,8 @@ FilesDialog {
         const list = [...programs.best.map(p => Object.assign({ best: true }, p)), ...programs.all.filter(p => !best.includes(p.id))];
         return wanted === "" ? list : list.filter(p => plain(p.name).includes(wanted));
     }
-    onShownChanged: if (!shown.some(p => p.id === chosen)) chosen = shown[0]?.id ?? ""
+    // With nothing recommended, the first of the list has no reason to be the good one.
+    onShownChanged: if (!shown.some(p => p.id === chosen)) chosen = programs.best.length > 0 || search.text.trim() !== "" ? shown[0]?.id ?? "" : ""
 
     FilesField {
         id: search

@@ -2023,5 +2023,6 @@
   "Test page": "Página de prueba",
   "If you can read this, the printer works.": "Si puedes leer esto, la impresora funciona.",
   "Scanned page": "Escaneo",
-  "Start copying": "Empezar a copiar"
+  "Start copying": "Empezar a copiar",
+  "You need %1, which is not installed.": "Hace falta %1, que no está instalado."
 }
