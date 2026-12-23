@@ -227,10 +227,10 @@ fn change(packages: &[String], nvidia: bool, remove: bool, cards: &[cards::Card]
     let both = !packages.is_empty() && !gone.is_empty();
     if !packages.is_empty() {
         // With everything else up to date: the driver only works with the kernel it was built for.
-        engine(&["root-install", "--update", "--multilib"], packages, 0.0, if both { 0.7 } else { 1.0 }, report)?;
+        engine(&["install-packages", "--update", "--multilib"], packages, 0.0, if both { 0.7 } else { 1.0 }, report)?;
     }
     if !gone.is_empty() {
-        engine(&["root-remove"], &gone, if both { 0.7 } else { 0.0 }, 1.0, report)?;
+        engine(&["remove-packages"], &gone, if both { 0.7 } else { 0.0 }, 1.0, report)?;
     }
     Ok(())
 }
@@ -239,8 +239,10 @@ fn change(packages: &[String], nvidia: bool, remove: bool, cards: &[cards::Card]
 fn engine(order: &[&str], packages: &[String], low: f64, high: f64, report: &mut Report) -> Done {
     let list = packages.iter().map(String::as_str);
     let args: Vec<&str> = order.iter().copied().chain(["--"]).chain(list).collect();
-    if let Err(e) = quiet("/usr/bin/liminal", &args) {
-        // It says nothing when there is another operation in progress.
+    // As another process, because it ends when there is an operation in progress.
+    let me = std::env::current_exe().map_err(|e| e.to_string())?;
+    if let Err(e) = quiet(&me.to_string_lossy(), &args) {
+        // That is the only case in which it says nothing.
         return Err(if e.is_empty() { Fail("busy", e) } else { Fail("install", e) });
     }
     let mut events = fs::File::open(EVENTS).map_err(|e| format!("{EVENTS}: {e}"))?;

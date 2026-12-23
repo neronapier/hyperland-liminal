@@ -26,11 +26,11 @@ depends=(
   bluez bluez-utils brightnessctl cava ddcutil geoclue pavucontrol-qt pipewire-pulse playerctl upower wireplumber
   # Capturas y entrada
   cliphist grim hyprshot slurp swappy tesseract wf-recorder wl-clipboard wtype ydotool
+  # Ventana de Programas: catálogo con iconos y capturas, y copias del sistema
+  archlinux-appstream-data btrfs-progs
   # Ajustes del sistema: cuentas, permisos, países, distribuciones de teclado y sonido de las alarmas
   accountsservice iso-codes libxcrypt networkmanager-openvpn pciutils pipewire-audio polkit qrencode
   sound-theme-freedesktop xkeyboard-config
-  # Ventana de Programas: catálogo con iconos y capturas, copias y permisos
-  archlinux-appstream-data btrfs-progs
   # Órdenes que llaman QML, Lua, fish y la propia herramienta
   bash bc coreutils curl dbus eza ffmpeg file findutils fish fuzzel gawk glib2 glibc grep
   gsettings-desktop-schemas imagemagick jq kconfig libarchive libgcc libheif openssl libnotify libqalculate libsecret mpv
@@ -80,7 +80,6 @@ package() {
   ln -s ../conf.avail/60-liminal-nerd-font.conf "$pkgdir/usr/share/fontconfig/conf.default/"
   install -d "$pkgdir/etc/fonts/conf.d"
   ln -s /usr/share/fontconfig/conf.default/60-liminal-nerd-font.conf "$pkgdir/etc/fonts/conf.d/"
-  install -Dm644 "$_repo/packages/liminal/os.liminal.apps.policy" -t "$pkgdir/usr/share/polkit-1/actions/"
   install -Dm644 "$_repo/packages/liminal/liminal-copies.service" -t "$pkgdir/usr/lib/systemd/system/"
   install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
   ln -s ../liminal-copies.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"

@@ -1,5 +1,5 @@
-//! The part with permissions. `root-install` and the like check what they are given and start `root-work` as a service of the
-//! system: closing the window, or the whole session, does not cut a transaction halfway. The service writes what happens in
+//! The part with permissions. `liminal-admin` checks what it is given and starts `root-work` as a service of the system:
+//! closing the window, or the whole session, does not cut a transaction halfway. The service writes what happens in
 //! `events`, a JSON object per line, and reads answers from `control`, which only the user who asked for it can write to.
 use super::{RUN, STATE, copies, copies::Disk, pacman};
 use crate::{cli::Args, util::*};
@@ -11,7 +11,7 @@ use std::{
     os::{
         fd::{AsRawFd, FromRawFd, OwnedFd},
         unix::{
-            fs::{OpenOptionsExt, chown},
+            fs::OpenOptionsExt,
             process::{CommandExt, ExitStatusExt},
         },
     },
@@ -67,65 +67,6 @@ pub fn busy() -> bool {
 fn is_root() -> bool {
     // SAFETY: it has no conditions.
     unsafe { libc::geteuid() == 0 }
-}
-
-/// Exit code when another operation is in progress.
-pub const RUNNING: i32 = 3;
-
-/// Starts the service. `args`: what `root-work` will read, already checked.
-fn start(kind: &str, options: &[&str], what: &[String]) -> Res<i32> {
-    if !is_root() {
-        return Err("hacen falta permisos de administrador".into());
-    }
-    let run = Path::new(RUN);
-    fs::create_dir_all(run).map_err(|e| fail(run, e))?;
-    let turn = fs::File::create(run.join("lock")).map_err(|e| fail(run, e))?;
-    if turn.try_lock().is_err() || busy() {
-        return Ok(RUNNING);
-    }
-    let owner = std::env::var("PKEXEC_UID").or_else(|_| std::env::var("SUDO_UID")).ok().and_then(|u| u.parse::<u32>().ok());
-    let control = control_file();
-    let _ = fs::remove_file(&control);
-    let path = std::ffi::CString::new(control.as_os_str().as_encoded_bytes()).map_err(|e| e.to_string())?;
-    // SAFETY: `path` is a valid string while the call lasts.
-    if unsafe { libc::mkfifo(path.as_ptr(), 0o600) } != 0 {
-        return Err(fail(&control, std::io::Error::last_os_error()));
-    }
-    chown(&control, Some(owner.unwrap_or(0)), None).map_err(|e| fail(&control, e))?;
-    // A new file, so that who is still reading the previous one does not mix them.
-    let first = json!({ "job": kind, "packages": what, "update": options.contains(&"--update") });
-    write(&events_file(), format!("{first}\n"))?;
-
-    let me = std::env::current_exe().map_err(|e| e.to_string())?;
-    let mut c = Command::new("systemd-run");
-    c.args(["--quiet", "--collect", "--service-type=exec", "--description=Liminal OS packages", "--unit", UNIT]);
-    // Turning the computer off waits for it to end. Only we decide when to stop pacman.
-    for p in ["KillMode=mixed", "TimeoutStopSec=1h", "SendSIGHUP=no", "PrivateMounts=yes", "OOMScoreAdjust=-500"] {
-        c.args(["-p", p]);
-    }
-    c.arg("--").arg(me).args(["root-work"]).args(options).args(["--", kind]).args(what);
-    let done = run_for(Duration::from_secs(30), c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()))?;
-    if done.status.success() { Ok(0) } else { Err(String::from_utf8_lossy(&done.stderr).trim().to_owned()) }
-}
-
-pub fn packages(kind: &str, a: &Args) -> Res<i32> {
-    if let Some(bad) = a.rest.iter().find(|p| !pacman::valid(p)) {
-        return Err(format!("nombre de paquete no válido: {bad:?}"));
-    }
-    if a.rest.len() > 200 {
-        return Err("demasiados paquetes".into());
-    }
-    let all = ["--update", "--multilib", "--no-copy"];
-    let options: Vec<&str> = all.into_iter().filter(|o| a.has(o) && a.flag(o)).collect();
-    start(kind, &options, &a.rest)
-}
-
-pub fn on_copy(kind: &str, a: &Args) -> Res<i32> {
-    let id = &a.rest[0];
-    if !copies::valid(id) {
-        return Err(format!("copia no válida: {id:?}"));
-    }
-    start(kind, &[], std::slice::from_ref(id))
 }
 
 /// Keeps the list of copies up to date. Runs when the computer starts and after each operation.
@@ -794,7 +735,7 @@ pub struct Options {
     no_copy: bool,
 }
 
-/// `root-work`: the service.
+/// `root-work`: the service. Its arguments come from `liminal-admin`, already checked.
 pub fn work(a: &Args) -> Res<i32> {
     if !is_root() {
         return Err("hacen falta permisos de administrador".into());
@@ -806,6 +747,10 @@ pub fn work(a: &Args) -> Res<i32> {
         libc::signal(libc::SIGTERM, handler as libc::sighandler_t);
     }
     let (kind, what) = a.rest.split_first().ok_or("falta la operación")?;
+    let on_copy = ["restore", "forget"].contains(&kind.as_str());
+    if on_copy && !what.first().is_some_and(|id| copies::valid(id)) || !on_copy && !what.iter().all(|p| pacman::valid(p)) {
+        return Err("datos no válidos".into());
+    }
     let open = |p: PathBuf, o: &mut fs::OpenOptions| o.open(&p).map_err(|e| fail(&p, e));
     let mut w = Work {
         events: open(events_file(), fs::OpenOptions::new().append(true))?,
