@@ -9,7 +9,7 @@ Todavía no hay una imagen publicada. Cuando la haya estará en la [web](https:/
 - Un equipo de 64 bits que arranque en **UEFI**. En modo BIOS el USB arranca, pero no se puede instalar.
 - 4 GiB de memoria y un disco con al menos 20 GiB libres; mejor 40 o más.
 - Una memoria USB de 4 GiB. Se borra entera.
-- **Secure Boot desactivado** en la placa: Liminal OS no está firmado. El instalador avisa si está activado.
+- **Secure Boot desactivado** en la placa: no es compatible, porque Liminal OS no está firmado.
 
 ## Preparar el USB
 
@@ -28,7 +28,7 @@ Puedes probar el sistema sin instalar nada: lo que hagas en el USB no se guarda.
 | Borrar el disco | Usa el disco entero, que se borra |
 | Particionado manual | Creas, borras y eliges las particiones |
 
-Hasta que pulses «Instalar» en el resumen no se cambia nada.
+Hasta que confirmes con «Instalar ahora», después del resumen, no se cambia nada.
 
 ### Junto a Windows
 
@@ -42,8 +42,10 @@ El instalador también puede encoger Windows, pero un corte de corriente o un fa
 ## Después
 
 - **Programas** busca, instala, quita y actualiza. Antes de cada cambio guarda una copia del sistema, y se puede volver a ella desde la ventana o desde el menú de arranque. Solo con Btrfs, que es lo que se elige por defecto.
-- **Ajustes** (`Super+I`) reúne red, sonido, pantallas, usuarios, juegos y lo demás.
-- **Ajustes › Firmware** actualiza la placa, los discos y los accesorios, si su fabricante lo publica en LVFS. Con el equipo enchufado y sin prisa: un corte a medias puede dejar un aparato inservible. Si Windows usa BitLocker, ten a mano su clave de recuperación antes de actualizar la placa.
+- **Configuración** (`Super+I`) reúne red, sonido, pantallas, usuarios, juegos y lo demás.
+- **Configuración › Firmware** actualiza la placa, los discos y los accesorios, si su fabricante lo publica en LVFS. Con el equipo enchufado y sin prisa: un corte a medias puede dejar un aparato inservible. Si Windows usa BitLocker, ten a mano su clave de recuperación antes de actualizar la placa.
+- Al arrancar una copia desde el menú, el sistema se abre como estaba entonces y un aviso lo recuerda. Al reiniciar vuelve el de siempre, salvo que elijas «Quedarme con esta» en Programas › Copias del sistema.
+- Si la interfaz se cierra por un fallo, vuelve a abrirse sola y las ventanas siguen abiertas. Al cuarto fallo en un minuto se detiene y avisa: `Ctrl+Super+R` la abre otra vez.
 - La interfaz se pone al día al iniciar sesión después de actualizar, sin tocar los archivos que hayas modificado.
 
 ## Disco cifrado
@@ -51,13 +53,13 @@ El instalador también puede encoger Windows, pero un corte de corriente o un fa
 Si marcas «Cifrar el sistema», el disco se abre con tu contraseña o con la **clave de recuperación** que el instalador enseña al terminar, una sola vez. Apúntala o guárdala en una memoria USB, lejos del equipo: quien la tenga puede abrir el disco.
 
 - Al encender, escribe cualquiera de las dos. La clave se escribe en minúsculas y con sus guiones.
-- **Ajustes → Almacenamiento → Cifrado del disco** cambia la contraseña y crea otra clave, que anula la anterior. Sirve para hacerlo cualquiera de las dos.
+- **Configuración › Almacenamiento › Cifrado del disco** cambia la contraseña y crea otra clave, que anula la anterior. Sirve para hacerlo cualquiera de las dos.
 - Lo nuevo se añade y se comprueba antes de quitar lo viejo, así que un corte de luz no deja el disco sin una clave que valga.
 - Sin la contraseña ni la clave, los datos no se pueden recuperar.
 
 ## Hibernar
 
-Guarda en el disco lo que hay abierto y apaga el equipo. Viene desactivado: se activa en **Ajustes → Energía**, y entonces aparece en el menú de sesión.
+Guarda en el disco lo que hay abierto y apaga el equipo. Viene desactivado: se activa en **Configuración › Energía**, con «Permitir hibernar», y entonces aparece en el menú de sesión (`Ctrl+Alt+Supr`).
 
 - Ocupa tanto como la memoria del equipo y 1 GiB más. Al desactivarlo se recupera el espacio. En Btrfs va en un subvolumen propio, `@liminal-swap`, que no entra en las copias del sistema. También vale con ext4, XFS y F2FS.
 - La memoria comprimida (zram) se sigue usando primero, con un máximo de la mitad de la RAM: si puede ocupar más, hibernar falla con la memoria casi llena. Si al activarla era mayor, la página pide reiniciar una vez.
@@ -71,14 +73,14 @@ No hace falta tocar el gestor de arranque: systemd anota en una variable de UEFI
 ## Límites conocidos
 
 - Sin Secure Boot, y sin instalación en modo BIOS.
-- Probado en máquinas virtuales. Faltan por probar en equipos físicos las tarjetas NVIDIA, los juegos, la suspensión, la hibernación y la actualización del firmware de una placa.
+- Probado en máquinas virtuales. Faltan por probar en equipos físicos las tarjetas NVIDIA, los juegos, la suspensión, la hibernación, el Wi-Fi, el Bluetooth, las impresoras, los escáneres y la actualización del firmware de una placa.
 - En una máquina virtual de QEMU con placa `q35`, hibernar necesita `-action watchdog=none`: si no, su temporizador la reinicia pocos segundos después de volver.
 - Las tarjetas NVIDIA anteriores a las GTX 16 y RTX 20 usan el controlador libre, más lento.
 - systemd-boot no admite temas: su menú es texto sobre negro. Limine y GRUB llevan el nuestro.
 
 ## Publicar una versión en la web
 
-La descarga se configura en un solo archivo, [`web/assets/descarga.js`](../web/assets/descarga.js): versión, dirección, tamaño en bytes y suma SHA-256. Mientras falte alguno, la portada y la guía dicen que todavía no hay imagen. Al publicar la primera, cambia también el apartado «Descarga» de los dos README y el segundo párrafo de esta página.
+La descarga se configura en un solo archivo, [`web/assets/descarga.js`](../web/assets/descarga.js): versión, dirección, tamaño en bytes y suma SHA-256. Mientras falte alguno, la portada y la guía dicen que todavía no hay imagen. Todos los pasos, en orden, están en [Publicar una versión](publicar.md).
 
 ## Construir la imagen
 

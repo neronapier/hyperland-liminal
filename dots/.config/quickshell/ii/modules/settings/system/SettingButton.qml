@@ -36,8 +36,6 @@ RippleButton {
     }
 
     Accessible.name: root.buttonText.length > 0 ? root.buttonText : root.tip
-    Keys.onReturnPressed: root.click()
-    Keys.onEnterPressed: root.click()
 
     contentItem: Item {
         implicitWidth: content.implicitWidth
@@ -60,7 +58,6 @@ RippleButton {
         }
     }
 
-    FocusRing { radius: height / 2 }
     StyledToolTip {
         extraVisibleCondition: root.tip.length > 0
         text: root.tip

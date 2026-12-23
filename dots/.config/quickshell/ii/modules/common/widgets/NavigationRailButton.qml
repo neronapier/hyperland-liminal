@@ -29,6 +29,8 @@ TabButton {
 
     background: null
     PointingHandInteraction {}
+    Keys.onReturnPressed: root.click()
+    Keys.onEnterPressed: root.click()
 
     // Real stuff
     contentItem: Item {
@@ -50,6 +52,7 @@ TabButton {
             anchors.bottom: itemIconBackground.bottom
             implicitWidth: root.visualWidth
             radius: Appearance.rounding.full
+            FocusOutline { target: root; gap: 0 }
             color: toggled ? 
                 root.showToggledHighlight ?
                     (root.down ? Appearance.colors.colSecondaryContainerActive : root.hovered ? Appearance.colors.colSecondaryContainerHover : Appearance.colors.colSecondaryContainer)

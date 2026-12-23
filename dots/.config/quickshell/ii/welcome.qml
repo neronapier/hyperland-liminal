@@ -77,7 +77,6 @@ ApplicationWindow {
                 implicitWidth: 32
                 implicitHeight: 32
                 buttonRadius: Appearance.rounding.full
-                focusPolicy: Qt.NoFocus
                 Accessible.name: Translation.tr("Close")
                 onClicked: root.close()
                 contentItem: MaterialSymbol {

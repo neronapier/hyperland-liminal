@@ -295,9 +295,7 @@ fn primary_buffer(a: Args) -> Res<i32> {
         .unwrap_or("llama3.2".into());
     let text = &text[..text.floor_char_boundary(2000)];
     let body = json!({ "model": model, "prompt": format!("{SELECTION_PROMPT} {text}"), "stream": false });
-    let reply = post_json(&format!("{OLLAMA}/api/generate"), &[], &body, 600).map_err(|e| {
-        if e.contains("Connection refused") { "Ollama no está en marcha: inícialo o instálalo".into() } else { e }
-    })?;
+    let reply = post_json(&format!("{OLLAMA}/api/generate"), &[], &body, 600)?;
     let answer = reply["response"].as_str().filter(|r| !r.trim().is_empty()).ok_or("Ollama no devolvió texto")?;
     let title = if text.chars().count() <= 30 { text } else { &tr("Answer") };
     // «--»: the selection may start with a dash.

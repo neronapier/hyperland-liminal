@@ -95,6 +95,15 @@ PopupWindow {
 
             StackView {
                 id: stackView
+                focus: true
+                Keys.onEscapePressed: root.close()
+                Keys.onLeftPressed: if (stackView.depth > 1) stackView.pop()
+                Keys.onDownPressed: stackView.step(true)
+                Keys.onUpPressed: stackView.step(false)
+                function step(forward: bool) {
+                    const from = Window.activeFocusItem ?? stackView;
+                    from.nextItemInFocusChain(forward)?.forceActiveFocus(forward ? Qt.TabFocusReason : Qt.BacktabFocusReason);
+                }
                 anchors {
                     fill: parent
                     margins: popupBackground.padding

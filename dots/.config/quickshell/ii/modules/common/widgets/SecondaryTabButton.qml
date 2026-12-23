@@ -18,6 +18,7 @@ TabButton {
     property color colRipple: ColorUtils.transparentize(Appearance.colors.colOnSurface, 0.95)
 
     PointingHandInteraction {}
+    FocusOutline { gap: -3; radius: buttonBackground.radius }
 
     component RippleAnim: NumberAnimation {
         duration: rippleDuration

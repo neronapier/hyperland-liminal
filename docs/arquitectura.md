@@ -234,7 +234,7 @@ La interfaz puede conectarse a los siguientes servicios. La mayoría depende de 
 | Chat de IA | Google Gemini, Mistral, OpenRouter y los modelos que añadas | Al enviar un mensaje; estos modelos necesitan tu clave |
 | Traductor del panel | El motor de `translate-shell`, normalmente Google | Al traducir un texto |
 | Traducción de la pantalla | Google Cloud Vision y Translation | Al usarla, con tu clave de cuenta de servicio |
-| Traducción de la interfaz con IA | Google Gemini | Al pedirla en Ajustes o en la bienvenida |
+| Traducción de la interfaz con IA | Google Gemini | Al pedirla en Configuración o en la bienvenida |
 | Clasificación del fondo | Google Gemini | Al cambiar de fondo, si activas `background.widgets.clock.cookie.aiStyling` (desactivado) |
 | Reconocimiento de música | Shazam, mediante SongRec | Al activarlo |
 | Tiempo | wttr.in | Si activas el tiempo (desactivado). Envía la ciudad o, con `bar.weather.enableGPS`, tus coordenadas |
@@ -243,7 +243,7 @@ La interfaz puede conectarse a los siguientes servicios. La mayoría depende de 
 | Iconos de sitios | Google | Al mostrar las fuentes de una respuesta de IA. Envía el dominio, no la dirección completa; el icono queda guardado |
 | Carátulas | La dirección que indique el reproductor | Al mostrar los controles multimedia |
 | Actualizaciones pendientes | Los servidores de paquetes, mediante `liminal apps updates` | Cada 120 minutos, y al abrir Programas; lo periódico se desactiva con `updates.enableCheck` |
-| Firmware nuevo | LVFS (`cdn.fwupd.org` y `fwupd.org`), mediante fwupd | Una vez al día y al abrir Ajustes › Firmware; lo periódico se desactiva con `updates.enableCheck`. Enviar cómo fue cada actualización está desactivado |
+| Firmware nuevo | LVFS (`cdn.fwupd.org` y `fwupd.org`), mediante fwupd | Una vez al día y al abrir Configuración › Firmware; lo periódico se desactiva con `updates.enableCheck`. Enviar cómo fue cada actualización está desactivado |
 | Capturas de los programas | La dirección que da el catálogo de cada programa | Al abrir su ficha en Programas |
 | Portal de redes públicas | nmcheck.gnome.org | Al abrir el portal de una red Wi-Fi |
 

@@ -107,7 +107,7 @@ Rectangle {
                 Accessible.name: crumb.modelData.n
                 onClicked: crumb.last ? root.edit() : root.go(crumb.modelData.u, false)
                 middleClickAction: () => root.go(crumb.modelData.u, true)
-                Keys.onReturnPressed: click()
+                focusGap: 0
                 contentItem: Row {
                     spacing: 6
                     MaterialSymbol {
@@ -132,7 +132,7 @@ Rectangle {
                 }
                 Rectangle {
                     anchors.fill: parent
-                    visible: button.visualFocus || crumbDrop.containsDrag
+                    visible: crumbDrop.containsDrag
                     radius: height / 2
                     color: "transparent"
                     border.width: 2

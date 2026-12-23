@@ -90,12 +90,7 @@ pub const COMMANDS: &[Command] = &[
         about: "Desconecta",
         run: |a| {
             let bus = Bus::system()?;
-            for path in active(&bus) {
-                let c = bus.object(NM, path.clone());
-                if c.get::<String>(ACTIVE, "Uuid").as_ref() == Some(&a.rest[0]) {
-                    nm(&bus).call::<_, ()>(NM, "DeactivateConnection", (path,))?;
-                }
-            }
+            down(&bus, &a.rest[0])?;
             Ok(0)
         },
         ..Command::BASE
@@ -106,7 +101,12 @@ pub const COMMANDS: &[Command] = &[
         about: "Borra una conexión guardada, con su contraseña",
         run: |a| {
             let bus = Bus::system()?;
-            bus.object(NM, saved(&bus, &a.rest[0])?.0).call::<_, ()>(CONNECTION, "Delete", ())?;
+            let (path, s) = saved(&bus, &a.rest[0])?;
+            bus.object(NM, path).call::<_, ()>(CONNECTION, "Delete", ())?;
+            let used: Vec<_> = connections(&bus).iter().flat_map(|(_, s)| keys_of(s)).collect();
+            for f in keys_of(&s).iter().filter(|f| !used.contains(f)) {
+                let _ = fs::remove_file(f);
+            }
             Ok(0)
         },
         ..Command::BASE
@@ -122,6 +122,7 @@ pub const COMMANDS: &[Command] = &[
             opt(&["--address"], "<ip/prefijo>", "192.168.1.20/24"),
             opt(&["--gateway"], "<ip>", "puerta de enlace"),
             opt(&["--dns"], "<ip,ip>", "servidores DNS, IPv4 o IPv6; vacío, los de la red"),
+            opt(&["--everything"], "<on|off>", "todo internet pasa por la VPN, o solo la red a la que da acceso"),
         ],
         needs: &["nmcli"],
         run: edit,
@@ -361,6 +362,7 @@ fn status(bus: &Bus) -> Res<Value> {
                 "state": state(&uuid),
                 "user": data.iter().find(|p| p.0 == "username").map(|p| p.1.clone()).unwrap_or_default(),
                 "asksUser": asks,
+                "everything": !flag_of(s, "ipv4", "never-default", false),
                 "secured": s.contains_key("802-11-wireless-security"),
                 "ip": ip(s, "ipv4"),
                 "ipv6": ip(s, "ipv6"),
@@ -619,6 +621,18 @@ fn wait(bus: &Bus, running: &Path<'static>, reason: &Cell<u32>) -> Res {
     Err(if last == 1 { "la red no responde" } else { "no se ha podido conectar" }.into())
 }
 
+/// Whether it was active.
+fn down(bus: &Bus, uuid: &str) -> Res<bool> {
+    let mut was = false;
+    for path in active(bus) {
+        if bus.object(NM, path.clone()).get::<String>(ACTIVE, "Uuid").as_deref() == Some(uuid) {
+            nm(bus).call::<_, ()>(NM, "DeactivateConnection", (path,))?;
+            was = true;
+        }
+    }
+    Ok(was)
+}
+
 fn up(bus: &Bus, uuid: &str) -> Res {
     let (path, s) = saved(bus, uuid)?;
     let kind = field(&s, "connection", "type");
@@ -637,6 +651,14 @@ fn up(bus: &Bus, uuid: &str) -> Res {
             d.get::<u32>(DEVICE, "DeviceType") == Some(kind) && state > 20 && (bound.is_empty() || bound == name)
         };
         card = devices(bus)?.into_iter().find(fits).ok_or("no hay una tarjeta de red libre para esta conexión")?;
+    }
+    // The others are applied again; a VPN that is active is only refused.
+    if kind == "vpn" && down(bus, uuid)? {
+        let end = Instant::now() + Duration::from_secs(10);
+        let there = || active(bus).into_iter().any(|p| bus.object(NM, p).get::<String>(ACTIVE, "Uuid").as_deref() == Some(uuid));
+        while there() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
     let reason = if wanted.is_some() { watch(bus, &card)? } else { Rc::default() };
     let (running,): (Path<'static>,) = nm(bus).call(NM, "ActivateConnection", (path, card.clone(), Path::from("/")))?;
@@ -701,6 +723,12 @@ fn edit(a: Args) -> Res<i32> {
             set(&format!("{group}.ignore-auto-dns"), own.into());
         }
     }
+    if let Some(v) = a.value("--everything") {
+        let only = if on_off(v)? { "no" } else { "yes" };
+        for group in ["ipv4", "ipv6"] {
+            set(&format!("{group}.never-default"), only.into());
+        }
+    }
     if change.is_empty() {
         return Err("no hay nada que cambiar".into());
     }
@@ -710,7 +738,7 @@ fn edit(a: Args) -> Res<i32> {
     if !quiet_for(Duration::from_secs(300), "nmcli", &args) {
         return Err("NetworkManager no ha aceptado el cambio".into());
     }
-    let network = ["--method", "--dns"].iter().any(|o| a.value(o).is_some());
+    let network = ["--method", "--dns", "--everything"].iter().any(|o| a.value(o).is_some());
     let on = active(&bus).into_iter().any(|p| bus.object(NM, p).get::<String>(ACTIVE, "Uuid").as_ref() == Some(uuid));
     if network && on {
         up(&bus, uuid)?;
@@ -755,38 +783,36 @@ fn import(a: Args) -> Res<i32> {
     }
     let bus = Bus::system()?;
     let before: Vec<String> = connections(&bus).iter().map(|(_, s)| field(s, "connection", "uuid")).collect();
-    let mut temporary = None;
-    let file = if wireguard {
-        // The name of the file becomes the name of the network card, with its limits: 15 letters
-        // and no strange ones. The copy holds a private key, so only this user can read it.
-        let mut name: String = stem.chars().filter(|c| c.is_ascii_alphanumeric() || "_-".contains(*c)).take(12).collect();
-        if name.is_empty() {
-            name = "wg".into();
-        }
+    // The copy holds private keys, so only this user can read it.
+    let dir = runtime_file(&format!("vpn-{}", std::process::id()));
+    let clean = |t: &str, most: usize| -> String {
+        t.chars().filter(|c| c.is_ascii_alphanumeric() || "_-".contains(*c)).take(most).collect()
+    };
+    let (name, text) = if wireguard {
+        // The name of the file becomes the name of the network card, with its limits: 15 letters and no strange ones.
+        let name = Some(clean(&stem, 12)).filter(|n| !n.is_empty()).unwrap_or_else(|| "wg".into());
         let used = |n: &str| std::path::Path::new("/sys/class/net").join(n).exists();
         let free = (0..100).map(|i| if i == 0 { name.clone() } else { format!("{name}{i}") }).find(|n| !used(n)).unwrap_or(name);
-        let dir = runtime_file(&format!("vpn-{}", std::process::id()));
-        fs::create_dir(&dir).map_err(|e| fail(&dir, e))?;
-        let copy = dir.join(format!("{free}.conf"));
-        let written = {
-            use std::os::unix::fs::OpenOptionsExt;
-            let f = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&copy);
-            f.and_then(|mut f| f.write_all(text.as_bytes())).map_err(|e| fail(&copy, e))
-        };
-        temporary = Some(dir);
-        written.map(|()| copy)
+        (format!("{free}.conf"), text)
     } else {
-        Ok(std::path::absolute(&from).map_err(|e| fail(&from, e))?)
+        // NetworkManager keeps the certificates in files with the name of this one. Many are called `client.ovpn`, and the second
+        // one would write over those of the first.
+        let text = whole(&text, from.parent().unwrap_or(std::path::Path::new(".")))?;
+        (format!("{}-{:x}.ovpn", clean(&stem, 24), now_id()), text)
     };
+    let file = fs::create_dir(&dir).map_err(|e| fail(&dir, e)).and_then(|()| {
+        use std::os::unix::fs::OpenOptionsExt;
+        let copy = dir.join(name);
+        let f = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&copy);
+        f.and_then(|mut f| f.write_all(text.as_bytes())).map_err(|e| fail(&copy, e)).map(|()| copy)
+    });
     let kind = if wireguard { "wireguard" } else { "openvpn" };
     let done = file.and_then(|f| {
         let mut c = std::process::Command::new("nmcli");
         c.args(["connection", "import", "type", kind, "file"]).arg(&f).env("LC_ALL", "C");
         run_for(Duration::from_secs(300), c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()))
     });
-    if let Some(dir) = temporary {
-        let _ = fs::remove_dir_all(dir);
-    }
+    let _ = fs::remove_dir_all(dir);
     let done = done?;
     if !done.status.success() {
         let why = show(&done.stderr);
@@ -805,6 +831,80 @@ fn import(a: Args) -> Res<i32> {
         quiet("nmcli", &["connection", "down", "uuid", &uuid]);
     }
     answer(&json!({"uuid": uuid, "name": name}))
+}
+
+fn now_id() -> u128 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis())
+}
+
+/// The words of a line of OpenVPN, which can have quotes and comments.
+fn words(line: &str) -> Vec<String> {
+    let (mut out, mut word, mut quote, mut inside) = (vec![], String::new(), None, false);
+    let mut letters = line.trim().chars();
+    while let Some(c) = letters.next() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (None | Some('"'), '\\') => word.extend(letters.next()),
+            (None, '"' | '\'') => (quote, inside) = (Some(c), true),
+            (None, '#' | ';') if word.is_empty() && !inside => break,
+            (None, c) if c.is_whitespace() => {
+                if inside || !word.is_empty() {
+                    out.push(std::mem::take(&mut word));
+                }
+                inside = false;
+            }
+            _ => word.push(c),
+        }
+    }
+    if inside || !word.is_empty() {
+        out.push(word);
+    }
+    out
+}
+
+/// The configuration with the files that it names inside: whoever downloaded them will end up deleting them.
+fn whole(text: &str, folder: &std::path::Path) -> Res<String> {
+    const TEXTS: [&str; 6] = ["ca", "cert", "key", "tls-auth", "tls-crypt", "tls-crypt-v2"];
+    let mut out = String::new();
+    let mut block: Option<String> = None;
+    for line in text.trim_start_matches('\u{feff}').lines() {
+        let l = line.trim();
+        if let Some(end) = &block {
+            if l == end {
+                block = None;
+            }
+        } else if let Some(tag) = l.strip_prefix('<').and_then(|t| t.strip_suffix('>')) {
+            block = Some(format!("</{tag}>"));
+        } else {
+            let all = words(l);
+            let file = all.get(1).filter(|f| *f != "[inline]").map(|f| folder.join(f));
+            let kind = all.first().map(String::as_str).unwrap_or_default();
+            if let Some(f) = file.filter(|_| TEXTS.contains(&kind) || kind == "pkcs12") {
+                let missing = |_| format!("falta el archivo {}, que tiene que estar junto al de la VPN", f.display());
+                let bytes = fs::read(&f).map_err(missing)?;
+                if kind == "pkcs12" {
+                    let f = std::path::absolute(&f).map_err(|e| fail(&f, e))?;
+                    out += &format!("pkcs12 \"{}\"\n", f.display().to_string().replace('\\', "\\\\").replace('"', "\\\""));
+                    continue;
+                }
+                if let Some(way) = all.get(2).filter(|_| kind == "tls-auth") {
+                    out += &format!("key-direction {way}\n");
+                }
+                out += &format!("<{kind}>\n{}\n</{kind}>\n", show(&bytes).trim());
+                continue;
+            }
+        }
+        out += line;
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+/// The files that NetworkManager made for a connection when importing it. Those that the user has are not its own.
+fn keys_of(s: &Settings) -> Vec<std::path::PathBuf> {
+    let own = data().join("networkmanagement/certificates");
+    let all = s.get("vpn").map(|v| pairs(v, "data")).unwrap_or_default().into_iter().map(|p| std::path::PathBuf::from(p.1));
+    all.filter(|f| f.starts_with(&own) && !f.components().any(|c| c == std::path::Component::ParentDir)).collect()
 }
 
 fn login(a: Args) -> Res<i32> {
@@ -840,5 +940,28 @@ mod tests {
         assert_eq!(security(1, 0, 0x488), "sae");
         assert_eq!(security(1, 0x200, 0x288), "enterprise");
         assert_eq!(security(0, 0, 0x888), "open");
+    }
+
+    #[test]
+    fn words_of_openvpn() {
+        assert_eq!(words(r#"ca "mi ca.crt" # la de la oficina"#), ["ca", "mi ca.crt"]);
+        assert_eq!(words(r"key C:\\claves\ mias\\k.key"), ["key", r"C:\claves mias\k.key"]);
+        assert_eq!(words("tls-auth 'ta.key'\t1;"), ["tls-auth", "ta.key", "1;"]);
+        assert!(words("  ; ca x").is_empty() && words("").is_empty() && words("x ''") == ["x", ""]);
+    }
+
+    #[test]
+    fn a_vpn_does_not_depend_on_other_files() {
+        let dir = std::env::temp_dir().join(format!("liminal-vpn-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        for (f, t) in [("mi ca.crt", "CA\n"), ("ta.key", "TA"), ("todo.p12", "")] {
+            fs::write(dir.join(f), t).unwrap();
+        }
+        let text = "\u{feff}client\r\nca \"mi ca.crt\"\r\ntls-auth ta.key 1\n<cert>\nca otra.crt\n</cert>\nkey [inline]\nverb 3";
+        let expected = "client\n<ca>\nCA\n</ca>\nkey-direction 1\n<tls-auth>\nTA\n</tls-auth>\n<cert>\nca otra.crt\n</cert>\nkey [inline]\nverb 3\n";
+        assert_eq!(whole(text, &dir).unwrap(), expected);
+        assert_eq!(whole("pkcs12 todo.p12", &dir).unwrap(), format!("pkcs12 \"{}\"\n", dir.join("todo.p12").display()));
+        assert!(whole("cert no.crt", &dir).unwrap_err().starts_with("falta el archivo "));
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

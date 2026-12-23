@@ -15,6 +15,19 @@ StyledFlickable {
     clip: true
     contentHeight: contentColumn.implicitHeight + root.bottomContentPadding // Add some padding at the bottom
     implicitWidth: contentColumn.implicitWidth
+
+    // What has the keyboard is always in sight.
+    readonly property Item focused: Window.activeFocusItem
+    onFocusedChanged: {
+        for (let i = root.focused; i; i = i.parent) {
+            if (i !== contentColumn) continue;
+            const y = root.focused.mapToItem(root.contentItem, 0, 0).y;
+            const bottom = y + Math.min(root.focused.height, root.height - 48);
+            if (y < root.contentY + 12) root.contentY = Math.max(0, y - 24);
+            else if (bottom > root.contentY + root.height - 12) root.contentY = Math.min(root.contentHeight - root.height, bottom - root.height + 24);
+            return;
+        }
+    }
     
     ColumnLayout {
         id: contentColumn

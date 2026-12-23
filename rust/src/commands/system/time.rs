@@ -1,7 +1,13 @@
 //! Clock and time zones, through systemd-timedated.
 use crate::{cli::Command, util::*};
 use serde_json::{Value, json};
-use std::{collections::HashMap, fs, path::Path};
+use std::{
+    collections::HashMap,
+    fs,
+    io::{Read, Write},
+    os::fd::{AsRawFd, FromRawFd},
+    path::Path,
+};
 
 pub const COMMANDS: &[Command] = &[
     Command { name: "system time", about: "Zona horaria y estado del reloj, en JSON", run: |_| status(), ..Command::BASE },
@@ -19,6 +25,12 @@ pub const COMMANDS: &[Command] = &[
             let all = a.rest.iter().filter(|z| known(z)).map(|z| (z.clone(), json!(offset(z, epoch()))));
             answer(&Value::Object(all.collect()))
         },
+        ..Command::BASE
+    },
+    Command {
+        name: "system time watch",
+        about: "Escribe una línea cada vez que cambia la zona horaria o alguien pone el reloj en otra hora",
+        run: |_| watch(),
         ..Command::BASE
     },
     Command {
@@ -72,6 +84,75 @@ fn status() -> Res<i32> {
         "synchronized": service.get::<bool>(SERVICE, "NTPSynchronized").unwrap_or(false),
         "now": Wall::now().to_string(),
     }))
+}
+
+/// Without asking every so often: the kernel says when the clock jumps, and when `/etc/localtime` is another one.
+fn watch() -> Res<i32> {
+    let last_error = |what: &str| format!("{what}: {}", std::io::Error::last_os_error());
+    // SAFETY: both only create a descriptor, whose owner is the `File` from here on.
+    let mut folder = match unsafe { libc::inotify_init1(libc::IN_CLOEXEC | libc::IN_NONBLOCK) } {
+        n if n < 0 => return Err(last_error("inotify")),
+        n => unsafe { fs::File::from_raw_fd(n) },
+    };
+    // The folder: the link is replaced, not written.
+    let events = libc::IN_CREATE | libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE;
+    // SAFETY: the text ends in zero and the descriptor is ours.
+    if unsafe { libc::inotify_add_watch(folder.as_raw_fd(), c"/etc".as_ptr(), events) } < 0 {
+        return Err(last_error("/etc"));
+    }
+    // SAFETY: as above.
+    let mut clock = match unsafe { libc::timerfd_create(libc::CLOCK_REALTIME, libc::TFD_CLOEXEC | libc::TFD_NONBLOCK) } {
+        n if n < 0 => return Err(last_error("timerfd")),
+        n => unsafe { fs::File::from_raw_fd(n) },
+    };
+    let arm = |clock: &fs::File| -> Res {
+        // It never goes off by itself: it is only here to be cancelled when the clock is set.
+        // SAFETY: all zeros is a valid value, and the structure outlives the call.
+        let set = unsafe {
+            let mut far: libc::itimerspec = std::mem::zeroed();
+            far.it_value.tv_sec = epoch() + 100 * 365 * 86400;
+            libc::timerfd_settime(
+                clock.as_raw_fd(),
+                libc::TFD_TIMER_ABSTIME | libc::TFD_TIMER_CANCEL_ON_SET,
+                &far,
+                std::ptr::null_mut(),
+            )
+        };
+        if set < 0 { Err(last_error("timerfd")) } else { Ok(()) }
+    };
+    arm(&clock)?;
+    let mut out = std::io::stdout();
+    let mut zone = fs::read_link("/etc/localtime").ok();
+    loop {
+        let wait = |fd, events| libc::pollfd { fd, events, revents: 0 };
+        let mut all = [wait(folder.as_raw_fd(), libc::POLLIN), wait(clock.as_raw_fd(), libc::POLLIN), wait(out.as_raw_fd(), 0)];
+        // SAFETY: the list is given with its length.
+        if unsafe { libc::poll(all.as_mut_ptr(), all.len() as libc::nfds_t, -1) } < 0 {
+            match std::io::Error::last_os_error() {
+                e if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                e => return Err(format!("poll: {e}")),
+            }
+        }
+        if all[2].revents != 0 {
+            return Ok(0); // Nobody is reading any more.
+        }
+        let mut news = false;
+        if all[0].revents != 0 {
+            let _ = folder.read(&mut [0u8; 8192]);
+            let now = fs::read_link("/etc/localtime").ok();
+            news = now != zone;
+            zone = now;
+        }
+        if all[1].revents != 0 {
+            // It fails with ECANCELED, which is the news.
+            let _ = clock.read(&mut [0u8; 8]);
+            arm(&clock)?;
+            news = true;
+        }
+        if news && writeln!(out, "{}", json!({"zone": zone})).and_then(|()| out.flush()).is_err() {
+            return Ok(0);
+        }
+    }
 }
 
 fn known(zone: &str) -> bool {

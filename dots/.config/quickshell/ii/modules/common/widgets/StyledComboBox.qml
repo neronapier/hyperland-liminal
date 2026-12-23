@@ -19,6 +19,11 @@ ComboBox {
     implicitHeight: 40
     Layout.fillWidth: true
 
+    FocusOutline {
+        gap: 0
+        radius: root.buttonRadius
+    }
+
     background: Rectangle {
         radius: root.buttonRadius
         color: (root.down && !root.popup.visible) ? root.colBackgroundActive : root.hovered ? root.colBackgroundHover : root.colBackground

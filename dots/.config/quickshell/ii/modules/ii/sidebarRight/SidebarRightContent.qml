@@ -31,11 +31,13 @@ Item {
     Connections {
         target: GlobalStates
         function onSidebarRightOpenChanged() {
-            if (!GlobalStates.sidebarRightOpen) {
+            if (GlobalStates.sidebarRightOpen) root.forceActiveFocus(); // Tab begins at the top, not where it was the last time
+            else {
                 root.showWifiDialog = false;
                 root.showBluetoothDialog = false;
                 root.showAudioOutputDialog = false;
                 root.showAudioInputDialog = false;
+                root.showNightLightDialog = false;
             }
         }
     }

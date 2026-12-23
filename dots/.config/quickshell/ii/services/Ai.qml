@@ -235,7 +235,7 @@ Singleton {
             "none": [],
         }
     }
-    property list<var> availableTools: Object.keys(root.tools[models[currentModelId]?.api_format])
+    property list<var> availableTools: Object.keys(root.tools[models[currentModelId]?.api_format] ?? {})
     property var toolDescriptions: {
         "functions": Translation.tr("Commands, edit configs, search.\nTakes an extra turn to switch to search mode if that's needed"),
         "search": Translation.tr("Gives the model search capabilities (immediately)"),
@@ -296,7 +296,23 @@ Singleton {
         }),
     }
     property var modelList: Object.keys(root.models)
-    property var currentModelId: Persistent.states?.ai?.model || modelList[0]
+    /** On this computer or in the network of the house: nothing leaves for the internet. */
+    function isLocal(endpoint: string): bool {
+        const host = /^https?:\/\/(\[[\da-f:]+\]|[\w.-]+)(:\d+)?(\/|$)/i.exec(endpoint)?.[1].toLowerCase() ?? "";
+        if (host === "localhost" || /^\[(::1|f[cd][\da-f]{2}:.*|fe[89ab][\da-f]:.*)\]$/.test(host)) return true;
+        const parts = host.split(".");
+        if (parts.length !== 4 || !parts.every(n => /^\d{1,3}$/.test(n) && Number(n) < 256)) return false;
+        const [a, b] = parts.map(Number);
+        return a === 127 || a === 10 || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168);
+    }
+    /** With «Local only» nothing is sent outside, not even to the model that was in use before choosing it. */
+    function allowed(model: var): bool {
+        return model !== undefined && (Config.options.policies.ai !== 2 || root.isLocal(model.endpoint));
+    }
+    property var currentModelId: {
+        const wanted = Persistent.states?.ai?.model ?? "";
+        return root.allowed(root.models[wanted]) ? wanted : Object.keys(root.models).find(id => root.allowed(root.models[id])) ?? "";
+    }
 
     property var apiStrategies: {
         "openai": openaiApiStrategy.createObject(this),
@@ -488,7 +504,7 @@ Singleton {
         if (modelList.indexOf(modelId) !== -1) {
             const model = models[modelId]
             // See if policy prevents online models
-            if (Config.options.policies.ai === 2 && !/^https?:\/\/(localhost|127\.[\d.]+|\[::1\])(:\d+)?(\/|$)/i.test(model.endpoint)) {
+            if (!root.allowed(model)) {
                 root.addMessage(
                     Translation.tr("Online models disallowed\n\nControlled by `policies.ai` config option"),
                     root.interfaceRole
@@ -533,8 +549,8 @@ Singleton {
 
     function setApiKey(key) {
         const model = models[currentModelId];
-        if (!model.requires_key) {
-            root.addMessage(Translation.tr("%1 does not require an API key").arg(model.name), Ai.interfaceRole);
+        if (!model?.requires_key) {
+            root.addMessage(Translation.tr("%1 does not require an API key").arg(model?.name ?? Translation.tr("No model")), Ai.interfaceRole);
             return;
         }
         if (!key || key.length === 0) {
@@ -548,7 +564,7 @@ Singleton {
 
     function printApiKey() {
         const model = models[currentModelId];
-        if (model.requires_key) {
+        if (model?.requires_key) {
             const key = root.apiKeys[model.key_id];
             if (key) {
                 root.addMessage(Translation.tr("API key:\n\n```txt\n%1\n```").arg(key), Ai.interfaceRole);
@@ -556,7 +572,7 @@ Singleton {
                 root.addMessage(Translation.tr("No API key set for %1").arg(model.name), Ai.interfaceRole);
             }
         } else {
-            root.addMessage(Translation.tr("%1 does not require an API key").arg(model.name), Ai.interfaceRole);
+            root.addMessage(Translation.tr("%1 does not require an API key").arg(model?.name ?? Translation.tr("No model")), Ai.interfaceRole);
         }
     }
 
@@ -724,6 +740,10 @@ Singleton {
 
     property bool waitingForKeys: false
     function answer() {
+        if (!root.getModel()) {
+            root.addMessage(Translation.tr("There is no local model. Start Ollama, or add the address of your server in the configuration file."), root.interfaceRole);
+            return;
+        }
         if (!root.currentModelHasApiKey && !root.apiKeysLoaded) {
             root.waitingForKeys = true;
             KeyringStorage.fetchKeyringData();

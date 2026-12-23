@@ -8,16 +8,15 @@ RippleButton {
 
     property string buttonIcon
     property string buttonText
-    property bool keyboardDown: false
     property real size: 120
 
+    showFocus: false
     buttonRadius: (button.focus || button.down) ? size / 2 : Appearance.rounding.verylarge
-    colBackground: button.keyboardDown ? Appearance.colors.colSecondaryContainerActive : 
-        button.focus ? Appearance.colors.colPrimary : 
+    colBackground: button.focus ? Appearance.colors.colPrimary : 
         Appearance.colors.colSecondaryContainer
-    colBackgroundHover: Appearance.colors.colPrimary
+    colBackgroundHover: button.focus ? Appearance.colors.colPrimary : Appearance.colors.colSecondaryContainerHover
     colRipple: Appearance.colors.colPrimaryActive
-    property color colText: (button.down || button.keyboardDown || button.focus || button.hovered) ?
+    property color colText: (button.down || button.focus) ?
         Appearance.m3colors.m3onPrimary : Appearance.colors.colOnLayer0
 
     Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
@@ -26,20 +25,6 @@ RippleButton {
 
     Behavior on buttonRadius {
         animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-    }
-
-    Keys.onPressed: (event) => {
-        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            keyboardDown = true
-            button.clicked()
-            event.accepted = true;
-        }
-    }
-    Keys.onReleased: (event) => {
-        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            keyboardDown = false
-            event.accepted = true;
-        }
     }
 
     contentItem: MaterialSymbol {
@@ -51,8 +36,16 @@ RippleButton {
         text: buttonIcon
     }
 
-    StyledToolTip {
-        text: buttonText
+    // Only one is lit: the mouse takes the focus when it moves, not by being there when this opens.
+    HoverHandler {
+        property var last: null
+        onHoveredChanged: if (!hovered) last = null
+        onPointChanged: {
+            if (!hovered) return;
+            const at = point.scenePosition;
+            if (last && (last.x !== at.x || last.y !== at.y) && !button.focus) button.forceActiveFocus(Qt.MouseFocusReason);
+            last = at;
+        }
     }
 
 }

@@ -121,7 +121,7 @@ in_root bash -euc '
     ( cd "$p"
       runuser -u builder -- env SOURCE_DATE_EPOCH="$epoch" MAKEFLAGS="-j$(nproc)" makepkg -d --noconfirm
       # La licencia GPL/LGPL pide ofrecer el código fuente junto al binario.
-      [[ $p != @(darkly|breeze-plus|mpvpaper|quickshell) ]] || runuser -u builder -- makepkg -d --allsource --noconfirm
+      [[ $p != @(darkly|breeze-plus|mpvpaper|quickshell|sddm) ]] || runuser -u builder -- makepkg -d --allsource --noconfirm
     ) >"/build/logs/$p.log" 2>&1 &
     pids+=($!)
   done

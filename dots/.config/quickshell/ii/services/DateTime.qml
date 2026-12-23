@@ -10,6 +10,9 @@ import Quickshell.Io
  * A nice wrapper for date and time strings.
  */
 Singleton {
+    id: root
+    /** The time zone is another one, or the clock has jumped. */
+    signal changed()
     property var clock: SystemClock {
         id: clock
         precision: {
@@ -18,6 +21,22 @@ Singleton {
             return SystemClock.Minutes;
         }
     }
+
+    // The clock only looks at the time when a minute ends, and the engine keeps the time zone it started with.
+    Process {
+        id: watcher
+        running: true
+        command: ["liminal", "system", "time", "watch"]
+        stdout: SplitParser {
+            onRead: {
+                Date.timeZoneUpdated();
+                clock.enabled = false;
+                clock.enabled = true;
+                root.changed();
+            }
+        }
+    }
+
     property string time: Qt.locale().toString(clock.date, Config.options?.time.format ?? "hh:mm")
     property string shortDate: Qt.locale().toString(clock.date, Config.options?.time.shortDateFormat ?? "dd/MM")
     property string date: Qt.locale().toString(clock.date, Config.options?.time.dateWithYearFormat ?? "dd/MM/yyyy")

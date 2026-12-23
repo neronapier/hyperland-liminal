@@ -89,6 +89,8 @@ Slider {
         }
     }
 
+    FocusOutline { radius: Appearance.rounding.verysmall }
+
     MouseArea {
         anchors.fill: parent
         onPressed: (mouse) => mouse.accepted = false

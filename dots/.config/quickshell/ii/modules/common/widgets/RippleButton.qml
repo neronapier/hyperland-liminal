@@ -57,6 +57,31 @@ Button {
         easing.bezierCurve: Appearance?.animationCurves.standardDecel
     }
 
+    // The keyboard does the same as the mouse
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_Menu && root.altAction && root.altAction.length === 0) {
+            root.altAction();
+            event.accepted = true;
+        }
+        if (![Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)) return;
+        event.accepted = true;
+        if (event.isAutoRepeat) return;
+        if (root.downAction) root.downAction();
+        if (root.releaseAction) root.releaseAction();
+        root.click();
+    }
+
+    /** Space between the button and the line of the keyboard; negative where the edges are cut. */
+    property real focusGap: 2
+    property bool showFocus: true // False for those that already show it in their own way
+    FocusOutline {
+        parent: root.background?.parent ?? root
+        anchors.fill: root.background // Some buttons bring their own
+        target: root.showFocus ? root : null
+        gap: root.focusGap > 0 && root.toggled ? root.focusGap + 2 : root.focusGap // On its own color it would not be seen
+        radius: Math.min(height / 2, root.buttonEffectiveRadius + gap)
+    }
+
     MouseArea {
         anchors.fill: parent
         cursorShape: root.pointingHandCursor ? Qt.PointingHandCursor : Qt.ArrowCursor
