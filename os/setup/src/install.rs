@@ -336,25 +336,15 @@ fn user(a: &Answers) -> Res {
         &name,
         &lang,
         "XDG_RUNTIME_DIR=/tmp",
+        // The Plasma tool that sets the colours needs a screen, even one that is not there.
+        "QT_QPA_PLATFORM=offscreen",
         "dbus-run-session",
         "liminal",
         "install",
         "--force",
     ];
+    // It takes the keyboard from vconsole.conf.
     inside("runuser", &desktop)?;
-    let model = if a.model.is_empty() { "pc105" } else { &a.model };
-    if a.layout != "us" || !a.variant.is_empty() || model != "pc105" {
-        let file = Path::new(ROOT).join(format!("home/{}/.config/hypr/custom/general.lua", a.user));
-        let old = fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-        let (layout, variant, options) = keyboard(a);
-        // Written over the same file, which keeps its owner.
-        write(
-            &file,
-            &format!(
-                "{old}\nhl.config({{ input = {{ kb_model = \"{model}\", kb_layout = \"{layout}\", kb_variant = \"{variant}\", kb_options = \"{options}\" }} }})\n"
-            ),
-        )?;
-    }
     if a.autologin {
         put("etc/sddm.conf.d/autologin.conf", &format!("[Autologin]\nUser={}\nSession=hyprland\n", a.user))?;
     }

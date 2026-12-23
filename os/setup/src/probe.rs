@@ -82,7 +82,7 @@ pub fn look(device: &str, fs: &str, size: u64) -> Found {
     };
     let mut f = known(fs);
     if f.min_size != 0 && f.min_size.saturating_add(MIB) > size {
-        f = Found { min_size: 0, why: t("Está casi llena", "It is almost full"), ..f };
+        f = Found { min_size: 0, why: t("No le sobra espacio que se pueda quitar", "It has no spare space to give up"), ..f };
     }
     f
 }

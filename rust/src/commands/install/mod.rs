@@ -138,6 +138,9 @@ fn install(mut t: Tree, skip: &Skip, with_files: bool, with_setups: bool) -> Res
             if old_venv {
                 fs::remove_dir_all(&venv).map_err(|e| fail(&venv, e))?;
             }
+            if t.first && !skip.hyprland {
+                first_keyboard()?;
+            }
             write(&first_run_file(), "")?;
             if !t.blocked.is_empty() {
                 code = 1;
@@ -181,6 +184,33 @@ fn first_wallpaper() {
     if let Err(e) = done {
         println!("Aviso: no se han podido preparar los colores del fondo: {e}");
     }
+}
+
+/// The keyboard chosen for the system: a password may not be typed with another one.
+fn first_keyboard() -> Res {
+    let file = config().join("hypr/custom/general.lua");
+    let system = fs::read_to_string("/etc/vconsole.conf").unwrap_or_default();
+    match (fs::read_to_string(&file), keyboard(&system)) {
+        (Ok(old), Some(lua)) if !old.contains("kb_layout") => write(&file, format!("{old}\n{lua}")),
+        _ => Ok(()),
+    }
+}
+
+/// `None` if it is the default one, or if nobody has chosen any.
+fn keyboard(vconsole: &str) -> Option<String> {
+    let value = |key: &str| {
+        let v = vconsole.lines().find_map(|l| l.trim().strip_prefix(key)?.strip_prefix('=')).unwrap_or_default();
+        v.trim().trim_matches(['"', '\'']).to_owned()
+    };
+    let v = ["XKBMODEL", "XKBLAYOUT", "XKBVARIANT", "XKBOPTIONS"].map(value);
+    let [model, layout, variant, options] = &v;
+    let odd = v.iter().any(|v| v.contains(|c: char| !c.is_ascii_alphanumeric() && !"_-,:+()".contains(c)));
+    let default = layout == "us" && variant.is_empty() && options.is_empty() && ["", "pc105"].contains(&&**model);
+    (!layout.is_empty() && !odd && !default).then(|| {
+        format!(
+            "hl.config({{ input = {{ kb_model = \"{model}\", kb_layout = \"{layout}\", kb_variant = \"{variant}\", kb_options = \"{options}\" }} }})\n"
+        )
+    })
 }
 
 fn reload() {
@@ -310,4 +340,19 @@ fn restore_backup(t: &mut Tree, yes: bool) -> Res {
     }
     println!("Recuperados {n} archivos. La copia sigue en su sitio.");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn system_keyboard() {
+        let lua = keyboard("KEYMAP=la-latin1\nXKBMODEL=pc105\nXKBLAYOUT=\"latam\"\n").unwrap();
+        assert!(lua.contains(r#"kb_layout = "latam", kb_variant = "", kb_options = "" }"#));
+        assert!(keyboard("XKBLAYOUT=us,ru\nXKBVARIANT=,\nXKBOPTIONS=grp:alt_shift_toggle\n").is_some());
+        for none in ["", "KEYMAP=es\n", "XKBMODEL=pc105\nXKBLAYOUT=us\n", "XKBLAYOUT=es\"x\\y\n"] {
+            assert_eq!(keyboard(none), None);
+        }
+    }
 }
