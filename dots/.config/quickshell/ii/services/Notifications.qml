@@ -26,6 +26,7 @@ Singleton {
         })) ?? []
         property bool popup: false
         property bool isTransient: notification?.hints.transient ?? false
+        property bool onlyNow: notification?.hints["x-liminal-now"] ?? false // Not true after restarting: it is not kept
         property string appIcon: notification?.appIcon ?? ""
         property string appName: notification?.appName ?? ""
         property string body: notification?.body ?? ""
@@ -96,8 +97,20 @@ Singleton {
         NotifTimer {}
     }
 
+    // Versions before `x-liminal-now` kept these, and they would stay forever.
+    function speaksOfAnotherStart(notif) {
+        return notif.appIcon === "liminal-programas" && [
+            "Estás usando una copia anterior del sistema",
+            "You are using an earlier copy of the system",
+            "El último cambio se cortó",
+            "The last change was cut",
+            "El último cambio de programas quedó a medias",
+            "The last change of programs was cut halfway",
+        ].includes(notif.summary);
+    }
+
     function stringifyList(list) {
-        return JSON.stringify(list.map((notif) => notifToJSON(notif)), null, 2);
+        return JSON.stringify(list.filter((notif) => !notif.onlyNow).map((notif) => notifToJSON(notif)), null, 2);
     }
     
     onListChanged: {
@@ -277,7 +290,9 @@ Singleton {
         path: Qt.resolvedUrl(filePath)
         onLoaded: {
             const fileContents = notifFileView.text()
-            root.list = JSON.parse(fileContents).map((notif) => {
+            const saved = JSON.parse(fileContents);
+            const kept = saved.filter((notif) => !root.speaksOfAnotherStart(notif));
+            root.list = kept.map((notif) => {
                 return notifComponent.createObject(root, {
                     "notificationId": notif.notificationId,
                     "actions": [], // Notification actions are meaningless if they're not tracked by the server or the sender is dead
@@ -295,6 +310,8 @@ Singleton {
             root.list.forEach((notif) => {
                 maxId = Math.max(maxId, notif.notificationId)
             })
+
+            if (kept.length < saved.length) notifFileView.setText(stringifyList(root.list));
 
             console.log("[Notifications] File loaded")
             root.idOffset = maxId

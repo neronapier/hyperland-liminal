@@ -60,6 +60,7 @@ Item {
 
         SwipeView {
             id: swipeView
+            activeFocusOnTab: false
             Layout.topMargin: 10
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -68,8 +69,8 @@ Item {
             currentIndex: tabBar.currentIndex
 
             // Tabs
-            PomodoroTimer {}
-            Stopwatch {}
+            PomodoroTimer { enabled: SwipeView.isCurrentItem }
+            Stopwatch { enabled: SwipeView.isCurrentItem }
         }
     }
 }

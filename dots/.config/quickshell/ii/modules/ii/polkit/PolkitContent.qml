@@ -44,6 +44,7 @@ Item {
     WindowDialog {
         anchors.centerIn: parent
         backgroundWidth: 450
+        Keys.onEscapePressed: PolkitService.cancel() // From the buttons too
         show: false
         Component.onCompleted: {
             show = true
@@ -82,6 +83,7 @@ Item {
 
             Keys.onPressed: event => { // Esc to close
                 if (event.key === Qt.Key_Escape) {
+                    event.accepted = true;
                     PolkitService.cancel();
                 }
             }

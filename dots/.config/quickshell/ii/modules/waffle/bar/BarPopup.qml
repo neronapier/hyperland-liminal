@@ -108,6 +108,14 @@ Loader {
         Rectangle {
             id: realContent
             z: 1
+            focus: true
+
+            function moveFocus(forward) {
+                (popupWindow.contentItem.Window.activeFocusItem ?? realContent).nextItemInFocusChain(forward)?.forceActiveFocus(Qt.TabFocusReason);
+            }
+            Keys.onEscapePressed: root.close()
+            Keys.onDownPressed: moveFocus(true)
+            Keys.onUpPressed: moveFocus(false)
             anchors {
                 left: parent.left
                 right: parent.right

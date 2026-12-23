@@ -372,6 +372,7 @@ SettingPage {
             address.text = c.ip.addresses[0] ?? "";
             gateway.text = c.ip.gateway ?? "";
             dns.text = [...c.ip.dns, ...(c.ipv6?.dns ?? [])].join(", ");
+            everything.checked = c.everything;
             vpnUser.text = c.user;
             vpnSecret.text = "";
             options.open();
@@ -386,12 +387,11 @@ SettingPage {
             const args = ["liminal", "system", "network", "edit", c.uuid, "--auto", auto_.checked ? "on" : "off", "--dns", dns.text.split(/[\s,;]+/).filter(t => t).join(",")];
             if (!options.tunnel) args.push("--method", options.manual ? "manual" : "auto");
             if (!options.tunnel && options.manual) args.push("--address", address.text.trim(), "--gateway", gateway.text.trim());
+            if (c.kind === "vpn") args.push("--everything", everything.checked ? "on" : "off");
             if (c.asksUser && vpnUser.text.length > 0 && vpnSecret.text.length > 0) saving.ask(["liminal", "system", "network", "login", c.uuid, vpnUser.text], vpnSecret.text);
             saving.ask(args, null, () => {
                 options.close();
-                // The changes of address are applied when connecting again.
-                if (c.state === "connected") root.run(c.uuid, ["liminal", "system", "network", "up", c.uuid]);
-                else root.refresh();
+                root.refresh();
             });
         }
         SystemCommand {
@@ -415,6 +415,20 @@ SettingPage {
                 id: auto_
                 activeFocusOnTab: true
                 Accessible.name: Translation.tr("Connect automatically")
+            }
+        }
+        RowLayout {
+            visible: options.connection?.kind === "vpn"
+            Layout.fillWidth: true
+            StyledText {
+                Layout.fillWidth: true
+                text: Translation.tr("Use it for all the internet")
+                color: Appearance.colors.colOnSurface
+            }
+            StyledSwitch {
+                id: everything
+                activeFocusOnTab: true
+                Accessible.name: Translation.tr("Use it for all the internet")
                 FocusRing { radius: height / 2 }
             }
         }
@@ -438,7 +452,6 @@ SettingPage {
                 activeFocusOnTab: true
                 Accessible.name: Translation.tr("IP address by hand")
                 onToggled: options.manual = checked
-                FocusRing { radius: height / 2 }
             }
         }
         SettingField {

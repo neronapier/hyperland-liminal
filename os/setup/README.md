@@ -60,7 +60,8 @@ un argumento opcional: `liminal-setup data en`. Un idioma desconocido se trata c
 `parts`:[{`path`,`start`,`size`,`fs`,`label`,`os`,`min_size` (0 = no se puede encoger, y `why` dice por qué)}] con los huecos como `{"path":"","fs":"free",…}`}],
 `locales` [{`key`,`name`}], `zones` [{`key`,`lat`,`lon`,`country`}] (`country`: código de dos letras de `zone.tab`), `models`, `layouts` [{`key`,`name`,`variants`:[{`key`,`name`}]}],
 `bootloaders` y `filesystems` (listas de claves, `["limine","systemd-boot","grub"]`, solo con lo posible en ese equipo; los nombres y las
-descripciones los pone la ventana), `gpus` [{`name`,`driver`: `nvidia`|`nvidia-legacy`|`amd`|`intel`|`other`}], `packages` [{`key`,`name`,`about`,`size`,`default`}],
+descripciones los pone la ventana), `gpus` [{`name`,`driver`: `nvidia`|`nvidia-legacy`|`amd`|`intel`|`other`}], `packages` [{`key`,`name`,`about`,`download`,`size` (instalado),`default`}],
+`sizes` {`nvidia`,`games`,`letters`: {`download`,`size`}} (medidos a mano y aproximados; sin contar las actualizaciones que haya),
 `taken` (nombres que no puede tener el usuario nuevo: los de los usuarios y grupos del sistema).
 
 ## Sucesos de `run`
@@ -90,6 +91,18 @@ arranque (`/etc/mkinitcpio.conf.d/liminal.conf`) y se arranca con `splash`.
 Los menús nombran siempre `vmlinuz-linux` e `initramfs-linux.img`, que pacman sustituye al actualizar el núcleo. Unos «hooks» en
 `/etc/pacman.d/hooks` ponen al día el propio gestor; con GRUB, otro quita de `/etc/grub.d/10_linux` la palabra «Linux» que añade al nombre. Windows se arranca desde su propia partición EFI, en la que solo se
 escribe si en el modo manual se elige como partición de arranque; aun entonces, sin tocar sus archivos.
+
+### Si se corta a medias
+
+La partición de arranque nueva es lo primero que se formatea, y nace con Limine y un menú que solo dice que la instalación no terminó y qué
+hacer. Vale para los tres gestores. El gestor elegido se prepara aparte y sustituye a ese menú al final del todo (`Loader::finish`), con el
+sistema y los programas adicionales ya escritos en el disco: hasta entonces, un corte deja un disco que lo explica, nunca uno que parece bien y no
+arranca. En una partición compartida no se pone el aviso: nuestro gestor no entra en el menú del firmware hasta el final, y los demás
+sistemas arrancan como siempre.
+
+Al volver a instalar, `/etc/liminal-setup.pendiente` hace que la raíz a medias salga como «Liminal OS (sin terminar)»; al reemplazarla se reutiliza
+la partición de arranque que se creó justo delante. `EFI/liminal/pendiente`, en una compartida, dice que los archivos con nuestros nombres son
+de ese intento y no de otro Linux.
 
 ### Probar el reinicio en QEMU
 

@@ -2,6 +2,7 @@
 //! leave this program already encrypted.
 use super::{CHANGE, admin, admin_with};
 use crate::{
+    accounts,
     cli::{Args, Command, flag},
     util::*,
 };
@@ -237,19 +238,14 @@ fn remove(a: Args) -> Res<i32> {
     if *name == me() {
         return Err("no puedes borrar la cuenta que estás usando".into());
     }
-    let bus = Bus::system()?;
-    let accounts = bus.object(SERVICE, ROOT);
-    let (path,): (Path<'static>,) = accounts.call(SERVICE, "FindUserByName", (name.as_str(),))?;
-    let id = bus.object(SERVICE, path).get::<u64>(USER, "Uid").ok_or("esa cuenta ya no existe")?;
-    let busy =
-        fs::read_dir("/run/user").into_iter().flatten().flatten().any(|e| e.file_name().to_string_lossy() == id.to_string());
-    if busy {
+    // Before asking for the password; `liminal-admin` looks at it again.
+    let all = fs::read_to_string("/etc/passwd").map_err(|e| format!("/etc/passwd: {e}"))?;
+    let account = accounts::person(&all, name).ok_or("esa cuenta ya no existe")?;
+    if accounts::in_use(account.id) {
         return Err("esa cuenta tiene la sesión abierta: ciérrala antes".into());
     }
-    if autologin() == *name {
-        admin(&["autologin", "-"])?;
-    }
-    accounts.call::<_, ()>(SERVICE, "DeleteUser", (id as i64, a.flag("--files")))?;
+    // Not with AccountsService: it gives up if the account left some program running, and leaves its login screen behind.
+    admin(&["remove-user", name, if a.flag("--files") { "files" } else { "keep" }])?;
     Ok(0)
 }
 

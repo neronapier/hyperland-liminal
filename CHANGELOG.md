@@ -13,15 +13,20 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - La contraseña del Wi-Fi ya no queda a la vista de otros programas mientras se conecta.
 - El teclado en pantalla ya no necesita que tu usuario pueda leer todo lo que se teclea en el equipo.
 - Cerrar el aviso de contraseña ya no cuenta como intento fallido: diez avisos cerrados, incluso desde otra cuenta, dejaban al administrador sin poder entrar.
+- Un programa malicioso con tu cuenta ya no puede colar archivos en el sistema al volver a una copia, ni influir en los permisos de lo que se crea con tu contraseña de administrador.
+- Al eliminar una cuenta y conservar sus archivos, solo el administrador puede abrirlos.
 
 ### Liminal OS
 
 - Se prueba desde el USB sin instalar nada, con el escritorio completo.
 - Instalador propio, en español, con mapa, prueba de teclado y vista previa del disco antes y después. Puede compartir el disco con otro sistema, reemplazar una partición, borrar el disco o dejarte elegir las particiones, y cifrar el sistema.
 - Hasta que confirmas en el resumen no cambia nada. Avisa si Secure Boot está activado, si un disco está fallando o si vas a borrar el arranque de otro sistema.
+- Si la instalación se corta, el equipo lo dice al encender y explica qué hacer, en vez de quedarse a medias sin arrancar. Al repetirla se aprovecha la partición de arranque que ya se había creado.
+- Si otro programa tiene abierto el disco al instalar, el instalador espera; si no lo suelta, lo dice sin haber escrito nada.
+- Los programas adicionales enseñan lo que se descarga y lo que ocupan instalados; antes el tamaño instalado aparecía como descarga.
 - Menú de arranque, animación de inicio y pantalla de entrada con la misma imagen.
 - Cortafuegos activado de fábrica.
-- Clave de recuperación del disco cifrado: el instalador la enseña al terminar, con su código QR, y la guarda en una memoria USB. Abre el disco si olvidas la contraseña.
+- Clave de recuperación del disco cifrado: el instalador la enseña al terminar, con su código QR, y la guarda en una memoria USB, cuyo nombre sigue a la vista después de sacarla. Abre el disco si olvidas la contraseña.
 - Al encender, el equipo pide la contraseña del disco o la clave de recuperación hasta que una sea correcta, con el teclado elegido al instalar.
 - Las impresoras modernas, de red o USB, se añaden sin instalar controladores.
 - Necesita UEFI y Secure Boot desactivado. Las pruebas se han hecho en máquinas virtuales: faltan por probar en equipos físicos NVIDIA, los juegos, la suspensión, la hibernación, el Wi-Fi, el Bluetooth, las impresoras y los escáneres. Compartir el equipo con Windows no tiene soporte.
@@ -34,6 +39,7 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - Al actualizar Umbra, la interfaz nueva se estrena al cerrar la sesión y volver a entrar. Lo que hayas modificado se conserva.
 - Después de actualizar el núcleo, lo que conectes sigue funcionando hasta que reinicies.
 - Una descarga estropeada o un repositorio de Liminal OS que no responde ya no impiden instalar y actualizar lo demás.
+- Volver a una versión anterior del núcleo y actualizar después ya no falla.
 
 ### Configuración
 
@@ -41,6 +47,10 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - «Impresoras» permite añadirlas, probarlas, ver su cola y quitarlas. También hay páginas para el escáner y el cortafuegos.
 - Almacenamiento cambia la contraseña del disco cifrado y crea otra clave de recuperación. Un corte de luz a medias no deja el disco sin una clave que valga.
 - Energía permite hibernar: reserva el espacio en el disco y lo devuelve al desactivarlo. El botón solo sale en el menú de sesión si después se puede volver; antes salía siempre y no funcionaba.
+- Al volver de hibernar, algunos equipos con chipset Intel se reiniciaban a los pocos segundos y se perdía lo abierto. Ya no.
+- VPN de OpenVPN: dos perfiles con el mismo nombre ya no se pisan las claves, avisa si falta un archivo del perfil y puedes elegir si todo internet pasa por ella.
+- Eliminar una cuenta cierra lo que dejó abierto y borra también su fondo y sus colores de la pantalla de entrada. No deja eliminar al último administrador.
+- «Cambiar de usuario» vuelve al menú de sesión, y al regresar a tu sesión solo pide la contraseña una vez.
 - «Copias de seguridad»: tus carpetas, cifradas en un disco externo, cada hora, día o semana. Se recuperan archivos sueltos o todo.
 - «Firmware»: actualiza la placa, los discos y los accesorios cuyo fabricante publica en LVFS. Dice qué corrige cada versión y si pide reiniciar, comprueba la corriente e impide apagar o suspender mientras escribe. Avisa si Windows usa BitLocker. No envía informes si no lo pides.
 
@@ -70,6 +80,8 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 ### Corregido
 
 - `Alt+F4` cierra la ventana.
+- La pantalla de entrada vuelve a salir si una sesión se cierra a la fuerza; antes quedaba en negro.
+- El registro del arranque ya no crece sin límite.
 - El buscador encuentra las páginas de Configuración, y solo ofrece ejecutar una orden si empieza por `$` o es un programa que existe.
 - Las capturas se guardan en «Capturas de pantalla» si el sistema está en español. Las anteriores se quedan donde estaban.
 - La barra y los avisos dicen el nombre de cada programa, no su identificador.
@@ -85,7 +97,7 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - El diálogo del llavero no aparece al iniciar la sesión.
 - Al iniciar la sesión ya no se ve un instante en inglés, y el puntero espera a que esté la barra.
 - Una cuenta con el fondo o los colores dañados ya no impide que entren las demás.
-- Si la interfaz se cierra por un fallo, vuelve a abrirse sola en un momento, también con la pantalla bloqueada.
+- Si la interfaz se cierra por un fallo, vuelve a abrirse sola en un momento, también con la pantalla bloqueada. También si se queda sin conexión con la pantalla, y ya no sale una ventana en inglés para informar del fallo.
 - El chat de IA ya no mezcla dos respuestas y entiende las herramientas de los modelos en formato OpenAI y de Ollama.
 - El selector de fondos enseña también los vídeos, y sus miniaturas son correctas con la pantalla escalada.
 - Los errores salen en el idioma de la interfaz y sin mensajes internos.
@@ -108,6 +120,18 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - En portátiles con dos tarjetas, la barra ya no mantiene despierta la NVIDIA ni la despierta para leer su uso.
 - El nombre de la red Wi-Fi se ve también cuando no tiene salida a internet.
 - Cambiar de estilo de paneles con la pantalla bloqueada ya no deja la sesión sin pantalla de desbloqueo.
+- Al cambiar la zona horaria o la hora, todos los relojes y calendarios se ponen al día en el acto.
+- Todo se maneja con el teclado: Tab recorre los controles y enseña dónde está, Intro pulsa y Esc cierra también la música, los menús de la bandeja y los avisos de contraseña. Tab ya no se escribe en los campos de Configuración ni se sale de los diálogos.
+- IA «Solo local»: admite un servidor de tu red, y nada sale a internet aunque antes usaras un modelo en línea. Si el servidor no responde, lo dice sin culpar a internet.
+- Menú de sesión: solo se resalta un botón, el del teclado o el del ratón.
+- La barra ya no repite el nombre del programa cuando la ventana se llama igual.
+- Cerrar una ventana con la vista general abierta ya no cierra a veces la barra y los paneles.
+- El aviso de que usas una copia anterior del sistema desaparece al volver al de siempre, también si lo guardó una versión anterior.
+- Paneles Waffle: Tab enseña dónde está, Intro pulsa, y los menús se recorren con las flechas y se cierran con Esc. En el menú de apagado se ve la opción elegida.
+- Paneles Waffle: volver a pulsar Super mientras se cierra el menú Inicio lo abre otra vez, y ya no sale una casilla vacía por un programa que no está.
+- En Cámara e Imágenes, Espacio e Intro pulsan el botón elegido con Tab en vez de hacer otra foto o pasar de imagen.
+- La tabla de elementos sale en español.
+- Traductor: se ven los botones de copiar, buscar, pegar y borrar, y «Automático» traduce al idioma de la interfaz en vez de devolver el mismo texto.
 
 ### Atajos y velocidad
 

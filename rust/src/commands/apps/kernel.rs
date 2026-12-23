@@ -292,6 +292,20 @@ pub fn sweep_lent() {
     }
 }
 
+/// What pacman has to write over if it brings again a kernel whose modules were lent: they belong to no package.
+pub fn lent() -> Vec<String> {
+    lent_in(Path::new("/"), noted().map(|p| p.version).as_deref())
+}
+
+fn lent_in(root: &Path, kept: Option<&str>) -> Vec<String> {
+    let folders = fs::read_dir(root.join("usr/lib/modules")).into_iter().flatten().flatten();
+    let ours = folders.filter_map(|f| {
+        let version = f.file_name().into_string().ok()?;
+        (f.path().join(LENT).is_file() || kept == Some(&version)).then_some(version)
+    });
+    ours.filter(|v| !hibernation::installed(root, v)).map(|v| format!("usr/lib/modules/{v}/*")).collect()
+}
+
 /// Someone has got to their desktop. Where there is none, it is enough with a session.
 fn in_use() -> bool {
     let graphical = fs::canonicalize("/etc/systemd/system/default.target")
@@ -380,6 +394,9 @@ fn modules() -> Res {
     let Some(p) = noted().filter(|p| on_previous() && p.version == running) else { return Ok(()) };
     let to = Path::new(MODULES).join(&running);
     link(&Path::new(STORE).join("modules"), &to, p.changing, &[]).map_err(|e| fail(&to, e))?;
+    if !hibernation::installed(Path::new("/"), &running) {
+        write(&to.join(LENT), "")?;
+    }
     // Its generator has already tried, without modules, and the startup would wait a minute and a half for it.
     if Path::new("/run/systemd/generator/dev-zram0.swap").exists() {
         run("modprobe", &["zram"])?;
@@ -453,6 +470,24 @@ mod tests {
         for bad in ["", "..", "a/b"] {
             assert_eq!(Previous::read(&json!({ "version": bad, "options": "" })), None);
         }
+    }
+
+    #[test]
+    fn lent_folders() {
+        let root = std::env::temp_dir().join(format!("liminal-lent-{}", std::process::id()));
+        let folder = |v: &str, f: &str| write(&root.join("usr/lib/modules").join(v).join(f), "linux").unwrap();
+        for v in ["7.1", "7.2", "7.3", "7.4"] {
+            folder(v, "pkgbase");
+        }
+        folder("7.1", LENT);
+        folder("7.3", LENT);
+        // This one came back with its package.
+        write(&root.join("var/lib/pacman/local/linux-7.3-1/files"), "%FILES%\nusr/lib/modules/7.3/vmlinuz\n").unwrap();
+        assert_eq!(lent_in(&root, None), ["usr/lib/modules/7.1/*"]);
+        let mut both = lent_in(&root, Some("7.4"));
+        both.sort();
+        assert_eq!(both, ["usr/lib/modules/7.1/*", "usr/lib/modules/7.4/*"]);
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

@@ -9,6 +9,18 @@ MouseArea {
 
     property real radius: Looks.radius.medium
     hoverEnabled: true
+    activeFocusOnTab: true
+    readonly property bool visualFocus: activeFocus // A click does not give it
+    signal chosen() // With the keyboard
+
+    Keys.onReturnPressed: root.chosen()
+    Keys.onEnterPressed: root.chosen()
+    Keys.onSpacePressed: root.chosen()
+
+    WFocusOutline {
+        target: root
+        radius: root.radius
+    }
 
     property color colBackground: ColorUtils.transparentize(Looks.colors.bg2)
     property color colBackgroundHover: Looks.colors.bg2Hover

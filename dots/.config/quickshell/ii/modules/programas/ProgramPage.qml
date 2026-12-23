@@ -36,6 +36,10 @@ StyledFlickable {
         root.reload();
     }
     Component.onCompleted: back.forceActiveFocus()
+    /** It has been decided not to install it. */
+    function installDeclined() {
+        installButton.forceActiveFocus(installButton.reached ? Qt.TabFocusReason : Qt.OtherFocusReason);
+    }
     Connections {
         target: Programs
         function onChanged() { root.reload(); }
@@ -132,6 +136,8 @@ StyledFlickable {
                     onClicked: root.entry.execute()
                 }
                 SettingButton {
+                    id: installButton
+                    property bool reached: false // With the keyboard
                     visible: !root.installed
                     primary: true
                     implicitHeight: 40
@@ -139,6 +145,7 @@ StyledFlickable {
                     buttonText: root.working ? Translation.tr("Installing…") : Translation.tr("Install")
                     enabled: !Programs.busy
                     onClicked: {
+                        installButton.reached = installButton.visualFocus;
                         root.forceActiveFocus(); // The button is turned off, and the keyboard would jump to the next thing
                         root.installAsked(root.info);
                     }

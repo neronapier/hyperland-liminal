@@ -10,23 +10,9 @@ WTextButton {
     implicitHeight: 40
     horizontalPadding: 5
 
-    property bool keyboardDown: false
+    focusOutline: false // It has its own, always visible
     property alias focusRingRadius: focusRing.radius
-    fgColor: (root.pressed || root.keyboardDown) ? Looks.darkColors.fg1 : Looks.darkColors.fg
-
-    Keys.onPressed: event => {
-        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            keyboardDown = true;
-            event.accepted = true;
-        }
-    }
-    Keys.onReleased: event => {
-        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            keyboardDown = false;
-            root.clicked();
-            event.accepted = true;
-        }
-    }
+    fgColor: root.pressed ? Looks.darkColors.fg1 : Looks.darkColors.fg
 
     contentItem: Item {
         id: contentItem

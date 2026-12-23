@@ -16,7 +16,10 @@ ColumnLayout {
     property string computer
     /** The disk that is being installed, where it can't be saved. */
     property string disk
+    /** The name of the drive where it is. It goes on being said when it is taken out. */
     property string savedIn
+    /** While that drive is still connected: another one can take its place with the same id. */
+    property string savedDrive
     property string savedAs
     property bool out: false
     property string error
@@ -29,7 +32,7 @@ ColumnLayout {
         if (root.visible && root.key.length > 0 && !list.busy) list.ask(["liminal", "system", "encryption", "drives", ...root.not]);
     }
     function reset() {
-        root.savedIn = root.savedAs = root.error = "";
+        root.savedIn = root.savedDrive = root.savedAs = root.error = "";
         qr.result = null;
         if (root.key.length > 0) qr.ask(["liminal", "system", "encryption", "qr"], root.key);
         root.look();
@@ -40,12 +43,24 @@ ColumnLayout {
     spacing: 16
 
     SystemCommand { id: qr }
-    SystemCommand { id: list }
+    SystemCommand {
+        id: list
+        onDone: result => {
+            const there = id => (result ?? []).some(d => d.id === id);
+            if (!there(root.savedDrive)) {
+                root.savedDrive = "";
+                root.out = false; // It is already out
+            }
+            if (!there(save.drive))
+                root.error = ""; // It was about one that is no longer there
+        }
+    }
     SystemCommand {
         id: save
         property string drive
         onDone: result => {
-            root.savedIn = save.drive;
+            root.savedDrive = save.drive;
+            root.savedIn = result?.name || Translation.tr("USB drive");
             root.savedAs = result?.file ?? "";
             root.out = result?.out ?? false;
             root.error = "";
@@ -116,7 +131,27 @@ ColumnLayout {
 
     ColumnLayout {
         Layout.fillWidth: true
+        Layout.fillHeight: false // Empty, it would push away what is below
         spacing: 6
+        RowLayout {
+            visible: root.savedIn.length > 0
+            Layout.fillWidth: true
+            Layout.minimumHeight: 36
+            spacing: 10
+            MaterialSymbol {
+                text: "check_circle"
+                fill: 1
+                iconSize: 22
+                color: Appearance.colors.colPrimary
+            }
+            StyledText {
+                Layout.fillWidth: true
+                text: (root.out ? Translation.tr("Saved in %1 as «%2». You can take it out.") : Translation.tr("Saved in %1 as «%2»")).arg(root.savedIn).arg(root.savedAs)
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: Appearance.colors.colOnSurface
+            }
+        }
         RowLayout {
             visible: root.drives.length === 0 && root.savedIn.length === 0
             Layout.fillWidth: true
@@ -135,32 +170,27 @@ ColumnLayout {
             }
         }
         Repeater {
-            model: ScriptModel { values: root.drives; objectProp: "id" }
+            model: ScriptModel { values: root.drives.filter(d => d.id !== root.savedDrive); objectProp: "id" }
             RowLayout {
                 id: drive
                 required property var modelData
-                readonly property bool saved: root.savedIn === modelData.id
                 readonly property string name: modelData.name || modelData.model || Translation.tr("USB drive")
                 Layout.fillWidth: true
                 Layout.minimumHeight: 36
                 spacing: 10
                 MaterialSymbol {
-                    text: drive.saved ? "check_circle" : "usb"
-                    fill: drive.saved ? 1 : 0
+                    text: "usb"
                     iconSize: 22
-                    color: drive.saved ? Appearance.colors.colPrimary : Appearance.colors.colOnSurfaceVariant
+                    color: Appearance.colors.colOnSurfaceVariant
                 }
                 StyledText {
                     Layout.fillWidth: true
-                    text: !drive.saved ? drive.name
-                        : root.out ? Translation.tr("Saved in %1 as «%2». You can take it out.").arg(drive.name).arg(root.savedAs)
-                        : Translation.tr("Saved in %1 as «%2»").arg(drive.name).arg(root.savedAs)
+                    text: drive.name
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                     color: Appearance.colors.colOnSurface
                 }
                 SettingButton {
-                    visible: !drive.saved
                     symbol: "save"
                     buttonText: Translation.tr("Save here")
                     enabled: !save.busy

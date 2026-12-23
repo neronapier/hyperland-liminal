@@ -7,6 +7,9 @@ hl.env("ELECTRON_OZONE_PLATFORM_HINT", "auto")
 local xdg_data_dirs_old = os.getenv("XDG_DATA_DIRS") or ""
 hl.env("XDG_DATA_DIRS", home_dir .. "/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/local/share:/usr/share:" .. xdg_data_dirs_old)
 
+-- When a window of the interface fails, no window in English to report it: systemd keeps what happened (`coredumpctl`)
+hl.env("QS_DISABLE_CRASH_HANDLER", "1")
+
 -- Themes
 hl.env("QT_QPA_PLATFORM", "wayland;xcb")
 hl.env("QT_QPA_PLATFORMTHEME", "kde")

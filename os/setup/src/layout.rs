@@ -13,6 +13,8 @@ const SWAP_TYPE: &str = "0657FD6D-A4AB-43C4-84E5-0933C84B4F4F";
 const DATA_TYPE: &str = "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7";
 /// The kernel, its images and the boot loader.
 const MIN_BOOT: u64 = 300 * MIB;
+const MIN_CACHE: u64 = 4 << 30;
+const EFI_NAME: &str = "Liminal EFI";
 const FOLDERS: [&str; 3] = ["/boot", "/efi", "/boot/efi"];
 
 /// What a partition will be for.
@@ -42,7 +44,7 @@ impl Use {
     /// Type and name of its partition in the table.
     fn kind(&self) -> (&'static str, &'static str) {
         match self.fs.as_str() {
-            "fat32" if FOLDERS.contains(&self.mount.as_str()) => (ESP_TYPE, "Liminal EFI"),
+            "fat32" if FOLDERS.contains(&self.mount.as_str()) => (ESP_TYPE, EFI_NAME),
             "fat32" => (DATA_TYPE, ""),
             "swap" => (SWAP_TYPE, "Liminal swap"),
             _ if self.mount == "/" => (ROOT_TYPE, "Liminal OS"),
@@ -57,6 +59,14 @@ impl Slot {
     }
     pub fn formats(&self) -> bool {
         self.used.as_ref().is_some_and(|u| u.format)
+    }
+    /// The boot partition, now `b`, that an installation of ours created just before `root` and that starts nothing: it was cut
+    /// before ending, or the system it names is gone.
+    fn left_behind(&self, b: &Part, root: &Part, all: &[Part]) -> bool {
+        let gone = |id: &String| !all.iter().any(|p| p.uuid.eq_ignore_ascii_case(id));
+        self.rest.contains(&format!("name=\"{EFI_NAME}\""))
+            && self.start + self.size == root.start
+            && (b.fs.is_empty() || b.found.unfinished || b.found.starts.as_ref().is_some_and(gone))
     }
 }
 
@@ -125,7 +135,8 @@ impl Layout {
                 let start = old.start.next_multiple_of(MIB);
                 let size = end.saturating_sub(start);
                 // The boot partition of what is replaced is no use to anyone, and it could be the first one that the computer finds.
-                match l.slots.iter_mut().find(|s| s.size >= ESP - 2 * MIB && s.old.as_ref().is_some_and(|b| b.started(&old))) {
+                let useless = |s: &Slot| s.old.as_ref().is_some_and(|b| b.started(&old) || s.left_behind(b, &old, &disk.parts));
+                match l.slots.iter_mut().find(|s| s.size >= ESP - 2 * MIB && useless(s)) {
                     Some(boot) if size >= MIN - 2 * MIB => {
                         boot.used = Some(esp_use());
                         l.create(start, size, root_use(a))?;
@@ -369,7 +380,7 @@ impl Layout {
             if u.mount.is_empty() || u.mount == "swap" {
                 continue;
             }
-            check_folder(u)?;
+            check_folder(u, s.size)?;
             if seen.contains(&&u.mount) {
                 return err(
                     &format!("hay dos particiones para {}", u.mount),
@@ -596,7 +607,9 @@ impl Layout {
                 "The boot files of Windows are erased: Windows will not start.",
             ));
         }
-        let needed = |p: &Part| p.found.boots && p.found.os.is_empty() && !self.deleted.iter().any(|d| p.started(d));
+        let needed = |p: &Part| {
+            p.found.boots && !p.found.unfinished && p.found.os.is_empty() && !self.deleted.iter().any(|d| p.started(d))
+        };
         if lost.iter().any(|p| needed(p)) {
             let closed = |p: &Part| ["crypto_LUKS", "LVM2_member"].contains(&p.fs.as_str());
             let others = left().filter(|p| closed(p) || (!p.found.os.is_empty() && !windows(p)));
@@ -687,13 +700,20 @@ impl Slot {
     }
 }
 
-fn check_folder(u: &Use) -> Res {
+fn check_folder(u: &Use, size: u64) -> Res {
     let m = u.mount.as_str();
     let clean = m == "/" || (m.starts_with('/') && m[1..].split('/').all(|p| !p.is_empty() && p != "." && p != ".."));
     if !clean || m.len() > 200 || m.chars().any(|c| c.is_control() || c.is_whitespace() || "\\\"'#".contains(c)) {
         return Err(t(
             &format!("«{m}» no vale como carpeta: escríbela entera, como «/home», sin espacios"),
             &format!("“{m}” is not a valid folder: write all of it, like “/home”, without spaces"),
+        ));
+    }
+    // What each update downloads goes there.
+    if ["/var", "/var/cache", "/var/cache/pacman", "/var/cache/pacman/pkg"].contains(&m) && size < MIN_CACHE {
+        return Err(t(
+            &format!("{m} necesita {}: ahí se guarda lo que descarga cada actualización", gib(MIN_CACHE)),
+            &format!("{m} needs {}: what each update downloads is kept there", gib(MIN_CACHE)),
         ));
     }
     let top = format!("/{}", m[1..].split('/').next().unwrap_or_default());
@@ -854,6 +874,7 @@ mod tests {
             (json!([boot(), create(G, 25 * G, "fat32", "/")]), "limine"),
             (json!([boot(), create(G, 25 * G, "ntfs", "/")]), "limine"),
             (json!([boot(), root(), root()]), "limine"),
+            (json!([boot(), root(), create(30 * G, G, "ext4", "/var")]), "limine"),
             (json!([boot(), root(), create(30 * G, 25 * G, "btrfs", "/home")]), "limine"),
             (json!([boot(), root(), create(30 * G, G, "btrfs", "/usr/local")]), "limine"),
             (json!([boot(), root(), create(30 * G, G, "btrfs", "/a/../etc")]), "limine"),
@@ -914,6 +935,28 @@ mod tests {
         };
         assert_eq!(replaced("ab-1"), ("/dev/vdb1".into(), 4, false));
         assert_eq!(replaced("cd-2").1, 5);
+        // The one that a cut installation left before its root, even without a file system, and only that one.
+        let cut = |change: &dyn Fn(&mut Part), name: &str| {
+            let mut d = windows();
+            let start = d.layout.rows[2].start + 2 * G;
+            (d.layout.rows[2].start, d.parts[2].start) = (start, start);
+            d.layout.rows[2].size -= 2 * G;
+            d.parts[2].size -= 2 * G;
+            let root = d.layout.rows[2].start;
+            d.layout.rows.remove(1);
+            d.parts.remove(1);
+            (d.layout.rows[0].start, d.layout.rows[0].size) = (root - G, G);
+            (d.parts[0].start, d.parts[0].size) = (root - G, G);
+            d.layout.rows[0].rest = format!("type={ESP_TYPE}, uuid=57D791C0, name=\"{name}\"");
+            change(&mut d.parts[0]);
+            let l = Layout::build(&sample(json!({"mode":"replace","part":"/dev/vdb3"})), &d).unwrap();
+            l.esp().unwrap().0.path.clone()
+        };
+        assert_eq!(cut(&|p| p.found.unfinished = true, EFI_NAME), "/dev/vdb1");
+        assert_eq!(cut(&|p| p.fs.clear(), EFI_NAME), "/dev/vdb1");
+        assert_eq!(cut(&|p| p.found.starts = Some("gone-1".into()), EFI_NAME), "/dev/vdb1");
+        assert_ne!(cut(&|p| p.found.unfinished = true, "EFI system partition"), "/dev/vdb1");
+        assert_ne!(cut(&|_| {}, EFI_NAME), "/dev/vdb1");
         // A partition of which another system starts.
         let shared = |taken: &[&'static str], loader: &str| {
             let mut d = windows();

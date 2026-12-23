@@ -532,7 +532,13 @@ fn notice() -> Res<i32> {
         );
         ("copies", "critical", say("El último cambio se cortó", "The last change was cut"), text)
     } else if cut {
-        let text = say("Termínalo o vuelve a como estaba antes.", "Finish it, or go back to how it was before.");
+        // Without Btrfs there are no copies, and nowhere to go back to.
+        let before = root::pending().or_else(|| known.get("cut").cloned()).unwrap_or_default()["copy"].clone();
+        let text = if known["copies"].as_array().is_some_and(|all| all.iter().any(|c| c["id"].is_string() && c["id"] == before)) {
+            say("Termínalo o vuelve a como estaba antes.", "Finish it, or go back to how it was before.")
+        } else {
+            say("Ábrelo para terminarlo.", "Open it to finish it.")
+        };
         (
             "copies",
             "critical",
@@ -572,7 +578,12 @@ fn notice() -> Res<i32> {
     };
     let mut c = process::Command::new("notify-send");
     let open = format!("--action=open={}", say("Abrir", "Open"));
-    c.args(["-u", urgency, "-i", "liminal-programas", "-a", &say("Programas", "Programs"), &open, &title, &text]);
+    c.args(["-u", urgency, "-i", "liminal-programas", "-a", &say("Programas", "Programs"), &open]);
+    if page == "copies" {
+        // It speaks of this start: after another one it would be a lie.
+        c.arg("--hint=boolean:x-liminal-now:true");
+    }
+    c.args([&title, &text]);
     let answer = run_for(Duration::from_secs(3600), c.stdout(process::Stdio::piped()).stdin(process::Stdio::null()))?;
     if String::from_utf8_lossy(&answer.stdout).trim() == "open" {
         return super::launch::window("programas.qml", "programs", "LIMINAL_APPS_PAGE", page);

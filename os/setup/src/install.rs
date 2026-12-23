@@ -214,12 +214,13 @@ fn steps(a: &Answers, recovery: &mut String) -> Res {
     step(25.0);
     clean(a)?;
     boot::kernel(&l, &volumes)?;
-    boot::loader(a, &l, &volumes, &disks)?;
+    let loader = boot::loader(a, &l, &volumes, &disks)?;
     if more {
         step(100.0);
         extras::install(a)?;
     }
-    cmd("sync", &["-f", ROOT]).map(drop)
+    // The last thing: until here, the disk says that the installation did not end.
+    loader.finish()
 }
 
 fn disk(a: &Answers, l: &Layout, recovery: &mut String) -> Res<Vec<partition::Volume>> {
@@ -237,13 +238,14 @@ fn disk(a: &Answers, l: &Layout, recovery: &mut String) -> Res<Vec<partition::Vo
             log(&e);
             recovery.clear();
             warn(t(
-                "No se ha creado la clave de recuperación del disco. Créala en Ajustes, Almacenamiento, después de reiniciar.",
+                "No se ha creado la clave de recuperación del disco. Créala en Configuración, Almacenamiento, después de reiniciar.",
                 "The recovery key of the disk was not created. Create it in Settings, Storage, after restarting.",
             ));
             break;
         }
     }
     partition::mount(&volumes)?;
+    boot::begin(l)?;
     Ok(volumes)
 }
 
@@ -255,6 +257,12 @@ fn copy(image: &str) -> Res {
     job.run().map(drop).map_err(|e| {
         if let Err(cancelled) = sys::check_cancel() {
             return cancelled;
+        }
+        if e.contains("No space left on device") {
+            return t(
+                "el sistema no cabe en las particiones elegidas; hazlas más grandes",
+                "the system does not fit in the chosen partitions; make them larger",
+            );
         }
         let what = t(
             "no se pudo copiar el sistema; puede que el USB esté dañado o el disco falle",

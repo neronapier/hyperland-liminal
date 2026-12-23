@@ -11,7 +11,7 @@ use std::{
 };
 
 const TOP: &str = "/run/liminal/swap-disk";
-const NOTE: &str = "# Escrito por Liminal OS al activar la hibernación (Ajustes, Energía).\n";
+const NOTE: &str = "# Escrito por Liminal OS al activar la hibernación (Configuración, Energía).\n";
 
 type Res<T = ()> = Result<T, String>;
 

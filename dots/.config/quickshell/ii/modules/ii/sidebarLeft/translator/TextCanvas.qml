@@ -14,7 +14,7 @@ Rectangle {
     property var inputTextArea: isInput ? inputLoader.item : undefined
     readonly property string displayedText: isInput ? inputLoader.item.text : 
         root.text.length > 0 ? outputLoader.item.text : ""
-    default property alias actionButtons: actions.data
+    default property alias actionButtons: actions.groupData
     Layout.fillWidth: true
     implicitHeight: Math.max(150, inputColumn.implicitHeight)
     color: Appearance.colors.colLayer2
@@ -42,6 +42,8 @@ Rectangle {
                 padding: 15
                 background: null
                 onTextChanged: root.inputTextChanged()
+                Keys.onTabPressed: inputTextArea.nextItemInFocusChain(true)?.forceActiveFocus(Qt.TabFocusReason)
+                Keys.onBacktabPressed: inputTextArea.nextItemInFocusChain(false)?.forceActiveFocus(Qt.BacktabFocusReason)
             }
         }
 

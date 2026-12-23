@@ -48,7 +48,8 @@ Scope {
             Connections {
                 target: GlobalStates
                 function onSidebarRightOpenChanged() {
-                    if (!GlobalStates.sidebarRightOpen) content.close();
+                    if (GlobalStates.sidebarRightOpen) content.open();
+                    else content.close();
                 }
             }
 

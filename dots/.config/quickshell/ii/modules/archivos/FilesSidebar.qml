@@ -87,12 +87,11 @@ Item {
             const p = mapToItem(root, event.x, event.y);
             root.menu(info, p.x, p.y);
         }
-        Keys.onReturnPressed: click()
-        Keys.onEnterPressed: click()
+        focusGap: 0
 
         Rectangle {
             anchors.fill: parent
-            visible: place.visualFocus || place.dropHere
+            visible: place.dropHere
             radius: Appearance.rounding.small
             color: "transparent"
             border.width: 2

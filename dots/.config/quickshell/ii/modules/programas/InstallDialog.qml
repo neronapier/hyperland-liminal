@@ -9,11 +9,15 @@ SettingDialog {
     id: root
     property var packages: []
     property var plan: null
+    property bool agreed: false
+    signal declined()
+    onClosed: if (!root.agreed) root.declined()
 
     /** Installs straight away, unless there is something to say first. */
     function ask(packages: var) {
         root.packages = packages;
         root.plan = null;
+        root.agreed = false;
         command.ask(["liminal", "apps", "plan", "install", ...packages], undefined, plan => {
             root.plan = plan;
             if (plan.update && plan.updated > 0) root.open();
@@ -25,6 +29,7 @@ SettingDialog {
     description: Translation.tr("%1 needs newer versions of parts of the system. Mixing old and new ones breaks things, so everything is updated at once.").replace("%1", Programs.titleOf(root.packages))
     acceptText: Translation.tr("Update and install")
     onAccepted: {
+        root.agreed = true;
         root.close();
         Programs.install(root.packages, true);
     }

@@ -76,6 +76,7 @@ Rectangle {
 
     Popup {
         id: categoryFolderPopup
+        focus: true
         // I don't even know what the fuck is going on at this point
         // I hate point mapping
         property point originPoint: categoryOpenButtonLoader.mapToItem(root, categoryOpenButtonLoader.width / 2, categoryOpenButtonLoader.height / 2)
@@ -193,6 +194,7 @@ Rectangle {
 
                     SwipeView {
                         id: categoryFolderSwipeView
+                        activeFocusOnTab: false
                         anchors.fill: parent
                         orientation: Qt.Vertical
                         clip: true

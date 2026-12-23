@@ -11,6 +11,14 @@ import Quickshell
 
 Button {
     id: reusableCloseButton
+    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) reusableCloseButton.click(); }
+    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) reusableCloseButton.click(); }
+
+    WFocusOutline {
+        parent: closeButtonBg
+        target: reusableCloseButton
+    }
+
     implicitHeight: 30
     implicitWidth: 30
     property alias radius: closeButtonBg.radius
@@ -29,7 +37,7 @@ Button {
     background: Rectangle {
         id: closeButtonBg
         z: 1
-        opacity: reusableCloseButton.hovered ? 1 : 0
+        opacity: reusableCloseButton.hovered || reusableCloseButton.visualFocus ? 1 : 0
         color: reusableCloseButton.pressed ? Looks.colors.dangerActive : Looks.colors.danger
         Behavior on opacity {
             animation: Looks.transition.opacity.createObject(this)

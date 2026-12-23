@@ -69,6 +69,7 @@ Item {
 
             SwipeView { // Content pages
                 id: swipeView
+                activeFocusOnTab: false
                 anchors.fill: parent
                 spacing: 10
                 currentIndex: tabBar.currentIndex
@@ -94,15 +95,15 @@ Item {
 
         Component {
             id: aiChat
-            AiChat {}
+            AiChat { enabled: SwipeView.isCurrentItem }
         }
         Component {
             id: translator
-            Translator {}
+            Translator { enabled: SwipeView.isCurrentItem }
         }
         Component {
             id: anime
-            Anime {}
+            Anime { enabled: SwipeView.isCurrentItem }
         }
         Component {
             id: placeholder

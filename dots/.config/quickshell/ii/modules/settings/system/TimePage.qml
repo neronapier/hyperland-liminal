@@ -52,7 +52,13 @@ SettingPage {
         Component.onCompleted: ask(["liminal", "system", "time", "zones"])
         onDone: result => root.zones = result
     }
-    // The clock of the system can change from outside.
+    Connections {
+        target: DateTime
+        function onChanged() {
+            root.refresh();
+        }
+    }
+    // Whether it is on time, and the options changed from outside
     Timer { interval: 30000; running: true; repeat: true; onTriggered: root.refresh() }
 
     SettingGroup {

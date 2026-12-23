@@ -18,6 +18,12 @@ SpinBox {
 
     opacity: root.enabled ? 1 : 0.4
 
+    FocusOutline {
+        gap: 0
+        radius: root.radius
+        visible: labelText.activeFocus || root.visualFocus
+    }
+
     background: Rectangle {
         color: Appearance.colors.colLayer2
         radius: root.radius

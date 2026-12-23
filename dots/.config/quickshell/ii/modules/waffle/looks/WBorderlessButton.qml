@@ -8,6 +8,15 @@ import qs.modules.waffle.looks
 Button {
     id: root
 
+    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) root.click(); }
+    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) root.click(); }
+
+    property bool focusOutline: true
+    WFocusOutline {
+        parent: root.background
+        target: root.focusOutline ? root : null
+    }
+
     implicitHeight: 36
 
     property color colBackground: ColorUtils.transparentize(Looks.colors.bg1)

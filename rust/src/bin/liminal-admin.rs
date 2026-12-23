@@ -9,6 +9,11 @@ use std::{
     process::{Command, Stdio},
 };
 
+#[path = "../admin/account.rs"]
+mod account;
+#[path = "../accounts.rs"]
+#[allow(dead_code, reason = "part of it is only for `liminal`")]
+mod accounts;
 #[path = "../cards.rs"]
 #[allow(dead_code, reason = "the names of the cards are only for the interface")]
 mod cards;
@@ -29,6 +34,7 @@ const AUTOLOGIN: &str = "/etc/sddm.conf.d/autologin.conf";
 const LID: &str = "/etc/systemd/logind.conf.d/60-liminal.conf";
 
 fn main() {
+    clean_start();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let done = match args[..] {
@@ -46,6 +52,7 @@ fn main() {
         ["hibernation", "off"] => hibernation::off(),
         ["games", ref what @ ..] => games::run(what),
         ["add-user", account, name, kind @ ("admin" | "standard")] => add_user(account, name, kind == "admin"),
+        ["remove-user", account, what @ ("keep" | "files")] => account::remove(account, what == "files"),
         ["install-packages", ref rest @ ..] => work("install", rest),
         ["remove-packages", ref rest @ ..] => work("remove", rest),
         ["update-system", ref rest @ ..] => work("update", rest),
@@ -60,6 +67,32 @@ fn main() {
     }
 }
 
+/// `pkexec` cleans the environment, but not the rest of what is inherited. Whoever asks could make the files that are written
+/// here everybody's, with a mask of zero, or cut them in the middle, with a limit.
+fn clean_start() {
+    let limits = [libc::RLIMIT_FSIZE, libc::RLIMIT_CPU, libc::RLIMIT_AS, libc::RLIMIT_DATA, libc::RLIMIT_MEMLOCK];
+    let none = libc::rlimit { rlim_cur: libc::RLIM_INFINITY, rlim_max: libc::RLIM_INFINITY };
+    let files = libc::rlimit { rlim_cur: 1024, rlim_max: 524_288 };
+    // Its memory holds passwords.
+    let dump = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: there is only one thread, and all the pointers are of variables that live longer than the calls.
+    unsafe {
+        libc::umask(0o022);
+        for l in limits {
+            libc::setrlimit(l, &none);
+        }
+        libc::setrlimit(libc::RLIMIT_NOFILE, &files);
+        libc::setrlimit(libc::RLIMIT_CORE, &dump);
+        // Rust ignores this one, and counts on it.
+        for s in (1..32).filter(|s| *s != libc::SIGPIPE) {
+            libc::signal(s, libc::SIG_DFL);
+        }
+        let mut all: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut all);
+        libc::sigprocmask(libc::SIG_SETMASK, &all, std::ptr::null_mut());
+    }
+}
+
 /// `-` for nobody.
 fn autologin(user: &str) -> Result<(), String> {
     if user == "-" {
@@ -68,8 +101,8 @@ fn autologin(user: &str) -> Result<(), String> {
             _ => Ok(()),
         };
     }
-    let accounts = fs::read_to_string("/etc/passwd").map_err(|e| format!("/etc/passwd: {e}"))?;
-    if !is_person(&accounts, user) {
+    let all = fs::read_to_string("/etc/passwd").map_err(|e| format!("/etc/passwd: {e}"))?;
+    if accounts::person(&all, user).is_none() {
         return Err(format!("no existe la cuenta {user}"));
     }
     write(AUTOLOGIN, &format!("[Autologin]\nUser={user}\nSession=hyprland\n"))
@@ -158,14 +191,6 @@ fn valid_name(name: &str) -> bool {
 
 fn valid_hash(hash: &str) -> bool {
     hash.starts_with("$y$") && hash.chars().all(|c| c.is_ascii_alphanumeric() || "$./".contains(c))
-}
-
-/// An account of a person: neither root nor those of the services.
-fn is_person(accounts: &str, user: &str) -> bool {
-    accounts.lines().any(|l| {
-        let f: Vec<&str> = l.split(':').collect();
-        f.len() == 7 && f[0] == user && f[2].parse().is_ok_and(|id: u32| (1000..60_000).contains(&id))
-    })
 }
 
 fn lid(action: &str) -> Result<(), String> {
@@ -375,15 +400,6 @@ mod tests {
         ];
         for (kind, given) in bad {
             assert!(order(kind, given).is_err(), "{kind} {given:?}");
-        }
-    }
-
-    #[test]
-    fn only_people() {
-        let all = "root:x:0:0::/root:/bin/bash\nsddm:x:968:968::/:/bin/false\nalberto:x:1000:1000:Gonzales Alberto:/home/alberto:/usr/bin/fish\nnobody:x:65534:65534::/:/bin/false";
-        assert!(is_person(all, "alberto"));
-        for bad in ["root", "sddm", "nobody", "", "alberto\nUser=root", "albert"] {
-            assert!(!is_person(all, bad), "{bad}");
         }
     }
 }

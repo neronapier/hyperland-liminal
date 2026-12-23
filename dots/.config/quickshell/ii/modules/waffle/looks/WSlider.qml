@@ -76,6 +76,12 @@ Slider {
         diameter: 20
         color: Looks.colors.controlFg
 
+        WFocusOutline {
+            target: root
+            gap: 2
+            radius: height / 2
+        }
+
         MouseArea {
             id: handleMouseArea
             anchors.fill: parent

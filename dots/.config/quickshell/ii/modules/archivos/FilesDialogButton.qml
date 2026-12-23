@@ -11,6 +11,7 @@ DialogButton {
     property bool main: false
     property bool danger: false
     focusPolicy: Qt.StrongFocus
+    showFocus: false
     pointingHandCursor: false
     implicitHeight: 38
     padding: 18
@@ -19,8 +20,6 @@ DialogButton {
     colBackgroundHover: main ? (danger ? Appearance.colors.colErrorHover : Appearance.colors.colPrimaryHover) : Appearance.colors.colLayer3Hover
     colRipple: main ? (danger ? Appearance.colors.colErrorActive : Appearance.colors.colPrimaryActive) : Appearance.colors.colLayer3Active
     colEnabled: main ? (danger ? Appearance.colors.colOnError : Appearance.colors.colOnPrimary) : danger ? Appearance.colors.colError : Appearance.colors.colPrimary
-    Keys.onReturnPressed: click()
-    Keys.onEnterPressed: click()
     Rectangle {
         anchors.fill: parent
         anchors.margins: root.main ? -3 : 0

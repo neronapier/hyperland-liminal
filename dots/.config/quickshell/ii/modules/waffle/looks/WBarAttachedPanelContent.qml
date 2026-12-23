@@ -19,7 +19,14 @@ Item {
     property bool revealFromSides: false
     property bool revealFromLeft: true
 
+    function open() { // Asked again while it was closing
+        if (!closeAnim.running) return;
+        closeAnim.stop();
+        openAnim.restart();
+    }
+
     function close() {
+        openAnim.stop();
         closeAnim.start();
     }
 
@@ -31,7 +38,7 @@ Item {
     focus: true
     Keys.onPressed: event => { // Esc to close
         if (event.key === Qt.Key_Escape) {
-            content.close();
+            root.close();
         }
     }
 

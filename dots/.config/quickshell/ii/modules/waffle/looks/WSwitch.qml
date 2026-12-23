@@ -7,6 +7,14 @@ import qs.modules.waffle.looks
 Switch {
     id: root
 
+    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) root.click(); }
+    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) root.click(); }
+
+    WFocusOutline {
+        parent: root.background
+        target: root
+    }
+
     implicitWidth: 40
     implicitHeight: 20
     property real indicatorHeight: 12

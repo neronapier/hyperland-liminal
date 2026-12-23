@@ -88,4 +88,10 @@ Singleton {
         repeat: true
         onTriggered: list.running = true
     }
+    Connections {
+        target: DateTime
+        function onChanged() {
+            list.running = true;
+        }
+    }
 }

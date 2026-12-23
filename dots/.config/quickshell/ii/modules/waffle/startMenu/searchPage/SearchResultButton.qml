@@ -100,7 +100,7 @@ WChoiceButton {
         WText {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: root.entry.name
+            text: root.entry?.name ?? ""
             font.pixelSize: Looks.font.pixelSize.large
             maximumLineCount: 2
             elide: Text.ElideRight
@@ -109,7 +109,7 @@ WChoiceButton {
         WText {
             Layout.fillWidth: true
             visible: root.firstEntry
-            text: root.entry.type
+            text: root.entry?.type ?? ""
             color: Looks.colors.accentUnfocused
             elide: Text.ElideRight
         }

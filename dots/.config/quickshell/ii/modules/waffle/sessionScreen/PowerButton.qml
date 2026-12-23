@@ -57,8 +57,8 @@ WSessionScreenTextButton {
         delegate: WMenuItem {
             id: menuItemDelegate
             colBackground: ColorUtils.transparentize(Looks.darkColors.bg1Base)
-            colBackgroundHover: Looks.applyContentTransparency(Looks.darkColors.bg2Hover)
-            colBackgroundActive: Looks.applyContentTransparency(Looks.darkColors.bg2Active)
+            colBackgroundHover: Looks.darkColors.bg2Border
+            colBackgroundActive: Looks.darkColors.bg2Hover
             colForeground: Looks.darkColors.fg
         }
 

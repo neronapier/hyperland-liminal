@@ -29,6 +29,5 @@ SettingRow {
         }
         // The wheel belongs to the page.
         wheelEnabled: false
-        FocusRing { radius: height / 2 }
     }
 }
