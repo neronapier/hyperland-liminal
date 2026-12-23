@@ -1,0 +1,12 @@
+[Unit]
+Description=Terminar la animación de arranque cuando ya se ve el escritorio
+DefaultDependencies=no
+After=plymouth-quit.service display-manager.service
+Conflicts=shutdown.target
+ConditionPathExists=/run/plymouth/pid
+
+[Service]
+# Con el objetivo «graphical» no se espera por esto: cuenta como iniciado en cuanto empieza a esperar.
+Type=exec
+ExecStart=/usr/bin/sleep 20
+ExecStopPost=-/usr/bin/plymouth quit --retain-splash

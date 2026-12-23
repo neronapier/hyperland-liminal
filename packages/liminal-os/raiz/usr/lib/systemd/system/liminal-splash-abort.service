@@ -1,0 +1,8 @@
+[Unit]
+Description=Devolver la consola si no arranca la pantalla de inicio de sesión
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/bin/plymouth quit
+ExecStart=-/usr/bin/systemctl start getty@tty1.service

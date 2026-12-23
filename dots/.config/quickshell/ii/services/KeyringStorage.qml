@@ -65,7 +65,15 @@ Singleton {
         saveKeyringData();
     }
 
+    // Reading a locked keyring makes the system ask for its password, so at startup it is only read if open.
+    function fetchIfUnlocked() {
+        if (getData.running) return;
+        getData.command = ["liminal", "keyring", "lookup", "--if-unlocked"];
+        getData.running = true;
+    }
+
     function fetchKeyringData() {
+        if (!getData.running) getData.command = ["liminal", "keyring", "lookup"];
         // console.log("[KeyringStorage] Fetching keyring data...");
         // console.log("[KeyringStorage] getData command:'" + getData.command.join("' '") + "'");
         getData.running = true;
