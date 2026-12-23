@@ -136,6 +136,8 @@ pub(super) fn rules(share: &Path, skip: &Skip) -> Res<Vec<Rule>> {
     }
     add(".local/share/konsole".into(), Mode::Over, skip.misc);
     add(".local/share/icons".into(), Mode::Over, false);
+    // In the user's folder it goes before the one from Dolphin.
+    add(".local/share/dbus-1".into(), Mode::Over, skip.misc);
     if let Some(set) = &skip.fontset {
         let dir = share.join("dots-extra/fontsets");
         if !children(&dir)?.contains(set) {

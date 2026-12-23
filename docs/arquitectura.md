@@ -44,6 +44,7 @@ El paquete `liminal` instala el programa en `/usr/bin/liminal` y una copia de `d
 | `kde` | Llevar los colores a KDE, Qt, Kate y Konsole |
 | `image` | Encontrar regiones en una captura, zonas despejadas del fondo y el color del texto |
 | `thumbnails` | Miniaturas de los selectores de archivos y fondos |
+| `files` | Motor de Archivos, el administrador de archivos: listar, copiar, mover, papelera, comprimidos y discos. `files open` abre la ventana (`archivos.qml`) y `files service` atiende «Mostrar en la carpeta» |
 | `hyprconfig` | Guardar los ajustes de Hyprland que se cambian desde la interfaz |
 | `ai`, `gcloud`, `keyring` | Gemini y Ollama, credenciales de Google Cloud y llavero |
 | `record`, `music`, `snip-search`, `emoji` | Grabar la pantalla, reconocer música, buscar una región y elegir emojis |

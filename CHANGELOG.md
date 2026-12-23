@@ -15,6 +15,12 @@ Cambios de Umbra respecto a [end-4/dots-hyprland](https://github.com/end-4/dots-
 - La primera terminal ya no muestra las novedades de fish.
 - El diálogo del llavero no aparece al iniciar la sesión.
 
+## Sin publicar
+
+### Nuevo
+- Archivos, el administrador de archivos de Umbra. Se abre con Super+E y es el que abre las carpetas; Dolphin sigue instalado como reserva.
+- Las imágenes se abren con Gwenview, y los guiones de consola, con Kate, si no has elegido otro programa.
+
 ## 0.2.1: atajos y velocidad (22 de diciembre de 2026)
 
 Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más velocidad con el mismo resultado.
