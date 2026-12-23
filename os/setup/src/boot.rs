@@ -194,7 +194,9 @@ impl Menu {
             if self.ours { (FALLBACK, "/limine.conf") } else { ("/EFI/liminal/BOOTX64.EFI", "/EFI/liminal/limine.conf") };
         let copy = ["-Dm644", LIMINE, &format!("/{}", self.at(app))];
         inside("install", &copy)?;
-        hook("90-liminal-limine", LIMINE.trim_start_matches('/'), "", &format!("/usr/bin/install {}", copy.join(" ")))?;
+        // Through a file next to it: a cut never leaves half a loader.
+        let update = format!("/usr/bin/liminal root-kernel loader {LIMINE} /{}", self.at(app));
+        hook("90-liminal-limine", LIMINE.trim_start_matches('/'), "", &update)?;
         let theme = Path::new(ROOT).join(LIMINE_THEME);
         let mut look = String::new();
         for f in fs::read_dir(&theme).into_iter().flatten().flatten().filter(|f| f.path().is_file()) {
@@ -315,7 +317,8 @@ impl Menu {
             "95-liminal-grub-menu",
             "usr/lib/modules/*/vmlinuz",
             remove,
-            &format!("/usr/bin/env {language} /usr/bin/grub-mkconfig -o /boot/grub/grub.cfg"),
+            // Not grub-mkconfig itself, which writes over the menu in use.
+            "/usr/bin/liminal root-kernel menu",
         )?;
         Ok(if self.ours { FALLBACK } else { "/EFI/liminal/grubx64.efi" }.into())
     }

@@ -28,15 +28,45 @@ ApplicationWindow {
     readonly property var pageInfo: SettingsIndex.pages.find(p => p.id === root.currentPage) ?? SettingsIndex.pages[0]
 
     visible: Translation.ready
-    onClosing: Qt.quit()
+    onClosing: event => {
+        event.accepted = false;
+        root.leave(() => Qt.quit());
+    }
     title: Translation.tr("Settings")
 
     function open(page: string, section: string) {
         const known = SettingsIndex.pages.some(p => p.id === page);
-        root.pendingSection = section;
         root.sidebarOpen = false;
-        if (known && page !== root.currentPage) root.currentPage = page;
-        else root.reveal();
+        if (known && page !== root.currentPage) {
+            root.leave(() => {
+                root.pendingSection = section;
+                root.currentPage = page;
+            });
+            return;
+        }
+        root.pendingSection = section;
+        root.reveal();
+    }
+
+    /** Before leaving a page: if something in it is not saved, it asks. */
+    function leave(then: var) {
+        if ((pageLoader.item?.losing ?? "").length === 0) return then();
+        leaving.then = then;
+        leaving.open();
+    }
+    SettingDialog {
+        id: leaving
+        property var then: null
+        title: Translation.tr("Leave without saving?")
+        description: pageLoader.item?.losing ?? ""
+        acceptText: Translation.tr("Leave without saving")
+        cancelText: Translation.tr("Stay")
+        danger: true
+        onAccepted: {
+            leaving.close();
+            pageLoader.item?.discard();
+            leaving.then();
+        }
     }
 
     function step(by: int) {

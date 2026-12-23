@@ -2,7 +2,7 @@
 //!
 //! Everything is in `/@liminal/<id>/` of the disk, outside of the system itself: `root` (the snapshot) and `info.json`.
 //! `@home`, `@log` and `@pkg` are other subvolumes, so neither making a copy nor going back to one touches them.
-use super::{RUN, STATE, menu};
+use super::{RUN, STATE, kernel, menu};
 use crate::{hibernation, util::*};
 use serde_json::{Value, json};
 use std::{
@@ -281,7 +281,7 @@ impl Disk {
     }
 
     /// In a small EFI partition, the oldest copies stay without a kernel of their own. They can still be used from the window.
-    fn room_in_boot(&self, size: u64) {
+    pub fn room_in_boot(&self, size: u64) {
         for mut c in self.list() {
             if free(Path::new("/boot")) >= size + SPARE {
                 return;
@@ -469,6 +469,7 @@ impl Disk {
             }
             let _ = fs::remove_dir_all(next_kernel(&system));
         }
+        kernel::forget_slot();
         // Containers, virtual machines…: in a snapshot, a subvolume inside another is an empty folder.
         for inner in nested(&self.top, &format!("{FOLDER}/{new}/root")) {
             let Some(rest) = inner.strip_prefix(&format!("{FOLDER}/{new}/root/")) else { continue };
@@ -542,7 +543,10 @@ fn exchange(a: &Path, b: &Path) -> std::io::Result<()> {
 }
 
 /// Copies through a temporary file of the same folder.
-fn replace(from: &Path, to: &Path) -> Res {
+pub fn replace(from: &Path, to: &Path) -> Res {
+    if let Some(dir) = to.parent() {
+        fs::create_dir_all(dir).map_err(|e| fail(dir, e))?;
+    }
     let tmp = to.with_extension("nuevo");
     let done = fs::copy(from, &tmp).and_then(|_| fs::File::open(&tmp)?.sync_all()).and_then(|()| fs::rename(&tmp, to));
     done.map_err(|e| {
@@ -551,7 +555,7 @@ fn replace(from: &Path, to: &Path) -> Res {
     })
 }
 
-fn complete(dir: &Path) -> bool {
+pub fn complete(dir: &Path) -> bool {
     dir.join("ok").is_file() && KERNEL.iter().all(|f| dir.join(f).is_file())
 }
 
@@ -576,7 +580,7 @@ fn modules_dir(root: &Path) -> Option<PathBuf> {
     dir.filter(|d| d.join("vmlinuz").is_file()).find(|d| fs::read_to_string(d.join("pkgbase")).is_ok_and(|p| p.trim() == "linux"))
 }
 
-fn modules(root: &Path) -> Option<String> {
+pub fn modules(root: &Path) -> Option<String> {
     Some(modules_dir(root)?.file_name()?.to_string_lossy().into_owned())
 }
 

@@ -14,6 +14,9 @@ StyledFlickable {
     property SystemCommand errorSource: null
     readonly property string shownError: root.error || (root.errorSource?.error ?? "")
     property bool loading: false
+    /** What would be lost by leaving; empty if nothing. The window asks before, and calls `discard` if they go on. */
+    property string losing: ""
+    function discard() {}
     default property alias groups: column.data
     property alias titleActions: titleRow.data
     readonly property real side: 28

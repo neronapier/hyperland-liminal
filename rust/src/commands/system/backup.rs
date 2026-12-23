@@ -104,6 +104,10 @@ const TIMER: &str = "liminal-backup.timer";
 const RESTORE: &str = "liminal-backup-restore.service";
 const EVERY: [(&str, i64); 4] = [("hour", 3600), ("day", 20 * 3600), ("week", 6 * 86_400 + 43_200), ("manual", 0)];
 
+/// How often the copies are read again, and how much of them each time: a different part, that takes a minute or two.
+const REVIEW: i64 = 30 * 86_400;
+const SAMPLE: &str = "--read-data-subset=2G";
+
 /// Room that is given back when the disk is full: deleting old copies also needs to write.
 const RESERVE: usize = 48 << 20;
 
@@ -260,6 +264,14 @@ impl Failure {
     fn full(&self) -> bool {
         let t = self.text.to_lowercase();
         t.contains("no space left") || t.contains("disk quota")
+    }
+
+    /// restic has got to look at the copies, and they are not well.
+    fn damage(&self) -> bool {
+        let t = self.text.to_lowercase();
+        self.code == 1
+            && !self.full()
+            && ["error", "damaged", "corrupt", "does not match", "not found"].iter().any(|w| t.contains(w))
     }
 
     fn message(&self, repo: &Path) -> String {
@@ -599,7 +611,12 @@ fn run(scheduled: bool) -> Res<i32> {
     // If it is stopped halfway, this is what is left written.
     save_state(&old, json!({"tried": epoch(), "error": "la copia se detuvo antes de terminar"}))?;
     match copy(&old) {
-        Ok(v) => save_state(&old, v).map(|()| 0),
+        Ok(v) => {
+            save_state(&old, v)?;
+            tidied(&old)?;
+            // Already written down: stopping this does not spoil the copy.
+            review().map(|()| 0)
+        }
         Err(e) => {
             save_state(&old, json!({"tried": epoch(), "error": e}))?;
             if scheduled {
@@ -608,6 +625,42 @@ fn run(scheduled: bool) -> Res<i32> {
             Err(e)
         }
     }
+}
+
+/// One failure can be because of another computer that is using the disk. If it is repeated, it will end up full.
+fn tidied(old: &Value) -> Res {
+    let now = read_json(&state_file()).unwrap_or_default();
+    if now["untidy"].is_null() || old["untidy"].is_null() || since(&now["warned"]) < 7 * 86_400 {
+        return Ok(());
+    }
+    let body = tr("Your files are copied, but the disk will fill up. Open Settings, Backups, to see why.");
+    tell(&tr("The old backups cannot be deleted"), &body);
+    save_state(&now, json!({"warned": epoch()}))
+}
+
+/// When it is time, whether what was copied can still be read: disks fail without saying it.
+fn due(state: &Value) -> bool {
+    since(&state["checked"]) > if state["damaged"].is_null() { REVIEW } else { 86_400 }
+}
+
+fn review() -> Res {
+    let state = read_json(&state_file()).unwrap_or_default();
+    if !due(&state) {
+        return Ok(());
+    }
+    let _progress = Progress::new("checking");
+    let copies = Copies::open()?;
+    let damaged = match copies.ask(&words(&["check", SAMPLE]), |_| {}) {
+        Ok(()) => Value::Null,
+        // Pulled out, stopped or in use by another computer: it says nothing about the copies. Another day.
+        Err(f) if !f.damage() || !copies.repo.join("config").exists() => return Ok(()),
+        Err(f) => f.message(&copies.repo).into(),
+    };
+    if !damaged.is_null() && state["damaged"].is_null() {
+        let body = tr("The disk may be failing. Open Settings, Backups, and start again on another disk.");
+        tell(&tr("Some backups are damaged"), &body);
+    }
+    save_state(&state, json!({"checked": epoch(), "damaged": damaged}))
 }
 
 /// Waits for it to arrive: systemd ends everything that a finished service leaves behind.
@@ -693,10 +746,11 @@ fn copy(old: &Value) -> Res<Value> {
     // Giving back the room takes longer: once a week is enough.
     let pruned = old["pruned"].as_i64().unwrap_or(0);
     let prune = since(&old["pruned"]) > 7 * 86_400;
-    let mut kept = copies.ask(&keep, |_| {}).is_ok();
-    if prune {
-        kept &= copies.ask(&words(&["prune"]), |_| {}).is_ok();
+    let mut kept = copies.ask(&keep, |_| {});
+    if prune && kept.is_ok() {
+        kept = copies.ask(&words(&["prune"]), |_| {});
     }
+    let untidy = kept.err().map(|f| f.message(&copies.repo));
     reserve(&copies.repo);
     Ok(json!({
         "when": epoch(),
@@ -705,7 +759,10 @@ fn copy(old: &Value) -> Res<Value> {
         "size": summary["total_bytes_processed"],
         "added": summary["data_added_packed"].as_u64().or(summary["data_added"].as_u64()),
         "missed": missed,
-        "pruned": if prune && kept { epoch() } else { pruned },
+        "pruned": if prune && untidy.is_none() { epoch() } else { pruned },
+        "untidy": untidy,
+        // There is no need to read again what has just been written for the first time.
+        "checked": if old["when"].is_i64() { old["checked"].clone() } else { epoch().into() },
     }))
 }
 

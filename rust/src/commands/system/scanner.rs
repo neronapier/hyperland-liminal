@@ -5,14 +5,7 @@ use crate::{
     util::*,
 };
 use serde_json::{Value, json};
-use std::{
-    fs,
-    io::Read,
-    os::unix::process::CommandExt,
-    path::{Path, PathBuf},
-    process::Stdio,
-    time::Duration,
-};
+use std::{fs, io::Read, os::unix::process::CommandExt, path::PathBuf, process::Stdio, time::Duration};
 
 pub const COMMANDS: &[Command] = &[
     Command {
@@ -45,8 +38,8 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         name: "system scanner save",
-        args: "<pdf|jpg|png> <resolución> <página...>",
-        about: "Guarda las páginas en Documentos, juntas en un PDF o cada una en su imagen, y escribe la primera",
+        args: "<pdf|jpg|png> <ppp[,ppp...]> <página...>",
+        about: "Guarda las páginas en Documentos, juntas en un PDF o cada una en su imagen, y escribe la primera. La resolución, una para todas o una por página",
         needs: &["magick"],
         run: |a| save(&a.rest[0], &a.rest[1], &a.rest[2..]),
         ..Command::BASE
@@ -232,20 +225,23 @@ fn why(said: &str) -> String {
 
 fn save(format: &str, dots: &str, given: &[String]) -> Res<i32> {
     let ending = ["pdf", "jpg", "png"].into_iter().find(|f| *f == format).ok_or("ese formato no existe")?;
-    let dots: u32 = dots.parse().ok().filter(|d| (1..=9600).contains(d)).ok_or("esa resolución no es válida")?;
     let from = pages();
     let files: Vec<PathBuf> = given.iter().map(PathBuf::from).collect();
     if files.is_empty() || files.iter().any(|f| f.parent() != Some(&from) || !f.is_file()) {
         return Err("esas páginas ya no existen".into());
     }
+    let dots = each_dots(dots, files.len()).ok_or("esa resolución no es válida")?;
     let dir = crate::commands::files::user_dir("documents").unwrap_or_else(home).join(tr("Scans"));
     fs::create_dir_all(&dir).map_err(|e| fail(&dir, e))?;
     let name = format!("{} {}", tr("Scanned page"), now("%Y-%m-%d %H.%M.%S"));
-    let one = |inputs: &[&Path], number: usize| -> Res<PathBuf> {
+    let one = |inputs: &[(&PathBuf, &u32)], number: usize| -> Res<PathBuf> {
         let to = dir.join(if number == 0 { format!("{name}.{ending}") } else { format!("{name} ({number}).{ending}") });
         let to = crate::commands::files::free_name(&to);
         let mut c = std::process::Command::new("magick");
-        c.args(["-units", "PixelsPerInch", "-density", &dots.to_string()]).args(inputs);
+        for (file, dots) in inputs {
+            // Each one keeps its own, and with it its size on paper: `-density` would be the same for all.
+            c.arg("(").arg(file).args(["-set", "units", "PixelsPerInch", "-set", "density", &dots.to_string(), ")"]);
+        }
         if ending != "png" {
             c.args(["-compress", "jpeg", "-quality", "88"]);
         }
@@ -258,20 +254,38 @@ fn save(format: &str, dots: &str, given: &[String]) -> Res<i32> {
         let full = String::from_utf8_lossy(&done.stderr).to_lowercase().contains("no space");
         Err(if full { "no queda espacio en el disco" } else { "no se han podido guardar las páginas" }.into())
     };
-    let inputs: Vec<&Path> = files.iter().map(PathBuf::as_path).collect();
+    let inputs: Vec<(&PathBuf, &u32)> = files.iter().zip(&dots).collect();
     let first = if ending == "pdf" || inputs.len() == 1 {
         one(&inputs, 0)?
     } else {
-        let all: Res<Vec<PathBuf>> = inputs.iter().enumerate().map(|(i, f)| one(&[f], i + 1)).collect();
+        let all: Res<Vec<PathBuf>> = inputs.iter().enumerate().map(|(i, f)| one(&[*f], i + 1)).collect();
         all?.remove(0)
     };
     println!("{}", first.display());
     Ok(0)
 }
 
+/// `300` for all the pages, or `300,600`, one for each.
+fn each_dots(text: &str, pages: usize) -> Option<Vec<u32>> {
+    let all: Option<Vec<u32>> = text.split(',').map(|d| d.parse().ok().filter(|d| (1..=9600).contains(d))).collect();
+    match all? {
+        one if one.len() == 1 => Some(vec![one[0]; pages]),
+        each => (each.len() == pages).then_some(each),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dots_of_each_page() {
+        assert_eq!(each_dots("300", 2), Some(vec![300, 300]));
+        assert_eq!(each_dots("300,600", 2), Some(vec![300, 600]));
+        for bad in ["", "0", "300,", "300,600", "x"] {
+            assert_eq!(each_dots(bad, 3), None, "{bad}");
+        }
+    }
 
     #[test]
     fn options_of_a_scanner() {

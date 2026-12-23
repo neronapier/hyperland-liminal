@@ -1,7 +1,7 @@
 //! The part with permissions. `liminal-admin` checks what it is given and starts `root-work` as a service of the system:
 //! closing the window, or the whole session, does not cut a transaction halfway. The service writes what happens in
 //! `events`, a JSON object per line, and reads answers from `control`, which only the user who asked for it can write to.
-use super::{RUN, STATE, copies, copies::Disk, pacman};
+use super::{RUN, STATE, copies, copies::Disk, kernel, pacman};
 use crate::{cli::Args, util::*};
 use serde_json::{Value, json};
 use std::{
@@ -82,7 +82,7 @@ pub fn busy() -> bool {
     ["active", "activating", "deactivating", "reloading"].contains(&state.as_str())
 }
 
-fn is_root() -> bool {
+pub fn is_root() -> bool {
     // SAFETY: it has no conditions.
     unsafe { libc::geteuid() == 0 }
 }
@@ -282,6 +282,8 @@ struct Work {
     answers: HashMap<String, usize>,
     firm: bool,
     cancelled: bool,
+    /// What has happened with our own repository: `away`, `refused` or nothing.
+    ours: &'static str,
     percent: i64,
 }
 
@@ -675,6 +677,8 @@ impl Work {
         };
         if !ran.ok {
             if ran.touched == 0 && !ran.killed {
+                // Its hook may have prepared the change that has not been made.
+                let _ = kernel::end().inspect_err(|e| note(e));
                 if let Some(old) = old {
                     old.back(system)?;
                 }
@@ -718,7 +722,8 @@ impl Work {
         if update {
             self.progress(0.5, json!({}));
             let ran = self.pacman(ours, &["-Sy"], &[], Phase::Download)?;
-            if !ran.ok && !pacman::only_ours(&ran.errors, ours) {
+            self.ours = pacman::only_ours(&ran.errors, ours).unwrap_or_default();
+            if !ran.ok && self.ours.is_empty() {
                 let f = ran.failure();
                 return failure(if f.code == "pacman" { "network" } else { f.code }, f.text);
             }
@@ -755,8 +760,10 @@ impl Work {
             return failure("space", format!("{need} {free}"));
         }
         // The one of the kernel, that nobody else checks.
-        if copies::separate_boot() && names.iter().any(|n| n == "linux") && copies::free(Path::new("/boot")) < 64 << 20 {
-            return failure("boot-space", "/boot");
+        if names.iter().any(|n| ["linux", "mkinitcpio", "systemd"].contains(&n.as_str()))
+            && let Some(more) = kernel::lacking()
+        {
+            return failure("boot-space", format!("/boot: {more}"));
         }
         Ok(Some(names))
     }
@@ -804,15 +811,18 @@ impl Work {
 
     fn finish(&mut self, ran: &Ran, list: &[String], copy: &str, kind: &str) -> Result<Value, Failure> {
         let has = |n: &str| list.iter().any(|p| p == n);
-        let kernel = Path::new("/boot").join(copies::KERNEL[0]);
-        let image = Path::new("/boot").join(copies::KERNEL[1]);
-        let fine = || copies::matches(&kernel, Path::new("/")) && fs::metadata(&image).is_ok_and(|m| m.len() > 1 << 20);
-        if kernel.exists() || has("linux") {
-            if kind == "repair" || !fine() {
+        if Path::new("/boot").join(copies::KERNEL[0]).exists() || has("linux") {
+            let whole = kernel::whole();
+            if kind == "repair" || !whole {
                 note("Se rehace la imagen de arranque");
-                let _ = copies::run("mkinitcpio", &["-P"]).inspect_err(|e| note(e));
+                // A good one is not touched without another one to start with.
+                let ready = kernel::begin().inspect_err(|e| note(e)).is_ok();
+                if ready || !whole {
+                    let _ = copies::run("mkinitcpio", &["-P"]).inspect_err(|e| note(e));
+                    let _ = kernel::end().inspect_err(|e| note(e));
+                }
             }
-            if !fine() {
+            if !kernel::whole() {
                 return failure("boot", "el núcleo de /boot no es el de sus módulos");
             }
         }
@@ -872,6 +882,7 @@ pub fn work(a: &Args) -> Res<i32> {
         answers: HashMap::new(),
         firm: false,
         cancelled: false,
+        ours: "",
         percent: -1,
     };
     note(&format!("\n== {} {kind} {what:?}", now("%Y-%m-%d %H:%M:%S")));
@@ -899,6 +910,7 @@ pub fn work(a: &Args) -> Res<i32> {
     let code = match result {
         Ok(mut v) => {
             v["done"] = true.into();
+            v["ours"] = w.ours.into();
             w.progress(100.0, json!({}));
             w.say(v);
             0
@@ -960,7 +972,7 @@ fn run_sync() {
     let _ = copies::run("sync", &["-f", "/"]);
 }
 
-fn size(dir: &Path) -> u64 {
+pub fn size(dir: &Path) -> u64 {
     let files = fs::read_dir(dir).into_iter().flatten().flatten();
     files.map(|f| f.metadata().map_or(0, |m| if m.is_dir() { size(&f.path()) } else { m.len() })).sum()
 }

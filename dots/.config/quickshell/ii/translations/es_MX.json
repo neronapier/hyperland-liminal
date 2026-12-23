@@ -2198,5 +2198,22 @@
   "Restored": "Restaurado",
   "The AI has switched to search mode to continue with this request": "La IA ha pasado al modo de búsqueda para seguir con esta petición",
   "The AI wants to read the settings of the desktop": "La IA quiere leer los ajustes del escritorio",
-  "They will be sent to %1 (%2), without passwords, folders, addresses nor your city": "Se enviarán a %1 (%2), sin claves, carpetas, direcciones ni tu ciudad"
+  "They will be sent to %1 (%2), without passwords, folders, addresses nor your city": "Se enviarán a %1 (%2), sin claves, carpetas, direcciones ni tu ciudad",
+  "The server of Liminal OS does not answer. Its own updates will come later.": "El servidor de Liminal OS no responde. Sus actualizaciones llegarán más tarde.",
+  "The signature of the Liminal OS updates is not valid: someone may have changed them on the way. They have not been used and nothing of theirs will be installed. The rest is updated normally.": "La firma de las actualizaciones de Liminal OS no es válida: alguien puede haberlas cambiado por el camino. No se han usado y no se instalará nada de ellas. Lo demás se actualiza con normalidad.",
+  "The updates of Liminal OS were left out: their signature is not valid.": "Las actualizaciones de Liminal OS se han dejado fuera: su firma no es válida.",
+  "Checking that the copies can be read": "Comprobando que las copias se pueden leer",
+  "Some backups are damaged": "Hay copias de seguridad dañadas",
+  "The disk may be failing. Get back what you need and start again on another disk. Detail: %1": "Puede que el disco esté fallando. Recupera lo que necesites y empieza de nuevo en otro disco. Detalle: %1",
+  "The old backups cannot be deleted": "No se pueden borrar las copias antiguas",
+  "Your files are copied, but the disk will fill up: %1. It will be tried again with the next one.": "Tus archivos se copian, pero el disco se irá llenando: %1. Se volverá a intentar con la próxima.",
+  "Your files are copied, but the disk will fill up. Open Settings, Backups, to see why.": "Tus archivos se copian, pero el disco se irá llenando. Abre Ajustes, Copias de seguridad, para ver por qué.",
+  "The disk may be failing. Open Settings, Backups, and start again on another disk.": "Puede que el disco esté fallando. Abre Ajustes, Copias de seguridad, y empieza de nuevo en otro disco.",
+  "The page that is being scanned will be lost.": "Se perderá la página que se está escaneando.",
+  "The page you have scanned is not saved and will be lost.": "La página que has escaneado no está guardada y se perderá.",
+  "The %1 pages you have scanned are not saved and will be lost.": "Las %1 páginas que has escaneado no están guardadas y se perderán.",
+  "Remove this page?": "¿Quitar esta página?",
+  "To have it again you will have to scan it again.": "Para volver a tenerla habrá que escanearla otra vez.",
+  "Leave without saving?": "¿Salir sin guardar?",
+  "Leave without saving": "Salir sin guardar"
 }

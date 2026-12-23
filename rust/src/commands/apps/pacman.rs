@@ -145,30 +145,38 @@ pub fn refresh() -> Res {
     c.args(["--logfile", "/dev/null", "--dbpath"]).arg(&own).env("LC_ALL", "C");
     let done = run_for(Duration::from_secs(180), c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()))?;
     let errors = String::from_utf8_lossy(&done.stderr);
-    if !done.status.success() && !only_ours(&errors, &own) {
+    // Pacman may end well even so: it goes on with the list that it had.
+    let ours = only_ours(&errors, &own);
+    if !done.status.success() && ours.is_none() {
         return Err(errors.trim().to_owned());
     }
-    write(&own.join("checked"), "")
+    write(&own.join("checked"), ours.unwrap_or_default())
 }
 
 /// Only our own packages could not be looked up: the server does not answer, or its list is not signed as it should. The updates
 /// of Arch, security ones included, do not wait for it. A list like that is thrown away, or nothing else could be done with the
 /// database.
-pub fn only_ours(errors: &str, db: &Path) -> bool {
+pub fn only_ours(errors: &str, db: &Path) -> Option<&'static str> {
     let refused = errors.contains("error: liminal: ");
     let others = errors.lines().any(|l| {
         l.split_once("failed retrieving file '").is_some_and(|f| !f.1.starts_with("liminal.db"))
             || l.contains("error: ") && l.contains(": signature from ") && !l.contains("error: liminal: ")
     });
     if others || !refused && !errors.contains("failed retrieving file 'liminal.db") {
-        return false;
+        return None;
     }
-    if refused {
-        for f in ["liminal.db", "liminal.db.sig"] {
-            let _ = fs::remove_file(db.join("sync").join(f));
-        }
+    if !refused {
+        return Some("away");
     }
-    true
+    for f in ["liminal.db", "liminal.db.sig"] {
+        let _ = fs::remove_file(db.join("sync").join(f));
+    }
+    Some("refused")
+}
+
+/// What happened the last time with our repository: `away`, `refused` or nothing.
+pub fn ours() -> String {
+    fs::read_to_string(own_database().join("checked")).unwrap_or_default().trim().to_owned()
 }
 
 /// Seconds since the last time the repositories were asked.
@@ -210,7 +218,7 @@ mod tests {
         let line = |f| format!("error: failed retrieving file '{f}' from x.example : Could not resolve host\n");
         let signed = |r| format!("error: {r}: signature from \"x\" is invalid\n");
         let end = "error: failed to synchronize all databases (unexpected error)\n";
-        let ours = |e: String| only_ours(&(e + end), Path::new("/nonexistent"));
+        let ours = |e: String| only_ours(&(e + end), Path::new("/nonexistent")).is_some();
         assert!(ours(line("liminal.db") + &line("liminal.db.sig")) && ours(signed("liminal")));
         assert!(!ours(line("liminal.db") + &line("core.db")) && !ours(signed("liminal") + &signed("core")));
         assert!(!ours(String::new()));

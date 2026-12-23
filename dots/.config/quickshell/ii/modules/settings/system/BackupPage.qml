@@ -134,7 +134,7 @@ SettingPage {
         SettingRow {
             icon: root.running ? "sync" : root.last?.error ? "error" : root.last?.when ? "check_circle" : "schedule"
             title: root.running ? (({
-                    "copying": Translation.tr("Backing up"), "restoring": Translation.tr("Restoring"), "making-room": Translation.tr("Deleting old copies to make room"), "finishing": Translation.tr("Finishing")
+                    "copying": Translation.tr("Backing up"), "restoring": Translation.tr("Restoring"), "making-room": Translation.tr("Deleting old copies to make room"), "finishing": Translation.tr("Finishing"), "checking": Translation.tr("Checking that the copies can be read")
                 })[root.running.phase] ?? Translation.tr("Preparing…"))
                 : root.last?.when ? Translation.tr("Last backup: %1").arg(root.moment(new Date(root.last.when * 1000))) : Translation.tr("There is no backup yet")
             subtitle: {
@@ -162,6 +162,18 @@ SettingPage {
                 valueBarHeight: 6
                 value: (root.running?.percent ?? 0) / 100
             }
+        }
+        SettingRow {
+            visible: !root.running && (root.last?.damaged ?? null) !== null
+            icon: "heart_broken"
+            title: Translation.tr("Some backups are damaged")
+            subtitle: Translation.tr("The disk may be failing. Get back what you need and start again on another disk. Detail: %1").arg(root.last?.damaged ?? "")
+        }
+        SettingRow {
+            visible: !root.running && (root.last?.untidy ?? null) !== null
+            icon: "auto_delete"
+            title: Translation.tr("The old backups cannot be deleted")
+            subtitle: Translation.tr("Your files are copied, but the disk will fill up: %1. It will be tried again with the next one.").arg(root.last?.untidy ?? "")
         }
         SettingRow {
             icon: "hard_drive"

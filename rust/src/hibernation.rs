@@ -100,7 +100,7 @@ pub fn same_kernel() -> bool {
     installed(Path::new("/"), release.trim())
 }
 
-fn installed(root: &Path, release: &str) -> bool {
+pub fn installed(root: &Path, release: &str) -> bool {
     let Ok(name) = fs::read_to_string(root.join("usr/lib/modules").join(release).join("pkgbase")) else { return false };
     let start = format!("{}-", name.trim());
     let image = format!("usr/lib/modules/{release}/vmlinuz");

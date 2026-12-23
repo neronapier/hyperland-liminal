@@ -193,7 +193,10 @@ fn work(what: &str, remove: bool, report: &mut Report) -> Done {
     let settings = cards::configure(root, &cards, driver).and_then(|()| cards::steam_entry(root, &cards, driver));
     let changed = driver != had || done.is_ok();
     if nvidia && changed && !images().iter().all(|i| written_since(i, start)) || !healthy() {
+        // With another one to start with, if this is cut.
+        quiet("/usr/bin/liminal", &["root-kernel", "begin"]).map_err(|_| Fail("boot-space", String::new()))?;
         quiet("/usr/bin/mkinitcpio", &["-P"])?;
+        quiet("/usr/bin/liminal", &["root-kernel", "end"])?;
     }
     done?;
     settings?;

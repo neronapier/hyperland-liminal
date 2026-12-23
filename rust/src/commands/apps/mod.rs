@@ -2,6 +2,7 @@
 //! What the window reads and the format of the events is explained in the README.
 mod catalog;
 pub mod copies;
+mod kernel;
 pub mod menu;
 mod pacman;
 mod root;
@@ -181,6 +182,13 @@ pub const COMMANDS: &[Command] = &[
         ..Command::BASE
     },
     Command {
+        name: "root-kernel",
+        args: "<packages|begin|end|modules|prove|menu|loader> [de] [a]",
+        about: "Conserva el núcleo anterior mientras cambia (lo hacen pacman y un servicio)",
+        run: |a| kernel::command(&a),
+        ..Command::BASE
+    },
+    Command {
         name: "root-work",
         args: "<operación> [qué...]",
         about: "Hace el trabajo de las anteriores (lo hace un servicio)",
@@ -299,7 +307,7 @@ fn updates(cached: bool, lang: &str) -> Res<i32> {
     let names: Vec<String> = targets.into_iter().map(|t| t.name).collect();
     print(&json!({
         "items": items, "count": names.len(), "download": download, "change": change, "reboot": root::reboot(&names),
-        "age": pacman::age(), "error": error,
+        "age": pacman::age(), "error": error, "ours": pacman::ours(),
     }))
 }
 
