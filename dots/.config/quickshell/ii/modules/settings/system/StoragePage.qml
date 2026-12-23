@@ -11,8 +11,8 @@ SettingPage {
     title: Translation.tr("Storage")
     loading: !status.loaded && status.error.length === 0
     errorSource: change
-    error: status.error || usage.error
-    onErrorClosed: change.error = status.error = usage.error = ""
+    error: status.error || usage.error || encryption.error
+    onErrorClosed: change.error = status.error = usage.error = encryption.error = ""
 
     readonly property var names: ({
         apps: Translation.tr("System and applications"),
@@ -48,7 +48,17 @@ SettingPage {
         status.ask(["liminal", "system", "storage"]);
         usage.ask(["liminal", "system", "storage", "usage"]);
     }
-    Component.onCompleted: refresh()
+    Component.onCompleted: {
+        refresh();
+        encryption.ask(["liminal", "system", "encryption"]);
+    }
+    property string encryptionNotice
+    function encryptionError(error: string): string {
+        if (error.toLowerCase().includes("wrong-key")) return Translation.tr("That password does not open the disk. The recovery key also works.");
+        if (error.toLowerCase().includes("busy")) return Translation.tr("Another change is being made. Wait a moment.");
+        return error;
+    }
+    SystemCommand { id: encryption }
     SystemCommand { id: status }
     SystemCommand { id: usage }
     SystemCommand {
@@ -89,6 +99,44 @@ SettingPage {
                         color: Appearance.colors.colError
                     }
                 ]
+            }
+        }
+    }
+
+    SettingGroup {
+        section: "encryption"
+        visible: encryption.result?.encrypted ?? false
+        title: Translation.tr("Disk encryption")
+        SettingRow {
+            icon: "password"
+            title: Translation.tr("Disk password")
+            subtitle: Translation.tr("It is asked every time the computer starts")
+            SettingButton {
+                buttonText: Translation.tr("Change")
+                onClicked: passwordDialog.open()
+            }
+        }
+        SettingRow {
+            readonly property real since: encryption.result?.since ?? 0
+            icon: "key"
+            title: Translation.tr("Recovery key")
+            subtitle: !encryption.result?.recovery ? Translation.tr("There is none. If you forget the password, everything on the disk is lost.")
+                : since > 0 ? Translation.tr("Created on %1. It opens the disk if you forget the password.").arg(new Date(since * 1000).toLocaleDateString(Qt.locale(), Locale.LongFormat))
+                : Translation.tr("There is one. It opens the disk if you forget the password.")
+            SettingButton {
+                buttonText: encryption.result?.recovery ? Translation.tr("Create another") : Translation.tr("Create")
+                onClicked: recoveryDialog.open()
+            }
+        }
+        SettingNotice {
+            Layout.margins: 8
+            icon: "check_circle"
+            text: root.encryptionNotice
+            SettingButton {
+                symbol: "close"
+                tip: Translation.tr("Close")
+                colText: Appearance.colors.colOnSecondaryContainer
+                onClicked: root.encryptionNotice = ""
             }
         }
     }
@@ -161,6 +209,20 @@ SettingPage {
         }
     }
 
+    DiskPasswordDialog {
+        id: passwordDialog
+        explain: root.encryptionError
+        onChanged: others => root.encryptionNotice = others > 0 ? Translation.tr("The password of the disk has been changed. Other keys that already opened it still do: %1.").arg(others) : Translation.tr("The password of the disk has been changed")
+    }
+    RecoveryKeyDialog {
+        id: recoveryDialog
+        explain: root.encryptionError
+        replaces: encryption.result?.recovery ?? false
+        onCreated: {
+            root.encryptionNotice = Translation.tr("The new recovery key is ready");
+            encryption.ask(["liminal", "system", "encryption"]);
+        }
+    }
     SettingDialog {
         id: emptying
         title: Translation.tr("Empty the trash?")

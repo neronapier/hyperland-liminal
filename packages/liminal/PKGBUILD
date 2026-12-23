@@ -27,6 +27,8 @@ depends=(
   cliphist grim hyprshot slurp swappy tesseract wf-recorder wl-clipboard wtype ydotool
   # Ventana de Programas: catálogo con iconos y capturas, y copias del sistema
   archlinux-appstream-data btrfs-progs
+  # Claves del disco cifrado
+  cryptsetup
   # Ajustes del sistema: cuentas, permisos, países, distribuciones de teclado y sonido de las alarmas
   accountsservice iso-codes libxcrypt networkmanager-openvpn pciutils pipewire-audio polkit qrencode
   sound-theme-freedesktop xkeyboard-config
@@ -93,6 +95,7 @@ package() {
   install -d "$pkgdir/etc/fonts/conf.d"
   ln -s /usr/share/fontconfig/conf.default/60-liminal-nerd-font.conf "$pkgdir/etc/fonts/conf.d/"
   install -Dm644 "$_repo/packages/liminal/liminal-copies.service" -t "$pkgdir/usr/lib/systemd/system/"
+  install -Dm644 "$_repo/packages/liminal/hibernate.conf" "$pkgdir/usr/lib/systemd/system/systemd-hibernate.service.d/liminal.conf"
   install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
   ln -s ../liminal-copies.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
   install -Dm644 "$_repo/packages/liminal/umbra.desktop" -t "$pkgdir/usr/share/applications/"
