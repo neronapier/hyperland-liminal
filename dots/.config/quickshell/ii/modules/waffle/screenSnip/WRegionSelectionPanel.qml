@@ -60,13 +60,12 @@ PanelWindow {
 
     // Hyprland stuff
     readonly property HyprlandMonitor hyprlandMonitor: Hyprland.monitorFor(screen)
-    readonly property real monitorScale: hyprlandMonitor.scale
-    readonly property var windows: [...HyprlandData.windowList].sort((a, b) => {
+    readonly property var windows: HyprlandData.windowList.filter(w => w.workspace.id === root.hyprlandMonitor?.activeWorkspace?.id).sort((a, b) => {
         // Sort floating=true windows before others
         if (a.floating === b.floating)
             return 0;
         return a.floating ? -1 : 1;
-    })
+    }).map(w => ({ at: [w.at[0] - root.screen.x, w.at[1] - root.screen.y], size: w.size })) // From the corner of this screen
 
     property string screenshotDir: Directories.screenshotTemp
     property string screenshotPath: `${root.screenshotDir}/image-${screen.name}`
@@ -161,10 +160,9 @@ PanelWindow {
 
             property bool isWindowSelection: root.selectionMode === WRegionSelectionPanel.SelectionMode.Window
             property var hoveredWindow: root.windows.find(w => {
-                const inCurrentWorkspace = w.workspace.id === HyprlandData.activeWorkspace?.id;
                 const withinXRange = w.at[0] <= dragArea.mouseX && dragArea.mouseX <= w.at[0] + w.size[0];
                 const withinYRange = w.at[1] <= dragArea.mouseY && dragArea.mouseY <= w.at[1] + w.size[1];
-                return inCurrentWorkspace && withinXRange && withinYRange;
+                return withinXRange && withinYRange;
             })
             property int winPadding: 1
             property int selectionX: isWindowSelection ? ((hoveredWindow?.at[0] ?? 0) - winPadding) : regionTopLeftX
@@ -178,10 +176,11 @@ PanelWindow {
                 }
                 const screenshotDir = Config.options.screenSnip.savePath !== "" ? Config.options.screenSnip.savePath : "";
                 const screenshotAction = root.getScreenshotAction();
-                const command = ScreenshotAction.getCommand(dragArea.selectionX * root.monitorScale //
-                , dragArea.selectionY * root.monitorScale //
-                , dragArea.selectionWidth * root.monitorScale//
-                , dragArea.selectionHeight * root.monitorScale //
+                const command = ScreenshotAction.getCommand(dragArea.selectionX //
+                , dragArea.selectionY //
+                , dragArea.selectionWidth //
+                , dragArea.selectionHeight //
+                , root.screen //
                 , root.screenshotPath //
                 , screenshotAction //
                 , screenshotDir); // yo wtf is this formatting qmlls do be funnie
