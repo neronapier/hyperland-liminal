@@ -133,6 +133,9 @@ pub fn run(a: &Answers) -> Res {
     sys::forget_cancel();
     let closed = close();
     if let Err(e) = done.and(closed) {
+        let gone =
+            || t("El disco se ha desconectado a mitad de la instalación", "The disk was disconnected during the installation");
+        let e = if Path::new(&a.disk).exists() { e } else { gone() };
         say(json!({ "error": e, "log": LOG }));
         drop(lock);
         std::process::exit(1);
