@@ -2246,5 +2246,6 @@
   "Turned off or not connected": "Apagada o sin conexión",
   "With %1, a failed update can't be undone. With Btrfs, it can.": "Con %1 no se puede deshacer una actualización fallida. Con Btrfs, sí.",
   "File": "Archivo",
-  "Show in folder": "Mostrar en la carpeta"
+  "Show in folder": "Mostrar en la carpeta",
+  "Account locked for %1 min": "Cuenta bloqueada %1 min"
 }
