@@ -1710,6 +1710,7 @@
   "Can't be turned on when using 'Numbers' dial style for aesthetic reasons": "No se puede con la esfera «Números»",
   "If you have multiple monitors and want notifications to only show on one of them, enable this and enter the monitor name below (e.g., eDP-1)": "Si tienes varias pantallas y quieres las notificaciones solo en una, actívalo y escribe abajo su nombre (por ejemplo, eDP-1)",
   "Monitor name to show notifications on (e.g., eDP-1)": "Nombre de la pantalla para las notificaciones (por ejemplo, eDP-1)",
+  "Not rotated": "Sin girar",
   "There is no Internet. Connect and try again: what was already downloaded is kept.": "No hay Internet. Conéctate y prueba otra vez: lo que ya se descargó se conserva.",
   "There is not enough space: %1 are needed and %2 are free.": "No hay sitio suficiente: hacen falta %1 y quedan %2 libres.",
   "There is no space left in the boot partition. Nothing has been changed.": "No queda sitio en la partición de arranque. No se ha cambiado nada.",

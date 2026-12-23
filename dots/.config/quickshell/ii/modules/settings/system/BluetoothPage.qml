@@ -23,6 +23,8 @@ SettingPage {
     function search(on: bool) {
         if (root.adapter?.enabled && root.adapter.discovering !== on) root.adapter.discovering = on;
     }
+    // The adapter can arrive after the page, or be another one after plugging it in.
+    onAdapterChanged: root.search(true)
     Component.onCompleted: root.search(true)
     Component.onDestruction: root.search(false)
     Connections {

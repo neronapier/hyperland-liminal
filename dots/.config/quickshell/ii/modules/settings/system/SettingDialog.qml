@@ -59,7 +59,7 @@ Popup {
     }
 
     // Without fields, Enter also accepts; what deletes has to be chosen.
-    onAboutToShow: if (!root.danger) root.contentItem.forceActiveFocus()
+    onAboutToShow: (root.danger ? cancelButton : root.contentItem).forceActiveFocus(Qt.PopupFocusReason)
 
     // A closed drop-down swallows Enter
     readonly property Item focused: contentItem.Window.activeFocusItem
@@ -124,6 +124,7 @@ Popup {
             }
             Item { Layout.fillWidth: true }
             SettingButton {
+                id: cancelButton
                 visible: root.showCancel
                 buttonText: root.cancelText
                 enabled: !root.busy

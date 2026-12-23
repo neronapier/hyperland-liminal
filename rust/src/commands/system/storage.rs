@@ -203,15 +203,16 @@ fn usage() -> Res<i32> {
     let packages = count.add(Path::new(PACKAGES), &[]);
     parts.push(json!({"name": "packages", "size": packages}));
     // What paccache would leave: the installed version of each package.
-    let kept = output("paccache", &["-d", "-k", "1", "-v"]).map(|t| candidates(&t)).unwrap_or(0);
-    let gone = output("paccache", &["-d", "-u", "-k", "0", "-v"]).map(|t| candidates(&t)).unwrap_or(0);
+    // The old versions of an uninstalled program are in both lists.
+    let lists: [&[&str]; 2] = [&["-d", "-k", "1", "-v"], &["-d", "-u", "-k", "0", "-v"]];
+    let old = lists.map(|a| output("paccache", a).unwrap_or_default()).join("\n");
     answer(&json!({
         "parts": parts,
         "clean": {
             "thumbnails": Count { seen: HashSet::new() }.add(&cache().join("thumbnails"), &[]),
             "cache": old_size(&cache()),
             "trash": trashed,
-            "packages": kept + gone,
+            "packages": candidates(&old),
         },
     }))
 }
@@ -219,7 +220,8 @@ fn usage() -> Res<i32> {
 /// Size of the files that `paccache -d -v` names.
 fn candidates(text: &str) -> u64 {
     let files = text.lines().map(str::trim).filter(|l| l.contains(".pkg.tar"));
-    files.filter_map(|l| fs::metadata(Path::new(PACKAGES).join(l.rsplit('/').next()?)).ok()).map(|m| m.blocks() * 512).sum()
+    let names: HashSet<&str> = files.filter_map(|l| l.rsplit('/').next()).collect();
+    names.iter().filter_map(|n| fs::metadata(Path::new(PACKAGES).join(n)).ok()).map(|m| m.blocks() * 512).sum()
 }
 
 #[cfg(test)]
