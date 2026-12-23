@@ -17,6 +17,7 @@ mod encryption;
 mod firewall;
 pub mod firmware;
 mod games;
+pub use games::steam_language;
 mod input;
 mod locale;
 mod network;

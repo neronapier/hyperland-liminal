@@ -212,7 +212,7 @@ fn lang(a: &crate::cli::Args) -> String {
 }
 
 /// The one chosen for the desktop, which may not be the one of the system.
-fn language() -> String {
+pub fn language() -> String {
     let chosen = setting_str("language.ui");
     if chosen.is_empty() || chosen == "auto" { std::env::var("LANG").unwrap_or_default() } else { chosen }
 }
@@ -420,6 +420,9 @@ fn change(command: &'static str, a: &crate::cli::Args) -> Res<i32> {
     }
     if root::busy() {
         return say_error("running", "ya hay otra operación en marcha");
+    }
+    if command == "install-packages" && a.rest.iter().any(|p| p == "steam") {
+        super::system::steam_language();
     }
     let packages = match command {
         "install-packages" => pacman::with_languages(&a.rest, &language()),

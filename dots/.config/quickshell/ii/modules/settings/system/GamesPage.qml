@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
+import Quickshell.Wayland
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.models.hyprland
@@ -229,7 +230,8 @@ SettingPage {
             readonly property bool whole: root.info?.missing.length === 0
             icon: "sports_esports"
             title: "Steam"
-            subtitle: steam.whole ? Translation.tr("With Proton, which runs Windows games")
+            subtitle: opening.running ? Translation.tr("Opening… The first time it updates itself, and takes about a minute.")
+                : steam.whole ? Translation.tr("With Proton, which runs Windows games")
                 : root.info?.steam ? Translation.tr("Something is missing for the games to run well")
                 : Translation.tr("The game store and Proton, which runs Windows games. It also adds the tools to play better and what controllers need.")
             SettingButton {
@@ -246,12 +248,20 @@ SettingPage {
                 // Through its entry, which with two cards chooses the powerful one.
                 onClicked: {
                     Quickshell.execDetached(["gtk-launch", "steam"]);
+                    // Already open, it only comes to the front.
+                    opening.interval = ToplevelManager.toplevels.values.some(w => w.appId === "steam") ? 1500 : 60000;
                     opening.start();
                 }
-                // It takes a while to show its window.
+                // Until then nothing says that it is on its way.
                 Timer {
                     id: opening
-                    interval: 6000
+                    interval: 60000
+                }
+                Connections {
+                    target: ToplevelManager.toplevels
+                    function onObjectInsertedPost(window) {
+                        if (window.appId === "steam" || window.title === "Steam") opening.stop();
+                    }
                 }
             }
         }
@@ -259,7 +269,7 @@ SettingPage {
         Repeater {
             model: [
                 { name: "gamemode", title: "GameMode", icon: "speed", copy: "",
-                    text: root.info?.gamemode ?? true ? Translation.tr("Gives priority to the game. It turns on by itself with Steam games.") : Translation.tr("Gives priority to the game. It will start working the next time you log in.") },
+                    text: root.info?.gamemode ?? true ? Translation.tr("Gives priority to the game. It turns on by itself when you open one.") : Translation.tr("Gives priority to the game. It will start working the next time you log in.") },
                 { name: "mangohud", title: "MangoHud", icon: "monitoring", copy: "mangohud %command%", text: Translation.tr("Shows the frames per second and the temperatures over the game") },
                 { name: "gamescope", title: "Gamescope", icon: "aspect_ratio", copy: "gamescope -f -- %command%", text: Translation.tr("Puts the game in a screen of its own, to change its size or resolution") }
             ].filter(t => (root.info?.parts ?? []).some(p => p.name === t.name && p.installed))

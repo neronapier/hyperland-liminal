@@ -72,6 +72,10 @@ pub const COMMANDS: &[Command] = &[
         name: "system startup run",
         about: "Abre los programas elegidos; lo llama Hyprland al entrar",
         run: |_| {
+            // Whoever has another account on this computer did not install it.
+            if which("steam").is_some() {
+                super::steam_language();
+            }
             for e in entries().iter().filter(|e| e.enabled() && e.fits_here()) {
                 if let Some((program, args)) = e.command() {
                     detach(&program, &args.iter().map(String::as_str).collect::<Vec<_>>());

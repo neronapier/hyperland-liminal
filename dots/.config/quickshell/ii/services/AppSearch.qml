@@ -103,8 +103,10 @@ Singleton {
 
     /** The name of the program of a window: «org.gnome.Some_tool» is «Some tool» if nobody says it better. */
     function appName(id: string): string {
+        // Some do not say who they are, and the lookup would answer with any other.
+        if (!id) return "";
         const known = DesktopEntries.heuristicLookup(id)?.name ?? root.ownNames[id];
-        if (known || !id) return known ?? "";
+        if (known) return known;
         const last = /^[a-z]+(\.[\w-]+){2,}$/i.test(id) ? id.split(".").pop() : id;
         const words = last.replace(/\.(exe|py)$/i, "").replace(/[-_]+/g, " ").trim();
         return words.charAt(0).toUpperCase() + words.slice(1);
