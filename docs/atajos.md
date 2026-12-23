@@ -18,7 +18,7 @@ Lista extraída de `dots/.config/hypr/hyprland/keybinds.lua`. En el escritorio, 
 | `Super+M` | Controles multimedia |
 | `Super+G` | Capa de widgets |
 | `Super+J` | Mostrar u ocultar la barra |
-| `Super+I` | Ajustes |
+| `Super+I` | Configuración |
 | `Ctrl+Alt+Supr` | Menú de sesión |
 | `Ctrl+Super+T` | Elegir fondo de pantalla |
 | `Ctrl+Super+Alt+T` | Fondo aleatorio de la carpeta actual |
@@ -34,7 +34,7 @@ Cada atajo abre el primer programa instalado de una lista definida en `hyprland/
 
 | Atajo | Acción |
 |:--|:--|
-| `Super+Enter`, `Super+T` o `Ctrl+Alt+T` | Terminal |
+| `Super+Intro`, `Super+T` o `Ctrl+Alt+T` | Terminal |
 | `Super+E` | Gestor de archivos |
 | `Super+W` | Navegador |
 | `Super+C` | Editor de código |
