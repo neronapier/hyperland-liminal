@@ -1,5 +1,6 @@
 # El de Arch, compilado con el Qt que hay ahora: usa partes internas de Qt, y con otra versión avisa de que puede cerrarse.
-# Cuando Arch publique uno más nuevo, ese lo sustituye y esta carpeta sobra.
+# Cuando Arch publique uno más nuevo, ese lo sustituye:
+# antes de retirar esta carpeta, comprobar que trae el arreglo del parche y que su ventana de fallos no sale.
 # Maintainer: Caleb Maclennan <caleb@alerque.com>
 
 pkgname=quickshell
@@ -35,8 +36,15 @@ makedepends=(cli11
              vulkan-headers
              wayland-protocols)
 _archive="$pkgname-$pkgver"
-source=("$_archive.tar.gz::$url/archive/v$pkgver.tar.gz")
-sha256sums=('f14115a73c9fff6aa6399f924b632e88c3ce2cead2657f814a7825341f35baad')
+# closed-window-capture: cerrar una ventana mientras la vista general la enseña cerraba toda la interfaz.
+source=("$_archive.tar.gz::$url/archive/v$pkgver.tar.gz"
+        closed-window-capture.patch)
+sha256sums=('f14115a73c9fff6aa6399f924b632e88c3ce2cead2657f814a7825341f35baad'
+            'd381c84dad56c93ebd403156a53b9e49e771572ae484b4c55b4a38c4e438511a')
+
+prepare() {
+	patch -d "$pkgname" -Np1 -i ../closed-window-capture.patch
+}
 
 build() {
 	cd "$pkgname"
@@ -44,7 +52,8 @@ build() {
 		-D CMAKE_BUILD_TYPE=Release
 		-D DISTRIBUTOR='Arch Linux'
 		-D DISTRIBUTOR_DEBUGINFO_AVAILABLE=No
-		-D CRASH_HANDLER=Off # Its window is in English; `liminal shell` opens the interface again and systemd keeps the fall
+		# Su ventana sale en inglés; «liminal shell» vuelve a abrir la interfaz y systemd guarda el fallo.
+		-D CRASH_HANDLER=Off
 		-D CMAKE_INSTALL_PREFIX=/usr
 		-D INSTALL_QML_PREFIX=lib/qt6/qml
 	)

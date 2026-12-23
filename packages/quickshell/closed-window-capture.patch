@@ -1,0 +1,155 @@
+diff --git a/src/wayland/screencopy/hyprland_screencopy/hyprland_screencopy.cpp b/src/wayland/screencopy/hyprland_screencopy/hyprland_screencopy.cpp
+index 678c000..f5e8daf 100644
+--- a/src/wayland/screencopy/hyprland_screencopy/hyprland_screencopy.cpp
++++ b/src/wayland/screencopy/hyprland_screencopy/hyprland_screencopy.cpp
+@@ -1,11 +1,15 @@
+ #include "hyprland_screencopy.hpp"
+ #include <cstdint>
+ 
++#include <private/qwaylanddisplay_p.h>
++#include <private/qwaylandintegration_p.h>
+ #include <qlogging.h>
+ #include <qloggingcategory.h>
+ #include <qobject.h>
+ #include <qtmetamacros.h>
+ #include <qwaylandclientextension.h>
++#include <wayland-client-core.h>
++#include <wayland-client-protocol.h>
+ #include <wayland-hyprland-toplevel-export-v1-client-protocol.h>
+ 
+ #include "../../../core/logcat.hpp"
+@@ -17,7 +21,53 @@ namespace qs::wayland::screencopy::hyprland {
+ 
+ namespace {
+ QS_LOGGING_CATEGORY(logScreencopy, "quickshell.wayland.screencopy.hyprland", QtWarningMsg);
+-}
++
++// Hyprland ignores a capture request whose window has just closed, without creating the frame.
++// Destroying that frame is then a protocol error ("invalid object") which kills the whole client.
++// A frame that does exist always gets an event on creation, so one that has not been answered
++// yet waits here for a roundtrip, and is only destroyed on the compositor's side if it exists.
++class AbandonedFrame: public QtWayland::hyprland_toplevel_export_frame_v1 {
++public:
++	static void adopt(::hyprland_toplevel_export_frame_v1* frame, wl_display* display) {
++		auto* self = new AbandonedFrame(frame);
++		wl_proxy_set_user_data(
++		    reinterpret_cast<wl_proxy*>(frame), // NOLINT
++		    static_cast<QtWayland::hyprland_toplevel_export_frame_v1*>(self)
++		);
++
++		static constexpr wl_callback_listener LISTENER = {.done = &AbandonedFrame::onDone};
++		wl_callback_add_listener(wl_display_sync(display), &LISTENER, self);
++	}
++
++protected:
++	void hyprland_toplevel_export_frame_v1_buffer(
++	    uint32_t /*format*/,
++	    uint32_t /*width*/,
++	    uint32_t /*height*/,
++	    uint32_t /*stride*/
++	) override {
++		this->exists = true;
++	}
++
++	void hyprland_toplevel_export_frame_v1_failed() override { this->exists = true; }
++
++private:
++	explicit AbandonedFrame(::hyprland_toplevel_export_frame_v1* frame): frame(frame) {}
++
++	static void onDone(void* data, wl_callback* callback, uint32_t /*serial*/) {
++		auto* self = static_cast<AbandonedFrame*>(data);
++		wl_callback_destroy(callback);
++
++		if (self->exists) hyprland_toplevel_export_frame_v1_destroy(self->frame);
++		else wl_proxy_destroy(reinterpret_cast<wl_proxy*>(self->frame)); // NOLINT
++
++		delete self;
++	}
++
++	::hyprland_toplevel_export_frame_v1* frame;
++	bool exists = false;
++};
++} // namespace
+ 
+ HyprlandScreencopyManager::HyprlandScreencopyManager(): QWaylandClientExtensionTemplate(2) {
+ 	this->initialize();
+@@ -52,12 +102,25 @@ HyprlandScreencopyContext::HyprlandScreencopyContext(
+ }
+ 
+ HyprlandScreencopyContext::~HyprlandScreencopyContext() {
+-	if (this->object()) this->destroy();
++	this->releaseFrame();
++}
++
++void HyprlandScreencopyContext::releaseFrame() {
++	auto* frame = this->object();
++	if (!frame || this->abandoned) return;
++
++	if (this->answered) {
++		this->destroy();
++	} else {
++		auto* display = QtWaylandClient::QWaylandIntegration::instance()->display();
++		AbandonedFrame::adopt(frame, display->wl_display());
++		this->abandoned = true;
++	}
+ }
+ 
+ void HyprlandScreencopyContext::onToplevelDestroyed() {
+ 	qCWarning(logScreencopy) << "Toplevel destroyed while recording. Stopping" << this;
+-	if (this->object()) this->destroy();
++	this->releaseFrame();
+ 	emit this->stopped();
+ }
+ 
+@@ -65,6 +128,7 @@ void HyprlandScreencopyContext::captureFrame() {
+ 	if (this->object()) return;
+ 
+ 	this->request.reset();
++	this->answered = false;
+ 
+ 	this->init(this->manager->capture_toplevel_with_wlr_toplevel_handle(
+ 	    this->paintCursors ? 1 : 0,
+@@ -78,6 +142,7 @@ void HyprlandScreencopyContext::hyprland_toplevel_export_frame_v1_buffer(
+     uint32_t height,
+     uint32_t /*stride*/
+ ) {
++	this->answered = true;
+ 	// While different sizes can technically be requested, that would be insane.
+ 	this->request.width = width;
+ 	this->request.height = height;
+@@ -89,6 +154,7 @@ void HyprlandScreencopyContext::hyprland_toplevel_export_frame_v1_linux_dmabuf(
+     uint32_t width,
+     uint32_t height
+ ) {
++	this->answered = true;
+ 	// While different sizes can technically be requested, that would be insane.
+ 	this->request.width = width;
+ 	this->request.height = height;
+@@ -128,6 +194,7 @@ void HyprlandScreencopyContext::hyprland_toplevel_export_frame_v1_ready(
+ }
+ 
+ void HyprlandScreencopyContext::hyprland_toplevel_export_frame_v1_failed() {
++	this->answered = true;
+ 	qCWarning(logScreencopy) << "Ending recording due to screencopy failure for" << this;
+ 	emit this->stopped();
+ }
+diff --git a/src/wayland/screencopy/hyprland_screencopy/hyprland_screencopy_p.hpp b/src/wayland/screencopy/hyprland_screencopy/hyprland_screencopy_p.hpp
+index b3f588e..914de3f 100644
+--- a/src/wayland/screencopy/hyprland_screencopy/hyprland_screencopy_p.hpp
++++ b/src/wayland/screencopy/hyprland_screencopy/hyprland_screencopy_p.hpp
+@@ -39,9 +39,15 @@ private slots:
+ 	void onToplevelDestroyed();
+ 
+ private:
++	void releaseFrame();
++
+ 	HyprlandScreencopyManager* manager;
+ 	buffer::WlBufferRequest request;
+ 	bool copiedFirstFrame = false;
++	// Whether the compositor has sent anything for the current frame.
++	bool answered = false;
++	// The frame now belongs to an AbandonedFrame, though object() still returns it.
++	bool abandoned = false;
+ 
+ 	toplevel::wlr::ToplevelHandle* handle;
+ 	bool paintCursors;

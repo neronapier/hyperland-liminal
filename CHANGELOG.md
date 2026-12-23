@@ -110,6 +110,7 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - IA «Solo local»: admite un servidor de tu red, y nada sale a internet aunque antes usaras un modelo en línea. Si el servidor no responde, lo dice sin culpar a internet.
 - Menú de sesión: solo se resalta un botón, el del teclado o el del ratón.
 - La barra ya no repite el nombre del programa cuando la ventana se llama igual.
+- Cerrar una ventana con la vista general abierta ya no cierra a veces la barra y los paneles.
 - El aviso de que usas una copia anterior del sistema desaparece al volver al de siempre.
 - La tabla de elementos sale en español.
 
