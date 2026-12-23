@@ -8,15 +8,10 @@ Nace **Liminal OS**, un sistema completo basado en Arch Linux con este escritori
 
 ### Seguridad
 
-Actualiza en cuanto salga esta versión: la 0.2.0 y las anteriores tienen estos fallos.
+Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y además:
 
-- Se han corregido varios fallos que permitían ejecutar órdenes en tu cuenta con datos manipulados por otra persona.
-- Los textos que llegan de fuera, como avisos y títulos, se muestran tal cual: no cargan imágenes de internet ni abren programas.
 - La contraseña del Wi-Fi ya no queda a la vista de otros programas mientras se conecta.
-- Las capturas temporales y las órdenes de la IA se guardan en una carpeta privada de la sesión.
-- Las direcciones que copias ya no se envían a Google para mostrar su icono en el historial.
 - El teclado en pantalla ya no necesita que tu usuario pueda leer todo lo que se teclea en el equipo.
-- `Super+L` bloquea la sesión aunque la interfaz se haya cerrado, y la pantalla de bloqueo tapa las ventanas desde el primer momento.
 
 ### Liminal OS
 
@@ -25,8 +20,9 @@ Actualiza en cuanto salga esta versión: la 0.2.0 y las anteriores tienen estos 
 - Hasta que confirmas en el resumen no cambia nada. Avisa si Secure Boot está activado, si un disco está fallando o si vas a borrar el arranque de otro sistema.
 - Menú de arranque, animación de inicio y pantalla de entrada con la misma imagen.
 - Cortafuegos activado de fábrica.
+- Clave de recuperación del disco cifrado: el instalador la enseña al terminar, con su código QR, y la guarda en una memoria USB. Abre el disco si olvidas la contraseña.
 - Las impresoras modernas, de red o USB, se añaden sin instalar controladores.
-- Necesita UEFI y Secure Boot desactivado. Las pruebas se han hecho en máquinas virtuales: faltan equipos físicos con NVIDIA, juegos y la suspensión. Compartir el equipo con Windows no tiene soporte.
+- Necesita UEFI y Secure Boot desactivado. Las pruebas se han hecho en máquinas virtuales: faltan equipos físicos con NVIDIA, juegos, la suspensión y la hibernación. Compartir el equipo con Windows no tiene soporte.
 
 ### Programas y copias del sistema
 
@@ -39,6 +35,8 @@ Actualiza en cuanto salga esta versión: la 0.2.0 y las anteriores tienen estos 
 
 - Páginas nuevas para red, Bluetooth, sonido, pantallas, teclado y ratón, energía, fecha, alarmas, calendario, usuarios, idioma, almacenamiento y accesibilidad, con un buscador que las encuentra por varias palabras.
 - «Impresoras» permite añadirlas, probarlas, ver su cola y quitarlas. También hay páginas para el escáner y el cortafuegos.
+- Almacenamiento cambia la contraseña del disco cifrado y crea otra clave de recuperación. Un corte de luz a medias no deja el disco sin una clave que valga.
+- Energía permite hibernar: reserva el espacio en el disco y lo devuelve al desactivarlo. El botón solo sale en el menú de sesión si después se puede volver; antes salía siempre y no funcionaba.
 - «Copias de seguridad»: tus carpetas, cifradas en un disco externo, cada hora, día o semana. Se recuperan archivos sueltos o todo.
 - «Firmware»: actualiza la placa, los discos y los accesorios cuyo fabricante publica en LVFS. Dice qué corrige cada versión y si pide reiniciar, comprueba la corriente e impide apagar o suspender mientras escribe. Avisa si Windows usa BitLocker. No envía informes si no lo pides.
 
@@ -109,6 +107,19 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - El traductor de pantalla salía en negro la primera vez y esperaba sin fin con el llavero cerrado.
 - Super+Punto con el portapapeles abierto pasa a los emojis en vez de cerrarlo.
 - Avisos claros cuando falta el gestor de archivos (Super+E) u Ollama.
+
+## 0.2.1: seguridad (23 de diciembre de 2026)
+
+Actualiza cuanto antes: la 0.2.0 y las anteriores tienen estos fallos. Algunos venían del proyecto original.
+
+- Se han corregido varios fallos que permitían ejecutar órdenes en tu cuenta con datos manipulados por otra persona.
+- La IA de la barra lateral enseña entera cada orden antes de que la apruebes, y pide permiso para leer o cambiar los ajustes. No puede tocar las opciones que ejecutan órdenes.
+- Los textos que llegan de fuera, como avisos y títulos, se muestran tal cual: no cargan imágenes de internet ni abren programas.
+- Las capturas temporales y las órdenes de la IA se guardan en una carpeta privada de la sesión.
+- Las direcciones que copias ya no se envían a Google para mostrar su icono en el historial.
+- La sesión se bloquea aunque la interfaz no responda, y la pantalla de bloqueo tapa las ventanas desde el primer momento.
+
+Queda para la próxima versión: al cambiar la contraseña de una red Wi-Fi guardada, otra cuenta abierta en el mismo equipo podría verla durante un instante.
 
 ## 0.2.0: revisión de `liminal` (22 de diciembre de 2026)
 

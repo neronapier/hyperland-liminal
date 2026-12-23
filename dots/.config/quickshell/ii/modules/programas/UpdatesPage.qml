@@ -17,6 +17,9 @@ Item {
     readonly property var components: (root.info?.items ?? []).filter(i => i.id.length === 0)
     readonly property var status: Programs.status
     readonly property var pacnew: root.status?.pacnew ?? []
+    /** What has happened with the repository of Liminal OS: `refused` is serious; `away`, only a wait. */
+    readonly property string ours: root.info?.ours ?? ""
+    readonly property string awayText: root.ours === "away" ? Translation.tr("The server of Liminal OS does not answer. Its own updates will come later.") : ""
     property bool showAll: false
     readonly property real side: Math.max(28, (width - 1080) / 2)
     readonly property var rows: [...root.programs, ...(root.showAll || root.programs.length === 0 ? root.components : [])]
@@ -32,7 +35,7 @@ Item {
     ListView {
         id: list
         anchors.fill: parent
-        visible: root.count > 0 || Programs.updatesError.length > 0 || (root.info?.error ?? "").length > 0
+        visible: root.count > 0 || Programs.updatesError.length > 0 || (root.info?.error ?? "").length > 0 || root.ours === "refused"
         clip: true
         topMargin: 24
         bottomMargin: 28
@@ -96,6 +99,19 @@ Item {
                 icon: "wifi_off"
                 text: Programs.updatesError.length > 0 ? Programs.updatesError
                     : (root.info?.error ?? "").length > 0 ? Translation.tr("The servers cannot be reached. This is what was known the last time.") : ""
+            }
+            SettingNotice {
+                error: true
+                icon: "gpp_bad"
+                text: root.ours === "refused" ? Translation.tr("The signature of the Liminal OS updates is not valid: someone may have changed them on the way. They have not been used and nothing of theirs will be installed. The rest is updated normally.") : ""
+            }
+            StyledText {
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: root.awayText
+                wrapMode: Text.Wrap
+                font.pixelSize: Appearance.font.pixelSize.smallie
+                color: Appearance.colors.colOnSurfaceVariant
             }
             // What will happen, before pressing the button
             ColumnLayout {
@@ -164,6 +180,15 @@ Item {
                 enabled: !Programs.checking && !Programs.busy
                 onClicked: Programs.refresh(true)
             }
+        }
+        StyledText {
+            Layout.fillWidth: true
+            visible: text.length > 0
+            horizontalAlignment: Text.AlignHCenter
+            text: root.awayText
+            wrapMode: Text.Wrap
+            font.pixelSize: Appearance.font.pixelSize.smallie
+            color: Appearance.colors.colOnSurfaceVariant
         }
         Firmware {}
         Leftovers {}

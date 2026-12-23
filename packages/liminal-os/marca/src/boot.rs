@@ -54,6 +54,34 @@ fn plymouth(out: &Path) -> Res {
     draw(&out.join("mayus.png"), 48, 48, "0 0 24 24", caps)
 }
 
+/// What the request for the password of the disk says, in each language: `disco` the first time, and `error` when it was not that one.
+/// At startup there is no language, and Plymouth would draw a square instead of each letter with an accent.
+const WORDS: [(&str, &str, &str); 2] = [
+    ("en", "Disk password or recovery key", "That is not right. The recovery key is typed with its dashes"),
+    ("es", "Contraseña del disco o clave de recuperación", "No es correcta. La clave de recuperación se escribe con sus guiones"),
+];
+
+/// Letters of 11 points, three times as big: the animation makes them fit the screen.
+fn words(out: &Path) -> Res {
+    let mut options = usvg::Options::default();
+    options.fontdb_mut().load_font_data(fs::read("/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf")?);
+    for (language, disk, wrong) in WORDS {
+        let dir = out.join(language);
+        fs::create_dir_all(&dir)?;
+        for (name, text) in [("disco", disk), ("error", wrong)] {
+            let svg = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="3000" height="60"><text x="2" y="44" font-family="Adwaita Sans" font-size="44" fill="#c7c2db">{text}</text></svg>"##
+            );
+            let tree = usvg::Tree::from_str(&svg, &options)?;
+            let width = tree.root().abs_bounding_box().right().ceil() as u32 + 2;
+            let mut map = tiny_skia::Pixmap::new(width, 60).ok_or("tamaño no válido")?;
+            resvg::render(&tree, tiny_skia::Transform::identity(), &mut map.as_mut());
+            map.save_png(dir.join(format!("{name}.png")))?;
+        }
+    }
+    Ok(())
+}
+
 /// A night background with the mark in the upper part, `size` high, and its light around.
 fn night(file: &Path, w: u32, h: u32, size: f32, y: f32) -> Res {
     let (wf, hf) = (w as f32, h as f32);
@@ -81,6 +109,7 @@ pub fn all(out: &Path) -> Res {
         fs::create_dir_all(out.join(d))?;
     }
     plymouth(&out.join("plymouth"))?;
+    words(&out.join("frases"))?;
     grub(&out.join("grub"))?;
     night(&out.join("limine.png"), 1920, 1080, 170.0, 0.2)?;
     night(&out.join("syslinux.png"), 640, 480, 96.0, 0.27)

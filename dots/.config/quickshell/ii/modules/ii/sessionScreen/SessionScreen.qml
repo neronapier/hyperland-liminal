@@ -19,8 +19,10 @@ Scope {
         id: sessionLoader
         active: GlobalStates.sessionOpen
         onActiveChanged: {
-            if (sessionLoader.active)
+            if (sessionLoader.active) {
                 SessionWarnings.refresh();
+                Session.refresh();
+            }
         }
 
         Connections {
@@ -117,7 +119,7 @@ Scope {
                                 sessionRoot.subtitle = buttonText;
                         }
                         KeyNavigation.right: sessionSleep
-                        KeyNavigation.down: sessionHibernate
+                        KeyNavigation.down: Session.canHibernate ? sessionHibernate : sessionShutdown
                     }
                     SessionActionButton {
                         id: sessionSleep
@@ -191,6 +193,7 @@ Scope {
 
                     SessionActionButton {
                         id: sessionHibernate
+                        visible: Session.canHibernate
                         buttonIcon: "downloading"
                         buttonText: Translation.tr("Hibernate")
                         onClicked: {
@@ -216,7 +219,7 @@ Scope {
                             if (focus)
                                 sessionRoot.subtitle = buttonText;
                         }
-                        KeyNavigation.left: sessionHibernate
+                        KeyNavigation.left: Session.canHibernate ? sessionHibernate : null
                         KeyNavigation.right: sessionReboot
                         KeyNavigation.up: sessionSleep
                     }

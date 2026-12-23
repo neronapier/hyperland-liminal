@@ -1,0 +1,12 @@
+# Los nombres de lo que cambia, para poder terminarlo si el equipo se apaga a medias.
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Target = *
+
+[Action]
+Description = Taking note of the packages...
+When = PreTransaction
+Exec = /usr/bin/liminal root-kernel packages
+NeedsTargets

@@ -101,8 +101,9 @@ pub const COMMANDS: &[Command] = &[
 
 fn end(how: &str) -> Res<i32> {
     let (order, closing): (&[&str], bool) = match how {
+        // It has its own checks, and locks the screen first.
+        "hibernate" => return if apps::safe() { super::system::power::go(false, false) } else { Ok(1) },
         "suspend" => (&["suspend"], false),
-        "hibernate" => (&["hibernate"], false),
         "poweroff" => (&["poweroff"], true),
         "reboot" => (&["reboot"], true),
         "firmware" => (&["reboot", "--firmware-setup"], true),
@@ -213,7 +214,7 @@ fn downloading() -> bool {
 }
 
 /// That the shell is running does not mean that it locks: it may be stuck, or be only a window.
-fn lock_now() -> Res<i32> {
+pub fn lock_now() -> Res<i32> {
     let locked = || hyprland("locked")["locked"] == true;
     if locked() {
         return Ok(0);

@@ -5,12 +5,6 @@
     "keybind" : "l"
 }
 {
-    "label" : "hibernate",
-    "action" : "liminal session hibernate",
-    "text" : "downloading",
-    "keybind" : "h"
-}
-{
     "label" : "logout",
     "action" : "liminal session logout",
     "text" : "logout",

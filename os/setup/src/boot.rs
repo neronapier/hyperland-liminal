@@ -25,6 +25,7 @@ const HOOKS: &str = "etc/pacman.d/hooks";
 /// Where the look of each menu comes from, if the image has it. `limine.conf` holds only global options.
 const LIMINE_THEME: &str = "usr/share/liminal-os/limine";
 const GRUB_THEME: &str = "usr/share/grub/themes/liminal";
+const SPANISH: &str = "/usr/share/liminal-os/arranque/es";
 /// Changes `Liminal OS Linux` to `Liminal OS`: GRUB adds the word to the name of any distribution.
 const GRUB_TITLE: [&str; 2] = [r#"s/^\( *OS="${GRUB_DISTRIBUTOR}\) Linux"/\1"/"#, "/etc/grub.d/10_linux"];
 
@@ -66,7 +67,8 @@ fn options(volumes: &[Volume], plymouth: bool) -> Res<String> {
     let mut s = if root.mapper.is_empty() {
         format!("root=UUID={}", uuid(&root.device)?)
     } else {
-        format!("rd.luks.name={}={} root={}", uuid(&root.partition)?, root.mapper, root.device)
+        // Asks until it is right: at the third failure, systemd would leave a black screen with an emergency console.
+        format!("rd.luks.name={}={} rd.luks.options=tries=0 root={}", uuid(&root.partition)?, root.mapper, root.device)
     };
     if root.used.fs == "btrfs" {
         s += " rootflags=subvol=@";
@@ -77,7 +79,11 @@ fn options(volumes: &[Volume], plymouth: bool) -> Res<String> {
 
 fn hooks(plymouth: bool, luks: bool) -> String {
     let (p, l) = (if plymouth { " plymouth" } else { "" }, if luks { " sd-encrypt" } else { "" });
-    format!("HOOKS=(base systemd autodetect microcode modconf kms{p} keyboard sd-vconsole block{l} filesystems fsck)\n")
+    let hooks =
+        format!("HOOKS=(base systemd autodetect microcode modconf kms{p} keyboard sd-vconsole block{l} filesystems fsck)\n");
+    // The startup does not know the language. The animation asks for the password in Spanish if it finds these images.
+    let spanish = format!("case $(sed -n 's/^LANG=//p' /etc/locale.conf) in es*) FILES+=({SPANISH}/*.png) ;; esac\n");
+    if plymouth && luks { hooks + &spanish } else { hooks }
 }
 
 /// The kernel in `/boot`, and the image that starts it.
@@ -189,7 +195,9 @@ impl Menu {
             if self.ours { (FALLBACK, "/limine.conf") } else { ("/EFI/liminal/BOOTX64.EFI", "/EFI/liminal/limine.conf") };
         let copy = ["-Dm644", LIMINE, &format!("/{}", self.at(app))];
         inside("install", &copy)?;
-        hook("90-liminal-limine", LIMINE.trim_start_matches('/'), "", &format!("/usr/bin/install {}", copy.join(" ")))?;
+        // Through a file next to it: a cut never leaves half a loader.
+        let update = format!("/usr/bin/liminal root-kernel loader {LIMINE} /{}", self.at(app));
+        hook("90-liminal-limine", LIMINE.trim_start_matches('/'), "", &update)?;
         let theme = Path::new(ROOT).join(LIMINE_THEME);
         let mut look = String::new();
         for f in fs::read_dir(&theme).into_iter().flatten().flatten().filter(|f| f.path().is_file()) {
@@ -310,7 +318,8 @@ impl Menu {
             "95-liminal-grub-menu",
             "usr/lib/modules/*/vmlinuz",
             remove,
-            &format!("/usr/bin/env {language} /usr/bin/grub-mkconfig -o /boot/grub/grub.cfg"),
+            // Not grub-mkconfig itself, which writes over the menu in use.
+            "/usr/bin/liminal root-kernel menu",
         )?;
         Ok(if self.ours { FALLBACK } else { "/EFI/liminal/grubx64.efi" }.into())
     }
@@ -384,6 +393,9 @@ mod tests {
     #[test]
     fn image() {
         assert!(hooks(false, false).contains("kms keyboard sd-vconsole block filesystems"));
+        assert!(
+            hooks(true, true).contains(SPANISH) && !hooks(true, false).contains("FILES") && !hooks(false, true).contains("FILES")
+        );
         assert!(hooks(true, true).contains("kms plymouth keyboard sd-vconsole block sd-encrypt filesystems"));
     }
 

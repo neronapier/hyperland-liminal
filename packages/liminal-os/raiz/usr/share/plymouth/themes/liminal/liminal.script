@@ -89,6 +89,11 @@ Plymouth.SetRefreshFunction(refresh);
 asking = 0;
 had = 0;
 
+# Estas frases son imágenes porque en el arranque no hay idioma, y Image.Text cambia por un cuadro cada letra con tilde.
+# Las españolas solo están si el sistema está en español: las añade /etc/mkinitcpio.conf.d/liminal.conf.
+words = "../../../liminal-os/arranque/es/";
+if (!Image(words + "disco.png")) words = "en/";
+
 fun ask_setup()
   {
     local.y = Window.GetY() + h * 0.70;
@@ -116,12 +121,17 @@ fun ask_opacity(o)
     for (i = 0; ask.dots[i]; i++) ask.dots[i].SetOpacity(0);
   }
 
-# Solo se escribe lo que piden cuando no es la contraseña de siempre (un PIN, una llave…).
-fun ask_note(text)
+fun ask_note(text, name)
   {
     if (ask.text == text) return;
     ask.text = text;
-    local.image = Image.Text(text, 0.78, 0.76, 0.86, 1, "Adwaita Sans " + Math.Int(11 * unit));
+    if (name)
+      {
+        # Dibujadas al triple.
+        local.source = Image(words + name);
+        local.image = source.Scale(Math.Int(source.GetWidth() * unit / 3), Math.Int(source.GetHeight() * unit / 3));
+      }
+    else local.image = Image.Text(text, 0.78, 0.76, 0.86, 1, "Adwaita Sans " + Math.Int(11 * unit));
     ask.note.SetImage(image);
     ask.note.SetPosition(Math.Int(cx - image.GetWidth() / 2), Math.Int(ask.y + 46 * unit), 11);
   }
@@ -143,7 +153,10 @@ fun password(prompt, count)
         ask.field.SetImage(ask.normal);
         global.had = 1;
       }
-    if (String(prompt).SubString(0, 23) != "Please enter passphrase") ask_note(prompt);
+    # Lo que no es la contraseña del disco (un PIN, una llave…) se escribe tal como lo piden.
+    if (String(prompt).SubString(0, 23) != "Please enter passphrase") ask_note(prompt, 0);
+    else if (had && count == 0) ask_note("error", "error.png");
+    else ask_note("disco", "disco.png");
     if (Plymouth.GetCapslockState()) ask.caps.SetOpacity(1);
     else ask.caps.SetOpacity(0);
 

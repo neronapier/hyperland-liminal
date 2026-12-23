@@ -1,7 +1,10 @@
 //! `system …`: what the pages of the settings window ask for and change. Everything is JSON, for the
 //! interface. Changes go through the official service of each thing, which asks for permission by itself.
-use crate::{cli::Command, util::*};
-use std::{process::Stdio, time::Duration};
+use crate::{cli, util::*};
+use std::{
+    process::{Command, Stdio},
+    time::Duration,
+};
 
 mod about;
 mod alarm;
@@ -10,13 +13,14 @@ mod backup;
 mod bluetooth;
 mod calendar;
 mod displays;
+mod encryption;
 mod firewall;
 pub mod firmware;
 mod games;
 mod input;
 mod locale;
 mod network;
-mod power;
+pub mod power;
 mod printers;
 mod scanner;
 mod storage;
@@ -25,7 +29,7 @@ mod users;
 
 pub use apps::default_command;
 
-pub const TABLES: &[&[Command]] = &[
+pub const TABLES: &[&[cli::Command]] = &[
     time::COMMANDS,
     alarm::COMMANDS,
     calendar::COMMANDS,
@@ -38,6 +42,7 @@ pub const TABLES: &[&[Command]] = &[
     locale::COMMANDS,
     apps::COMMANDS,
     storage::COMMANDS,
+    encryption::COMMANDS,
     firewall::COMMANDS,
     firmware::COMMANDS,
     backup::COMMANDS,
@@ -72,7 +77,7 @@ fn admin_with(args: &[&str], input: &str, limit: Duration) -> Res<String> {
     // It fits in the pipe: nobody has to be reading yet.
     std::io::Write::write_all(&mut writer, input.as_bytes()).map_err(|e| format!("pkexec: {e}"))?;
     drop(writer);
-    let mut c = std::process::Command::new("pkexec");
+    let mut c = Command::new("pkexec");
     c.arg(ADMIN).args(args).stdin(reader).stdout(Stdio::piped()).stderr(Stdio::piped());
     let done = run_for(limit, &mut c)?;
     let text = |b: &[u8]| String::from_utf8_lossy(b).trim().to_owned();
@@ -81,4 +86,27 @@ fn admin_with(args: &[&str], input: &str, limit: Duration) -> Res<String> {
         Some(126 | 127) => Err(crate::util::DENIED.into()),
         _ => Err(text(&done.stderr).trim_start_matches("liminal-admin: ").to_owned()),
     }
+}
+
+/// A QR code as rows of ones and zeros. It is made here, and the text goes through a pipe: it always carries a secret.
+fn qr(text: &str) -> Res<Vec<String>> {
+    let mut child = Command::new("qrencode")
+        .args(["-t", "ASCII", "-m", "0", "-l", "M", "-o", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("qrencode: {e}"))?;
+    use std::io::Write;
+    child.stdin.take().ok_or("qrencode sin entrada")?.write_all(text.as_bytes()).map_err(|e| format!("qrencode: {e}"))?;
+    let out = child.wait_with_output().map_err(|e| format!("qrencode: {e}"))?;
+    // Every module is two characters wide.
+    let rows: Vec<String> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|l| !l.is_empty())
+        .map(|l| l.as_bytes().chunks(2).map(|c| if c[0] == b'#' { '1' } else { '0' }).collect())
+        .collect();
+    if rows.is_empty() {
+        return Err("no se ha podido crear el código QR".into());
+    }
+    Ok(rows)
 }

@@ -11,6 +11,15 @@ import qs.services
 SettingPage {
     id: root
     title: Translation.tr("Scanner")
+    losing: scanning.running && root.pages.length === 0 ? Translation.tr("The page that is being scanned will be lost.")
+        : root.pages.length === 1 ? Translation.tr("The page you have scanned is not saved and will be lost.")
+        : root.pages.length > 1 ? Translation.tr("The %1 pages you have scanned are not saved and will be lost.").arg(root.pages.length) : ""
+    function discard() {
+        root.cancelled = true;
+        scanning.running = false;
+        root.pages = [];
+        Quickshell.execDetached(["liminal", "system", "scanner", "forget"]);
+    }
 
     readonly property var scanners: finder.result?.scanners ?? []
     property string device: ""
@@ -83,7 +92,7 @@ SettingPage {
             onRead: line => {
                 const m = JSON.parse(line);
                 if (m.file) {
-                    root.pages = [...root.pages, { file: m.file, dots: root.dots, turn: 0 }];
+                    root.pages = [...root.pages, { file: m.file, dots: root.asked, turn: 0 }];
                     root.savedTo = "";
                 } else root.progress = m.progress;
             }
@@ -96,7 +105,9 @@ SettingPage {
         }
     }
     property bool cancelled: false
+    property int asked: 0 // The dots of the page in progress
     function scan() {
+        root.asked = root.dots;
         root.error = "";
         root.cancelled = false;
         root.progress = 0;
@@ -105,7 +116,7 @@ SettingPage {
         scanning.exec(["liminal", "system", "scanner", "scan", "--mode", root.mode, "--source", root.source, "--resolution", `${root.dots}`, "--size", size, "--", root.device]);
     }
     function save() {
-        const dots = `${root.pages[0].dots || 300}`;
+        const dots = root.pages.map(p => p.dots || 300).join(",");
         work.ask(["liminal", "system", "scanner", "save", root.format, dots, ...root.pages.map(p => p.file)], "", file => {
             root.savedTo = file;
             root.pages = [];
@@ -329,11 +340,27 @@ SettingPage {
                             symbol: "delete"
                             tip: Translation.tr("Remove this page")
                             enabled: !work.busy
-                            onClicked: root.pages = root.pages.filter((p, i) => i !== sheet.index)
+                            onClicked: {
+                                removing.file = sheet.modelData.file;
+                                removing.open();
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+
+    SettingDialog {
+        id: removing
+        property string file: ""
+        title: Translation.tr("Remove this page?")
+        description: Translation.tr("To have it again you will have to scan it again.")
+        acceptText: Translation.tr("Remove")
+        danger: true
+        onAccepted: {
+            removing.close();
+            root.pages = root.pages.filter(p => p.file !== removing.file);
         }
     }
 }

@@ -731,23 +731,7 @@ fn qr(a: Args) -> Res<i32> {
     };
     let hidden = if flag_of(&s, "802-11-wireless", "hidden", false) { "H:true;" } else { "" };
     let text = format!("WIFI:T:{kind};S:{};P:{};{hidden};", safe(&show(&name)), safe(&password));
-    let mut child = std::process::Command::new("qrencode")
-        .args(["-t", "ASCII", "-m", "0", "-l", "M", "-o", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("qrencode: {e}"))?;
-    child.stdin.take().ok_or("qrencode sin entrada")?.write_all(text.as_bytes()).map_err(|e| format!("qrencode: {e}"))?;
-    let out = child.wait_with_output().map_err(|e| format!("qrencode: {e}"))?;
-    // Every module is two characters wide.
-    let rows: Vec<String> = show(&out.stdout)
-        .lines()
-        .filter(|l| !l.is_empty())
-        .map(|l| l.as_bytes().chunks(2).map(|c| if c[0] == b'#' { '1' } else { '0' }).collect())
-        .collect();
-    if rows.is_empty() {
-        return Err("no se ha podido crear el código QR".into());
-    }
+    let rows = super::qr(&text)?;
     answer(&json!({"rows": rows, "ssid": show(&name), "password": password}))
 }
 

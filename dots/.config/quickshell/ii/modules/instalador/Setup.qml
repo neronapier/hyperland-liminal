@@ -352,6 +352,8 @@ Singleton {
     property string installError: ""
     property var warnings: [] // what went wrong without stopping the installation
     property string logPath: ""
+    /** Of the encrypted disk. It is only here until the person has kept it. */
+    property string recovery: ""
     property int step: 0
     property int stepCount: 0
     property string stepText: ""
@@ -369,6 +371,7 @@ Singleton {
         root.finished = false;
         root.installError = "";
         root.warnings = [];
+        root.recovery = "";
         root.step = 0;
         root.percent = 0;
         root.stepCount = 0;
@@ -416,6 +419,8 @@ Singleton {
         } else if (e.log !== undefined) {
             root.logged(e.log);
         }
+        if (e.recovery !== undefined)
+            root.recovery = e.recovery;
         if (e.done) {
             root.warnings = (e.warnings ?? []).map(root.sentence);
             root.finished = true;

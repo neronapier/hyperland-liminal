@@ -1,0 +1,435 @@
+//! The kernel from before the last change, which starts by itself while there is no other that is known to work.
+//!
+//! For a good part of an update there is no kernel in `/boot`: its package takes the old one away before bringing the new one,
+//! and making its image takes a while. A hook of pacman calls `begin` before that, whoever has called pacman, and another one
+//! calls `end` when it is all in place. In between, the boot menu starts what was kept: the kernel and its image, in
+//! `/boot/liminal/anterior`, and its modules (with those of NVIDIA), as other names of the same files, in `STORE`.
+//! It stays in the menu until someone has got to their desktop with the new one.
+//!
+//! With Btrfs, updating from the window already leaves a whole copy of the system in its place. This is for all the rest.
+use super::{
+    RUN, STATE,
+    copies::{self, Disk, KERNEL, run},
+    menu, pacman, root,
+};
+use crate::{cli::Args, hibernation, util::*};
+use serde_json::{Value, json};
+use std::{
+    collections::HashSet,
+    fs, io,
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    path::{Path, PathBuf},
+};
+
+/// Where the modules are: in the same disk as the originals, and out of the reach of pacman.
+const STORE: &str = "/usr/lib/liminal/anterior";
+const MODULES: &str = "/usr/lib/modules";
+/// Inside `/boot`.
+pub const SLOT: &str = "liminal/anterior";
+/// In its entry of the menu, to know that it is the one that has started even if both have the same version.
+pub const MARK: &str = "liminal.previous";
+/// How much bigger than the previous one the new one may be.
+const GROWTH: u64 = 32 << 20;
+/// Names of the packages that pacman is changing, after the number of its process.
+const CHANGING: &str = "/run/liminal/packages";
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Previous {
+    pub version: String,
+    pub options: String,
+    /// The change has not ended: this one starts by itself.
+    pub changing: bool,
+    /// The start of the computer in which it ended. The new one is only good if it works in a later one.
+    boot: String,
+}
+
+impl Previous {
+    fn read(v: &Value) -> Option<Self> {
+        let get = |k: &str| v[k].as_str().map(str::to_owned);
+        Some(Previous {
+            version: get("version").filter(|v| !v.is_empty() && !v.contains('/') && !v.starts_with('.'))?,
+            options: get("options")?,
+            changing: v["changing"] != false,
+            boot: get("boot").unwrap_or_default(),
+        })
+    }
+
+    #[cfg(test)]
+    pub fn for_tests(options: &str) -> Self {
+        Previous { version: "7".into(), options: options.into(), changing: true, boot: String::new() }
+    }
+
+    fn save(&self) -> Res {
+        let v = json!({ "version": self.version, "options": self.options, "changing": self.changing, "boot": self.boot });
+        menu::put(&Path::new(STORE).join("info.json"), &v.to_string())
+    }
+}
+
+fn slot() -> PathBuf {
+    Path::new("/boot").join(SLOT)
+}
+
+fn noted() -> Option<Previous> {
+    Previous::read(&serde_json::from_slice(&fs::read(Path::new(STORE).join("info.json")).ok()?).ok()?)
+}
+
+/// The one that is kept, if it is whole.
+pub fn previous() -> Option<Previous> {
+    noted().filter(|_| copies::complete(&slot()))
+}
+
+fn text(path: &str) -> String {
+    fs::read_to_string(path).unwrap_or_default().trim().to_owned()
+}
+
+fn boot_id() -> String {
+    text("/proc/sys/kernel/random/boot_id")
+}
+
+/// Whether what has started is the kernel that was kept.
+fn on_previous() -> bool {
+    text("/proc/cmdline").split_whitespace().any(|o| o == MARK)
+}
+
+/// The boot menus are the ones of this computer, and what is running is its usual system: not the USB, nor a folder that someone
+/// has entered to repair it from outside, nor a copy of the system.
+fn ours() -> bool {
+    let id = |p: &str| fs::metadata(p).map(|m| (m.dev(), m.ino())).ok();
+    let inside = id("/proc/1/root/").is_some_and(|r| Some(r) != id("/"));
+    let live = text("/proc/cmdline").split_whitespace().any(|o| o.starts_with("archiso"));
+    !inside && !live && menu::any() && copies::elsewhere().is_none()
+}
+
+/// A copy of the system is already going to start if this is cut.
+fn covered() -> bool {
+    let Some(id) = root::pending().and_then(|p| p["copy"].as_str().map(str::to_owned)).filter(|c| !c.is_empty()) else {
+        return false;
+    };
+    let all = Disk::open().map(|d| d.list()).unwrap_or_default();
+    all.iter().any(|c| c.id == id && (!copies::separate_boot() || !c.boot.is_empty()))
+}
+
+fn current() -> [PathBuf; 2] {
+    KERNEL.map(|f| Path::new("/boot").join(f))
+}
+
+fn bytes(files: &[PathBuf]) -> u64 {
+    files.iter().filter_map(|f| fs::metadata(f).ok()).map(|m| m.len()).sum()
+}
+
+/// What has to be freed in `/boot` to change the kernel without being left without one, or None if there is enough.
+pub fn lacking() -> Option<u64> {
+    let kept = if previous().is_some() { 0 } else { bytes(&current()) };
+    // Those of the copies of the system leave when their place is needed.
+    let copies = if copies::place().is_ok() { root::size(&Path::new("/boot").join(copies::KERNELS)) } else { 0 };
+    let free = copies::free(Path::new("/boot")) + copies;
+    (kept + GROWTH).checked_sub(free).filter(|n| *n > 0)
+}
+
+fn show_menu() -> Res {
+    if copies::place().is_ok() {
+        return Disk::open()?.menu_now();
+    }
+    menu::write_all(&[], None, Path::new("/boot/grub"))?;
+    settle_disks()
+}
+
+/// The boot loader does not read the journal: it only sees what has been completely written.
+fn settle_disks() -> Res {
+    run("sync", &["-f", MODULES])?;
+    run("sync", &["-f", "/boot"]).map(drop)
+}
+
+/// Before the kernel, its image or its modules change. If it fails, nothing must be changed.
+pub fn begin() -> Res {
+    if !ours() || covered() {
+        return Ok(());
+    }
+    prove()?;
+    let files = current();
+    // What was being written when it was cut. Nobody else is making an image now.
+    let _ = fs::remove_file(files[1].with_extension("img.tmp"));
+    let kept = match previous() {
+        // The one in `/boot` has not proven that it works yet, and this one has.
+        Some(p) => Previous { changing: true, ..p },
+        None => {
+            // Without a good one there is nothing to keep.
+            if !whole() {
+                return Ok(());
+            }
+            keep(&files).inspect_err(|_| drop(clear()))?
+        }
+    };
+    note_change()?;
+    kept.save()?;
+    settle_disks()?;
+    show_menu()
+}
+
+fn keep(files: &[PathBuf]) -> Res<Previous> {
+    clear()?;
+    if let Some(n) = lacking() {
+        let mib = n.div_ceil(1 << 20);
+        return Err(if menu::spanish() {
+            format!(
+                "No hay sitio en /boot para conservar el núcleo actual mientras se cambia: libera {mib} MiB. No se ha cambiado nada."
+            )
+        } else {
+            format!("There is no room in /boot to keep the current kernel while it changes: free {mib} MiB. Nothing has changed.")
+        });
+    }
+    if copies::free(Path::new("/boot")) < bytes(files) + GROWTH && copies::place().is_ok() {
+        Disk::open()?.room_in_boot(bytes(files));
+    }
+    let version = copies::modules(Path::new("/")).ok_or("no se encuentran los módulos del núcleo")?;
+    // What only serves to build others is not needed to start.
+    link(&Path::new(MODULES).join(&version), &Path::new(STORE).join("modules"), false, &["build", "source", "vmlinuz"])
+        .map_err(|e| format!("{STORE}: {e}"))?;
+    for (from, name) in files.iter().zip(KERNEL) {
+        copies::replace(from, &slot().join(name))?;
+    }
+    write(&slot().join("ok"), "")?;
+    let options = menu::previous_options(&text("/proc/cmdline"));
+    Ok(Previous { version, options, changing: true, boot: String::new() })
+}
+
+/// If the computer is turned off halfway, Programs offers to finish it. It already knows when it is the one that is working.
+fn note_change() -> Res {
+    if root::pending().is_some() {
+        return Ok(());
+    }
+    // SAFETY: it has no conditions.
+    let parent = unsafe { libc::getppid() }.to_string();
+    let list = text(CHANGING);
+    let mut lines = list.lines();
+    let mut names: Vec<&str> = if lines.next() == Some(&parent) { lines.collect() } else { vec![] };
+    if names.is_empty() {
+        names.push("linux");
+    }
+    let deps = pacman::ask(Path::new(pacman::SYSTEM), &["-Qdq"]).unwrap_or_default();
+    let deps: HashSet<&str> = deps.lines().collect();
+    let deps: Vec<&&str> = names.iter().filter(|n| deps.contains(**n)).collect();
+    let v = json!({ "kind": "update", "packages": names, "deps": deps, "copy": "", "update": true, "hand": true });
+    menu::put(&Path::new(STATE).join("pending.json"), &v.to_string())
+}
+
+/// The kernel and the image of `/boot` are complete, and of the modules that there are.
+pub fn whole() -> bool {
+    let [kernel, image] = current();
+    let Some(version) = copies::modules(Path::new("/")) else { return false };
+    let inside = || run("lsinitcpio", &[&image.to_string_lossy()]);
+    copies::matches(&kernel, Path::new("/")) && inside().is_ok_and(|l| l.contains(&format!("usr/lib/modules/{version}/")))
+}
+
+/// When everything is in its place again. If it is not, the previous one goes on starting by itself.
+pub fn end() -> Res {
+    if !ours() {
+        return Ok(());
+    }
+    if let Some(p) = previous() {
+        if !whole() {
+            return Err(if menu::spanish() {
+                "El núcleo de /boot no está completo: el equipo arrancará con el anterior.".into()
+            } else {
+                "The kernel in /boot is not complete: the computer will start with the previous one.".into()
+            });
+        }
+        settle_disks()?;
+        Previous { changing: false, boot: boot_id(), ..p }.save()?;
+        show_menu()?;
+    }
+    if root::pending().is_some_and(|p| p["hand"] == true) {
+        let _ = fs::remove_file(Path::new(STATE).join("pending.json"));
+    }
+    Ok(())
+}
+
+/// Someone has got to their desktop. Where there is none, it is enough with a session.
+fn in_use() -> bool {
+    let graphical = fs::canonicalize("/etc/systemd/system/default.target")
+        .or_else(|_| fs::canonicalize("/usr/lib/systemd/system/default.target"))
+        .is_ok_and(|t| t.ends_with("graphical.target"));
+    let sessions = fs::read_dir("/run/systemd/sessions").into_iter().flatten().flatten();
+    sessions.filter_map(|f| fs::read_to_string(f.path()).ok()).any(|s| used(&s, graphical))
+}
+
+fn used(session: &str, graphical: bool) -> bool {
+    let is = |k: &str, all: &[&str]| session.lines().any(|l| l.strip_prefix(k).is_some_and(|v| all.contains(&v)));
+    is("CLASS=", &["user"]) && (!graphical || is("TYPE=", &["wayland", "x11"]))
+}
+
+/// Removes the previous one if the new one has already worked.
+fn prove() -> Res {
+    let Some(p) = noted() else {
+        return if Path::new(STORE).exists() || slot().exists() { clear() } else { Ok(()) };
+    };
+    if p.boot == boot_id() || on_previous() || !hibernation::same_kernel() || !in_use() {
+        return Ok(());
+    }
+    let _ = fs::remove_file(Path::new(STORE).join("info.json"));
+    show_menu()?;
+    clear()?;
+    let left = Path::new(MODULES).join(&p.version);
+    // Put there by `modules`. If a package had brought it again, it would be its own.
+    if left.is_dir() && p.version != text("/proc/sys/kernel/osrelease") && !hibernation::installed(Path::new("/"), &p.version) {
+        fs::remove_dir_all(&left).map_err(|e| fail(&left, e))?;
+    }
+    Ok(())
+}
+
+/// Only what is kept; the menu must not name it any more.
+fn clear() -> Res {
+    // Without its note first, so that half of it is never used.
+    let _ = fs::remove_file(Path::new(STORE).join("info.json"));
+    let _ = fs::remove_file(slot().join("ok"));
+    for dir in [slot(), STORE.into()] {
+        match fs::remove_dir_all(&dir) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(fail(&dir, e)),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// The kernel of a copy of the system has taken the place of the one in `/boot`: this one no longer has a system.
+pub fn forget_slot() {
+    let _ = fs::remove_dir_all(slot());
+}
+
+/// Gives another name to the files of a folder in another one. `over`: also to those that are there but are others.
+fn link(from: &Path, to: &Path, over: bool, except: &[&str]) -> io::Result<()> {
+    fs::create_dir_all(to)?;
+    for f in fs::read_dir(from)? {
+        let f = f?;
+        let (old, new) = (f.path(), to.join(f.file_name()));
+        if except.iter().any(|e| f.file_name() == *e) {
+            continue;
+        }
+        if f.file_type()?.is_dir() {
+            link(&old, &new, over, &[])?;
+            continue;
+        }
+        let inode = |p: &Path| fs::symlink_metadata(p).map(|m| m.ino()).ok();
+        match inode(&new) {
+            None => fs::hard_link(&old, &new)?,
+            Some(i) if over && Some(i) != inode(&old) => {
+                let mut name = f.file_name().as_bytes().to_vec();
+                name.extend(b".liminal");
+                let tmp = to.join(std::ffi::OsStr::from_bytes(&name));
+                let _ = fs::remove_file(&tmp);
+                fs::hard_link(&old, &tmp)?;
+                fs::rename(&tmp, &new)?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// First thing when the previous one starts: pacman has taken its modules away, or was doing it.
+fn modules() -> Res {
+    let running = text("/proc/sys/kernel/osrelease");
+    let Some(p) = noted().filter(|p| on_previous() && p.version == running) else { return Ok(()) };
+    let to = Path::new(MODULES).join(&running);
+    link(&Path::new(STORE).join("modules"), &to, p.changing, &[]).map_err(|e| fail(&to, e))?;
+    // Its generator has already tried, without modules, and the startup would wait a minute and a half for it.
+    if Path::new("/run/systemd/generator/dev-zram0.swap").exists() {
+        run("modprobe", &["zram"])?;
+    }
+    // The rest of the driver of NVIDIA has to be of the same version. If it is not, the desktop would not start, and with the
+    // card as the firmware leaves it, or with the other one of the computer, it does.
+    if let Some(module) = driver(&running).filter(|v| !Path::new("/usr/lib").join(format!("libnvidia-glcore.so.{v}")).exists()) {
+        eprintln!("NVIDIA {module}: el resto del controlador es de otra versión y no se carga");
+        let names = ["nvidia", "nvidia_drm", "nvidia_modeset", "nvidia_uvm"];
+        let all: String = names.iter().map(|n| format!("blacklist {n}\ninstall {n} /usr/bin/false\n")).collect();
+        write(Path::new("/run/modprobe.d/liminal-nvidia.conf"), all)?;
+    }
+    Ok(())
+}
+
+fn driver(version: &str) -> Option<String> {
+    run("modinfo", &["-k", version, "-F", "version", "nvidia"]).ok().filter(|v| !v.is_empty())
+}
+
+/// Reads the names that pacman gives to its hooks.
+fn packages() -> Res {
+    // SAFETY: it has no conditions.
+    let parent = unsafe { libc::getppid() };
+    let names: Vec<String> = stdin_text()?.lines().filter(|n| pacman::valid(n)).map(str::to_owned).collect();
+    write(Path::new(CHANGING), format!("{parent}\n{}\n", names.join("\n")))
+}
+
+/// `root-kernel`: called by the hooks of pacman and by the services of the system.
+pub fn command(a: &Args) -> Res<i32> {
+    if !root::is_root() {
+        return Err("hacen falta permisos de administrador".into());
+    }
+    let what = a.rest[0].as_str();
+    if ["begin", "end", "prove"].contains(&what) {
+        // The disk of the copies is mounted to look at it, and nobody else has to see it.
+        // SAFETY: there is only one thread, and nothing depends on the mounts of the others.
+        if unsafe { libc::unshare(libc::CLONE_NEWNS) } == 0 {
+            run("mount", &["--make-rslave", "/"])?;
+        }
+        fs::create_dir_all(RUN).map_err(|e| fail(Path::new(RUN), e))?;
+    }
+    match (what, &a.rest[1..]) {
+        ("packages", []) => packages(),
+        ("begin", []) => begin(),
+        ("end", []) => end(),
+        ("modules", []) => modules(),
+        // Not while something is changing.
+        ("prove", []) if Path::new("/var/lib/pacman/db.lck").exists() || !ours() => Ok(()),
+        ("prove", []) => prove(),
+        ("menu", []) => menu::remake_grub(Path::new("/boot/grub/grub.cfg")),
+        ("loader", [from, to]) => {
+            copies::replace(Path::new(from), Path::new(to)).and_then(|()| run("sync", &["-f", to]).map(drop))
+        }
+        _ => Err(format!("orden desconocida: {what}")),
+    }
+    .map(|()| 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notes() {
+        let v = json!({ "version": "7.3.9-arch1-1", "options": "root=x", "changing": false, "boot": "a" });
+        let p = Previous::read(&v).unwrap();
+        assert!(!p.changing && p.version == "7.3.9-arch1-1");
+        // In doubt, it is the good one.
+        assert!(Previous::read(&json!({ "version": "7", "options": "" })).unwrap().changing);
+        for bad in ["", "..", "a/b"] {
+            assert_eq!(Previous::read(&json!({ "version": bad, "options": "" })), None);
+        }
+    }
+
+    #[test]
+    fn sessions() {
+        let desktop = "UID=1000\nCLASS=user\nTYPE=wayland\n";
+        assert!(used(desktop, true) && used("CLASS=user\nTYPE=tty\n", false));
+        assert!(!used("CLASS=greeter\nTYPE=wayland\n", true) && !used("CLASS=user\nTYPE=tty\n", true));
+    }
+
+    #[test]
+    fn modules_come_back() {
+        let dir = std::env::temp_dir().join(format!("liminal-kernel-{}", std::process::id()));
+        let (own, kept) = (dir.join("own"), dir.join("kept"));
+        for (f, t) in [("kernel/a.ko", "a"), ("extramodules/nvidia.ko", "1"), ("build/x", ""), ("vmlinuz", "k")] {
+            write(&own.join(f), t).unwrap();
+        }
+        link(&own, &kept, false, &["build", "source", "vmlinuz"]).unwrap();
+        assert!(!kept.join("build").exists() && !kept.join("vmlinuz").exists());
+        // Pacman removes one and brings another version of the other.
+        fs::remove_dir_all(own.join("kernel")).unwrap();
+        write(&own.join("extramodules/nvidia.ko"), "2").unwrap();
+        link(&kept, &own, false, &[]).unwrap();
+        let read = |f: &str| fs::read_to_string(own.join(f)).unwrap();
+        assert_eq!((read("kernel/a.ko"), read("extramodules/nvidia.ko")), ("a".into(), "2".into()));
+        link(&kept, &own, true, &[]).unwrap();
+        assert_eq!((read("extramodules/nvidia.ko"), read("vmlinuz")), ("1".into(), "k".into()));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}

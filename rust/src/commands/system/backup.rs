@@ -104,6 +104,10 @@ const TIMER: &str = "liminal-backup.timer";
 const RESTORE: &str = "liminal-backup-restore.service";
 const EVERY: [(&str, i64); 4] = [("hour", 3600), ("day", 20 * 3600), ("week", 6 * 86_400 + 43_200), ("manual", 0)];
 
+/// How often the copies are read again, and how much of them each time: a different part, that takes a minute or two.
+const REVIEW: i64 = 30 * 86_400;
+const SAMPLE: &str = "--read-data-subset=2G";
+
 /// Room that is given back when the disk is full: deleting old copies also needs to write.
 const RESERVE: usize = 48 << 20;
 
@@ -262,6 +266,13 @@ impl Failure {
         t.contains("no space left") || t.contains("disk quota")
     }
 
+    /// restic has got to look at the copies, and they are not well.
+    fn damage(&self) -> bool {
+        let t = self.text.to_lowercase();
+        let signs = ["contains errors", "damaged", "ciphertext verification", "hash mismatch", "returned errors"];
+        self.code == 1 && !self.full() && signs.iter().any(|w| t.contains(w))
+    }
+
     fn message(&self, repo: &Path) -> String {
         let t = self.text.to_lowercase();
         match self.code {
@@ -275,7 +286,9 @@ impl Failure {
                 "el disco falla o se ha desconectado antes de terminar".into()
             }
             _ if t.contains("read-only file system") => "el disco de las copias es de solo lectura".into(),
-            _ if t.contains("permission denied") => "no hay permiso para escribir en el disco de las copias".into(),
+            _ if t.contains("permission denied") || t.contains("operation not permitted") => {
+                "no hay permiso para escribir en el disco de las copias".into()
+            }
             _ => {
                 let last = self.text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("restic ha fallado");
                 last.trim().trim_start_matches("Fatal: ").to_owned()
@@ -319,7 +332,9 @@ fn restic(repo: &Path, password: &str, args: &[String], mut each: impl FnMut(&Va
     // Its errors also come as JSON.
     let said = |l: &str| {
         let v: Value = serde_json::from_str(l).ok()?;
-        v["message"].as_str().or_else(|| v["error"]["message"].as_str()).map(str::to_owned)
+        let text = v["message"].as_str().or_else(|| v["error"]["message"].as_str())?;
+        // The last one brings where in its code it was.
+        Some(if v["message_type"] == "exit_error" { text.lines().next()? } else { text }.to_owned())
     };
     let text = text.lines().map(|l| said(l).unwrap_or_else(|| l.to_owned())).collect::<Vec<_>>().join("\n");
     Err(Failure { code: status.code().unwrap_or(1), text })
@@ -599,7 +614,12 @@ fn run(scheduled: bool) -> Res<i32> {
     // If it is stopped halfway, this is what is left written.
     save_state(&old, json!({"tried": epoch(), "error": "la copia se detuvo antes de terminar"}))?;
     match copy(&old) {
-        Ok(v) => save_state(&old, v).map(|()| 0),
+        Ok(v) => {
+            save_state(&old, v)?;
+            tidied(&old)?;
+            // Already written down: stopping this does not spoil the copy.
+            review().map(|()| 0)
+        }
         Err(e) => {
             save_state(&old, json!({"tried": epoch(), "error": e}))?;
             if scheduled {
@@ -608,6 +628,42 @@ fn run(scheduled: bool) -> Res<i32> {
             Err(e)
         }
     }
+}
+
+/// One failure can be because of another computer that is using the disk. If it is repeated, it will end up full.
+fn tidied(old: &Value) -> Res {
+    let now = read_json(&state_file()).unwrap_or_default();
+    if now["untidy"].is_null() || old["untidy"].is_null() || since(&now["warned"]) < 7 * 86_400 {
+        return Ok(());
+    }
+    let body = tr("Your files are copied, but the disk will fill up. Open Settings, Backups, to see why.");
+    tell(&tr("The old backups cannot be deleted"), &body);
+    save_state(&now, json!({"warned": epoch()}))
+}
+
+/// When it is time, whether what was copied can still be read: disks fail without saying it.
+fn due(state: &Value) -> bool {
+    since(&state["checked"]) > if state["damaged"] == true { 86_400 } else { REVIEW }
+}
+
+fn review() -> Res {
+    let state = read_json(&state_file()).unwrap_or_default();
+    if !due(&state) {
+        return Ok(());
+    }
+    let _progress = Progress::new("checking");
+    let copies = Copies::open()?;
+    let damaged = match copies.ask(&words(&["check", SAMPLE]), |_| {}) {
+        Ok(()) => false,
+        // Pulled out, stopped or in use by another computer: it says nothing about the copies. Another day.
+        Err(f) if !f.damage() || !copies.repo.join("config").exists() => return Ok(()),
+        Err(_) => true,
+    };
+    if damaged && state["damaged"] != true {
+        let body = tr("The disk may be failing. Open Settings, Backups, and start again on another disk.");
+        tell(&tr("Some backups are damaged"), &body);
+    }
+    save_state(&state, json!({"checked": epoch(), "damaged": damaged}))
 }
 
 /// Waits for it to arrive: systemd ends everything that a finished service leaves behind.
@@ -693,10 +749,11 @@ fn copy(old: &Value) -> Res<Value> {
     // Giving back the room takes longer: once a week is enough.
     let pruned = old["pruned"].as_i64().unwrap_or(0);
     let prune = since(&old["pruned"]) > 7 * 86_400;
-    let mut kept = copies.ask(&keep, |_| {}).is_ok();
-    if prune {
-        kept &= copies.ask(&words(&["prune"]), |_| {}).is_ok();
+    let mut kept = copies.ask(&keep, |_| {});
+    if prune && kept.is_ok() {
+        kept = copies.ask(&words(&["prune"]), |_| {});
     }
+    let untidy = kept.err().map(|f| f.message(&copies.repo));
     reserve(&copies.repo);
     Ok(json!({
         "when": epoch(),
@@ -705,7 +762,10 @@ fn copy(old: &Value) -> Res<Value> {
         "size": summary["total_bytes_processed"],
         "added": summary["data_added_packed"].as_u64().or(summary["data_added"].as_u64()),
         "missed": missed,
-        "pruned": if prune && kept { epoch() } else { pruned },
+        "pruned": if prune && untidy.is_none() { epoch() } else { pruned },
+        "untidy": untidy,
+        // There is no need to read again what has just been written for the first time.
+        "checked": if old["when"].is_i64() { old["checked"].clone() } else { epoch().into() },
     }))
 }
 
@@ -846,6 +906,17 @@ fn bring_back(id: &str, wanted: &[String], to: Option<&Path>) -> Res<(u64, usize
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn when_the_copies_are_read_again() {
+        let now = epoch();
+        assert!(!due(&json!({"checked": now - 86_400})) && due(&json!({"checked": now - 31 * 86_400})) && due(&json!({})));
+        // A damaged one, every day; and a clock that was ahead does not put it off.
+        assert!(due(&json!({"checked": now - 90_000, "damaged": true})) && due(&json!({"checked": now + 999_999})));
+        let f = |code, text: &str| Failure { code, text: text.into() }.damage();
+        assert!(f(1, "Fatal: repository contains errors"));
+        assert!(!f(11, "unable to create lock") && !f(1, "Fatal: unable to open repository: no such device"));
+    }
 
     #[test]
     fn the_disk_of_the_system_is_not_offered() {

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check whether the new kernel has worked
+ConditionPathExists=/usr/lib/liminal/anterior
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+
+[Install]
+WantedBy=timers.target

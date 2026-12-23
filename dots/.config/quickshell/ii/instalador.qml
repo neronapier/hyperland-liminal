@@ -32,6 +32,8 @@ ApplicationWindow {
     property int step: 0
     readonly property bool atInstall: step === 8
     readonly property bool atEnd: step === 9
+    /** The key of the disk goes before the end, and leaves the window when it has been kept. */
+    readonly property bool atKey: atEnd && Setup.finished && Setup.recovery !== ""
     readonly property var page: loader.item
     property bool leaving: false
 
@@ -49,7 +51,7 @@ ApplicationWindow {
         Setup.load();
     }
     onClosing: close => {
-        if (root.leaving || root.atEnd) {
+        if (root.leaving || (root.atEnd && !root.atKey)) {
             Qt.quit();
             return;
         }
@@ -58,7 +60,9 @@ ApplicationWindow {
     }
 
     function askToLeave() {
-        if (root.atInstall)
+        if (root.atKey)
+            keyDialog.open();
+        else if (root.atInstall)
             stopDialog.open();
         else if (root.step === 0)
             Qt.quit();
@@ -144,13 +148,15 @@ ApplicationWindow {
                 id: loader
                 anchors.fill: parent
                 focus: true
-                source: `modules/instalador/${root.steps[root.step].component}.qml`
+                source: `modules/instalador/${root.atKey ? "RecoveryPage" : root.steps[root.step].component}.qml`
                 onLoaded: Qt.callLater(focusPage)
                 function focusPage() {
                     if (item?.focusFirst)
                         item.focusFirst();
                     else if (nextButton.visible)
                         nextButton.forceActiveFocus(Qt.TabFocusReason);
+                    else if (doneButton.visible)
+                        doneButton.forceActiveFocus(Qt.TabFocusReason);
                 }
             }
         }
@@ -202,8 +208,17 @@ ApplicationWindow {
                 onClicked: root.step = 7
             }
             ActionButton {
+                visible: root.atKey
+                enabled: root.page?.ready ?? false
+                primary: true
+                iconAtEnd: true
+                symbol: "chevron_right"
+                buttonText: Translation.tr("Continue")
+                onClicked: Setup.recovery = ""
+            }
+            ActionButton {
                 id: doneButton
-                visible: root.atEnd
+                visible: root.atEnd && !root.atKey
                 primary: true
                 symbol: root.page?.reboot ? "restart_alt" : "check"
                 buttonText: root.page?.reboot ? Translation.tr("Restart") : Translation.tr("Done")
@@ -270,6 +285,24 @@ ApplicationWindow {
             wrapMode: Text.Wrap
             color: Appearance.colors.colOnSurfaceVariant
             text: Translation.tr("Nothing on your disks has been changed. You can open it again from the desktop with «Install Liminal OS».")
+        }
+    }
+    SetupDialog {
+        id: keyDialog
+        title: Translation.tr("Leave without keeping the key?")
+        icon: "key"
+        danger: true
+        acceptText: Translation.tr("Leave")
+        rejectText: Translation.tr("Go back")
+        onAccepted: {
+            root.leaving = true;
+            root.close();
+        }
+        StyledText {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            color: Appearance.colors.colOnSurfaceVariant
+            text: Translation.tr("It will not be shown again. You can create another one later in Settings, Storage, with the password of the disk.")
         }
     }
     SetupDialog {

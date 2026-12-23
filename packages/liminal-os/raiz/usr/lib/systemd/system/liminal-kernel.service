@@ -1,0 +1,10 @@
+[Unit]
+Description=Remove the previous kernel once the new one has worked
+ConditionPathExists=/usr/lib/liminal/anterior
+RequiresMountsFor=/boot /var/lib
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/liminal root-kernel prove
+Nice=15
+IOSchedulingClass=idle

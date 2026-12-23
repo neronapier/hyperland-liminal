@@ -3,6 +3,10 @@ mod cards;
 mod cli;
 mod commands;
 mod graphics;
+#[allow(dead_code, reason = "part of it is only for liminal-admin")]
+mod hibernation;
+#[allow(dead_code, reason = "part of it is only for liminal-admin and the installer")]
+mod luks;
 mod util;
 
 fn main() {

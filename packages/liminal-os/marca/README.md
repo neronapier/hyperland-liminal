@@ -9,6 +9,9 @@ cargo run --release -- inicio <esa carpeta> <imagen>   # el fondo desenfocado de
 cargo run --release -- arranque <carpeta>              # plymouth, GRUB, Limine y syslinux
 ```
 
+`arranque` deja en `frases/` lo que dice la petición de la contraseña del disco: `en` va con el tema de plymouth y `es`, en
+`raiz/usr/share/liminal-os/arranque/es`, de donde pasa al arranque si el sistema está en español.
+
 Las letras del menú de GRUB (Adwaita, OFL-1.1), con R = `0x20-0x17f,0x2010-0x2026,0x20ac-0x20ac,0x2190-0x2193,0x2500-0x259f`:
 
 ```sh
