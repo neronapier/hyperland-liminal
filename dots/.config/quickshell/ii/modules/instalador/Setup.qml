@@ -252,6 +252,9 @@ Singleton {
             root.infoError = result.error ?? "";
             if (result.error)
                 return;
+            const byName = list => list.sort((a, b) => a.name.localeCompare(b.name)); // They come in the order of their English names
+            byName(result.models);
+            byName(result.layouts).forEach(l => byName(l.variants));
             const first = !root.info;
             const old = JSON.stringify(root.disk);
             root.info = result;
@@ -450,16 +453,17 @@ Singleton {
         blockLoading: true
     }
     readonly property var localeNames: {
-        const capital = s => s.charAt(0).toUpperCase() + s.slice(1);
+        // Georgian has capitals only for whole words
+        const capital = s => /^[\u10d0-\u10ff]/.test(s) ? s : s.charAt(0).toUpperCase() + s.slice(1);
         return (root.info?.locales ?? []).map(l => {
             const code = l.key.split(".")[0];
             const q = Qt.locale(code);
-            if (q.name !== code)
-                return { key: l.key, name: l.name, detail: code };
+            if (q.name !== code || !q.nativeLanguageName || !q.nativeTerritoryName)
+                return { key: l.key, name: l.name, search: code };
             const language = q.nativeLanguageName.split(" (")[0];
             // Qt says «español de España» or «American English» for some
             const plain = { es: "español", en: "English", pt: "português", fr: "français", de: "Deutsch", zh: "中文" }[code.split("_")[0]] ?? language;
-            return { key: l.key, name: `${capital(plain)} (${q.nativeTerritoryName})`, detail: code };
+            return { key: l.key, name: `${capital(plain)} (${q.nativeTerritoryName})`, search: code };
         }).sort((a, b) => a.name.localeCompare(b.name));
     }
     function localeName(key) {

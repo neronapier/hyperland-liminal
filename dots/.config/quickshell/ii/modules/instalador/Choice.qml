@@ -6,7 +6,7 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 
-/** Drop-down list of `{key, name, detail?, icon?, disabled?}`. Long ones can be searched. */
+/** Drop-down list of `{key, name, detail?, search?, icon?, disabled?}`. Long ones can be searched. */
 AbstractButton {
     id: root
 
@@ -117,7 +117,7 @@ AbstractButton {
                 model: {
                     const words = Setup.plain(search.text).split(/\s+/).filter(w => w);
                     return words.length === 0 ? root.options : root.options.filter(o => {
-                        const text = Setup.plain(`${o.name} ${o.detail ?? ""}`);
+                        const text = Setup.plain(`${o.name} ${o.detail ?? ""} ${o.search ?? ""}`);
                         return words.every(w => text.includes(w));
                     });
                 }
