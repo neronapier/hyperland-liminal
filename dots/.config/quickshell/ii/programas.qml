@@ -79,11 +79,6 @@ ApplicationWindow {
     }
 
     SystemCommand { id: find }
-    Process { // Files that the user has changed make it end with an error, but the rest are in place
-        id: interfaceProc
-        command: ["liminal", "update"]
-        onExited: Programs.refresh(false)
-    }
 
     Shortcut { sequences: ["Ctrl+F", "Ctrl+K"]; onActivated: sidebar.focusSearch() }
     Shortcut { sequences: ["Ctrl+PgDown", "Ctrl+Tab"]; onActivated: root.step(1) }
@@ -188,14 +183,13 @@ ApplicationWindow {
                                 : error ? Translation.tr("The last change of programs was cut halfway. Finish it, or go back to how the system was before.")
                                 : state === "copy" ? Translation.tr("You are using an earlier copy of the system. The usual one comes back when you restart, unless you stay with this one.")
                                 : state === "restored" ? Translation.tr("Restart to finish going back to the earlier copy.")
-                                : ahead ? Translation.tr("You went back to an earlier copy of the system, and your personal folder keeps a later interface. Put the one of this system so that everything works. What you have modified is kept.") : ""
-                            readonly property bool ahead: Programs.status?.ahead ?? false
+                                : session ? Translation.tr("The interface of Umbra has changed with the system. Log out and back in to use it. What you have modified is kept.") : ""
+                            readonly property bool session: Programs.status?.session ?? false
                             SettingButton {
-                                visible: (Programs.status?.ahead ?? false) && Programs.status.elsewhere === "" && !Programs.status.pending
-                                enabled: !interfaceProc.running
-                                buttonText: Translation.tr("Put the one of this system")
+                                visible: (Programs.status?.session ?? false) && Programs.status.elsewhere === "" && !Programs.status.pending
+                                buttonText: Translation.tr("Log out")
                                 primary: true
-                                onClicked: interfaceProc.running = true
+                                onClicked: Session.logout()
                             }
                             SettingButton {
                                 visible: Programs.status?.pending && Programs.status.elsewhere === ""

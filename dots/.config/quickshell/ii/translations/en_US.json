@@ -1849,7 +1849,6 @@
   "Super + E opens Files, with tabs, previews and your drives always at hand.": "Super + E opens Files, with tabs, previews and your drives always at hand.",
   "Every setting in one window": "Every setting in one window",
   "Super + I opens the settings: network, displays, users, language and the look of the desktop. Type what you need and it finds it.": "Super + I opens the settings: network, displays, users, language and the look of the desktop. Type what you need and it finds it.",
-<<<<<<< HEAD
   "Graphics and photography": "Graphics and photography",
   "Install and remove programs": "Install and remove programs",
   "Search, see what each one is and what it takes": "Search, see what each one is and what it takes",
@@ -1857,8 +1856,7 @@
   "To go back if something goes wrong": "To go back if something goes wrong",
   "Umbra has been updated too. Log out and back in to start using the new interface.": "Umbra has been updated too. Log out and back in to start using the new interface.",
   "You went back to an earlier copy of the system, and your personal folder keeps a later interface. Put the one of this system so that everything works. What you have modified is kept.": "You went back to an earlier copy of the system, and your personal folder keeps a later interface. Put the one of this system so that everything works. What you have modified is kept.",
-  "Put the one of this system": "Put the one of this system"
-=======
+  "Put the one of this system": "Put the one of this system",
   "Backups": "Backups",
   "Settings of the programs": "Settings of the programs",
   "Every hour": "Every hour",
@@ -1913,7 +1911,6 @@
   "it already has copies of yours": "it already has copies of yours",
   "As it was": "As it was",
   "Up": "Up",
-  "There are no copies yet": "There are no copies yet",
   "Mark what you want to get back, or restore everything": "Mark what you want to get back, or restore everything",
   "1 item chosen": "1 item chosen",
   "%1 items chosen": "%1 items chosen",
@@ -1959,7 +1956,6 @@
   "“%1” is in the trash": "“%1” is in the trash",
   "Rename the recording": "Rename the recording",
   "There is no microphone. Connect one to record.": "There is no microphone. Connect one to record.",
-  "Continue": "Continue",
   "Your recordings will appear here": "Your recordings will appear here",
   "Play": "Play",
   "Move to the trash": "Move to the trash",
@@ -2044,7 +2040,6 @@
   "Waiting": "Waiting",
   "Stopped": "Stopped",
   "Cancel this document": "Cancel this document",
-  "Remove %1?": "Remove %1?",
   "What is waiting to be printed on it will be lost": "What is waiting to be printed on it will be lost",
   "The address is in the menu of the printer, in the part about the network": "The address is in the menu of the printer, in the part about the network",
   "Printer": "Printer",
@@ -2084,7 +2079,6 @@
   "Free": "Free",
   "Crop": "Crop",
   "Installed. Programs already open will see it when you open them again.": "Installed. Programs already open will see it when you open them again.",
-  "Installed": "Installed",
   "Sample text": "Sample text",
   "The quick brown fox jumps over the lazy dog": "The quick brown fox jumps over the lazy dog",
   "This typeface cannot be shown": "This typeface cannot be shown",
@@ -2114,8 +2108,7 @@
   "Scanned page": "Scanned page",
   "Start copying": "Start copying",
   "You need %1, which is not installed.": "You need %1, which is not installed.",
-  "MMMM d": "MMMM d",
-  "MMMM d, yyyy": "MMMM d, yyyy"
->>>>>>> os/aplicaciones,
-  "Already installed": "Already installed"
+  "MMMM d, yyyy": "MMMM d, yyyy",
+  "Already installed": "Already installed",
+  "The interface of Umbra has changed with the system. Log out and back in to use it. What you have modified is kept.": "The interface of Umbra has changed with the system. Log out and back in to use it. What you have modified is kept."
 }
