@@ -260,6 +260,9 @@ fn update(mut t: Tree) -> Res<i32> {
     let skip = Skip::parse(&cli::parse(&INSTALL, saved.lines().map(str::to_owned).collect())?)?;
     let rules = rules(&share(), &skip)?;
     t.update(&rules)?;
+    if !t.dry && !skip.hyprland {
+        safer_lock(&config().join("hypr/hypridle.conf"))?;
+    }
     if t.dry {
         list("Nuevos:", &t.written);
         list("Sustituidos:", &t.replaced);
@@ -272,6 +275,20 @@ fn update(mut t: Tree) -> Res<i32> {
     t.report();
     old::advice(&old::old_references());
     Ok(if t.blocked.is_empty() { 0 } else { 1 })
+}
+
+/// The old order to lock did not check that the screen ended up locked. In a file that the user has changed, only that line
+/// is renewed, and only if it is still the one that came with it.
+fn safer_lock(file: &Path) -> Res {
+    const OLD: &str =
+        "$lock_cmd = hyprctl dispatch 'hl.dsp.global(\"quickshell:lock\")' & pidof qs quickshell hyprlock || hyprlock";
+    let Ok(text) = fs::read_to_string(file) else { return Ok(()) };
+    if file.is_symlink() || !text.lines().any(|l| l == OLD) {
+        return Ok(());
+    }
+    println!("La orden de bloqueo de {} se ha cambiado por la nueva; el resto sigue igual.", file.display());
+    let new: Vec<&str> = text.split('\n').map(|l| if l == OLD { "$lock_cmd = liminal lock now" } else { l }).collect();
+    write(file, new.join("\n"))
 }
 
 fn uninstall(mut t: Tree, restore: bool) -> Res<i32> {
@@ -379,6 +396,24 @@ fn restore_backup(t: &mut Tree, yes: bool) -> Res {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_order_to_lock_is_renewed() {
+        let dir = std::env::temp_dir().join(format!("liminal-lock-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("hypridle.conf");
+        let old = "$lock_cmd = hyprctl dispatch 'hl.dsp.global(\"quickshell:lock\")' & pidof qs quickshell hyprlock || hyprlock";
+        for (before, after) in [
+            (format!("{old}\n# mine\n  timeout = 42"), "$lock_cmd = liminal lock now\n# mine\n  timeout = 42".to_owned()),
+            ("$lock_cmd = swaylock\n".into(), "$lock_cmd = swaylock\n".into()),
+            (format!("# {old}\n"), format!("# {old}\n")),
+        ] {
+            fs::write(&f, before).unwrap();
+            safer_lock(&f).unwrap();
+            assert_eq!(fs::read_to_string(&f).unwrap(), after);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn follows_the_package_in_both_directions() {

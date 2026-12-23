@@ -13,6 +13,8 @@ SettingPage {
     errorSource: change
 
     readonly property bool installed: state.result?.installed ?? true
+    // Not being able to read it is not the same as being off
+    readonly property bool unknown: !state.loaded && state.error !== ""
     readonly property bool on: state.result?.on ?? false
     readonly property var allowed: state.result?.allowed ?? []
 
@@ -55,11 +57,13 @@ SettingPage {
     }
 
     SettingNotice {
-        text: root.installed ? "" : Translation.tr("The firewall is not installed. Install the package firewalld to use it.")
+        error: root.unknown
+        text: root.unknown ? Translation.tr("The state of the firewall could not be read")
+            : root.installed ? "" : Translation.tr("The firewall is not installed. Install the package firewalld to use it.")
     }
 
     SettingGroup {
-        visible: root.installed
+        visible: root.installed && !root.unknown
         SettingSwitch {
             icon: root.on ? "shield" : "remove_moderator"
             title: Translation.tr("Firewall")

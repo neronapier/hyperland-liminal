@@ -123,7 +123,7 @@ fn report(i: &Value) -> String {
         ("Arranque", text("firmware")),
         ("Equipo", text("model")),
         ("Procesador", text("processor")),
-        ("Memoria", format!("{:.1} GiB", i["memory"].as_f64().unwrap_or(0.0) / f64::from(1 << 30))),
+        ("Memoria", format!("{:.1} GB", i["memory"].as_f64().unwrap_or(0.0) / f64::from(1 << 30))),
         ("Gráficos", list("graphics")),
         ("Pantallas", list("screens")),
         ("Idioma", std::env::var("LANG").unwrap_or_default()),
@@ -177,6 +177,6 @@ mod tests {
     fn the_report_says_nothing_private() {
         let i = json!({"system": "Liminal OS", "name": "equipo-de-gonzales", "graphics": ["AMD X"], "memory": 8u64 << 30});
         let r = report(&i);
-        assert!(r.contains("Memoria: 8.0 GiB") && r.contains("AMD X") && !r.contains("gonzales"));
+        assert!(r.contains("Memoria: 8.0 GB") && r.contains("AMD X") && !r.contains("gonzales"));
     }
 }

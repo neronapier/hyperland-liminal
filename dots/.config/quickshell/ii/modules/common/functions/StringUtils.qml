@@ -4,6 +4,22 @@ import Quickshell
 Singleton {
     id: root
 
+    /** Decimal number written as in the region of the user */
+    function decimal(number, digits = 1) {
+        return Number(number).toLocaleString(Qt.locale(), "f", digits);
+    }
+
+    /** Size of a file or disk, the same everywhere: 950 KB, 4.3 GB, 120 GB */
+    function size(bytes) {
+        const units = ["B", "KB", "MB", "GB", "TB", "PB"];
+        let n = bytes, i = 0;
+        while (n >= 999.5 && i < units.length - 1) {
+            n /= 1000;
+            i++;
+        }
+        return `${root.decimal(n, i === 0 || n >= 99.95 ? 0 : 1)} ${units[i]}`;
+    }
+
     /**
      * Formats a string according to the args that are passed inc
      * @param { string } str
@@ -29,6 +45,17 @@ Singleton {
         });
         const last = Math.max(...["src", "background", "style"].map(a => result.toLowerCase().lastIndexOf(a)));
         return result.replace(/<(?=[a-z!?])/gi, (all, at) => at < last ? `<${cut}` : all);
+    }
+
+    /**
+     * The same text with what cannot be seen at sight: line breaks marked, and the characters that are invisible or
+     * change the direction written with their number.
+     * @param { string } text
+     */
+    function withNothingHidden(text) {
+        // Written out: the engine of QML does not know \p{…}
+        return String(text).replace(/\udb40[\udc00-\udfff]|[\u0000-\u001f\u007f-\u00a0\u00ad\u034f\u061c\u115f\u1160\u1680\u17b4\u17b5\u180b-\u180f\u2000-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3000\u3164\ue000-\uf8ff\ufe00-\ufe0f\ufeff\uffa0\ufff0-\uffff]/g,
+            c => c === "\n" ? "↵\n" : `\\u{${c.codePointAt(0).toString(16)}}`);
     }
 
     /**

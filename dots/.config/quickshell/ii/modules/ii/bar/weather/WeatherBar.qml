@@ -22,7 +22,7 @@ MouseArea {
             Quickshell.execDetached(["notify-send", 
                 Translation.tr("Weather"), 
                 Translation.tr("Refreshing (manually triggered)")
-                , "-a", "Shell"
+                , "-a", "Umbra"
             ])
             mouse.accepted = false
         }

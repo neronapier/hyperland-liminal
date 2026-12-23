@@ -1,5 +1,6 @@
 import qs
 import qs.modules.common
+import qs.services
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -19,6 +20,9 @@ Scope {
     property string currentText: ""
     property bool unlockInProgress: false
     property bool showFailure: false
+    // pam_faillock blocks the account for a while after several failures, even with the right password
+    property int minutesBlocked: 0
+    readonly property string failureText: root.minutesBlocked > 0 ? Translation.tr("Account locked for %1 min").arg(root.minutesBlocked) : Translation.tr("Incorrect password")
     property bool fingerprintsConfigured: false
     property var targetAction: LockContext.ActionEnum.Unlock
     property bool alsoInhibitIdle: false
@@ -62,6 +66,7 @@ Scope {
     function tryUnlock(alsoInhibitIdle = false) {
         root.alsoInhibitIdle = alsoInhibitIdle;
         root.unlockInProgress = true;
+        root.minutesBlocked = 0;
         pam.start();
     }
 
@@ -102,6 +107,10 @@ Scope {
         onPamMessage: {
             if (this.responseRequired) {
                 this.respond(root.currentText);
+            } else {
+                // «(9 minutes left to unlock)», in any language
+                const minutes = /^\(\D*(\d+)[^)]*\)$/.exec(this.message.trim());
+                if (minutes) root.minutesBlocked = parseInt(minutes[1]);
             }
         }
 

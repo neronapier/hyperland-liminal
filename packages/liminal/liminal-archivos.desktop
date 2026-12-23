@@ -17,11 +17,13 @@ StartupWMClass=liminal-archivos
 Actions=trash;recent;
 
 [Desktop Action trash]
+Icon=user-trash
 Name=Trash
 Name[es]=Papelera
 Exec=liminal files open trash:///
 
 [Desktop Action recent]
+Icon=document-open-recent
 Name=Recent files
 Name[es]=Recientes
 Exec=liminal files open recent:///

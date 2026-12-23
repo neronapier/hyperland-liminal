@@ -1003,7 +1003,7 @@ fn notice(only_result: bool) -> Res<i32> {
     };
     let mut c = Program::new("notify-send");
     let open = format!("--action=open={}", tr("Open"));
-    c.args(["-u", urgency, "-i", "umbra", "-a", &tr("Settings"), &open, &title, &text]);
+    c.args(["-u", urgency, "-i", "umbra", "-a", &tr("Settings"), &open, "--", &title, &text]);
     let answer = run_for(Duration::from_secs(3600), c.stdout(Stdio::piped()).stdin(Stdio::null()))?;
     if String::from_utf8_lossy(&answer.stdout).trim() == "open" {
         return super::super::launch::window("settings.qml", "settings", "LIMINAL_SETTINGS_PAGE", "firmware");

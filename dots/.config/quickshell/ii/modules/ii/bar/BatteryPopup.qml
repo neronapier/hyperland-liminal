@@ -1,4 +1,5 @@
 import qs.modules.common
+import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.services
 import QtQuick
@@ -58,7 +59,7 @@ StyledPopup {
                 if (Battery.chargeState == 4) {
                     return "";
                 } else {
-                    return `${Battery.energyRate.toFixed(2)}W`;
+                    return `${StringUtils.decimal(Battery.energyRate, 1)} W`;
                 }
             }
         }
@@ -66,7 +67,7 @@ StyledPopup {
         StyledPopupValueRow {
             icon: "heart_check"
             label: Translation.tr("Health:")
-            value: `${(Battery.health).toFixed(1)}%`
+            value: `${StringUtils.decimal(Battery.health)}%`
         }
     }
 }

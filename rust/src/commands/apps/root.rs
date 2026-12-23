@@ -26,7 +26,9 @@ const LOG: &str = "/var/log/liminal-apps.log";
 const CACHE: &str = "/var/cache/pacman/pkg";
 const LCK: &str = "/var/lib/pacman/db.lck";
 /// Without them the computer does not start, or there is no way of coming back.
-const VITAL: [&str; 16] = [
+const VITAL: [&str; 17] = [
+    // pacman.conf reads its list of servers: without it, pacman does nothing at all.
+    "liminal-keyring",
     "base",
     "linux",
     "linux-firmware",

@@ -177,7 +177,7 @@ MouseArea {
         ToolbarTextField {
             id: passwordBox
             Layout.rightMargin: -Layout.leftMargin
-            placeholderText: GlobalStates.screenUnlockFailed ? Translation.tr("Incorrect password") : Translation.tr("Enter password")
+            placeholderText: GlobalStates.screenUnlockFailed ? root.context.failureText : Translation.tr("Enter password")
 
             // Style
             clip: true
@@ -206,6 +206,8 @@ MouseArea {
                 root.context.resetClearTimer();
                 // Shortcuts pressed by habit must not type into the password
                 if (event.modifiers & Qt.MetaModifier) event.accepted = true;
+                // On a slow computer a short press can count as a held key
+                if (event.isAutoRepeat && event.text >= " " && event.key !== Qt.Key_Delete) event.accepted = true;
             }
             
             layer.enabled: true

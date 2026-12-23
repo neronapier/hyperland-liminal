@@ -310,3 +310,37 @@ const byName = {
         ]
     }
 }
+
+// The Spanish ones are the American one with other labels and the key of < and >, next to the left Shift.
+// Each entry: key code: [alone, with Shift, with AltGr]
+const spanishKeys = {
+    3: ["2", "\"", "@"], 4: ["3", "#", "·"], 5: ["4", "$", "~"], 6: ["5", "%", "½"], 7: ["6", "&", "¬"], 8: ["7", "/", "{"],
+    9: ["8", "(", "["], 10: ["9", ")", "]"], 11: ["0", "=", "}"], 12: ["'", "?", "\\"], 2: ["1", "!", "|"],
+    18: ["e", "E", "€"], 51: [",", ";", "•"], 52: [".", ":", "·"], 53: ["-", "_"], 39: ["ñ", "Ñ", "~"], 86: ["<", ">", "|"]
+};
+
+function spanish(short, own) {
+    const labels = Object.assign({}, spanishKeys, own);
+    const words = { "PrtSc": "Impr", "Del": "Supr", "Space": "Espacio", "Menu": "Menú", "Shift": "Mayús" };
+    const keys = byName[defaultLayout].keys.map(row => row.map(key => {
+        const [label, labelShift, labelAlt] = labels[key.keycode] ?? [];
+        if (label)
+            return Object.assign({}, key, { label, labelShift, labelAlt });
+        if (key.keycode === 100)
+            return Object.assign({}, key, { label: "AltGr" });
+        const word = words[key.label];
+        return word ? Object.assign({}, key, { label: word, labelShift: word, labelCaps: "Bloq" }) : key;
+    }));
+    const [less, more, alt] = labels[86];
+    keys[4].splice(1, 0, { keytype: "normal", label: less, labelShift: more, labelAlt: alt, shape: "normal", keycode: 86 });
+    return { name_short: short, description: "QWERTY - Full", keys };
+}
+
+byName["Spanish (Latin American)"] = spanish("LATAM", {
+    41: ["|", "°", "¬"], 13: ["¿", "¡"], 16: ["q", "Q", "@"], 26: ["´", "¨"], 27: ["+", "*", "~"],
+    40: ["{", "[", "^"], 43: ["}", "]", "`"], 86: ["<", ">", "\\"]
+});
+byName["Spanish"] = spanish("ES", {
+    41: ["º", "ª", "\\"], 4: ["3", "·", "#"], 13: ["¡", "¿"], 26: ["`", "^", "["], 27: ["+", "*", "]"],
+    40: ["´", "¨", "{"], 43: ["ç", "Ç", "}"]
+});

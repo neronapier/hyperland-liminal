@@ -1,4 +1,5 @@
 import qs.modules.common
+import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.services
 import QtQuick
@@ -9,7 +10,7 @@ StyledPopup {
 
     // Helper function to format KB to GB
     function formatKB(kb) {
-        return (kb / (1024 * 1024)).toFixed(1) + " GB";
+        return StringUtils.decimal(kb / (1024 * 1024)) + " GB";
     }
 
     Row {

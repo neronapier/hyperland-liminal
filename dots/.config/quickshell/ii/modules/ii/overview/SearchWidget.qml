@@ -132,7 +132,7 @@ Item { // Wrapper
             layer.effect: OpacityMask {
                 maskSource: Rectangle {
                     width: searchWidgetContent.width
-                    height: searchWidgetContent.width
+                    height: searchWidgetContent.height
                     radius: searchWidgetContent.radius
                 }
             }
@@ -156,6 +156,15 @@ Item { // Wrapper
                 Layout.fillWidth: true
                 height: 1
                 color: Appearance.colors.colOutlineVariant
+            }
+
+            StyledText {
+                visible: root.showResults && appResults.count === 0
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: 16
+                Layout.bottomMargin: 6
+                color: Appearance.colors.colSubtext
+                text: root.searchingText === Config.options.search.prefix.clipboard ? Translation.tr("What you copy will be here") : Translation.tr("No results")
             }
 
             ListView { // App results

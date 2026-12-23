@@ -31,7 +31,7 @@ BarButton {
                 id: internetHoverArea
                 iconItem: FluentIcon {
                     anchors.verticalCenter: parent.verticalCenter
-                    icon: "wifi-1"
+                    icon: Network.ethernet ? "" : "wifi-1"
                     color: Looks.colors.inactiveIcon
 
                     FluentIcon {

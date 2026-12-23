@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import Quickshell.Io
 import qs.modules.common
 import qs.modules.common.widgets
@@ -125,7 +126,7 @@ SettingPage {
         SettingButton {
             colBackground: "transparent"
             buttonText: Translation.tr("Open")
-            onClicked: Qt.openUrlExternally(`file://${root.savedTo.split("/").map(encodeURIComponent).join("/")}`)
+            onClicked: Quickshell.execDetached(["xdg-open", root.savedTo])
         }
         SettingButton {
             colBackground: "transparent"

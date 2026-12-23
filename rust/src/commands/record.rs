@@ -25,12 +25,12 @@ fn record(a: Args) -> Res<i32> {
     }
     let running = pids_of("wf-recorder");
     if !running.is_empty() {
-        notify("Recorder", "Recording Stopped", "Stopped");
+        notify(&tr("Screen recording"), &tr("Recording saved"), &tr("It is in your videos folder"));
         running.into_iter().for_each(|p| signal(p, libc::SIGTERM));
         return Ok(0);
     }
     let dir = match setting_str("screenRecord.savePath") {
-        s if s.is_empty() => home().join("Videos"),
+        s if s.is_empty() => videos(),
         s => expand(&s),
     };
     fs::create_dir_all(&dir).map_err(|e| fail(&dir, e))?;
@@ -43,7 +43,7 @@ fn record(a: Args) -> Res<i32> {
     } else {
         let region = a.value("--region").filter(|r| !r.is_empty()).map(str::to_owned);
         let Some(r) = region.or_else(|| chosen("slurp", &[])) else {
-            notify("Recorder", "Recording cancelled", "Selection was cancelled");
+            notify(&tr("Screen recording"), &tr("Recording cancelled"), "");
             return Ok(1);
         };
         target.extend(["--geometry".to_owned(), r]);
@@ -53,7 +53,7 @@ fn record(a: Args) -> Res<i32> {
         target.push(format!("--audio={sink}.monitor"));
     }
     let file = format!("recording_{}.mp4", now("%Y-%m-%d_%H.%M.%S"));
-    notify("Recorder", "Starting recording", &file);
+    notify(&tr("Screen recording"), &tr("Recording the screen"), &tr("Press the same keys again to stop"));
     // --no-damage: otherwise it waits for the screen to change, even to stop.
     let error = std::process::Command::new("wf-recorder")
         .args(["--pixel-format", "yuv420p", "--no-damage", "-f", &format!("./{file}"), "-t"])

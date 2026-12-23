@@ -147,5 +147,9 @@ Rectangle {
                 color: widgetButton.toggled ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurfaceVariant
             }
         }
+
+        StyledToolTip {
+            text: OverlayContext.availableWidgets.find(w => w.identifier === widgetButton.identifier)?.name ?? ""
+        }
     }
 }

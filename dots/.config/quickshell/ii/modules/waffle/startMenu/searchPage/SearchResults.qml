@@ -204,7 +204,7 @@ RowLayout {
                     const appId = isAppEntry ? resultPreview.entry.id : "";
                     const pinned = isAppEntry ? (Config.options.dock.pinnedApps.includes(appId)) : false;
                     const startPinned = isAppEntry ? (Config.options.launcher.pinnedApps.includes(appId)) : false;
-                    var result = [
+                    var result = resultPreview.entry.verb === "" ? [] : [ // The clipboard already has «Copy» among its actions
                         searchResultComp.createObject(null, {
                             name: resultPreview.entry.verb,
                             iconName: isAppEntry ? "open_in_new" : "keyboard_return",

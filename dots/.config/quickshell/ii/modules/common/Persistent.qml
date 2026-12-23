@@ -132,7 +132,7 @@ Singleton {
                     property real x: 80
                     property real y: 280
                     property real width: 350
-                    property real height: 600
+                    property real height: 440
                     property int tabIndex: 0
                 }
                 property JsonObject notes: JsonObject {

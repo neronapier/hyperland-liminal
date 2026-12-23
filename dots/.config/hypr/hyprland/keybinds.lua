@@ -87,7 +87,7 @@ hl.bind("SUPER + SHIFT + X", hl.dsp.exec_cmd(qsIsAlive .. " || pidof slurp || { 
     "tesseract $XDG_RUNTIME_DIR/umbra-ocr.png stdout -l \"$(tesseract --list-langs | awk 'NR>1{print $1}' | paste -sd+)\" | wl-copy; " ..
     "rm -f $XDG_RUNTIME_DIR/umbra-ocr.png; }"))
 --# Color picker
-hl.bind("SUPER + SHIFT + C", hl.dsp.exec_cmd("hyprpicker -a"),
+hl.bind("SUPER + SHIFT + C", hl.dsp.exec_cmd("liminal pick-color"),
     { description = "Utilities: Pick color #RRGGBB >> clipboard" })
 --# Recording stuff
 hl.bind("SUPER + SHIFT + R", hl.dsp.global("quickshell:regionRecord"),
@@ -100,11 +100,12 @@ hl.bind("SUPER + SHIFT + ALT + R", hl.dsp.exec_cmd("liminal record --fullscreen 
     { locked = true, description = "Utilities: Record screen (with sound)" })
 --# Fullscreen screenshot
 local grimhyprctl = "grim -o \"$(hyprctl activeworkspace -j | jq -r '.monitor')\""
-hl.bind("Print", hl.dsp.exec_cmd(grimhyprctl .. " -l 1 - | wl-copy"),
+hl.bind("Print", hl.dsp.exec_cmd(grimhyprctl .. " -l 1 - | wl-copy && liminal notify 'Screenshot copied' 'Paste it wherever you want with Ctrl + V.'"),
     { locked = true, description = "Utilities: Screenshot >> clipboard" })
 hl.bind("CTRL + Print", hl.dsp.exec_cmd(
     "mkdir -p $(xdg-user-dir PICTURES)/Screenshots && " ..
-    grimhyprctl .. " $(xdg-user-dir PICTURES)/Screenshots/Screenshot_\"$(date '+%Y-%m-%d_%H.%M.%S')\".png"
+    grimhyprctl .. " $(xdg-user-dir PICTURES)/Screenshots/Screenshot_\"$(date '+%Y-%m-%d_%H.%M.%S')\".png && " ..
+    "liminal notify 'Screenshot copied and saved' 'It is in Screenshots, inside your pictures folder.'"
 ), { locked = true, non_consuming = true, description = "Utilities: Screenshot >> clipboard & file" })
 hl.bind("CTRL + Print", hl.dsp.exec_cmd(grimhyprctl .. " -l 1 - | wl-copy"), { locked = true, non_consuming = true })
 --# AI
@@ -184,7 +185,7 @@ end
 hl.bind("ALT + F4",
     function()
         hl.exec_cmd(
-            "notify-send \"Wrong close keybind\" \"Super+Q to close. Use Alt+F4 for Windows VMs\" -a Hyprland")
+            "liminal notify 'Windows close with Super + Q' 'Alt + F4 is left for virtual machines.'")
     end,
     { non_consuming = true })
 hl.bind("SUPER + Q", hl.dsp.window.close(), { description = "Window: Close" })
@@ -318,11 +319,11 @@ hl.define_submap("virtual-machine", function()
         local currentsubmap = hl.get_current_submap()
         if currentsubmap == "virtual-machine" then
             hl.dispatch(hl.dsp.exec_cmd(
-                "notify-send 'Exited Virtual Machine submap' 'Keybinds re-enabled' -a 'Hyprland'"))
+                "liminal notify 'Shortcuts on again' 'You left the mode for virtual machines.'"))
             hl.dispatch(hl.dsp.submap("reset"))
         elseif currentsubmap == "" then
             hl.dispatch(hl.dsp.exec_cmd(
-                "notify-send 'Entered Virtual Machine submap' 'Keybinds disabled. hit SUPER+ALT+F1 to escape' -a 'Hyprland'"))
+                "liminal notify 'Shortcuts off' 'All the keys go to the virtual machine. Super + Alt + F1 turns the shortcuts on again.'"))
             hl.dispatch(hl.dsp.submap("virtual-machine"))
         end
     end, { submap_universal = true })
