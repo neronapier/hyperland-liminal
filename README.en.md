@@ -2,13 +2,19 @@
 
 A free operating system for PCs, based on Arch Linux. It has its own installer, a desktop called **Umbra** and system snapshots you can go back to when a change goes wrong. It is made in Spanish first; the interface is also in English.
 
+- **Try it without installing.** The USB opens the full desktop. Nothing you do there is kept.
+- **Snapshots.** One is saved before each software change, with Btrfs. You can go back from the Programs window or from the boot menu.
+- **Disk encryption, if you want it,** with a recovery key in case you forget the password.
+- **Hibernation,** turned on in Settings, under Power.
+- **An interface that comes back.** If the bar and panels crash, they reopen by themselves and your windows stay open.
+
 Website: <https://liminal.mi-aula.com> · [Español](README.md) (the full documentation is in Spanish)
 
 ![Desktop](docs/img/escritorio.jpg)
 
 **There is no published ISO image yet.** When there is one, it will be on the [website](https://liminal.mi-aula.com/#descarga) with its SHA-256.
 
-It needs an x86_64 computer with UEFI, 4 GiB of memory, 20 GiB of disk (40 is better) and Secure Boot turned off. Testing has been done in virtual machines: NVIDIA cards, games and suspend are still untested on physical computers. Sharing the computer with Windows is not supported.
+It needs an x86_64 computer with UEFI, 4 GiB of memory, 20 GiB of disk (40 is better) and Secure Boot turned off: it is not supported. Testing has been done in virtual machines. **Still untested on physical computers:** NVIDIA cards, games, suspend, hibernation, Wi-Fi, Bluetooth, printers and scanners. Sharing the computer with Windows is not supported.
 
 ## Umbra on Arch
 
@@ -52,4 +58,4 @@ To uninstall, run `liminal uninstall`. It deletes only the installed files you h
 
 Umbra is derived from [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland) and distributed under the [GPL-3.0](LICENSE), like the original. It includes [rounded-polygon-qmljs](https://github.com/end-4/rounded-polygon-qmljs) (Apache-2.0) and other third-party code, Rust libraries and packages listed in [licenses/README.md](licenses/README.md).
 
-**This is a modified version. Changes were made on 22 December 2026** and are described in the [CHANGELOG](CHANGELOG.md) (Spanish). No warranty. Liminal OS is not part of or endorsed by the Arch Linux project.
+**This is a modified version. Changes have been made since 22 December 2026** and are described in the [CHANGELOG](CHANGELOG.md) (Spanish). No warranty. Liminal OS is not part of or endorsed by the Arch Linux project.
