@@ -34,11 +34,24 @@ QtObject {
         r.send();
     }
 
+    // What a user leaves may be of any size, and this screen is everybody's.
+    function readSmall(path, done) {
+        const r = new XMLHttpRequest();
+        r.onreadystatechange = () => {
+            if (r.readyState !== XMLHttpRequest.DONE) return;
+            const size = Number(r.getResponseHeader("Content-Length"));
+            if (size > 0 && size < 65536) read(path, done);
+            else done("");
+        };
+        r.open("HEAD", "file://" + path);
+        r.send();
+    }
+
     function load() {
         const uid = uids[user];
         if (uid === undefined) return;
         const dir = `/var/lib/liminal-os/login/${uid}`, asked = user;
-        read(`${dir}/colors.json`, text => {
+        readSmall(`${dir}/colors.json`, text => {
             if (asked !== root.user) return;
             let found = {};
             try { found = JSON.parse(text); } catch (e) {}
