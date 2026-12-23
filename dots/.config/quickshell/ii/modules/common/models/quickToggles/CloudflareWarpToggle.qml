@@ -9,6 +9,7 @@ import Quickshell.Io
 QuickToggleModel {
     id: root
     name: Translation.tr("Cloudflare WARP")
+    available: false // Until warp-cli answers
 
     toggled: false
     icon: "cloud_lock"
