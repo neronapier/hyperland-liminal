@@ -9,7 +9,14 @@ const FILE_LIMIT: u64 = 512 << 20;
 
 pub fn http(timeout: u64) -> ureq::Agent {
     use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
-    let tls = TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build();
+    // ring is already here for other things; aws-lc, the one that rustls prefers, would add a C library.
+    #[allow(deprecated)]
+    let ring = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let tls = TlsConfig::builder()
+        .provider(TlsProvider::Rustls)
+        .unversioned_rustls_crypto_provider(ring)
+        .root_certs(RootCerts::PlatformVerifier)
+        .build();
     ureq::Agent::config_builder()
         .tls_config(tls)
         .timeout_global(Some(Duration::from_secs(timeout)))

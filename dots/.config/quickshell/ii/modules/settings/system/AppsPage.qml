@@ -39,6 +39,26 @@ SettingPage {
     }
 
     SettingGroup {
+        section: "programs"
+        title: Translation.tr("Programs")
+        Repeater {
+            model: [
+                { page: "explore", icon: "apps", name: Translation.tr("Install and remove programs"), text: Translation.tr("Search, see what each one is and what it takes") },
+                { page: "updates", icon: "upgrade", name: Translation.tr("Updates"), text: Translation.tr("Of the system and of all the programs") },
+                { page: "copies", icon: "history", name: Translation.tr("System copies"), text: Translation.tr("To go back if something goes wrong") }
+            ]
+            SettingRow {
+                required property var modelData
+                icon: modelData.icon
+                title: modelData.name
+                subtitle: modelData.text
+                clickable: true
+                onClicked: Quickshell.execDetached(["liminal", "apps", "open", modelData.page])
+            }
+        }
+    }
+
+    SettingGroup {
         section: "defaults"
         title: Translation.tr("Default applications")
         description: Translation.tr("The ones that open files and links")
