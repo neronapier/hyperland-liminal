@@ -94,17 +94,13 @@ pub fn refresh() -> Res<i32> {
     }
     let run = Path::new(RUN);
     fs::create_dir_all(run).map_err(|e| fail(run, e))?;
+    kernel::sweep_lent();
     if copies::place().is_err() {
         copies::sweep_hibernation();
         write(&run.join("copies.json"), r#"{"copies":[],"limit":0}"#)?;
         return Ok(0);
     }
-    let turn = private_lock(&run.join("copies.lock")).map_err(|e| fail(run, e))?;
-    turn.lock().map_err(|e| fail(run, e))?;
-    let disk = Disk::open()?;
-    // What there is, at once; the sizes take a few seconds.
-    disk.publish()?;
-    disk.refresh()?;
+    Disk::open()?.refresh()?;
     Ok(0)
 }
 
@@ -423,9 +419,18 @@ impl Work {
     fn pacman(&mut self, db: &Path, args: &[&str], packages: &[String], phase: Phase) -> Result<Ran, Failure> {
         let mut c = Command::new("pacman");
         c.args(["--color", "never", "--noprogressbar"]);
-        if db != Path::new(pacman::SYSTEM) {
-            c.arg("--dbpath").arg(db).arg("--config").arg(db.join("pacman.conf"));
+        let own = db != Path::new(pacman::SYSTEM);
+        let mut conf = if own { db.join("pacman.conf") } else { "/etc/pacman.conf".into() };
+        // Not when asking for the lists, which is when it may come back.
+        let text = fs::read_to_string(&conf).unwrap_or_default();
+        if let Some(rest) = pacman::without_ours(&text, db).filter(|_| args != ["-Sy"]) {
+            conf = Path::new(STATE).join("db/without-ours.conf");
+            write(&conf, rest)?;
         }
+        if own {
+            c.arg("--dbpath").arg(db);
+        }
+        c.arg("--config").arg(conf);
         c.args(args);
         if !packages.is_empty() {
             c.arg("--").args(packages);
@@ -624,6 +629,7 @@ impl Work {
         self.hold();
         self.stage("copy");
         self.progress(61.0, json!({}));
+        let _turn = copies::turn()?;
         let reason = if ["repair", "update"].contains(&kind) { "update" } else { kind };
         let asked = if kind == "update" { &list } else { &packages };
         // The one from before the cut is the good one: a copy of a half changed system is of no use.
@@ -806,6 +812,16 @@ impl Work {
         if !ran.ok && ran.errors.contains("invalid or corrupted package") {
             ran = self.pacman(db, &args, packages, Phase::Download)?;
         }
+        // A half that is as long as the whole, or longer, cannot be continued, and pacman would stumble over it forever.
+        let stuck = ["could not find package in cache", "failed to resume", "annot resume", "error: 416"];
+        if !ran.ok && stuck.iter().any(|t| ran.errors.contains(t)) {
+            for f in
+                fs::read_dir(CACHE).into_iter().flatten().flatten().filter(|f| f.path().extension().is_some_and(|e| e == "part"))
+            {
+                let _ = fs::remove_file(f.path());
+            }
+            ran = self.pacman(db, &args, packages, Phase::Download)?;
+        }
         // One server that stops for a moment among hundreds of files: what is already here is not asked for again.
         for _ in 0..2 {
             if ran.ok || self.cancelled || classify(&ran.errors) != "network" {
@@ -842,6 +858,7 @@ impl Work {
         for args in [["-rqk2"], ["-ruqk0"]] {
             let _ = copies::run("paccache", &args);
         }
+        sweep_downloads();
         let _ = fs::remove_file(Path::new(STATE).join("pending.json"));
         run_sync();
         if !copy.is_empty() {
@@ -894,6 +911,10 @@ pub fn work(a: &Args) -> Res<i32> {
         ours: "",
         percent: -1,
     };
+    // Nobody rotates it. This is about a year of updates.
+    if fs::metadata(LOG).is_ok_and(|m| m.len() > 4 << 20) {
+        let _ = fs::rename(LOG, format!("{LOG}.old"));
+    }
     note(&format!("\n== {} {kind} {what:?}", now("%Y-%m-%d %H:%M:%S")));
     let _ = fs::remove_file(firm_file());
     // While it downloads, the user can still turn it off: that only cancels it.
@@ -903,12 +924,15 @@ pub fn work(a: &Args) -> Res<i32> {
             w.hold();
             w.stage("restore");
             let mut step = |f: f64| w.progress(f * 100.0, json!({}));
-            let done = Disk::open().and_then(|d| d.restore(&what[0], &mut step));
+            let done = copies::turn().and_then(|_turn| Disk::open()?.restore(&what[0], &mut step));
             done.map(|kept| json!({ "restored": what[0], "kept": kept, "reboot": ["restore"] }))
                 .map_err(|text| Failure { code: "restore", text })
         }
         "forget" => {
-            let done = Disk::open().and_then(|d| d.remove(&what[0]).and_then(|()| d.publish()));
+            let done = copies::turn().and_then(|_turn| {
+                let d = Disk::open()?;
+                d.remove(&what[0]).and_then(|()| d.publish())
+            });
             done.map(|()| json!({})).map_err(Failure::from)
         }
         _ => {
@@ -994,6 +1018,19 @@ fn holder() -> Option<String> {
         let open = fs::read_dir(p.join("fd")).ok()?.flatten().any(|f| fs::read_link(f.path()).is_ok_and(|l| l == Path::new(LCK)));
         open.then(|| fs::read_to_string(p.join("comm")).unwrap_or_default().trim().to_owned())
     })
+}
+
+/// Folders where pacman was downloading when something stopped it, and an empty one that it leaves each time. Nobody else
+/// removes them.
+fn sweep_downloads() {
+    if Path::new(LCK).exists() {
+        return;
+    }
+    for f in fs::read_dir(CACHE).into_iter().flatten().flatten() {
+        if f.file_name().to_string_lossy().starts_with("download-") && f.file_type().is_ok_and(|t| t.is_dir()) {
+            let _ = fs::remove_dir_all(f.path());
+        }
+    }
 }
 
 fn databases(dir: &Path) -> Vec<PathBuf> {

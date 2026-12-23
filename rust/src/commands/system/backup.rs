@@ -400,10 +400,17 @@ fn setup() -> Res<i32> {
     let _turn = running_lock().ok_or("espera a que termine la copia en marcha")?;
     let (disk, at) = ready(uuid)?;
     let repo = repository(&at);
-    let message = |f: Failure| f.message(&repo);
     if repo.join("config").is_file() {
         // Copies from before, perhaps of a system that is no longer there: they go on with their password.
-        restic(&repo, password, &words(&["cat", "config"]), |_| {}).map_err(message)?;
+        restic(&repo, password, &words(&["cat", "config"]), |_| {}).map_err(|f| match f.code {
+            // Nobody can open them without it, but the disk is still good.
+            12 => format!(
+                "{}. Si la has olvidado, no se pueden abrir: para empezar de nuevo, elige otro disco o borra de este la carpeta «{}»",
+                f.message(&repo),
+                repo.strip_prefix(&at).unwrap_or(&repo).display()
+            ),
+            _ => f.message(&repo),
+        })?;
     } else {
         fs::create_dir_all(&repo).map_err(|e| match e.kind() {
             std::io::ErrorKind::PermissionDenied => {
@@ -497,6 +504,8 @@ fn try_running_lock() -> Option<fs::File> {
 fn state() -> Value {
     let installed = which("restic").is_some();
     let settings = read_json(&config_file());
+    // Before looking whether there is one in progress: one that starts in between has already written down that it stopped.
+    let last = read_json(&state_file());
     let running = try_running_lock().is_none().then(|| read_json(&progress_file()).unwrap_or(json!({"phase": "starting"})));
     let folders: BTreeMap<&str, PathBuf> = files::user_dirs().into_iter().filter(|d| d.0 != "templates").collect();
     let settings_folders = [config(), data()];
@@ -515,7 +524,7 @@ fn state() -> Value {
         "include": s["include"],
         "exclude": s["exclude"],
         "every": s["every"],
-        "last": read_json(&state_file()),
+        "last": last,
         "running": running,
         "folders": folders,
         "settings": settings_folders,

@@ -4,6 +4,7 @@ use super::admin_slow;
 use crate::{
     cards::{self, Card},
     cli::Command,
+    commands::apps::LENT,
     util::*,
 };
 use serde_json::{Value, json};
@@ -126,8 +127,8 @@ fn status(names: &str) -> Value {
         })
         .collect();
     let missing: Vec<String> = cards::game_packages(&cards, has("nvidia-utils")).into_iter().filter(|p| !has(p)).collect();
-    // The modules of the kernel in use go away when it is updated, and nothing new can be connected.
-    let updated = uname().is_some_and(|r| !Path::new("/usr/lib/modules").join(r).is_dir());
+    // The modules of the kernel in use go away when it is updated. If they are there, they are only lent until the restart.
+    let updated = uname().map(|r| Path::new("/usr/lib/modules").join(r)).is_some_and(|d| !d.is_dir() || d.join(LENT).exists());
     let restart = updated || list.iter().any(|c| c["state"] == "restart");
     let parts = ["gamescope", "gamemode", "mangohud"].map(|p| json!({ "name": p, "installed": has(p) }));
     let extra = driver.installed.is_some() && !cards::has(&cards, "nvidia") && !cards.iter().any(|c| c.module == "nvidia");
