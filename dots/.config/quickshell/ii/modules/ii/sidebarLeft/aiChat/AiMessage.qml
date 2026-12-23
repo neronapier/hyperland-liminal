@@ -323,6 +323,16 @@ Rectangle {
             }
         }
 
+        Loader { // Apart from the text: an answer cannot imitate it nor put anything in it
+            Layout.fillWidth: true
+            Layout.topMargin: active ? 6 : 0
+            active: root.messageData?.functionPending ?? false
+            visible: active
+            sourceComponent: PermissionRequest {
+                messageData: root.messageData
+            }
+        }
+
         Flow { // Annotations
             visible: root.messageData?.annotationSources?.length > 0
             spacing: 5

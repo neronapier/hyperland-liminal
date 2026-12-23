@@ -278,9 +278,11 @@ fn find() -> Value {
     let mut c = std::process::Command::new("lpinfo");
     c.args(["-v"]).env("LC_ALL", "C.UTF-8").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     let cables = run_for(Duration::from_secs(15), &mut c).map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+    // One of today's by USB is announced as if it were in the network, and would come out twice.
+    let modern = found.iter().any(|f| f["usb"] == true);
     for uri in cables.unwrap_or_default().lines().filter_map(|l| l.strip_prefix("direct ")).filter(|u| u.starts_with("usb://")) {
         let name = uri.trim_start_matches("usb://").split('?').next().unwrap_or_default().replace('/', " ").replace("%20", " ");
-        if !found.iter().any(|f| f["usb"] == true) {
+        if !modern {
             found.push(json!({"name": name, "model": "", "place": "", "usb": true, "uri": uri, "driver": true}));
         }
     }

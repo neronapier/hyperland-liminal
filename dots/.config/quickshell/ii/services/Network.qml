@@ -77,7 +77,7 @@ Singleton {
     }
 
     function disconnectWifiNetwork(): void {
-        if (active) disconnectProc.exec(["nmcli", "connection", "down", active.ssid]);
+        if (active) disconnectProc.exec(["nmcli", "connection", "down", "id", active.ssid]);
     }
 
     function openPublicWifiPortal() {
@@ -90,7 +90,7 @@ Singleton {
         changePasswordProc.network = network;
         changePasswordProc.password = password;
         changePasswordProc.stdinEnabled = true;
-        changePasswordProc.exec(["liminal", "system", "network", "join", network.ssid]);
+        changePasswordProc.exec(["liminal", "system", "network", "join", "--", network.ssid]);
     }
 
     Process {
@@ -271,18 +271,15 @@ Singleton {
         })
         stdout: StdioCollector {
             onStreamFinished: {
-                const PLACEHOLDER = "STRINGWHICHHOPEFULLYWONTBEUSED";
-                const rep = new RegExp("\\\\:", "g");
-                const rep2 = new RegExp(PLACEHOLDER, "g");
-
                 const allNetworks = text.trim().split("\n").map(n => {
-                    const net = n.replace(rep, PLACEHOLDER).split(":");
+                    // In the names, nmcli writes `:` as `\:` and `\` as `\\`
+                    const net = n.replace(/\\(.)/g, (m, c) => c === ":" ? "\u0001" : c).split(":").map(f => f.replace(/\u0001/g, ":"));
                     return {
                         active: net[0] === "yes",
                         strength: parseInt(net[1]),
                         frequency: parseInt(net[2]),
                         ssid: net[3],
-                        bssid: net[4]?.replace(rep2, ":") ?? "",
+                        bssid: net[4] ?? "",
                         security: net[5] || ""
                     };
                 }).filter(n => n.ssid && n.ssid.length > 0);

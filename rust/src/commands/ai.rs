@@ -6,7 +6,7 @@ use crate::{
     util::*,
 };
 use base64::{Engine, prelude::*};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::{env, io::Cursor, path::Path};
 
 const OLLAMA: &str = "http://localhost:11434";
@@ -123,7 +123,14 @@ fn translate(a: Args) -> Res<i32> {
 }
 
 fn say(title: &str, body: &str) {
-    quiet("notify-send", &[title, body, "-a", "Shell"]);
+    quiet("notify-send", &["-a", "Shell", "--", title, body]);
+}
+
+/// Only the texts that were asked for, and with the same gaps to fill (`%1`). The rest stay in the original language.
+fn usable(answer: Map<String, Value>, asked: &str) -> Map<String, Value> {
+    let asked: Map<String, Value> = serde_json::from_str(asked).unwrap_or_default();
+    let gaps = |s: &str| (1..=9).map(|n| s.contains(&format!("%{n}"))).collect::<Vec<_>>();
+    answer.into_iter().filter(|(k, v)| asked.contains_key(k) && v.as_str().is_some_and(|v| gaps(v) == gaps(k))).collect()
 }
 
 fn translate_to(locale: &str, model: &str) -> Res<String> {
@@ -146,9 +153,10 @@ fn translate_to(locale: &str, model: &str) -> Res<String> {
     });
     let text = gemini(model, &body)?;
     // Never leave a broken file as the interface language.
-    if !serde_json::from_str::<Value>(&text).is_ok_and(|v| v.is_object()) {
+    let Ok(Value::Object(answer)) = serde_json::from_str(&text) else {
         return Err("Gemini devolvió una traducción que no es JSON válido".into());
-    }
+    };
+    let text = serde_json::to_string_pretty(&usable(answer, &content)).map_err(|e| e.to_string())?;
     let file = config().join(format!("illogical-impulse/translations/{locale}.json"));
     write(&file, text + "\n")?;
     set_setting("language.ui", locale.into())?;
@@ -220,4 +228,17 @@ fn primary_buffer(a: Args) -> Res<i32> {
     // «--»: the selection may start with a dash.
     quiet("notify-send", &["--app-name=Text selection query", "--expire-time=10000", "--", title, answer]);
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn odd_translations_are_left_out() {
+        let answer = json!({"Hi": "Hola", "%1 left": "quedan %1", "%1 of %2": "%1", "Bye": {"a": 1}, "Other": "x"});
+        let asked = r#"{"Hi": "Hi", "%1 left": "", "%1 of %2": "", "Bye": ""}"#;
+        let kept = usable(answer.as_object().unwrap().clone(), asked);
+        assert_eq!(Value::Object(kept), json!({"Hi": "Hola", "%1 left": "quedan %1"}));
+    }
 }

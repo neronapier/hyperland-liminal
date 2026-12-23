@@ -2185,5 +2185,18 @@
   "The safest way is to shrink Windows from Windows: open «Disk Management», shrink the volume C: and come back here to use that free space. If you do it here, copy your files first and plug in the computer: a power cut halfway can leave Windows and its files unusable.": "Lo más seguro es encoger Windows desde Windows: abre «Administración de discos», reduce el volumen C: y vuelve aquí para usar ese espacio libre. Si lo haces aquí, copia antes tus archivos y enchufa el equipo: un corte de luz a mitad puede dejar inservibles Windows y sus archivos.",
   "If the power fails while Windows is being shrunk, it can be lost with all its files. Continue only if you have a copy.": "Si se va la luz mientras se encoge Windows, se puede perder con todos sus archivos. Sigue solo si tienes una copia.",
   "Font installed": "Instalada",
-  "With %1, a failed update can't be undone. With Btrfs, it can.": "Con %1 no se puede deshacer una actualización fallida. Con Btrfs, sí."
+  "With %1, a failed update can't be undone. With Btrfs, it can.": "Con %1 no se puede deshacer una actualización fallida. Con Btrfs, sí.",
+  "Only one request is allowed in each answer": "Solo se admite una petición en cada respuesta",
+  "Rejected by the user": "Rechazado por el usuario",
+  "Option changed: %1": "Opción cambiada: %1",
+  "Only the user can change this option, in the settings: %1": "Esta opción solo la puede cambiar el usuario, en los ajustes: %1",
+  "There is no option called %1": "No hay ninguna opción llamada %1",
+  "The AI wants to change an option": "La IA quiere cambiar una opción",
+  "The AI wants to run this command": "La IA quiere ejecutar esta orden",
+  "Option": "Opción",
+  "It would be": "Pasaría a ser",
+  "Restored": "Restaurado",
+  "The AI has switched to search mode to continue with this request": "La IA ha pasado al modo de búsqueda para seguir con esta petición",
+  "The AI wants to read the settings of the desktop": "La IA quiere leer los ajustes del escritorio",
+  "They will be sent to %1 (%2), without passwords, folders, addresses nor your city": "Se enviarán a %1 (%2), sin claves, carpetas, direcciones ni tu ciudad"
 }
