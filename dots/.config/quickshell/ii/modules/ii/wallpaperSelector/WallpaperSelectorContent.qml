@@ -20,6 +20,9 @@ MouseArea {
     readonly property real dpr: (QsWindow.window as QsWindow)?.devicePixelRatio ?? 1
     onDprChanged: root.updateThumbnails()
 
+    // Closing in the middle of a search: next time the field starts empty, and so does the search
+    Component.onDestruction: Wallpapers.searchQuery = ""
+
     function updateThumbnails() {
         const totalImageMargin = (Appearance.sizes.wallpaperSelectorItemMargins + Appearance.sizes.wallpaperSelectorItemPadding) * 2;
         const thumbnailSizeName = Images.thumbnailSizeNameForDimensions((grid.cellWidth - totalImageMargin) * root.dpr, (grid.cellHeight - totalImageMargin) * root.dpr);
