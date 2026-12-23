@@ -76,6 +76,8 @@ Singleton {
 
     /** The title of an operation: the name of the program, or how many there are. */
     function titleOf(packages: var): string {
+        // The texts in the language of the user come in another package, which is not another program.
+        packages = packages.filter(p => !packages.some(other => p !== other && p.startsWith(other + "-")));
         return packages.length === 1 ? root.nameOf(packages[0]) : root.count(packages.length, Translation.tr("1 program"), Translation.tr("%1 programs"));
     }
 

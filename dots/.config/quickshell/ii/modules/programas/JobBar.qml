@@ -14,7 +14,7 @@ Rectangle {
     readonly property var job: Programs.job
     readonly property var outcome: Programs.outcome
     readonly property bool failed: root.outcome !== null && !root.outcome.ok
-    readonly property var entry: root.outcome?.ok && root.outcome.kind === "install" && root.program?.desktop
+    readonly property var entry: root.outcome?.ok && root.outcome.kind === "install" && root.program?.desktop && DesktopEntries.applications.values.length > 0
         ? DesktopEntries.byId(root.program.desktop.replace(/\.desktop$/, "")) : null
     /** The page of the program just installed, to open it. */
     property var program: null

@@ -17,7 +17,8 @@ StyledFlickable {
     readonly property var info: command.result ?? root.program
     readonly property bool installed: root.info.installed.length > 0
     readonly property bool working: Programs.busy && (Programs.job.packages ?? []).includes(root.program.package)
-    readonly property var entry: root.info.desktop ? DesktopEntries.byId(root.info.desktop.replace(/\.desktop$/, "")) : null
+    /** `byId` answers nothing until the list is read, and does not say when that happens: the list does. */
+    readonly property var entry: root.info.desktop && DesktopEntries.applications.values.length > 0 ? DesktopEntries.byId(root.info.desktop.replace(/\.desktop$/, "")) : null
     readonly property var shots: (root.info.screenshots ?? []).filter(s => !root.broken.includes(s.small))
     property var broken: []
 

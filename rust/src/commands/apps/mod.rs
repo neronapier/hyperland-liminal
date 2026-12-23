@@ -212,7 +212,7 @@ fn lang(a: &crate::cli::Args) -> String {
 }
 
 /// The one chosen for the desktop, which may not be the one of the system.
-fn language() -> String {
+pub fn language() -> String {
     let chosen = setting_str("language.ui");
     if chosen.is_empty() || chosen == "auto" { std::env::var("LANG").unwrap_or_default() } else { chosen }
 }
@@ -327,6 +327,7 @@ fn plan(what: &str, packages: &[String]) -> Res<i32> {
     let versions = pacman::versions();
     let system = Path::new(pacman::SYSTEM);
     if what == "remove" {
+        let packages = &pacman::without_languages(packages);
         return print(&match root::removal(packages) {
             Ok(list) => {
                 let sizes: u64 = pacman::installed()?.iter().filter(|p| list.contains(&p.name)).map(|p| p.size).sum();
@@ -343,6 +344,7 @@ fn plan(what: &str, packages: &[String]) -> Res<i32> {
     if what != "install" {
         return Err("solo se puede planear «install» o «remove»".into());
     }
+    let packages = &pacman::with_languages(packages, &language());
     let own = pacman::own_database();
     let fresh = pacman::age().is_some();
     let now = pacman::targets(system, "-S", packages);
@@ -419,6 +421,14 @@ fn change(command: &'static str, a: &crate::cli::Args) -> Res<i32> {
     if root::busy() {
         return say_error("running", "ya hay otra operación en marcha");
     }
+    if command == "install-packages" && a.rest.iter().any(|p| p == "steam") {
+        super::system::steam_language();
+    }
+    let packages = match command {
+        "install-packages" => pacman::with_languages(&a.rest, &language()),
+        "remove-packages" => pacman::without_languages(&a.rest),
+        _ => a.rest.clone(),
+    };
     let mut c = process::Command::new("pkexec");
     c.args([ADMIN, command]);
     for o in ["--update", "--multilib", "--no-copy"] {
@@ -426,7 +436,7 @@ fn change(command: &'static str, a: &crate::cli::Args) -> Res<i32> {
             c.arg(o);
         }
     }
-    c.arg("--").args(&a.rest).stdin(process::Stdio::null()).stdout(process::Stdio::null()).stderr(process::Stdio::piped());
+    c.arg("--").args(&packages).stdin(process::Stdio::null()).stdout(process::Stdio::null()).stderr(process::Stdio::piped());
     // Without a limit: it waits for the password.
     let done = c.output().map_err(|e| format!("pkexec: {e}"))?;
     match done.status.code() {

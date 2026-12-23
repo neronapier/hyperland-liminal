@@ -76,7 +76,47 @@ fn work(order: &str, what: &str, known: &[&str]) -> Res<i32> {
     if !known.contains(&what) {
         return Err(format!("se esperaba {}, no «{what}»", known.join(" o ")));
     }
+    if (order, what) == ("install", "games") {
+        steam_language();
+    }
     admin_slow(&["games", order, what]).map(|_| 0)
+}
+
+/// Steam does not look at the language of the system: its first window would be in English. It is told before it is
+/// opened for the first time, and from then on it is its own business.
+pub fn steam_language() {
+    let folder = home().join(".steam");
+    let Some(language) = steam_name(&crate::commands::apps::language()).filter(|_| fs::symlink_metadata(&folder).is_err()) else {
+        return;
+    };
+    let keys = ["Registry", "HKCU", "Software", "Valve", "Steam"];
+    let open: String = keys.iter().map(|k| format!("\"{k}\"\n{{\n")).collect();
+    // Without it, Steam only comes out in English.
+    let _ = write(&folder.join("registry.vdf"), format!("{open}\"language\"\t\t\"{language}\"\n{}", "}\n".repeat(keys.len())));
+}
+
+fn steam_name(locale: &str) -> Option<&'static str> {
+    let locale = locale.split(['.', '@']).next()?.replace('-', "_").to_lowercase();
+    let (lang, country) = locale.split_once('_').unwrap_or((&locale, ""));
+    Some(match (lang, country) {
+        ("es", "es") => "spanish",
+        ("es", _) => "latam",
+        ("pt", "br") => "brazilian",
+        ("pt", _) => "portuguese",
+        ("zh", "tw" | "hk") => "tchinese",
+        ("zh", _) => "schinese",
+        ("fr", _) => "french",
+        ("de", _) => "german",
+        ("it", _) => "italian",
+        ("ja", _) => "japanese",
+        ("ko", _) => "koreana",
+        ("ru", _) => "russian",
+        ("uk", _) => "ukrainian",
+        ("pl", _) => "polish",
+        ("tr", _) => "turkish",
+        ("nl", _) => "dutch",
+        _ => return None,
+    })
 }
 
 /// Asked only once: they don't change while the computer is on.
@@ -255,6 +295,12 @@ fn busy() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn language_of_steam() {
+        let all = ["es_PE.UTF-8", "es_ES", "es-MX", "pt_BR.UTF-8", "en_US.UTF-8", "C", ""].map(steam_name);
+        assert_eq!(all, [Some("latam"), Some("spanish"), Some("latam"), Some("brazilian"), None, None, None]);
+    }
 
     #[test]
     fn what_each_card_needs() {

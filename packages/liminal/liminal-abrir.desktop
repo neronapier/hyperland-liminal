@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Choose a program
+Name[es]=Elegir un programa
+Comment=Asks which program opens a file that none is ready for
+Comment[es]=Pregunta con qué programa se abre un archivo cuando no hay ninguno para él
+Exec=liminal files open --with %U
+Icon=liminal-archivos
+Terminal=false
+NoDisplay=true
+StartupWMClass=liminal-archivos

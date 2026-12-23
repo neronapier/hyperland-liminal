@@ -17,6 +17,23 @@ local function environment(pid)
     return "\0" .. text
 end
 
+-- What the menu says about the program of a window. The stores that also call themselves games say something else too.
+local function game_in_menu(class)
+    if class == "" or class:find("/", 1, true) then return false end
+    for _, name in ipairs({ class, class:lower() }) do
+        local file = io.open("/usr/share/applications/" .. name .. ".desktop", "r")
+        if file then
+            local kinds = ";" .. ((file:read("a") or ""):match("\nCategories=([^\n]*)") or "") .. ";"
+            file:close()
+            for _, other in ipairs({ "Network", "Utility", "PackageManager", "FileTransfer", "Settings" }) do
+                if kinds:find(";" .. other .. ";", 1, true) then return false end
+            end
+            return kinds:find(";Game;", 1, true) ~= nil
+        end
+    end
+    return false
+end
+
 local function is_game(window)
     local class = window.class or ""
     if class == "steam" or class == "steamwebhelper" then return false end
@@ -24,7 +41,7 @@ local function is_game(window)
         return true
     end
     -- Those made for Linux have any name, but Steam tells them which game they are.
-    return environment(window.pid):find("\0SteamGameId=[1-9]") ~= nil
+    return environment(window.pid):find("\0SteamGameId=[1-9]") ~= nil or game_in_menu(class)
 end
 
 local registered = {}

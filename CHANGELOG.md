@@ -33,7 +33,7 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 
 ### Programas y copias del sistema
 
-- Programas: una ventana para buscar, instalar, quitar y actualizar, sin terminal. Se puede cancelar mientras descarga.
+- Programas: una ventana para buscar, instalar, quitar y actualizar, sin terminal. Se puede cancelar mientras descarga. Los que traen el idioma aparte, como LibreOffice, se instalan en el tuyo.
 - Antes de cada cambio se guarda una copia del sistema, si el disco usa Btrfs. Se vuelve a ella desde Programas o desde el menú de arranque.
 - Si se va la luz a medias, el equipo arranca solo en la última copia buena y lo avisa.
 - Al actualizar Umbra, la interfaz nueva se estrena al cerrar la sesión y volver a entrar. Lo que hayas modificado se conserva.
@@ -59,14 +59,15 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - Archivos, el administrador de archivos. Se abre con `Super+E` y maneja discos, comprimidos y papelera.
 - Imágenes, Calculadora, Cámara, Grabadora de voz y Escáner. Imágenes también recorta, gira y guarda, y enseña e instala tipografías.
 - Compartir pantalla abre una ventana propia para elegir la pantalla o la ventana, también en equipos sin aceleración 3D.
-- Cada tipo de archivo corriente se abre con un solo programa. Si falta el adecuado, «Abrir con» dice cuál hace falta.
+- Cada tipo de archivo corriente se abre con un solo programa. Si falta el adecuado, «Abrir con» dice cuál hace falta y lo instala, también con lo que descargas en el navegador.
 - Dolphin, Gwenview y Kate dejan de venir incluidos.
 
 ### Juegos
 
 - Página «Juegos» en la configuración: enseña la tarjeta gráfica, su controlador y los mandos, e instala el controlador de NVIDIA o Steam con sus herramientas.
 - El controlador de NVIDIA se elige por la generación de la tarjeta: el de NVIDIA desde GTX 16 y RTX 20, y el libre en las anteriores.
-- Los juegos se reconocen al abrirse: sin animaciones ni efectos encima, sin que se apague la pantalla y con GameMode si está instalado.
+- Los juegos se reconocen al abrirse: sin animaciones ni efectos encima, sin que se apague la pantalla y con GameMode si está instalado. También los de los repositorios, no solo los de Steam.
+- Steam sale en tu idioma desde la primera vez, y la página avisa mientras se abre, que tarda alrededor de un minuto.
 
 ### Nombre e imagen
 
@@ -88,6 +89,8 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - El aviso de carga completa dice «Nunca» en vez de 101.
 - El instalador propone el español del país de la zona horaria.
 - Menú de sesión: «Cambiar de usuario», si hay más de una cuenta y la pantalla de entrada lo permite (SDDM 0.21 todavía no).
+- Los atajos para ensanchar y estrechar una ventana funcionan en cualquier teclado: son las dos teclas a la derecha de la L.
+- En Archivos, Intro abre el resultado de la búsqueda si solo queda uno.
 - La interfaz ya no pasa por la shell para trabajar: capturas, portapapeles, red y brillo responden igual o más rápido, y quedan siete programas menos por instalar.
 - La lista de atajos sale traducida y entera también en 1366×768. Se abre con `Super+F1` y, en los teclados con la barra en el 7, con `Super+/`.
 - La primera terminal ya no muestra las novedades de fish.

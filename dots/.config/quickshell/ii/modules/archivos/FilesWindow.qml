@@ -17,7 +17,7 @@ ApplicationWindow {
     readonly property bool roomForPlaces: width > 720
     readonly property bool roomForPreview: width > 860
     readonly property bool tight: width < 480
-    property var place: ({}) // Where to start: { uri, select, properties }
+    property var place: ({}) // Where to start: { uri, select, properties, choose }
     property var tabs: []
     property int current: 0
     readonly property FilesTab tab: tabs[current] ?? null
@@ -71,6 +71,7 @@ ApplicationWindow {
     Component.onCompleted: {
         const t = addTab(place.uri, place.select?.length ? place.select : null);
         if (place.properties) root.showProperties(place.select.map(u => ({ u: u, n: root.nameOf(u), s: 0, t: 0, k: "file" })));
+        if (place.choose) root.openWith(place.select.map(u => ({ u: u, n: root.nameOf(u) })));
         view.forceActiveFocus();
         root.checkClipboard();
     }
@@ -818,14 +819,21 @@ ApplicationWindow {
                                 onAccepted: {
                                     if (root.tab.order.length === 0) return;
                                     if (root.tab.selection.size === 0) root.tab.selectOnly(0);
+                                    const only = root.tab.order.length === 1 && !root.tab.loading ? root.tab.selectedRows() : [];
                                     view.byKeyboard = true;
                                     view.forceActiveFocus();
+                                    if (only.length === 1) root.activate(only, false);
                                 }
                                 Keys.onEscapePressed: {
                                     root.tab.closeFilter();
                                     view.forceActiveFocus();
                                 }
-                                Keys.onDownPressed: accepted()
+                                Keys.onDownPressed: {
+                                    if (root.tab.order.length === 0) return;
+                                    if (root.tab.selection.size === 0) root.tab.selectOnly(0);
+                                    view.byKeyboard = true;
+                                    view.forceActiveFocus();
+                                }
                                 MaterialSymbol {
                                     x: 12
                                     anchors.verticalCenter: parent.verticalCenter

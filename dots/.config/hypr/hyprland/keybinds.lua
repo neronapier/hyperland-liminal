@@ -172,8 +172,9 @@ hl.bind("SUPER + SHIFT + ALT + Q", hl.dsp.exec_cmd("hyprctl kill"), { descriptio
 
 --# Window split ratio
 --#/# binde = SUPER, ;/',, -- Adjust split ratio
-hl.bind("SUPER + Semicolon", hl.dsp.layout("splitratio -0.1"), { repeating = true })
-hl.bind("SUPER + Apostrophe", hl.dsp.layout("splitratio +0.1"), { repeating = true })
+-- By position, the two keys to the right of the L: in Spanish, French or German they type something else
+hl.bind("SUPER + code:47", hl.dsp.layout("splitratio -0.1"), { repeating = true })
+hl.bind("SUPER + code:48", hl.dsp.layout("splitratio +0.1"), { repeating = true })
 --# Positioning mode
 hl.bind("SUPER + ALT + Space", function()
     hl.dispatch(hl.dsp.window.float({ action = "toggle" }))
@@ -302,7 +303,7 @@ hl.define_submap("virtual-machine", function()
             hl.dispatch(hl.dsp.submap("reset"))
         elseif currentsubmap == "" then
             hl.dispatch(hl.dsp.exec_cmd(
-                "liminal notify 'Shortcuts off' 'All the keys go to the virtual machine. Super + Alt + F1 turns the shortcuts on again.'"))
+                "liminal notify 'Shortcuts off' 'Turn them on again with Super + Alt + F1.'"))
             hl.dispatch(hl.dsp.submap("virtual-machine"))
         end
     end, { submap_universal = true })
@@ -334,4 +335,4 @@ hl.bind("CTRL + SHIFT + Escape", hl.dsp.exec_cmd(taskManager), { description = "
 
 --# Cursed stuff
 --## Make window not amogus large
-hl.bind("CTRL + SUPER + Backslash", hl.dsp.window.resize({ x = 640, y = 480, "exact" }))
+hl.bind("CTRL + SUPER + code:51", hl.dsp.window.resize({ x = 640, y = 480, "exact" }))

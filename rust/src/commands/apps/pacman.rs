@@ -113,6 +113,58 @@ pub fn repositories(db: &Path) -> Res<HashMap<String, Entry>> {
     Ok(all)
 }
 
+/// Endings of the package with the texts of a program, best first: LibreOffice and Firefox bring theirs apart.
+fn endings(locale: &str) -> Vec<String> {
+    let locale = locale.split(['.', '@']).next().unwrap_or_default().to_lowercase().replace('_', "-");
+    let (lang, country) = locale.split_once('-').unwrap_or((&locale, ""));
+    if !(2..=3).contains(&lang.len()) {
+        return vec![];
+    }
+    let mut v = vec![locale.clone()];
+    if lang != "en" {
+        if lang == "es" && country != "es" {
+            v.push("es-mx".into());
+        }
+        v.extend([format!("{lang}-{lang}"), lang.to_owned()]);
+    }
+    v.iter().flat_map(|e| [format!("-i18n-{e}"), format!("-{e}")]).collect()
+}
+
+fn speaks(summary: &str) -> bool {
+    summary.to_lowercase().contains("language pack")
+}
+
+/// The packages to install and, for those that have it apart, the one with their texts in this language.
+pub fn with_languages(packages: &[String], locale: &str) -> Vec<String> {
+    let endings = endings(locale);
+    let mut all = packages.to_vec();
+    if endings.is_empty() {
+        return all;
+    }
+    // Without the lists, or if they can't be read, what was asked for is still installed.
+    let known = repositories(&database()).unwrap_or_default();
+    all.extend(languages(packages, &endings, &|n| known.get(n).is_some_and(|e| speaks(&e.summary))));
+    all
+}
+
+fn languages(packages: &[String], endings: &[String], there: &dyn Fn(&str) -> bool) -> Vec<String> {
+    let of = |p: &String| endings.iter().map(|e| format!("{p}{e}")).find(|n| there(n)).filter(|n| !packages.contains(n));
+    packages.iter().filter_map(of).collect()
+}
+
+/// The packages to remove and their texts, which need them and would not let them go.
+pub fn without_languages(packages: &[String]) -> Vec<String> {
+    let installed = installed().unwrap_or_default();
+    let texts = |n: &String| installed.iter().any(|p| p.name == *n && speaks(&p.summary));
+    let mut all = packages.to_vec();
+    for p in installed.iter().filter(|p| packages.contains(&p.name)) {
+        all.extend(p.required.iter().filter(|r| texts(r) && !packages.contains(r)).cloned());
+    }
+    all.sort();
+    all.dedup();
+    all
+}
+
 fn files_missing(db: &Path) -> bool {
     fs::read_dir(db.join("sync")).map_or(true, |mut d| d.next().is_none())
 }
@@ -236,6 +288,17 @@ fn target(line: &str) -> Option<Target> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn texts_of_a_program() {
+        let there = |n: &str| ["a-i18n-es-es", "a-i18n-es-mx", "b-es", "c-pt-br"].contains(&n);
+        let of = |p: &str, l: &str| languages(&[p.into()], &endings(l), &there).join(" ");
+        assert_eq!(of("a", "es_PE.UTF-8"), "a-i18n-es-mx");
+        assert_eq!(of("a", "es_ES.UTF-8"), "a-i18n-es-es");
+        assert_eq!(of("b", "es_PE.UTF-8"), "b-es");
+        assert_eq!(of("c", "pt_BR"), "c-pt-br");
+        assert_eq!(of("a", "en_US.UTF-8") + &of("a", "C.UTF-8") + &of("d", "es_PE") + &of("a", ""), "");
+    }
 
     #[test]
     fn our_server_does_not_stop_the_updates() {

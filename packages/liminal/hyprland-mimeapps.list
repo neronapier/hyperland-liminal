@@ -107,15 +107,27 @@ application/xhtml+xml=firefox.desktop
 x-scheme-handler/http=firefox.desktop
 x-scheme-handler/https=firefox.desktop
 
-# Por dentro son un zip, pero abrirlos en Ark no le sirve a nadie
-[Removed Associations]
-application/epub+zip=org.kde.ark.desktop
-application/vnd.openxmlformats-officedocument.wordprocessingml.document=org.kde.ark.desktop
-application/vnd.openxmlformats-officedocument.spreadsheetml.sheet=org.kde.ark.desktop
-application/vnd.openxmlformats-officedocument.presentationml.presentation=org.kde.ark.desktop
-application/vnd.openxmlformats-officedocument.wordprocessingml.template=org.kde.ark.desktop
-application/vnd.oasis.opendocument.text=org.kde.ark.desktop
-application/vnd.oasis.opendocument.spreadsheet=org.kde.ark.desktop
-application/vnd.oasis.opendocument.presentation=org.kde.ark.desktop
-application/vnd.oasis.opendocument.graphics=org.kde.ark.desktop
-application/vnd.oasis.opendocument.text-template=org.kde.ark.desktop
+# Como los llama «file», que es a quien pregunta xdg-open
+inode/x-empty=org.gnome.TextEditor.desktop
+text/x-shellscript=org.gnome.TextEditor.desktop
+text/x-vcalendar=org.gnome.TextEditor.desktop
+application/x-iso9660-image=org.kde.ark.desktop
+
+# Lo que no viene instalado: si no está el primero, se pregunta y se ofrece instalarlo
+application/vnd.openxmlformats-officedocument.wordprocessingml.document=libreoffice-writer.desktop;liminal-abrir.desktop
+application/vnd.openxmlformats-officedocument.wordprocessingml.template=libreoffice-writer.desktop;liminal-abrir.desktop
+application/msword=libreoffice-writer.desktop;liminal-abrir.desktop
+application/rtf=libreoffice-writer.desktop;liminal-abrir.desktop
+application/vnd.oasis.opendocument.text=libreoffice-writer.desktop;liminal-abrir.desktop
+application/vnd.oasis.opendocument.text-template=libreoffice-writer.desktop;liminal-abrir.desktop
+application/vnd.openxmlformats-officedocument.spreadsheetml.sheet=libreoffice-calc.desktop;liminal-abrir.desktop
+application/vnd.ms-excel=libreoffice-calc.desktop;liminal-abrir.desktop
+application/vnd.oasis.opendocument.spreadsheet=libreoffice-calc.desktop;liminal-abrir.desktop
+application/vnd.openxmlformats-officedocument.presentationml.presentation=libreoffice-impress.desktop;liminal-abrir.desktop
+application/vnd.openxmlformats-officedocument.presentationml.slideshow=libreoffice-impress.desktop;liminal-abrir.desktop
+application/vnd.ms-powerpoint=libreoffice-impress.desktop;liminal-abrir.desktop
+application/vnd.oasis.opendocument.presentation=libreoffice-impress.desktop;liminal-abrir.desktop
+application/vnd.oasis.opendocument.graphics=libreoffice-draw.desktop;liminal-abrir.desktop
+application/epub+zip=com.github.johnfactotum.Foliate.desktop;liminal-abrir.desktop
+application/x-mobipocket-ebook=com.github.johnfactotum.Foliate.desktop;liminal-abrir.desktop
+application/x-bittorrent=org.qbittorrent.qBittorrent.desktop;liminal-abrir.desktop
