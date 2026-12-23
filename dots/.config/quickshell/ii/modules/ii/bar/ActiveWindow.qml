@@ -28,10 +28,9 @@ Item {
 
         StyledText {
             Layout.fillWidth: true
-            visible: text !== titleText.text // Many windows have only the name of the program
+            visible: text.length > 0 && text !== titleText.text // Many windows have only the name of the program
             font.pixelSize: Appearance.font.pixelSize.smaller
             color: Appearance.colors.colSubtext
-            visible: text.length > 0
             elide: Text.ElideRight
             text: root.focusingThisMonitor && root.activeWindow?.activated && root.biggestWindow ? 
                 AppSearch.appName(root.activeWindow?.appId ?? "") :
