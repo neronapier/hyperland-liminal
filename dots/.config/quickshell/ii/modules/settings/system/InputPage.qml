@@ -111,7 +111,7 @@ SettingPage {
             title: Translation.tr("Use them on the login screen too")
             subtitle: login.said
             SettingButton {
-                buttonText: Translation.tr("Copy")
+                buttonText: Translation.tr("Apply")
                 enabled: !login.busy
                 onClicked: login.ask(["liminal", "system", "input", "login"])
             }

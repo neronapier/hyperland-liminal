@@ -5,7 +5,10 @@ use crate::{
     cli::{Args, Command, flag},
     util::*,
 };
-use dbus::Path;
+use dbus::{
+    Path,
+    arg::{RefArg, Variant},
+};
 use serde_json::{Value, json};
 use std::{
     ffi::{CStr, CString},
@@ -304,6 +307,9 @@ fn password(a: Args) -> Res<i32> {
         child.wait_with_output().map_err(|e| format!("passwd: {e}"))?
     };
     if done.status.success() {
+        if let Err(e) = keyring(&old, &new) {
+            eprintln!("Aviso: el depósito de claves sigue con la contraseña anterior: {e}");
+        }
         return Ok(0);
     }
     let why = String::from_utf8_lossy(&done.stderr).to_lowercase();
@@ -313,6 +319,26 @@ fn password(a: Args) -> Res<i32> {
         }
         () => "la contraseña actual no es correcta".into(),
     })
+}
+
+/// In Arch `passwd` does not tell the keyring that opens with the session, which would go on asking
+/// for the old password at every login. This is the call that its own password manager uses.
+fn keyring(old: &str, new: &str) -> Res {
+    const NAME: &str = "org.freedesktop.secrets";
+    const SERVICE: &str = "org.freedesktop.Secret.Service";
+    let bus = Bus::session()?;
+    if bus.owner(NAME).is_none() {
+        return Ok(());
+    }
+    let secrets = bus.object(NAME, "/org/freedesktop/secrets");
+    let (login,): (Path<'static>,) = secrets.call(SERVICE, "ReadAlias", ("login",))?;
+    if &*login == "/" {
+        return Ok(());
+    }
+    let (_, session): (Variant<Box<dyn RefArg>>, Path<'static>) = secrets.call(SERVICE, "OpenSession", ("plain", Variant("")))?;
+    let secret = |p: &str| (session.clone(), Vec::<u8>::new(), p.as_bytes().to_vec(), "text/plain");
+    let own = "org.gnome.keyring.InternalUnsupportedGuiltRiddenInterface";
+    secrets.call(own, "ChangeWithMasterPassword", (login, secret(old), secret(new)))
 }
 
 #[cfg(test)]
