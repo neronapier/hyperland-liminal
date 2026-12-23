@@ -424,10 +424,10 @@ impl Layout {
             let p = &esp.path;
             return err(
                 &format!(
-                    "{p} ya tiene el arranque de otro Linux («{file}»), y se perdería. Crea otra partición y deja esta como está."
+                    "{p} ya tiene el arranque de otro Linux («{file}»), y se perdería. Formatéala si ya no lo usas; si no, crea otra partición y deja esta como está."
                 ),
                 &format!(
-                    "{p} already has the boot files of another Linux (“{file}”), and they would be lost. Create another partition and leave this as it is."
+                    "{p} already has the boot files of another Linux (“{file}”), and they would be lost. Format it if you no longer use it; if you do, create another partition and leave this as it is."
                 ),
             );
         }
@@ -486,8 +486,10 @@ impl Layout {
         Ok(s)
     }
 
-    /// The parts of the disk once it is done, as `data` gives them plus `mount`, `new` and `encrypt`.
+    /// The parts of the disk once it is done, as `data` gives them plus `mount`, `new`, `encrypt` and, in the
+    /// created ones, the `order` in which they were.
     pub fn after(&self) -> Vec<Value> {
+        let created: Vec<u64> = self.slots.iter().filter(|s| s.old.is_none()).map(|s| s.start).collect();
         let mut v: Vec<(Part, Use)> = self
             .slots
             .iter()
@@ -509,6 +511,9 @@ impl Layout {
             .map(|(p, u)| {
                 let mut j = json!(p);
                 (j["mount"], j["new"], j["encrypt"]) = (json!(u.mount), json!(u.format), json!(u.encrypt));
+                if let Some(i) = created.iter().position(|&s| s == p.start) {
+                    j["order"] = json!(i + 1);
+                }
                 j
             })
             .collect()
@@ -638,6 +643,18 @@ impl Layout {
                 "Al terminar verás una clave de recuperación del disco. Sin ella ni la contraseña, tus archivos no se pueden recuperar.",
                 "At the end you will see a recovery key for the disk. Without it or the password, your files cannot be recovered.",
             ));
+        }
+        if self.at("/").is_some_and(|(_, u)| u.encrypt) {
+            let open =
+                self.uses().filter(|(_, u)| !u.encrypt && !["", "/", "/boot", "/efi", "/boot/efi"].contains(&u.mount.as_str()));
+            let open: Vec<&str> = open.map(|(_, u)| u.mount.as_str()).collect();
+            if !open.is_empty() {
+                let name = |swap: &str| open.iter().map(|m| if *m == "swap" { swap } else { m }).collect::<Vec<_>>().join(", ");
+                v.push(t(
+                    &format!("Solo se cifra el sistema. Queda sin cifrar: {}.", name("el intercambio")),
+                    &format!("Only the system is encrypted. Not encrypted: {}.", name("swap")),
+                ));
+            }
         }
         if let Some((_, root)) = self.at("/").filter(|(_, u)| u.fs != "btrfs") {
             let fs = fs_name(&root.fs);
@@ -796,6 +813,13 @@ mod tests {
         .unwrap();
         assert_eq!((untouched(&l), l.slots.len()), (4, 7));
         no_overlap(&l);
+        let orders: Vec<Value> = l.after().into_iter().filter(|p| p["new"] == true).map(|p| p["order"].clone()).collect();
+        assert_eq!(orders, [1, 2, 3]);
+        let mut open =
+            json!([create(0, G, "fat32", "/boot"), create(G, 25 * G, "ext4", "/"), create(26 * G, 10 * G, "xfs", "/home")]);
+        open[1]["encrypt"] = json!(true);
+        let ops = json!({"mode":"manual","manual":open,"bootloader":"limine","encrypt":"ocho o más"});
+        assert!(build(ops).warnings(&[]).iter().any(|w| w == "Solo se cifra el sistema. Queda sin cifrar: /home."));
         let both = json!([{"op":"table"}, {"op":"create","start":0,"size":G,"fs":"fat32","mount":"/boot"}, {"op":"create","start":G,"size":100 * G,"fs":"f2fs","mount":"/"}]);
         let l = manual(both, "systemd-boot").unwrap();
         assert!(l.fresh && l.slots.len() == 2);
