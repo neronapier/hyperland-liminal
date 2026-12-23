@@ -4,6 +4,7 @@ use crate::{
     util::*,
 };
 use regex::Regex;
+use std::path::{Path, PathBuf};
 
 pub const COMMANDS: &[Command] = &[Command {
     name: "hyprconfig",
@@ -21,7 +22,7 @@ pub const COMMANDS: &[Command] = &[Command {
 const EMPTY: &str = "[[EMPTY]]";
 
 fn hyprconfig(a: Args) -> Res<i32> {
-    let file = a.value("--file").map_or_else(|| config().join("hypr/hyprland/shellOverrides/main.lua"), expand);
+    let file = a.value("--file").map_or_else(overrides, expand);
     let mut reset: Vec<String> = a.all("--reset").map(|v| v[0].clone()).collect();
     let mut set = Vec::<(String, String)>::new();
     for v in a.all("--set") {
@@ -42,14 +43,7 @@ fn hyprconfig(a: Args) -> Res<i32> {
     if let Some(bad) = set.iter().map(|s| &s.0).chain(&reset).find(|k| !valid.is_match(k)) {
         return Err(format!("clave no válida: {bad} (ejemplo: general:gaps_in)"));
     }
-    // The shell changes several options at once, each with its own process.
-    let _turn = lock("hyprconfig");
-    let text = match std::fs::read_to_string(&file) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(fail(&file, e)),
-    };
-    write(&file, edit(&text, &set, &reset))?;
+    write_options(&file, &set, &reset)?;
     reset.sort();
     reset.dedup();
     for k in &reset {
@@ -59,6 +53,23 @@ fn hyprconfig(a: Args) -> Res<i32> {
         println!("Updated '{}' with {}", file.display(), line(k, v));
     }
     Ok(0)
+}
+
+/// The file of the options that the interface changes.
+pub fn overrides() -> PathBuf {
+    config().join("hypr/hyprland/shellOverrides/main.lua")
+}
+
+/// Hyprland reads the file again by itself.
+pub fn write_options(file: &Path, set: &[(String, String)], reset: &[String]) -> Res {
+    // The shell changes several options at once, each with its own process.
+    let _turn = lock("hyprconfig");
+    let text = match std::fs::read_to_string(file) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(fail(file, e)),
+    };
+    write(file, edit(&text, set, reset))
 }
 
 fn edit(text: &str, set: &[(String, String)], reset: &[String]) -> String {

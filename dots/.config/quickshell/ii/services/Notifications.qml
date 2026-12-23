@@ -73,7 +73,14 @@ Singleton {
         }
     }
 
-    property bool silent: false
+    property bool silent: Config.options.notifications.silent
+    onSilentChanged: Config.options.notifications.silent = root.silent
+    Connections { // From the settings window, which is another process
+        target: Config.options.notifications
+        function onSilentChanged() {
+            root.silent = Config.options.notifications.silent;
+        }
+    }
     property int unread: 0
     property var filePath: Directories.notificationsPath
     property list<Notif> list: []
@@ -169,7 +176,8 @@ Singleton {
 			root.list = [...root.list, newNotifObject];
 
             // Popup
-            if (!root.popupInhibited) {
+            // An alarm, or a battery that runs out, cannot wait.
+            if (!root.popupInhibited || (root.silent && notification.urgency === NotificationUrgency.Critical)) {
                 newNotifObject.popup = true;
                 if (notification.expireTimeout != 0) {
                     newNotifObject.timer = notifTimerComponent.createObject(root, {

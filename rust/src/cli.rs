@@ -104,6 +104,7 @@ pub fn run(args: Vec<String>) -> i32 {
         Err(e) => (MISUSE, e),
         Ok(a) => match (command.run)(a) {
             Ok(code) => return code,
+            Err(e) if e == DENIED => (DENIED_CODE, e),
             Err(e) => (1, e),
         },
     };

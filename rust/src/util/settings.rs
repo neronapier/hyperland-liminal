@@ -38,3 +38,34 @@ pub fn set_setting(path: &str, value: Value) -> Res {
     *at = value;
     write_json(&file, &root)
 }
+
+/// Text of the interface in its language, with the same files and rules as `Translation.qml`.
+/// For what is shown without going through the interface, such as notifications.
+pub fn tr(text: &str) -> String {
+    static WORDS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    let words = WORDS.get_or_init(|| {
+        let dir = shell_dir().join("translations");
+        let set = setting_str("language.ui");
+        let code = if set.is_empty() || set == "auto" { session_language() } else { set };
+        let exact = read_json(&dir.join(format!("{code}.json")));
+        exact
+            .or_else(|| {
+                // Another variant of the same language: es_PE uses es_MX.
+                let start = format!("{}_", code.split('_').next()?);
+                let mut names: Vec<_> = fs::read_dir(&dir).ok()?.flatten().map(|e| e.file_name()).collect();
+                names.sort();
+                let name = names.iter().find(|n| n.to_string_lossy().starts_with(&start))?;
+                read_json(&dir.join(name))
+            })
+            .unwrap_or_default()
+    });
+    let found = words[text].as_str().filter(|t| !t.is_empty()).unwrap_or(text);
+    found.trim_end_matches("/*keep*/").trim_end().to_owned()
+}
+
+/// `es_PE`, from the environment.
+fn session_language() -> String {
+    let set = |v: &str| std::env::var(v).ok().filter(|v| !v.is_empty());
+    let all = set("LC_ALL").or_else(|| set("LC_MESSAGES")).or_else(|| set("LANG")).unwrap_or_default();
+    all.split(['.', '@']).next().unwrap_or_default().to_owned()
+}

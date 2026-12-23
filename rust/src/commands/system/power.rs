@@ -1,0 +1,190 @@
+//! Energy: when the session locks, the screen turns off and the computer sleeps (hypridle), and
+//! what closing the lid does (logind). The profiles and the battery are read by the interface.
+use super::admin;
+use crate::{
+    cli::{Args, Command, opt},
+    util::*,
+};
+use serde_json::{Value, json};
+use std::{fs, path::PathBuf};
+
+pub const COMMANDS: &[Command] = &[
+    Command { name: "system power", about: "Tiempos de espera, tapa y batería, en JSON", run: |_| status(), ..Command::BASE },
+    Command {
+        name: "system power idle",
+        about: "Segundos sin usar el equipo hasta cada cosa; 0, nunca",
+        options: &[
+            opt(&["--lock"], "<segundos>", "bloquear la sesión"),
+            opt(&["--screen"], "<segundos>", "apagar la pantalla"),
+            opt(&["--sleep"], "<segundos>", "suspender"),
+        ],
+        run: idle,
+        ..Command::BASE
+    },
+    Command {
+        name: "system power lid",
+        args: "<suspend|lock|ignore>",
+        about: "Qué hace el equipo al cerrar la tapa",
+        run: |a| {
+            if !["suspend", "lock", "ignore"].contains(&a.rest[0].as_str()) {
+                return Err(format!("valor no válido: {}", a.rest[0]));
+            }
+            admin(&["lid", &a.rest[0]])?;
+            Ok(0)
+        },
+        ..Command::BASE
+    },
+];
+
+struct Step {
+    name: &'static str,
+    option: &'static str,
+    /// What its command contains, to find it in a file that the user may have changed.
+    mark: &'static [&'static str],
+    lines: &'static str,
+}
+
+const STEPS: &[Step] = &[
+    Step {
+        name: "lock",
+        option: "--lock",
+        mark: &["lock-session", "hyprlock"],
+        lines: "    on-timeout = loginctl lock-session\n",
+    },
+    Step {
+        name: "screen",
+        option: "--screen",
+        mark: &["dpms"],
+        lines: "    on-timeout = hyprctl dispatch 'hl.dsp.dpms({ action = \"disable\" })'\n    on-resume = hyprctl dispatch 'hl.dsp.dpms({ action = \"enable\" })'\n",
+    },
+    Step {
+        name: "sleep",
+        option: "--sleep",
+        mark: &["suspend"],
+        lines: "    on-timeout = systemctl suspend || loginctl suspend\n",
+    },
+];
+
+fn file() -> PathBuf {
+    config().join("hypr/hypridle.conf")
+}
+
+/// The `listener { … }` blocks: where they start and end, their command and their time.
+fn listeners(text: &str) -> Vec<(usize, usize, String, i64)> {
+    let mut out = vec![];
+    let (mut at, mut open): (usize, Option<(usize, String, i64)>) = (0, None);
+    for l in text.split_inclusive('\n') {
+        let code = l.split('#').next().unwrap_or_default().trim();
+        match &mut open {
+            None if code.starts_with("listener") && code.contains('{') => open = Some((at, String::new(), 0)),
+            Some((start, command, time)) => {
+                if code.starts_with('}') {
+                    out.push((*start, at + l.len(), std::mem::take(command), *time));
+                    open = None;
+                } else if let Some((k, v)) = code.split_once('=') {
+                    match k.trim() {
+                        "timeout" => *time = v.trim().parse().unwrap_or(0),
+                        "on-timeout" => *command = v.trim().to_owned(),
+                        _ => {}
+                    }
+                }
+            }
+            None => {}
+        }
+        at += l.len();
+    }
+    out
+}
+
+fn is(step: &Step, command: &str) -> bool {
+    // The default file names its command in a variable.
+    step.mark.iter().any(|m| command.contains(m))
+}
+
+fn change(text: &str, step: &Step, seconds: i64) -> String {
+    let mut text = text.to_owned();
+    let mine: Vec<_> = listeners(&text).into_iter().filter(|l| is(step, &l.2)).collect();
+    let time = regex::Regex::new(r"(?m)^(\s*timeout\s*=\s*)\d+.*$").expect("expresión fija");
+    // From the end, so that the positions of the others are still right.
+    for (i, (start, end, _, _)) in mine.iter().enumerate().rev() {
+        if seconds > 0 && i == 0 {
+            let block = time.replace(&text[*start..*end], format!("${{1}}{seconds}")).into_owned();
+            text.replace_range(*start..*end, &block);
+        } else {
+            text.replace_range(*start..*end, "");
+        }
+    }
+    if seconds > 0 && mine.is_empty() {
+        text = format!("{}\n\nlistener {{\n    timeout = {seconds}\n{}}}\n", text.trim_end(), step.lines);
+    }
+    text
+}
+
+fn status() -> Res<i32> {
+    let text = fs::read_to_string(file()).unwrap_or_default();
+    let all = listeners(&text);
+    let mut out = json!({"idle": {}});
+    for s in STEPS {
+        out["idle"][s.name] = json!(all.iter().find(|l| is(s, &l.2)).map_or(0, |l| l.3));
+    }
+    let bus = Bus::system()?;
+    let upower = bus.object("org.freedesktop.UPower", "/org/freedesktop/UPower");
+    let logind = bus.object("org.freedesktop.login1", "/org/freedesktop/login1");
+    let lid = upower.get::<bool>("org.freedesktop.UPower", "LidIsPresent").unwrap_or(false);
+    out["lid"] = if lid {
+        json!(logind.get::<String>("org.freedesktop.login1.Manager", "HandleLidSwitch").unwrap_or_default())
+    } else {
+        Value::Null
+    };
+    answer(&out)
+}
+
+fn idle(a: Args) -> Res<i32> {
+    let f = file();
+    let _turn = lock("hypridle");
+    let old = fs::read_to_string(&f).map_err(|e| fail(&f, e))?;
+    let mut new = old.clone();
+    for s in STEPS {
+        if a.value(s.option).is_some() {
+            let seconds = a.number(s.option, 0)?;
+            if !(0..=86_400).contains(&seconds) || (1..30).contains(&seconds) {
+                return Err("el tiempo va de 30 segundos a 24 horas; 0 es nunca".into());
+            }
+            new = change(&new, s, seconds);
+        }
+    }
+    if new != old {
+        write(&f, new)?;
+        // It only reads its file at the start.
+        for pid in pids_of("hypridle") {
+            signal(pid, libc::SIGTERM);
+        }
+        if !detach("hypridle", &[]) {
+            return Err("falta hypridle: el equipo no se bloqueará ni suspenderá solo".into());
+        }
+    }
+    Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DEFAULT: &str = include_str!("../../../../dots/.config/hypr/hypridle.conf");
+
+    fn times(text: &str) -> Vec<i64> {
+        STEPS.iter().map(|s| listeners(text).iter().find(|l| is(s, &l.2)).map_or(0, |l| l.3)).collect()
+    }
+
+    #[test]
+    fn times_change_and_the_rest_stays() {
+        assert_eq!(times(DEFAULT), [300, 600, 900]);
+        let mut t = change(DEFAULT, &STEPS[2], 0);
+        assert_eq!(times(&t), [300, 600, 0]);
+        t = change(&t, &STEPS[1], 1200);
+        t = change(&t, &STEPS[2], 3600);
+        assert_eq!(times(&t), [300, 1200, 3600]);
+        assert!(t.starts_with("$lock_cmd") && t.contains("on-resume") && t.contains("inhibit_sleep"));
+        assert_eq!(change(&t, &STEPS[2], 3600), t);
+    }
+}

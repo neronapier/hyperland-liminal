@@ -16,7 +16,9 @@ MouseArea { // Notification group area
     property var notifications: notificationGroup?.notifications ?? []
     property int notificationCount: notifications.length
     property bool multipleNotifications: notificationCount > 1
-    property bool expanded: false
+    // Those of an alarm open with their buttons in sight, and stay until answered.
+    readonly property bool critical: notifications.some(n => n.urgency == NotificationUrgency.Critical)
+    property bool expanded: popup && critical
     property bool popup: false
     property real padding: 10
     implicitHeight: background.implicitHeight
@@ -45,7 +47,7 @@ MouseArea { // Notification group area
         if (root.containsMouse) root.notifications.forEach(notif => {
             Notifications.cancelTimeout(notif.notificationId);
         });
-        else root.notifications.forEach(notif => {
+        else if (!root.critical) root.notifications.forEach(notif => {
             Notifications.timeoutNotification(notif.notificationId);
         });
     }
