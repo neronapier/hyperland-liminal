@@ -15,7 +15,7 @@ sed -i 's/^DefaultZone=.*/DefaultZone=liminal/' /etc/firewalld/firewalld.conf
 sed -i '/^hosts:/s/ resolve/ mdns4 [NOTFOUND=return] resolve/' /etc/nsswitch.conf
 systemctl set-default graphical.target
 # Lo mismo que en os/pacman.conf: que no vuelvan al lanzador al actualizar.
-sed -i 's|^\[options\]$|&\nNoExtract = usr/share/applications/assistant.desktop usr/share/applications/designer.desktop usr/share/applications/linguist.desktop usr/share/applications/qdbusviewer.desktop usr/share/applications/qv4l2.desktop usr/share/applications/qvidcap.desktop usr/share/applications/lstopo.desktop usr/share/applications/cups.desktop usr/share/applications/mpv.desktop usr/share/wallpapers/Next/*|' /etc/pacman.conf
+sed -i 's|^\[options\]$|&\nNoExtract = usr/share/applications/assistant.desktop usr/share/applications/designer.desktop usr/share/applications/linguist.desktop usr/share/applications/qdbusviewer.desktop usr/share/applications/qv4l2.desktop usr/share/applications/qvidcap.desktop usr/share/applications/lstopo.desktop usr/share/applications/cups.desktop usr/share/applications/mpv.desktop usr/share/applications/systemsettings.desktop usr/share/applications/kdesystemsettings.desktop usr/share/wallpapers/Next/*|' /etc/pacman.conf
 
 # El de Arch viene con todos los servidores comentados.
 cat > /etc/pacman.d/mirrorlist <<'EOF'
