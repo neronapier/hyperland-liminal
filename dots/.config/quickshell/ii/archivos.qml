@@ -16,6 +16,7 @@ import qs.modules.archivos
 ShellRoot {
     id: root
     property var windows: []
+    property bool started: false
 
     function open(places) {
         for (const place of places.length > 0 ? places : [{ uri: "", select: [] }]) {
@@ -42,7 +43,7 @@ ShellRoot {
 
     function parse(text) {
         try {
-            return JSON.parse(text) ?? [];
+            return JSON.parse(text).places ?? [];
         } catch (e) {
             return [];
         }
@@ -60,15 +61,18 @@ ShellRoot {
             root.quitIfDone();
         }
         function onReadyChanged() {
-            if (FilesEngine.ready && root.windows.length === 0) root.open(root.parse(Quickshell.env("LIMINAL_FILES_OPEN") ?? "[]"));
+            if (!FilesEngine.ready || root.started) return;
+            root.started = true;
+            root.open(root.parse(Quickshell.env("LIMINAL_FILES_OPEN") ?? "{}"));
         }
     }
 
     IpcHandler {
         target: "archivos"
 
-        function open(places: string): void {
+        function open(places: string): bool {
             root.open(root.parse(places));
+            return true;
         }
         function ready(): bool {
             return FilesEngine.ready;

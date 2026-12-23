@@ -70,6 +70,8 @@ FocusScope {
         }
         function onReveal(index) {
             root.showIndex(index);
+            root.shown = index;
+            shownTimer.restart();
         }
         function onRestoreScroll(y) {
             if (root.view) root.scrollTo(y, false);
@@ -92,7 +94,17 @@ FocusScope {
     }
 
     onWidthChanged: lookTimer.start()
-    onHeightChanged: lookTimer.start()
+    onHeightChanged: {
+        lookTimer.start();
+        if (shownTimer.running) root.showIndex(root.shown);
+    }
+
+    // A new window gets its place among the others after showing the file
+    property int shown: -1
+    Timer {
+        id: shownTimer
+        interval: 1500
+    }
     onGridChanged: Qt.callLater(() => {
         lookTimer.start();
         if (root.tab.current >= 0) root.showIndex(root.tab.current);
@@ -110,7 +122,7 @@ FocusScope {
             if (r.d ? r.count === undefined : (pictures && !r.thumb || r.m === "application/octet-stream")) wanted.push(r.u);
         }
         const size = FilesEngine.settings.gridSize * Screen.devicePixelRatio > 256 ? "x-large" : "large";
-        FilesEngine.send({ do: "look", uris: wanted, size: root.grid ? size : "normal" });
+        FilesEngine.send({ do: "look", view: root.tab.viewId, uris: wanted, size: root.grid ? size : "normal" });
     }
 
     // Scrolling

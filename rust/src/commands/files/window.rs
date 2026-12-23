@@ -40,15 +40,19 @@ pub fn open(uris: &[String], how: Place) -> Res {
     let mut what: Vec<Value> = uris.iter().filter(|u| virtual_place(u)).map(|u| json!({ "uri": u, "select": [] })).collect();
     let real: Vec<String> = uris.iter().filter(|u| !virtual_place(u)).cloned().collect();
     what.extend(plan(&real, how));
-    let what = Value::from(what).to_string();
+    // Not a bare list: `qs ipc` takes the brackets as its own syntax.
+    let what = json!({ "places": what }).to_string();
     let file = shell_dir().join("archivos.qml");
     if !file.is_file() {
         return Err(format!("no existe {}", file.display()));
     }
     let _turn = lock("archivos");
     let path = file.to_string_lossy();
-    let ask = || quiet("qs", &["-p", &path, "ipc", "call", "archivos", "open", &what]);
-    if ask() {
+    // `qs ipc` ends well even if the call was wrong, so what counts is the answer.
+    let ask = |call: &[&str]| {
+        output("qs", &[&["-p", &path, "ipc", "call", "archivos"], call].concat()).is_some_and(|o| o.trim() == "true")
+    };
+    if ask(&["open", &what]) {
         return Ok(());
     }
     let mut c = Command::new("qs");
@@ -60,7 +64,7 @@ pub fn open(uris: &[String], how: Place) -> Res {
         if let Ok(Some(s)) = child.try_wait() {
             return if s.success() { Ok(()) } else { Err("no se pudo abrir la ventana de Archivos".into()) };
         }
-        if quiet("qs", &["-p", &path, "ipc", "call", "archivos", "ready"]) {
+        if ask(&["ready"]) {
             return Ok(());
         }
         std::thread::sleep(Duration::from_millis(100));

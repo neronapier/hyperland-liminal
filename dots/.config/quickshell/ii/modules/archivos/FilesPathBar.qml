@@ -74,7 +74,7 @@ Rectangle {
         anchors.fill: parent
         anchors.leftMargin: 4
         // The rest is free to click and write
-        anchors.rightMargin: Math.min(40, Math.max(4, width - contentWidth))
+        anchors.rightMargin: Math.min(40, Math.max(4, root.width - 4 - contentWidth))
         orientation: ListView.Horizontal
         interactive: contentWidth > width
         boundsBehavior: Flickable.StopAtBounds
@@ -120,7 +120,7 @@ Rectangle {
                     }
                     StyledText {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: Math.min(implicitWidth, crumb.last ? 360 : 180)
+                        width: Math.min(implicitWidth, crumb.last ? Math.max(24, Math.min(360, root.width - (crumb.index > 0 ? 50 : 56))) : 180)
                         text: crumb.modelData.n
                         elide: Text.ElideMiddle
                         textFormat: Text.PlainText

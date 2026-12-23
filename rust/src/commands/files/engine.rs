@@ -43,7 +43,8 @@ struct Engine {
     ended: Condvar,
     undo: Mutex<Vec<Past>>,
     redo: Mutex<Vec<Past>>,
-    looks: Mutex<Vec<(PathBuf, String)>>,
+    /// By view, so that a window does not forget what another one waits for.
+    looks: Mutex<Vec<(u64, PathBuf, String)>>,
     look: Condvar,
     bus: OnceLock<Option<zbus::blocking::Connection>>,
     /// Folders whose size is being added up. What is no longer here stops.
@@ -171,11 +172,17 @@ impl Engine {
             }
             "sort" => self.views.sort(id, list::Sort::read(&v["sort"])),
             "reload" => self.views.reread(id),
-            "close-view" => self.views.close(id),
+            "close-view" => {
+                held(&self.looks).retain(|l| l.0 != id);
+                self.views.close(id);
+            }
             "look" => {
                 // Only what is on the screen now: the previous list no longer matters.
                 let size = text(&v, "size").to_owned();
-                *held(&self.looks) = paths(&v).into_iter().rev().map(|p| (p, size.clone())).collect();
+                let mut looks = held(&self.looks);
+                looks.retain(|l| l.0 != id);
+                looks.extend(paths(&v).into_iter().rev().map(|p| (id, p, size.clone())));
+                drop(looks);
                 self.look.notify_all();
             }
             "answer" => {
@@ -342,7 +349,7 @@ impl Engine {
         let mut failed: HashSet<(PathBuf, i64)> = HashSet::new();
         loop {
             let mut list = held(&self.looks);
-            let (path, size) = loop {
+            let (_, path, size) = loop {
                 match list.pop() {
                     Some(x) => break x,
                     None => list = self.look.wait(list).unwrap_or_else(|e| e.into_inner()),

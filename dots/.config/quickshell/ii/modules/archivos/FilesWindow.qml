@@ -14,6 +14,9 @@ import qs.modules.common.functions
  */
 ApplicationWindow {
     id: root
+    readonly property bool roomForPlaces: width > 720
+    readonly property bool roomForPreview: width > 860
+    readonly property bool tight: width < 480
     property var place: ({}) // Where to start: { uri, select, properties }
     property var tabs: []
     property int current: 0
@@ -67,7 +70,7 @@ ApplicationWindow {
 
     Component.onCompleted: {
         const t = addTab(place.uri, place.select?.length ? place.select : null);
-        if (place.properties) root.showProperties(place.select.map(u => ({ u: u, n: decodeURIComponent(u.split("/").pop()), s: 0, t: 0, k: "file" })));
+        if (place.properties) root.showProperties(place.select.map(u => ({ u: u, n: root.nameOf(u), s: 0, t: 0, k: "file" })));
         view.forceActiveFocus();
         root.checkClipboard();
     }
@@ -135,7 +138,7 @@ ApplicationWindow {
         try {
             return decodeURIComponent(uri.split("/").pop());
         } catch (e) {
-            return "";
+            return unescape(uri.split("/").pop());
         }
     }
 
@@ -379,7 +382,13 @@ ApplicationWindow {
 
     function mainMenu() {
         const t = root.tab;
+        const grid = root.prefs.view === "grid";
+        const places = [...sidebar.places, ...FilesEngine.favorites].map(p => ({ text: p.name, icon: p.icon, run: () => t.go(p.uri, null) }));
+        const drives = FilesEngine.drives.map(d => ({ text: sidebar.driveName(d), icon: d.icon, run: () => d.uri ? t.go(d.uri, null) : root.driveAction("open", d) }));
         return [
+            !root.roomForPlaces && { text: Translation.tr("Places"), icon: "folder_open", items: [...places, null, ...drives] },
+            root.tight && { text: grid ? Translation.tr("See as a list") : Translation.tr("See as tiles"), icon: grid ? "view_list" : "grid_view", keys: grid ? "Ctrl+2" : "Ctrl+1", run: () => FilesEngine.set("view", grid ? "list" : "grid") },
+            !root.roomForPlaces && null,
             { text: Translation.tr("New window"), icon: "open_in_new", keys: "Ctrl+N", run: root.newWindow },
             { text: Translation.tr("New tab"), icon: "tab", keys: "Ctrl+T", run: () => root.addTab(t.uri) },
             null,
@@ -657,7 +666,7 @@ ApplicationWindow {
 
         ColumnLayout {
             id: sideColumn
-            visible: root.width > 720
+            visible: root.roomForPlaces
             Layout.fillHeight: true
             Layout.preferredWidth: root.prefs.sidebar
             Layout.maximumWidth: root.prefs.sidebar
@@ -712,6 +721,7 @@ ApplicationWindow {
                 FilesButton {
                     symbol: "arrow_forward"
                     tip: Translation.tr("Forward") + "  Alt+→"
+                    visible: !root.tight
                     enabled: (root.tab?.forward.length ?? 0) > 0
                     onClicked: root.tab.goForward()
                 }
@@ -738,11 +748,13 @@ ApplicationWindow {
                     onClicked: root.tab.filtering ? root.tab.closeFilter() : root.toggleFilter()
                 }
                 FilesButton {
+                    visible: !root.tight
                     symbol: root.prefs.view === "grid" ? "view_list" : "grid_view"
                     tip: root.prefs.view === "grid" ? Translation.tr("See as a list") + "  Ctrl+2" : Translation.tr("See as tiles") + "  Ctrl+1"
                     onClicked: FilesEngine.set("view", root.prefs.view === "grid" ? "list" : "grid")
                 }
                 FilesButton {
+                    visible: root.roomForPreview
                     symbol: "right_panel_open"
                     tip: Translation.tr("Preview") + "  F3"
                     toggled: root.prefs.preview
@@ -969,7 +981,7 @@ ApplicationWindow {
                 }
 
                 Loader {
-                    active: root.prefs.preview && root.width > 860 && root.tab !== null
+                    active: root.prefs.preview && root.roomForPreview && root.tab !== null
                     visible: active
                     Layout.preferredWidth: 288
                     Layout.fillHeight: true
