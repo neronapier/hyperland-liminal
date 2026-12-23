@@ -2248,5 +2248,9 @@
   "Account locked for %1 min": "Cuenta bloqueada %1 min",
   "Image": "Imagen",
   "Show %1 more": "Mostrar %1 más",
-  "There are more options in the file %1": "Hay más opciones en el archivo %1"
+  "There are more options in the file %1": "Hay más opciones en el archivo %1",
+  "Open the disk %1": "Abrir el disco %1",
+  "Unlock the encrypted disk %1": "Desbloquear el disco cifrado %1",
+  "Eject the disk %1": "Expulsar el disco %1",
+  "Change the disk %1": "Modificar el disco %1"
 }

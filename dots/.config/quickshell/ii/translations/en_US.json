@@ -2177,5 +2177,9 @@
   "Account locked for %1 min": "Account locked for %1 min",
   "Image": "Image",
   "Show %1 more": "Show %1 more",
-  "There are more options in the file %1": "There are more options in the file %1"
+  "There are more options in the file %1": "There are more options in the file %1",
+  "Open the disk %1": "Open the disk %1",
+  "Unlock the encrypted disk %1": "Unlock the encrypted disk %1",
+  "Eject the disk %1": "Eject the disk %1",
+  "Change the disk %1": "Change the disk %1"
 }
