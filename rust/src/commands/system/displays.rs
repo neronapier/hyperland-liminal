@@ -284,8 +284,11 @@ fn undo() -> Res {
     let trial = runtime_file("displays.json");
     let Some(t) = read_json(&trial) else { return Ok(()) };
     let done = read_all(&t["before"]).and_then(|b| apply(&b));
-    fs::remove_file(&trial).map_err(|e| fail(&trial, e))?;
-    done
+    match fs::remove_file(&trial) {
+        // When the time runs out, the guard and the window undo it at once.
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(fail(&trial, e)),
+        _ => done,
+    }
 }
 
 /// Screens that are not connected now keep their line.
