@@ -87,6 +87,9 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 
 ### Atajos y velocidad
 
+- Con poca memoria caben más programas abiertos: la que no se usa se guarda comprimida.
+- El escritorio lanza muchos menos programas auxiliares y gasta menos procesador al cambiar de ventana y de espacio.
+- El registro del sistema no pasa de 500 MB.
 Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más velocidad con el mismo resultado.
 
 #### Más rápido
