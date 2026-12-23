@@ -2108,5 +2108,9 @@
   "You need %1, which is not installed.": "You need %1, which is not installed.",
   "MMMM d, yyyy": "MMMM d, yyyy",
   "The interface of Umbra has changed with the system. Log out and back in to use it. What you have modified is kept.": "The interface of Umbra has changed with the system. Log out and back in to use it. What you have modified is kept.",
-  "Turned off or not connected": "Turned off or not connected"
+  "Turned off or not connected": "Turned off or not connected",
+  "The safest way is to shrink Windows from Windows: open «Disk Management», shrink the volume C: and come back here to use that free space. If you do it here, copy your files first and plug in the computer: a power cut halfway can leave Windows and its files unusable.": "The safest way is to shrink Windows from Windows: open «Disk Management», shrink the volume C: and come back here to use that free space. If you do it here, copy your files first and plug in the computer: a power cut halfway can leave Windows and its files unusable.",
+  "If the power fails while Windows is being shrunk, it can be lost with all its files. Continue only if you have a copy.": "If the power fails while Windows is being shrunk, it can be lost with all its files. Continue only if you have a copy.",
+  "Font installed": "Installed",
+  "With %1, a failed update can't be undone. With Btrfs, it can.": "With %1, a failed update can't be undone. With Btrfs, it can."
 }

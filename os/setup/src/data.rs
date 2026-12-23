@@ -274,6 +274,24 @@ pub fn secure_boot() -> bool {
     fs::read(file).is_ok_and(|b| b.get(4) == Some(&1))
 }
 
+pub fn on_battery() -> bool {
+    let supplies = || fs::read_dir("/sys/class/power_supply").into_iter().flatten().flatten().map(|d| d.path());
+    let is = |p: &std::path::Path, file: &str, value: &str| fs::read_to_string(p.join(file)).is_ok_and(|t| t.trim() == value);
+    supplies().any(|p| is(&p, "type", "Battery") && is(&p, "status", "Discharging"))
+        && !supplies().any(|p| is(&p, "type", "Mains") && is(&p, "online", "1"))
+}
+
+/// What the disk says of itself; None if it says nothing, as many USB ones.
+pub fn disk_healthy(disk: &str) -> Option<bool> {
+    // It ends with an error for anything it finds, and what matters is what it writes.
+    let out = ask("sh", &["-c", "smartctl --json --health \"$1\" || true", "sh", disk]).ok()?;
+    healthy(&out)
+}
+
+fn healthy(json: &str) -> Option<bool> {
+    serde_json::from_str::<Value>(json).ok()?["smart_status"]["passed"].as_bool()
+}
+
 pub fn online() -> bool {
     std::process::Command::new("nmcli")
         .args(["--wait", "6", "-t", "networking", "connectivity", "check"])
@@ -416,5 +434,12 @@ mod tests {
         assert_eq!(words["German (Switzerland)"], "Alemán (Suiza)");
         assert_eq!(words["Dutch (US)"], "Holandés (EE. UU.)");
         assert_eq!(words["Japanese"], "Japonés");
+    }
+
+    #[test]
+    fn health() {
+        assert_eq!(healthy(r#"{"smart_status":{"passed":false}}"#), Some(false));
+        assert_eq!(healthy(r#"{"smart_status":{"passed":true}}"#), Some(true));
+        assert_eq!((healthy(r#"{"smartctl":{"exit_status":2}}"#), healthy("")), (None, None));
     }
 }

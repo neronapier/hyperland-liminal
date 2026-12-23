@@ -70,17 +70,10 @@ pub fn plan(a: &Answers) -> Res<Value> {
             "There is no internet connection: the additional programs will not be installed.",
         ));
     }
-    if on_battery() {
+    if data::on_battery() {
         warnings.push(t("El equipo funciona con batería: enchúfalo.", "The computer is running on battery: plug it in."));
     }
     Ok(json!({ "before": l.disk.parts, "after": l.after(), "steps": steps, "warnings": warnings }))
-}
-
-fn on_battery() -> bool {
-    let supplies = || fs::read_dir("/sys/class/power_supply").into_iter().flatten().flatten().map(|d| d.path());
-    let is = |p: &Path, file: &str, value: &str| fs::read_to_string(p.join(file)).is_ok_and(|t| t.trim() == value);
-    supplies().any(|p| is(&p, "type", "Battery") && is(&p, "status", "Discharging"))
-        && !supplies().any(|p| is(&p, "type", "Mains") && is(&p, "online", "1"))
 }
 
 /// Taken by an installation while it runs, with its process number inside.

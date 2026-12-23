@@ -2181,5 +2181,9 @@
   "You need %1, which is not installed.": "Hace falta %1, que no está instalado.",
   "MMMM d, yyyy": "d 'de' MMMM 'de' yyyy",
   "The interface of Umbra has changed with the system. Log out and back in to use it. What you have modified is kept.": "La interfaz de Umbra ha cambiado con el sistema. Cierra la sesión y vuelve a entrar para usarla. Lo que hayas modificado se conserva.",
-  "Turned off or not connected": "Apagada o sin conexión"
+  "Turned off or not connected": "Apagada o sin conexión",
+  "The safest way is to shrink Windows from Windows: open «Disk Management», shrink the volume C: and come back here to use that free space. If you do it here, copy your files first and plug in the computer: a power cut halfway can leave Windows and its files unusable.": "Lo más seguro es encoger Windows desde Windows: abre «Administración de discos», reduce el volumen C: y vuelve aquí para usar ese espacio libre. Si lo haces aquí, copia antes tus archivos y enchufa el equipo: un corte de luz a mitad puede dejar inservibles Windows y sus archivos.",
+  "If the power fails while Windows is being shrunk, it can be lost with all its files. Continue only if you have a copy.": "Si se va la luz mientras se encoge Windows, se puede perder con todos sus archivos. Sigue solo si tienes una copia.",
+  "Font installed": "Instalada",
+  "With %1, a failed update can't be undone. With Btrfs, it can.": "Con %1 no se puede deshacer una actualización fallida. Con Btrfs, sí."
 }

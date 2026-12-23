@@ -48,7 +48,8 @@ Singleton {
 
     function logout() {
         closeAllWindows();
-        Quickshell.execDetached(["pkill", "-i", "Hyprland"]);
+        // These two crash if the compositor goes away before them
+        Quickshell.execDetached(["bash", "-c", "pkill -x hyprsunset; timeout 1 systemctl --user stop xdg-desktop-portal-hyprland; timeout 0.5 pidwait -x hyprsunset; pkill -i Hyprland"]);
     }
 
     function launchTaskManager() {
