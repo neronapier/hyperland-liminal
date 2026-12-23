@@ -18,6 +18,8 @@ pub const SUBVOLUME: &str = "@liminal-swap";
 pub const UNITS: &str = "etc/systemd/system";
 pub const MOUNT: &str = "var-lib-liminal-swap.mount";
 pub const SWAP: &str = "var-lib-liminal-swap-file.swap";
+/// What `systemctl enable` creates.
+const ENABLED: &str = "etc/systemd/system/swap.target.wants/var-lib-liminal-swap-file.swap";
 /// Compressed memory of half the RAM at most. If it can be as big as the RAM, what fills it does not fit in the half that is
 /// left to prepare the image, and the kernel gives up hibernating. It is sorted after the general settings.
 pub const ZRAM: &str = "etc/systemd/zram-generator.conf.d/60-liminal-hibernacion.conf";
@@ -137,15 +139,19 @@ fn in_use(swaps: &str) -> bool {
     swaps.lines().any(|l| l.split_whitespace().next() == Some(FILE))
 }
 
-/// The settings of a system, which is not always the one that is running.
+/// Whether a system, which is not always the one that is running, uses it when it starts. It is the last thing that is written
+/// when turning it on, and the first that is removed: without it, the rest is what a cut left.
 pub fn configured(root: &Path) -> bool {
-    root.join(UNITS).join(SWAP).is_file()
+    root.join(ENABLED).is_symlink()
 }
 
-/// The smaller compressed memory only makes sense while hibernation is on.
-pub fn sweep_zram(system: &Path) {
+/// Removes the settings that only make sense while it is on.
+pub fn sweep_settings(system: &Path) {
     if !configured(system) {
-        let _ = fs::remove_file(system.join(ZRAM));
+        let units = system.join(UNITS);
+        for f in [system.join(ZRAM), units.join(SWAP), units.join(MOUNT)] {
+            let _ = fs::remove_file(f);
+        }
     }
 }
 
@@ -182,16 +188,19 @@ mod tests {
         assert!(room(0, memory) && room(memory / 2, memory) && !room(memory, memory));
         assert!(room(8 * GIB, 16 * GIB) && !room(8 * GIB, 12 * GIB));
         let root = std::env::temp_dir().join(format!("liminal-zram-{}", std::process::id()));
-        for f in [ZRAM, &format!("{UNITS}/{SWAP}")] {
-            let f = root.join(f);
+        let files = [ZRAM.to_owned(), format!("{UNITS}/{SWAP}"), format!("{UNITS}/{MOUNT}")].map(|f| root.join(f));
+        for f in &files {
             fs::create_dir_all(f.parent().unwrap()).unwrap();
             fs::write(f, "").unwrap();
         }
-        sweep_zram(&root);
-        assert!(root.join(ZRAM).exists());
-        fs::remove_file(root.join(UNITS).join(SWAP)).unwrap();
-        sweep_zram(&root);
-        assert!(!root.join(ZRAM).exists());
+        fs::create_dir_all(root.join(ENABLED).parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(format!("/{UNITS}/{SWAP}"), root.join(ENABLED)).unwrap();
+        sweep_settings(&root);
+        assert!(files.iter().all(|f| f.exists()));
+        // Cut before being enabled, or after being disabled.
+        fs::remove_file(root.join(ENABLED)).unwrap();
+        sweep_settings(&root);
+        assert!(!files.iter().any(|f| f.exists()));
         fs::remove_dir_all(&root).unwrap();
     }
 
@@ -223,11 +232,13 @@ mod tests {
     fn leftovers() {
         let top = std::env::temp_dir().join(format!("liminal-hibernation-{}", std::process::id()));
         let system = top.join("@");
-        fs::create_dir_all(system.join(UNITS)).unwrap();
+        fs::create_dir_all(system.join(ENABLED).parent().unwrap()).unwrap();
         assert_eq!(leftover(&top, &system), None);
         fs::create_dir_all(top.join(SUBVOLUME)).unwrap();
         assert_eq!(leftover(&top, &system), Some(top.join(SUBVOLUME)));
         fs::write(system.join(UNITS).join(SWAP), "").unwrap();
+        assert!(leftover(&top, &system).is_some());
+        std::os::unix::fs::symlink(format!("/{UNITS}/{SWAP}"), system.join(ENABLED)).unwrap();
         assert_eq!(leftover(&top, &system), None);
         fs::remove_dir_all(&top).unwrap();
     }
