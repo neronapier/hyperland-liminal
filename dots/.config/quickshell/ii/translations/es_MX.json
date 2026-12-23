@@ -2184,5 +2184,6 @@
   "Of the system and of all the programs": "Del sistema y de todos los programas",
   "To go back if something goes wrong": "Para volver atrás si algo sale mal",
   "Umbra has been updated too. Log out and back in to start using the new interface.": "También se ha actualizado Umbra. Cierra la sesión y vuelve a entrar para estrenar la interfaz nueva.",
-  "The interface of Umbra has changed with the system. Log out and back in to use it. What you have modified is kept.": "La interfaz de Umbra ha cambiado con el sistema. Cierra la sesión y vuelve a entrar para usarla. Lo que hayas modificado se conserva."
+  "The interface of Umbra has changed with the system. Log out and back in to use it. What you have modified is kept.": "La interfaz de Umbra ha cambiado con el sistema. Cierra la sesión y vuelve a entrar para usarla. Lo que hayas modificado se conserva.",
+  "With %1, a failed update can't be undone. With Btrfs, it can.": "Con %1 no se puede deshacer una actualización fallida. Con Btrfs, sí."
 }
