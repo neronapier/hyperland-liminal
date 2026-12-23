@@ -126,6 +126,16 @@ impl Copy {
     }
 }
 
+/// Whoever changes the copies or the boot menu: two at a time would undo what the other has done, and in the middle of an
+/// update that is a computer that does not start.
+pub fn turn() -> Res<fs::File> {
+    let path = Path::new(RUN).join("copies.lock");
+    fs::create_dir_all(RUN).map_err(|e| fail(Path::new(RUN), e))?;
+    let turn = super::root::private_lock(&path).map_err(|e| fail(&path, e))?;
+    turn.lock().map_err(|e| fail(&path, e))?;
+    Ok(turn)
+}
+
 /// The whole disk, mounted only for this process.
 pub struct Disk {
     top: PathBuf,
@@ -375,8 +385,19 @@ impl Disk {
 
     /// Works out what each copy takes, removes the oldest ones if it is too much, and leaves the list where the window reads it.
     pub fn refresh(&self) -> Res {
+        let first = turn()?;
         self.sweep();
-        self.measure();
+        // What there is, at once; the sizes take a few seconds, or minutes in an old disk, and nobody has to wait for them.
+        self.publish()?;
+        drop(first);
+        let sizes = self.measure();
+        let _turn = turn()?;
+        for mut c in self.list() {
+            if let Some(size) = sizes.get(&c.id) {
+                c.size = *size;
+                let _ = self.save(&c);
+            }
+        }
         self.prune(limit(&self.top));
         self.menu()?;
         self.publish()
@@ -392,10 +413,10 @@ impl Disk {
 
     /// Adds up the files that are no longer in the system. The inode and the date of its last change tell whether a file is
     /// the same one, and this only needs its metadata; with compression, the real figure is somewhat smaller.
-    fn measure(&self) {
+    fn measure(&self) -> HashMap<String, u64> {
         let all = self.list();
         if all.is_empty() {
-            return;
+            return HashMap::new();
         }
         let mut now = HashSet::new();
         walk(&self.top.join("@"), &mut |k, _| _ = now.insert(k));
@@ -410,10 +431,7 @@ impl Disk {
         }
         let mut sizes = vec![0; all.len()];
         owner.into_values().for_each(|(i, size)| sizes[i] += size);
-        for (mut c, size) in all.into_iter().zip(sizes) {
-            c.size = size;
-            let _ = self.save(&c);
-        }
+        all.into_iter().map(|c| c.id).zip(sizes).collect()
     }
 
     /// Puts a copy in the place of the system. What there was becomes another copy, so this can also be undone.

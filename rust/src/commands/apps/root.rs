@@ -100,12 +100,7 @@ pub fn refresh() -> Res<i32> {
         write(&run.join("copies.json"), r#"{"copies":[],"limit":0}"#)?;
         return Ok(0);
     }
-    let turn = private_lock(&run.join("copies.lock")).map_err(|e| fail(run, e))?;
-    turn.lock().map_err(|e| fail(run, e))?;
-    let disk = Disk::open()?;
-    // What there is, at once; the sizes take a few seconds.
-    disk.publish()?;
-    disk.refresh()?;
+    Disk::open()?.refresh()?;
     Ok(0)
 }
 
@@ -634,6 +629,7 @@ impl Work {
         self.hold();
         self.stage("copy");
         self.progress(61.0, json!({}));
+        let _turn = copies::turn()?;
         let reason = if ["repair", "update"].contains(&kind) { "update" } else { kind };
         let asked = if kind == "update" { &list } else { &packages };
         // The one from before the cut is the good one: a copy of a half changed system is of no use.
@@ -928,12 +924,15 @@ pub fn work(a: &Args) -> Res<i32> {
             w.hold();
             w.stage("restore");
             let mut step = |f: f64| w.progress(f * 100.0, json!({}));
-            let done = Disk::open().and_then(|d| d.restore(&what[0], &mut step));
+            let done = copies::turn().and_then(|_turn| Disk::open()?.restore(&what[0], &mut step));
             done.map(|kept| json!({ "restored": what[0], "kept": kept, "reboot": ["restore"] }))
                 .map_err(|text| Failure { code: "restore", text })
         }
         "forget" => {
-            let done = Disk::open().and_then(|d| d.remove(&what[0]).and_then(|()| d.publish()));
+            let done = copies::turn().and_then(|_turn| {
+                let d = Disk::open()?;
+                d.remove(&what[0]).and_then(|()| d.publish())
+            });
             done.map(|()| json!({})).map_err(Failure::from)
         }
         _ => {

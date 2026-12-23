@@ -8,7 +8,7 @@
 //!
 //! With Btrfs, updating from the window already leaves a whole copy of the system in its place. This is for all the rest.
 use super::{
-    RUN, STATE,
+    STATE,
     copies::{self, Disk, KERNEL, run},
     menu, pacman, root,
 };
@@ -416,8 +416,9 @@ pub fn command(a: &Args) -> Res<i32> {
         if unsafe { libc::unshare(libc::CLONE_NEWNS) } == 0 {
             run("mount", &["--make-rslave", "/"])?;
         }
-        fs::create_dir_all(RUN).map_err(|e| fail(Path::new(RUN), e))?;
     }
+    // From the window, it already has it.
+    let _turn = if ["begin", "end", "prove"].contains(&what) && !root::busy() { Some(copies::turn()?) } else { None };
     match (what, &a.rest[1..]) {
         ("packages", []) => packages(),
         ("begin", []) => begin(),
