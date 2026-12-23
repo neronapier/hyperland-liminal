@@ -497,6 +497,8 @@ fn try_running_lock() -> Option<fs::File> {
 fn state() -> Value {
     let installed = which("restic").is_some();
     let settings = read_json(&config_file());
+    // Before looking whether there is one in progress: one that starts in between has already written down that it stopped.
+    let last = read_json(&state_file());
     let running = try_running_lock().is_none().then(|| read_json(&progress_file()).unwrap_or(json!({"phase": "starting"})));
     let folders: BTreeMap<&str, PathBuf> = files::user_dirs().into_iter().filter(|d| d.0 != "templates").collect();
     let settings_folders = [config(), data()];
@@ -515,7 +517,7 @@ fn state() -> Value {
         "include": s["include"],
         "exclude": s["exclude"],
         "every": s["every"],
-        "last": read_json(&state_file()),
+        "last": last,
         "running": running,
         "folders": folders,
         "settings": settings_folders,
