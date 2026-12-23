@@ -209,7 +209,7 @@ SettingPage {
         id: custom
         title: Translation.tr("New timer")
         acceptText: Translation.tr("Start")
-        dialogWidth: 380
+        dialogWidth: 420
         readonly property int seconds: h.value * 3600 + m.value * 60 + s.value
         acceptEnabled: custom.seconds > 0
         onAccepted: {
