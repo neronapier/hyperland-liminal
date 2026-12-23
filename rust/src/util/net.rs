@@ -39,7 +39,12 @@ fn agent(timeout: Option<Duration>, family: ureq::config::IpFamily) -> ureq::Age
 /// An error with the server's name. Not the whole address, which could hold something private.
 pub fn net(url: &str) -> impl Fn(ureq::Error) -> String {
     let host = url.split("://").last().and_then(|u| u.split(['/', '?']).next()).unwrap_or(url).to_owned();
-    move |e| format!("red ({host}): {e}")
+    move |e| match e {
+        ureq::Error::Io(_) | ureq::Error::Timeout(_) | ureq::Error::HostNotFound | ureq::Error::ConnectionFailed => {
+            tr("Could not reach %1. Check your internet connection.").replace("%1", &host)
+        }
+        e => format!("red ({host}): {e}"),
+    }
 }
 
 fn agent_or_ours(

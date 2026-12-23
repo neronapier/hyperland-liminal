@@ -2446,5 +2446,6 @@
   "Up to date": "Al día",
   "And 1 that is not updated from here": "Y 1 que no se actualiza desde aquí",
   "Firmware is the program that each device carries inside.": "El firmware es el programa que cada aparato lleva dentro.",
-  "The computer is running on battery: plug it in before continuing.": "El equipo funciona con la batería: enchúfalo antes de continuar."
+  "The computer is running on battery: plug it in before continuing.": "El equipo funciona con la batería: enchúfalo antes de continuar.",
+  "Could not reach %1. Check your internet connection.": "No se ha podido conectar con %1. Revisa tu conexión a internet."
 }
