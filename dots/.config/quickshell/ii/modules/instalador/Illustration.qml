@@ -71,11 +71,6 @@ Item {
                 topLeftRadius: 29
                 topRightRadius: 29
                 color: Appearance.colors.colPrimary
-                Logo {
-                    anchors.centerIn: parent
-                    size: 26
-                    color: Appearance.colors.colOnPrimary
-                }
             }
             Rectangle { // Floor
                 y: 122

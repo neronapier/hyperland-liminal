@@ -54,7 +54,7 @@ AbstractButton {
             Layout.leftMargin: root.symbol || root.current?.icon ? 0 : 14
             text: root.current?.name ?? root.placeholder
             color: root.current ? Appearance.colors.colOnSurface : Appearance.colors.colOnSurfaceVariant
-            elide: Text.ElideRight
+            elide: Text.ElideMiddle
         }
         MaterialSymbol {
             Layout.rightMargin: 10
@@ -168,7 +168,7 @@ AbstractButton {
                             Layout.fillWidth: true
                             text: item.modelData.name
                             color: item.modelData.disabled ? Appearance.colors.colOnSurfaceVariant : item.ListView.isCurrentItem ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurface
-                            elide: Text.ElideRight
+                            elide: Text.ElideMiddle
                         }
                         StyledText {
                             visible: text !== ""

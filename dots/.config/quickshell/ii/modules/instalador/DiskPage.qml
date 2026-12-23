@@ -274,7 +274,8 @@ Item {
         }
         ColumnLayout {
             Layout.leftMargin: 72
-            visible: Setup.mode !== "manual" && (Setup.planError !== "" || (Setup.planned?.warnings ?? []).length > 0)
+            Layout.minimumHeight: 20 // Always there, so that nothing moves when a warning comes
+            visible: Setup.mode !== "" && Setup.mode !== "manual"
             spacing: 4
             Hint {
                 Layout.fillWidth: true

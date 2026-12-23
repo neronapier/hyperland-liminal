@@ -110,9 +110,11 @@ Singleton {
             return "";
         if (d.table !== "gpt")
             return Translation.tr("This disk uses an old partition table (MBR), and sharing it needs GPT.");
-        const stuck = used.filter(p => p.size >= root.minimum && !root.shrinkable(p));
+        // Other systems first, and then the largest: they are the ones somebody would want to share with.
+        const stuck = used.filter(p => p.size >= root.minimum && !root.shrinkable(p)).sort((a, b) => (b.os !== "") - (a.os !== "") || b.size - a.size);
         if (stuck.length > 0)
-            return stuck.map(p => `${root.partName(p)}: ${p.why || Translation.tr("it does not have enough free space")}`).join(" · ");
+            return stuck.slice(0, 2).map(p => `${root.partName(p)}: ${p.why || Translation.tr("it does not have enough free space")}`).join(" · ")
+                + (stuck.length > 2 ? ` · ${Translation.tr("and %1 more").arg(stuck.length - 2)}` : "");
         return root.modes.includes("parallel") ? "" : Translation.tr("There is no room for %1.").arg(root.size(root.minimum));
     }
 
@@ -130,8 +132,7 @@ Singleton {
         if (mode === "parallel")
             root.choosePart(root.hole ?? largest(root.shrinkable));
         else if (mode === "replace")
-            // Something that is not another system, if there is; and if there is only one, that one.
-            root.choosePart(largest(p => root.canReplace(p) && !p.os && p.fs !== "ntfs") ?? null);
+            root.choosePart(null); // What gets erased is always chosen by the person
         else
             root.replan();
     }
