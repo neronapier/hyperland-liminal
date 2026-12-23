@@ -12,6 +12,8 @@ ConditionPathExists=|%h/.local/state/liminal-account
 Type=oneshot
 TimeoutStartSec=90
 ExecStartPre=/usr/bin/install -D /dev/null %h/.local/state/liminal-account
+# Sin pantalla todavía: las herramientas de Plasma que ponen los colores la buscan.
+Environment=QT_QPA_PLATFORM=offscreen
 # Con un bus propio: los servicios del de la sesión esperan a que acabe este. Lo que pide contraseña no se puede hacer aquí.
 ExecStart=/usr/bin/dbus-run-session -- /usr/bin/liminal install --force --skip-allsetups
 ExecStartPost=/usr/bin/rm -f %h/.local/state/liminal-account

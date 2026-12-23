@@ -336,6 +336,8 @@ fn user(a: &Answers) -> Res {
         &name,
         &lang,
         "XDG_RUNTIME_DIR=/tmp",
+        // The Plasma tool that sets the colours needs a screen, even one that is not there.
+        "QT_QPA_PLATFORM=offscreen",
         "dbus-run-session",
         "liminal",
         "install",
