@@ -16,7 +16,10 @@ pub const COMMANDS: &[Command] = &[Command {
 }];
 
 fn emoji(a: Args) -> Res<i32> {
-    let mode = a.arg(0).unwrap_or("type");
+    choose(a.arg(0).unwrap_or("type"))
+}
+
+pub fn choose(mode: &str) -> Res<i32> {
     if !["type", "copy", "both"].contains(&mode) {
         return Err(format!("modo desconocido: {mode} (type, copy o both)"));
     }

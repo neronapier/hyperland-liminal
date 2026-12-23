@@ -51,7 +51,8 @@ El paquete `liminal` instala el programa en `/usr/bin/liminal` y una copia de `d
 | `settings` | Abrir los ajustes en una página: `liminal settings displays`, o `displays/night` para ir a un grupo |
 | `hyprconfig` | Guardar los ajustes de Hyprland que se cambian desde la interfaz |
 | `ai`, `gcloud`, `keyring` | Gemini y Ollama, credenciales de Google Cloud y llavero |
-| `record`, `music`, `snip-search`, `emoji` | Grabar la pantalla, reconocer música, buscar una región y elegir emojis |
+| `shot`, `record`, `music`, `emoji`, `clipboard` | Capturas, recortes y texto de la pantalla, grabación, reconocer música, emojis e historial del portapapeles |
+| `session`, `key`, `fetch`, `weather`, `ai chat`, `gcloud` | Apagar y cerrar la sesión, los atajos cuando la interfaz no responde, descargas, el tiempo, y las consultas a la IA y a Google Cloud |
 | `gpu` | [«Limpiar GPU»](personalizacion.md#botón-limpiar-gpu) |
 | `launch`, `lock`, `geoclue-agent` | Abrir el primer programa disponible, datos para hyprlock y agente de ubicación |
 | `i18n` | Mantener los archivos de traducción (para desarrollo) |
@@ -152,8 +153,7 @@ El instalador y las herramientas propias están en Rust. El proyecto entero no: 
 | Lua | `~/.config/hypr` | Es el formato de configuración de Hyprland |
 | Bash | `install.sh` | Arranque mínimo: instala el paquete que contiene `liminal`, así que no puede depender de él |
 | Bash | `packages/*/PKGBUILD` y `packages/build.sh` | `makepkg` exige ese formato. Solo se usan para preparar los paquetes |
-| Órdenes de shell dentro del QML | Unos 57 archivos de la interfaz | Heredadas del original: desde una orden suelta hasta tuberías con `curl`, `jq` y `magick` para el tiempo, el chat de IA, los recortes o las descargas de imágenes |
-| Python | `search.py` y `scroll_mark.py`, en `~/.config/kitty` | Son complementos de kitty, que solo los admite en Python y trae su propio intérprete como dependencia |
+| Órdenes que escribe el usuario | `UserOrder.qml`, un solo sitio | Los programas de `apps` en la configuración, lo que sigue a `$` en el buscador y lo que propone la IA y se aprueba se escriben en el lenguaje de la shell. Todo lo demás son listas de argumentos u órdenes de `liminal`, y `rust/tests/interface.rs` lo comprueba |
 | fish y zsh | `~/.config/fish` y `~/.config/zshrc.d` | Configuración de esas shells |
 | GLSL | `services/hyprlandAntiFlashbangShader` | Sombreadores que carga Hyprland |
 
@@ -199,7 +199,7 @@ La lista completa está en [`packages/liminal/PKGBUILD`](../packages/liminal/PKG
 |:--|:--|
 | Sonido | PipeWire, WirePlumber (`wpctl`), `playerctl`, `cava` |
 | Brillo y luz nocturna | `brightnessctl`, `ddcutil`, `hyprsunset` |
-| Capturas y grabación | `grim`, `slurp`, `hyprshot`, `swappy`, `wf-recorder`, `hyprpicker`, ImageMagick |
+| Capturas y grabación | `grim`, `slurp`, `swappy`, `wf-recorder`, `hyprpicker`, ImageMagick |
 | Reconocimiento de texto y música | `tesseract`, `songrec` |
 | Portapapeles y entrada | `cliphist`, `wl-clipboard`, `ydotool`, `wtype` |
 | Red y Bluetooth | NetworkManager (`nmcli`), Bluedevil |
@@ -250,7 +250,7 @@ GeoClue, que obtiene la ubicación, puede consultar sus propios servicios según
 
 Quien tenga la dirección puede ver la imagen mientras siga publicada. **No uses esta función con contraseñas, documentos ni conversaciones privadas.**
 
-Cambiar `search.imageSearch.imageSearchEngineBaseUrl` cambia el buscador, pero no evita la subida a uguu.se. El código está en `modules/common/utils/ScreenshotAction.qml`, y el de la alternativa que funciona sin la interfaz, en `rust/src/commands/snip.rs`.
+Cambiar `search.imageSearch.imageSearchEngineBaseUrl` cambia el buscador, pero no evita la subida a uguu.se. El código está en `rust/src/commands/shot.rs`.
 
 El reconocimiento de texto (`Super+Shift+X`) usa `tesseract` en tu equipo y no sube la imagen.
 

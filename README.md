@@ -22,7 +22,7 @@ Web: <https://liminal.mi-aula.com> · [Guía de Liminal OS](docs/liminal-os.md) 
 
 Pide un equipo x86_64 con UEFI, 4 GiB de memoria, 20 GiB de disco (mejor 40) y Secure Boot desactivado.
 
-Las pruebas se han hecho en máquinas virtuales. Faltan por probar en equipos físicos las tarjetas NVIDIA, los juegos, la suspensión y la instalación junto a un Windows real. [Límites conocidos](docs/liminal-os.md#límites-conocidos).
+Las pruebas se han hecho en máquinas virtuales. Faltan por probar en equipos físicos las tarjetas NVIDIA, los juegos y la suspensión. Compartir el equipo con Windows no tiene soporte. [Límites conocidos](docs/liminal-os.md#límites-conocidos).
 
 ## Umbra sobre Arch
 

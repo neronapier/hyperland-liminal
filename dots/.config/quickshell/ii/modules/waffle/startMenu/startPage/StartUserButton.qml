@@ -126,7 +126,7 @@ WBorderlessButton {
                                     anchors.fill: parent
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: {
-                                        Quickshell.execDetached(["bash", "-c", Config.options.apps.manageUser])
+                                        UserOrder.run(Config.options.apps.manageUser)
                                         GlobalStates.searchOpen = false;
                                     }
                                 }

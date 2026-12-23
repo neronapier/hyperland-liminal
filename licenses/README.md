@@ -10,7 +10,6 @@ El repositorio contiene código de otros proyectos. Los avisos que incluye cada 
 | `dots/.config/quickshell/ii/modules/common/functions/fuzzysort.js` | [farzher/fuzzysort](https://github.com/farzher/fuzzysort), © 2018 Stephen Kamenar | MIT, [`MIT.txt`](MIT.txt) |
 | `dots/.config/quickshell/ii/modules/common/functions/levendist.js` | [koeqaife/hyprland-material-you](https://github.com/koeqaife/hyprland-material-you) | GPLv3 |
 | `DirectoryIcon.qml` y `Brightness.qml` | [caelestia-dots/shell](https://github.com/caelestia-dots/shell) | GPLv3 |
-| `dots/.config/kitty/search.py` | [trygveaa/kitty-kitten-search](https://github.com/trygveaa/kitty-kitten-search) | GPLv3 |
 | Iconos «start-here», «search» y «task view» de `dots/.config/quickshell/ii/assets/icons/fluent/` | [Windows 11, de Joshua Oghenekaro Okwe](https://www.figma.com/community/file/1123040825921884189/windows-11), con cambios | CC BY 4.0, según el [`README.md`](../dots/.config/quickshell/ii/assets/icons/fluent/README.md) de esa carpeta |
 | `dots/.config/matugen/templates/ags/sourceviewtheme*.xml` | © 2014 Leo Iannacone | GNU Library GPL 2 o posterior, según el aviso del archivo |
 | `dots/.config/quickshell/ii/services/MprisController.qml` | [outfoxxed/nixnew](https://git.outfoxxed.me/outfoxxed/nixnew) | Sin licencia; según el aviso del archivo, el autor permite redistribuirlo |

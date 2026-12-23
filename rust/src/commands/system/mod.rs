@@ -20,7 +20,7 @@ mod games;
 mod input;
 mod locale;
 mod network;
-mod power;
+pub mod power;
 mod printers;
 mod scanner;
 mod storage;

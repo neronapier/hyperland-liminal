@@ -4,8 +4,10 @@ use crate::cli::Command;
 
 pub mod ai;
 pub mod apps;
+pub mod clipboard;
 pub mod colors;
 pub mod emoji;
+pub mod fetch;
 pub mod files;
 pub mod gcloud;
 pub mod gpu;
@@ -14,13 +16,14 @@ pub mod i18n;
 pub mod image;
 pub mod install;
 pub mod kde;
+pub mod key;
 pub mod keyring;
 pub mod launch;
 pub mod music;
 pub mod record;
 pub mod session;
 pub mod share;
-pub mod snip;
+pub mod shot;
 pub mod system;
 pub mod thumbnails;
 pub mod tools;
@@ -43,7 +46,10 @@ const TABLES: &[&[Command]] = &[
     share::COMMANDS,
     music::COMMANDS,
     emoji::COMMANDS,
-    snip::COMMANDS,
+    shot::COMMANDS,
+    clipboard::COMMANDS,
+    fetch::COMMANDS,
+    key::COMMANDS,
     session::COMMANDS,
     keyring::COMMANDS,
     gpu::COMMANDS,

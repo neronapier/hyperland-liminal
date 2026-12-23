@@ -18,6 +18,10 @@ pub const SUBVOLUME: &str = "@liminal-swap";
 pub const UNITS: &str = "etc/systemd/system";
 pub const MOUNT: &str = "var-lib-liminal-swap.mount";
 pub const SWAP: &str = "var-lib-liminal-swap-file.swap";
+/// Compressed memory of half the RAM at most. If it can be as big as the RAM, what fills it does not fit in the half that is
+/// left to prepare the image, and the kernel gives up hibernating. It is sorted after the general settings.
+pub const ZRAM: &str = "etc/systemd/zram-generator.conf.d/60-liminal-hibernacion.conf";
+pub const ZRAM_SIZE: &str = "[zram0]\nzram-size = min(ram / 2, 8192)\n";
 /// Held by whoever is changing this.
 pub const LOCK: &str = "/run/liminal/hibernation.lock";
 /// What has to be left free: a disk without room stops the updates, and Btrfs works badly.
@@ -109,6 +113,21 @@ fn installed(root: &Path, release: &str) -> bool {
     own.filter_map(|p| fs::read_to_string(p.path().join("files")).ok()).any(|f| f.lines().any(|l| l == image))
 }
 
+/// Whether the compressed memory in use leaves room to hibernate. Its size only changes when the computer starts.
+pub fn zram_leaves_room() -> bool {
+    let size = |d: fs::DirEntry| {
+        let name = d.file_name().to_string_lossy().starts_with("zram");
+        name.then(|| fs::read_to_string(d.path().join("disksize")).ok()?.trim().parse::<u64>().ok()).flatten()
+    };
+    let used = fs::read_dir("/sys/block").into_iter().flatten().flatten().filter_map(size).sum();
+    memory().is_none_or(|m| room(used, m))
+}
+
+/// The generator rounds to MiB.
+fn room(zram: u64, memory: u64) -> bool {
+    zram <= memory / 2 + (1 << 20)
+}
+
 /// It is set up and in use.
 pub fn active() -> bool {
     configured(Path::new("/")) && in_use(&fs::read_to_string("/proc/swaps").unwrap_or_default())
@@ -121,6 +140,13 @@ fn in_use(swaps: &str) -> bool {
 /// The settings of a system, which is not always the one that is running.
 pub fn configured(root: &Path) -> bool {
     root.join(UNITS).join(SWAP).is_file()
+}
+
+/// The smaller compressed memory only makes sense while hibernation is on.
+pub fn sweep_zram(system: &Path) {
+    if !configured(system) {
+        let _ = fs::remove_file(system.join(ZRAM));
+    }
 }
 
 /// What is left by something that was cut, or by going back to a copy of the system from before turning it on: `top` is the
@@ -147,6 +173,26 @@ mod tests {
         let t = "29 1 0:25 /@ / rw,noatime shared:1 - btrfs /dev/mapper/liminal-root rw\n40 29 0:25 /@home /home rw - btrfs /dev/mapper/liminal-root rw\n";
         assert_eq!(root(t), Some(("/@".into(), "btrfs".into(), "/dev/mapper/liminal-root".into())));
         assert_eq!(root("40 29 0:25 / /home rw - ext4 /dev/sda1 rw\n"), None);
+    }
+
+    #[test]
+    fn compressed_memory() {
+        // 2 GiB of RAM, of which the kernel keeps some.
+        let memory = 2_020_352 * 1024;
+        assert!(room(0, memory) && room(memory / 2, memory) && !room(memory, memory));
+        assert!(room(8 * GIB, 16 * GIB) && !room(8 * GIB, 12 * GIB));
+        let root = std::env::temp_dir().join(format!("liminal-zram-{}", std::process::id()));
+        for f in [ZRAM, &format!("{UNITS}/{SWAP}")] {
+            let f = root.join(f);
+            fs::create_dir_all(f.parent().unwrap()).unwrap();
+            fs::write(f, "").unwrap();
+        }
+        sweep_zram(&root);
+        assert!(root.join(ZRAM).exists());
+        fs::remove_file(root.join(UNITS).join(SWAP)).unwrap();
+        sweep_zram(&root);
+        assert!(!root.join(ZRAM).exists());
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

@@ -3,6 +3,7 @@ pragma Singleton
 import qs.modules.common
 import qs.modules.common.models
 import qs.modules.common.functions
+import qs.modules.settings
 import QtQuick
 import Qt.labs.folderlistmodel
 import Quickshell
@@ -15,6 +16,7 @@ Singleton {
     property string query: ""
     onQueryChanged: {
         root.foundFiles = [];
+        root.isProgram = false;
         filesTimer.restart();
         nonAppResultsTimer.restart();
     }
@@ -130,6 +132,7 @@ Singleton {
 
     property string mathResult: ""
     property var foundFiles: []
+    property bool isProgram: false // The first word is a program that exists
     readonly property var fileSymbols: ({ folder: "folder", image: "image", video: "movie", audio: "music_note", pdf: "picture_as_pdf", archive: "folder_zip", doc: "description", sheet: "table_chart", slides: "slideshow", book: "menu_book", text: "notes", code: "code" })
     property bool clipboardWorkSafetyActive: {
         const enabled = Config.options.workSafety.enable.clipboard;
@@ -167,9 +170,17 @@ Singleton {
             filesProc.running = false;
             // The ones that start with a symbol ask for something else
             if (q.length < 3 || !/^[\w\u0080-\uffff]/.test(q)) return;
+            programProc.running = false;
+            programProc.command = ["liminal", "apps", "exists", "--", q.split(/\s/)[0]];
+            programProc.running = true;
             filesProc.command = ["liminal", "files", "find", "--", q];
             filesProc.running = true;
         }
+    }
+
+    Process {
+        id: programProc
+        onExited: code => root.isProgram = code === 0
     }
 
     Process {
@@ -284,10 +295,8 @@ Singleton {
                 execute: () => {
                     if (!entry.runInTerminal)
                         entry.execute();
-                    else {
-                        // Probably needs more proper escaping, but this will do for now
-                        Quickshell.execDetached(["bash", '-c', `${Config.options.apps.terminal} -e '${StringUtils.shellSingleQuoteEscape(entry.command.join(' '))}'`]);
-                    }
+                    else
+                        UserOrder.run(Config.options.apps.terminal, ["-e", ...entry.command]);
                 },
                 comment: entry.comment,
                 runInTerminal: entry.runInTerminal,
@@ -301,9 +310,8 @@ Singleton {
                         execute: () => {
                             if (!action.runInTerminal)
                                 action.execute();
-                            else {
-                                Quickshell.execDetached(["bash", '-c', `${Config.options.apps.terminal} -e '${StringUtils.shellSingleQuoteEscape(action.command.join(' '))}'`]);
-                            }
+                            else
+                                UserOrder.run(Config.options.apps.terminal, ["-e", ...action.command]);
                         }
                     });
                 })
@@ -322,7 +330,11 @@ Singleton {
                 if (cleanedCommand.startsWith(Config.options.search.prefix.shellCommand)) {
                     cleanedCommand = cleanedCommand.slice(Config.options.search.prefix.shellCommand.length);
                 }
-                Quickshell.execDetached(["bash", "-c", root.query.startsWith('sudo') ? `${Config.options.apps.terminal} fish -C '${StringUtils.shellSingleQuoteEscape(cleanedCommand)}'` : cleanedCommand]);
+                // It needs a terminal to ask for the password
+                if (cleanedCommand.startsWith("sudo"))
+                    UserOrder.inTerminal(cleanedCommand);
+                else
+                    UserOrder.run(cleanedCommand);
             }
         });
         const webSearchResultObject = resultComp.createObject(null, {
@@ -375,6 +387,17 @@ Singleton {
         //////////////// Apps //////////////////
         result = result.concat(appResultObjects);
 
+        /////////////// Settings ///////////////
+        if (/^[a-z\u00c0-\uffff]/i.test(root.query) && root.query.trim().length > 2)
+            result = result.concat(SettingsIndex.search(root.query).slice(0, 4).map(hit => resultComp.createObject(null, {
+                type: [Translation.tr("Settings"), hit.detail].filter(Boolean).join(" · "),
+                name: hit.name,
+                iconName: hit.icon,
+                iconType: LauncherSearchResult.IconType.Material,
+                verb: Translation.tr("Open"),
+                execute: () => Quickshell.execDetached(["liminal", "settings", [hit.page, hit.section].filter(Boolean).join("/")])
+            })));
+
         //////////////// Files /////////////////
         result = result.concat(root.foundFiles.map(file => resultComp.createObject(null, {
             type: [file.d ? Translation.tr("Folder") : Translation.tr("File"), file.p].filter(Boolean).join(" · "),
@@ -397,7 +420,7 @@ Singleton {
 
         /// Math result, command, web search ///
         if (Config.options.search.prefix.showDefaultActionsWithoutPrefix) {
-            if (!startsWithShellCommandPrefix)
+            if (!startsWithShellCommandPrefix && root.isProgram)
                 result.push(commandResultObject);
             if (!startsWithNumber && !startsWithMathPrefix && hasMathResult)
                 result.push(mathResultObject);

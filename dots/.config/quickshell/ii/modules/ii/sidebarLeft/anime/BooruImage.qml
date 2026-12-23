@@ -174,10 +174,7 @@ Button {
                                 root.showActions = false;
                                 const targetPath = root.imageData.is_nsfw ? root.nsfwPath : root.downloadPath;
                                 const userAgent = Config.options?.networking?.userAgent ?? ""
-                                Quickshell.execDetached(["bash", "-c", 
-                                    'mkdir -p "$1" && curl -g --proto "=http,https" ${4:+-A "$4"} -o "$1/$2" --url "$3" && notify-send -a Shell -- "$5" "$1/$2"',
-                                    "download", targetPath, root.fileName, root.imageData.file_url, userAgent, Translation.tr("Download complete")
-                                ])
+                                Quickshell.execDetached(["liminal", "fetch", "--notify", "--max", "500", "--agent", userAgent, "--", root.imageData.file_url, `${targetPath}/${root.fileName}`])
                             }
                         }
                     }

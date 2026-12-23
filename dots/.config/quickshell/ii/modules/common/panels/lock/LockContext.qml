@@ -85,7 +85,7 @@ Scope {
     Process {
         id: fingerprintCheckProc
         running: true
-        command: ["bash", "-c", "fprintd-list $(whoami)"]
+        command: ["fprintd-list", Quickshell.env("USER")]
         stdout: StdioCollector {
             id: fingerprintOutputCollector
             onStreamFinished: {

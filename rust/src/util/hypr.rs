@@ -35,3 +35,16 @@ pub fn items(v: &Value) -> impl Iterator<Item = &Value> {
 pub fn monitors() -> Vec<Value> {
     items(&hyprland("monitors")).cloned().collect()
 }
+
+/// Name of the monitor in use.
+pub fn focused_monitor() -> Res<String> {
+    let all = monitors();
+    let name = all.iter().find(|m| m["focused"] == true).and_then(|m| m["name"].as_str());
+    name.map(str::to_owned).ok_or_else(|| "no hay ningún monitor activo".into())
+}
+
+/// Asks something to the shell. False if it is not running.
+pub fn shell_call(what: &[&str]) -> bool {
+    let name = env::var("qsConfig").ok().filter(|n| !n.is_empty()).unwrap_or_else(|| "ii".into());
+    quiet("qs", &[&["-c", &name, "ipc", "call"], what].concat())
+}

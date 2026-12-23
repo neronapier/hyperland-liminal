@@ -82,16 +82,9 @@ Singleton {
 
     function getData() {
         // About a kilometre: enough for the weather
-        const place = root.gpsActive && root.location.valid ? `${Number(root.location.lat).toFixed(2)},${Number(root.location.long).toFixed(2)}` : formatCityName(root.city);
-        fetcher.command = ["bash", "-c",
-            // only take the current weather, location, asytronmy data
-            'curl -s -g --proto "=https" --max-time 30 --url "$1" | jq "{current: .current_condition[0], location: .nearest_area[0], astronomy: .weather[0].astronomy[0]}"',
-            "weather", `https://wttr.in/${place}?format=j1`];
+        const place = root.gpsActive && root.location.valid ? `${Number(root.location.lat).toFixed(2)},${Number(root.location.long).toFixed(2)}` : root.city;
+        fetcher.command = ["liminal", "weather", "--", place];
         fetcher.running = true;
-    }
-
-    function formatCityName(cityName) {
-        return cityName.trim().split(/\s+/).map(encodeURIComponent).join('+');
     }
 
     Component.onCompleted: {
@@ -102,7 +95,6 @@ Singleton {
 
     Process {
         id: fetcher
-        command: ["bash", "-c", ""]
         stdout: StdioCollector {
             onStreamFinished: {
                 if (text.length === 0)

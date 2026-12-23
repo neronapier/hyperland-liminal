@@ -35,30 +35,13 @@ OverlayBackground {
             return;
         }
 
-        var cfgPaths = [
-            "~/.config/MangoHud/MangoHud.conf",
-        ]; // MangoHud config files
-
-        var updateCommands = cfgPaths.map(path => {
-            return "if grep -q '^fps_limit=' " + path + "; " +
-            "then sed -i 's/^fps_limit=.*/fps_limit=" + fpsValue + "/' " + path + "; " +
-            "else echo 'fps_limit=" + fpsValue + "' >> " + path + "; fi";
-        }).join("; ");
-
-        var cmd = updateCommands + "; pkill -SIGUSR2 mangohud";
-
-        fpsSetter.command = ["bash", "-c", cmd];
-        fpsSetter.startDetached();
+        Quickshell.execDetached(["liminal", "system", "games", "fps", `${fpsValue}`]);
 
         root.currentState = FpsLimiterContent.State.Success;
         iconResetTimer.restart();
 
         // Clear the field after applying
         fpsField.text = "";
-    }
-
-    Process {
-        id: fpsSetter
     }
 
     RowLayout {

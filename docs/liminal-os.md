@@ -32,7 +32,7 @@ Hasta que pulses «Instalar» en el resumen no se cambia nada.
 
 ### Junto a Windows
 
-Probado en una máquina virtual con un disco que imita al de Windows; falta probarlo con uno real. Haz antes una copia de tus archivos. Lo más seguro es dejar el hueco **desde Windows** (Administración de discos → Reducir volumen) y elegir aquí ese espacio libre. En Windows, además:
+No tiene soporte. El instalador lo permite, y solo se ha probado con un disco que imita al de Windows, en una máquina virtual. Haz antes una copia de tus archivos. Lo más seguro es dejar el hueco **desde Windows** (Administración de discos → Reducir volumen) y elegir aquí ese espacio libre. En Windows, además:
 
 - Desactiva el inicio rápido y apaga del todo: Mayús + «Apagar».
 - Si usas BitLocker o el cifrado del dispositivo, guarda la clave de recuperación.
@@ -60,7 +60,7 @@ Si marcas «Cifrar el sistema», el disco se abre con tu contraseña o con la **
 Guarda en el disco lo que hay abierto y apaga el equipo. Viene desactivado: se activa en **Ajustes → Energía**, y entonces aparece en el menú de sesión.
 
 - Ocupa tanto como la memoria del equipo y 1 GiB más. Al desactivarlo se recupera el espacio. En Btrfs va en un subvolumen propio, `@liminal-swap`, que no entra en las copias del sistema. También vale con ext4, XFS y F2FS.
-- La memoria comprimida (zram) se sigue usando primero.
+- La memoria comprimida (zram) se sigue usando primero, con un máximo de la mitad de la RAM: si puede ocupar más, hibernar falla con la memoria casi llena. Si al activarla era mayor, la página pide reiniciar una vez.
 - Al volver, la sesión está bloqueada.
 - Con el disco cifrado, lo guardado queda dentro del cifrado. Sin cifrar, quien se lleve el disco puede leerlo.
 - Después de actualizar el núcleo o de volver a una copia del sistema hay que reiniciar antes de hibernar. Si con el equipo hibernado eliges una copia en el menú de arranque, arranca limpio y lo que había abierto se pierde.

@@ -95,6 +95,11 @@ pub fn open_window(qml: &str, target: &str, title: &str, what: &Value) -> Res<i3
     window::start(qml, target, title, what).map(|()| 0)
 }
 
+/// `image/png`.
+pub fn type_of(p: &Path) -> String {
+    info::type_of(p)
+}
+
 pub fn kind_of(p: &Path) -> &'static str {
     mime::kind(&info::type_of(p))
 }

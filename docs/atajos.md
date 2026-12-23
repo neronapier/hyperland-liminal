@@ -70,7 +70,7 @@ Cada atajo abre el primer programa instalado de una lista definida en `hyprland/
 | `Super+Shift+flechas` | Mover la ventana |
 | `Super+arrastrar con el botón izquierdo o central` | Mover la ventana |
 | `Super+arrastrar con el botón derecho` | Cambiar el tamaño |
-| `Super+Q` | Cerrar |
+| `Super+Q` y `Alt+F4` | Cerrar |
 | `Super+Shift+Alt+Q` | Forzar el cierre de la ventana que elijas |
 | `Super+Alt+Espacio` | Alternar entre flotante y mosaico |
 | `Super+D` | Maximizar |
@@ -79,8 +79,6 @@ Cada atajo abre el primer programa instalado de una lista definida en `hyprland/
 | `Super+P` | Fijar la ventana |
 | `Super+;` y `Super+'` | Ajustar la proporción de la división |
 | `Ctrl+Super+\` | Cambiar el tamaño a 640 × 480 |
-
-`Alt+F4` no cierra la ventana desde Hyprland: muestra un aviso y deja pasar la pulsación a la aplicación.
 
 ## Espacios de trabajo
 

@@ -8,6 +8,15 @@ const JSON_LIMIT: u64 = 64 << 20;
 const FILE_LIMIT: u64 = 512 << 20;
 
 pub fn http(timeout: u64) -> ureq::Agent {
+    agent(Some(Duration::from_secs(timeout)), ureq::config::IpFamily::Any)
+}
+
+/// For answers that arrive little by little for as long as they need, such as those of an AI.
+pub fn http_unhurried() -> ureq::Agent {
+    agent(None, ureq::config::IpFamily::Any)
+}
+
+fn agent(timeout: Option<Duration>, family: ureq::config::IpFamily) -> ureq::Agent {
     use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
     // ring is already here for other things; aws-lc, the one that rustls prefers, would add a C library.
     #[allow(deprecated)]
@@ -19,7 +28,9 @@ pub fn http(timeout: u64) -> ureq::Agent {
         .build();
     ureq::Agent::config_builder()
         .tls_config(tls)
-        .timeout_global(Some(Duration::from_secs(timeout)))
+        .timeout_global(timeout)
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .ip_family(family)
         .user_agent(concat!("liminal/", env!("CARGO_PKG_VERSION")))
         .build()
         .into()
@@ -57,14 +68,28 @@ pub fn post_json(url: &str, headers: &[(&str, &str)], body: &Value, timeout: u64
 }
 
 pub fn download(url: &str, to: &Path, agent: &str) -> Res {
-    let mut res = agent_or_ours(http(1800).get(url), agent).call().map_err(net(url))?;
+    save(url, agent_or_ours(http(1800).get(url), agent).call().map_err(net(url))?, to, FILE_LIMIT)
+}
+
+/// A picture of a web page: small, and soon or never. Many networks announce IPv6 and do not carry it, so that comes second.
+pub fn download_small(url: &str, to: &Path, agent_name: &str, limit: u64) -> Res {
+    use ureq::config::IpFamily;
+    let get = |f| agent_or_ours(agent(Some(Duration::from_secs(60)), f).get(url), agent_name).call();
+    let res = get(IpFamily::Ipv4Only).or_else(|e| match e {
+        ureq::Error::StatusCode(_) => Err(e),
+        _ => get(IpFamily::Any),
+    });
+    save(url, res.map_err(net(url))?, to, limit)
+}
+
+fn save(url: &str, mut res: ureq::http::Response<ureq::Body>, to: &Path, limit: u64) -> Res {
     if let Some(d) = to.parent() {
         fs::create_dir_all(d).map_err(|e| fail(d, e))?;
     }
     // Two downloads of the same file must not mix.
     let part = PathBuf::from(format!("{}.{}.part", to.display(), std::process::id()));
     let mut f = fs::File::create(&part).map_err(|e| fail(&part, e))?;
-    let mut body = res.body_mut().with_config().limit(FILE_LIMIT).reader();
+    let mut body = res.body_mut().with_config().limit(limit).reader();
     let done = io::copy(&mut body, &mut f).and_then(|_| fs::rename(&part, to));
     done.map_err(|e| {
         let _ = fs::remove_file(&part);

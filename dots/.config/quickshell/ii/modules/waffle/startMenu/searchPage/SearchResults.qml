@@ -92,10 +92,11 @@ RowLayout {
         // We can't use a ScriptModel here because it would mess up sections
         model: {
             const allResults = LauncherSearch.results;
+            const categoryOf = entry => entry.type.split(" · ")[0]; // Without the page or the folder
             // Find categories
             var categories = new Set();
             for (let i = 0; i < allResults.length; i++) {
-                categories.add(allResults[i].type);
+                categories.add(categoryOf(allResults[i]));
             }
 
             // Collect max 4 per category
@@ -106,13 +107,13 @@ RowLayout {
                 let category = categoriesArray[c];
                 let count = 0;
                 for (let i = 0; i < allResults.length; i++) {
-                    if (allResults[i].type === category) {
+                    if (categoryOf(allResults[i]) === category) {
                         if (totalCount >= root.resultLimit) {
                             break;
                         }
                         const entry = allResults[i];
                         const tweakedEntry = searchResultComp.createObject(null, Object.assign({}, entry));
-                        tweakedEntry.category = categorizedResults.length === 0 ? Translation.tr("Best match") : entry.type;
+                        tweakedEntry.category = categorizedResults.length === 0 ? Translation.tr("Best match") : category;
 
                         categorizedResults.push(tweakedEntry); // Section header
                         count++;

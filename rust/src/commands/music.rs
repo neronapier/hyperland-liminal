@@ -1,8 +1,9 @@
-//! `music recognize`: says what is playing.
+//! `music`: what is playing, its name, and the effects of the sound.
 use crate::{
     cli::{Args, Command, opt},
     util::*,
 };
+use serde_json::json;
 use std::{
     io::{BufRead, BufReader},
     os::unix::process::CommandExt,
@@ -10,18 +11,72 @@ use std::{
     time::Duration,
 };
 
-pub const COMMANDS: &[Command] = &[Command {
-    name: "music recognize",
-    about: "Reconoce la música que suena y la imprime en JSON",
-    options: &[
-        opt(&["-i"], "<segundos>", "cada cuánto se pregunta a Shazam (2)"),
-        opt(&["-t"], "<segundos>", "cuánto se escucha como máximo (30)"),
-        opt(&["-s"], "<monitor|input>", "escucha lo que suena en el equipo (monitor) o el micrófono (input)"),
-    ],
-    needs: &["songrec", "pactl"],
-    run: music,
-    ..Command::BASE
-}];
+pub const COMMANDS: &[Command] = &[
+    Command {
+        name: "music recognize",
+        about: "Reconoce la música que suena y la imprime en JSON",
+        options: &[
+            opt(&["-i"], "<segundos>", "cada cuánto se pregunta a Shazam (2)"),
+            opt(&["-t"], "<segundos>", "cuánto se escucha como máximo (30)"),
+            opt(&["-s"], "<monitor|input>", "escucha lo que suena en el equipo (monitor) o el micrófono (input)"),
+        ],
+        needs: &["songrec", "pactl"],
+        run: music,
+        ..Command::BASE
+    },
+    Command {
+        name: "music next",
+        about: "Pasa a la canción siguiente; si el reproductor no sabe, va al final de esta",
+        needs: &["playerctl"],
+        run: |_| Ok(i32::from(!next())),
+        ..Command::BASE
+    },
+    Command {
+        name: "effects",
+        args: "[on|off|open]",
+        about: "Enciende, apaga o abre EasyEffects; sin nada, dice en JSON si está instalado y si está en marcha",
+        notify: true,
+        run: effects,
+        ..Command::BASE
+    },
+];
+
+fn next() -> bool {
+    let end = || output("playerctl", &["metadata", "mpris:length"])?.parse::<u64>().ok();
+    quiet("playerctl", &["next"]) || end().is_some_and(|l| quiet("playerctl", &["position", &(l / 1_000_000).to_string()]))
+}
+
+/// It may come from the repositories or from Flathub.
+fn effects(a: Args) -> Res<i32> {
+    const NAME: &str = "easyeffects";
+    const FLATPAK: &str = "com.github.wwmm.easyeffects";
+    let native = which(NAME).is_some();
+    let flatpak = |args: &[&str]| which("flatpak").is_some() && quiet("flatpak", args);
+    let start = |more: &[&str]| {
+        let done = if native { detach(NAME, more) } else { detach("flatpak", &[&["run", FLATPAK], more].concat()) };
+        if done { Ok(0) } else { Err("EasyEffects no está instalado".to_owned()) }
+    };
+    match a.arg(0) {
+        None => {
+            let active = !pids_of(NAME).is_empty()
+                || which("flatpak").is_some()
+                    && output("flatpak", &["ps", "--columns=application"])
+                        .is_some_and(|l| l.lines().any(|x| x.trim() == FLATPAK));
+            answer(&json!({ "available": native || flatpak(&["info", FLATPAK]), "active": active }))
+        }
+        Some("on") => start(&["--hide-window", "--service-mode"]),
+        Some("open") => start(&[]),
+        Some("off") => {
+            let all = pids_of(NAME);
+            all.iter().for_each(|p| signal(*p, libc::SIGTERM));
+            if all.is_empty() {
+                flatpak(&["kill", FLATPAK]);
+            }
+            Ok(0)
+        }
+        Some(other) => Err(format!("se esperaba on, off u open, no «{other}»")),
+    }
+}
 
 fn music(a: Args) -> Res<i32> {
     let interval: f64 = a.number("-i", 2.0)?;

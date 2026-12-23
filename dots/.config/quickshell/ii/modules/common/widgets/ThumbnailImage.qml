@@ -33,25 +33,21 @@ StyledImage {
         animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
     }
 
-    onSourceSizeChanged: {
-        if (!root.generateThumbnail) return;
+    // Most are already made, and then there is nothing to run
+    property string asked: ""
+    onStatusChanged: {
+        if (!root.generateThumbnail || status !== Image.Error || root.asked === root.thumbnailPath) return;
+        root.asked = root.thumbnailPath;
         thumbnailGeneration.running = false;
         thumbnailGeneration.running = true;
     }
     Process {
         id: thumbnailGeneration
-        command: {
-            const maxSize = Images.thumbnailSizes[root.thumbnailSizeName];
-            return ["bash", "-c", 
-                '[ -f "$2" ] && exit 0 || { magick "$1" -resize "$3" "$2" && exit 1; }',
-                "thumbnail", FileUtils.trimFileProtocol(root.sourcePath), FileUtils.trimFileProtocol(root.thumbnailPath), `${maxSize}x${maxSize}`
-            ]
-        }
-        onExited: (exitCode, exitStatus) => {
-            if (exitCode === 1) { // Force reload if thumbnail had to be generated
-                root.source = "";
-                root.source = root.thumbnailPath; // Force reload
-            }
+        command: ["liminal", "thumbnails", "--size", root.thumbnailSizeName, "--file", FileUtils.trimFileProtocol(root.sourcePath)]
+        onExited: exitCode => {
+            if (exitCode !== 0) return;
+            root.source = "";
+            root.source = Qt.binding(() => root.thumbnailPath);
         }
     }
 }

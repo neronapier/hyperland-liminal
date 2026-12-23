@@ -43,7 +43,28 @@ pub const COMMANDS: &[Command] = &[
         run: |a| work("remove", &a.rest[0], &["nvidia"]),
         ..Command::BASE
     },
+    Command {
+        name: "system games fps",
+        args: "<n>",
+        about: "Limita los fotogramas por segundo de los juegos con MangoHud, también de los abiertos; 0 quita el límite",
+        run: |a| {
+            let limit: u32 = a.rest[0].parse().map_err(|_| format!("no es un número: {}", a.rest[0]))?;
+            let file = config().join("MangoHud/MangoHud.conf");
+            write(&file, limited(&fs::read_to_string(&file).unwrap_or_default(), limit))?;
+            pids_of("mangohud").into_iter().for_each(|p| signal(p, libc::SIGUSR2));
+            Ok(0)
+        },
+        ..Command::BASE
+    },
 ];
+
+/// The settings of MangoHud with another limit, and the rest as they were.
+fn limited(settings: &str, fps: u32) -> String {
+    let line = format!("fps_limit={fps}");
+    let there = settings.lines().any(|l| l.starts_with("fps_limit="));
+    let old = settings.lines().map(|l| if l.starts_with("fps_limit=") { line.as_str() } else { l });
+    old.chain((!there).then_some(line.as_str())).map(|l| format!("{l}\n")).collect()
+}
 
 const STATE: &str = "/run/liminal/games.json";
 const LOCK: &str = "/run/liminal/games.lock";
@@ -252,6 +273,13 @@ mod tests {
         assert_eq!(of(old, "nvidia", Some("580"), false, Some("580")), "ready");
         let amd = Card { vendor: 0x1002, module: "amdgpu".into(), ..Card::default() };
         assert_eq!(Driver { installed: None, fresh: false, loaded: None }.state(&amd), "ready");
+    }
+
+    #[test]
+    fn the_limit_keeps_the_other_settings() {
+        assert_eq!(limited("", 60), "fps_limit=60\n");
+        assert_eq!(limited("a=1\nfps_limit=30\n#x", 0), "a=1\nfps_limit=0\n#x\n");
+        assert_eq!(limited("a=1", 60), "a=1\nfps_limit=60\n");
     }
 
     #[test]
