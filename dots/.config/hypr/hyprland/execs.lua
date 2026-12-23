@@ -1,3 +1,13 @@
+-- There is nothing to point at until the bar is there. When the configuration is reloaded, it already is.
+if #hl.get_layers() == 0 then
+    hl.config({ cursor = { invisible = true } })
+    local function show_cursor() hl.config({ cursor = { invisible = false } }) end
+    hl.on("layer.opened", function(layer)
+        if layer.namespace == "quickshell:bar" or layer.namespace == "quickshell:verticalBar" then show_cursor() end
+    end)
+    hl.timer(show_cursor, { timeout = 4000, type = "oneshot" })
+end
+
 -- put former exec-once commands inside the func and former exec commands outside
 hl.on("hyprland.start", function ()
 
