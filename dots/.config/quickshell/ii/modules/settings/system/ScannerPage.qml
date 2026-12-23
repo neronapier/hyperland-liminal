@@ -137,7 +137,7 @@ SettingPage {
         SettingButton {
             colBackground: "transparent"
             buttonText: Translation.tr("Open")
-            onClicked: Qt.openUrlExternally(`file://${root.savedTo.split("/").map(encodeURIComponent).join("/")}`)
+            onClicked: Quickshell.execDetached(["xdg-open", root.savedTo])
         }
         SettingButton {
             colBackground: "transparent"

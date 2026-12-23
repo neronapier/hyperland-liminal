@@ -110,6 +110,24 @@ tarjeta. `liminal-kernel.timer` lo borra cuando alguien ha llegado a su escritor
 sola, no hace falta y no se hace. Para volver a instalar a mano ese mismo núcleo mientras está en uso:
 `pacman -U --overwrite '/usr/lib/modules/*' <paquete>`.
 
+## Firmware (`liminal system firmware …`)
+
+| Orden | Qué hace |
+|---|---|
+| `system firmware [--refresh] [--force]` | aparatos, versión nueva, qué cambia y por qué no se puede ahora (`problem`); con `--refresh`, descarga antes la lista |
+| `… install <aparato> <versión>` | empieza y vuelve enseguida; el trabajo lo hace `… work` |
+| `… watch` · `… cancel` · `… dismiss` | sigue el trabajo · cancela, solo mientras descarga · olvida cómo acabó |
+| `… activate <aparato>` | estrena una versión que espera a que se le diga |
+| `… reports <on\|off>` | enviar a LVFS cómo va cada actualización; apagado de fábrica |
+| `… notice [--result]` | avisa de cómo acabó la que esperaba al reinicio y, una vez por versión, de lo nuevo |
+
+`state` de un aparato: `update`, `current`, `restart`, `shutdown` o `activate`. `watch` escribe el trabajo entero en cada línea: `state` (`running`, `done`,
+`failed`, `cancelled`), `step` (`prepare`, `download`, `install`), `progress` de 0 a 1, `request` (lo que tiene que hacer el usuario) y, si falla, `error`:
+una palabra que la página traduce, con el texto original en `detail`. fwupd no contesta mientras escribe: por eso quien pregunta entonces recibe lo último
+que se supo, con `"busy":true`.
+
+Para probar sin aparatos reales, en una máquina virtual: `TestDevices=true` en `/etc/fwupd/fwupd.conf` añade una cámara falsa. Nunca en un equipo de verdad.
+
 ## Comprobar
 
 ```bash

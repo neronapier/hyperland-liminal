@@ -285,7 +285,7 @@ fn fill(template: &str, colors: &[(String, String)]) -> String {
 
 /// Recolours open terminals and kitty.
 pub fn apply_terminals() -> Res {
-    if shell_config().is_file() && setting("appearance.wallpaperTheming.enableTerminal") != Some(true.into()) {
+    if !super::wallpaper::enabled("appearance.wallpaperTheming.enableTerminal") {
         return Ok(());
     }
     let colors = load_scss();

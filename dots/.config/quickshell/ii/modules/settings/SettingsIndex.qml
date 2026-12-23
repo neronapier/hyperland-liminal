@@ -49,6 +49,9 @@ Singleton {
                 { id: "games", icon: "sports_esports", name: Translation.tr("Games"), file: "system/GamesPage.qml",
                     words: Translation.tr("graphics card driver nvidia amd steam proton gamepad play"),
                     entries: [[Translation.tr("Graphics card"), "card"], [Translation.tr("NVIDIA driver"), "card"], ["Steam", "play"], [Translation.tr("Controllers"), "controllers"], [Translation.tr("Less delay in full screen"), "delay"]] },
+                { id: "firmware", icon: "memory", name: Translation.tr("Firmware"), file: "system/FirmwarePage.qml",
+                    words: Translation.tr("bios uefi board update motherboard disk dock accessory fwupd lvfs"),
+                    entries: [[Translation.tr("Update the BIOS"), "devices"], [Translation.tr("Send how the updates went"), "privacy"]] },
                 { id: "storage", icon: "hard_drive", name: Translation.tr("Storage"), file: "system/StoragePage.qml",
                     words: Translation.tr("disk space cache trash clean encryption password recovery key"), entries: [[Translation.tr("Free up space"), "clean"], [Translation.tr("Disks"), "disks"], [Translation.tr("Disk encryption"), "encryption"], [Translation.tr("Recovery key"), "encryption"]] },
                 { id: "backup", icon: "settings_backup_restore", name: Translation.tr("Backups"), file: "system/BackupPage.qml",
@@ -86,7 +89,7 @@ Singleton {
     readonly property var pages: groups.reduce((all, g) => all.concat(g.pages), [])
 
     function plain(text: string): string {
-        return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+        return text.normalize("NFD").replace(/[\u0300-\u036f-]/g, "").toLowerCase();
     }
 
     /** [{page, name, detail, icon, section}], the best ones first. */

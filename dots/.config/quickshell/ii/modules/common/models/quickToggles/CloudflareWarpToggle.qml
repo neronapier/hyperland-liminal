@@ -31,7 +31,7 @@ QuickToggleModel {
                 Quickshell.execDetached(["notify-send", 
                     Translation.tr("Cloudflare WARP"), 
                     Translation.tr("Connection failed. Please inspect manually with the <tt>warp-cli</tt> command")
-                    , "-a", "Shell"
+                    , "-a", "Umbra"
                 ])
             }
         }
@@ -48,7 +48,7 @@ QuickToggleModel {
                 Quickshell.execDetached(["notify-send", 
                     Translation.tr("Cloudflare WARP"), 
                     Translation.tr("Registration failed. Please inspect manually with the <tt>warp-cli</tt> command"),
-                    "-a", "Shell"
+                    "-a", "Umbra"
                 ])
             }
         }
@@ -57,7 +57,7 @@ QuickToggleModel {
     Process {
         id: fetchActiveState
         running: true
-        command: ["bash", "-c", "warp-cli status"]
+        command: ["warp-cli", "status"]
         stdout: StdioCollector {
             id: warpStatusCollector
             onStreamFinished: {

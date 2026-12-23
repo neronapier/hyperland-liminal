@@ -5,10 +5,10 @@ if is_file_exists(HOME .. "/.config/hypr/custom/variables.lua") then
 end
 migrate_app_variables()
 
-local qsIpcCall = "qs -c $qsConfig ipc call"
-local qsIsAlive = qsIpcCall .. " TEST_ALIVE"
+-- What a shortcut does if the shell does not answer. If it does, it already attends to the same keys through `hl.dsp.global`
+local function without_shell(what) return hl.dsp.exec_cmd("liminal key " .. what) end
 
-local searchToggle = hl.dsp.exec_cmd(qsIpcCall .. " search toggle || pkill fuzzel || fuzzel")
+local searchToggle = without_shell("search")
 hl.bind("SUPER + SUPER_L", searchToggle,
     { release = true, description = "Shell: Toggle search" })
 hl.bind("SUPER + SUPER_R", searchToggle, { release = true })
@@ -36,14 +36,14 @@ hl.bind("SUPER + M", hl.dsp.global("quickshell:mediaControlsToggle"), { descript
 hl.bind("SUPER + G", hl.dsp.global("quickshell:overlayToggle"), { description = "Shell: Toggle widget overlay" })
 hl.bind("CTRL + ALT + Delete", hl.dsp.global("quickshell:sessionToggle"), { description = "Shell: Toggle session menu" })
 hl.bind("SUPER + J", hl.dsp.global("quickshell:barToggle"), { description = "Shell: Toggle bar" })
-hl.bind("CTRL + ALT + Delete", hl.dsp.exec_cmd(qsIsAlive .. " || pkill wlogout || wlogout -p layer-shell"))
+hl.bind("CTRL + ALT + Delete", without_shell("session"))
 hl.bind("SUPER + SHIFT + F1", hl.dsp.exec_cmd("qs -n -p $HOME/.config/quickshell/$qsConfig/welcome.qml"),
     { description = "Shell: Open the welcome window" })
 hl.bind("SHIFT + SUPER + ALT + Slash", hl.dsp.exec_cmd("qs -n -p $HOME/.config/quickshell/$qsConfig/welcome.qml"))
 
-hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd(qsIpcCall .. " brightness increment || brightnessctl s 5%+"),
+hl.bind("XF86MonBrightnessUp", without_shell("brightness-up"),
     { locked = true, repeating = true })
-hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd(qsIpcCall .. " brightness decrement || brightnessctl s 5%-"),
+hl.bind("XF86MonBrightnessDown", without_shell("brightness-down"),
     { locked = true, repeating = true })
 hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 2%+ -l 1.5"),
     { locked = true, repeating = true })
@@ -56,57 +56,43 @@ hl.bind("CTRL + SUPER + ALT + T", hl.dsp.global("quickshell:wallpaperSelectorRan
     { description = "Shell: Random wallpaper" })
 hl.bind("CTRL + SUPER + SHIFT + D", hl.dsp.global("quickshell:toggleLightDark"),
     { description = "Shell: Toggle light/dark mode" })
-hl.bind("CTRL + SUPER + T", hl.dsp.exec_cmd(qsIsAlive .. " || liminal wallpaper"))
-hl.bind("CTRL + SUPER + R", hl.dsp.exec_cmd("killall ydotool qs quickshell; qs -c $qsConfig &"),
+hl.bind("CTRL + SUPER + T", without_shell("wallpaper"))
+hl.bind("CTRL + SUPER + R", without_shell("restart"),
     { description = "Shell: Restart widgets" })
 hl.bind("CTRL + SUPER + P", hl.dsp.global("quickshell:panelFamilyCycle"), { description = "Shell: Cycle panel family" })
 
 --##! Utilities
 --# Screenshot, Record, OCR, Color picker, Clipboard history
-hl.bind("SUPER + V", hl.dsp.exec_cmd(
-        qsIsAlive .. " || pkill fuzzel || { sel=$(cliphist list | fuzzel --match-mode fzf --dmenu) && printf '%s' \"$sel\" | cliphist decode | wl-copy; }"),
+hl.bind("SUPER + V", without_shell("clipboard"),
     { description = "Utilities: Clipboard history >> clipboard" })
-hl.bind("SUPER + Period", hl.dsp.exec_cmd(
-        qsIsAlive .. " || pkill fuzzel || liminal emoji copy"),
+hl.bind("SUPER + Period", without_shell("emoji"),
     { description = "Utilities: Emoji >> clipboard" })
 hl.bind("SUPER + SHIFT + S", hl.dsp.global("quickshell:regionScreenshot"), { description = "Utilities: Screen snip" })
-hl.bind("SUPER + SHIFT + S",
-    hl.dsp.exec_cmd(qsIsAlive .. " || pidof slurp || { " ..
-        -- Like `hyprshot --freeze`, which empties the clipboard when cancelled
-        "hyprpicker -r -z & sleep 0.2; region=$(slurp $SLURP_ARGS) && grim -l 1 -g \"$region\" - | wl-copy; kill $!; }"))
+hl.bind("SUPER + SHIFT + S", without_shell("copy"))
 hl.bind("SUPER + SHIFT + A", hl.dsp.global("quickshell:regionSearch"), { description = "Utilities: Google Lens" })
-hl.bind("SUPER + SHIFT + A", hl.dsp.exec_cmd(qsIsAlive .. " || pidof slurp || liminal snip-search"))
+hl.bind("SUPER + SHIFT + A", without_shell("search-region"))
 --# OCR
 hl.bind("SUPER + SHIFT + X", hl.dsp.global("quickshell:regionOcr"),
     { description = "Utilities: Character recognition >> clipboard" })
 hl.bind("SUPER + SHIFT + T", hl.dsp.global("quickshell:screenTranslate"),
     { description = "Utilities: Translate screen content" })
--- The braces matter: `||` and `&&` have the same precedence, so without them the end always runs and empties the clipboard
-hl.bind("SUPER + SHIFT + X", hl.dsp.exec_cmd(qsIsAlive .. " || pidof slurp || { " ..
-    "grim -l 0 -g \"$(slurp $SLURP_ARGS)\" $XDG_RUNTIME_DIR/umbra-ocr.png && " ..
-    "tesseract $XDG_RUNTIME_DIR/umbra-ocr.png stdout -l \"$(tesseract --list-langs | awk 'NR>1{print $1}' | paste -sd+)\" | wl-copy; " ..
-    "rm -f $XDG_RUNTIME_DIR/umbra-ocr.png; }"))
+hl.bind("SUPER + SHIFT + X", without_shell("text"))
 --# Color picker
-hl.bind("SUPER + SHIFT + C", hl.dsp.exec_cmd("hyprpicker -a"),
+hl.bind("SUPER + SHIFT + C", hl.dsp.exec_cmd("liminal pick-color"),
     { description = "Utilities: Pick color #RRGGBB >> clipboard" })
 --# Recording stuff
 hl.bind("SUPER + SHIFT + R", hl.dsp.global("quickshell:regionRecord"),
     { locked = true, description = "Utilities: Record region (no sound)" })
-hl.bind("SUPER + SHIFT + R", hl.dsp.exec_cmd(qsIsAlive .. " || pidof slurp || liminal record"), { locked = true })
+hl.bind("SUPER + SHIFT + R", without_shell("record"), { locked = true })
 hl.bind("SUPER + ALT + R", hl.dsp.global("quickshell:regionRecord"), { locked = true })
-hl.bind("SUPER + ALT + R", hl.dsp.exec_cmd(qsIsAlive .. " || pidof slurp || liminal record"), { locked = true })
+hl.bind("SUPER + ALT + R", without_shell("record"), { locked = true })
 hl.bind("CTRL + ALT + R", hl.dsp.exec_cmd("liminal record --fullscreen"), { locked = true })
 hl.bind("SUPER + SHIFT + ALT + R", hl.dsp.exec_cmd("liminal record --fullscreen --sound"),
     { locked = true, description = "Utilities: Record screen (with sound)" })
 --# Fullscreen screenshot
-local grimhyprctl = "grim -o \"$(hyprctl activeworkspace -j | jq -r '.monitor')\""
-hl.bind("Print", hl.dsp.exec_cmd(grimhyprctl .. " -l 1 - | wl-copy"),
-    { locked = true, description = "Utilities: Screenshot >> clipboard" })
-hl.bind("CTRL + Print", hl.dsp.exec_cmd(
-    "mkdir -p $(xdg-user-dir PICTURES)/Screenshots && " ..
-    grimhyprctl .. " $(xdg-user-dir PICTURES)/Screenshots/Screenshot_\"$(date '+%Y-%m-%d_%H.%M.%S')\".png"
-), { locked = true, non_consuming = true, description = "Utilities: Screenshot >> clipboard & file" })
-hl.bind("CTRL + Print", hl.dsp.exec_cmd(grimhyprctl .. " -l 1 - | wl-copy"), { locked = true, non_consuming = true })
+hl.bind("Print", hl.dsp.exec_cmd("liminal shot"), { locked = true, description = "Utilities: Screenshot >> clipboard" })
+hl.bind("CTRL + Print", hl.dsp.exec_cmd("liminal shot --save"),
+    { locked = true, non_consuming = true, description = "Utilities: Screenshot >> clipboard & file" })
 --# AI
 hl.bind("SUPER + SHIFT + ALT + mouse:273", hl.dsp.exec_cmd("liminal ai primary-buffer"),
     { description = "Utilities: Generate AI summary for selected text" })
@@ -134,8 +120,7 @@ hl.bind("SUPER + code:82", function() zoomfunction(-0.3) end, { repeating = true
 hl.bind("SUPER + code:86", function() zoomfunction(0.3) end, { repeating = true })
 
 --##! Media
-local mediaNextCommand =
-"playerctl next || playerctl position `bc <<< \"100 * $(playerctl metadata mpris:length) / 1000000 / 100\"`"
+local mediaNextCommand = "liminal music next"
 hl.bind("SUPER + SHIFT + N", hl.dsp.exec_cmd(mediaNextCommand), { locked = true, description = "Media: Next track" })
 hl.bind("XF86AudioNext", hl.dsp.exec_cmd(mediaNextCommand), { locked = true })
 hl.bind("XF86AudioPrev", hl.dsp.exec_cmd("playerctl previous"), { locked = true })
@@ -181,13 +166,8 @@ for i = 1, 4 do
         { description = "Window: Move " .. arrowkey[i] })
 end
 
-hl.bind("ALT + F4",
-    function()
-        hl.exec_cmd(
-            "notify-send \"Wrong close keybind\" \"Super+Q to close. Use Alt+F4 for Windows VMs\" -a Hyprland")
-    end,
-    { non_consuming = true })
 hl.bind("SUPER + Q", hl.dsp.window.close(), { description = "Window: Close" })
+hl.bind("ALT + F4", hl.dsp.window.close(), { description = "Window: Close" })
 hl.bind("SUPER + SHIFT + ALT + Q", hl.dsp.exec_cmd("hyprctl kill"), { description = "Window: Forcefully zap a window" })
 
 --# Window split ratio
@@ -318,37 +298,24 @@ hl.define_submap("virtual-machine", function()
         local currentsubmap = hl.get_current_submap()
         if currentsubmap == "virtual-machine" then
             hl.dispatch(hl.dsp.exec_cmd(
-                "notify-send 'Exited Virtual Machine submap' 'Keybinds re-enabled' -a 'Hyprland'"))
+                "liminal notify 'Shortcuts on again' 'You left the mode for virtual machines.'"))
             hl.dispatch(hl.dsp.submap("reset"))
         elseif currentsubmap == "" then
             hl.dispatch(hl.dsp.exec_cmd(
-                "notify-send 'Entered Virtual Machine submap' 'Keybinds disabled. hit SUPER+ALT+F1 to escape' -a 'Hyprland'"))
+                "liminal notify 'Shortcuts off' 'All the keys go to the virtual machine. Super + Alt + F1 turns the shortcuts on again.'"))
             hl.dispatch(hl.dsp.submap("virtual-machine"))
         end
     end, { submap_universal = true })
 end)
 
 
---#!
---# Testing
-hl.bind("SUPER + ALT + F11",
-    hl.dsp.exec_cmd(
-        "bash -c 'RANDOM_IMAGE=$(find ~/Pictures -type f | shuf -n 1); ACTION=$(notify-send \"Test notification with body image\" \"This notification should contain your user account <b>image</b> and <a href=\\\"https://discord.com/app\\\">Discord</a> <b>icon</b>. Oh and here is a random image in your Pictures folder: <img src=\\\"$RANDOM_IMAGE\\\" alt=\\\"Testing image\\\"/>\" -a \"Hyprland\" -p -h \"string:image-path:/var/lib/AccountsService/icons/$USER\" -t 6000 -i \"discord\" -A \"openImage=Profile image\" -A \"action2=Open the random image\" -A \"action3=Useless button\"); [[ $ACTION == *openImage ]] && xdg-open \"/var/lib/AccountsService/icons/$USER\"; [[ $ACTION == *action2 ]] && xdg-open \"$RANDOM_IMAGE\"'")
-) -- # [hidden]
-hl.bind("SUPER + ALT + F12",
-    hl.dsp.exec_cmd(
-        "bash -c 'RANDOM_IMAGE=$(find ~/Pictures -type f | shuf -n 1); ACTION=$(notify-send \"Test notification\" \"This notification should contain a random image in your <b>Pictures</b> folder and <a href=\\\"https://discord.com/app\\\">Discord</a> <b>icon</b>.\n<i>Flick right to dismiss!</i>\" -a \"Discord (fake)\" -p -h \"string:image-path:$RANDOM_IMAGE\" -t 6000 -i \"discord\" -A \"openImage=Profile image\" -A \"action2=Useless button\"); [[ $ACTION == *openImage ]] && xdg-open \"/var/lib/AccountsService/icons/$USER\"'")
-)                                                                                                        -- # [hidden]
-hl.bind("SUPER + ALT + Equal",
-    hl.dsp.exec_cmd("notify-send 'Urgent notification' 'Ah hell no' -u critical -a 'Hyprland keybind'")) -- # [hidden]
-
 --##! Session
 hl.bind("SUPER + L", hl.dsp.exec_cmd("loginctl lock-session"), { description = "Session: Lock" })
-hl.bind("SUPER + SHIFT + L", hl.dsp.exec_cmd("systemctl suspend || loginctl suspend"),
+hl.bind("SUPER + SHIFT + L", hl.dsp.exec_cmd("liminal session suspend"),
     { locked = true, description = "Session: Sleep" }) -- Sleep
--- hl.bind("switch:on:Lid Switch", hl.dsp.exec_cmd("systemctl suspend || loginctl suspend"), {locked = true} ) -- # [hidden] Suspend when laptop lid is closed, uncomment if for whatever reason it's not the default behavior
+-- hl.bind("switch:on:Lid Switch", hl.dsp.exec_cmd("liminal session suspend"), {locked = true} ) -- # [hidden] Suspend when laptop lid is closed, uncomment if for whatever reason it's not the default behavior
 
-hl.bind("CTRL + SHIFT + ALT + SUPER + Delete", hl.dsp.exec_cmd("liminal apps guard && (systemctl poweroff --no-wall || loginctl poweroff)"),
+hl.bind("CTRL + SHIFT + ALT + SUPER + Delete", hl.dsp.exec_cmd("liminal session poweroff"),
     { description = "Session: Shut down" }) -- # [hidden] Power off
 
 

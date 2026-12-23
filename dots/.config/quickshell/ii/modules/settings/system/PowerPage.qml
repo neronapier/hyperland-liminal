@@ -43,6 +43,7 @@ SettingPage {
         case "filesystem": return Translation.tr("The disk of the system uses a format in which the memory can't be saved");
         case "copy": return Translation.tr("You have gone back to a copy of the system: restart first");
         case "restart": return Translation.tr("The system has been updated: restart before hibernating");
+        case "pending": return Translation.tr("Restart the computer to finish turning it on");
         case "space": return Translation.tr("It needs %1 of the disk, with some space to spare, and there is %2 free").arg(root.size(h.size)).arg(root.size(h.free));
         case "memory": return Translation.tr("There is too much open for now. Close some program to hibernate.");
         }

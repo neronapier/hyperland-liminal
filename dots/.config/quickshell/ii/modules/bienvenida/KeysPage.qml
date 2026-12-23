@@ -59,6 +59,8 @@ ColumnLayout {
                 StyledText {
                     Layout.fillWidth: true
                     text: line.modelData.name
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
                     elide: Text.ElideRight
                     color: Appearance.colors.colOnSurface
                 }

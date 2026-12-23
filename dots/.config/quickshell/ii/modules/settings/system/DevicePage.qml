@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import qs.modules.common
+import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.services
 
@@ -43,7 +44,7 @@ SettingPage {
                 { icon: "deployed_code", name: Translation.tr("System"), text: root.info.system },
                 { icon: "laptop_windows", name: Translation.tr("Model"), text: root.info.model },
                 { icon: "memory", name: Translation.tr("Processor"), text: root.info.processor },
-                { icon: "memory_alt", name: Translation.tr("Memory"), text: root.info.memory ? `${(root.info.memory / 1073741824).toLocaleString(Qt.locale(), "f", 1)} GiB` : "" },
+                { icon: "memory_alt", name: Translation.tr("Memory"), text: root.info.memory ? `${StringUtils.decimal(root.info.memory / 1073741824)} GB` : "" },
                 { icon: "developer_board", name: Translation.tr("Graphics"), text: (root.info.graphics ?? []).join("\n") }
             ].filter(r => r.text)
             SettingRow {

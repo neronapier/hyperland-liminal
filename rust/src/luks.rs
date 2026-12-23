@@ -16,8 +16,8 @@ use std::{
 
 type Res<T = ()> = Result<T, String>;
 
-/// Same letters and token as `systemd-cryptenroll --recovery-key`: they are in the same place in almost every Latin keyboard, and
-/// systemd accepts the key at startup in capitals or without its dashes.
+/// Same letters and token as `systemd-cryptenroll --recovery-key`: they are in the same place in almost every Latin keyboard.
+/// At startup the key is only accepted as it was shown; here capitals and missing dashes are forgiven.
 const LETTERS: &[u8; 16] = b"cbdefghijklnrtuv";
 const RECOVERY: &str = "systemd-recovery";
 /// One that its owner has not confirmed yet. The next change removes it.
@@ -233,12 +233,12 @@ pub fn enrol(device: &str, password: &str, recovery: &str) -> Res {
     mark(device, &slot, RECOVERY)
 }
 
-/// Those that a key opens. The first one is the system, and the key has to be its own.
-fn opened(devices: &[String], key: &str) -> Res<Vec<String>> {
+/// Those that a key opens, and with which slot. The first one is the system, and the key has to be its own.
+fn opened(devices: &[String], key: &str) -> Res<Vec<(String, String)>> {
     let mut out = vec![];
     for (i, d) in devices.iter().enumerate() {
         match slot_of(d, key)? {
-            Some(_) => out.push(d.clone()),
+            Some(slot) => out.push((d.clone(), slot)),
             None if i == 0 => return Err(WRONG.into()),
             None => {}
         }
@@ -257,17 +257,16 @@ pub fn change_password(devices: &[String], current: &str, new: &str) -> Res<usiz
         return Err("la contraseña nueva tiene que ser distinta".into());
     }
     let mut old = vec![];
-    for d in opened(devices, current)? {
+    for (d, own) in opened(devices, current)? {
         let header = Header::read(&d)?;
-        let own = slot_of(&d, current)?.ok_or(WRONG)?;
         let typed: Vec<String> = header.passwords().into_iter().cloned().collect();
         // With the recovery key, the one to be replaced is the forgotten one, if there is no doubt about which it is.
-        let gone = if typed.contains(&own) { Some(own) } else { typed.first().filter(|_| typed.len() == 1).cloned() };
-        old.push((d, gone));
+        let gone = if typed.contains(&own) { Some(own.clone()) } else { typed.first().filter(|_| typed.len() == 1).cloned() };
+        old.push((d, own, gone));
     }
     let mut change = vec![];
-    for (d, gone) in old {
-        let slot = match slot_of(&d, new)? {
+    for (d, own, gone) in old {
+        let slot = match slot_but(&d, new, Some(&own))? {
             Some(s) => s,
             None => add(&d, current, new, false)?,
         };
@@ -296,7 +295,7 @@ impl Recovery {
     pub fn begin(devices: &[String], current: &str) -> Res<Self> {
         let current = tidy(current);
         let mut r = Recovery { key: recovery_key()?, current, slots: vec![] };
-        for d in opened(devices, &r.current)? {
+        for (d, _) in opened(devices, &r.current)? {
             let added = sweep(&d, PENDING, None, &r.current).and_then(|()| add(&d, &r.current, &r.key, true));
             let marked = added.and_then(|slot| {
                 r.slots.push((d.clone(), slot.clone()));

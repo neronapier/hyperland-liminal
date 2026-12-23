@@ -86,7 +86,7 @@ Column {
         "Return": Translation.tr("Enter"),
         "Period": ".",
         "Minus": "-",
-        "Equal": "=",
+        "Equal": /^(es|latam|pt|it|de|ch|at|no|se|fi|dk|is)/.test(HyprlandXkb.currentLayoutCode) ? "+" : "=", // There, = needs Shift and + has its key
         "Space": Translation.tr("Space"),
         "Print": Translation.tr("Print Screen"),
         "Delete": Translation.tr("Delete key"),
@@ -141,7 +141,7 @@ Column {
         const key = bind.key;
         if (key.includes("mouse") || key.includes("page")) return false;
         // Contains non-1 number
-        if (/\d/.test(key) && !key.includes("1")) return true;
+        if (/\d/.test(key) && !key.includes("1") && !/^F\d/.test(key)) return true;
         // Contains non-left direction
         if (/^(right|up|down)\b/i.test(key)) return true;
         return false;
@@ -155,7 +155,7 @@ Column {
     function transformKey(key) {
         const replaced = root.keySubstitutions[key] || key;
         const denumbered = replaced === "1" ? "1 … 0" : replaced;
-        const dedirectioned = denumbered.replace("Left", root.categoryName === "Workspace" ? "← →" : "← ↑ ↓ →");
+        const dedirectioned = denumbered.replace(/^Left$/, root.categoryName === "Workspace" ? "← →" : "← ↑ ↓ →");
         return dedirectioned;
     }
 

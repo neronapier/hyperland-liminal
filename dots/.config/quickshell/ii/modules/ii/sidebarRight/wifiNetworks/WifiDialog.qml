@@ -2,6 +2,7 @@ import qs
 import qs.services
 import qs.services.network
 import qs.modules.common
+import qs.modules.common.functions
 import qs.modules.common.widgets
 import QtQuick
 import QtQuick.Layouts
@@ -44,13 +45,26 @@ WindowDialog {
             wifiNetwork: modelData
             width: ListView.view.width
         }
+
+        StyledText {
+            anchors.centerIn: parent
+            width: parent.width - 80
+            visible: parent.count === 0
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            color: Appearance.colors.colSubtext
+            text: !Network.wifiPresent ? Translation.tr("This computer has no Wi-Fi card")
+                : !Network.wifiEnabled ? Translation.tr("Wi-Fi is off")
+                : Network.wifiScanning ? Translation.tr("Searching for networks…")
+                : Translation.tr("No networks nearby. Move closer to the router and search again.")
+        }
     }
     WindowDialogSeparator {}
     WindowDialogButtonRow {
         DialogButton {
             buttonText: Translation.tr("Details")
             onClicked: {
-                Quickshell.execDetached(["bash", "-c", `${Network.ethernet ? Config.options.apps.networkEthernet : Config.options.apps.network}`]);
+                UserOrder.run(Network.ethernet ? Config.options.apps.networkEthernet : Config.options.apps.network);
                 GlobalStates.sidebarRightOpen = false;
             }
         }

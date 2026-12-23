@@ -36,7 +36,7 @@ ColumnLayout {
             height: width * 0.392
             zones: root.zones.filter(z => z.lat !== undefined && z.key !== "UTC")
             zone: Setup.zoneInfo
-            onChosen: key => Setup.zone = key
+            onChosen: key => Setup.chooseZone(key)
         }
     }
 
@@ -55,7 +55,7 @@ ColumnLayout {
             value: root.region
             onChosen: key => {
                 if (key !== root.region)
-                    Setup.zone = root.zones.find(z => root.split(z.key) === key).key;
+                    Setup.chooseZone(root.zones.find(z => root.split(z.key) === key).key);
             }
         }
         StyledText {
@@ -68,7 +68,7 @@ ColumnLayout {
             Layout.preferredWidth: 1
             options: root.zones.filter(z => root.split(z.key) === root.region).map(z => ({ key: z.key, name: Setup.cityName(z.key) })).sort((a, b) => a.name.localeCompare(b.name))
             value: Setup.zone
-            onChosen: key => Setup.zone = key
+            onChosen: key => Setup.chooseZone(key)
         }
     }
 
@@ -116,7 +116,10 @@ ColumnLayout {
         }
         width: 480
         icon: what === "locale" ? "translate" : "calendar_month"
-        onAccepted: Setup[what] = value
+        onAccepted: {
+            Setup.localeChosen = true;
+            Setup[what] = value;
+        }
         onOpened: list.focusList()
 
         PickList {

@@ -60,7 +60,7 @@ WindowDialog {
         DialogButton {
             buttonText: Translation.tr("Details")
             onClicked: {
-                Quickshell.execDetached(["bash", "-c", `${Config.options.apps.bluetooth}`]);
+                UserOrder.run(Config.options.apps.bluetooth);
                 GlobalStates.sidebarRightOpen = false;
             }
         }

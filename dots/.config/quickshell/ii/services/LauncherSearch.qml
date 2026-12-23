@@ -3,6 +3,7 @@ pragma Singleton
 import qs.modules.common
 import qs.modules.common.models
 import qs.modules.common.functions
+import qs.modules.settings
 import QtQuick
 import Qt.labs.folderlistmodel
 import Quickshell
@@ -13,6 +14,12 @@ Singleton {
     id: root
 
     property string query: ""
+    onQueryChanged: {
+        root.foundFiles = [];
+        root.isProgram = false;
+        filesTimer.restart();
+        nonAppResultsTimer.restart();
+    }
 
     function ensurePrefix(prefix) {
         if ([Config.options.search.prefix.action, Config.options.search.prefix.app, Config.options.search.prefix.clipboard, Config.options.search.prefix.emojis, Config.options.search.prefix.math, Config.options.search.prefix.shellCommand, Config.options.search.prefix.webSearch,].some(i => root.query.startsWith(i))) {
@@ -91,7 +98,7 @@ Singleton {
             execute: args => {
                 if (!/^(\d+)/.test(args.trim())) {
                     // Invalid if doesn't start with numbers
-                    Quickshell.execDetached(["notify-send", Translation.tr("Superpaste"), Translation.tr("Usage: <tt>%1superpaste NUM_OF_ENTRIES[i]</tt>\nSupply <tt>i</tt> when you want images\nExamples:\n<tt>%1superpaste 4i</tt> for the last 4 images\n<tt>%1superpaste 7</tt> for the last 7 entries").arg(Config.options.search.prefix.action), "-a", "Shell"]);
+                    Quickshell.execDetached(["notify-send", Translation.tr("Superpaste"), Translation.tr("Usage: <tt>%1superpaste NUM_OF_ENTRIES[i]</tt>\nSupply <tt>i</tt> when you want images\nExamples:\n<tt>%1superpaste 4i</tt> for the last 4 images\n<tt>%1superpaste 7</tt> for the last 7 entries").arg(Config.options.search.prefix.action), "-a", "Umbra"]);
                     return;
                 }
                 const syntaxMatch = /^(?:(\d+)(i)?)/.exec(args.trim());
@@ -124,6 +131,9 @@ Singleton {
     property var allActions: searchActions.concat(userActionScripts)
 
     property string mathResult: ""
+    property var foundFiles: []
+    property bool isProgram: false // The first word is a program that exists
+    readonly property var fileSymbols: ({ folder: "folder", image: "image", video: "movie", audio: "music_note", pdf: "picture_as_pdf", archive: "folder_zip", doc: "description", sheet: "table_chart", slides: "slideshow", book: "menu_book", text: "notes", code: "code" })
     property bool clipboardWorkSafetyActive: {
         const enabled = Config.options.workSafety.enable.clipboard;
         const sensitiveNetwork = (StringUtils.stringListContainsSubstring(Network.networkName.toLowerCase(), Config.options.workSafety.triggerCondition.networkNameKeywords));
@@ -145,13 +155,48 @@ Singleton {
             if (expr.startsWith(Config.options.search.prefix.math)) {
                 expr = expr.slice(Config.options.search.prefix.math.length);
             }
-            mathProc.calculateExpression(expr);
+            root.mathResult = "";
+            // Without a number it is a word, and qalc makes units and constants of its letters
+            if (/\d/.test(expr))
+                mathProc.calculateExpression(expr);
+        }
+    }
+
+    Timer {
+        id: filesTimer
+        interval: 150
+        onTriggered: {
+            const q = root.query.trim();
+            filesProc.running = false;
+            // The ones that start with a symbol ask for something else
+            if (q.length < 3 || !/^[\w\u0080-\uffff]/.test(q)) return;
+            programProc.running = false;
+            programProc.command = ["liminal", "apps", "exists", "--", q.split(/\s/)[0]];
+            programProc.running = true;
+            filesProc.command = ["liminal", "files", "find", "--", q];
+            filesProc.running = true;
+        }
+    }
+
+    Process {
+        id: programProc
+        onExited: code => root.isProgram = code === 0
+    }
+
+    Process {
+        id: filesProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    root.foundFiles = JSON.parse(this.text);
+                } catch (e) {} // Stopped halfway: another search has started
+            }
         }
     }
 
     Process {
         id: mathProc
-        property list<string> baseCommand: ["qalc", "-t"]
+        property list<string> baseCommand: ["liminal", "calc", "--"]
         function calculateExpression(expression) {
             mathProc.running = false;
             mathProc.command = baseCommand.concat(expression);
@@ -159,7 +204,7 @@ Singleton {
         }
         stdout: SplitParser {
             onRead: data => {
-                root.mathResult = data;
+                root.mathResult = data.replace(/\./g, Qt.locale().decimalPoint);
             }
         }
     }
@@ -180,10 +225,11 @@ Singleton {
                 if (mightBlurImage) {
                     shouldBlurImage = shouldBlurImage && (root.containsUnsafeLink(array[index - 1]) || root.containsUnsafeLink(array[index + 1]));
                 }
+                const imageSize = Cliphist.entryIsImage(entry) ? entry.match(/(\d+)x(\d+)[^x]*$/) : null;
                 const type = `#${entry.match(/^\s*(\S+)/)?.[1] || ""}`;
                 return resultComp.createObject(null, {
                     rawValue: entry,
-                    name: StringUtils.cleanCliphistEntry(entry),
+                    name: imageSize ? `${Translation.tr("Image")} · ${imageSize[1]} × ${imageSize[2]}` : StringUtils.cleanCliphistEntry(entry),
                     verb: "",
                     type: type,
                     execute: () => {
@@ -227,7 +273,6 @@ Singleton {
         }
 
         ////////////////// Init ///////////////////
-        nonAppResultsTimer.restart();
         const mathResultObject = resultComp.createObject(null, {
             name: root.mathResult,
             verb: Translation.tr("Copy"),
@@ -250,10 +295,8 @@ Singleton {
                 execute: () => {
                     if (!entry.runInTerminal)
                         entry.execute();
-                    else {
-                        // Probably needs more proper escaping, but this will do for now
-                        Quickshell.execDetached(["bash", '-c', `${Config.options.apps.terminal} -e '${StringUtils.shellSingleQuoteEscape(entry.command.join(' '))}'`]);
-                    }
+                    else
+                        UserOrder.run(Config.options.apps.terminal, ["-e", ...entry.command]);
                 },
                 comment: entry.comment,
                 runInTerminal: entry.runInTerminal,
@@ -267,9 +310,8 @@ Singleton {
                         execute: () => {
                             if (!action.runInTerminal)
                                 action.execute();
-                            else {
-                                Quickshell.execDetached(["bash", '-c', `${Config.options.apps.terminal} -e '${StringUtils.shellSingleQuoteEscape(action.command.join(' '))}'`]);
-                            }
+                            else
+                                UserOrder.run(Config.options.apps.terminal, ["-e", ...action.command]);
                         }
                     });
                 })
@@ -288,7 +330,11 @@ Singleton {
                 if (cleanedCommand.startsWith(Config.options.search.prefix.shellCommand)) {
                     cleanedCommand = cleanedCommand.slice(Config.options.search.prefix.shellCommand.length);
                 }
-                Quickshell.execDetached(["bash", "-c", root.query.startsWith('sudo') ? `${Config.options.apps.terminal} fish -C '${StringUtils.shellSingleQuoteEscape(cleanedCommand)}'` : cleanedCommand]);
+                // It needs a terminal to ask for the password
+                if (cleanedCommand.startsWith("sudo"))
+                    UserOrder.inTerminal(cleanedCommand);
+                else
+                    UserOrder.run(cleanedCommand);
             }
         });
         const webSearchResultObject = resultComp.createObject(null, {
@@ -299,7 +345,7 @@ Singleton {
             iconType: LauncherSearchResult.IconType.Material,
             execute: () => {
                 let query = StringUtils.cleanPrefix(root.query, Config.options.search.prefix.webSearch);
-                let url = Config.options.search.engineBaseUrl + query;
+                let url = Config.options.search.engineBaseUrl + encodeURIComponent(query);
                 for (let site of Config.options.search.excludedSites) {
                     url += ` -site:${site}`;
                 }
@@ -329,7 +375,8 @@ Singleton {
         const startsWithMathPrefix = root.query.startsWith(Config.options.search.prefix.math);
         const startsWithShellCommandPrefix = root.query.startsWith(Config.options.search.prefix.shellCommand);
         const startsWithWebSearchPrefix = root.query.startsWith(Config.options.search.prefix.webSearch);
-        if (startsWithNumber || startsWithMathPrefix) {
+        const hasMathResult = root.mathResult !== "" && /\d/.test(root.query);
+        if ((startsWithNumber || startsWithMathPrefix) && hasMathResult) {
             result.push(mathResultObject);
         } else if (startsWithShellCommandPrefix) {
             result.push(commandResultObject);
@@ -340,14 +387,42 @@ Singleton {
         //////////////// Apps //////////////////
         result = result.concat(appResultObjects);
 
+        /////////////// Settings ///////////////
+        if (/^[a-z\u00c0-\uffff]/i.test(root.query) && root.query.trim().length > 2)
+            result = result.concat(SettingsIndex.search(root.query).slice(0, 4).map(hit => resultComp.createObject(null, {
+                type: [Translation.tr("Settings"), hit.detail].filter(Boolean).join(" · "),
+                name: hit.name,
+                iconName: hit.icon,
+                iconType: LauncherSearchResult.IconType.Material,
+                verb: Translation.tr("Open"),
+                execute: () => Quickshell.execDetached(["liminal", "settings", [hit.page, hit.section].filter(Boolean).join("/")])
+            })));
+
+        //////////////// Files /////////////////
+        result = result.concat(root.foundFiles.map(file => resultComp.createObject(null, {
+            type: [file.d ? Translation.tr("Folder") : Translation.tr("File"), file.p].filter(Boolean).join(" · "),
+            rawValue: file.u,
+            name: file.n,
+            iconName: root.fileSymbols[file.k] ?? "draft",
+            iconType: LauncherSearchResult.IconType.Material,
+            verb: Translation.tr("Open"),
+            execute: () => Quickshell.execDetached(["xdg-open", file.u]), // Through Qt, the portal would ask with which program
+            actions: [resultComp.createObject(null, {
+                name: Translation.tr("Show in folder"),
+                iconName: "folder_open",
+                iconType: LauncherSearchResult.IconType.Material,
+                execute: () => Quickshell.execDetached(["liminal", "files", "open", "--select", "--", file.u])
+            })]
+        })));
+
         ////////// Launcher actions ////////////
         result = result.concat(launcherActionObjects);
 
         /// Math result, command, web search ///
         if (Config.options.search.prefix.showDefaultActionsWithoutPrefix) {
-            if (!startsWithShellCommandPrefix)
+            if (!startsWithShellCommandPrefix && root.isProgram)
                 result.push(commandResultObject);
-            if (!startsWithNumber && !startsWithMathPrefix)
+            if (!startsWithNumber && !startsWithMathPrefix && hasMathResult)
                 result.push(mathResultObject);
             if (!startsWithWebSearchPrefix)
                 result.push(webSearchResultObject);

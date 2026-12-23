@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.modules.common.functions
 import qs.services
 import qs.modules.settings.system
 
@@ -48,7 +49,7 @@ Singleton {
     })
 
     function size(bytes: real): string {
-        return Qt.locale().formattedDataSize(Math.abs(bytes), 1, Locale.DataSizeSIFormat);
+        return StringUtils.size(Math.abs(bytes));
     }
 
     function count(n: int, one: string, many: string): string {

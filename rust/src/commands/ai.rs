@@ -1,5 +1,5 @@
 //! Small AI helpers: Gemini for translations and wallpaper categories, Ollama for local models.
-use super::{i18n, keyring};
+use super::{files, i18n, keyring};
 use crate::{
     cli::{Args, Command, flag, opt},
     graphics::image_ops,
@@ -7,13 +7,34 @@ use crate::{
 };
 use base64::{Engine, prelude::*};
 use serde_json::{Map, Value, json};
-use std::{env, io::Cursor, path::Path};
+use std::{
+    env,
+    io::{BufRead, BufReader, Cursor, Read, Write},
+    path::Path,
+};
 
 const OLLAMA: &str = "http://localhost:11434";
+
+const GEMINI: &str = "https://generativelanguage.googleapis.com";
 
 const MODEL: &str = "gemini-2.5-flash";
 
 pub const COMMANDS: &[Command] = &[
+    Command {
+        name: "ai chat",
+        about: "Envía la petición de la entrada estándar, en JSON, e imprime la respuesta según llega; la clave, en API_KEY",
+        run: |_| {
+            let mut asked = String::new();
+            // Long conversations, with what the programs have answered in them.
+            std::io::stdin().take(64 << 20).read_to_string(&mut asked).map_err(|e| format!("entrada: {e}"))?;
+            let asked = serde_json::from_str(&asked).map_err(|e| format!("entrada no válida: {e}"))?;
+            let Err(e) = chat(asked, &env::var("API_KEY").unwrap_or_default(), &mut std::io::stdout()) else { return Ok(0) };
+            // As the servers say theirs: it is shown in the conversation.
+            println!("{}", json!({ "error": { "code": "liminal", "message": e } }));
+            Ok(1)
+        },
+        ..Command::BASE
+    },
     Command {
         name: "ai translate",
         args: "<idioma> [modelo]",
@@ -76,7 +97,7 @@ fn pick(arg: Option<&str>, var: &str, default: &str) -> String {
 fn gemini(model: &str, body: &Value) -> Res<String> {
     let secrets: Value = keyring::lookup().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
     let key = secrets["apiKeys"]["gemini"].as_str().filter(|k| !k.is_empty()).ok_or("falta la clave de Gemini")?;
-    let base = pick(None, "LIMINAL_GEMINI_URL", "https://generativelanguage.googleapis.com");
+    let base = pick(None, "LIMINAL_GEMINI_URL", GEMINI);
     let url = format!("{base}/v1beta/models/{model}:generateContent");
     let res = post_json(&url, &[("x-goog-api-key", key)], body, 600)?;
     let text = res["candidates"][0]["content"]["parts"][0]["text"].as_str();
@@ -107,6 +128,60 @@ pub fn categorize(image: &Path, model: Option<&str>, prompt: Option<&str>) -> Re
         }
     });
     gemini(&pick(model, "GEMINI_WALLPAPER_MODEL", MODEL), &body)
+}
+
+/// `{ url, body, auth, file }`. `auth` is the header where the key goes; `file`, one that goes with the last message,
+/// which only Gemini takes.
+fn chat(asked: Value, key: &str, out: &mut impl Write) -> Res {
+    let url = asked["url"].as_str().ok_or("falta la dirección")?;
+    let key = match asked["auth"].as_str() {
+        _ if key.is_empty() => None,
+        Some("x-goog-api-key") => Some(("x-goog-api-key", key.to_owned())),
+        _ => Some(("Authorization", format!("Bearer {key}"))),
+    };
+    let mut body = asked["body"].clone();
+    if let Some(file) = asked["file"].as_str().filter(|f| !f.is_empty()) {
+        let (uri, mime) = upload(Path::new(file), key.as_ref())?;
+        // The interface keeps it with the message, for the next questions.
+        writeln!(out, "{}\n,", json!({ "uploadedFile": { "uri": uri, "mimeType": mime } })).map_err(|e| e.to_string())?;
+        let parts = body["contents"].as_array_mut().and_then(|c| c.last_mut()).and_then(|m| m["parts"].as_array_mut());
+        let part = json!({ "file_data": { "mime_type": mime, "file_uri": uri } });
+        parts.ok_or("no hay ningún mensaje al que añadir el archivo")?.insert(0, part);
+    }
+    // Compressed, it would arrive in big pieces and not word by word.
+    let request = http_unhurried().post(url).header("Accept-Encoding", "identity");
+    let request = key.iter().fold(request, |r, (name, value)| r.header(*name, value));
+    let mut res = request.config().http_status_as_error(false).build().send_json(&body).map_err(net(url))?;
+    let mut lines = BufReader::new(res.body_mut().as_reader());
+    let mut line = vec![];
+    while lines.read_until(b'\n', &mut line).map_err(|e| format!("se ha cortado la respuesta: {e}"))? > 0 {
+        out.write_all(&line).and_then(|()| out.flush()).map_err(|e| e.to_string())?;
+        line.clear();
+    }
+    writeln!(out).map_err(|e| e.to_string())
+}
+
+/// Leaves a file in Gemini and returns its address and type.
+fn upload(file: &Path, key: Option<&(&str, String)>) -> Res<(String, String)> {
+    let data = std::fs::read(file).map_err(|e| fail(file, e))?;
+    let mime = files::type_of(file);
+    let url = format!("{}/upload/v1beta/files", pick(None, "LIMINAL_GEMINI_URL", GEMINI));
+    let ask = |url: &str| key.iter().fold(http(600).post(url), |r, (name, value)| r.header(*name, value));
+    let res = ask(&url)
+        .header("X-Goog-Upload-Protocol", "resumable")
+        .header("X-Goog-Upload-Command", "start")
+        .header("X-Goog-Upload-Header-Content-Length", data.len().to_string())
+        .header("X-Goog-Upload-Header-Content-Type", &mime)
+        .send_json(json!({ "file": { "display_name": "Image" } }))
+        .map_err(net(&url))?;
+    let to = res.headers().get("x-goog-upload-url").and_then(|h| h.to_str().ok()).ok_or("Gemini no ha aceptado el archivo")?;
+    let mut res = ask(to)
+        .header("X-Goog-Upload-Offset", "0")
+        .header("X-Goog-Upload-Command", "upload, finalize")
+        .send(&data[..])
+        .map_err(net(to))?;
+    let uri = read_answer(to, res.body_mut())?["file"]["uri"].as_str().map(str::to_owned);
+    Ok((uri.ok_or("Gemini no ha guardado el archivo")?, mime))
 }
 
 fn translate(a: Args) -> Res<i32> {
@@ -224,15 +299,73 @@ fn primary_buffer(a: Args) -> Res<i32> {
         if e.contains("Connection refused") { "Ollama no está en marcha: inícialo o instálalo".into() } else { e }
     })?;
     let answer = reply["response"].as_str().filter(|r| !r.trim().is_empty()).ok_or("Ollama no devolvió texto")?;
-    let title = if text.chars().count() <= 30 { text } else { "AI Response" };
+    let title = if text.chars().count() <= 30 { text } else { &tr("Answer") };
     // «--»: the selection may start with a dash.
-    quiet("notify-send", &["--app-name=Text selection query", "--expire-time=10000", "--", title, answer]);
+    quiet("notify-send", &["--app-name=Umbra", "--expire-time=10000", "--", title, answer]);
     Ok(0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::{TcpListener, TcpStream};
+
+    /// Reads a request whole: its first line and headers, and its body.
+    fn request(s: &mut TcpStream) -> (String, String) {
+        let mut r = BufReader::new(s);
+        let (mut head, mut long) = (String::new(), 0);
+        loop {
+            let mut line = String::new();
+            r.read_line(&mut line).unwrap();
+            if line.trim().is_empty() {
+                break;
+            }
+            line.to_lowercase().strip_prefix("content-length:").inspect(|n| long = n.trim().parse().unwrap());
+            head += &line.to_lowercase();
+        }
+        let mut body = vec![0; long];
+        r.read_exact(&mut body).unwrap();
+        (head, String::from_utf8(body).unwrap())
+    }
+
+    #[test]
+    fn a_conversation_with_a_file() {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", server.local_addr().unwrap());
+        // SAFETY: no other test reads this variable.
+        unsafe { env::set_var("LIMINAL_GEMINI_URL", &base) };
+        let there = base.clone();
+        let seen = std::thread::spawn(move || {
+            let answers = [
+                format!("X-Goog-Upload-Url: {there}/sube\r\nContent-Length: 0\r\n\r\n"),
+                "Content-Length: 24\r\n\r\n{\"file\":{\"uri\":\"g://1\"}}".into(),
+                "Content-Length: 9\r\n\r\n[{\"a\":1}]".into(),
+            ];
+            answers.map(|a| {
+                let (mut s, _) = server.accept().unwrap();
+                let got = request(&mut s);
+                write!(s, "HTTP/1.1 200 OK\r\nConnection: close\r\n{a}").unwrap();
+                got
+            })
+        });
+        let file = env::temp_dir().join(format!("liminal-ai-{}.png", std::process::id()));
+        std::fs::write(&file, "PNG").unwrap();
+        let asked = json!({
+            "url": format!("{base}/chat"), "auth": "x-goog-api-key", "file": file.to_str(),
+            "body": { "contents": [{ "parts": [{ "text": "¿Qué es $(esto) 'aquí'?" }] }] }
+        });
+        let mut out = vec![];
+        chat(asked, "clave", &mut out).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        assert_eq!(out, "{\"uploadedFile\":{\"uri\":\"g://1\",\"mimeType\":\"image/png\"}}\n,\n[{\"a\":1}]\n");
+        let seen = seen.join().unwrap();
+        assert!(seen.iter().all(|r| r.0.contains("x-goog-api-key: clave")));
+        assert_eq!((seen[1].0.lines().next(), seen[1].1.as_str()), (Some("post /sube http/1.1"), "PNG"));
+        let parts = &serde_json::from_str::<Value>(&seen[2].1).unwrap()["contents"][0]["parts"];
+        assert_eq!(parts[0]["file_data"], json!({ "mime_type": "image/png", "file_uri": "g://1" }));
+        assert_eq!(parts[1]["text"], "¿Qué es $(esto) 'aquí'?");
+    }
 
     #[test]
     fn odd_translations_are_left_out() {

@@ -320,7 +320,6 @@ Singleton {
         }
     }
 
-    property string requestScriptFilePath: `${Directories.runtime}/ai/request.sh`
     property string pendingFilePath: ""
 
     Component.onCompleted: {
@@ -474,7 +473,7 @@ Singleton {
     function addApiKeyAdvice(model) {
         root.addMessage(
             Translation.tr('To set an API key, pass it with the %4 command\n\nTo view the key, pass "get" with the command<br/>\n\n### For %1:\n\n**Link**: %2\n\n%3')
-                .arg(model.name).arg(model.key_get_link).arg(model.key_get_description ?? Translation.tr("<i>No further instruction provided</i>")).arg("/key"), 
+                .arg(model.name).arg(model.key_get_link).arg(Translation.tr(model.key_get_description ?? "<i>No further instruction provided</i>")).arg("/key"), 
             Ai.interfaceRole
         );
     }
@@ -573,13 +572,16 @@ Singleton {
         root.tokenCount.total = -1;
     }
 
-    FileView {
-        id: requesterScriptFile
-    }
-
     Process {
         id: requester
-        property list<string> baseCommand: ["bash"]
+        command: ["liminal", "ai", "chat"]
+        property string request
+        // By its input: arguments have a limit, and are visible to every user in /proc
+        onStarted: {
+            write(request);
+            request = "";
+            stdinEnabled = false;
+        }
         property AiMessageData message
         property ApiStrategy currentStrategy
 
@@ -603,7 +605,7 @@ Singleton {
             requester.currentStrategy.reset(); // Reset strategy state
 
             /* Put API key in environment variable */
-            if (model.requires_key) requester.environment[`${root.apiKeyEnvVarName}`] = root.apiKeys ? (root.apiKeys[model.key_id] ?? "") : ""
+            requester.environment[root.apiKeyEnvVarName] = model.requires_key ? (root.apiKeys?.[model.key_id] ?? "") : "" // Not that of the previous model
 
             /* Build endpoint, request data */
             const endpoint = root.currentApiStrategy.buildEndpoint(model);
@@ -612,10 +614,6 @@ Singleton {
             const data = root.currentApiStrategy.buildRequestData(model, filteredMessageArray, root.systemPrompt, root.temperature, root.tools[model.api_format][root.currentTool], root.pendingFilePath);
             // console.log("[Ai] Request data: ", JSON.stringify(data, null, 2));
 
-            let requestHeaders = {
-                "Content-Type": "application/json",
-            }
-            
             /* Create local message object */
             requester.message = root.aiMessageComponent.createObject(root, {
                 "role": "assistant",
@@ -629,43 +627,19 @@ Singleton {
             root.messageIDs = [...root.messageIDs, id];
             root.messageByID[id] = requester.message;
 
-            /* Build header string for curl */ 
-            let headerString = Object.entries(requestHeaders)
-                .filter(([k, v]) => v && v.length > 0)
-                .map(([k, v]) => `-H '${k}: ${v}'`)
-                .join(' ');
-
-            // console.log("Request headers: ", JSON.stringify(requestHeaders));
-            // console.log("Header string: ", headerString);
-
-            /* Get authorization header from strategy */
-            const authHeader = requester.currentStrategy.buildAuthorizationHeader(root.apiKeyEnvVarName);
-            
-            /* Script shebang */
-            const scriptShebang = "#!/usr/bin/env bash\n";
-
-            /* Create extra setup when there's an attached file */
-            let scriptFileSetupContent = ""
-            if (root.pendingFilePath && root.pendingFilePath.length > 0) {
-                requester.message.localFilePath = root.pendingFilePath;
-                scriptFileSetupContent = requester.currentStrategy.buildScriptFileSetup(root.pendingFilePath);
-                root.pendingFilePath = ""
+            const file = root.pendingFilePath;
+            if (file) {
+                requester.message.localFilePath = file;
+                root.pendingFilePath = "";
             }
 
-            /* Create command string */
-            let scriptRequestContent = ""
-            scriptRequestContent += `curl --no-buffer '${CF.StringUtils.shellSingleQuoteEscape(endpoint)}'`
-                + ` ${headerString}`
-                + (authHeader ? ` ${authHeader}` : "")
-                + ` --data '${CF.StringUtils.shellSingleQuoteEscape(JSON.stringify(data))}'`
-                + "\n"
-            
-            /* Send the request */
-            const scriptContent = requester.currentStrategy.finalizeScriptContent(scriptShebang + scriptFileSetupContent + scriptRequestContent)
-            const shellScriptPath = CF.FileUtils.trimFileProtocol(root.requestScriptFilePath)
-            requesterScriptFile.path = Qt.resolvedUrl(shellScriptPath)
-            requesterScriptFile.setText(scriptContent)
-            requester.command = baseCommand.concat([shellScriptPath]);
+            requester.request = JSON.stringify({
+                url: endpoint,
+                auth: requester.currentStrategy.authHeader,
+                body: data,
+                file: requester.currentStrategy.takesFiles ? file : ""
+            });
+            requester.stdinEnabled = true;
             requester.running = true
         }
 
@@ -720,7 +694,27 @@ Singleton {
     function sendUserMessage(message) {
         if (message.length === 0) return;
         root.addMessage(message, "user");
-        requester.makeRequest();
+        root.answer();
+    }
+
+    property bool waitingForKeys: false
+    function answer() {
+        if (!root.currentModelHasApiKey && !root.apiKeysLoaded) {
+            root.waitingForKeys = true;
+            KeyringStorage.fetchKeyringData();
+            return;
+        }
+        if (root.currentModelHasApiKey) requester.makeRequest();
+        else root.addApiKeyAdvice(root.models[root.currentModelId]);
+    }
+    Connections {
+        target: KeyringStorage
+        enabled: root.waitingForKeys
+        function onFetched() {
+            root.waitingForKeys = false;
+            if (root.currentModelHasApiKey) requester.makeRequest();
+            else root.addApiKeyAdvice(root.models[root.currentModelId]);
+        }
     }
 
     function attachFile(filePath: string) {
@@ -856,7 +850,7 @@ Singleton {
         property string shellCommand: ""
         property AiMessageData message
         property string baseMessageContent: ""
-        command: ["bash", "-c", shellCommand]
+        command: CF.UserOrder.argv(shellCommand)
         stdout: SplitParser {
             onRead: (output) => {
                 commandExecutionProc.message.functionResponse += output + "\n\n";

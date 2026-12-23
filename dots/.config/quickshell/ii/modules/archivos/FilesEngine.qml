@@ -7,6 +7,7 @@ import Quickshell
 import Quickshell.Io
 import qs.services
 import qs.modules.common
+import qs.modules.common.functions
 
 /**
  * Talks with `liminal files serve`, which does all the work. One line of JSON for each request and each event.
@@ -151,13 +152,7 @@ Singleton {
     }
 
     function size(bytes) {
-        const units = ["B", "KB", "MB", "GB", "TB", "PB"];
-        let n = bytes, i = 0;
-        while (n >= 999.5 && i < units.length - 1) {
-            n /= 1000;
-            i++;
-        }
-        return `${n.toLocaleString(Qt.locale(), "f", i === 0 || n >= 99.95 ? 0 : 1)} ${units[i]}`;
+        return StringUtils.size(bytes);
     }
 
     function date(seconds, long) {

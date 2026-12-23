@@ -9,9 +9,11 @@ import QtQuick.Layouts
 DialogListItem {
     id: root
     required property WifiAccessPoint wifiNetwork
-    enabled: !(Network.wifiConnectTarget === root.wifiNetwork && !wifiNetwork?.active)
+    readonly property bool asking: Network.wifiAsking !== "" && Network.wifiAsking === root.wifiNetwork?.ssid
+    readonly property bool joining: Network.wifiJoining !== "" && Network.wifiJoining === root.wifiNetwork?.ssid
+    enabled: !root.joining
 
-    active: (wifiNetwork?.askingPassword || wifiNetwork?.active) ?? false
+    active: (root.asking || root.wifiNetwork?.active) ?? false
     onClicked: {
         Network.connectToWifiNetwork(wifiNetwork);
     }
@@ -42,9 +44,14 @@ DialogListItem {
                 text: root.wifiNetwork?.ssid ?? Translation.tr("Unknown")
                 textFormat: Text.PlainText
             }
+            StyledText {
+                visible: root.joining
+                color: Appearance.colors.colSubtext
+                text: Translation.tr("Connecting…")
+            }
             MaterialSymbol {
-                visible: (root.wifiNetwork?.isSecure || root.wifiNetwork?.active) ?? false
-                text: root.wifiNetwork?.active ? "check" : Network.wifiConnectTarget === root.wifiNetwork ? "settings_ethernet" : "lock"
+                visible: !root.joining && !!(root.wifiNetwork?.isSecure || root.wifiNetwork?.active)
+                text: root.wifiNetwork?.active ? "check" : "lock"
                 iconSize: Appearance.font.pixelSize.larger
                 color: Appearance.colors.colOnSurfaceVariant
             }
@@ -53,7 +60,13 @@ DialogListItem {
         ColumnLayout { // Password
             id: passwordPrompt
             Layout.topMargin: 8
-            visible: root.wifiNetwork?.askingPassword ?? false
+            visible: root.asking
+            onVisibleChanged: {
+                if (!visible) return;
+                passwordField.selectAll();
+                passwordField.forceActiveFocus();
+            }
+            Component.onCompleted: if (visible) passwordField.forceActiveFocus()
 
             MaterialTextField {
                 id: passwordField
@@ -69,6 +82,14 @@ DialogListItem {
                 }
             }
 
+            StyledText {
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: Network.wifiError
+                wrapMode: Text.Wrap
+                color: Appearance.colors.colError
+            }
+
             RowLayout {
                 Layout.fillWidth: true
 
@@ -79,7 +100,7 @@ DialogListItem {
                 DialogButton {
                     buttonText: Translation.tr("Cancel")
                     onClicked: {
-                        root.wifiNetwork.askingPassword = false;
+                        Network.wifiAsking = "";
                     }
                 }
 

@@ -28,6 +28,12 @@ pub const COMMANDS: &[Command] = &[
         ..Command::BASE
     },
     Command {
+        name: "system network now",
+        about: "Lo que la barra dice de la red: por dónde va, su nombre y su fuerza, en JSON",
+        run: |_| answer(&in_short(&Bus::system()?)?),
+        ..Command::BASE
+    },
+    Command {
         name: "system network wifi",
         about: "Redes Wi-Fi al alcance, en JSON",
         options: &[flag(&["--scan"], "busca de nuevo antes de responder")],
@@ -227,6 +233,43 @@ fn ip(s: &Settings, group: &str) -> Value {
         .collect();
     let dns: Vec<String> = prop_cast::<Vec<String>>(g, "dns-data").cloned().unwrap_or_default();
     json!({"method": prop_str(g, "method"), "addresses": addresses, "gateway": prop_str(g, "gateway"), "dns": dns})
+}
+
+fn in_short(bus: &Bus) -> Res<Value> {
+    let root = nm(bus);
+    let (mut cable, mut present, mut state, mut strength) = (false, false, "disconnected", 0);
+    for path in devices(bus)? {
+        let d = bus.object(NM, path);
+        let code = d.get::<u32>(DEVICE, "State").unwrap_or(0);
+        match d.get::<u32>(DEVICE, "DeviceType") {
+            Some(ETHERNET) => cable |= code == 100,
+            Some(WIFI) => {
+                present = true;
+                match code {
+                    100 => {
+                        // Limited: there is no Internet behind it.
+                        state = if root.get::<u32>(NM, "Connectivity") == Some(3) { "limited" } else { "connected" };
+                        let point = d.get::<Path<'static>>(WIRELESS, "ActiveAccessPoint").filter(|p| p.len() > 1);
+                        strength = point.and_then(|p| bus.object(NM, p).get::<u8>(POINT, "Strength")).unwrap_or(0);
+                    }
+                    40..=90 if state != "connected" => state = "connecting",
+                    20 if state == "disconnected" => state = "disabled",
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    let main = root.get::<Path<'static>>(NM, "PrimaryConnection").filter(|p| p.len() > 1);
+    Ok(json!({
+        "ethernet": cable,
+        "wifi": state == "connected",
+        "present": present,
+        "status": state,
+        "enabled": root.get::<bool>(NM, "WirelessEnabled").unwrap_or(false),
+        "name": main.and_then(|p| bus.object(NM, p).get::<String>(ACTIVE, "Id")).unwrap_or_default(),
+        "strength": strength,
+    }))
 }
 
 fn status(bus: &Bus) -> Res<Value> {

@@ -32,7 +32,7 @@ Hasta que pulses «Instalar» en el resumen no se cambia nada.
 
 ### Junto a Windows
 
-Probado en una máquina virtual con un disco que imita al de Windows; falta probarlo con uno real. Haz antes una copia de tus archivos. Lo más seguro es dejar el hueco **desde Windows** (Administración de discos → Reducir volumen) y elegir aquí ese espacio libre. En Windows, además:
+No tiene soporte. El instalador lo permite, y solo se ha probado con un disco que imita al de Windows, en una máquina virtual. Haz antes una copia de tus archivos. Lo más seguro es dejar el hueco **desde Windows** (Administración de discos → Reducir volumen) y elegir aquí ese espacio libre. En Windows, además:
 
 - Desactiva el inicio rápido y apaga del todo: Mayús + «Apagar».
 - Si usas BitLocker o el cifrado del dispositivo, guarda la clave de recuperación.
@@ -43,13 +43,14 @@ El instalador también puede encoger Windows, pero un corte de corriente o un fa
 
 - **Programas** busca, instala, quita y actualiza. Antes de cada cambio guarda una copia del sistema, y se puede volver a ella desde la ventana o desde el menú de arranque. Solo con Btrfs, que es lo que se elige por defecto.
 - **Ajustes** (`Super+I`) reúne red, sonido, pantallas, usuarios, juegos y lo demás.
+- **Ajustes › Firmware** actualiza la placa, los discos y los accesorios, si su fabricante lo publica en LVFS. Con el equipo enchufado y sin prisa: un corte a medias puede dejar un aparato inservible. Si Windows usa BitLocker, ten a mano su clave de recuperación antes de actualizar la placa.
 - La interfaz se pone al día al iniciar sesión después de actualizar, sin tocar los archivos que hayas modificado.
 
 ## Disco cifrado
 
 Si marcas «Cifrar el sistema», el disco se abre con tu contraseña o con la **clave de recuperación** que el instalador enseña al terminar, una sola vez. Apúntala o guárdala en una memoria USB, lejos del equipo: quien la tenga puede abrir el disco.
 
-- Al encender, escribe cualquiera de las dos. Los guiones de la clave no hacen falta.
+- Al encender, escribe cualquiera de las dos. La clave se escribe en minúsculas y con sus guiones.
 - **Ajustes → Almacenamiento → Cifrado del disco** cambia la contraseña y crea otra clave, que anula la anterior. Sirve para hacerlo cualquiera de las dos.
 - Lo nuevo se añade y se comprueba antes de quitar lo viejo, así que un corte de luz no deja el disco sin una clave que valga.
 - Sin la contraseña ni la clave, los datos no se pueden recuperar.
@@ -59,7 +60,7 @@ Si marcas «Cifrar el sistema», el disco se abre con tu contraseña o con la **
 Guarda en el disco lo que hay abierto y apaga el equipo. Viene desactivado: se activa en **Ajustes → Energía**, y entonces aparece en el menú de sesión.
 
 - Ocupa tanto como la memoria del equipo y 1 GiB más. Al desactivarlo se recupera el espacio. En Btrfs va en un subvolumen propio, `@liminal-swap`, que no entra en las copias del sistema. También vale con ext4, XFS y F2FS.
-- La memoria comprimida (zram) se sigue usando primero.
+- La memoria comprimida (zram) se sigue usando primero, con un máximo de la mitad de la RAM: si puede ocupar más, hibernar falla con la memoria casi llena. Si al activarla era mayor, la página pide reiniciar una vez.
 - Al volver, la sesión está bloqueada.
 - Con el disco cifrado, lo guardado queda dentro del cifrado. Sin cifrar, quien se lleve el disco puede leerlo.
 - Después de actualizar el núcleo o de volver a una copia del sistema hay que reiniciar antes de hibernar. Si con el equipo hibernado eliges una copia en el menú de arranque, arranca limpio y lo que había abierto se pierde.
@@ -70,7 +71,8 @@ No hace falta tocar el gestor de arranque: systemd anota en una variable de UEFI
 ## Límites conocidos
 
 - Sin Secure Boot, y sin instalación en modo BIOS.
-- Probado en máquinas virtuales. Faltan por probar en equipos físicos las tarjetas NVIDIA, los juegos, la suspensión y la hibernación.
+- Probado en máquinas virtuales. Faltan por probar en equipos físicos las tarjetas NVIDIA, los juegos, la suspensión, la hibernación y la actualización del firmware de una placa.
+- En una máquina virtual de QEMU con placa `q35`, hibernar necesita `-action watchdog=none`: si no, su temporizador la reinicia pocos segundos después de volver.
 - Las tarjetas NVIDIA anteriores a las GTX 16 y RTX 20 usan el controlador libre, más lento.
 - systemd-boot no admite temas: su menú es texto sobre negro. Limine y GRUB llevan el nuestro.
 

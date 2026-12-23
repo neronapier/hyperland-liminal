@@ -4,12 +4,12 @@ import QtQuick
 import QtQuick.Effects
 import Qt5Compat.GraphicalEffects
 import Quickshell
+import Quickshell.Io
 
 import qs
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.models.gCloud
-import qs.modules.common.utils
 import qs.modules.common.widgets
 import qs.services
 
@@ -311,20 +311,16 @@ Item {
 
         Loader {
             active: ti.visible
-            sourceComponent: MultiTurnProcess {
-                Component.onCompleted: {
-                    runSequence([ //
-                        [ //
-                            "bash", "-c", //
-                            'magick "$1" +repage -crop "$2" png:- | liminal image text-color',
-                            "color", root.screenshotPath, `${ti.unscaledWidth}x${ti.unscaledHeight}+${ti.unscaledX}+${ti.unscaledY}`
-                        ],
-                        (out => {
-                            var colorData = JSON.parse(out);
-                            ti.color = ColorUtils.transparentize(colorData.background, 0.4);
-                            tiText.color = colorData.text;
-                        })
-                    ]);
+            sourceComponent: Process {
+                running: true
+                command: ["liminal", "image", "text-color", "--", root.screenshotPath, [ti.unscaledX, ti.unscaledY, ti.unscaledWidth, ti.unscaledHeight].join(",")]
+                stdout: StdioCollector {
+                    onStreamFinished: {
+                        if (!text) return;
+                        const found = JSON.parse(text);
+                        ti.color = ColorUtils.transparentize(found.background, 0.4);
+                        tiText.color = found.text;
+                    }
                 }
             }
         }

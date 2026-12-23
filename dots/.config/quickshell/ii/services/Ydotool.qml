@@ -6,6 +6,7 @@ import Quickshell
 Singleton {
     id: root
     property int shiftMode: 0 // 0: off, 1: on, 2: lock
+    property bool altGr: false
     property list<int> shiftKeys: [42, 54] // Keycodes for Shift keys (left and right)
     property list<int> altKeys: [56, 100] // Keycodes for Alt keys (left and right) 
     property list<int> ctrlKeys: [29, 97] // Keycodes for Ctrl keys (left and right)
@@ -18,6 +19,7 @@ Singleton {
             ...keycodes.map(keycode => `${keycode}:0`)
         ])
         root.shiftMode = 0; // Reset shift mode
+        root.altGr = false;
     }
 
     function releaseShiftKeys() {

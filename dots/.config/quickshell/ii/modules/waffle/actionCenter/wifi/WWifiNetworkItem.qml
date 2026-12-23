@@ -14,6 +14,8 @@ import qs.modules.waffle.actionCenter
 ExpandableChoiceButton {
     id: root
     required property WifiAccessPoint wifiNetwork
+    readonly property bool asking: Network.wifiAsking !== "" && Network.wifiAsking === root.wifiNetwork?.ssid
+    readonly property bool joining: Network.wifiJoining !== "" && Network.wifiJoining === root.wifiNetwork?.ssid
 
     contentItem: RowLayout {
         id: contentItem
@@ -67,7 +69,7 @@ ExpandableChoiceButton {
                 id: statusText
                 Layout.fillWidth: true
                 elide: Text.ElideRight
-                text: root.wifiNetwork?.active ? Translation.tr("Connected") : root.wifiNetwork?.isSecure ? Translation.tr("Secured") : Translation.tr("Not secured")
+                text: root.joining ? Translation.tr("Connecting…") : root.wifiNetwork?.active ? Translation.tr("Connected") : root.wifiNetwork?.isSecure ? Translation.tr("Secured") : Translation.tr("Not secured")
                 font.pixelSize: Looks.font.pixelSize.large
                 color: Looks.colors.subfg
                 visible: root.wifiNetwork?.active || root.expanded
@@ -76,7 +78,31 @@ ExpandableChoiceButton {
                 }
             }
 
+            WTextField {
+                id: passwordField
+                Layout.fillWidth: true
+                Layout.topMargin: 4
+                visible: root.expanded && root.asking
+                onVisibleChanged: {
+                    if (!visible) return;
+                    selectAll();
+                    forceActiveFocus();
+                }
+                echoMode: TextInput.Password
+                inputMethodHints: Qt.ImhSensitiveData
+                placeholderText: Translation.tr("Password")
+                onAccepted: Network.changePassword(root.wifiNetwork, text)
+            }
+            WText {
+                Layout.fillWidth: true
+                visible: passwordField.visible && text.length > 0
+                text: Network.wifiError
+                wrapMode: Text.Wrap
+                color: Looks.colors.danger
+            }
+
             WButton {
+                enabled: !root.joining
                 Layout.alignment: Qt.AlignRight
                 horizontalAlignment: Text.AlignHCenter
                 visible: root.expanded
@@ -91,6 +117,8 @@ ExpandableChoiceButton {
                 onClicked: {
                     if (root.wifiNetwork?.active) {
                         Network.disconnectWifiNetwork();
+                    } else if (root.asking) {
+                        Network.changePassword(root.wifiNetwork, passwordField.text);
                     } else {
                         Network.connectToWifiNetwork(root.wifiNetwork);
                     }

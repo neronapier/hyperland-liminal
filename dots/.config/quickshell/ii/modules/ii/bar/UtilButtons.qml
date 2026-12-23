@@ -31,6 +31,7 @@ Item {
             active: Config.options.bar.utilButtons.showScreenSnip
             visible: Config.options.bar.utilButtons.showScreenSnip
             sourceComponent: CircleUtilButton {
+                tip: Translation.tr("Take a screenshot")
                 Layout.alignment: Qt.AlignVCenter
                 onClicked: Quickshell.execDetached(["qs", "-p", Quickshell.shellPath(""), "ipc", "call", "region", "screenshot"]);
                 MaterialSymbol {
@@ -47,6 +48,7 @@ Item {
             active: Config.options.bar.utilButtons.showScreenRecord
             visible: Config.options.bar.utilButtons.showScreenRecord
             sourceComponent: CircleUtilButton {
+                tip: Translation.tr("Record the screen")
                 Layout.alignment: Qt.AlignVCenter
                 onClicked: Quickshell.execDetached(["liminal", "record"])
                 MaterialSymbol {
@@ -63,8 +65,9 @@ Item {
             active: Config.options.bar.utilButtons.showColorPicker
             visible: Config.options.bar.utilButtons.showColorPicker
             sourceComponent: CircleUtilButton {
+                tip: Translation.tr("Pick a color")
                 Layout.alignment: Qt.AlignVCenter
-                onClicked: Quickshell.execDetached(["hyprpicker", "-a"])
+                onClicked: Quickshell.execDetached(["liminal", "pick-color"])
                 MaterialSymbol {
                     horizontalAlignment: Qt.AlignHCenter
                     fill: 1
@@ -79,6 +82,7 @@ Item {
             active: Config.options.bar.utilButtons.showKeyboardToggle
             visible: Config.options.bar.utilButtons.showKeyboardToggle
             sourceComponent: CircleUtilButton {
+                tip: Translation.tr("On-screen keyboard")
                 Layout.alignment: Qt.AlignVCenter
                 onClicked: GlobalStates.oskOpen = !GlobalStates.oskOpen
                 MaterialSymbol {
@@ -95,6 +99,7 @@ Item {
             active: Config.options.bar.utilButtons.showMicToggle
             visible: Config.options.bar.utilButtons.showMicToggle
             sourceComponent: CircleUtilButton {
+                tip: Pipewire.defaultAudioSource?.audio?.muted ? Translation.tr("Turn on the microphone") : Translation.tr("Mute the microphone")
                 Layout.alignment: Qt.AlignVCenter
                 onClicked: Quickshell.execDetached(["wpctl", "set-mute", "@DEFAULT_SOURCE@", "toggle"])
                 MaterialSymbol {
@@ -111,6 +116,7 @@ Item {
             active: Config.options.bar.utilButtons.showDarkModeToggle
             visible: Config.options.bar.utilButtons.showDarkModeToggle
             sourceComponent: CircleUtilButton {
+                tip: Appearance.m3colors.darkmode ? Translation.tr("Light mode") : Translation.tr("Dark mode")
                 Layout.alignment: Qt.AlignVCenter
                 onClicked: event => {
                     if (Appearance.m3colors.darkmode) {
@@ -133,6 +139,7 @@ Item {
             active: Config.options.bar.utilButtons.showPerformanceProfileToggle
             visible: Config.options.bar.utilButtons.showPerformanceProfileToggle
             sourceComponent: CircleUtilButton {
+                tip: Translation.tr("Power Profile")
                 Layout.alignment: Qt.AlignVCenter
                 onClicked: event => {
                     if (PowerProfiles.hasPerformanceProfile) {

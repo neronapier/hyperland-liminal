@@ -2,6 +2,7 @@ pragma Singleton
 pragma ComponentBehavior: Bound
 
 import qs.modules.common
+import qs.modules.common.functions
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -24,7 +25,7 @@ Singleton {
 
     property string maxAvailableMemoryString: kbToGbString(ResourceUsage.memoryTotal)
     property string maxAvailableSwapString: kbToGbString(ResourceUsage.swapTotal)
-    property string maxAvailableCpuString: "--"
+    property string maxAvailableCpuString: ""
 
     readonly property int historyLength: Config?.options.resources.historyLength ?? 60
     property list<real> cpuUsageHistory: []
@@ -32,7 +33,7 @@ Singleton {
     property list<real> swapUsageHistory: []
 
     function kbToGbString(kb) {
-        return (kb / (1024 * 1024)).toFixed(1) + " GB";
+        return StringUtils.decimal(kb / (1024 * 1024)) + " GB";
     }
 
     function updateMemoryUsageHistory() {
@@ -106,12 +107,13 @@ Singleton {
             LANG: "C",
             LC_ALL: "C"
         })
-        command: ["bash", "-c", "lscpu | grep 'CPU max MHz' | awk '{print $4}'"]
+        command: ["lscpu"]
         running: true
         stdout: StdioCollector {
             id: outputCollector
             onStreamFinished: {
-                root.maxAvailableCpuString = (parseFloat(outputCollector.text) / 1000).toFixed(0) + " GHz"
+                const mhz = parseFloat(outputCollector.text.match(/CPU max MHz:\s*([\d.]+)/)?.[1]); // Virtual machines do not say it
+                if (mhz > 0) root.maxAvailableCpuString = (mhz / 1000).toFixed(0) + " GHz"
             }
         }
     }

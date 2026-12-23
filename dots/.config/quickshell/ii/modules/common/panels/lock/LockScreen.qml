@@ -23,6 +23,16 @@ Scope {
             anchors.fill: parent
             color: ColorUtils.transparentize(Appearance.colors.colLayer0Base, 0)
             visible: !GlobalStates.lockBackdrops[sessionLockSurface.screen?.name ?? ""]
+
+            // So small that it looks blurred, like the background that will replace it
+            LockPicture {
+                anchors.fill: parent
+                scale: Config.options.lock.blur.extraZoom
+            }
+            Rectangle {
+                anchors.fill: parent
+                color: ColorUtils.transparentize(Appearance.colors.colLayer0, 0.7)
+            }
         }
         Loader {
             active: GlobalStates.screenLocked
@@ -34,6 +44,16 @@ Scope {
             sourceComponent: root.lockSurface
         }
     }
+
+    component LockPicture: Image {
+        source: GlobalStates.lockPicture
+        sourceSize.width: 48
+        fillMode: Image.PreserveAspectCrop
+        smooth: true
+        asynchronous: true
+    }
+    // Keeps it loaded: the one of the lock then appears in its first frame
+    LockPicture {}
 
     Process {
         id: unlockKeyringProc
@@ -101,7 +121,7 @@ Scope {
 
     function lock() {
         if (Config.options.lock.useHyprlock) {
-            Quickshell.execDetached(["bash", "-c", "pidof hyprlock || hyprlock"]);
+            Quickshell.execDetached(["liminal", "once", "hyprlock"]);
             return;
         }
         GlobalStates.screenLocked = true;

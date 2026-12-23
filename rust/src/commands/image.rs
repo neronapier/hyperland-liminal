@@ -7,6 +7,7 @@ use crate::{
     },
     util::*,
 };
+use image::DynamicImage;
 use std::{collections::HashMap, io::Read, path::Path};
 
 pub const COMMANDS: &[Command] = &[
@@ -58,11 +59,16 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         name: "image text-color",
-        about: "Color del fondo y del texto del recorte que llega por la entrada estándar, en JSON",
-        run: |_| {
+        args: "[imagen] [x,y,ancho,alto]",
+        about: "Color del fondo y del texto de una zona de una imagen, o de la que llega por la entrada estándar, en JSON",
+        run: |a| {
+            if let (Some(file), Some(region)) = (a.arg(0), a.arg(1)) {
+                println!("{}", text_color(&super::shot::cut(&image_ops::open(Path::new(file))?, region)?));
+                return Ok(0);
+            }
             let mut bytes = Vec::new();
             std::io::stdin().read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-            println!("{}", text_color(&bytes));
+            println!("{}", image_ops::from_bytes(&bytes).map(|i| text_color(&i)).ok_or("la imagen no se puede leer")?);
             Ok(0)
         },
         ..Command::BASE
@@ -361,12 +367,8 @@ fn dominant(img: &Img) -> [u8; 3] {
 }
 
 /// Background (from the corners) and text colour (furthest from it) of a crop, as JSON.
-fn text_color(bytes: &[u8]) -> String {
-    let img = match image_ops::from_bytes(bytes) {
-        Some(d) => Img::rgb(&d),
-        None if bytes.is_empty() => return r#"{"error": "No data received via stdin"}"#.into(),
-        None => return r#"{"error": "Could not decode image data"}"#.into(),
-    };
+fn text_color(img: &DynamicImage) -> String {
+    let img = Img::rgb(img);
     let at = |x: usize, y: usize| &img.px[(y * img.w + x) * 3..][..3];
     let corners = [at(0, 0), at(img.w - 1, 0), at(0, img.h - 1), at(img.w - 1, img.h - 1)];
     let background = [0, 1, 2].map(|c| {

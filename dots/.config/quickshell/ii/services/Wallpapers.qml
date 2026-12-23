@@ -32,6 +32,16 @@ Singleton {
     signal thumbnailGeneratedFile(filePath: string)
 
     function load () {} // For forcing initialization
+
+    // Until the user has a folder of wallpapers, open on the ones that come with the system
+    Process {
+        running: true
+        command: ["test", "-d", FileUtils.trimFileProtocol(root.defaultFolder.toString())]
+        onExited: exitCode => {
+            if (exitCode !== 0)
+                root.directory = Qt.resolvedUrl(`${Directories.assetsPath}/images`);
+        }
+    }
     
     function openFallbackPicker(darkMode = Appearance.m3colors.darkmode) {
         Quickshell.execDetached(["liminal", "wallpaper", "--mode", darkMode ? "dark" : "light"]);
@@ -80,26 +90,18 @@ Singleton {
 
     Process {
         id: validateDirProc
+        environment: ({ LC_ALL: "C" })
         property string nicePath: ""
         function setDirectoryIfValid(path) {
             validateDirProc.nicePath = FileUtils.trimFileProtocol(path).replace(/\/+$/, "")
             if (/^\/*$/.test(validateDirProc.nicePath)) validateDirProc.nicePath = "/";
-            validateDirProc.exec([
-                "bash", "-c",
-                `if [ -d "$1" ]; then echo dir; elif [ -f "$1" ]; then echo file; else echo invalid; fi`,
-                "bash", validateDirProc.nicePath
-            ])
+            validateDirProc.exec(["stat", "-L", "-c", "%F", "--", validateDirProc.nicePath])
         }
         stdout: StdioCollector {
             onStreamFinished: {
-                    root.directory = Qt.resolvedUrl(validateDirProc.nicePath)
-                const result = text.trim()
-                if (result === "dir") {
-                } else if (result === "file") {
-                    root.directory = Qt.resolvedUrl(FileUtils.parentDirectory(validateDirProc.nicePath))
-                } else {
-                    // Ignore
-                }
+                const kind = text.trim()
+                const isFile = kind !== "" && kind !== "directory"
+                root.directory = Qt.resolvedUrl(isFile ? FileUtils.parentDirectory(validateDirProc.nicePath) : validateDirProc.nicePath)
             }
         }
     }

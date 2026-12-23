@@ -15,8 +15,7 @@ Process {
     readonly property string plainPath: FileUtils.trimFileProtocol(root.filePath)
 
     running: true
-    command: ["bash", "-c", 'mkdir -p "${1%/*}"; [ -f "$1" ] || curl -sSL -g --proto "=http,https" --max-time 60 --max-filesize 50M ${3:+-A "$3"} -o "$1" --url "$2" && file -- "$1"',
-        "image", root.plainPath, root.sourceUrl, root.downloadUserAgent]
+    command: ["liminal", "fetch", "--size", "--agent", root.downloadUserAgent, "--", root.sourceUrl, root.plainPath]
     stdout: StdioCollector {
         id: imageSizeOutputCollector
         onStreamFinished: {

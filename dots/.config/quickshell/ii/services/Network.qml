@@ -17,10 +17,9 @@ Singleton {
     property bool wifi: true
     property bool ethernet: false
 
+    property bool wifiPresent: true
     property bool wifiEnabled: false
     property bool wifiScanning: false
-    property bool wifiConnecting: connectProc.running
-    property WifiAccessPoint wifiConnectTarget
     readonly property list<WifiAccessPoint> wifiNetworks: []
     readonly property WifiAccessPoint active: wifiNetworks.find(n => n.active) ?? null
     readonly property list<var> friendlyWifiNetworks: [...wifiNetworks].sort((a, b) => {
@@ -68,12 +67,22 @@ Singleton {
         rescanProcess.running = true;
     }
 
-    function connectToWifiNetwork(accessPoint: WifiAccessPoint): void {
-        accessPoint.askingPassword = false;
-        root.wifiConnectTarget = accessPoint;
-        // We use this instead of `nmcli connection up SSID` because this also creates a connection profile
-        connectProc.exec(["nmcli", "dev", "wifi", "connect", accessPoint.ssid])
+    // What is being done with a network, by its name: the access points come and go
+    property string wifiJoining: ""
+    property string wifiAsking: "" // It needs a password
+    property string wifiError: ""
 
+    function connectToWifiNetwork(accessPoint: WifiAccessPoint): void {
+        root.wifiError = "";
+        root.wifiAsking = "";
+        root.wifiJoining = accessPoint.ssid;
+        savedNetworks.running = true;
+    }
+
+    function join(args: var, password = ""): void {
+        joinProc.password = password;
+        joinProc.stdinEnabled = true;
+        joinProc.exec(["liminal", "system", "network", ...args]);
     }
 
     function disconnectWifiNetwork(): void {
@@ -84,13 +93,11 @@ Singleton {
         Quickshell.execDetached(["xdg-open", "https://nmcheck.gnome.org/"]) // From some StackExchange thread, seems to work
     }
 
-    function changePassword(network: WifiAccessPoint, password: string, username = ""): void {
-        // TODO: enterprise wifi with username
-        network.askingPassword = false;
-        changePasswordProc.network = network;
-        changePasswordProc.password = password;
-        changePasswordProc.stdinEnabled = true;
-        changePasswordProc.exec(["liminal", "system", "network", "join", "--", network.ssid]);
+    function changePassword(network: WifiAccessPoint, password: string): void {
+        root.wifiError = "";
+        root.wifiAsking = "";
+        root.wifiJoining = network.ssid;
+        root.join(["join", "--", network.ssid], password);
     }
 
     Process {
@@ -98,28 +105,21 @@ Singleton {
     }
 
     Process {
-        id: connectProc
-        environment: ({
-            LANG: "C",
-            LC_ALL: "C"
-        })
-        stdout: SplitParser {
-            onRead: line => {
-                // print(line)
-                getNetworks.running = true
+        id: savedNetworks
+        command: ["liminal", "system", "network", "wifi"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let found = null;
+                try {
+                    found = JSON.parse(text).find(n => n.ssid === root.wifiJoining);
+                } catch (e) {}
+                if (found?.uuid)
+                    return root.join(["up", found.uuid]);
+                if (found?.security === "open")
+                    return root.join(["join", "--security", "open", "--", found.ssid]);
+                root.wifiAsking = root.wifiJoining;
+                root.wifiJoining = "";
             }
-        }
-        stderr: SplitParser {
-            onRead: line => {
-                // print("err:", line)
-                if (line.includes("Secrets were required")) {
-                    root.wifiConnectTarget.askingPassword = true
-                }
-            }
-        }
-        onExited: (exitCode, exitStatus) => {
-            root.wifiConnectTarget.askingPassword = (exitCode !== 0)
-            root.wifiConnectTarget = null
         }
     }
 
@@ -131,8 +131,7 @@ Singleton {
     }
 
     Process {
-        id: changePasswordProc
-        property WifiAccessPoint network
+        id: joinProc
         property string password
         // Through the input: everybody sees the arguments
         onStarted: {
@@ -140,9 +139,16 @@ Singleton {
             password = "";
             stdinEnabled = false;
         }
+        stderr: StdioCollector { id: joinError }
         onExited: exitCode => {
-            if (network) network.askingPassword = exitCode !== 0;
+            if (exitCode !== 0) {
+                const text = joinError.text.trim().split("\n").pop().replace(/^liminal: /, "");
+                root.wifiError = text.charAt(0).toUpperCase() + text.slice(1);
+                root.wifiAsking = root.wifiJoining;
+            }
+            root.wifiJoining = "";
             getNetworks.running = true;
+            root.update();
         }
     }
 
@@ -155,14 +161,13 @@ Singleton {
                 getNetworks.running = true;
             }
         }
+        onExited: root.wifiScanning = false // Without a card there is nothing to read
     }
 
     // Status update
     function update() {
-        updateConnectionType.startCheck();
-        wifiStatusProcess.running = true
-        updateNetworkName.running = true;
-        updateNetworkStrength.running = true;
+        stateProc.again = stateProc.running; // What it is reading may be from before
+        stateProc.running = true;
     }
 
     Process {
@@ -175,88 +180,26 @@ Singleton {
     }
 
     Process {
-        id: updateConnectionType
-        property string buffer
-        command: ["sh", "-c", "nmcli -t -f TYPE,STATE d status && nmcli -t -f CONNECTIVITY g"]
+        id: stateProc
+        property bool again: false
         running: true
-        function startCheck() {
-            buffer = "";
-            updateConnectionType.running = true;
+        onExited: {
+            if (!again) return;
+            again = false;
+            running = true;
         }
-        stdout: SplitParser {
-            onRead: data => {
-                updateConnectionType.buffer += data + "\n";
-            }
-        }
-        onExited: (exitCode, exitStatus) => {
-            const lines = updateConnectionType.buffer.trim().split('\n');
-            const connectivity = lines.pop() // none, limited, full
-            let hasEthernet = false;
-            let hasWifi = false;
-            let wifiStatus = "disconnected";
-            lines.forEach(line => {
-                if (line.includes("ethernet") && line.includes("connected"))
-                    hasEthernet = true;
-                else if (line.includes("wifi:")) {
-                    if (line.includes("disconnected")) {
-                        wifiStatus = "disconnected"
-                    }
-                    else if (line.includes("connected")) {
-                        hasWifi = true;
-                        wifiStatus = "connected"
-
-                        if (connectivity === "limited") {
-                            hasWifi = false;
-                            wifiStatus = "limited"
-                        }
-                    }
-                    else if (line.includes("connecting")) {
-                        wifiStatus = "connecting"
-                    }
-                    else if (line.includes("unavailable")) {
-                        wifiStatus = "disabled"
-                    }
-                }
-            });
-            root.wifiStatus = wifiStatus;
-            root.ethernet = hasEthernet;
-            root.wifi = hasWifi;
-        }
-    }
-
-    Process {
-        id: updateNetworkName
-        command: ["sh", "-c", "nmcli -t -f NAME c show --active | head -1"]
-        running: true
-        stdout: SplitParser {
-            onRead: data => {
-                root.networkName = data;
-            }
-        }
-    }
-
-    Process {
-        id: updateNetworkStrength
-        running: true
-        command: ["sh", "-c", "nmcli -f IN-USE,SIGNAL,SSID device wifi | awk '/^\\*/{if (NR!=1) {print $2}}'"]
-        stdout: SplitParser {
-            onRead: data => {
-                root.networkStrength = parseInt(data);
-            }
-        }
-    }
-
-    Process {
-        id: wifiStatusProcess
-        command: ["nmcli", "radio", "wifi"]
-        Component.onCompleted: running = true
-        environment: ({
-            LANG: "C",
-            LC_ALL: "C"
-        })
+        command: ["liminal", "system", "network", "now"]
         stdout: StdioCollector {
             onStreamFinished: {
-                root.wifiEnabled = text.trim() === "enabled";
+                if (!text) return;
+                const now = JSON.parse(text);
+                root.ethernet = now.ethernet;
+                root.wifi = now.wifi;
+                root.wifiPresent = now.present;
+                root.wifiStatus = now.status;
+                root.wifiEnabled = now.enabled;
+                root.networkName = now.name;
+                root.networkStrength = now.strength;
             }
         }
     }

@@ -24,12 +24,22 @@ Singleton {
         "org.freedesktop.accounts.change-own-user-data": Translation.tr("Change your user"),
         "org.freedesktop.NetworkManager.settings.modify.system": Translation.tr("Change a network used by everyone"),
     })
+    readonly property var diskMessages: ({
+        "mount": Translation.tr("Open the disk %1"),
+        "unlock the encrypted device": Translation.tr("Unlock the encrypted disk %1"),
+        "unmount": Translation.tr("Eject the disk %1"),
+        "eject": Translation.tr("Eject the disk %1"),
+        "power off the drive": Translation.tr("Eject the disk %1"),
+        "modify the device": Translation.tr("Change the disk %1")
+    })
     property string cleanMessage: {
         if (!root.flow) return "";
         const own = root.messages[root.flow.actionId];
         if (own) return own;
         const program = root.flow.message.match(/^Authentication is needed to run `(.+)' as the super user$/);
         if (program) return Translation.tr("Run “%1” as administrator").arg(program[1]);
+        const disk = root.flow.message.match(/^Authentication is required to (mount|unlock the encrypted device|unmount|eject|power off the drive|modify the device) (.+?)( mounted by another user)?$/);
+        if (disk) return root.diskMessages[disk[1]].arg(disk[2]);
         return root.flow.message.endsWith(".")
             ? root.flow.message.slice(0, -1)
             : root.flow.message

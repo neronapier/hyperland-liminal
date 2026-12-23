@@ -51,7 +51,8 @@ El paquete `liminal` instala el programa en `/usr/bin/liminal` y una copia de `d
 | `settings` | Abrir los ajustes en una página: `liminal settings displays`, o `displays/night` para ir a un grupo |
 | `hyprconfig` | Guardar los ajustes de Hyprland que se cambian desde la interfaz |
 | `ai`, `gcloud`, `keyring` | Gemini y Ollama, credenciales de Google Cloud y llavero |
-| `record`, `music`, `snip-search`, `emoji` | Grabar la pantalla, reconocer música, buscar una región y elegir emojis |
+| `shot`, `record`, `music`, `emoji`, `clipboard` | Capturas, recortes y texto de la pantalla, grabación, reconocer música, emojis e historial del portapapeles |
+| `session`, `key`, `fetch`, `weather`, `ai chat`, `gcloud` | Apagar y cerrar la sesión, los atajos cuando la interfaz no responde, descargas, el tiempo, y las consultas a la IA y a Google Cloud |
 | `gpu` | [«Limpiar GPU»](personalizacion.md#botón-limpiar-gpu) |
 | `launch`, `lock`, `geoclue-agent` | Abrir el primer programa disponible, datos para hyprlock y agente de ubicación |
 | `i18n` | Mantener los archivos de traducción (para desarrollo) |
@@ -121,6 +122,16 @@ La ventana solo presenta. `liminal apps` llama a pacman, y el trabajo lo hace un
 
 Las órdenes, los sucesos y los errores están en [`rust/README.md`](../rust/README.md), y el repositorio propio, en [Repositorio](repositorio.md).
 
+## Firmware
+
+La página solo presenta; `liminal system firmware` habla con [fwupd](https://fwupd.org) por D-Bus, que conoce los aparatos, comprueba las firmas y escribe. Lo nuestro es lo que rodea a eso:
+
+- **Descarga.** Se comprueba la suma antes de entregar el archivo. Se puede cancelar hasta que empieza la escritura.
+- **Mientras se escribe.** Lo hace un proceso aparte, que sigue aunque se cierre la ventana. Se pide a logind que no apague ni suspenda, y `liminal apps guard` lo explica a quien lo intente. Programas espera a que termine, y no se empieza si Programas está trabajando.
+- **Al reiniciar.** Las placas se actualizan con una cápsula que fwupd deja en la partición EFI (`/boot`, `/efi` o `/boot/efi`) y una entrada para el siguiente arranque (`BootNext`). El orden de arranque no cambia, sea cual sea el cargador. Al volver, se avisa de cómo ha ido.
+- **Avisos.** Una sola vez por versión. El número de aparatos con algo nuevo también sale en Programas › Actualizaciones, pero no entra en «Actualizar todo»: tiene otros riesgos y se confirma aparato por aparato.
+- **Privacidad.** Se descarga la lista de LVFS, como mucho una vez al día. Los informes de cómo ha ido solo se envían si se activa en la página.
+
 ## Nombres internos
 
 El sistema se llama Liminal OS y su escritorio, Umbra, pero el código conserva estos nombres, del original y de antes de llamarse así:
@@ -143,8 +154,7 @@ El instalador y las herramientas propias están en Rust. El proyecto entero no: 
 | Lua | `~/.config/hypr` | Es el formato de configuración de Hyprland |
 | Bash | `install.sh` | Arranque mínimo: instala el paquete que contiene `liminal`, así que no puede depender de él |
 | Bash | `packages/*/PKGBUILD` y `packages/build.sh` | `makepkg` exige ese formato. Solo se usan para preparar los paquetes |
-| Órdenes de shell dentro del QML | Unos 57 archivos de la interfaz | Heredadas del original: desde una orden suelta hasta tuberías con `curl`, `jq` y `magick` para el tiempo, el chat de IA, los recortes o las descargas de imágenes |
-| Python | `search.py` y `scroll_mark.py`, en `~/.config/kitty` | Son complementos de kitty, que solo los admite en Python y trae su propio intérprete como dependencia |
+| Órdenes que escribe el usuario | `UserOrder.qml`, un solo sitio | Los programas de `apps` en la configuración, lo que sigue a `$` en el buscador y lo que propone la IA y se aprueba se escriben en el lenguaje de la shell. Todo lo demás son listas de argumentos u órdenes de `liminal`, y `rust/tests/interface.rs` lo comprueba |
 | fish y zsh | `~/.config/fish` y `~/.config/zshrc.d` | Configuración de esas shells |
 | GLSL | `services/hyprlandAntiFlashbangShader` | Sombreadores que carga Hyprland |
 
@@ -190,7 +200,7 @@ La lista completa está en [`packages/liminal/PKGBUILD`](../packages/liminal/PKG
 |:--|:--|
 | Sonido | PipeWire, WirePlumber (`wpctl`), `playerctl`, `cava` |
 | Brillo y luz nocturna | `brightnessctl`, `ddcutil`, `hyprsunset` |
-| Capturas y grabación | `grim`, `slurp`, `hyprshot`, `swappy`, `wf-recorder`, `hyprpicker`, ImageMagick |
+| Capturas y grabación | `grim`, `slurp`, `swappy`, `wf-recorder`, `hyprpicker`, ImageMagick |
 | Reconocimiento de texto y música | `tesseract`, `songrec` |
 | Portapapeles y entrada | `cliphist`, `wl-clipboard`, `ydotool`, `wtype` |
 | Red y Bluetooth | NetworkManager (`nmcli`), Bluedevil |
@@ -227,6 +237,7 @@ La interfaz puede conectarse a los siguientes servicios. La mayoría depende de 
 | Iconos de sitios | Google | Al mostrar las fuentes de una respuesta de IA. Envía el dominio, no la dirección completa; el icono queda guardado |
 | Carátulas | La dirección que indique el reproductor | Al mostrar los controles multimedia |
 | Actualizaciones pendientes | Los servidores de paquetes, mediante `liminal apps updates` | Cada 120 minutos, y al abrir Programas; lo periódico se desactiva con `updates.enableCheck` |
+| Firmware nuevo | LVFS (`cdn.fwupd.org` y `fwupd.org`), mediante fwupd | Una vez al día y al abrir Ajustes › Firmware; lo periódico se desactiva con `updates.enableCheck`. Enviar cómo fue cada actualización está desactivado |
 | Capturas de los programas | La dirección que da el catálogo de cada programa | Al abrir su ficha en Programas |
 | Portal de redes públicas | nmcheck.gnome.org | Al abrir el portal de una red Wi-Fi |
 
@@ -240,7 +251,7 @@ GeoClue, que obtiene la ubicación, puede consultar sus propios servicios según
 
 Quien tenga la dirección puede ver la imagen mientras siga publicada. **No uses esta función con contraseñas, documentos ni conversaciones privadas.**
 
-Cambiar `search.imageSearch.imageSearchEngineBaseUrl` cambia el buscador, pero no evita la subida a uguu.se. El código está en `modules/common/utils/ScreenshotAction.qml`, y el de la alternativa que funciona sin la interfaz, en `rust/src/commands/snip.rs`.
+Cambiar `search.imageSearch.imageSearchEngineBaseUrl` cambia el buscador, pero no evita la subida a uguu.se. El código está en `rust/src/commands/shot.rs`.
 
 El reconocimiento de texto (`Super+Shift+X`) usa `tesseract` en tu equipo y no sube la imagen.
 

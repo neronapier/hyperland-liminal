@@ -115,7 +115,7 @@ Singleton {
 
     colors: QtObject {
         readonly property bool highContrast: Config.options.appearance.highContrast
-        property color colSubtext: highContrast ? m3colors.m3onSurface : m3colors.m3outline
+        property color colSubtext: highContrast ? m3colors.m3onSurface : ColorUtils.mix(m3colors.m3onSurfaceVariant, m3colors.m3outline) // The outline alone is under 4.5:1 on the upper layers
         // Layer 0
         property color colLayer0Base: ColorUtils.mix(m3colors.m3background, m3colors.m3primary, Config.options.appearance.extraBackgroundTint ? 0.99 : 1)
         property color colLayer0: ColorUtils.transparentize(colLayer0Base, root.backgroundTransparency)

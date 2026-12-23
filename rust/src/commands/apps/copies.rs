@@ -313,6 +313,9 @@ impl Disk {
             }
         }
         self.sweep_kernels();
+        if let Some(_turn) = hibernation_turn() {
+            hibernation::sweep_settings(&self.top.join("@"));
+        }
         // Gigabytes that nobody would see: hibernation was being turned on when it was cut, or a copy from before was restored.
         if let (Some(_turn), Some(old)) = (hibernation_turn(), hibernation::leftover(&self.top, &self.top.join("@"))) {
             let _ = run("btrfs", &["subvolume", "delete", &old.to_string_lossy()]);
@@ -504,6 +507,7 @@ fn hibernation_turn() -> Option<fs::File> {
 pub fn sweep_hibernation() {
     if let Some(_turn) = hibernation_turn().filter(|_| !hibernation::configured(Path::new("/"))) {
         let _ = fs::remove_file(hibernation::FILE);
+        hibernation::sweep_settings(Path::new("/"));
     }
 }
 

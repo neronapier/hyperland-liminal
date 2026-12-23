@@ -42,7 +42,7 @@ pub fn on() -> Res {
     let place = place()?;
     let _turn = turn()?;
     if active() {
-        return Ok(());
+        return smaller_zram();
     }
     let size = needed(memory().ok_or("/proc/meminfo")?);
     clear(&place)?;
@@ -79,6 +79,7 @@ fn create(place: &Place, size: u64) -> Res {
         reserve(size).map_err(|e| format!("{FILE}: {e}"))?;
         run("/usr/bin/mkswap", &["--quiet", FILE])?;
     }
+    smaller_zram()?;
     // After zram, that has 100, and before any other.
     let text = format!(
         "{NOTE}[Unit]\nDescription=Disk space for hibernation\n\n[Swap]\nWhat={FILE}\nPriority=1\n\n[Install]\nWantedBy=swap.target\n"
@@ -88,6 +89,17 @@ fn create(place: &Place, size: u64) -> Res {
     systemctl(&["--quiet", "enable", SWAP])?;
     systemctl(&["start", SWAP])?;
     if active() { Ok(()) } else { Err("el sistema no ha aceptado el archivo de intercambio".into()) }
+}
+
+/// From the next start. Whoever does not use compressed memory is not given it.
+fn smaller_zram() -> Res {
+    if !Path::new("/sys/block/zram0").exists() {
+        return Ok(());
+    }
+    let file = format!("/{ZRAM}");
+    let folder = Path::new(&file).parent().unwrap_or(Path::new("/"));
+    fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    super::write(&file, &format!("{NOTE}{ZRAM_SIZE}"))
 }
 
 /// Private, but not the one that it is in: pacman downloads its lists there as another user.
@@ -122,6 +134,7 @@ fn clear(place: &Place) -> Res {
         }
         gone(fs::remove_file(unit(f)), &unit(f))?;
     }
+    gone(fs::remove_file(format!("/{ZRAM}")), ZRAM)?;
     systemctl(&["daemon-reload"])?;
     gone(fs::remove_file(FILE), FILE)?;
     let _ = fs::remove_dir(FOLDER);

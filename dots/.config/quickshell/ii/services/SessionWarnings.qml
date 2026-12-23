@@ -11,29 +11,26 @@ Singleton {
 
     property bool packageManagerRunning: false
     property bool downloadRunning: false
+    property bool canSwitchUser: false // Someone else has an account, and the screen to enter can be opened
 
     function refresh() {
         packageManagerRunning = false;
         downloadRunning = false;
-        detectPackageManagerProc.running = false;
-        detectPackageManagerProc.running = true;
-        detectDownloadProc.running = false;
-        detectDownloadProc.running = true;
+        detectProc.running = false;
+        detectProc.running = true;
     }
 
     Process {
-        id: detectPackageManagerProc
-        command: ["bash", "-c", "pidof yay paru dnf zypper apt apx xbps snap apk yum epsi pikman || ls /var/lib/pacman/db.lck || systemctl is-active liminal-apps"]
-        onExited: (exitCode, exitStatus) => {
-            root.packageManagerRunning = (exitCode === 0);
-        }
-    }
-
-    Process {
-        id: detectDownloadProc
-        command: ["bash", "-c", "pidof curl wget aria2c yt-dlp || ls ~/Downloads | grep -E '\.crdownload$|\.part$'"]
-        onExited: (exitCode, exitStatus) => {
-            root.downloadRunning = (exitCode === 0);
+        id: detectProc
+        command: ["liminal", "session", "menu"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (!text) return;
+                const now = JSON.parse(text);
+                root.packageManagerRunning = now.packages;
+                root.downloadRunning = now.downloads;
+                root.canSwitchUser = now.switch;
+            }
         }
     }
 }

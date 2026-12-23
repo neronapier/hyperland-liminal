@@ -223,6 +223,7 @@ MouseArea { // Notification group area
                         altAction: () => { root.toggleExpanded() }
 
                         StyledToolTip {
+                            extraVisibleCondition: !root.expanded // Open, it would cover the buttons
                             text: Translation.tr("Tip: right-clicking a group\nalso expands it")
                         }
                     }

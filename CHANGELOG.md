@@ -27,7 +27,7 @@ Actualiza en cuanto salga esta versión: la 0.2.0 y las anteriores tienen estos 
 - Cortafuegos activado de fábrica.
 - Clave de recuperación del disco cifrado: el instalador la enseña al terminar, con su código QR, y la guarda en una memoria USB. Abre el disco si olvidas la contraseña.
 - Las impresoras modernas, de red o USB, se añaden sin instalar controladores.
-- Necesita UEFI y Secure Boot desactivado. Las pruebas se han hecho en máquinas virtuales: faltan equipos físicos con NVIDIA, juegos, la suspensión, la hibernación y la convivencia con un Windows real.
+- Necesita UEFI y Secure Boot desactivado. Las pruebas se han hecho en máquinas virtuales: faltan equipos físicos con NVIDIA, juegos, la suspensión y la hibernación. Compartir el equipo con Windows no tiene soporte.
 
 ### Programas y copias del sistema
 
@@ -43,11 +43,13 @@ Actualiza en cuanto salga esta versión: la 0.2.0 y las anteriores tienen estos 
 - Almacenamiento cambia la contraseña del disco cifrado y crea otra clave de recuperación. Un corte de luz a medias no deja el disco sin una clave que valga.
 - Energía permite hibernar: reserva el espacio en el disco y lo devuelve al desactivarlo. El botón solo sale en el menú de sesión si después se puede volver; antes salía siempre y no funcionaba.
 - «Copias de seguridad»: tus carpetas, cifradas en un disco externo, cada hora, día o semana. Se recuperan archivos sueltos o todo.
+- «Firmware»: actualiza la placa, los discos y los accesorios cuyo fabricante publica en LVFS. Dice qué corrige cada versión y si pide reiniciar, comprueba la corriente e impide apagar o suspender mientras escribe. Avisa si Windows usa BitLocker. No envía informes si no lo pides.
 
 ### Aplicaciones propias
 
 - Archivos, el administrador de archivos. Se abre con `Super+E` y maneja discos, comprimidos y papelera.
 - Imágenes, Calculadora, Cámara, Grabadora de voz y Escáner. Imágenes también recorta, gira y guarda, y enseña e instala tipografías.
+- Compartir pantalla abre una ventana propia para elegir la pantalla o la ventana, también en equipos sin aceleración 3D.
 - Cada tipo de archivo corriente se abre con un solo programa. Si falta el adecuado, «Abrir con» dice cuál hace falta.
 - Dolphin, Gwenview y Kate dejan de venir incluidos.
 
@@ -67,11 +69,26 @@ Actualiza en cuanto salga esta versión: la 0.2.0 y las anteriores tienen estos 
 
 ### Corregido
 
+- `Alt+F4` cierra la ventana.
+- El buscador encuentra las páginas de Configuración, y solo ofrece ejecutar una orden si empieza por `$` o es un programa que existe.
+- Las capturas se guardan en «Capturas de pantalla» si el sistema está en español. Las anteriores se quedan donde estaban.
+- La barra y los avisos dicen el nombre de cada programa, no su identificador.
+- Grabar una zona funciona también con los paneles Waffle.
+- El aviso de carga completa dice «Nunca» en vez de 101.
+- El instalador propone el español del país de la zona horaria.
+- Menú de sesión: «Cambiar de usuario», si hay más de una cuenta y la pantalla de entrada lo permite (SDDM 0.21 todavía no).
+- La interfaz ya no pasa por la shell para trabajar: capturas, portapapeles, red y brillo responden igual o más rápido, y quedan siete programas menos por instalar.
 - La lista de atajos sale traducida y entera también en 1366×768. Se abre con `Super+F1` y, en los teclados con la barra en el 7, con `Super+/`.
 - La primera terminal ya no muestra las novedades de fish.
 - El diálogo del llavero no aparece al iniciar la sesión.
 - Al iniciar la sesión ya no se ve un instante en inglés, y el puntero espera a que esté la barra.
 - Una cuenta con el fondo o los colores dañados ya no impide que entren las demás.
+
+- En un equipo lento, una letra de la contraseña ya no se escribe dos veces en la pantalla de bloqueo ni al iniciar la sesión.
+- La pantalla de bloqueo dice cuánto falta cuando la cuenta se bloquea por demasiados intentos.
+- El fondo y la vista general se ajustan al cambiar la resolución o la escala de la pantalla.
+- El panel derecho cabe en pantallas bajas.
+- La página «Cortafuegos» ya no dice que está apagado cuando no ha podido leer su estado.
 
 ### Atajos y velocidad
 

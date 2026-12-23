@@ -23,6 +23,7 @@ ShellRoot {
     ReloadPopup {}
 
     Component.onCompleted: {
+        Directories.clean()
         MaterialThemeLoader.reapplyTheme()
         Hyprsunset.load()
         FirstRunExperience.load()

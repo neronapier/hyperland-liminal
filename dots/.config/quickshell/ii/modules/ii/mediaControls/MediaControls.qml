@@ -173,12 +173,12 @@ Scope {
                             anchors.centerIn: parent
 
                             StyledText {
-                                text: Translation.tr("No active player")
+                                text: Translation.tr("Nothing is playing")
                                 font.pixelSize: Appearance.font.pixelSize.large
                             }
                             StyledText {
                                 color: Appearance.colors.colSubtext
-                                text: Translation.tr("Make sure your player has MPRIS support\nor try turning off duplicate player filtering")
+                                text: Translation.tr("Play something and its controls will be here")
                                 font.pixelSize: Appearance.font.pixelSize.small
                             }
                         }

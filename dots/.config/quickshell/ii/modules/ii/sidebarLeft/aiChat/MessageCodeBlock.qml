@@ -8,6 +8,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Io
 import org.kde.syntaxhighlighting
 
 ColumnLayout {
@@ -88,15 +89,23 @@ ColumnLayout {
                     buttonIcon: activated ? "check" : "save"
 
                     onClicked: {
-                        const downloadPath = FileUtils.trimFileProtocol(Directories.downloads)
-                        Quickshell.execDetached(["bash", "-c", 'printf "%s\\n" "$1" > "$2"', "save", segmentContent, `${downloadPath}/code.${segmentLang || "txt"}`])
+                        // The language comes from the answer: only what an ending can have
+                        const ending = (segmentLang ?? "").replace(/[^\w+#-]/g, "") || "txt"
+                        const path = `${FileUtils.trimFileProtocol(Directories.downloads)}/code.${ending}`
+                        codeFile.path = path
+                        codeFile.setText(segmentContent + "\n")
                         Quickshell.execDetached(["notify-send", 
                             Translation.tr("Code saved to file"), 
-                            Translation.tr("Saved to %1").arg(`${downloadPath}/code.${segmentLang || "txt"}`),
-                            "-a", "Shell"
+                            Translation.tr("Saved to %1").arg(path),
+                            "-a", "Umbra"
                         ])
                         saveCodeButton.activated = true
                         saveIconTimer.restart()
+                    }
+
+                    FileView {
+                        id: codeFile
+                        printErrors: false
                     }
 
                     Timer {

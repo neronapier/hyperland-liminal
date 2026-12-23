@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import qs
 import qs.services
 import qs.modules.common
+import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.modules.common.widgets.widgetCanvas
 import QtQuick
@@ -36,6 +37,12 @@ Variants {
             right: true
         }
         color: "transparent"
+
+        Binding {
+            target: GlobalStates
+            property: "lockPicture"
+            value: FileUtils.isVideo(Config.options.background.wallpaperPath) ? Config.options.background.thumbnailPath : Config.options.background.wallpaperPath
+        }
 
         StyledImage {
             anchors.fill: parent

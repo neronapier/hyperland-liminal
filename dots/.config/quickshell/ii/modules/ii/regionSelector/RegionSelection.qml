@@ -205,8 +205,8 @@ PanelWindow {
         running: isRecording
         command: ["pidof", "wf-recorder"]
         onExited: (exitCode, exitStatus) => {
+            root.recordingShouldStop = (exitCode === 0); // Before the next one, which already looks at it
             root.preparationDone = !screenshotProc.running
-            root.recordingShouldStop = (exitCode === 0);
         }
     }
     property bool preparationDone: false
@@ -432,7 +432,7 @@ PanelWindow {
                 opacity: root.draggedAway ? 0 : root.targetRegionOpacity
                 borderColor: root.windowBorderColor
                 fillColor: targeted ? root.windowFillColor : "transparent"
-                text: `${modelData.class}`
+                text: AppSearch.appName(modelData.class)
                 radius: Appearance.rounding.windowRounding
             }
         }

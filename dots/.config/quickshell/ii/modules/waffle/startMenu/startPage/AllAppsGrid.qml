@@ -33,7 +33,8 @@ GridLayout {
             categories: ["Settings", "System"]
         }), aggAppCatComp.createObject(null, {
             name: Translation.tr("Other"),
-            categories: ["Game"]
+            categories: ["Game"],
+            rest: true
         }), 
     ]
 
@@ -50,6 +51,7 @@ GridLayout {
     component AppCategory: Item {
         id: categoryItem
         property AggregatedAppCategoryModel aggregatedCategory
+        visible: categoryGrid.desktopEntries.length > 0
         implicitWidth: categoryLayout.implicitWidth
         implicitHeight: categoryLayout.implicitHeight
         ColumnLayout {
@@ -61,6 +63,7 @@ GridLayout {
                 id: categoryGrid
                 Layout.fillWidth: true
                 aggregatedCategory: categoryItem.aggregatedCategory
+                knownCategories: [].concat(...Array.from(root.aggregatedCategories).map(c => Array.from(c.categories)))
             }
 
             WButton {

@@ -93,7 +93,7 @@ AppButton {
 
     BarToolTip {
         extraVisibleCondition: root.shouldShowTooltip && !root.hasWindows
-        text: desktopEntry ? desktopEntry.name : appEntry.appId
+        text: AppSearch.appName(appEntry.appId)
     }
 
     BarMenu {
@@ -110,7 +110,7 @@ AppButton {
             })).concat({ type: "separator" }) : []),
             {
                 iconName: root.iconName,
-                text: root.desktopEntry ? root.desktopEntry.name : StringUtils.toTitleCase(appEntry.appId),
+                text: AppSearch.appName(root.appEntry.appId),
                 monochromeIcon: false,
                 action: () => {
                     if (root.desktopEntry) {

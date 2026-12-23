@@ -110,7 +110,7 @@ pub fn run(args: Vec<String>) -> i32 {
     };
     eprintln!("liminal: {error}");
     if command.notify && !std::io::stderr().is_terminal() {
-        notify("liminal", &format!("liminal {}", command.name), &error);
+        notify("liminal", &crate::util::tr("That did not work"), &error);
     }
     code
 }
