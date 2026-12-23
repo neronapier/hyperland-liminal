@@ -1,23 +1,57 @@
 //! `launch`: opens the first program available of a list.
 use crate::{
-    cli::{Args, Command},
+    cli::{Args, Command, opt},
     util::*,
 };
 use std::path::Path;
 
-pub const COMMANDS: &[Command] = &[Command {
-    name: "launch",
-    args: "<orden> [orden...]",
-    about: "Abre el primer programa que esté instalado; cada orden va entre comillas",
-    notify: true,
-    run: launch,
-    ..Command::BASE
-}];
+pub const COMMANDS: &[Command] = &[
+    Command {
+        name: "launch",
+        args: "<orden> [orden...]",
+        about: "Abre el primer programa que esté instalado; cada orden va entre comillas",
+        options: &[opt(&["--default"], "<para>", "antes, el elegido en los ajustes para browser, files, mail, text, terminal…")],
+        notify: true,
+        run: launch,
+        ..Command::BASE
+    },
+    Command {
+        name: "settings",
+        args: "[página]",
+        about: "Abre los ajustes, en una página si se indica: time, network, displays, users…",
+        needs: &["qs"],
+        notify: true,
+        run: settings,
+        ..Command::BASE
+    },
+];
+
+/// A single window: if it is open, it changes of page and comes to the front.
+fn settings(a: Args) -> Res<i32> {
+    let page = a.arg(0).unwrap_or_default();
+    let file = shell_dir().join("settings.qml");
+    let file = file.to_string_lossy();
+    if quiet("qs", &["-p", &file, "ipc", "call", "settings", "open", page]) {
+        return Ok(0);
+    }
+    let mut c = std::process::Command::new("qs");
+    c.args(["-p", &file]).env("LIMINAL_SETTINGS_PAGE", page);
+    use std::{os::unix::process::CommandExt, process::Stdio};
+    c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
+    c.spawn().map_err(|e| format!("qs: {e}"))?;
+    Ok(0)
+}
 
 /// Starts the first command that is installed. Each one is a command line such as
 /// `kitty -1 nvim` or `command -v nvim && kitty -1 nvim`. They are written by the user, so
 /// whatever needs a shell (pipes, `;`, builtins…) goes to one.
 fn launch(a: Args) -> Res<i32> {
+    if let Some(kind) = a.value("--default")
+        && let Some((program, args)) = super::system::default_command(kind)?
+        && detach(&program, &args.iter().map(String::as_str).collect::<Vec<_>>())
+    {
+        return Ok(0);
+    }
     for line in a.rest.iter().filter(|c| !c.trim().is_empty()) {
         let installed = |c: &String| if c.contains('/') { is_exec(Path::new(c)) } else { which(c).is_some() };
         let steps = parse(line).unwrap_or_default();

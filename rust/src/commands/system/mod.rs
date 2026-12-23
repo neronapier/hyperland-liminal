@@ -1,0 +1,55 @@
+//! `system …`: what the pages of the settings window ask for and change. Everything is JSON, for the
+//! interface. Changes go through the official service of each thing, which asks for permission by itself.
+use crate::{cli::Command, util::*};
+use std::{process::Stdio, time::Duration};
+
+mod about;
+mod alarm;
+mod apps;
+mod bluetooth;
+mod calendar;
+mod displays;
+mod input;
+mod locale;
+mod network;
+mod power;
+mod storage;
+mod time;
+mod users;
+
+pub use apps::default_command;
+
+pub const TABLES: &[&[Command]] = &[
+    time::COMMANDS,
+    alarm::COMMANDS,
+    calendar::COMMANDS,
+    network::COMMANDS,
+    bluetooth::COMMANDS,
+    displays::COMMANDS,
+    input::COMMANDS,
+    power::COMMANDS,
+    users::COMMANDS,
+    locale::COMMANDS,
+    apps::COMMANDS,
+    storage::COMMANDS,
+    about::COMMANDS,
+];
+
+/// The few changes that no service of the system offers. polkit asks for permission for each one,
+/// with its own text, and the program that runs as root only knows how to do those.
+const ADMIN: &str = "/usr/lib/liminal/liminal-admin";
+
+fn admin(args: &[&str]) -> Res<String> {
+    if !is_exec(std::path::Path::new(ADMIN)) {
+        return Err(format!("falta {ADMIN}: actualiza el paquete liminal"));
+    }
+    let mut c = std::process::Command::new("pkexec");
+    c.arg(ADMIN).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let done = run_for(Duration::from_secs(600), &mut c)?;
+    let text = |b: &[u8]| String::from_utf8_lossy(b).trim().to_owned();
+    match done.status.code() {
+        Some(0) => Ok(text(&done.stdout)),
+        Some(126 | 127) => Err("no se ha dado permiso para hacer el cambio".into()),
+        _ => Err(text(&done.stderr).trim_start_matches("liminal-admin: ").to_owned()),
+    }
+}

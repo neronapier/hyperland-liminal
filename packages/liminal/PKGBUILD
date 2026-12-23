@@ -26,6 +26,9 @@ depends=(
   bluez bluez-utils brightnessctl cava ddcutil geoclue pavucontrol-qt pipewire-pulse playerctl upower wireplumber
   # Capturas y entrada
   cliphist grim hyprshot slurp swappy tesseract wf-recorder wl-clipboard wtype ydotool
+  # Ajustes del sistema: cuentas, permisos, países, distribuciones de teclado y sonido de las alarmas
+  accountsservice iso-codes libxcrypt networkmanager-openvpn pciutils pipewire-audio polkit qrencode
+  sound-theme-freedesktop xkeyboard-config
   # Órdenes que llaman QML, Lua, fish y la propia herramienta
   bash bc coreutils curl dbus eza ffmpeg file findutils fish fuzzel gawk glib2 glibc grep
   gsettings-desktop-schemas imagemagick jq kconfig libgcc libheif openssl libnotify libqalculate libsecret mpv
@@ -61,6 +64,11 @@ check() {
 package() {
   local share="$pkgdir/usr/share/hyperland-liminal"
   install -Dm755 "$srcdir/target/release/liminal" -t "$pkgdir/usr/bin/"
+  # Lo que los ajustes hacen como root, con una acción de polkit por orden
+  install -Dm755 "$srcdir/target/release/liminal-admin" -t "$pkgdir/usr/lib/liminal/"
+  install -Dm644 "$_repo/packages/liminal/os.liminal.policy" -t "$pkgdir/usr/share/polkit-1/actions/"
+  # Programas predeterminados mientras el usuario no elija otros
+  install -Dm644 "$_repo/packages/liminal/hyprland-mimeapps.list" -t "$pkgdir/usr/share/applications/"
   install -d "$share/dots-extra"
   cp -r --no-preserve=ownership "$_repo/dots" "$share/"
   cp -r --no-preserve=ownership "$_repo"/dots-extra/{emacs,fcitx5,fontsets,swaylock} "$share/dots-extra/"

@@ -1,0 +1,167 @@
+//! Clock and time zones, through systemd-timedated.
+use crate::{cli::Command, util::*};
+use serde_json::{Value, json};
+use std::{collections::HashMap, fs, path::Path};
+
+pub const COMMANDS: &[Command] = &[
+    Command { name: "system time", about: "Zona horaria y estado del reloj, en JSON", run: |_| status(), ..Command::BASE },
+    Command {
+        name: "system time zones",
+        about: "Zonas horarias con su ciudad, país y diferencia con la hora universal, en JSON",
+        run: |_| answer(&zones()?),
+        ..Command::BASE
+    },
+    Command {
+        name: "system time offsets",
+        args: "[zona...]",
+        about: "Minutos de diferencia de cada zona con la hora universal, ahora mismo, en JSON",
+        run: |a| {
+            let all = a.rest.iter().filter(|z| known(z)).map(|z| (z.clone(), json!(offset(z, epoch()))));
+            answer(&Value::Object(all.collect()))
+        },
+        ..Command::BASE
+    },
+    Command {
+        name: "system time set-zone",
+        args: "<zona>",
+        about: "Cambia la zona horaria del equipo",
+        run: |a| {
+            if !known(&a.rest[0]) {
+                return Err(format!("no existe la zona horaria {}", a.rest[0]));
+            }
+            change("SetTimezone", (a.rest[0].as_str(), true))?;
+            // An alarm at 07:00 is at another moment now.
+            super::alarm::schedule()?;
+            Ok(0)
+        },
+        ..Command::BASE
+    },
+    Command {
+        name: "system time ntp",
+        args: "<on|off>",
+        about: "Pone el reloj en hora por internet, o deja de hacerlo",
+        run: |a| change("SetNTP", (on_off(&a.rest[0])?, true)),
+        ..Command::BASE
+    },
+    Command {
+        name: "system time set",
+        args: "<fecha>",
+        about: "Pone el reloj a mano: 2026-12-24T15:30",
+        run: |a| change("SetTime", (Wall::parse(&a.rest[0])?.epoch() * 1_000_000, false, true)),
+        ..Command::BASE
+    },
+];
+
+const SERVICE: &str = "org.freedesktop.timedate1";
+const DATABASE: &str = "/usr/share/zoneinfo";
+
+fn change<A: dbus::arg::AppendAll>(method: &str, args: A) -> Res<i32> {
+    Bus::system()?.object(SERVICE, "/org/freedesktop/timedate1").call::<_, ()>(SERVICE, method, args)?;
+    Ok(0)
+}
+
+fn status() -> Res<i32> {
+    let bus = Bus::system()?;
+    let service = bus.object(SERVICE, "/org/freedesktop/timedate1");
+    let zone: String = service.get(SERVICE, "Timezone").ok_or("no se puede leer la zona horaria")?;
+    answer(&json!({
+        "zone": zone,
+        "offset": offset(&zone, epoch()),
+        "automatic": service.get::<bool>(SERVICE, "NTP").unwrap_or(false),
+        "canBeAutomatic": service.get::<bool>(SERVICE, "CanNTP").unwrap_or(false),
+        "synchronized": service.get::<bool>(SERVICE, "NTPSynchronized").unwrap_or(false),
+        "now": Wall::now().to_string(),
+    }))
+}
+
+fn known(zone: &str) -> bool {
+    let sane = !zone.is_empty() && !zone.starts_with('/') && zone.split('/').all(|p| !p.is_empty() && !p.starts_with('.'));
+    sane && fs::read(Path::new(DATABASE).join(zone)).is_ok_and(|f| f.starts_with(b"TZif"))
+}
+
+/// The moment when the clocks of a zone show something; None if the zone is unknown.
+pub fn moment_in(zone: &str, wall: Wall) -> Option<i64> {
+    // Twice: the first guess may fall on the other side of a change of season.
+    let guess = known(zone).then(|| wall.0 * 60 - offset(zone, wall.0 * 60) * 60)?;
+    Some(wall.0 * 60 - offset(zone, guess) * 60)
+}
+
+/// Minutes that a zone is ahead of UTC at a moment.
+fn offset(zone: &str, when: i64) -> i64 {
+    unsafe extern "C" {
+        fn tzset();
+    }
+    let _turn = zone_turn();
+    let before = std::env::var_os("TZ");
+    // SAFETY: this program has a single thread; in the tests, whoever reads the zone takes turns.
+    unsafe {
+        std::env::set_var("TZ", format!(":{zone}"));
+        tzset();
+        let mut t: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&when, &mut t);
+        match before {
+            Some(v) => std::env::set_var("TZ", v),
+            None => std::env::remove_var("TZ"),
+        }
+        tzset();
+        t.tm_gmtoff / 60
+    }
+}
+
+/// One entry for each city of the database, with every country that uses its time.
+fn zones() -> Res<Value> {
+    let read = |f: &str| {
+        let p = Path::new(DATABASE).join(f);
+        fs::read_to_string(&p).map_err(|e| fail(&p, e))
+    };
+    let countries: HashMap<String, String> = read("iso3166.tab")?
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| l.split_once('\t'))
+        .map(|(code, name)| (code.to_owned(), country(code, name)))
+        .collect();
+    let now = epoch();
+    let mut all: Vec<Value> = read("zone.tab")?
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split('\t').collect();
+            let (code, zone) = (*f.first()?, *f.get(2)?);
+            let city = zone.rsplit('/').next()?.replace('_', " ");
+            Some(json!({"zone": zone, "city": city, "country": countries.get(code)?, "offset": offset(zone, now)}))
+        })
+        .collect();
+    all.push(json!({"zone": "UTC", "city": "UTC", "country": "", "offset": 0}));
+    all.sort_by_key(|z| z["city"].as_str().map(str::to_lowercase));
+    Ok(Value::Array(all))
+}
+
+/// Name of a country in the language of the session; the one of the zone database if there is no translation.
+fn country(code: &str, fallback: &str) -> String {
+    static NAMES: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    let names = NAMES.get_or_init(|| read_json(Path::new("/usr/share/iso-codes/json/iso_3166-1.json")).unwrap_or_default());
+    let entry = items(&names["3166-1"]).find(|c| c["alpha_2"] == code);
+    let name = entry.and_then(|c| c["common_name"].as_str().or(c["name"].as_str())).unwrap_or(fallback);
+    translated("iso_3166-1", name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offsets_follow_the_season() {
+        let (january, july) = (1_768_000_000, 1_784_000_000);
+        assert_eq!((offset("America/Lima", january), offset("America/Lima", july)), (-300, -300));
+        assert_eq!((offset("Europe/Madrid", january), offset("Europe/Madrid", july)), (60, 120));
+        assert_eq!(offset("Asia/Kathmandu", january), 345);
+    }
+
+    #[test]
+    fn only_real_zones() {
+        assert!(known("America/Lima") && known("UTC"));
+        for bad in ["", "/etc/passwd", "../zoneinfo/UTC", "America", "America//Lima", "Marte/Base", "zone.tab"] {
+            assert!(!known(bad), "{bad}");
+        }
+    }
+}
