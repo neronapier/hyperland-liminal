@@ -286,7 +286,7 @@ Item {
         ColumnLayout {
             Layout.leftMargin: 72
             Layout.fillHeight: false // Empty, it would take the space above, and everything would jump when a warning came
-            Layout.minimumHeight: Setup.shrinksWindows ? 0 : 20 // Always there, so that nothing moves when a warning comes
+            Layout.minimumHeight: Setup.shrinksWindows ? 0 : 24 // Always there, so that nothing moves when a warning comes
             visible: Setup.mode !== "" && Setup.mode !== "manual"
             spacing: 4
             Hint {

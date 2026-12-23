@@ -1,5 +1,5 @@
 //! What a partition has inside. Everything is mounted read-only and without replaying journals, so that it stays as it was.
-use crate::{Res, disks::MIB, sys::ask, ui::t};
+use crate::{Res, boot, disks::MIB, sys::ask, ui::t};
 use serde::Serialize;
 use std::{
     fs,
@@ -30,6 +30,9 @@ pub struct Found {
     /// The partition of the only system that starts from it, of a FAT one with nothing else inside.
     #[serde(skip)]
     pub starts: Option<String>,
+    /// A boot partition that an installation cut halfway left behind: nothing starts from it.
+    #[serde(skip)]
+    pub unfinished: bool,
     #[serde(skip)]
     pub hibernated: bool,
     /// It is only a piece of something that takes several disks or partitions.
@@ -126,8 +129,12 @@ fn fat(device: &str) -> Found {
     if let Ok(m) = Mounted::new(device, "fat32") {
         f.windows_boot = m.0.join("EFI/Microsoft/Boot/bootmgfw.efi").is_file();
         f.boots = m.0.join("EFI").is_dir();
-        f.taken = OURS.into_iter().filter(|p| m.0.join(p).exists()).collect();
+        // What an installation of ours that was cut had already put there is no other system's.
+        if !m.0.join(boot::PENDING).exists() {
+            f.taken = OURS.into_iter().filter(|p| m.0.join(p).exists()).collect();
+        }
         f.starts = only_system(&m.0);
+        f.unfinished = unfinished(&m.0);
         f.room = free_space(&m.0);
     }
     f
@@ -157,6 +164,12 @@ fn only_system(boot: &Path) -> Option<String> {
     });
     let first = roots.next()?;
     roots.all(|r| r == first).then_some(first)
+}
+
+/// Just formatted, or with the notice that is there until the installation ends.
+fn unfinished(boot: &Path) -> bool {
+    let notice = small_text(&boot.join("limine.conf")).is_some_and(|t| t.starts_with(boot::NOTICE));
+    notice || fs::read_dir(boot).is_ok_and(|mut d| d.next().is_none())
 }
 
 fn free_space(at: &Path) -> u64 {
@@ -223,6 +236,9 @@ fn linux(device: &str, fs: &str, min: impl Fn(&Path) -> Res<u64>) -> Found {
 fn os_name(root: &Path) -> String {
     // The subvolumes where distributions put the system.
     for sub in ["", "@", "root", "@rootfs"] {
+        if root.join(sub).join(boot::UNFINISHED).is_file() {
+            return t("Liminal OS (sin terminar)", "Liminal OS (unfinished)");
+        }
         for file in ["etc/os-release", "usr/lib/os-release"] {
             if let Some(n) = small_text(&root.join(sub).join(file)).and_then(|t| pretty_name(&t)) {
                 return n;
@@ -321,6 +337,13 @@ mod tests {
         fs::remove_file(&entry).unwrap();
         fs::create_dir_all(d.join("EFI/fedora")).unwrap();
         assert_eq!(only_system(&d), None);
+        fs::remove_dir_all(&d).unwrap();
+        fs::create_dir_all(&d).unwrap();
+        assert!(unfinished(&d));
+        fs::write(d.join("limine.conf"), "timeout: 2\n").unwrap();
+        assert!(!unfinished(&d));
+        fs::write(d.join("limine.conf"), boot::notice("")).unwrap();
+        assert!(unfinished(&d) && only_system(&d).is_none());
         fs::remove_dir_all(&d).unwrap();
     }
 

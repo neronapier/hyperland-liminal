@@ -125,7 +125,8 @@ fn save(a: Args) -> Res<i32> {
     let key = asked["key"].as_str().filter(|k| !k.is_empty()).ok_or("falta la clave")?;
     let computer = asked["computer"].as_str().unwrap_or_default();
     let id = &a.rest[0];
-    let drive = usable(&a)?.into_iter().find(|d| d["id"] == id.as_str()).ok_or("esa memoria ya no está conectada")?;
+    let drive =
+        usable(&a)?.into_iter().find(|d| d["id"] == id.as_str()).ok_or_else(|| tr("That USB drive is no longer connected"))?;
     let bus = zbus::blocking::Connection::system().map_err(|e| format!("no hay conexión con el sistema (D-Bus): {e}"))?;
     let at = drives::act(&bus, "mount", id, "")?.ok_or("no se sabe dónde está montada la memoria")?;
     let done = write_key(&at, key, computer);
@@ -166,22 +167,22 @@ fn write_key(at: &Path, key: &str, computer: &str) -> Res<String> {
                     Ok(b) if b == text.as_bytes() => Ok(file),
                     other => {
                         let _ = fs::remove_file(&path);
-                        Err(other.err().map_or("la memoria no ha guardado bien la clave".into(), |e| why(&e)))
+                        Err(other.err().map_or(tr("The USB drive did not keep the key properly"), |e| why(&e)))
                     }
                 };
             }
         }
     }
-    Err("ya hay demasiadas claves en esa memoria".into())
+    Err(tr("There are already too many keys on that USB drive"))
 }
 
 fn why(e: &std::io::Error) -> String {
     match e.kind() {
-        std::io::ErrorKind::StorageFull => "no queda sitio en esa memoria".into(),
+        std::io::ErrorKind::StorageFull => tr("There is no space left on that USB drive"),
         std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ReadOnlyFilesystem => {
-            "no se puede escribir en esa memoria".into()
+            tr("That USB drive cannot be written to")
         }
-        _ => format!("no se ha podido guardar: {e}"),
+        _ => format!("{}: {e}", tr("It could not be saved")),
     }
 }
 

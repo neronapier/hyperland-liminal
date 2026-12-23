@@ -205,7 +205,7 @@ pub fn go(safe: bool, check: bool) -> Res<i32> {
         Some(_) => "el núcleo del sistema se ha actualizado: reinicia antes de hibernar",
         None if safe => return Ok(0),
         None if can(&Bus::system()?.object("org.freedesktop.login1", "/org/freedesktop/login1")) => "",
-        None => "ahora no se puede hibernar: actívalo en Ajustes, Energía, o cierra algún programa",
+        None => "ahora no se puede hibernar: actívalo en Configuración, Energía, o cierra algún programa",
     };
     if check {
         // The interface asks in order to show its button or not: it is not a failure.
