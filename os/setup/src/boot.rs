@@ -306,7 +306,12 @@ impl Menu {
         let title = format!("/usr/bin/sed -i '{}' {}", GRUB_TITLE[0], GRUB_TITLE[1]);
         hook("90-liminal-grub-title", GRUB_TITLE[1].trim_start_matches('/'), "", &title)?;
         let remove = "Operation = Remove\n";
-        hook("95-liminal-grub-menu", "usr/lib/modules/*/vmlinuz", remove, &format!("/usr/bin/env {language} /usr/bin/grub-mkconfig -o /boot/grub/grub.cfg"))?;
+        hook(
+            "95-liminal-grub-menu",
+            "usr/lib/modules/*/vmlinuz",
+            remove,
+            &format!("/usr/bin/env {language} /usr/bin/grub-mkconfig -o /boot/grub/grub.cfg"),
+        )?;
         Ok(if self.ours { FALLBACK } else { "/EFI/liminal/grubx64.efi" }.into())
     }
 }

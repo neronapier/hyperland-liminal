@@ -144,10 +144,17 @@ pub fn refresh() -> Res {
     c.args(["--map-root-user", "pacman", "-Sy", "--noconfirm", "--noprogressbar", "--disable-sandbox", "--color", "never"]);
     c.args(["--logfile", "/dev/null", "--dbpath"]).arg(&own).env("LC_ALL", "C");
     let done = run_for(Duration::from_secs(180), c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()))?;
-    if !done.status.success() {
-        return Err(String::from_utf8_lossy(&done.stderr).trim().to_owned());
+    let errors = String::from_utf8_lossy(&done.stderr);
+    if !done.status.success() && !only_ours(&errors) {
+        return Err(errors.trim().to_owned());
     }
     write(&own.join("checked"), "")
+}
+
+/// The server that did not answer is the one of our own packages. The updates of Arch, security ones included, do not wait for it.
+pub fn only_ours(errors: &str) -> bool {
+    let mut failed = errors.lines().filter_map(|l| l.split_once("failed retrieving file '")).map(|l| l.1).peekable();
+    failed.peek().is_some() && failed.all(|f| f.starts_with("liminal.db"))
 }
 
 /// Seconds since the last time the repositories were asked.
@@ -183,6 +190,15 @@ fn target(line: &str) -> Option<Target> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn our_server_does_not_stop_the_updates() {
+        let line = |f| format!("error: failed retrieving file '{f}' from x.example : Could not resolve host\n");
+        let end = "error: failed to synchronize all databases (unexpected error)\n";
+        assert!(only_ours(&(line("liminal.db") + &line("liminal.db.sig") + end)));
+        assert!(!only_ours(&(line("liminal.db") + &line("core.db") + end)));
+        assert!(!only_ours(end));
+    }
 
     #[test]
     fn names() {

@@ -698,12 +698,12 @@ impl Work {
         // It is only ours, and there is only one of us.
         let _ = fs::remove_file(ours.join("db.lck"));
         let conf = fs::read_to_string("/etc/pacman.conf").map_err(|e| format!("/etc/pacman.conf: {e}"))?;
-        let conf = if multilib { with_multilib(&conf) } else { conf };
+        let conf = if multilib { crate::cards::with_multilib(&conf) } else { conf };
         write(&ours.join("pacman.conf"), conf)?;
         if update {
             self.progress(0.5, json!({}));
             let ran = self.pacman(ours, &["-Sy"], &[], Phase::Download)?;
-            if !ran.ok {
+            if !ran.ok && !pacman::only_ours(&ran.errors) {
                 let f = ran.failure();
                 return failure(if f.code == "pacman" { "network" } else { f.code }, f.text);
             }
@@ -1039,15 +1039,6 @@ fn keyrings() -> Vec<PathBuf> {
     ["archlinux-keyring-", "liminal-keyring-"].into_iter().filter_map(newest).collect()
 }
 
-fn with_multilib(conf: &str) -> String {
-    if conf.lines().any(|l| l.trim() == "[multilib]") {
-        return conf.into();
-    }
-    let section = "[multilib]\nInclude = /etc/pacman.d/mirrorlist";
-    let off = "#[multilib]\n#Include = /etc/pacman.d/mirrorlist";
-    if conf.contains(off) { conf.replacen(off, section, 1) } else { format!("{}\n\n{section}\n", conf.trim_end()) }
-}
-
 /// Our end and the one of the program. So wide that no list is cut in several lines.
 fn terminal() -> Res<(OwnedFd, OwnedFd)> {
     let (mut a, mut b) = (0, 0);
@@ -1119,8 +1110,8 @@ mod tests {
 
     #[test]
     fn repository() {
-        let on = with_multilib("[core]\nInclude = x\n\n#[multilib]\n#Include = /etc/pacman.d/mirrorlist\n");
+        let on = crate::cards::with_multilib("[core]\nInclude = x\n\n#[multilib]\n#Include = /etc/pacman.d/mirrorlist\n");
         assert!(on.contains("\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n"));
-        assert_eq!(with_multilib(&on), on);
+        assert_eq!(crate::cards::with_multilib(&on), on);
     }
 }
