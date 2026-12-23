@@ -301,12 +301,17 @@ mod tests {
         for (id, k) in [
             (0x1e02, "nvidia"),        // TITAN RTX
             (0x1f9d, "nvidia"),        // GTX 1650 Mobile
+            (0x2184, "nvidia"),        // GTX 1660
+            (0x1f08, "nvidia"),        // RTX 2060
             (0x2204, "nvidia"),        // RTX 3090
+            (0x28e0, "nvidia"),        // RTX 4060 Mobile
             (0x2b85, "nvidia"),        // RTX 5090
             (0x1db1, "nvidia-legacy"), // Tesla V100
             (0x1b80, "nvidia-legacy"), // GTX 1080
+            (0x1c8d, "nvidia-legacy"), // GTX 1050 Mobile
             (0x13c2, "nvidia-legacy"), // GTX 970
             (0x0fc6, "nvidia-legacy"), // GTX 650
+            (0x0402, "nvidia-legacy"), // 8600 GT
         ] {
             assert_eq!(kind(NVIDIA, id), k, "{id:x}");
         }
