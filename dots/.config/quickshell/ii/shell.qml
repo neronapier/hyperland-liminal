@@ -37,6 +37,8 @@ ShellRoot {
     // Panel families. A Loader reads its file when it is created: with the components written here, both would be read at the start.
     property list<string> families: ["ii", "waffle"]
     function cyclePanelFamily() {
+        // Each family has its own lock screen: without it, the session could only be opened again from a console.
+        if (GlobalStates.screenLocked) return;
         const currentIndex = families.indexOf(Config.options.panelFamily)
         const nextIndex = (currentIndex + 1) % families.length
         Config.options.panelFamily = families[nextIndex]
