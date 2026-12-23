@@ -194,12 +194,22 @@ fn os_name(root: &Path) -> String {
     // The subvolumes where distributions put the system.
     for sub in ["", "@", "root", "@rootfs"] {
         for file in ["etc/os-release", "usr/lib/os-release"] {
-            if let Some(n) = fs::read_to_string(root.join(sub).join(file)).ok().and_then(|t| pretty_name(&t)) {
+            if let Some(n) = small_text(&root.join(sub).join(file)).and_then(|t| pretty_name(&t)) {
                 return n;
             }
         }
     }
     String::new()
+}
+
+/// The disk may be anyone's: a pipe would wait for ever and a huge file would fill the memory.
+fn small_text(path: &Path) -> Option<String> {
+    if !fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let mut text = Vec::new();
+    fs::File::open(path).ok()?.take(64 << 10).read_to_end(&mut text).ok()?;
+    Some(String::from_utf8_lossy(&text).into_owned())
 }
 
 fn pretty_name(text: &str) -> Option<String> {
@@ -249,6 +259,19 @@ pub fn btrfs_id(device: &str) -> Res<Option<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hostile_names() {
+        let root = std::env::temp_dir().join(format!("liminal-setup-probe-{}", std::process::id()));
+        fs::create_dir_all(root.join("etc")).unwrap();
+        fs::create_dir_all(root.join("usr/lib")).unwrap();
+        // Nobody writes in it: opening it would wait for ever.
+        assert!(std::process::Command::new("mkfifo").arg(root.join("etc/os-release")).status().unwrap().success());
+        fs::write(root.join("usr/lib/os-release"), "NAME=Otro\n").unwrap();
+        let name = os_name(&root);
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(name, "Otro");
+    }
 
     #[test]
     fn outputs() {
