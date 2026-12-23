@@ -556,11 +556,7 @@ fn run(scheduled: bool) -> Res<i32> {
         if !disks().iter().any(|d| s["disk"] == d.uuid.as_str()) {
             // One reminder a week, only when it has been a long time.
             if old["when"].is_i64() && ago("when") > wait.max(7 * 86_400) && ago("reminded") > 7 * 86_400 {
-                notify(
-                    &tr("Backups"),
-                    &tr("Connect the backup disk"),
-                    &tr("Your files have not been copied for more than a week"),
-                );
+                tell(&tr("Connect the backup disk"), &tr("Your files have not been copied for more than a week"));
                 save_state(&old, json!({"reminded": epoch()}))?;
             }
             return Ok(0);
