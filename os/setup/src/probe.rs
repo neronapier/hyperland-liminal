@@ -21,6 +21,17 @@ pub struct Found {
     /// Free bytes, of a FAT one.
     #[serde(skip)]
     pub room: u64,
+    /// Something starts from it, even if there is no system inside.
+    #[serde(skip)]
+    pub boots: bool,
+    /// Files with names that Liminal OS also uses, of a FAT one.
+    #[serde(skip)]
+    pub taken: Vec<&'static str>,
+    #[serde(skip)]
+    pub hibernated: bool,
+    /// It is only a piece of something that takes several disks or partitions.
+    #[serde(skip)]
+    pub piece: bool,
 }
 
 /// A mounted partition, until it goes out of scope.
@@ -84,8 +95,23 @@ pub fn look(device: &str, fs: &str, size: u64) -> Found {
     if f.min_size != 0 && f.min_size.saturating_add(MIB) > size {
         f = Found { min_size: 0, why: t("No le sobra espacio que se pueda quitar", "It has no spare space to give up"), ..f };
     }
+    f.piece = match fs {
+        "btrfs" => matches!(btrfs_id(device), Ok(None)),
+        _ => fs.ends_with("_raid_member") || ["LVM2_member", "zfs_member", "bcache", "bcachefs"].contains(&fs),
+    };
     f
 }
+
+/// Where each boot loader writes in a partition that it shares.
+const OURS: [&str; 7] = [
+    "vmlinuz-linux",
+    "initramfs-linux.img",
+    "liminal",
+    "EFI/liminal",
+    "grub",
+    "loader/loader.conf",
+    "EFI/systemd/systemd-bootx64.efi",
+];
 
 /// The minimum of the tool, plus room to go on using it.
 fn with_room(min: u64, room: u64) -> u64 {
@@ -96,6 +122,8 @@ fn fat(device: &str) -> Found {
     let mut f = why("Una partición FAT no se encoge", "A FAT partition is not shrunk");
     if let Ok(m) = Mounted::new(device, "fat32") {
         f.windows_boot = m.0.join("EFI/Microsoft/Boot/bootmgfw.efi").is_file();
+        f.boots = m.0.join("EFI").is_dir();
+        f.taken = OURS.into_iter().filter(|p| m.0.join(p).exists()).collect();
         f.room = free_space(&m.0);
     }
     f
@@ -124,6 +152,7 @@ fn ntfs(device: &str) -> Found {
     if hibernated {
         return Found {
             os,
+            hibernated,
             ..why(
                 "Windows está hibernado. Entra en Windows, desactiva el inicio rápido y apágalo con «Apagar».",
                 "Windows is hibernated. Start Windows, turn off fast startup and choose “Shut down”.",
@@ -154,9 +183,10 @@ fn linux(device: &str, fs: &str, min: impl Fn(&Path) -> Res<u64>) -> Found {
         return why("No se puede leer", "It can't be read");
     };
     let os = os_name(&m.0);
+    let boots = ["grub", "grub2", "loader"].iter().any(|d| m.0.join(d).is_dir());
     match min(&m.0) {
-        Ok(n) => Found { os, min_size: with_room(n, 2 << 30), ..Found::default() },
-        Err(why) => Found { os, why, ..Found::default() },
+        Ok(n) => Found { os, boots, min_size: with_room(n, 2 << 30), ..Found::default() },
+        Err(why) => Found { os, boots, why, ..Found::default() },
     }
 }
 

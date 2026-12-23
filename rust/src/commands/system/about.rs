@@ -89,7 +89,7 @@ fn info() -> Value {
     json!({
         "system": release("PRETTY_NAME"),
         "logo": release("LOGO"),
-        "name": read("/etc/hostname"),
+        "name": Some(pretty_name()).filter(|n| !n.is_empty()).unwrap_or_else(|| read("/etc/hostname")),
         "model": model(),
         "processor": processor(),
         "memory": kb * 1024,
@@ -101,6 +101,14 @@ fn info() -> Value {
         "hyprland": version("hyprctl", &["version"]),
         "quickshell": version("qs", &["--version"]),
     })
+}
+
+/// The name as the user wrote it; without it, the one of the network is enough.
+fn pretty_name() -> String {
+    let name = |bus: Bus| {
+        bus.object("org.freedesktop.hostname1", "/org/freedesktop/hostname1").get("org.freedesktop.hostname1", "PrettyHostname")
+    };
+    Bus::system().ok().and_then(name).unwrap_or_default()
 }
 
 fn report(i: &Value) -> String {

@@ -133,4 +133,17 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/liminal/liminal-admin</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">forget-copy</annotate>
   </action>
+  <action id="os.liminal.games">
+    <description>Install drivers and what is needed to play</description>
+    <description xml:lang="es">Instalar controladores y lo necesario para jugar</description>
+    <message>Authentication is required to install drivers and programs</message>
+    <message xml:lang="es">Hace falta permiso para instalar controladores y programas</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/liminal/liminal-admin</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">games</annotate>
+  </action>
 </policyconfig>

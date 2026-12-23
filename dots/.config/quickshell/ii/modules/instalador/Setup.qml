@@ -108,6 +108,8 @@ Singleton {
         const used = (d?.parts ?? []).filter(p => p.path);
         if (!d || d.blocked || used.length === 0)
             return "";
+        if (d.table === "")
+            return "";
         if (d.table !== "gpt")
             return Translation.tr("This disk uses an old partition table (MBR), and sharing it needs GPT.");
         // Other systems first, and then the largest: they are the ones somebody would want to share with.
@@ -159,6 +161,7 @@ Singleton {
             lang: root.lang,
             disk: root.disk?.path ?? "",
             serial: root.disk?.serial ?? "",
+            id: root.disk?.id ?? "",
             size: root.disk?.size ?? 0,
             mode: root.engineMode,
             part: ["shrink", "replace"].includes(root.engineMode) ? root.part : "",
@@ -381,6 +384,8 @@ Singleton {
                 root.cancelling = false;
                 root.logged(result.error);
             }
+            if (!root.installing && !root.finished)
+                root.load();
         }
     }
     function handleEvent(line) {
@@ -432,8 +437,11 @@ Singleton {
             // The last lines can arrive after the end of the process.
             Qt.callLater(() => {
                 root.installing = false;
-                if (!root.finished && !root.installError)
+                if (!root.finished && !root.installError) {
                     root.installError = Translation.tr("The installer stopped before finishing.");
+                    cancelCall.ask(["cancel", root.lang], ""); // It may have left something open; then it looks at the disks
+                } else if (!root.finished) // The disk may be another one now, and what was chosen no longer makes sense
+                    root.load();
                 if (root.finished)
                     root.forgetPasswords();
             });

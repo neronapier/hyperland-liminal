@@ -147,6 +147,7 @@ ColumnLayout {
                     rightPadding: 12
                     horizontalAlignment: index === 4 ? Text.AlignRight : Text.AlignLeft
                     text: modelData
+                    textFormat: Text.PlainText
                     color: cells.color
                     font.pixelSize: cells.size
                     elide: Text.ElideRight

@@ -1,5 +1,5 @@
 //! What the window offers.
-use crate::{Res, boot, disks, extras, sys::ask, ui};
+use crate::{Res, boot, cards, disks, extras, sys::ask, ui};
 use serde_json::{Value, json};
 use std::{collections::HashMap, fs, path::Path};
 
@@ -56,7 +56,82 @@ fn translations(domain: &str) -> HashMap<String, String> {
     if ui::english() {
         return HashMap::new();
     }
-    fs::read(format!("/usr/share/locale/es/LC_MESSAGES/{domain}.mo")).ok().and_then(|b| parse_mo(&b)).unwrap_or_default()
+    fs::read(format!("/usr/share/locale/es/LC_MESSAGES/{domain}.mo"))
+        .ok()
+        .and_then(|b| parse_mo(&b))
+        .map(mend)
+        .unwrap_or_default()
+}
+
+/// Misprints of the Spanish catalogue of keyboards, wherever they appear.
+const MISPRINTS: [(&str, &str); 32] = [
+    ("  ", " "),
+    (" )", ")"),
+    ("Arabe ", "árabe "),
+    ("Azerbaijaní", "Azerbaiyano"),
+    ("Azerbajaní", "Azerbaiyano"),
+    ("Breton ", "Bretón "),
+    ("Cuvash", "Chuvash"),
+    ("EE. UU,", "EE. UU.,"),
+    ("EEUU", "EE. UU."),
+    ("Escosés", "escocés"),
+    ("Faroés", "Feroés"),
+    ("Gagaúzia", "Gagauzo"),
+    ("Indonés ", "Indonesio "),
+    ("Inálambrico", "inalámbrico"),
+    ("KaPaGa", "KaGaPa"),
+    ("Portatil", "Portátil"),
+    ("Sirio", "Siríaco"),
+    ("Tajico", "Tayiko"),
+    ("Tamilnet ' 99", "TamilNet '99"),
+    ("Turkmenistano", "Turcomano"),
+    ("Uzbeco", "Uzbeko"),
+    ("YAZERTY", "YAZHERTY"),
+    ("ingeniaria", "ingeniería"),
+    ("(Checo,", "(Chequia,"),
+    ("(Iran)", "(Irán)"),
+    ("(Irán latino", "(Irán, latino"),
+    ("(Iraq)", "(Irak)"),
+    ("(Mali", "(Malí"),
+    ("(Noruego,", "(Noruega,"),
+    ("(Suizo", "(Suiza"),
+    (",alternativo", ", alternativo"),
+    (",internacional", ", internacional"),
+];
+
+/// Names that the catalogue has wrong as a whole: another language, or the same as their neighbour.
+const MISTAKES: [(&str, &str); 19] = [
+    ("Abkhazian (Russia)", "Abjasio (Rusia)"),
+    ("Arabic (Morocco)", "Árabe (Marruecos)"),
+    ("Bangla", "Bengalí"),
+    ("Berber (Algeria, Latin)", "Bereber (Argelia, latino)"),
+    ("Berber (Algeria, Tifinagh)", "Bereber (Argelia, tifinagh)"),
+    ("Bosnian (US, with Bosnian digraphs)", "Bosnio (EE. UU., con dígrafos bosnios)"),
+    ("Croatian (US, with Croatian digraphs)", "Croata (EE. UU., con dígrafos croatas)"),
+    ("English (UK, Colemak-DH)", "Inglés (RU, Colemak-DH)"),
+    ("German (dead tilde)", "Alemán (tilde muerta)"),
+    ("Indonesian (Latin)", "Indonesio (latino)"),
+    ("Japanese", "Japonés"),
+    ("Japanese 106-key", "Japonés 106 teclas"),
+    ("Marathi (enhanced InScript)", "Maratí (Inscript mejorado)"),
+    ("PinePhone Keyboard", "Teclado PinePhone"),
+    ("Russian (Sweden, phonetic)", "Ruso (Suecia, fonético)"),
+    ("SteelSeries Apex 300 (Apex RAW)", "SteelSeries Apex 300 (Apex RAW)"),
+    ("Truly Ergonomic 227", "Truly Ergonomic 227"),
+    ("Truly Ergonomic 229", "Truly Ergonomic 229"),
+    ("Vietnamese (France)", "Vietnamita (Francia)"),
+];
+
+fn mend(mut words: HashMap<String, String>) -> HashMap<String, String> {
+    for name in words.values_mut() {
+        for (wrong, right) in MISPRINTS {
+            if name.contains(wrong) {
+                *name = name.replace(wrong, right);
+            }
+        }
+    }
+    words.extend(MISTAKES.map(|(key, name)| (key.to_owned(), name.to_owned())));
+    words
 }
 
 /// GNU gettext: two tables of (length, position), of originals and translations.
@@ -212,47 +287,14 @@ fn ram() -> u64 {
     kib.unwrap_or(0) * 1024
 }
 
+/// The kinds are the ones that the window knows: `nvidia`, `nvidia-legacy`, `amd`, `intel` and `other`.
 fn gpus() -> Vec<Value> {
     let names = ask("lspci", &["-Dmm"]).unwrap_or_default();
-    let mut v = vec![];
-    for dir in fs::read_dir("/sys/bus/pci/devices").into_iter().flatten().flatten() {
-        let hex = |f: &str| {
-            let t = fs::read_to_string(dir.path().join(f)).ok()?;
-            u32::from_str_radix(t.trim().trim_start_matches("0x"), 16).ok()
-        };
-        let (Some(class), Some(vendor), Some(device)) = (hex("class"), hex("vendor"), hex("device")) else { continue };
-        if class >> 16 == 3 {
-            let slot = dir.file_name().to_string_lossy().into_owned();
-            v.push(json!({ "name": gpu_name(&names, &slot), "driver": driver(vendor, device) }));
-        }
-    }
-    v
+    cards().iter().map(|c| json!({ "name": cards::name(&names, &c.slot), "driver": c.kind() })).collect()
 }
 
-/// The open modules of NVIDIA start at Turing (2018), whose identifiers are the first above these.
-pub fn driver(vendor: u32, device: u32) -> &'static str {
-    match vendor {
-        0x10de if device >= 0x1e00 => "nvidia",
-        0x10de => "nvidia-legacy",
-        0x1002 | 0x1022 => "amd",
-        0x8086 => "intel",
-        _ => "other",
-    }
-}
-
-/// The kinds of graphics card there are.
-pub fn drivers() -> Vec<String> {
-    gpus().iter().filter_map(|g| g["driver"].as_str().map(str::to_owned)).collect()
-}
-
-/// `0000:01:00.0 "VGA compatible controller" "NVIDIA Corporation" "TU117M [GeForce GTX 1650 Mobile]" …`
-fn gpu_name(lspci: &str, slot: &str) -> String {
-    let fields: Vec<&str> = lspci.lines().find(|l| l.starts_with(slot)).map(|l| l.split('"').collect()).unwrap_or_default();
-    let (vendor, model) = (fields.get(3).copied().unwrap_or_default(), fields.get(5).copied().unwrap_or_default());
-    let inside = |s: &str| s.rsplit_once('[').and_then(|(_, r)| r.split(']').next()).map(str::to_owned);
-    let vendor = inside(vendor)
-        .unwrap_or_else(|| vendor.split(',').next().unwrap_or_default().trim_end_matches(" Corporation").to_owned());
-    format!("{} {}", vendor.split('/').next().unwrap_or_default(), inside(model).unwrap_or(model.into())).trim().to_owned()
+pub fn cards() -> Vec<cards::Card> {
+    cards::read(Path::new(cards::DEVICES))
 }
 
 pub fn data() -> Res<Value> {
@@ -352,15 +394,6 @@ mod tests {
     }
 
     #[test]
-    fn cards() {
-        let l = "0000:01:00.0 \"VGA compatible controller\" \"NVIDIA Corporation\" \"TU117M [GeForce GTX 1650 Mobile / Max-Q]\" -ra1\n0000:06:00.0 \"VGA compatible controller\" \"Advanced Micro Devices, Inc. [AMD/ATI]\" \"Renoir\" -rc6\n";
-        assert_eq!(gpu_name(l, "0000:01:00.0"), "NVIDIA GeForce GTX 1650 Mobile / Max-Q");
-        assert_eq!(gpu_name("00:01.0 \"VGA\" \"Red Hat, Inc.\" \"Virtio GPU\"", "00:01.0"), "Red Hat Virtio GPU");
-        assert_eq!(gpu_name(l, "0000:06:00.0"), "AMD Renoir");
-        assert_eq!((driver(0x10de, 0x1f9d), driver(0x10de, 0x1b80), driver(0x1af4, 1)), ("nvidia", "nvidia-legacy", "other"));
-    }
-
-    #[test]
     fn gettext() {
         let mut b = vec![];
         for n in [0x9504_12deu32, 0, 1, 28, 36, 0, 0, 2, 44, 3, 46] {
@@ -369,5 +402,19 @@ mod tests {
         b.extend(b"hihey");
         assert_eq!(parse_mo(&b).unwrap()["hi"], "hey");
         assert!(parse_mo(&b[..40]).is_none() && parse_mo(b"").is_none());
+    }
+
+    #[test]
+    fn misprints() {
+        let words = [
+            ("Arabic (Morocco)", "Árabbe (Marruecos)"),
+            ("German (Switzerland)", "Alemán (Suizo)"),
+            ("Dutch (US)", "Holandés (EEUU)"),
+        ];
+        let words = mend(words.map(|(k, n)| (k.to_owned(), n.to_owned())).into());
+        assert_eq!(words["Arabic (Morocco)"], "Árabe (Marruecos)");
+        assert_eq!(words["German (Switzerland)"], "Alemán (Suiza)");
+        assert_eq!(words["Dutch (US)"], "Holandés (EE. UU.)");
+        assert_eq!(words["Japanese"], "Japonés");
     }
 }

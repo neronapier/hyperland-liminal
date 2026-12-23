@@ -9,6 +9,12 @@ use std::{
     process::Command,
 };
 
+#[path = "../cards.rs"]
+#[allow(dead_code, reason = "the names of the cards are only for the interface")]
+mod cards;
+#[path = "../admin/games.rs"]
+mod games;
+
 const AUTOLOGIN: &str = "/etc/sddm.conf.d/autologin.conf";
 const LID: &str = "/etc/systemd/logind.conf.d/60-liminal.conf";
 
@@ -19,6 +25,7 @@ fn main() {
         ["autologin", user] => autologin(user),
         ["lid", action] => lid(action),
         ["clean-packages"] => clean_packages(),
+        ["games", ref what @ ..] => games::run(what),
         ["add-user", account, name, kind @ ("admin" | "standard")] => add_user(account, name, kind == "admin"),
         ["install-packages", ref rest @ ..] => work("install", rest),
         ["remove-packages", ref rest @ ..] => work("remove", rest),
