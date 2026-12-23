@@ -1,4 +1,22 @@
-// Botones de copiar. Sin JavaScript el comando sigue visible y seleccionable.
+import iso from './descarga.js';
+
+// Descarga: enseña los datos de descarga.js o dice que aún no hay imagen.
+const datos = {
+  version: iso.version,
+  url: /^https:\/\/\S+\.iso$/.test(iso.url) ? iso.url : '',
+  tamano: iso.bytes > 0 ? `${(iso.bytes / 1e9).toLocaleString('es', { maximumFractionDigits: 1 })} GB` : '',
+  sha256: /^[0-9a-f]{64}$/i.test(iso.sha256) ? iso.sha256.toLowerCase() : '',
+};
+const estadoIso = Object.values(datos).every(Boolean) ? 'lista' : 'pendiente';
+document.querySelectorAll('[data-descarga]').forEach((e) => { e.hidden = e.dataset.descarga !== estadoIso; });
+if (estadoIso === 'lista') {
+  document.querySelectorAll('[data-iso]').forEach((e) => {
+    if (e.dataset.iso === 'url') e.href = datos.url;
+    else e.textContent = datos[e.dataset.iso];
+  });
+}
+
+// Botones de copiar. Sin JavaScript el texto sigue visible y seleccionable.
 const estado = document.getElementById('estado');
 
 async function copiar(texto) {
@@ -27,7 +45,7 @@ document.querySelectorAll('[data-copy]').forEach((boton) => {
     boton.focus({ preventScroll: true });
     if (!ok) getSelection().selectAllChildren(code);
     etiqueta.textContent = ok ? 'Copiado' : 'Pulsa Ctrl+C';
-    estado.textContent = ok ? 'Comando copiado' : 'No se pudo copiar. El comando está seleccionado: pulsa Ctrl+C.';
+    estado.textContent = ok ? 'Copiado al portapapeles' : 'No se pudo copiar. El texto está seleccionado: pulsa Ctrl+C.';
     clearTimeout(reloj);
     reloj = setTimeout(() => { etiqueta.textContent = original; estado.textContent = ''; }, 2200);
   });
