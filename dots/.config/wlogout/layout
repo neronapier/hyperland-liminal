@@ -6,31 +6,31 @@
 }
 {
     "label" : "hibernate",
-    "action" : "systemctl hibernate || loginctl hibernate",
+    "action" : "liminal session hibernate",
     "text" : "downloading",
     "keybind" : "h"
 }
 {
     "label" : "logout",
-    "action" : "hyprctl clients -j | jq -r '.[].pid' | xargs kill; pkill Hyprland || pkill sway || pkill niri || loginctl terminate-user $USER",
+    "action" : "liminal session logout",
     "text" : "logout",
     "keybind" : "e"
 }
 {
     "label" : "shutdown",
-    "action" : "hyprctl clients -j | jq -r '.[].pid' | xargs kill; systemctl poweroff --no-wall || loginctl poweroff",
+    "action" : "liminal session poweroff",
     "text" : "power_settings_new",
     "keybind" : "s"
 }
 {
     "label" : "suspend",
-    "action" : "systemctl suspend || loginctl suspend",
+    "action" : "liminal session suspend",
     "text" : "bedtime",
     "keybind" : "u"
 }
 {
     "label" : "reboot",
-    "action" : "hyprctl clients -j | jq -r '.[].pid' | xargs kill; systemctl reboot --no-wall || loginctl reboot",
+    "action" : "liminal session reboot",
     "text" : "restart_alt",
     "keybind" : "r"
 }

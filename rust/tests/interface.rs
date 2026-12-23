@@ -124,6 +124,10 @@ fn only_the_orders_of_the_user_reach_an_interpreter() {
         }
     });
     assert!(scripts.is_empty(), "{}", scripts.join("\n"));
+    // The menu to turn off without the interface goes through /bin/sh too.
+    let layout = fs::read_to_string(config.join("wlogout/layout")).unwrap();
+    let actions: Vec<&str> = layout.lines().filter(|l| l.contains("\"action\"")).collect();
+    assert!(actions.len() > 4 && actions.iter().all(|l| !l.contains(['|', ';', '&', '$', '`'])), "{actions:?}");
     // That it does see them.
     for (name, bad) in [
         ("X.qml", r#"command: ["bash", "-c", `echo ${title}`]"#),

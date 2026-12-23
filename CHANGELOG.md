@@ -65,6 +65,15 @@ Actualiza en cuanto salga esta versión: la 0.2.0 y las anteriores tienen estos 
 
 ### Corregido
 
+- `Alt+F4` cierra la ventana.
+- El buscador encuentra las páginas de Configuración, y solo ofrece ejecutar una orden si empieza por `$` o es un programa que existe.
+- Las capturas se guardan en «Capturas de pantalla» si el sistema está en español. Las anteriores se quedan donde estaban.
+- La barra y los avisos dicen el nombre de cada programa, no su identificador.
+- Grabar una zona funciona también con los paneles Waffle.
+- El aviso de carga completa dice «Nunca» en vez de 101.
+- El instalador propone el español del país de la zona horaria.
+- Menú de sesión: «Cambiar de usuario», si hay más de una cuenta y la pantalla de entrada lo permite (SDDM 0.21 todavía no).
+- La interfaz ya no pasa por la shell para trabajar: capturas, portapapeles, red y brillo responden igual o más rápido, y quedan siete programas menos por instalar.
 - La lista de atajos sale traducida y entera también en 1366×768. Se abre con `Super+F1` y, en los teclados con la barra en el 7, con `Super+/`.
 - La primera terminal ya no muestra las novedades de fish.
 - El diálogo del llavero no aparece al iniciar la sesión.
