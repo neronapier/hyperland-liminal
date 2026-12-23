@@ -1,0 +1,6 @@
+#!/bin/sh
+# Las copias del sistema las escribe «liminal» en un archivo aparte, sin tener que rehacer el menú cada vez.
+exec tail -n +4 "$0"
+if [ -f ${config_directory}/liminal-copias.cfg ]; then
+    source ${config_directory}/liminal-copias.cfg
+fi

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Scanner
+Name[es]=Escáner
+GenericName=Document Scanner
+GenericName[es]=Escáner de documentos
+Comment=Scan documents and photos
+Comment[es]=Escanea documentos y fotos
+Keywords=scan;document;pdf;
+Keywords[es]=escanear;digitalizar;documento;pdf;
+Exec=liminal settings scanner
+Icon=liminal-escaner
+Terminal=false
+Categories=Graphics;Scanning;

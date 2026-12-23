@@ -19,11 +19,10 @@ depends=(
   qt6-svg qt6-translations qt6-wayland
   'quickshell>=0.3.2' syntax-highlighting
   xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-hyprland xdg-desktop-portal-kde
-  # Aplicaciones y ajustes de KDE
-  bluedevil dolphin gnome-keyring kcmutils kdialog networkmanager plasma-nm plasma-systemmonitor
-  plasma-workspace power-profiles-daemon systemsettings
+  # Aplicaciones y servicios del escritorio
+  gnome-keyring kdialog networkmanager plasma-systemmonitor plasma-workspace power-profiles-daemon
   # Sonido, brillo y sensores
-  bluez bluez-utils brightnessctl cava ddcutil geoclue pavucontrol-qt pipewire-pulse playerctl upower wireplumber
+  bluez bluez-utils brightnessctl cava ddcutil geoclue pipewire-pulse playerctl upower wireplumber
   # Capturas y entrada
   cliphist grim hyprshot slurp swappy tesseract wf-recorder wl-clipboard wtype ydotool
   # Ventana de Programas: catálogo con iconos y capturas, y copias del sistema
@@ -33,7 +32,7 @@ depends=(
   sound-theme-freedesktop xkeyboard-config
   # Órdenes que llaman QML, Lua, fish y la propia herramienta
   bash bc coreutils curl dbus eza ffmpeg file findutils fish fuzzel gawk glib2 glibc grep
-  gsettings-desktop-schemas imagemagick jq kconfig libarchive libgcc libheif openssl libnotify libqalculate libsecret mpv
+  gsettings-desktop-schemas imagemagick jq kconfig libarchive libgcc libheif libnotify libqalculate libsecret mpv
   pacman-contrib poppler procps-ng psmisc sed shadow songrec starship sudo systemd translate-shell udisks2 util-linux
   which xdg-user-dirs xdg-utils
   # Temas y fuentes
@@ -43,6 +42,11 @@ depends=(
 )
 makedepends=(rust)
 optdepends=(
+  'cups: printers page of the settings'
+  'firewalld: firewall page of the settings'
+  'restic: backups of the personal folders'
+  'sane: scanner'
+  'sane-airscan: network scanners without drivers'
   'easyeffects: audio effects toggle'
   'ollama: local AI models'
   'plasma-browser-integration: Firefox playback position in the media controls'
@@ -69,8 +73,10 @@ package() {
   # Lo que los ajustes hacen como root, con una acción de polkit por orden
   install -Dm755 "$srcdir/target/release/liminal-admin" -t "$pkgdir/usr/lib/liminal/"
   install -Dm644 "$_repo/packages/liminal/os.liminal.policy" -t "$pkgdir/usr/share/polkit-1/actions/"
-  install -Dm644 "$_repo/packages/liminal/liminal-archivos.desktop" "$_repo/packages/liminal/hyprland-mimeapps.list" -t "$pkgdir/usr/share/applications/"
-  install -Dm644 "$_repo/packages/liminal/liminal-archivos.svg" -t "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
+  install -Dm644 "$_repo/packages/liminal/60-liminal.rules" -t "$pkgdir/usr/share/polkit-1/rules.d/"
+  install -Dm644 "$_repo"/packages/liminal/liminal-*.desktop "$_repo/packages/liminal/hyprland-mimeapps.list" -t "$pkgdir/usr/share/applications/"
+  install -Dm644 "$_repo"/packages/liminal/liminal-*.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
+  install -Dm644 "$_repo"/packages/liminal/systemd/* -t "$pkgdir/usr/lib/systemd/user/"
   install -d "$share/dots-extra"
   cp -r --no-preserve=ownership "$_repo/dots" "$share/"
   cp -r --no-preserve=ownership "$_repo"/dots-extra/{emacs,fcitx5,fontsets,swaylock} "$share/dots-extra/"

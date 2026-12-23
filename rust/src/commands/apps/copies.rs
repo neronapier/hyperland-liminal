@@ -214,15 +214,42 @@ impl Disk {
         })
     }
 
-    /// Removes what is too old and writes the boot menu again.
-    pub fn finish(&self) -> Res {
-        self.prune(u64::MAX);
-        menu::write_all(&self.list())?;
-        run("sync", &["-f", "/"])?;
+    /// What was being changed in the system when it was cut, seen also from a copy.
+    pub fn cut(&self) -> Option<Value> {
+        let file = self.top.join("@").join(STATE.trim_start_matches('/')).join("pending.json");
+        serde_json::from_slice(&fs::read(file).ok()?).ok()
+    }
+
+    fn menu(&self) -> Res {
+        let cut = self.cut();
+        menu::write_all(&self.list(), cut.as_ref().and_then(|c| c["copy"].as_str()), &self.grub())
+    }
+
+    /// Where GRUB reads its menu when it starts, which is not always in the system in use.
+    fn grub(&self) -> PathBuf {
+        if separate_boot() { "/boot/grub".into() } else { self.top.join("@/boot/grub") }
+    }
+
+    /// Before and after changing the system: in between, what starts by itself is the copy.
+    pub fn menu_now(&self) -> Res {
+        self.menu()?;
+        self.settle()
+    }
+
+    /// The boot loader does not read the journal: it only sees what has been completely written.
+    fn settle(&self) -> Res {
+        run("sync", &["-f", &self.top.to_string_lossy()])?;
         if separate_boot() {
             run("sync", &["-f", "/boot"])?;
         }
         Ok(())
+    }
+
+    /// Removes what is too old and writes the boot menu again.
+    pub fn finish(&self) -> Res {
+        self.prune(u64::MAX);
+        self.menu()?;
+        self.settle()
     }
 
     /// Keeps the kernel of `/boot` next to the copy, if it is the one of its modules. Those of copies with the same kernel are shared.
@@ -343,15 +370,17 @@ impl Disk {
     pub fn refresh(&self) -> Res {
         self.sweep();
         self.measure();
-        let limit = limit(&self.top);
-        self.prune(limit);
-        menu::write_all(&self.list())?;
-        self.publish(limit)
+        self.prune(limit(&self.top));
+        self.menu()?;
+        self.publish()
     }
 
-    pub fn publish(&self, limit: u64) -> Res {
+    pub fn publish(&self) -> Res {
         let all: Vec<Value> = self.list().iter().rev().map(Copy::json).collect();
-        write(&Path::new(RUN).join("copies.json"), json!({ "copies": all, "limit": limit }).to_string())
+        write(
+            &Path::new(RUN).join("copies.json"),
+            json!({ "copies": all, "limit": limit(&self.top), "cut": self.cut() }).to_string(),
+        )
     }
 
     /// Adds up the files that are no longer in the system. The inode and the date of its last change tell whether a file is
@@ -381,7 +410,9 @@ impl Disk {
     }
 
     /// Puts a copy in the place of the system. What there was becomes another copy, so this can also be undone.
-    pub fn restore(&self, id: &str, step: &mut dyn FnMut(f64)) -> Res<Copy> {
+    /// Unless it was half changed: that is of no use to anyone. Returns whether it is kept.
+    pub fn restore(&self, id: &str, step: &mut dyn FnMut(f64)) -> Res<bool> {
+        let broken = self.cut().is_some();
         let copy = self.list().into_iter().find(|c| c.id == id).ok_or("esa copia ya no existe")?;
         let kept = Path::new("/boot").join(KERNELS).join(&copy.boot);
         let has_kernel = !copy.boot.is_empty() && complete(&kept);
@@ -398,6 +429,12 @@ impl Disk {
             step(0.2);
             if separate_boot() && !has_kernel {
                 rebuild(&next)?;
+            }
+            // The modules have to be of the version of the loader, which stays as it is in the EFI partition.
+            let (menu, to) = (self.grub(), next.join("boot/grub"));
+            if !separate_boot() && menu.is_dir() {
+                let _ = fs::remove_dir_all(&to);
+                run("cp", &["-a", "--reflink=auto", "-T", &menu.to_string_lossy(), &to.to_string_lossy()])?;
             }
             step(0.6);
             let mut old = self.describe(&new, "restore", &[])?;
@@ -441,8 +478,15 @@ impl Disk {
         }
         step(0.9);
         write(&Path::new(RUN).join("restored"), id)?;
+        if broken {
+            let _ = fs::remove_file(dir.join("info.json"));
+            // If it is the one in use, it is swept away at the next start.
+            if self.current != "/@" {
+                self.forget(&new);
+            }
+        }
         self.finish()?;
-        Ok(copy)
+        Ok(!broken)
     }
 }
 

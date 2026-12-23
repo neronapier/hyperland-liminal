@@ -5,11 +5,16 @@ use std::{fs, path::Path};
 
 const BEGIN: &str = "# liminal: copias";
 const END: &str = "# liminal: fin de las copias";
+const RESCUE_BEGIN: &str = "# liminal: cambio a medias";
+const RESCUE_END: &str = "# liminal: fin del cambio a medias";
+/// Before the choice of the user, which comes back when the change ends.
+const KEPT: &str = "# liminal: ";
 const LIMINE: [&str; 4] =
     ["/boot/limine.conf", "/boot/EFI/liminal/limine.conf", "/efi/limine.conf", "/efi/EFI/liminal/limine.conf"];
 const ENTRIES: &str = "/boot/loader/entries";
+const LOADER: &str = "/boot/loader/loader.conf";
 /// `/etc/grub.d/42_liminal_copias` makes GRUB's menu read it.
-const GRUB: &str = "/boot/grub/liminal-copias.cfg";
+const GRUB: &str = "liminal-copias.cfg";
 
 /// What the kernel is told now, with the folder of a copy as its system.
 fn options(running: &str, id: &str) -> String {
@@ -40,26 +45,39 @@ fn spanish() -> bool {
     text.lines().any(|l| l.trim_start().starts_with("LANG=es") || l.trim_start().starts_with("LANG=\"es"))
 }
 
-pub fn write_all(copies: &[Copy]) -> Res {
+/// `rescue`: the copy that starts by itself while the system is being changed. The kernel is not in `/boot` for a good part of an
+/// update, so without this a power cut would leave the computer without starting.
+pub fn write_all(copies: &[Copy], rescue: Option<&str>, grub_dir: &Path) -> Res {
     let running = fs::read_to_string("/proc/cmdline").map_err(|e| format!("/proc/cmdline: {e}"))?;
     let es = spanish();
     // Without a kernel in its partition, the menu has nothing to start.
     let shown: Vec<&Copy> = copies.iter().rev().filter(|c| !separate_boot() || !c.boot.is_empty()).collect();
+    let rescue = shown.iter().find(|c| rescue == Some(&c.id)).copied();
     for f in LIMINE.iter().map(Path::new).filter(|f| f.is_file()) {
         let old = fs::read_to_string(f).map_err(|e| fail(f, e))?;
-        let new = limine(&old, &shown, &running, es);
+        let new = limine(&old, &shown, rescue, &running, es);
         if new != old {
             write(f, new)?;
         }
     }
     if Path::new(ENTRIES).join("liminal.conf").is_file() {
         systemd(&shown, &running, es)?;
+        let old = fs::read_to_string(LOADER).unwrap_or_default();
+        let new = prefer(&old, "default", rescue.map(|c| format!("liminal-copia-{}.conf", c.id)).as_deref(), ' ');
+        if new != old {
+            write(Path::new(LOADER), new)?;
+        }
     }
-    if Path::new("/boot/grub/grub.cfg").is_file() {
-        write(Path::new(GRUB), grub(&shown, &running, es)?)?;
+    let config = grub_dir.join("grub.cfg");
+    if config.is_file() {
+        write(&grub_dir.join(GRUB), grub(&shown, rescue, &running, es)?)?;
         // Someone may have installed GRUB before this existed.
-        if !fs::read_to_string("/boot/grub/grub.cfg").is_ok_and(|t| t.contains("liminal-copias.cfg")) {
-            super::copies::run("grub-mkconfig", &["-o", "/boot/grub/grub.cfg"])?;
+        if super::copies::elsewhere().is_none() && !fs::read_to_string(&config).is_ok_and(|t| t.contains(GRUB)) {
+            // Its own texts come out in the language of whoever runs it, and here that is nobody.
+            let locale = fs::read_to_string("/etc/locale.conf").unwrap_or_default();
+            let lang = locale.lines().find_map(|l| l.trim().strip_prefix("LANG=")).unwrap_or("C.UTF-8").trim_matches('"');
+            let lang = format!("LC_ALL={lang}");
+            super::copies::run("env", &[&lang, "grub-mkconfig", "-o", &config.to_string_lossy()])?;
         }
     }
     Ok(())
@@ -69,26 +87,63 @@ fn heading(es: bool) -> &'static str {
     if es { "Volver a una copia anterior" } else { "Go back to an earlier copy" }
 }
 
-fn limine(old: &str, copies: &[&Copy], running: &str, es: bool) -> String {
-    let mut s = match (old.find(BEGIN), old.find(END)) {
-        (Some(a), Some(b)) if a < b => format!("{}{}", &old[..a], old[b + END.len()..].trim_start_matches('\n')),
-        _ => old.to_owned(),
+fn rescue_title(es: bool) -> &'static str {
+    if es { "Liminal OS (antes del cambio)" } else { "Liminal OS (before the change)" }
+}
+
+/// Without what goes between two marks.
+fn without(text: &str, begin: &str, end: &str) -> String {
+    match (text.find(begin), text.find(end)) {
+        (Some(a), Some(b)) if a < b => format!("{}{}", &text[..a], text[b + end.len()..].trim_start_matches('\n')),
+        _ => text.to_owned(),
+    }
+}
+
+/// Changes an option of a file, keeping what it said in a comment; with None, it goes back to what it was.
+fn prefer(text: &str, name: &str, value: Option<&str>, sep: char) -> String {
+    let kept = format!("{KEPT}{name}{sep}");
+    let own = format!("{name}{sep}");
+    let before = text.lines().find_map(|l| l.strip_prefix(&kept).map(str::to_owned));
+    let now = text.lines().find_map(|l| l.strip_prefix(&own).map(str::to_owned));
+    let mut lines: Vec<String> =
+        text.lines().filter(|l| !l.starts_with(&own) && !l.starts_with(&kept)).map(str::to_owned).collect();
+    let original = before.or(now);
+    let at = text.lines().filter(|l| !l.starts_with(&kept)).position(|l| l.starts_with(&own)).unwrap_or(0).min(lines.len());
+    match (value, original) {
+        (Some(v), o) => {
+            lines.insert(at, format!("{own}{v}"));
+            lines.insert(at + 1, format!("{kept}{}", o.unwrap_or_default()));
+        }
+        (None, Some(o)) if !o.is_empty() => lines.insert(at, format!("{own}{o}")),
+        _ => {}
+    }
+    lines.join("\n") + if text.ends_with('\n') { "\n" } else { "" }
+}
+
+fn limine(old: &str, copies: &[&Copy], rescue: Option<&Copy>, running: &str, es: bool) -> String {
+    let entry = |c: &Copy, title: &str| {
+        let at = |f: &str| format!("boot():/{KERNELS}/{}/{f}", c.boot);
+        format!(
+            "{title}\n    protocol: linux\n    path: {}\n    module_path: {}\n    cmdline: {}\n",
+            at(KERNEL[0]),
+            at(KERNEL[1]),
+            options(running, &c.id)
+        )
     };
+    let mut s = without(&without(old, BEGIN, END), RESCUE_BEGIN, RESCUE_END);
     s.truncate(s.trim_end().len());
     s.push('\n');
+    s = prefer(&s, "default_entry", rescue.map(|_| " 1"), ':');
+    if let Some(c) = rescue {
+        let first = if s.starts_with('/') { 0 } else { s.find("\n/").map_or(s.len(), |i| i + 1) };
+        s.insert_str(first, &format!("{RESCUE_BEGIN}\n{}{RESCUE_END}\n\n", entry(c, &format!("/{}", rescue_title(es)))));
+    }
     if copies.is_empty() {
         return s;
     }
     s += &format!("\n{BEGIN}\n/{}\n", heading(es));
     for c in copies {
-        let at = |f: &str| format!("boot():/{KERNELS}/{}/{f}", c.boot);
-        s += &format!(
-            "//{}\n    protocol: linux\n    path: {}\n    module_path: {}\n    cmdline: {}\n",
-            title(c, es),
-            at(KERNEL[0]),
-            at(KERNEL[1]),
-            options(running, &c.id)
-        );
+        s += &entry(c, &format!("//{}", title(c, es)));
     }
     s + END + "\n"
 }
@@ -115,7 +170,7 @@ fn systemd(copies: &[&Copy], running: &str, es: bool) -> Res {
     Ok(())
 }
 
-fn grub(copies: &[&Copy], running: &str, es: bool) -> Res<String> {
+fn grub(copies: &[&Copy], rescue: Option<&Copy>, running: &str, es: bool) -> Res<String> {
     if copies.is_empty() {
         return Ok(String::new());
     }
@@ -123,16 +178,23 @@ fn grub(copies: &[&Copy], running: &str, es: bool) -> Res<String> {
     let search =
         |at: &str| run("findmnt", &["-no", "UUID", at]).map(|id| format!("search --no-floppy --fs-uuid --set=root {id}"));
     let (search, own) = if separate_boot() { (search("/boot")?, true) } else { (search("/")?, false) };
-    let mut s = format!("submenu \"{}\" --class liminal {{\n", heading(es));
-    for c in copies {
+    let entry = |c: &Copy, title: &str, id: &str| {
         let dir = if own { format!("/{KERNELS}/{}", c.boot) } else { format!("/{FOLDER}/{}/root/boot", c.id) };
-        s += &format!(
-            "    menuentry \"{}\" --class liminal {{\n        insmod part_gpt\n        insmod fat\n        insmod btrfs\n        {search}\n        linux {dir}/{} {}\n        initrd {dir}/{}\n    }}\n",
-            title(c, es),
+        format!(
+            "menuentry \"{title}\" --class liminal --id {id} {{\n    insmod part_gpt\n    insmod fat\n    insmod btrfs\n    {search}\n    linux {dir}/{} {}\n    initrd {dir}/{}\n}}\n",
             KERNEL[0],
             options(running, &c.id),
             KERNEL[1]
-        );
+        )
+    };
+    let mut s = String::new();
+    if let Some(c) = rescue {
+        s += &entry(c, rescue_title(es), "liminal-rescate");
+        s += "set default=liminal-rescate\n";
+    }
+    s += &format!("submenu \"{}\" --class liminal {{\n", heading(es));
+    for c in copies {
+        s += &entry(c, &title(c, es), &format!("liminal-copia-{}", c.id));
     }
     Ok(s + "}\n")
 }
@@ -158,12 +220,36 @@ mod tests {
         let base = "timeout: 2\n\n/Liminal OS\n    protocol: linux\n    cmdline: root=UUID=x rootflags=subvol=@ rw\n";
         let running = "BOOT_IMAGE=/vmlinuz initrd=\\a root=UUID=x rootflags=subvol=@ rw quiet\n";
         let c = copy();
-        let once = limine(base, &[&c], running, true);
+        let once = limine(base, &[&c], None, running, true);
         assert!(once.contains("//Antes de actualizar - 22/12 20:10\n"), "{once}");
         assert!(once.contains("    path: boot():/liminal/copias/abc/vmlinuz-linux\n"));
         assert!(once.contains("cmdline: root=UUID=x rw quiet rootflags=subvol=@liminal/20261222-201005/root\n"));
-        assert_eq!(limine(&once, &[&c], running, true), once);
-        assert_eq!(limine(&once, &[], running, true), base);
+        assert_eq!(limine(&once, &[&c], None, running, true), once);
+        assert_eq!(limine(&once, &[], None, running, true), base);
+    }
+
+    #[test]
+    fn while_changing_a_copy_starts_by_itself() {
+        let base = "timeout: 5\ndefault_entry: 2\n\n/Liminal OS\n    protocol: linux\n\n/Windows\n    protocol: efi\n";
+        let c = copy();
+        let calm = limine(base, &[&c], None, "root=UUID=x", true);
+        let during = limine(&calm, &[&c], Some(&c), "root=UUID=x", true);
+        assert!(during.starts_with("timeout: 5\ndefault_entry: 1\n# liminal: default_entry: 2\n"), "{during}");
+        let entries: Vec<&str> = during.lines().filter(|l| l.starts_with('/') && !l.starts_with("//")).collect();
+        assert_eq!(entries[..2], ["/Liminal OS (antes del cambio)", "/Liminal OS"]);
+        assert_eq!(limine(&during, &[&c], Some(&c), "root=UUID=x", true), during);
+        assert_eq!(limine(&during, &[&c], None, "root=UUID=x", true), calm);
+    }
+
+    #[test]
+    fn preferences_come_back() {
+        let base = "timeout 5\ndefault liminal.conf\neditor no\n";
+        let during = prefer(base, "default", Some("b.conf"), ' ');
+        assert_eq!(during, "timeout 5\ndefault b.conf\n# liminal: default liminal.conf\neditor no\n");
+        assert_eq!(prefer(&during, "default", Some("b.conf"), ' '), during);
+        assert_eq!(prefer(&during, "default", None, ' '), base);
+        let none = prefer("timeout 5\n", "default", Some("b.conf"), ' ');
+        assert_eq!(prefer(&none, "default", None, ' '), "timeout 5\n");
     }
 
     #[test]

@@ -11,8 +11,10 @@ repository = "https://github.com/neronapier/hyperland-liminal"
 material-colors = { version = "0.5", features = ["quantize"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tiff"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-# TLS with the OpenSSL of the system: Arch keeps it patched, and it is not one more copy
-ureq = { version = "3", default-features = false, features = ["json", "gzip", "native-tls-no-default"] }
+# Not the OpenSSL of the system: when Arch changes its major version (3 to 4 in 2026), `liminal` would stop starting right after
+# the update that it may have to undo. The certificates are those of the system.
+ureq = { version = "3", default-features = false, features = ["json", "gzip", "rustls-no-provider", "platform-verifier"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 libc = "0.2.192"
 ring = "0.17.14"
 base64 = "0.23.1"

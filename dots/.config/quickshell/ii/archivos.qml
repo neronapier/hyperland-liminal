@@ -63,7 +63,7 @@ ShellRoot {
         function onReadyChanged() {
             if (!FilesEngine.ready || root.started) return;
             root.started = true;
-            root.open(root.parse(Quickshell.env("LIMINAL_FILES_OPEN") ?? "{}"));
+            root.open(root.parse(Quickshell.env("LIMINAL_OPEN") ?? "{}"));
         }
     }
 

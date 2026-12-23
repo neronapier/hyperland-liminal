@@ -311,7 +311,7 @@ mod tests {
             for call in calls(&text) {
                 let words: Vec<&str> = call.iter().map(String::as_str).collect();
                 let (command, used) = find(&words).unwrap_or_else(|| panic!("{}: liminal {}", file.display(), call.join(" ")));
-                for o in words[used..].iter().filter(|w| w.starts_with('-')) {
+                for o in words[used..].iter().take_while(|w| **w != "--").filter(|w| w.starts_with('-')) {
                     let known = command.options.iter().any(|k| k.names.contains(o));
                     assert!(known, "{}: liminal {}: {o}", file.display(), call.join(" "));
                 }

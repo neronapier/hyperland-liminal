@@ -1,0 +1,4 @@
+# Con Poppler, que ya está instalado: sin esto CUPS elige Ghostscript aunque no esté, y no imprime nada.
+application/vnd.cups-pdf	application/vnd.cups-raster	50	pdftoraster
+application/vnd.cups-pdf	image/pwg-raster	50	pdftoraster
+application/vnd.cups-pdf	image/urf	50	pdftoraster

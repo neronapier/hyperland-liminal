@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
-      - run: sudo apt-get install -y --no-install-recommends libssl-dev libdbus-1-dev libcrypt-dev
+      - run: sudo apt-get install -y --no-install-recommends libdbus-1-dev libcrypt-dev
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked

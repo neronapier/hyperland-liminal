@@ -45,6 +45,7 @@ El paquete `liminal` instala el programa en `/usr/bin/liminal` y una copia de `d
 | `image` | Encontrar regiones en una captura, zonas despejadas del fondo y el color del texto |
 | `thumbnails` | Miniaturas de los selectores de archivos y fondos |
 | `files` | Motor de Archivos, el administrador de archivos: listar, copiar, mover, papelera, comprimidos y discos. `files open` abre la ventana (`archivos.qml`) y `files service` atiende «Mostrar en la carpeta» |
+| `view`, `calculator`, `camera`, `recorder` | Abrir Imágenes, la Calculadora, la Cámara y la Grabadora, y lo que estas necesitan de disco |
 | `system` | Lo que consultan y cambian las páginas de «Sistema» de los [ajustes](#la-ventana-de-ajustes). Responde en JSON |
 | `settings` | Abrir los ajustes en una página: `liminal settings displays`, o `displays/night` para ir a un grupo |
 | `hyprconfig` | Guardar los ajustes de Hyprland que se cambian desde la interfaz |
@@ -173,7 +174,7 @@ La lista completa está en [`packages/liminal/PKGBUILD`](../packages/liminal/PKG
 
 | Función | Programas |
 |:--|:--|
-| Sonido | PipeWire, WirePlumber (`wpctl`), `playerctl`, `cava`, `pavucontrol-qt` |
+| Sonido | PipeWire, WirePlumber (`wpctl`), `playerctl`, `cava` |
 | Brillo y luz nocturna | `brightnessctl`, `ddcutil`, `hyprsunset` |
 | Capturas y grabación | `grim`, `slurp`, `hyprshot`, `swappy`, `wf-recorder`, `hyprpicker`, ImageMagick |
 | Reconocimiento de texto y música | `tesseract`, `songrec` |

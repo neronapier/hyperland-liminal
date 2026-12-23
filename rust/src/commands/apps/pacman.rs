@@ -144,10 +144,31 @@ pub fn refresh() -> Res {
     c.args(["--map-root-user", "pacman", "-Sy", "--noconfirm", "--noprogressbar", "--disable-sandbox", "--color", "never"]);
     c.args(["--logfile", "/dev/null", "--dbpath"]).arg(&own).env("LC_ALL", "C");
     let done = run_for(Duration::from_secs(180), c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()))?;
-    if !done.status.success() {
-        return Err(String::from_utf8_lossy(&done.stderr).trim().to_owned());
+    let errors = String::from_utf8_lossy(&done.stderr);
+    if !done.status.success() && !only_ours(&errors, &own) {
+        return Err(errors.trim().to_owned());
     }
     write(&own.join("checked"), "")
+}
+
+/// Only our own packages could not be looked up: the server does not answer, or its list is not signed as it should. The updates
+/// of Arch, security ones included, do not wait for it. A list like that is thrown away, or nothing else could be done with the
+/// database.
+pub fn only_ours(errors: &str, db: &Path) -> bool {
+    let refused = errors.contains("error: liminal: ");
+    let others = errors.lines().any(|l| {
+        l.split_once("failed retrieving file '").is_some_and(|f| !f.1.starts_with("liminal.db"))
+            || l.contains("error: ") && l.contains(": signature from ") && !l.contains("error: liminal: ")
+    });
+    if others || !refused && !errors.contains("failed retrieving file 'liminal.db") {
+        return false;
+    }
+    if refused {
+        for f in ["liminal.db", "liminal.db.sig"] {
+            let _ = fs::remove_file(db.join("sync").join(f));
+        }
+    }
+    true
 }
 
 /// Seconds since the last time the repositories were asked.
@@ -183,6 +204,17 @@ fn target(line: &str) -> Option<Target> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn our_server_does_not_stop_the_updates() {
+        let line = |f| format!("error: failed retrieving file '{f}' from x.example : Could not resolve host\n");
+        let signed = |r| format!("error: {r}: signature from \"x\" is invalid\n");
+        let end = "error: failed to synchronize all databases (unexpected error)\n";
+        let ours = |e: String| only_ours(&(e + end), Path::new("/nonexistent"));
+        assert!(ours(line("liminal.db") + &line("liminal.db.sig")) && ours(signed("liminal")));
+        assert!(!ours(line("liminal.db") + &line("core.db")) && !ours(signed("liminal") + &signed("core")));
+        assert!(!ours(String::new()));
+    }
 
     #[test]
     fn names() {

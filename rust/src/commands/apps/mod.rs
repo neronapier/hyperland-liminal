@@ -36,6 +36,15 @@ const UPDATE: &[Opt] = &[flag(&["--no-copy"], "sin copia para volver atrás")];
 
 pub const COMMANDS: &[Command] = &[
     Command {
+        name: "apps open",
+        args: "[página]",
+        about: "Abre la ventana: explore, installed, updates, copies, category/<una> o package/<paquete>",
+        needs: &["qs"],
+        notify: true,
+        run: |a| super::launch::window("programas.qml", "programs", "LIMINAL_APPS_PAGE", a.arg(0).unwrap_or_default()),
+        ..Command::BASE
+    },
+    Command {
         name: "apps explore",
         about: "Programas destacados y categorías, en JSON",
         options: &[LANG],
@@ -153,6 +162,13 @@ pub const COMMANDS: &[Command] = &[
         ..Command::BASE
     },
     Command {
+        name: "apps notice",
+        about: "Avisa si se ha arrancado una copia, si algo quedó a medias o, una vez por semana, si hay actualizaciones",
+        needs: &["notify-send"],
+        run: |_| notice(),
+        ..Command::BASE
+    },
+    Command {
         name: "apps guard",
         about: "Falla y avisa si apagar o suspender ahora dejaría el sistema a medias",
         run: |_| guard(),
@@ -175,8 +191,13 @@ pub const COMMANDS: &[Command] = &[
 ];
 
 fn lang(a: &crate::cli::Args) -> String {
-    let own = || std::env::var("LANG").unwrap_or_default();
-    a.value("--lang").map_or_else(own, str::to_owned).to_lowercase()
+    a.value("--lang").map_or_else(language, str::to_owned).to_lowercase()
+}
+
+/// The one chosen for the desktop, which may not be the one of the system.
+fn language() -> String {
+    let chosen = setting_str("language.ui");
+    if chosen.is_empty() || chosen == "auto" { std::env::var("LANG").unwrap_or_default() } else { chosen }
 }
 
 fn print(v: &Value) -> Res<i32> {
@@ -207,7 +228,19 @@ fn show(package: &str, id: Option<&str>, lang: &str) -> Res<i32> {
     let c = Catalog::open(lang)?;
     let entry = c.entries.iter().find(|e| e.package == package && id.is_none_or(|i| i.is_empty() || e.id == i));
     let entry = entry.ok_or_else(|| format!("no existe el paquete {package}"))?;
-    let mut v = entry.json(&pacman::versions());
+    let versions = pacman::versions();
+    let mut v = entry.json(&versions);
+    if !versions.contains_key(package) {
+        // With the components that it needs and are not there yet.
+        let by = c.by_package();
+        let needed = pacman::targets(&pacman::database(), "-S", &[package.to_owned()]).unwrap_or_default();
+        let new: Vec<_> =
+            needed.iter().filter(|t| !versions.contains_key(&t.name)).filter_map(|t| by.get(t.name.as_str())).collect();
+        if !new.is_empty() {
+            v["download"] = new.iter().map(|e| e.download).sum::<u64>().into();
+            v["size"] = new.iter().map(|e| e.size).sum::<u64>().into();
+        }
+    }
     if let (Some(v), Value::Object(more)) = (v.as_object_mut(), c.details(&entry.id)) {
         v.extend(more);
     }
@@ -296,11 +329,12 @@ fn plan(what: &str, packages: &[String]) -> Res<i32> {
     let own = pacman::own_database();
     let fresh = pacman::age().is_some();
     let now = pacman::targets(system, "-S", packages);
-    let new = if fresh { Some(pacman::targets(&own, "-S", packages)?) } else { None };
+    let new = fresh.then(|| pacman::targets(&own, "-S", packages));
     // If the servers already have other versions, the ones that the system knows may no longer be there.
     let update = match (&now, &new) {
-        (Err(_), _) => true,
-        (Ok(a), Some(b)) => a != b,
+        (Ok(a), Some(Ok(b))) => a != b,
+        // The new version may need others that are also new.
+        (Err(_), _) | (_, Some(Err(_))) => true,
         _ => false,
     };
     let list = if update && fresh { pacman::targets(&own, "-Su", packages)? } else { now? };
@@ -324,9 +358,9 @@ fn status() -> Res<i32> {
     leftovers(Path::new("/etc"), &mut pacnew);
     print(&json!({
         "supported": place.is_ok(), "filesystem": place.err().unwrap_or_else(|| "btrfs".into()),
-        "copies": known["copies"].as_array().cloned().unwrap_or_default(), "limit": known["limit"].as_u64().unwrap_or(0),
+        "copies": known["copies"].as_array().cloned().unwrap_or_default(), "session": super::install::outdated(), "limit": known["limit"].as_u64().unwrap_or(0),
         "elsewhere": copies::elsewhere().unwrap_or_default(), "running": copies::running().unwrap_or_default(),
-        "busy": busy, "mine": fs::File::open(root::events_file()).is_ok(), "pending": if busy { None } else { root::pending() },
+        "busy": busy, "mine": fs::File::open(root::events_file()).is_ok(), "pending": if busy { None } else { root::pending().or_else(|| known.get("cut").filter(|c| c.is_object()).cloned()) },
         "reboot": list("reboot").split_whitespace().collect::<Vec<_>>(), "pacnew": pacnew,
     }))
 }
@@ -425,8 +459,7 @@ fn guard() -> Res<i32> {
     if !root::delicate() {
         return Ok(0);
     }
-    let spanish = std::env::var("LANG").is_ok_and(|l| l.starts_with("es"));
-    let (title, text) = if spanish {
+    let (title, text) = if spanish() {
         ("Se están instalando programas", "Apagar o suspender ahora podría dejar el sistema a medias. Inténtalo cuando termine.")
     } else {
         (
@@ -436,6 +469,71 @@ fn guard() -> Res<i32> {
     };
     detach("notify-send", &["-u", "critical", "-i", "umbra", "-a", "Umbra", title, text]);
     Ok(1)
+}
+
+fn spanish() -> bool {
+    language().starts_with("es")
+}
+
+/// At the start of the session and after looking for updates. It waits for the answer to the notification.
+fn notice() -> Res<i32> {
+    const WEEK: Duration = Duration::from_secs(7 * 86400);
+    let es = spanish();
+    let say = |s: &str, e: &str| if es { s.to_owned() } else { e.to_owned() };
+    let known: Value =
+        fs::read(Path::new(RUN).join("copies.json")).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
+    let cut = !root::busy() && (known["cut"].is_object() || root::pending().is_some());
+    let copy = copies::elsewhere() == Some("copy");
+    let stamp = cache().join("liminal/apps/noticed");
+    let (page, urgency, title, text) = if copy && cut {
+        let text = say(
+            "El equipo se apagó mientras se cambiaban programas. Ha arrancado con la copia de justo antes, que está bien.",
+            "The computer went off while programs were being changed. It has started from the copy made just before, which is fine.",
+        );
+        ("copies", "critical", say("El último cambio se cortó", "The last change was cut"), text)
+    } else if cut {
+        let text = say("Termínalo o vuelve a como estaba antes.", "Finish it, or go back to how it was before.");
+        (
+            "copies",
+            "critical",
+            say("El último cambio de programas quedó a medias", "The last change of programs was cut halfway"),
+            text,
+        )
+    } else if copy {
+        let text = say(
+            "Al reiniciar se usará el de siempre, salvo que te quedes con esta copia.",
+            "The usual one comes back when you restart, unless you stay with this copy.",
+        );
+        (
+            "copies",
+            "normal",
+            say("Estás usando una copia anterior del sistema", "You are using an earlier copy of the system"),
+            text,
+        )
+    } else {
+        let recent = fs::metadata(&stamp).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e < WEEK));
+        if recent || pacman::age().is_none() {
+            return Ok(0);
+        }
+        let n = pacman::targets(&pacman::database(), "-Su", &[])?.len();
+        if n == 0 {
+            return Ok(0);
+        }
+        write(&stamp, "")?;
+        let title = match n {
+            1 => say("Hay 1 actualización", "There is 1 update"),
+            _ => say(&format!("Hay {n} actualizaciones"), &format!("There are {n} updates")),
+        };
+        ("updates", "normal", title, say("Puedes instalarlas cuando te venga bien.", "You can install them when it suits you."))
+    };
+    let mut c = process::Command::new("notify-send");
+    let open = format!("--action=open={}", say("Abrir", "Open"));
+    c.args(["-u", urgency, "-i", "liminal-programas", "-a", &say("Programas", "Programs"), &open, &title, &text]);
+    let answer = run_for(Duration::from_secs(3600), c.stdout(process::Stdio::piped()).stdin(process::Stdio::null()))?;
+    if String::from_utf8_lossy(&answer.stdout).trim() == "open" {
+        return super::launch::window("programas.qml", "programs", "LIMINAL_APPS_PAGE", page);
+    }
+    Ok(0)
 }
 
 fn send(what: &str) -> Res<i32> {
