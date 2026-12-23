@@ -2,6 +2,7 @@
 mod bus;
 mod dates;
 mod hypr;
+pub mod ipp;
 mod net;
 mod paths;
 mod process;

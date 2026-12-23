@@ -17,14 +17,30 @@ liminal
 liminal-os
 sddm
 firefox
-kate
+firefox-i18n-es-es
+firefox-i18n-es-mx
+gnome-text-editor
+papers
+haruna
+elisa
 ark
-gwenview
+unrar
+gnome-disk-utility
+libavif
+# Imprimir, escanear, cortafuegos y copias de seguridad
+cups
+ipp-usb
+nss-mdns
+sane
+sane-airscan
+firewalld
+restic
 # Gráficos y sonido
 mesa
 vulkan-radeon
 vulkan-intel
 vulkan-icd-loader
+intel-media-driver
 pipewire-alsa
 pipewire-jack
 # Red
@@ -32,7 +48,6 @@ networkmanager
 wpa_supplicant
 wireless-regdb
 openssh
-reflector
 # Para arrancar desde el USB e instalar en el disco
 liminal-setup
 mkinitcpio-archiso
@@ -41,6 +56,7 @@ arch-install-scripts
 btrfs-progs
 cryptsetup
 dosfstools
+exfatprogs
 e2fsprogs
 edk2-shell
 efibootmgr

@@ -6,14 +6,18 @@ use std::{process::Stdio, time::Duration};
 mod about;
 mod alarm;
 mod apps;
+mod backup;
 mod bluetooth;
 mod calendar;
 mod displays;
+mod firewall;
 mod games;
 mod input;
 mod locale;
 mod network;
 mod power;
+mod printers;
+mod scanner;
 mod storage;
 mod time;
 mod users;
@@ -33,6 +37,10 @@ pub const TABLES: &[&[Command]] = &[
     locale::COMMANDS,
     apps::COMMANDS,
     storage::COMMANDS,
+    firewall::COMMANDS,
+    backup::COMMANDS,
+    printers::COMMANDS,
+    scanner::COMMANDS,
     games::COMMANDS,
     about::COMMANDS,
 ];

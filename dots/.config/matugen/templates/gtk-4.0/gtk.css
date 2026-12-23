@@ -539,3 +539,10 @@ tooltip {
 .image-button.flat arrow {
   background: transparent;
 }
+
+/* El editor de texto pinta los suyos por encima, siempre grises */
+textview.GtkSourceView,
+textview.GtkSourceView text {
+    background-color: @view_bg_color;
+    color: @view_fg_color;
+}

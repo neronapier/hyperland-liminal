@@ -11,7 +11,10 @@ use crate::{
     util::*,
 };
 use serde_json::Value;
-use std::io::{Read, Write};
+use std::{
+    io::{Read, Write},
+    path::{Path, PathBuf},
+};
 
 mod apps;
 mod archive;
@@ -63,6 +66,67 @@ pub const COMMANDS: &[Command] = &[
         ..Command::BASE
     },
 ];
+
+/// For the other small programs of Umbra, which are not a file manager but handle files with the same care.
+pub fn open_window(qml: &str, target: &str, title: &str, what: &Value) -> Res<i32> {
+    window::start(qml, target, title, what).map(|()| 0)
+}
+
+pub fn kind_of(p: &Path) -> &'static str {
+    mime::kind(&info::type_of(p))
+}
+
+/// The files of its folder that are of the same group, in the order of Archivos.
+pub fn same_kind(p: &Path, kind: &str) -> Vec<PathBuf> {
+    let mut all = vec![];
+    let hidden = uri::name(p).starts_with('.');
+    let _ = list::read(p.parent().unwrap_or(Path::new("/")), |e| {
+        // By name: opening each one would take long in a big folder.
+        if !e.dir && (hidden || !e.hidden) && mime::database().by_name(&e.name).is_some_and(|t| mime::kind(t) == kind) {
+            all.push(e);
+        }
+        true
+    });
+    all.sort_by(|a, b| a.key.cmp(&b.key).then_with(|| a.name.cmp(&b.name)));
+    let mut all: Vec<PathBuf> = all.into_iter().map(|e| e.path).collect();
+    if !all.iter().any(|f| f == p) {
+        all.insert(0, p.into());
+    }
+    all
+}
+
+pub fn trash_one(p: &Path) -> Res {
+    trash::put(p).map(drop).map_err(|e| disk::about(p, &e))
+}
+
+pub fn copy_one(p: &Path) -> Res {
+    clip::set(&[uri::of(p)], false)
+}
+
+pub fn free_name(p: &Path) -> PathBuf {
+    disk::free_name(p, false, "")
+}
+
+pub fn check_name(name: &str) -> Res {
+    disk::check_name(name).map(drop)
+}
+
+pub fn rename_new(from: &Path, to: &Path) -> Res {
+    disk::rename_new(from, to).map_err(|e| disk::about(to, &e))
+}
+
+/// Name for what is not finished yet.
+pub fn temporary(dir: &Path) -> PathBuf {
+    disk::temporary(dir)
+}
+
+pub fn user_dirs() -> Vec<(&'static str, PathBuf)> {
+    info::user_dirs()
+}
+
+pub fn user_dir(key: &str) -> Option<PathBuf> {
+    info::user_dirs().into_iter().find(|d| d.0 == key).map(|d| d.1)
+}
 
 fn open(a: Args) -> Res<i32> {
     let how = match () {

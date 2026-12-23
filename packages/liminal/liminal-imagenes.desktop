@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Images
+Name[es]=Imágenes
+GenericName=Image Viewer
+GenericName[es]=Visor de imágenes
+Comment=See, rotate and crop your pictures
+Comment[es]=Mira, gira y recorta tus imágenes
+Keywords=photo;picture;viewer;font;
+Keywords[es]=foto;imagen;visor;tipografía;
+Exec=liminal view -- %F
+Icon=liminal-imagenes
+Terminal=false
+Categories=Graphics;Viewer;Photography;
+StartupWMClass=liminal-imagenes
+MimeType=image/png;image/jpeg;image/webp;image/avif;image/heic;image/heif;image/jxl;image/gif;image/svg+xml;image/svg+xml-compressed;image/bmp;image/tiff;image/x-icon;image/vnd.microsoft.icon;image/x-tga;image/qoi;image/x-portable-pixmap;image/x-portable-graymap;image/x-portable-bitmap;font/ttf;font/otf;font/collection;

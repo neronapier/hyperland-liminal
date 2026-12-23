@@ -1,0 +1,11 @@
+# El programa decide si toca: así también se hace al conectar el disco un rato después de su hora.
+[Unit]
+Description=Backup of the personal folders
+
+[Timer]
+OnActiveSec=5min
+OnUnitActiveSec=15min
+Unit=liminal-backup-check.service
+
+[Install]
+WantedBy=timers.target
