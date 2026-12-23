@@ -269,9 +269,8 @@ impl Failure {
     /// restic has got to look at the copies, and they are not well.
     fn damage(&self) -> bool {
         let t = self.text.to_lowercase();
-        self.code == 1
-            && !self.full()
-            && ["error", "damaged", "corrupt", "does not match", "not found"].iter().any(|w| t.contains(w))
+        let signs = ["contains errors", "damaged", "ciphertext verification", "hash mismatch", "returned errors"];
+        self.code == 1 && !self.full() && signs.iter().any(|w| t.contains(w))
     }
 
     fn message(&self, repo: &Path) -> String {
@@ -287,7 +286,9 @@ impl Failure {
                 "el disco falla o se ha desconectado antes de terminar".into()
             }
             _ if t.contains("read-only file system") => "el disco de las copias es de solo lectura".into(),
-            _ if t.contains("permission denied") => "no hay permiso para escribir en el disco de las copias".into(),
+            _ if t.contains("permission denied") || t.contains("operation not permitted") => {
+                "no hay permiso para escribir en el disco de las copias".into()
+            }
             _ => {
                 let last = self.text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("restic ha fallado");
                 last.trim().trim_start_matches("Fatal: ").to_owned()
@@ -331,7 +332,9 @@ fn restic(repo: &Path, password: &str, args: &[String], mut each: impl FnMut(&Va
     // Its errors also come as JSON.
     let said = |l: &str| {
         let v: Value = serde_json::from_str(l).ok()?;
-        v["message"].as_str().or_else(|| v["error"]["message"].as_str()).map(str::to_owned)
+        let text = v["message"].as_str().or_else(|| v["error"]["message"].as_str())?;
+        // The last one brings where in its code it was.
+        Some(if v["message_type"] == "exit_error" { text.lines().next()? } else { text }.to_owned())
     };
     let text = text.lines().map(|l| said(l).unwrap_or_else(|| l.to_owned())).collect::<Vec<_>>().join("\n");
     Err(Failure { code: status.code().unwrap_or(1), text })
@@ -640,7 +643,7 @@ fn tidied(old: &Value) -> Res {
 
 /// When it is time, whether what was copied can still be read: disks fail without saying it.
 fn due(state: &Value) -> bool {
-    since(&state["checked"]) > if state["damaged"].is_null() { REVIEW } else { 86_400 }
+    since(&state["checked"]) > if state["damaged"] == true { 86_400 } else { REVIEW }
 }
 
 fn review() -> Res {
@@ -651,12 +654,12 @@ fn review() -> Res {
     let _progress = Progress::new("checking");
     let copies = Copies::open()?;
     let damaged = match copies.ask(&words(&["check", SAMPLE]), |_| {}) {
-        Ok(()) => Value::Null,
+        Ok(()) => false,
         // Pulled out, stopped or in use by another computer: it says nothing about the copies. Another day.
         Err(f) if !f.damage() || !copies.repo.join("config").exists() => return Ok(()),
-        Err(f) => f.message(&copies.repo).into(),
+        Err(_) => true,
     };
-    if !damaged.is_null() && state["damaged"].is_null() {
+    if damaged && state["damaged"] != true {
         let body = tr("The disk may be failing. Open Settings, Backups, and start again on another disk.");
         tell(&tr("Some backups are damaged"), &body);
     }
@@ -903,6 +906,17 @@ fn bring_back(id: &str, wanted: &[String], to: Option<&Path>) -> Res<(u64, usize
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn when_the_copies_are_read_again() {
+        let now = epoch();
+        assert!(!due(&json!({"checked": now - 86_400})) && due(&json!({"checked": now - 31 * 86_400})) && due(&json!({})));
+        // A damaged one, every day; and a clock that was ahead does not put it off.
+        assert!(due(&json!({"checked": now - 90_000, "damaged": true})) && due(&json!({"checked": now + 999_999})));
+        let f = |code, text: &str| Failure { code, text: text.into() }.damage();
+        assert!(f(1, "Fatal: repository contains errors"));
+        assert!(!f(11, "unable to create lock") && !f(1, "Fatal: unable to open repository: no such device"));
+    }
 
     #[test]
     fn the_disk_of_the_system_is_not_offered() {

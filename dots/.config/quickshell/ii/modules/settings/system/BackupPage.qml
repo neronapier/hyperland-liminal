@@ -164,10 +164,10 @@ SettingPage {
             }
         }
         SettingRow {
-            visible: !root.running && (root.last?.damaged ?? null) !== null
+            visible: !root.running && root.last?.damaged === true
             icon: "heart_broken"
             title: Translation.tr("Some backups are damaged")
-            subtitle: Translation.tr("The disk may be failing. Get back what you need and start again on another disk. Detail: %1").arg(root.last?.damaged ?? "")
+            subtitle: Translation.tr("The disk may be failing. Get back what you need and start again on another disk.")
         }
         SettingRow {
             visible: !root.running && (root.last?.untidy ?? null) !== null

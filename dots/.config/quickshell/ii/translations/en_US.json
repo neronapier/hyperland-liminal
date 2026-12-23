@@ -2129,7 +2129,7 @@
   "The updates of Liminal OS were left out: their signature is not valid.": "The updates of Liminal OS were left out: their signature is not valid.",
   "Checking that the copies can be read": "Checking that the copies can be read",
   "Some backups are damaged": "Some backups are damaged",
-  "The disk may be failing. Get back what you need and start again on another disk. Detail: %1": "The disk may be failing. Get back what you need and start again on another disk. Detail: %1",
+  "The disk may be failing. Get back what you need and start again on another disk.": "The disk may be failing. Get back what you need and start again on another disk.",
   "The old backups cannot be deleted": "The old backups cannot be deleted",
   "Your files are copied, but the disk will fill up: %1. It will be tried again with the next one.": "Your files are copied, but the disk will fill up: %1. It will be tried again with the next one.",
   "Your files are copied, but the disk will fill up. Open Settings, Backups, to see why.": "Your files are copied, but the disk will fill up. Open Settings, Backups, to see why.",

@@ -2202,7 +2202,7 @@
   "The updates of Liminal OS were left out: their signature is not valid.": "Las actualizaciones de Liminal OS se han dejado fuera: su firma no es válida.",
   "Checking that the copies can be read": "Comprobando que las copias se pueden leer",
   "Some backups are damaged": "Hay copias de seguridad dañadas",
-  "The disk may be failing. Get back what you need and start again on another disk. Detail: %1": "Puede que el disco esté fallando. Recupera lo que necesites y empieza de nuevo en otro disco. Detalle: %1",
+  "The disk may be failing. Get back what you need and start again on another disk.": "Puede que el disco esté fallando. Recupera lo que necesites y empieza de nuevo en otro disco.",
   "The old backups cannot be deleted": "No se pueden borrar las copias antiguas",
   "Your files are copied, but the disk will fill up: %1. It will be tried again with the next one.": "Tus archivos se copian, pero el disco se irá llenando: %1. Se volverá a intentar con la próxima.",
   "Your files are copied, but the disk will fill up. Open Settings, Backups, to see why.": "Tus archivos se copian, pero el disco se irá llenando. Abre Ajustes, Copias de seguridad, para ver por qué.",
