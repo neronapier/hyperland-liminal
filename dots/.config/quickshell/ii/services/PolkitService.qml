@@ -28,6 +28,8 @@ Singleton {
         "org.freedesktop.NetworkManager.settings.modify.system": Translation.tr("Change a network used by everyone"),
         "org.fedoraproject.FirewallD1.config": Translation.tr("Change the firewall"),
         "org.fedoraproject.FirewallD1.all": Translation.tr("Change the firewall"),
+        "org.freedesktop.fwupd.enable-remote": Translation.tr("Change the firmware settings"),
+        "org.freedesktop.fwupd.modify-remote": Translation.tr("Change the firmware settings"),
     })
     readonly property var diskMessages: ({
         "mount": Translation.tr("Open the disk %1"),
