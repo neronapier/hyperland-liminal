@@ -8,15 +8,10 @@ Nace **Liminal OS**, un sistema completo basado en Arch Linux con este escritori
 
 ### Seguridad
 
-Actualiza en cuanto salga esta versión: la 0.2.0 y las anteriores tienen estos fallos.
+Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y además:
 
-- Se han corregido varios fallos que permitían ejecutar órdenes en tu cuenta con datos manipulados por otra persona.
-- Los textos que llegan de fuera, como avisos y títulos, se muestran tal cual: no cargan imágenes de internet ni abren programas.
 - La contraseña del Wi-Fi ya no queda a la vista de otros programas mientras se conecta.
-- Las capturas temporales y las órdenes de la IA se guardan en una carpeta privada de la sesión.
-- Las direcciones que copias ya no se envían a Google para mostrar su icono en el historial.
 - El teclado en pantalla ya no necesita que tu usuario pueda leer todo lo que se teclea en el equipo.
-- `Super+L` bloquea la sesión aunque la interfaz se haya cerrado, y la pantalla de bloqueo tapa las ventanas desde el primer momento.
 
 ### Liminal OS
 
@@ -112,6 +107,19 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - El traductor de pantalla salía en negro la primera vez y esperaba sin fin con el llavero cerrado.
 - Super+Punto con el portapapeles abierto pasa a los emojis en vez de cerrarlo.
 - Avisos claros cuando falta el gestor de archivos (Super+E) u Ollama.
+
+## 0.2.1: seguridad (23 de diciembre de 2026)
+
+Actualiza cuanto antes: la 0.2.0 y las anteriores tienen estos fallos. Algunos venían del proyecto original.
+
+- Se han corregido varios fallos que permitían ejecutar órdenes en tu cuenta con datos manipulados por otra persona.
+- La IA de la barra lateral enseña entera cada orden antes de que la apruebes, y pide permiso para leer o cambiar los ajustes. No puede tocar las opciones que ejecutan órdenes.
+- Los textos que llegan de fuera, como avisos y títulos, se muestran tal cual: no cargan imágenes de internet ni abren programas.
+- Las capturas temporales y las órdenes de la IA se guardan en una carpeta privada de la sesión.
+- Las direcciones que copias ya no se envían a Google para mostrar su icono en el historial.
+- La sesión se bloquea aunque la interfaz no responda, y la pantalla de bloqueo tapa las ventanas desde el primer momento.
+
+Queda para la próxima versión: al cambiar la contraseña de una red Wi-Fi guardada, otra cuenta abierta en el mismo equipo podría verla durante un instante.
 
 ## 0.2.0: revisión de `liminal` (22 de diciembre de 2026)
 
