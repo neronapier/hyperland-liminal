@@ -360,6 +360,7 @@ impl<'a> Job<'a> {
         }
         for (need, dir) in need.into_values() {
             let Some(space) = disk::space(&dir).filter(|s| s.total > 0 && s.free < need) else { continue };
+            self.tell(true); // How much there is, while it waits
             if (self.ask)(Question::NoSpace { need, free: space.free }).choice != Choice::Go {
                 return Err(Stop::Cancelled);
             }

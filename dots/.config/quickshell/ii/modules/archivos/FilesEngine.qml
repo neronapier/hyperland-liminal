@@ -90,6 +90,24 @@ Singleton {
         root.updateJob(id, { stopping: true });
     }
 
+    /** The window closes and its tasks go on alone, except those that wait for an answer. */
+    function orphan(window) {
+        for (const j of root.jobs.filter(j => j.window === window)) {
+            root.updateJob(j.id, { window: null, after: null });
+            if (root.asking.some(q => q.job === j.id)) root.stopAlone(j.id);
+        }
+    }
+
+    function stopAlone(id) {
+        root.updateJob(id, { asked: true });
+        root.cancel(id);
+    }
+
+    function tellAlone(job, e) {
+        const text = e.state === "failed" ? e.error : job.asked ? Translation.tr("It stopped because it had something to ask") : e.state === "ok" ? Translation.tr("The work has finished") : "";
+        if (text) Quickshell.execDetached(["notify-send", "-a", Translation.tr("Files"), "-i", "liminal-archivos", "--", Translation.tr("Files"), text.charAt(0).toUpperCase() + text.slice(1)]);
+    }
+
     function answer(question, choice, all) {
         root.asking = root.asking.filter(q => q.job !== question.job || q.q !== question.q);
         root.send({ do: "answer", job: question.job, q: question.q, choice: choice, all: all });
@@ -186,7 +204,8 @@ Singleton {
             break;
         }
         case "ask":
-            root.asking = [...root.asking, e];
+            if (root.jobs.some(j => j.id === e.job && j.window)) root.asking = [...root.asking, e];
+            else root.stopAlone(e.job);
             break;
         case "done": {
             const job = root.jobs.find(j => j.id === e.job);
@@ -196,6 +215,7 @@ Singleton {
             root.asking = root.asking.filter(q => q.job !== e.job);
             root.finished(Object.assign(e, { task: job }));
             job?.after?.(e);
+            if (job && !job.window) root.tellAlone(job, e);
             root.jobs = root.jobs.filter(j => j.id !== e.job);
             break;
         }

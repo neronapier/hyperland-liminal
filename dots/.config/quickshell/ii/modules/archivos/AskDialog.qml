@@ -9,6 +9,7 @@ import qs.modules.common.widgets
  */
 FilesDialog {
     id: root
+    wide: other !== "" ? 500 : 420
     property string action: ""
     property bool danger: false
     property bool password: false

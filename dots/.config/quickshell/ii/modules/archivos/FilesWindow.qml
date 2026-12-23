@@ -104,6 +104,7 @@ ApplicationWindow {
     property bool leaving: false
     function leave() {
         root.leaving = true;
+        FilesEngine.orphan(root);
         root.close();
     }
 
