@@ -603,6 +603,38 @@ fn archives() {
     let r = ok(|j| extract(j, &d.join("solo.zip"), &d, ""));
     assert_eq!(r.results, [d.join("a (2)")]);
     put(&d.join("malo.zip"), "esto no es un zip");
+    // With password: it is asked for at once, also when it is wrong.
+    put(&d.join("s.txt"), "secreto");
+    let mut c = std::process::Command::new("bsdtar");
+    c.args(["-c", "--format=zip", "--options", "zip:encryption=aes256", "--passphrase", "clave", "-f"]);
+    assert!(c.arg(d.join("s.zip")).arg("-C").arg(&d).arg("s.txt").status().unwrap().success());
+    fs::remove_file(d.join("s.txt")).unwrap();
+    for p in ["", "mala"] {
+        let r = run(Choice::Cancel, false, |j| extract(j, &d.join("s.zip"), &d, p));
+        assert!(matches!(&r.result, Err(Stop::Failed(e)) if e == super::archive::NEEDS_PASSWORD), "{:?}", r.result);
+    }
+    let r = ok(|j| extract(j, &d.join("s.zip"), &d, "clave"));
+    assert_eq!(fs::read_to_string(&r.results[0]).unwrap(), "secreto");
+    // A zip from an old Windows, with the ñ of MS-DOS.
+    put(&d.join("canon.txt"), "5");
+    ok(|j| compress(j, &[d.join("canon.txt")], &d, "viejo", "zip"));
+    let old = fs::read(d.join("viejo.zip")).unwrap();
+    let mut new = old.clone();
+    for i in 0..old.len() - 9 {
+        if &old[i..i + 9] == b"canon.txt" {
+            new[i + 2] = 0xa4;
+        }
+    }
+    fs::write(d.join("viejo.zip"), new).unwrap();
+    let r = ok(|j| extract(j, &d.join("viejo.zip"), &d, ""));
+    assert_eq!(r.results, [d.join("cañon.txt")]);
+    // Names that these formats would lose.
+    let odd = d.join(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"latin\xf1"));
+    fs::write(&odd, "6").unwrap();
+    for f in ["zip", "7z"] {
+        assert!(run(Choice::Cancel, false, |j| compress(j, std::slice::from_ref(&odd), &d, "raro", f)).result.is_err());
+    }
+    ok(|j| compress(j, std::slice::from_ref(&odd), &d, "raro", "tar.zst"));
     let r = run(Choice::Cancel, false, |j| extract(j, &d.join("malo.zip"), &d, ""));
     assert!(matches!(&r.result, Err(Stop::Failed(e)) if e.contains("dañado")), "{:?}", r.result);
     no_leftovers(&d);

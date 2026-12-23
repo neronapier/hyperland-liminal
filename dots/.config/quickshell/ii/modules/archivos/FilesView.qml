@@ -343,7 +343,7 @@ FocusScope {
                     }
                     // Whoever gives the files must not delete them: we already move them
                     drop.accept(Qt.CopyAction);
-                    root.dropped(uris, to, drop.proposedAction === Qt.LinkAction ? "link" : "", ours !== null);
+                    root.dropped(uris, to, root.actionOf(drop), ours !== null);
                 }
             }
 
@@ -500,7 +500,7 @@ FocusScope {
 
                 onDoubleClicked: event => {
                     if (event.button !== Qt.LeftButton || event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) return;
-                    ready = false;
+                    ready = collapse = false;
                     const r = pressedIndex >= 0 ? root.tab.row(pressedIndex) : null;
                     if (r) root.activate([r], false);
                 }
@@ -533,6 +533,7 @@ FocusScope {
         Drag.supportedActions: Qt.CopyAction | Qt.MoveAction | Qt.LinkAction
         Drag.proposedAction: Qt.CopyAction
         Drag.onDragFinished: {
+            Drag.active = false;
             FilesEngine.dragging = null;
             mouse.finish();
         }
@@ -572,6 +573,11 @@ FocusScope {
         }
     }
 
+    /** What the keys ask for: Ctrl copies, Ctrl+Shift links and nothing moves inside the same disk. */
+    function actionOf(drop) {
+        return drop.proposedAction === Qt.LinkAction ? "link" : drop.proposedAction === Qt.CopyAction ? "copy" : "";
+    }
+
     function startDrag() {
         const rows = root.tab.selectedRows();
         if (rows.length === 0) return;
@@ -588,8 +594,7 @@ FocusScope {
             drag.Drag.imageSource = image.url;
             drag.Drag.hotSpot = Qt.point(20, 20);
             drag.Drag.mimeData = { "text/uri-list": uris.join("\r\n") + "\r\n", "text/plain": paths.join("\n") };
-            drag.Drag.active = true;
-            drag.Drag.active = false;
+            drag.Drag.active = true; // It starts a little later, and it ends in onDragFinished
         });
     }
 
@@ -648,7 +653,7 @@ FocusScope {
         sourceComponent: Item {
             ColumnLayout {
                 anchors.centerIn: parent
-                width: Math.min(parent.width - 48, 380)
+                width: Math.min(parent.width - 48, 460)
                 spacing: 6
                 MaterialSymbol {
                     Layout.alignment: Qt.AlignHCenter

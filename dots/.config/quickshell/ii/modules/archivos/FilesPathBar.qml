@@ -147,7 +147,7 @@ Rectangle {
                         const ours = FilesEngine.dragging;
                         const uris = ours ? ours.uris : drop.getDataAsString("text/uri-list").split(/\r?\n/).filter(u => u.startsWith("file:"));
                         drop.accept(Qt.CopyAction);
-                        if (uris.length > 0) root.dropped(uris, crumb.modelData.u, ours !== null);
+                        if (uris.length > 0) root.dropped(uris, crumb.modelData.u, ours !== null && drop.proposedAction !== Qt.CopyAction);
                     }
                 }
             }

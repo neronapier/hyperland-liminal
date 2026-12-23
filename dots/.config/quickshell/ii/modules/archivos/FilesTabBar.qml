@@ -83,7 +83,7 @@ Item {
                             return;
                         }
                         drop.accept(Qt.CopyAction);
-                        root.dropped(uris, to, ours !== null);
+                        root.dropped(uris, to, ours !== null && drop.proposedAction !== Qt.CopyAction);
                     }
                     Timer { // Waiting on a tab opens it
                         running: tabDrop.containsDrag && !button.active

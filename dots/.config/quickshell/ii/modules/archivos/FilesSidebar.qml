@@ -168,7 +168,7 @@ Item {
                     return;
                 }
                 drop.accept(Qt.CopyAction);
-                root.dropped(uris, place.info.uri, ours !== null);
+                root.dropped(uris, place.info.uri, ours !== null && drop.proposedAction !== Qt.CopyAction);
             }
         }
     }

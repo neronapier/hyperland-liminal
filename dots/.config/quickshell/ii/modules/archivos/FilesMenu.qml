@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import Quickshell
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
@@ -24,8 +25,9 @@ Menu {
 
     function show(items, parent, x, y) {
         while (root.count > 0) {
-            const item = root.takeItem(0);
-            item?.destroy();
+            const sub = root.menuAt(0);
+            if (sub) root.removeMenu(sub);
+            else root.removeItem(root.itemAt(0));
         }
         root.fill(root, items);
         root.parent = parent;
@@ -109,9 +111,21 @@ Menu {
                 id: glyph
                 x: 12
                 anchors.verticalCenter: parent.verticalCenter
+                visible: !picture.visible
                 text: item.info?.checked ? "check" : item.symbol
                 iconSize: 20
                 color: item.highlighted && item.danger ? Appearance.colors.colOnErrorContainer : item.danger ? item.ink : Appearance.colors.colOnSurfaceVariant
+            }
+            Image { // Of a program
+                id: picture
+                visible: (item.info?.image ?? "") !== ""
+                x: 12
+                anchors.verticalCenter: parent.verticalCenter
+                width: 20
+                height: 20
+                asynchronous: true
+                sourceSize: Qt.size(40, 40)
+                source: visible ? Quickshell.iconPath(item.info.image, "application-x-executable") : ""
             }
             StyledText {
                 id: label

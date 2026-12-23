@@ -67,7 +67,7 @@ ColumnLayout {
         if (rows.length > 1 || folder) {
             const s = sum;
             add(Translation.tr("Size"), s ? FilesEngine.size(s.bytes) + (s.done ? "" : "…") : "…");
-            if (s) add(Translation.tr("Contents"), [s.files === 1 ? Translation.tr("1 file") : Translation.tr("%1 files").arg(s.files.toLocaleString(Qt.locale(), "f", 0)),
+            if (s) add(Translation.tr("Contents"), s.done && s.files + s.dirs === 0 ? Translation.tr("Empty") : [s.files === 1 ? Translation.tr("1 file") : Translation.tr("%1 files").arg(s.files.toLocaleString(Qt.locale(), "f", 0)),
                 s.dirs === 0 ? "" : s.dirs === 1 ? Translation.tr("1 folder") : Translation.tr("%1 folders").arg(s.dirs.toLocaleString(Qt.locale(), "f", 0))].filter(x => x).join(", "));
         } else if (one) {
             add(Translation.tr("Size"), full && one.s >= 1000 ? Translation.tr("%1 (%2 bytes)").arg(FilesEngine.size(one.s)).arg(one.s.toLocaleString(Qt.locale(), "f", 0)) : FilesEngine.size(one.s));
@@ -79,9 +79,9 @@ ColumnLayout {
         add(Translation.tr("Title"), more.title);
         add(Translation.tr("Artist"), more.artist);
         add(Translation.tr("Album"), more.album);
-        add(Translation.tr("Location"), i.folder);
+        add(Translation.tr("Location"), i.folder === "~" ? Translation.tr("Home") : i.folder);
         add(Translation.tr("Leads to"), i.target);
-        add(Translation.tr("Modified"), FilesEngine.date(one.t, true));
+        add(Translation.tr("Modified"), (i.t ?? one.t) ? FilesEngine.date(i.t ?? one.t, true) : "");
         if (full && i.born) add(Translation.tr("Created"), FilesEngine.date(i.born, true));
         if (full && i.seen) add(Translation.tr("Last opened"), FilesEngine.date(i.seen, true));
         if (one.dt) add(Translation.tr("Deleted"), FilesEngine.date(new Date(one.dt).getTime() / 1000, true));

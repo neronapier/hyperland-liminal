@@ -13,7 +13,11 @@ FilesDialog {
     required property var question
     readonly property bool exists: question.what === "exists"
     property bool answered: false
-    wide: exists ? 500 : 440
+    readonly property int files: { // Of the task, to not talk about "the rest" when there is only one
+        const job = FilesEngine.jobs.find(j => j.id === question.job);
+        return Math.max(job?.count ?? 0, job?.progress?.nfiles ?? 0);
+    }
+    wide: exists ? 540 : 460
 
     function reply(choice) {
         if (answered) return;
@@ -90,7 +94,7 @@ FilesDialog {
                     font.family: Appearance.font.family.main
                     font.pixelSize: Appearance.font.pixelSize.smallie
                     color: Appearance.colors.colOnSurfaceVariant
-                    text: Translation.tr("In %1").arg(card.file.p ?? "")
+                    text: Translation.tr("In %1").arg(card.file.p === "~" ? Translation.tr("Home") : card.file.p ?? "")
                 }
                 StyledText {
                     Layout.fillWidth: true
@@ -138,7 +142,7 @@ FilesDialog {
     }
     FilesCheck {
         id: all
-        visible: root.question.what !== "nospace" && !(root.question.nested ?? false)
+        visible: root.files > 1 && root.question.what !== "nospace" && !(root.question.nested ?? false)
         Layout.fillWidth: true
         text: root.exists ? Translation.tr("Do the same with the rest") : Translation.tr("Do the same with the rest of the problems")
     }
@@ -164,7 +168,6 @@ FilesDialog {
             buttonText: Translation.tr("Skip")
             onClicked: root.reply("skip")
         },
-        Item { Layout.fillWidth: true },
         FilesDialogButton {
             focus: first.danger || !first.visible
             buttonText: Translation.tr("Cancel")

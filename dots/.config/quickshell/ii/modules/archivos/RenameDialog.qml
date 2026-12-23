@@ -42,7 +42,7 @@ FilesDialog {
     }
     readonly property bool changes: names.some((n, i) => n !== rows[i].n)
 
-    RowLayout {
+    Row {
         spacing: 2
         SelectionGroupButton {
             leftmost: true

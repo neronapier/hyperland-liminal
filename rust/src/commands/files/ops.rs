@@ -273,10 +273,10 @@ impl<'a> Job<'a> {
         }
     }
 
-    fn skip(&mut self, path: &Path, error: &str) {
+    pub fn skip(&mut self, path: &Path, error: &str) {
         self.skipped += 1;
         if self.notes.len() < 100 {
-            self.notes.push(format!("{}: {error}", uri::name(path)));
+            self.notes.push(format!("«{}»: {error}", uri::name(path)));
         }
     }
 
@@ -316,7 +316,7 @@ impl<'a> Job<'a> {
     pub fn transfer(&mut self, sources: &[PathBuf], to: &Path, mv: bool) -> R {
         let to = fs::canonicalize(to).map_err(|e| Stop::Failed(about(to, &e)))?;
         if !to.is_dir() {
-            return Err(Stop::Failed(format!("{}: no es una carpeta", uri::name(&to))));
+            return Err(Stop::Failed(format!("«{}»: no es una carpeta", uri::name(&to))));
         }
         let mut pairs = vec![];
         for s in sources {
@@ -335,7 +335,7 @@ impl<'a> Job<'a> {
             let parent = to.parent().unwrap_or(Path::new("/"));
             if m.is_dir() && disk::inside(parent, from) {
                 let what = if mv { "mover" } else { "copiar" };
-                return Err(Stop::Failed(format!("{}: una carpeta no se puede {what} dentro de sí misma", uri::name(from))));
+                return Err(Stop::Failed(format!("«{}»: una carpeta no se puede {what} dentro de sí misma", uri::name(from))));
             }
             if mv {
                 guard.check(from).map_err(Stop::Failed)?;
@@ -406,7 +406,7 @@ impl<'a> Job<'a> {
         match choice {
             Choice::Merge if !merge => Ok(Choice::Skip),
             Choice::Replace | Choice::Merge if nested => {
-                Err(Stop::Failed(format!("{}: reemplazarlo borraría el original", uri::name(to))))
+                Err(Stop::Failed(format!("«{}»: reemplazarlo borraría el original", uri::name(to))))
             }
             Choice::Replace | Choice::Merge | Choice::Both | Choice::Skip => Ok(choice),
             _ => Err(Stop::Cancelled),
@@ -702,7 +702,7 @@ impl<'a> Job<'a> {
             if let Some((p, e)) = kept {
                 let dir = list.last().is_some_and(|c| c.dir && c.path == p);
                 let e = if dir { "la carpeta aún tiene cosas dentro".into() } else { e };
-                self.notes.push(format!("{}: está copiado, pero el original se conserva: {e}", uri::name(&p)));
+                self.notes.push(format!("«{}»: está copiado, pero el original se conserva: {e}", uri::name(&p)));
             }
         }
         Ok(())
@@ -795,7 +795,7 @@ impl<'a> Job<'a> {
     pub fn restore(&mut self, files: &[PathBuf]) -> R {
         let mut items = vec![];
         for f in files {
-            let i = trash::item(f).ok_or_else(|| Stop::Failed(format!("{}: ya no está en la papelera", uri::name(f))))?;
+            let i = trash::item(f).ok_or_else(|| Stop::Failed(format!("«{}»: ya no está en la papelera", uri::name(f))))?;
             let Some(from) = i.from.clone() else {
                 let name = uri::name(f);
                 return Err(Stop::Failed(format!("{name}: no se sabe dónde estaba; arrástralo a una carpeta")));

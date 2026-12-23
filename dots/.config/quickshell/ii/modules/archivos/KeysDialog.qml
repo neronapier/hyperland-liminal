@@ -37,6 +37,7 @@ FilesDialog {
                 required property var modelData
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
+                Layout.preferredHeight: 20
                 spacing: 10
                 StyledText {
                     Layout.fillWidth: true

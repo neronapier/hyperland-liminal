@@ -267,7 +267,7 @@ impl Engine {
             "run" => {
                 let p = path(v, "uri")?;
                 apps::spawn(&mut Command::new(&p), p.parent().unwrap_or(Path::new("/")))
-                    .map_err(|e| format!("{}: {e}", uri::name(&p)))?;
+                    .map_err(|e| format!("«{}»: {e}", uri::name(&p)))?;
             }
             "wallpaper" => {
                 let p = path(v, "uri")?;

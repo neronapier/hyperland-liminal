@@ -988,5 +988,6 @@
   "from": "desde",
   "Text to find": "Texto que buscar",
   "New text": "Texto nuevo",
-  "Each # is a digit of the number. The extension stays the same.": "Cada # es una cifra del número. La extensión no cambia."
+  "Each # is a digit of the number. The extension stays the same.": "Cada # es una cifra del número. La extensión no cambia.",
+  "Broken link": "Enlace roto"
 }

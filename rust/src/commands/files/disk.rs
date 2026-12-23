@@ -14,7 +14,7 @@ use std::{
 pub fn why(e: &io::Error) -> String {
     let text = match e.raw_os_error() {
         Some(libc::EACCES | libc::EPERM) => "no tienes permiso",
-        Some(libc::ENOENT) => "ya no existe",
+        Some(libc::ENOENT) => "no existe",
         Some(libc::ENOSPC | libc::EDQUOT) => "no queda espacio en el disco",
         Some(libc::EROFS) => "el disco es de solo lectura",
         Some(libc::EBUSY | libc::ETXTBSY) => "está en uso",
@@ -33,7 +33,7 @@ pub fn why(e: &io::Error) -> String {
 }
 
 pub fn about(p: &Path, e: &io::Error) -> String {
-    format!("{}: {}", super::uri::name(p), why(e))
+    format!("«{}»: {}", super::uri::name(p), why(e))
 }
 
 pub fn c(p: &Path) -> io::Result<CString> {
@@ -254,7 +254,7 @@ impl Guard {
         }
         let real = fs::canonicalize(p).unwrap_or_else(|_| p.into());
         if self.home.starts_with(&real) {
-            return Err(format!("{}: es una carpeta necesaria para el sistema", super::uri::name(p)));
+            return Err(format!("«{}»: es una carpeta necesaria para el sistema", super::uri::name(p)));
         }
         if let Some(m) = self.mounts.iter().find(|m| m.starts_with(&real)) {
             let (name, disk) = (super::uri::name(p), super::uri::name(m));

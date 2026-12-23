@@ -239,7 +239,7 @@ mod tests {
         assert_eq!(complete(&format!("{}/.mu", d.display()), &d), [format!("{}/.musgo/", d.display())]);
         assert_eq!(resolve("./Música/..//Muebles/", &d).unwrap()["uri"], uri::of(&d.join("Muebles")));
         assert_eq!(resolve("mu.txt", &d).unwrap()["dir"], false);
-        assert!(resolve("nada", &d).unwrap_err().contains("ya no existe") && resolve(" ", &d).is_err());
+        assert!(resolve("nada", &d).unwrap_err().contains("no existe") && resolve(" ", &d).is_err());
         assert_eq!(resolve("~", &d).unwrap()["uri"], uri::of(&home()));
         fs::remove_dir_all(d).unwrap();
     }

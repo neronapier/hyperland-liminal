@@ -13,6 +13,10 @@ use std::{
     os::unix::{ffi::OsStrExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering::Relaxed},
+    },
     time::Duration,
 };
 
@@ -44,6 +48,15 @@ pub fn compress(job: &mut Job, files: &[PathBuf], to: &Path, name: &str, format:
         return Err(Stop::Failed("para comprimir varios archivos tienen que estar en la misma carpeta".into()));
     }
     job.phase("count");
+    // These two write such a name without complaining, and later nobody can read it.
+    if matches!(format, "zip" | "7z")
+        && let Some(odd) = files.iter().find_map(|f| not_text(f))
+    {
+        let odd = uri::name(&odd);
+        return Err(Stop::Failed(format!(
+            "«{odd}» tiene letras que el formato {format} no admite: usa tar.zst o cambia el nombre"
+        )));
+    }
     let total = files.iter().map(|f| size(f, &mut 0)).sum();
     ops::with_temporary(to, |temp| {
         // The extension decides the format, and the temporary doesn't have it.
@@ -63,9 +76,43 @@ pub fn compress(job: &mut Job, files: &[PathBuf], to: &Path, name: &str, format:
             c.arg(arg);
         }
         job.phase("work");
-        run(job, c, total, "")?;
+        run(job, c, &at, total, "")?;
         job.publish(temp, at, false)
     })
+}
+
+/// The first file whose name is not UTF-8.
+fn not_text(p: &Path) -> Option<PathBuf> {
+    if p.file_name().is_some_and(|n| n.to_str().is_none()) {
+        return Some(p.into());
+    }
+    fs::symlink_metadata(p).ok().filter(|m| m.is_dir())?;
+    fs::read_dir(p).ok()?.flatten().find_map(|e| not_text(&e.path()))
+}
+
+/// Whether it is a zip from an old program, with names in the letters of MS-DOS and not in UTF-8.
+fn has_dos_names(file: &Path) -> bool {
+    let mut magic = [0; 2];
+    if fs::File::open(file).and_then(|mut f| f.read_exact(&mut magic)).is_err() || &magic != b"PK" {
+        return false;
+    }
+    let mut c = Command::new(TOOL);
+    c.arg("-tf").arg(file).env("LC_ALL", "C.UTF-8").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let Ok(out) = run_for(Duration::from_secs(20), &mut c) else { return false };
+    escapes_high_byte(out.stdout.as_ref())
+}
+
+/// The list writes what is not text as `\244`, and the backslash as two.
+fn escapes_high_byte(list: &[u8]) -> bool {
+    let mut i = 0;
+    while i + 1 < list.len() {
+        match (list[i], list[i + 1]) {
+            (b'\\', b'2' | b'3') => return true,
+            (b'\\', _) => i += 2,
+            _ => i += 1,
+        }
+    }
+    false
 }
 
 /// Bytes and number of files.
@@ -87,7 +134,10 @@ pub fn extract(job: &mut Job, file: &Path, to: &Path, password: &str) -> R {
         let mut c = Command::new(TOOL);
         // Without `-P`, it refuses absolute addresses, `..` and writing through links.
         c.args(["-x", "--no-same-owner", "-f"]).arg(file).arg("-C").arg(temp);
-        run(job, c, total, password)?;
+        if has_dos_names(file) {
+            c.args(["--options", "hdrcharset=CP850"]);
+        }
+        run(job, c, file, total, password)?;
         let _ = fs::set_permissions(temp, std::os::unix::fs::PermissionsExt::from_mode(0o755));
         let failed = |e: std::io::Error| Stop::Failed(disk::about(file, &e));
         let inside: Vec<_> = fs::read_dir(temp).map_err(failed)?.flatten().collect();
@@ -96,7 +146,7 @@ pub fn extract(job: &mut Job, file: &Path, to: &Path, password: &str) -> R {
             return job.publish(&one.path(), to.join(one.file_name()), dir);
         }
         if inside.is_empty() {
-            return Err(Stop::Failed(format!("{}: está vacío", uri::name(file))));
+            return Err(Stop::Failed(format!("«{}»: está vacío", uri::name(file))));
         }
         let (stem, _) = disk::split(file.file_name().unwrap_or_default(), false);
         job.publish(temp, to.join(OsStr::from_bytes(stem)), true)
@@ -104,7 +154,7 @@ pub fn extract(job: &mut Job, file: &Path, to: &Path, password: &str) -> R {
 }
 
 /// Runs the tool until it ends, looking at how much it has read. The password is only given if it asks.
-fn run(job: &mut Job, mut c: Command, total: u64, password: &str) -> R {
+fn run(job: &mut Job, mut c: Command, file: &Path, total: u64, password: &str) -> R {
     let missing = |e| Stop::Failed(format!("{TOOL}: {e}"));
     // Without a terminal it reads the password from its input.
     c.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).env("LC_ALL", "C.UTF-8");
@@ -119,12 +169,18 @@ fn run(job: &mut Job, mut c: Command, total: u64, password: &str) -> R {
     if let Some(mut i) = child.stdin.take() {
         let _ = std::io::Write::write_all(&mut i, format!("{password}\n").as_bytes());
     }
-    let err = child.stderr.take();
+    let mut err = child.stderr.take();
+    // If the password isn't good it asks again, ten thousand times.
+    let asked = Arc::new(AtomicUsize::new(0));
+    let most = if password.is_empty() { 0 } else { 1 };
+    let count = asked.clone();
     let reader = std::thread::spawn(move || {
-        let mut text = vec![];
-        if let Some(mut e) = err {
-            let _ = e.by_ref().take(1 << 20).read_to_end(&mut text);
-            let _ = std::io::copy(&mut e, &mut std::io::sink());
+        let (mut text, mut part) = (vec![], [0; 4096]);
+        while let Some(n) = err.as_mut().and_then(|e| e.read(&mut part).ok()).filter(|n| *n > 0) {
+            if text.len() < 1 << 20 {
+                text.extend(&part[..n]);
+                count.store(String::from_utf8_lossy(&text).matches("Enter passphrase").count(), Relaxed);
+            }
         }
         String::from_utf8_lossy(&text).into_owned()
     });
@@ -138,6 +194,10 @@ fn run(job: &mut Job, mut c: Command, total: u64, password: &str) -> R {
             stop(&mut child);
             return Err(Stop::Cancelled);
         }
+        if asked.load(Relaxed) > most {
+            stop(&mut child);
+            return Err(Stop::Failed(NEEDS_PASSWORD.into()));
+        }
         let want = job.control().is_paused();
         if want != paused {
             signal(child.id() as i32, if want { libc::SIGSTOP } else { libc::SIGCONT });
@@ -150,6 +210,12 @@ fn run(job: &mut Job, mut c: Command, total: u64, password: &str) -> R {
     };
     let text = reader.join().unwrap_or_default();
     if status.success() {
+        return Ok(());
+    }
+    // What has an impossible name is left out, but the rest is worth it.
+    let known = ["unreadable filename", "cannot be converted", "Error exit delayed"];
+    if text.contains(known[0]) && text.lines().all(|l| known.iter().any(|k| l.contains(k))) {
+        job.skip(file, "algunos archivos de dentro tienen nombres ilegibles y no se han extraído");
         return Ok(());
     }
     Err(Stop::Failed(explain(&text)))
@@ -180,5 +246,8 @@ fn explain(text: &str) -> String {
         return "no tienes permiso".into();
     }
     let last = text.lines().map(|l| l.trim_start_matches("bsdtar: ")).rfind(|l| !l.starts_with("Error exit"));
-    last.filter(|l| !l.is_empty()).unwrap_or("no se pudo terminar").to_owned()
+    match last.filter(|l| !l.is_empty()) {
+        Some(detail) => format!("no se pudo terminar ({detail})"),
+        None => "no se pudo terminar".into(),
+    }
 }

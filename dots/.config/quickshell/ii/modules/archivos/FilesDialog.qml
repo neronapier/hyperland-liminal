@@ -71,7 +71,7 @@ Popup {
             visible: children.length > 0
             spacing: 12
         }
-        RowLayout {
+        Flow { // In a narrow window they go in two rows
             id: buttonRow
             Layout.fillWidth: true
             Layout.topMargin: 4

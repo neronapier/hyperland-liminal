@@ -229,7 +229,7 @@ ApplicationWindow {
 
     function drop(uris, to, action, ours) {
         if (to.startsWith("trash:")) root.trash(uris);
-        else root.send(action === "link" ? "link" : ours ? "drop" : "copy", uris, to);
+        else root.send(action === "link" ? "link" : ours && action !== "copy" ? "drop" : "copy", uris, to);
     }
 
     function trash(uris) {
@@ -441,7 +441,7 @@ ApplicationWindow {
               icon: "open_in_full", keys: Translation.tr("Enter"), run: () => root.activate(rows, false) },
             files.length === 0 ? { text: Translation.tr("Open in a new tab"), icon: "tab", run: () => root.activate(rows, true) } : undefined,
             files.length === rows.length ? { text: Translation.tr("Open with"), icon: "apps", items: [
-                ...best.slice(1).map(p => ({ text: p.name, icon: "", run: () => root.openIn(uris, p.id) })),
+                ...best.slice(1).map(p => ({ text: p.name, image: p.icon || "application-x-executable", run: () => root.openIn(uris, p.id) })),
                 ...(best.length > 1 ? [null] : []),
                 { text: Translation.tr("Another program…"), icon: "more_horiz", run: () => root.openWith(rows) }
             ] } : undefined,
@@ -827,13 +827,19 @@ ApplicationWindow {
                                     leftmost: true
                                     buttonText: Translation.tr("This folder")
                                     toggled: !(root.tab?.deep ?? false)
-                                    onClicked: root.tab.setFilter(root.tab.filter, false)
+                                    onClicked: {
+                                        root.tab.setFilter(root.tab.filter, false);
+                                        filterField.forceActiveFocus();
+                                    }
                                 }
                                 SelectionGroupButton {
                                     rightmost: true
                                     buttonText: Translation.tr("Subfolders too")
                                     toggled: root.tab?.deep ?? false
-                                    onClicked: root.tab.setFilter(root.tab.filter, true)
+                                    onClicked: {
+                                        root.tab.setFilter(root.tab.filter, true);
+                                        filterField.forceActiveFocus();
+                                    }
                                 }
                             }
                             FilesButton {
@@ -904,7 +910,7 @@ ApplicationWindow {
                                 color: Appearance.colors.colSubtext
                                 text: {
                                     const t = root.tab;
-                                    if (!t) return "";
+                                    if (!t || t.error !== "") return "";
                                     const n = t.selection.size;
                                     if (n > 0) {
                                         const files = t.selected.filter(r => !r.d);

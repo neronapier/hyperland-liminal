@@ -189,7 +189,7 @@ Item {
             StyledText {
                 required property var modelData
                 width: modelData.width
-                height: parent.height
+                height: root.height
                 leftPadding: 12
                 text: root.row === null ? "" : root.cell(modelData.key)
                 horizontalAlignment: modelData.right ? Text.AlignRight : Text.AlignLeft
@@ -211,7 +211,7 @@ Item {
             const n = root.look?.count ?? r.count;
             return n === undefined || n === null ? "" : n === 0 ? Translation.tr("Empty") : FilesEngine.count(n);
         case "type":
-            return FilesEngine.typeName(root.look?.m ?? r.m);
+            return r.b ? Translation.tr("Broken link") : FilesEngine.typeName(root.look?.m ?? r.m);
         case "date":
             return FilesEngine.date(r.t, false);
         case "place":

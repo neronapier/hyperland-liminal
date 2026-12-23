@@ -187,7 +187,7 @@ impl Apps {
                 all.extend(rest.iter().cloned());
                 terminal(&dir, &all)?;
             } else {
-                spawn(Command::new(first).args(rest), &dir).map_err(|e| format!("{}: {e}", app.name))?;
+                spawn(Command::new(first).args(rest), &dir).map_err(|e| format!("«{}»: {e}", app.name))?;
             }
         }
         Ok(())

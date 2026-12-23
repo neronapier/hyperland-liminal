@@ -29,7 +29,7 @@ FilesDialog {
         invalid: text.includes("/")
         onAccepted: root.accept()
     }
-    RowLayout {
+    Row {
         spacing: 2
         Repeater {
             model: FilesEngine.formats
