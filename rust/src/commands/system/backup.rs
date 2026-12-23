@@ -594,7 +594,7 @@ fn run(scheduled: bool) -> Res<i32> {
 
 /// Waits for it to arrive: systemd ends everything that a finished service leaves behind.
 fn tell(title: &str, body: &str) {
-    quiet_for(Duration::from_secs(10), "notify-send", &["-a", &tr("Backups"), title, body]);
+    quiet_for(Duration::from_secs(10), "notify-send", &["-a", &tr("Backups"), "--", title, body]);
 }
 
 fn capital(text: &str) -> String {
