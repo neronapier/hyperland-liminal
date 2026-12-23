@@ -68,7 +68,7 @@ Item {
             }
             Choice {
                 id: diskChoice
-                Layout.preferredWidth: 460
+                Layout.preferredWidth: 540
                 placeholder: Translation.tr("No disk can be used")
                 options: Setup.disks.map(d => ({
                     key: d.path,
