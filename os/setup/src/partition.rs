@@ -314,7 +314,7 @@ pub fn fstab(volumes: &[Volume], uuid: impl Fn(&str) -> Res<String>) -> Res<Stri
 /// The encrypted ones besides `/`, that the start of the system opens with the same password.
 pub fn crypttab(volumes: &[Volume], uuid: impl Fn(&str) -> Res<String>) -> Res<String> {
     let others = volumes.iter().filter(|v| !v.mapper.is_empty() && v.used.mount != "/" && !v.used.mount.is_empty());
-    others.map(|v| Ok(format!("{} UUID={} none luks,discard\n", v.mapper, uuid(&v.partition)?))).collect()
+    others.map(|v| Ok(format!("{} UUID={} none luks,discard,tries=0\n", v.mapper, uuid(&v.partition)?))).collect()
 }
 
 /// Leaves nothing mounted or open, whatever has happened before.
@@ -377,7 +377,7 @@ mod tests {
         assert!(
             !t.contains("@home") && t.contains("DEV/HOME /home ext4 noatime 0 2\n") && t.contains(" none swap defaults 0 0\n")
         );
-        assert_eq!(crypttab(&v, id).unwrap(), "liminal-home UUID=PART/HOME none luks,discard\n");
+        assert_eq!(crypttab(&v, id).unwrap(), "liminal-home UUID=PART/HOME none luks,discard,tries=0\n");
         assert_eq!(
             (mapper("/"), mapper("/mnt/a"), mapper("swap")),
             ("liminal-root".into(), "liminal-mnt-a".into(), "liminal-swap".into())

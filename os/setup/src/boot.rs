@@ -67,7 +67,8 @@ fn options(volumes: &[Volume], plymouth: bool) -> Res<String> {
     let mut s = if root.mapper.is_empty() {
         format!("root=UUID={}", uuid(&root.device)?)
     } else {
-        format!("rd.luks.name={}={} root={}", uuid(&root.partition)?, root.mapper, root.device)
+        // Asks until it is right: at the third failure, systemd would leave a black screen with an emergency console.
+        format!("rd.luks.name={}={} rd.luks.options=tries=0 root={}", uuid(&root.partition)?, root.mapper, root.device)
     };
     if root.used.fs == "btrfs" {
         s += " rootflags=subvol=@";
