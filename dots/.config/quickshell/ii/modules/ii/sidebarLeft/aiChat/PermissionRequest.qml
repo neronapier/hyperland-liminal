@@ -12,6 +12,7 @@ Rectangle {
     required property var messageData
     readonly property var request: messageData?.request ?? null
     readonly property bool isSetting: request?.key !== undefined
+    readonly property bool isReading: request?.settings !== undefined
 
     implicitHeight: content.implicitHeight + 24
     radius: Appearance.rounding.small
@@ -56,12 +57,20 @@ Rectangle {
         StyledText {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: root.isSetting ? Translation.tr("The AI wants to change an option") : Translation.tr("The AI wants to run this command")
+            text: root.isReading ? Translation.tr("The AI wants to read the settings of the desktop") : root.isSetting ? Translation.tr("The AI wants to change an option") : Translation.tr("The AI wants to run this command")
             font.weight: Font.DemiBold
             color: Appearance.colors.colOnLayer2
         }
+        StyledText {
+            visible: root.isReading
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: Translation.tr("They will be sent to %1 (%2), without passwords, folders, addresses nor your city").arg(Ai.getModel()?.name ?? "").arg(StringUtils.getDomain(Ai.getModel()?.endpoint ?? "") ?? "")
+            font.pixelSize: Appearance.font.pixelSize.small
+            color: Appearance.colors.colOnLayer2
+        }
         Exact {
-            visible: !root.isSetting
+            visible: !root.isSetting && !root.isReading
             value: root.request?.command ?? ""
         }
         Exact {
@@ -91,7 +100,7 @@ Rectangle {
             }
             GroupButton {
                 toggled: true
-                enabled: root.isSetting || !Ai.commandRunning
+                enabled: root.isSetting || root.isReading || !Ai.commandRunning
                 contentItem: StyledText {
                     text: Translation.tr("Approve")
                     font.pixelSize: Appearance.font.pixelSize.small
