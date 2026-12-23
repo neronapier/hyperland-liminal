@@ -292,14 +292,26 @@ fn score(e: &Entry, text: &str, words: &[&str]) -> Option<i32> {
     Some(total)
 }
 
+fn read(f: &Path, lang: &str) -> Res<Vec<(Entry, Value)>> {
+    let mut text = String::new();
+    let file = fs::File::open(f).map_err(|e| fail(f, e))?;
+    flate2::read::GzDecoder::new(file).read_to_string(&mut text).map_err(|e| fail(f, e))?;
+    components(&text, lang, Path::new(SOURCE)).map_err(|e| fail(f, e))
+}
+
 fn build(db: &Path, lang: &str) -> Res<(Vec<Entry>, Map<String, Value>)> {
     let mut packages = pacman::repositories(db)?;
     let (mut entries, mut more, mut described) = (vec![], Map::new(), HashSet::new());
     for f in files(&Path::new(SOURCE).join("xml"), ".xml.gz") {
-        let mut text = String::new();
-        let file = fs::File::open(&f).map_err(|e| fail(&f, e))?;
-        flate2::read::GzDecoder::new(file).read_to_string(&mut text).map_err(|e| fail(&f, e))?;
-        for (mut e, d) in components(&text, lang, Path::new(SOURCE)).map_err(|e| fail(&f, e))? {
+        // One that is damaged does not take the rest with it: without these, there are still the packages.
+        let found = match read(&f, lang) {
+            Ok(found) => found,
+            Err(e) => {
+                eprintln!("liminal: {e}");
+                continue;
+            }
+        };
+        for (mut e, d) in found {
             let Some(p) = packages.get(&e.package) else { continue };
             (e.version, e.repo, e.download, e.size) = (p.version.clone(), p.repo.clone(), p.download, p.size);
             if e.summary.is_empty() {
