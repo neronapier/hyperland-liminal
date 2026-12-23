@@ -238,8 +238,11 @@ pub fn end() -> Res {
         Previous { changing: false, boot: boot_id(), ..p }.save()?;
         show_menu()?;
     }
-    // Only a convenience until the restart: the new kernel is already in its place.
-    if let Err(e) = keep_running() {
+    // Only a convenience until the restart: the new kernel is already in its place. Not for whoever uses pacman by hand, who may
+    // want to put the old one back at once and would find those files in the way.
+    if root::pending().is_some_and(|p| p["hand"] != true)
+        && let Err(e) = keep_running()
+    {
         eprintln!("{e}");
     }
     if root::pending().is_some_and(|p| p["hand"] == true) {
