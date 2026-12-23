@@ -17,6 +17,8 @@ const DIR: &str = "/run/liminal";
 const STATE: &str = "/run/liminal/games.json";
 /// Held while it works, with the process number inside.
 const LOCK: &str = "/run/liminal/games.lock";
+/// The other one is only a sign for the windows: whoever can read it can also hold it.
+const TURN: &str = "/run/liminal/games.turn";
 const LOG: &str = "/var/log/liminal-games.log";
 /// What the engine tells, and where it is answered.
 const EVENTS: &str = "/run/liminal/apps/events";
@@ -113,12 +115,14 @@ pub fn run(args: &[&str]) -> Result<(), String> {
         _ => return Err("orden no válida".into()),
     };
     fs::create_dir_all(DIR).map_err(|e| format!("{DIR}: {e}"))?;
+    let turn = crate::private_lock(TURN).map_err(|e| format!("{TURN}: {e}"))?;
+    if turn.try_lock().is_err() {
+        return Err(Fail("busy", String::new()).text());
+    }
     let mut lock = fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(LOCK);
     let lock = lock.as_mut().map_err(|e| format!("{LOCK}: {e}"))?;
     // SAFETY: flock(2) on an open descriptor.
-    if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        return Err(Fail("busy", String::new()).text());
-    }
+    unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
     // The window may be closed, and the session too: only `liminal apps cancel` stops it.
     for s in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP, libc::SIGPIPE] {
         // SAFETY: ignoring a signal has no conditions.

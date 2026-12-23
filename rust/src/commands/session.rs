@@ -1,6 +1,6 @@
 //! Small pieces of the session: what the lock screen shows and the location agent.
 use crate::{cli::Command, util::*};
-use std::{fs, path::Path};
+use std::{fs, path::Path, time::Duration};
 
 pub const COMMANDS: &[Command] = &[
     Command {
@@ -48,12 +48,36 @@ pub const COMMANDS: &[Command] = &[
         ..Command::BASE
     },
     Command {
+        name: "lock now",
+        about: "Bloquea la pantalla con la interfaz o, si no responde, con hyprlock",
+        needs: &["hyprctl", "hyprlock"],
+        run: |_| lock_now(),
+        ..Command::BASE
+    },
+    Command {
         name: "geoclue-agent",
         about: "Inicia el agente que da permiso para usar la ubicación",
         run: |_| geoclue_agent(),
         ..Command::BASE
     },
 ];
+
+/// That the shell is running does not mean that it locks: it may be stuck, or be only a window.
+fn lock_now() -> Res<i32> {
+    let locked = || hyprland("locked")["locked"] == true;
+    if locked() {
+        return Ok(0);
+    }
+    quiet("hyprctl", &["dispatch", "hl.dsp.global(\"quickshell:lock\")"]);
+    for _ in 0..30 {
+        if locked() {
+            return Ok(0);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // If the shell locks at the same time, the compositor turns the second one away.
+    if detach("hyprlock", &[]) { Ok(0) } else { Err("no se ha podido bloquear la pantalla".into()) }
+}
 
 fn geoclue_agent() -> Res<i32> {
     const AGENT: &str = "geoclue-2.0/demos/agent";

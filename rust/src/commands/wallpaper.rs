@@ -342,7 +342,7 @@ fn recolor(from: &Source, dark: bool, scheme: &str) -> Res<i32> {
 }
 
 /// Leaves the wallpaper, small and blurred, and the colours where the login screen of Liminal OS reads them.
-/// Only there does the folder exist: the system creates one for each user, because their home is private.
+/// Only there does the folder exist: the system creates one for each user, with these two files, because their home is private.
 fn login_screen(from: &Source) -> Res {
     // SAFETY: getuid(2) cannot fail.
     let dir = Path::new("/var/lib/liminal-os/login").join(unsafe { libc::getuid() }.to_string());
@@ -368,10 +368,10 @@ fn login_screen(from: &Source) -> Res {
     public(&dir.join("colors.json"), &fs::read(&colors).map_err(|e| fail(&colors, e))?)
 }
 
-/// Writes a file that everybody can read.
+/// Writes a file that everybody can read. In place: the folder belongs to root, who has already created it.
 fn public(path: &Path, data: &[u8]) -> Res {
     use std::os::unix::fs::PermissionsExt;
-    write(path, data)?;
+    fs::write(path, data).map_err(|e| fail(path, e))?;
     fs::set_permissions(path, fs::Permissions::from_mode(0o644)).map_err(|e| fail(path, e))
 }
 

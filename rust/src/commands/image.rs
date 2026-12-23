@@ -14,7 +14,7 @@ pub const COMMANDS: &[Command] = &[
         name: "image regions",
         about: "Encuentra las zonas que se distinguen en una captura, en JSON",
         options: &[
-            opt(&["-i", "--image"], "<archivo>", "imagen; por defecto, la captura de la interfaz"),
+            opt(&["-i", "--image"], "<archivo>", "imagen (obligatoria)"),
             flag(&["--hyprctl"], "imprime las zonas como las ventanas de hyprctl"),
             flag(&["--single"], "solo la mayor"),
             flag(&["--quality"], "busca más a fondo, más despacio"),
@@ -75,7 +75,7 @@ fn hex(c: [u8; 3]) -> String {
 
 fn find_regions(a: Args) -> Res<i32> {
     let (single, quality, hyprctl) = (a.flag("--single"), a.flag("--quality"), a.flag("--hyprctl"));
-    let path = a.value("--image").unwrap_or("/tmp/quickshell/media/screenshot/image");
+    let path = a.value("--image").ok_or("falta --image")?;
     let min = (a.number("--min-width", 200)?, a.number("--min-height", 100)?);
     let max: (i32, i32) = (a.number("--max-width", i32::MAX)?, a.number("--max-height", i32::MAX)?);
     let k = a.number("--k", 3000)?;

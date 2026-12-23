@@ -4,9 +4,9 @@
 use std::{
     fs,
     io::{Read, Write},
-    os::unix::fs::{OpenOptionsExt, chown},
+    os::unix::fs::{OpenOptionsExt, PermissionsExt, chown},
     path::Path,
-    process::Command,
+    process::{Command, Stdio},
 };
 
 #[path = "../cards.rs"]
@@ -73,9 +73,11 @@ fn add_user(account: &str, name: &str, admin: bool) -> Result<(), String> {
     if Path::new(&home).exists() {
         return Err(format!("ya existe la carpeta {home}: elige otro nombre de cuenta"));
     }
-    let groups = if admin { "wheel,video,input,i2c" } else { "video,input,i2c" };
+    // Not `input`: it reads everything that is typed, also in the sessions of others.
+    let groups = if admin { "wheel,video,i2c" } else { "video,i2c" };
     run("/usr/bin/useradd", &["-m", "-d", &home, "-c", name, "-s", "/usr/bin/fish", "-G", groups, account])?;
-    let ready = run("/usr/bin/usermod", &["-p", hash, account]);
+    // Not as an argument: everybody sees those.
+    let ready = run_with("/usr/bin/chpasswd", &["-e"], &format!("{account}:{hash}\n"));
     if ready.is_err() {
         let _ = run("/usr/bin/userdel", &["-r", account]);
     }
@@ -178,7 +180,7 @@ fn work(kind: &str, given: &[&str]) -> Result<(), String> {
     let (options, what) = order(kind, given)?;
     let error = |e: std::io::Error| format!("{RUN}: {e}");
     fs::create_dir_all(RUN).map_err(error)?;
-    let turn = fs::File::create(format!("{RUN}/lock")).map_err(error)?;
+    let turn = private_lock(&format!("{RUN}/lock")).map_err(error)?;
     let state = Command::new("/usr/bin/systemctl").args(["show", "--property=ActiveState", "--value", UNIT]).output();
     let state = state.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned()).unwrap_or_default();
     if turn.try_lock().is_err() || !["inactive", "failed"].contains(&state.as_str()) {
@@ -251,10 +253,29 @@ fn valid_copy(id: &str) -> bool {
     id.len() == 15 && id.bytes().enumerate().all(|(i, b)| if i == 8 { b == b'-' } else { b.is_ascii_digit() })
 }
 
+/// Whoever can open a file can lock it, and nobody else would be able to install anything.
+fn private_lock(path: &str) -> std::io::Result<fs::File> {
+    let f = fs::OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).open(path)?;
+    f.set_permissions(fs::Permissions::from_mode(0o600))?;
+    Ok(f)
+}
+
 fn run(program: &str, args: &[&str]) -> Result<(), String> {
+    run_with(program, args, "")
+}
+
+fn run_with(program: &str, args: &[&str], input: &str) -> Result<(), String> {
     let mut c = Command::new(program);
     c.args(args).env_clear().env("PATH", "/usr/bin").env("LC_ALL", "C.UTF-8");
-    match c.output() {
+    c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let done = c.spawn().and_then(|mut child| {
+        // It closes on being dropped. If the program does not want it, its exit code tells.
+        if let Some(mut pipe) = child.stdin.take() {
+            let _ = pipe.write_all(input.as_bytes());
+        }
+        child.wait_with_output()
+    });
+    match done {
         Ok(o) if o.status.success() => Ok(()),
         Ok(o) => Err(format!("{program}: {}", String::from_utf8_lossy(&o.stderr).trim())),
         Err(e) => Err(format!("{program}: {e}")),
@@ -283,6 +304,23 @@ mod tests {
         }
         assert!(valid_name("Pérez Ñuñez 'Juan' $x") && !valid_name("a:b") && !valid_name("a\nb") && !valid_name(" "));
         assert!(valid_hash("$y$j9T$abc./$X") && !valid_hash("") && !valid_hash("*") && !valid_hash("$y$a:b"));
+    }
+
+    #[test]
+    fn locks_are_private() {
+        let path = std::env::temp_dir().join(format!("liminal-turno-{}", std::process::id()));
+        fs::write(&path, "").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        let f = private_lock(path.to_str().unwrap()).unwrap();
+        assert_eq!(f.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn secrets_go_through_the_input() {
+        assert!(run_with("/usr/bin/grep", &["-qx", "perez:clave"], "perez:clave\n").is_ok());
+        assert!(run_with("/usr/bin/grep", &["-qx", "otra"], "perez:clave\n").is_err());
+        assert!(run_with("/usr/bin/true", &[], &"x".repeat(1 << 20)).is_ok());
     }
 
     #[test]

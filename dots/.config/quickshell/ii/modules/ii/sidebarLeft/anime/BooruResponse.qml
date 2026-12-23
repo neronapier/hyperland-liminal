@@ -145,12 +145,12 @@ Rectangle {
             visible: root.responseData.message.length > 0
             font.pixelSize: Appearance.font.pixelSize.small
             color: Appearance.colors.colOnLayer1
-            text: root.responseData.message
+            text: StringUtils.markdownWithoutImages(root.responseData.message)
             wrapMode: Text.WordWrap
             Layout.margins: responsePadding
             textFormat: Text.MarkdownText
             onLinkActivated: (link) => {
-                Qt.openUrlExternally(link)
+                StringUtils.openWebLink(link)
                 GlobalStates.sidebarLeftOpen = false
             }
             PointingHandLinkHover {}

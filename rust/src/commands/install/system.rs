@@ -52,6 +52,13 @@ pub(super) fn ini_value(text: &str, group: &str, key: &str) -> Option<String> {
     None
 }
 
+/// `input` reads everything that is typed. It is only for `ydotool` to write, and the package gives that permission
+/// on its own to whoever is in front of the computer.
+pub(super) fn groups() -> &'static [&'static str] {
+    let rule = Path::new("/usr/lib/udev/rules.d/71-liminal-uinput.rules").exists();
+    if rule { &["video", "i2c"] } else { &["video", "i2c", "input"] }
+}
+
 /// Only what is not already done.
 pub(super) fn pending(misc_copied: bool) -> Res<Vec<Step>> {
     let mut v = vec![];
@@ -60,8 +67,7 @@ pub(super) fn pending(misc_copied: bool) -> Res<Vec<Step>> {
         v.push(Step { cmd: words(&["sudo", "groupadd", "i2c"]), stdin: None, undo: vec![] });
     }
     let mine = output("id", &["-nG", &user]).unwrap_or_default();
-    let missing: Vec<&str> =
-        ["video", "i2c", "input"].into_iter().filter(|g| !mine.split_whitespace().any(|m| m == *g)).collect();
+    let missing: Vec<&str> = groups().iter().copied().filter(|g| !mine.split_whitespace().any(|m| m == *g)).collect();
     if !missing.is_empty() {
         v.push(Step {
             cmd: words(&["sudo", "usermod", "-aG", &missing.join(","), &user]),

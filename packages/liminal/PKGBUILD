@@ -77,6 +77,9 @@ package() {
   install -Dm644 "$_repo"/packages/liminal/liminal-*.desktop "$_repo/packages/liminal/hyprland-mimeapps.list" -t "$pkgdir/usr/share/applications/"
   install -Dm644 "$_repo"/packages/liminal/liminal-*.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
   install -Dm644 "$_repo"/packages/liminal/systemd/* -t "$pkgdir/usr/lib/systemd/user/"
+  # ydotool escribe con el teclado virtual sin que nadie esté en el grupo «input», que lee todo lo que se teclea
+  install -Dm644 "$_repo/packages/liminal/71-liminal-uinput.rules" -t "$pkgdir/usr/lib/udev/rules.d/"
+  install -Dm644 "$_repo/packages/liminal/ydotool.conf" "$pkgdir/usr/lib/systemd/user/ydotool.service.d/uinput.conf"
   install -d "$share/dots-extra"
   cp -r --no-preserve=ownership "$_repo/dots" "$share/"
   cp -r --no-preserve=ownership "$_repo"/dots-extra/{emacs,fcitx5,fontsets,swaylock} "$share/dots-extra/"

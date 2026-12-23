@@ -1,0 +1,2 @@
+# Quien está delante del equipo puede escribir con el teclado virtual (ydotool) sin poder leer los demás.
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

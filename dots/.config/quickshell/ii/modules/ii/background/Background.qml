@@ -125,7 +125,27 @@ Variants {
         }
 
         Item {
+            id: backdrop
             anchors.fill: parent
+
+            readonly property bool covers: GlobalStates.screenLocked && bgRoot.WlrLayershell.layer === WlrLayer.Overlay
+                && (bgRoot.color.a === 1 || (wallpaper.status === Image.Ready && (!bgRoot.wallpaperIsVideo || blurLoader.active)))
+            property int paintedFrames: 0
+            onCoversChanged: {
+                paintedFrames = 0;
+                if (covers)
+                    backdrop.Window.window?.update();
+            }
+            Connections {
+                target: backdrop.covers ? backdrop.Window.window : null
+                // The first one may have been drawn before locking
+                function onFrameSwapped() {
+                    if (++backdrop.paintedFrames < 3)
+                        backdrop.Window.window.update();
+                    else if (!GlobalStates.lockBackdrops[bgRoot.screen.name])
+                        GlobalStates.lockBackdrops = Object.assign({}, GlobalStates.lockBackdrops, { [bgRoot.screen.name]: true });
+                }
+            }
 
             // Wallpaper
             StyledImage {

@@ -31,6 +31,33 @@ Singleton {
     }
 
     /**
+     * Markdown written by others, without anything that is loaded by itself from the network: a web page read by
+     * the AI could ask it to draw an image whose address carries the conversation. Images become links.
+     * @param { string } text
+     * @param { string } ownImages folder whose images are left
+     */
+    function markdownWithoutImages(text, ownImages = "") {
+        const cut = "\u200b"; // Invisible, and enough for it not to be read as an image or a tag
+        const result = String(text).replace(/!\[/g, (all, at, whole) => {
+            const own = ownImages.length > 0 && whole.startsWith(`![latex](${ownImages}/`, at)
+                && /^[0-9a-f]{32}\.svg\)/.test(whole.slice(at + `![latex](${ownImages}/`.length));
+            return own ? all : `!${cut}[`;
+        });
+        const last = Math.max(...["src", "background", "style"].map(a => result.toLowerCase().lastIndexOf(a)));
+        return result.replace(/<(?=[a-z!?])/gi, (all, at) => at < last ? `<${cut}` : all);
+    }
+
+    /**
+     * Opens a link written by others (a notification, a server, the AI): only web pages and mail,
+     * since any other scheme can start a program or open a file.
+     * @param { string } url
+     */
+    function openWebLink(url) {
+        if (/^(https?|mailto):/i.test(String(url)))
+            Qt.openUrlExternally(url);
+    }
+
+    /**
      * Returns the domain of the passed in url or null
      * @param { string } url
      * @returns { string| null }

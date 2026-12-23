@@ -24,7 +24,7 @@ Server = https://fastly.mirror.pkgbuild.com/$repo/os/$arch
 EOF
 
 getent group i2c >/dev/null || groupadd -r i2c
-useradd -m -s /usr/bin/fish -G wheel,video,input,i2c liminal
+useradd -m -s /usr/bin/fish -G wheel,video,i2c liminal
 passwd -d liminal
 echo i2c-dev > /etc/modules-load.d/i2c-dev.conf
 # Aquí no hay systemd en marcha: los servicios se activan a mano.

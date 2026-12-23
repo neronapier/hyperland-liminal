@@ -48,6 +48,7 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         text: about.result?.family ?? face.name
+                        textFormat: Text.PlainText
                         font: face.font
                         fontSizeMode: Text.HorizontalFit
                         minimumPixelSize: 20

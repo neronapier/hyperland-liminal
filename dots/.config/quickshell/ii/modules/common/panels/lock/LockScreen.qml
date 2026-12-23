@@ -17,6 +17,13 @@ Scope {
     property Component sessionLockSurface: WlSessionLockSurface {
         id: sessionLockSurface
         color: "transparent"
+        // The compositor shows the session through this surface so that the background can be seen.
+        // Until the background covers the windows, this has to hide them.
+        Rectangle {
+            anchors.fill: parent
+            color: ColorUtils.transparentize(Appearance.colors.colLayer0Base, 0)
+            visible: !GlobalStates.lockBackdrops[sessionLockSurface.screen?.name ?? ""]
+        }
         Loader {
             active: GlobalStates.screenLocked
             anchors.fill: parent

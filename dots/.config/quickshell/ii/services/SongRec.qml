@@ -2,6 +2,7 @@ pragma Singleton
 pragma ComponentBehavior: Bound
 
 import qs.modules.common
+import qs.modules.common.functions
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -93,9 +94,9 @@ Singleton {
             onStreamFinished: {
                 if (this.text === "") return
                 if (this.text == 0) {
-                    Qt.openUrlExternally(root.recognizedTrack.url);
+                    StringUtils.openWebLink(root.recognizedTrack.url);
                 } else {
-                    Qt.openUrlExternally("https://www.youtube.com/results?search_query=" + root.recognizedTrack.title + " - " + root.recognizedTrack.subtitle);
+                    StringUtils.openWebLink("https://www.youtube.com/results?search_query=" + root.recognizedTrack.title + " - " + root.recognizedTrack.subtitle);
                 }
             }
         }

@@ -1,10 +1,10 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
 
-import qs.modules.common.functions
 import qs.modules.common
 import QtQuick
 import Quickshell
+import Quickshell.Io
 
 /**
  * Renders LaTeX snippets with MicroTeX.
@@ -50,34 +50,34 @@ Singleton {
         // 3. If not, render it with MicroTeX and mark as processed
         // console.log(`[LatexRenderer] Rendering expression: ${expression} with hash: ${hash}`)
         // console.log(`                to file: ${imagePath}`)
-        // console.log(`                with command: cd ${microtexBinaryDir} && ./${microtexBinaryName} -headless -input=${StringUtils.shellSingleQuoteEscape(expression)} -output=${imagePath} -textsize=${Appearance.font.pixelSize.normal} -padding=${renderPadding} -background=${Appearance.m3colors.m3tertiary} -foreground=${Appearance.m3colors.m3onTertiary} -maxwidth=0.85`)
-        const processQml = `
-            import Quickshell.Io
-            Process {
-                id: microtexProcess${hash}
-                running: true
-                command: [ "bash", "-c", 
-                    "cd ${root.microtexBinaryDir} && ./${root.microtexBinaryName} -headless '-input=${StringUtils.shellSingleQuoteEscape(StringUtils.escapeBackslashes(expression))}' "
-                    + "'-output=${imagePath}' " 
-                    + "'-textsize=${Appearance.font.pixelSize.normal}' "
-                    + "'-padding=${renderPadding}' "
-                    // + "'-background=${Appearance.m3colors.m3tertiary}' "
-                    + "'-foreground=${Appearance.colors.colOnLayer1}' "
-                    + "-maxwidth=0.85 "
-                ]
-                // stdout: SplitParser {
-                //     onRead: data => { console.log("MicroTeX: " + data) }
-                // }
-                onExited: (exitCode, exitStatus) => {
-                    // console.log("[LatexRenderer] MicroTeX process exited with code: " + exitCode + ", status: " + exitStatus)
-                    renderedImagePaths["${hash}"] = "${imagePath}"
-                    root.renderFinished("${hash}", "${imagePath}")
-                    microtexProcess${hash}.destroy()
-                }
-            }
-        `
-        // console.log("MicroTeX: " + processQml)
-        Qt.createQmlObject(processQml, root, `MicroTeXProcess_${hash}`)
+        renderProcess.createObject(root, { hash: hash, imagePath: imagePath, expression: expression })
         return [hash, true]
+    }
+
+    // The expression is written by the AI: neither QML nor a shell must read it
+    Component {
+        id: renderProcess
+        Process {
+            id: microtex
+            required property string hash
+            required property string imagePath
+            required property string expression
+            running: true
+            workingDirectory: root.microtexBinaryDir
+            command: [
+                `${root.microtexBinaryDir}/${root.microtexBinaryName}`, "-headless",
+                `-input=${microtex.expression}`,
+                `-output=${microtex.imagePath}`,
+                `-textsize=${Appearance.font.pixelSize.normal}`,
+                `-padding=${root.renderPadding}`,
+                `-foreground=${Appearance.colors.colOnLayer1}`,
+                "-maxwidth=0.85"
+            ]
+            onExited: {
+                root.renderedImagePaths[microtex.hash] = microtex.imagePath;
+                root.renderFinished(microtex.hash, microtex.imagePath);
+                microtex.destroy();
+            }
+        }
     }
 }
