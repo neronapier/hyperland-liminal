@@ -9,6 +9,7 @@ mod apps;
 mod bluetooth;
 mod calendar;
 mod displays;
+mod games;
 mod input;
 mod locale;
 mod network;
@@ -32,6 +33,7 @@ pub const TABLES: &[&[Command]] = &[
     locale::COMMANDS,
     apps::COMMANDS,
     storage::COMMANDS,
+    games::COMMANDS,
     about::COMMANDS,
 ];
 
@@ -40,11 +42,19 @@ pub const TABLES: &[&[Command]] = &[
 const ADMIN: &str = "/usr/lib/liminal/liminal-admin";
 
 fn admin(args: &[&str]) -> Res<String> {
-    admin_with(args, "")
+    admin_with(args, "", CHANGE)
+}
+
+/// Enough to type the password and for a change that is almost immediate.
+const CHANGE: Duration = Duration::from_secs(600);
+
+/// For those that download: they have their own limits, and it is no use to stop waiting for them.
+fn admin_slow(args: &[&str]) -> Res<String> {
+    admin_with(args, "", Duration::from_secs(86_400))
 }
 
 /// `input` arrives through its standard input: the arguments can be seen by any program.
-fn admin_with(args: &[&str], input: &str) -> Res<String> {
+fn admin_with(args: &[&str], input: &str, limit: Duration) -> Res<String> {
     if !is_exec(std::path::Path::new(ADMIN)) {
         return Err(format!("falta {ADMIN}: actualiza el paquete liminal"));
     }
@@ -54,7 +64,7 @@ fn admin_with(args: &[&str], input: &str) -> Res<String> {
     drop(writer);
     let mut c = std::process::Command::new("pkexec");
     c.arg(ADMIN).args(args).stdin(reader).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let done = run_for(Duration::from_secs(600), &mut c)?;
+    let done = run_for(limit, &mut c)?;
     let text = |b: &[u8]| String::from_utf8_lossy(b).trim().to_owned();
     match done.status.code() {
         Some(0) => Ok(text(&done.stdout)),

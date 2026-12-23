@@ -1,6 +1,6 @@
 //! Accounts of the computer, through AccountsService. Passwords arrive by the standard input and
 //! leave this program already encrypted.
-use super::{admin, admin_with};
+use super::{CHANGE, admin, admin_with};
 use crate::{
     cli::{Args, Command, flag},
     util::*,
@@ -225,7 +225,7 @@ fn add(a: Args) -> Res<i32> {
     let hash = encrypt(&password)?;
     let kind = if a.flag("--admin") { "admin" } else { "standard" };
     // Not with AccountsService: its accounts are born without the desktop.
-    admin_with(&["add-user", account, &name, kind], &hash)?;
+    admin_with(&["add-user", account, &name, kind], &hash, CHANGE)?;
     Ok(0)
 }
 
