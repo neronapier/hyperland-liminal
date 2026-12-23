@@ -282,12 +282,18 @@ Item {
                 kind: "warn"
                 text: Setup.planError
             }
-            Hint { // There is only room for one; the summary has them all
+            Repeater { // There is only room for two; the summary has them all
+                id: warnings
                 // The first one is about Secure Boot, already said at the start: here, what happens to the disk
                 readonly property var all: (Setup.planned?.warnings ?? []).slice(Setup.info?.secureBoot ? 1 : 0)
-                Layout.fillWidth: true
-                kind: "warn"
-                text: all.length > 1 ? `${all[0]} ${Translation.tr("(%1 more in the summary)").arg(all.length - 1)}` : all[0] ?? ""
+                model: all.slice(0, 2)
+                Hint {
+                    required property string modelData
+                    required property int index
+                    Layout.fillWidth: true
+                    kind: "warn"
+                    text: index === 1 && warnings.all.length > 2 ? `${modelData} ${Translation.tr("(%1 more in the summary)").arg(warnings.all.length - 2)}` : modelData
+                }
             }
         }
     }

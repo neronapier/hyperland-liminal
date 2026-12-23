@@ -20,6 +20,9 @@ Cambios de Umbra respecto a [end-4/dots-hyprland](https://github.com/end-4/dots-
 ## Sin publicar
 
 ### Nuevo
+- Programas: una ventana para buscar, instalar, quitar y actualizar, sin terminal. Se puede cancelar mientras descarga.
+- Antes de cada cambio se guarda una copia del sistema (con Btrfs). Se vuelve a ella desde Programas o desde el menú de arranque, y si se va la luz a medias, el equipo arranca solo en la última buena.
+- Al actualizar Umbra, la interfaz nueva se estrena al cerrar la sesión y volver a entrar; lo que hayas modificado se conserva.
 - Página «Juegos» en los ajustes: enseña la tarjeta gráfica, su controlador y los mandos, e instala el de NVIDIA o Steam con sus herramientas. Se puede cancelar mientras descarga.
 - Los juegos se reconocen al abrirse: sin animaciones ni efectos encima, sin que se apague la pantalla y con GameMode si está instalado.
 - El instalador elige el controlador de NVIDIA por la generación de la tarjeta (de Turing en adelante; las anteriores siguen con el libre) y reintenta las descargas que se cortan.
