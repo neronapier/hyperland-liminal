@@ -2,6 +2,7 @@ pragma Singleton
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import "ids.js" as Ids
 import Quickshell
 import Quickshell.Io
 import qs.services
@@ -33,7 +34,7 @@ Singleton {
     // What is being dragged from one of our windows: { uris, dirs }
     property var dragging: null
     // Addresses that were cut and wait to be pasted, to draw them dimmed
-    property var cut: new Set()
+    property var cut: Ids.texts([])
 
     readonly property var defaultPrefs: ({
         view: "grid", gridSize: 104, listSize: 28, by: "name", desc: false, hidden: false,
@@ -90,7 +91,7 @@ Singleton {
     }
 
     function answer(question, choice, all) {
-        root.asking = root.asking.filter(q => q !== question);
+        root.asking = root.asking.filter(q => q.job !== question.job || q.q !== question.q);
         root.send({ do: "answer", job: question.job, q: question.q, choice: choice, all: all });
     }
 
@@ -117,7 +118,7 @@ Singleton {
     }
 
     function copy(uris, cut) {
-        root.cut = new Set(cut ? uris : []);
+        root.cut = Ids.texts(cut ? uris : []);
         root.ask({ do: "copy", uris: uris, cut: cut }, () => root.filesCopied());
     }
 

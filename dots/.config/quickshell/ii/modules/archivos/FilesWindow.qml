@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "ids.js" as Ids
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
@@ -19,6 +20,12 @@ ApplicationWindow {
     readonly property FilesTab tab: tabs[current] ?? null
     readonly property var prefs: FilesEngine.settings
     property bool canPaste: false
+    // The disks are looked at after each task, and the folder only on entering
+    readonly property real free: {
+        const uri = tab?.uri ?? "";
+        const disks = FilesEngine.drives.filter(d => d.uri && (uri === d.uri || uri.startsWith(d.uri.endsWith("/") ? d.uri : d.uri + "/")));
+        return disks.sort((a, b) => b.uri.length - a.uri.length)[0]?.free ?? tab?.head.free ?? 0;
+    }
     property var closedTabs: []
     signal closed()
 
@@ -102,7 +109,7 @@ ApplicationWindow {
     function checkClipboard(then) {
         FilesEngine.ask({ do: "clip" }, r => {
             root.canPaste = (r.uris?.length ?? 0) > 0 || (r.picture ?? false);
-            if (!r.cut && FilesEngine.cut.size > 0) FilesEngine.cut = new Set();
+            if (!r.cut && FilesEngine.cut.size > 0) FilesEngine.cut = Ids.texts([]);
             then?.();
         });
     }
@@ -259,7 +266,7 @@ ApplicationWindow {
     function paste(to) {
         const cut = FilesEngine.cut.size > 0;
         root.run("paste", { to: to, toName: root.nameOf(to) }, () => {
-            FilesEngine.cut = new Set();
+            FilesEngine.cut = Ids.texts([]);
             clipTimer.restart();
         });
     }
@@ -541,11 +548,16 @@ ApplicationWindow {
     }) ?? null
     onQuestionChanged: Qt.callLater(root.showQuestion)
     function showQuestion() {
-        if (root.questionDialog && root.questionDialog.question !== root.question) {
-            root.questionDialog.answered = true;
-            root.questionDialog.close();
+        // By number: when passed to the dialog, the object becomes another one
+        const same = (a, b) => a?.job === b?.job && a?.q === b?.q;
+        const old = root.questionDialog;
+        if (old && root.question && old.opened && same(old.question, root.question)) return;
+        if (old) {
+            old.answered = true;
+            old.close();
+            root.questionDialog = null;
         }
-        if (!root.question || root.questionDialog?.question === root.question && root.questionDialog.opened) return;
+        if (!root.question) return;
         root.questionDialog = conflictComponent.createObject(root, { question: root.question });
         root.questionDialog.open();
     }
@@ -612,7 +624,7 @@ ApplicationWindow {
         }
         case Qt.Key_Escape:
             if (t.filtering) t.closeFilter();
-            else if (FilesEngine.cut.size > 0) FilesEngine.copy([...FilesEngine.cut], false);
+            else if (FilesEngine.cut.size > 0) FilesEngine.copy(FilesEngine.cut.list, false);
             else t.clearSelection();
             return;
         }
@@ -924,7 +936,7 @@ ApplicationWindow {
                             }
                             StyledText {
                                 visible: (root.tab?.head.total ?? 0) > 0 && content.width > 420
-                                text: visible ? Translation.tr("%1 free").arg(FilesEngine.size(root.tab.head.free)) : ""
+                                text: visible ? Translation.tr("%1 free").arg(FilesEngine.size(root.free)) : ""
                                 font.pixelSize: Appearance.font.pixelSize.smallie
                                 font.family: Appearance.font.family.main
                                 color: Appearance.colors.colSubtext

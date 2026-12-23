@@ -1,4 +1,5 @@
 import QtQuick
+import "ids.js" as Ids
 import qs.services
 import qs.modules.common
 
@@ -17,12 +18,12 @@ QtObject {
     property bool loading: true
     property string error: ""
     // Files by number, and the numbers of those that are seen, in order
-    property var rows: new Map()
+    property var rows: Ids.table()
     property var order: []
     property int total: 0
     property int rowsRevision: 0
 
-    property var selection: new Set()
+    property var selection: Ids.ids([])
     property int selectionRevision: 0
     property int current: -1
     property int anchor: -1
@@ -121,7 +122,7 @@ QtObject {
             root.desc = FilesEngine.settings.desc;
         }
         const place = root.places[uri];
-        root.expected = select ? new Set(select) : null;
+        root.expected = select ? Ids.texts(select) : null;
         root.pendingScroll = select ? -1 : (place?.scroll ?? 0);
         root.pendingItem = select ? "" : (place?.item ?? "");
         root.load();
@@ -134,7 +135,7 @@ QtObject {
 
     function load() {
         root.turn++;
-        root.rows = new Map();
+        root.rows = Ids.table();
         root.order = [];
         root.total = 0;
         root.error = "";
@@ -218,7 +219,8 @@ QtObject {
             root.settle();
             break;
         case "gone":
-            root.enter(e.near, null);
+            // Of a disk that was taken out there is nothing near that says anything
+            root.enter(/^file:\/\/\/run\/media(\/[^/]+)?$/.test(e.near) ? FilesEngine.home : e.near, null);
             break;
         }
     }
@@ -238,15 +240,15 @@ QtObject {
             root.current = at >= 0 ? at : Math.min(root.current, ids.length - 1);
         }
         if (root.selection.size > 0) {
-            const seen = new Set(ids);
-            const left = [...root.selection].filter(i => seen.has(i));
+            const seen = Ids.ids(ids);
+            const left = root.selection.list.filter(i => seen.has(i));
             if (left.length !== root.selection.size) root.select(left);
         }
         if (root.expected) root.settle();
     }
 
     function expect(uris) {
-        root.expected = new Set(uris);
+        root.expected = Ids.texts(uris);
         root.settle();
     }
 
@@ -296,7 +298,7 @@ QtObject {
     }
 
     function select(ids) {
-        root.selection = new Set(ids);
+        root.selection = Ids.ids(ids);
         root.selectionRevision++;
     }
 
@@ -311,10 +313,7 @@ QtObject {
 
     function toggle(index) {
         const id = root.order[index];
-        const next = new Set(root.selection);
-        if (!next.delete(id)) next.add(id);
-        root.selection = next;
-        root.selectionRevision++;
+        root.select(root.selection.has(id) ? root.selection.list.filter(i => i !== id) : [...root.selection.list, id]);
         root.current = root.anchor = index;
     }
 
@@ -322,7 +321,7 @@ QtObject {
     function selectTo(index, keep) {
         const from = root.anchor < 0 ? 0 : root.anchor;
         const range = root.order.slice(Math.min(from, index), Math.max(from, index) + 1);
-        root.select(keep ? [...root.selection, ...range] : range);
+        root.select(keep ? root.selection.list.concat(range) : range);
         root.current = index;
     }
 
@@ -337,7 +336,7 @@ QtObject {
     function selectedRows() {
         // In the order they are seen
         if (root.selection.size === 0) return [];
-        if (root.selection.size === 1) return [...root.selection].map(i => root.rows.get(i)).filter(r => r);
+        if (root.selection.size === 1) return root.selection.list.map(i => root.rows.get(i)).filter(r => r);
         return root.order.filter(i => root.selection.has(i)).map(i => root.rows.get(i)).filter(r => r);
     }
 

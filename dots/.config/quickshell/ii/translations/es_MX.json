@@ -777,8 +777,8 @@
   "%1 are needed and %2 are free.": "Hacen falta %1 y quedan %2 libres.",
   "In %1": "En %1",
   "Newer": "Más reciente",
-  "The one that arrives": "El que llega",
-  "The one that is there": "El que ya está",
+  "The one that arrives": "Lo que llega",
+  "The one that is there": "Lo que ya está",
   "Do the same with the rest": "Hacer lo mismo con los demás",
   "Do the same with the rest of the problems": "Hacer lo mismo con los demás problemas",
   "Combine": "Combinar",
@@ -845,7 +845,6 @@
   "Favorites": "Favoritos",
   "Add to favorites": "Añadir a favoritos",
   "Devices": "Dispositivos",
-  "%1 free of %2": "%1 libres de %2",
   "Click to open": "Clic para abrir",
   "Eject safely": "Expulsar con seguridad",
   "Unmount": "Desmontar",
@@ -989,5 +988,6 @@
   "Text to find": "Texto que buscar",
   "New text": "Texto nuevo",
   "Each # is a digit of the number. The extension stays the same.": "Cada # es una cifra del número. La extensión no cambia.",
-  "Broken link": "Enlace roto"
+  "Broken link": "Enlace roto",
+  "Waiting for your answer": "Esperando tu respuesta"
 }

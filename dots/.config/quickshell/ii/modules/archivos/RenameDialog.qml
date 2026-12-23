@@ -31,12 +31,12 @@ FilesDialog {
         return `${base} ${n}${ext}`;
     })
     readonly property string problem: {
-        const seen = new Set();
+        const seen = Object.create(null);
         for (const n of names) {
             if (n === "" || n.startsWith(".") && n.length < 2) return Translation.tr("There are empty names");
             if (n.includes("/")) return Translation.tr("Names can't have “/”");
-            if (seen.has(n)) return Translation.tr("Two files would be called “%1”").arg(n);
-            seen.add(n);
+            if (seen[n]) return Translation.tr("Two files would be called “%1”").arg(n);
+            seen[n] = true;
         }
         return "";
     }

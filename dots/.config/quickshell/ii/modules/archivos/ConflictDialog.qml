@@ -153,7 +153,7 @@ FilesDialog {
             main: true
             danger: root.question.what === "notrash"
             visible: !(root.question.nested ?? false)
-            focus: visible && !danger
+            focus: visible && !danger && root.question.what !== "nospace"
             buttonText: ({ exists: root.question.merge ? Translation.tr("Combine") : Translation.tr("Replace"), failed: Translation.tr("Try again"),
                 notrash: Translation.tr("Delete permanently"), nospace: Translation.tr("Try anyway") })[root.question.what]
             onClicked: root.reply(({ exists: root.question.merge ? "merge" : "replace", failed: "retry", notrash: "go", nospace: "go" })[root.question.what])
@@ -169,7 +169,7 @@ FilesDialog {
             onClicked: root.reply("skip")
         },
         FilesDialogButton {
-            focus: first.danger || !first.visible
+            focus: !first.focus
             buttonText: Translation.tr("Cancel")
             onClicked: root.reply("cancel")
         }

@@ -254,7 +254,7 @@ Item {
                     info: Object.assign({}, modelData, { uri: modelData.uri ?? "", drive: true })
                     label: root.driveName(modelData)
                     symbol: modelData.system ? "computer" : modelData.icon
-                    detail: mounted ? Translation.tr("%1 free of %2").arg(FilesEngine.size(modelData.free)).arg(FilesEngine.size(modelData.total))
+                    detail: mounted ? Translation.tr("%1 free").arg(FilesEngine.size(modelData.free))
                         : modelData.locked ? Translation.tr("Locked") : Translation.tr("Click to open")
                     used: mounted && modelData.total > 0 ? 1 - modelData.free / modelData.total : -1
                     trailing: mounted && !modelData.system ? ejectComponent : null

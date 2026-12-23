@@ -24,6 +24,8 @@ Popup {
     padding: 24
     closePolicy: Popup.CloseOnEscape
     onClosed: destroy()
+    // Another dialog that was closing meanwhile has given the focus back to the window
+    onOpened: forceActiveFocus()
 
     Overlay.modal: Rectangle {
         color: Appearance.colors.colScrim

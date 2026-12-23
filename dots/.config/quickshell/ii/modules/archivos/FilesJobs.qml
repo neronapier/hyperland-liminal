@@ -39,6 +39,7 @@ Column {
             readonly property bool counting: progress === null || progress.phase === "count"
             readonly property bool byBytes: (progress?.total ?? 0) > 0
             readonly property real done: !progress ? 0 : byBytes ? progress.bytes / progress.total : progress.nfiles > 0 ? progress.files / progress.nfiles : 0
+            readonly property bool waiting: job !== null && FilesEngine.asking.some(q => q.job === job.id)
             // The ones that end at once are not worth it
             property bool ripe: false
             Timer {
@@ -103,7 +104,7 @@ Column {
                 }
                 StyledIndeterminateProgressBar {
                     Layout.fillWidth: true
-                    visible: card.counting
+                    visible: card.counting && !card.waiting
                 }
                 StyledText {
                     Layout.fillWidth: true
@@ -125,6 +126,7 @@ Column {
                     text: {
                         const p = card.progress;
                         if (!p || card.job?.stopping) return card.job?.stopping ? Translation.tr("Cancelling…") : Translation.tr("Preparing…");
+                        if (card.waiting) return Translation.tr("Waiting for your answer");
                         if (card.job.paused) return Translation.tr("Paused");
                         if (p.phase === "count") return Translation.tr("Counting files…");
                         if (p.phase === "flush") return Translation.tr("Finishing writing to the disk…");

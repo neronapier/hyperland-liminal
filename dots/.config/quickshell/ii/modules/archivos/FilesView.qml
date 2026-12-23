@@ -376,7 +376,7 @@ FocusScope {
                 property bool banding: false
                 property bool ready: false // The button is down and nothing has been decided yet
                 property bool collapse: false // On release, only this one stays selected
-                property var before: new Set()
+                property var before: []
 
                 function indexAt(x, y) {
                     if (!root.view) return -1;
@@ -417,7 +417,7 @@ FocusScope {
                             ids.push(root.tab.order[i]);
                         }
                     }
-                    root.tab.select([...before, ...ids]);
+                    root.tab.select(before.concat(ids));
                 }
 
                 onPressed: event => {
@@ -444,7 +444,7 @@ FocusScope {
                         return;
                     }
                     ready = true;
-                    before = new Set(ctrl || shift ? root.tab.selection : []);
+                    before = ctrl || shift ? root.tab.selection.list : [];
                     const at = inside ? i : pressedIndex;
                     if (at < 0) {
                         if (!ctrl && !shift) root.tab.clearSelection();
@@ -476,7 +476,7 @@ FocusScope {
                     if (onItem && root.tab.selection.size > 0) {
                         root.startDrag();
                     } else {
-                        if (before.size === 0) root.tab.clearSelection();
+                        if (before.length === 0) root.tab.clearSelection();
                         collapse = false;
                         banding = true;
                         updateBand();
