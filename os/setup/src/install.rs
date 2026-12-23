@@ -366,6 +366,7 @@ fn clean(a: &Answers) -> Res {
     if !installed.is_empty() {
         inside("pacman", &[&["-Rn", "--noconfirm"], &installed[..]].concat())?;
     }
+    own_repository()?;
     // Each computer creates its own key: one in the image would be known by everybody.
     let keys = Duration::from_secs(300);
     for what in ["--init", "--populate"] {
@@ -381,6 +382,18 @@ fn clean(a: &Answers) -> Res {
     }
     progress(0.1);
     Ok(())
+}
+
+/// New versions of our packages, if the image brings the key that signs them. The last one: if Arch has a package with the
+/// same name, that one is used.
+fn own_repository() -> Res {
+    const SERVERS: &str = "etc/pacman.d/liminal-mirrorlist";
+    let file = Path::new(ROOT).join("etc/pacman.conf");
+    let old = fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    if !Path::new(ROOT).join(SERVERS).is_file() || old.lines().any(|l| l.trim() == "[liminal]") {
+        return Ok(());
+    }
+    put("etc/pacman.conf", &format!("{}\n\n[liminal]\nSigLevel = Required\nInclude = /{SERVERS}\n", old.trim_end()))
 }
 
 #[cfg(test)]

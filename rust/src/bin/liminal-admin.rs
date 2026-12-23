@@ -31,8 +31,8 @@ fn main() {
         ["remove-packages", ref rest @ ..] => work("remove", rest),
         ["update-system", ref rest @ ..] => work("update", rest),
         ["repair-system", ref rest @ ..] => work("repair", rest),
-        ["restore-copy", id] => work("restore", &[id]),
-        ["forget-copy", id] => work("forget", &[id]),
+        ["restore-copy", ref rest @ ..] => work("restore", rest),
+        ["forget-copy", ref rest @ ..] => work("forget", rest),
         _ => Err("orden no válida".into()),
     };
     if let Err(e) = done {

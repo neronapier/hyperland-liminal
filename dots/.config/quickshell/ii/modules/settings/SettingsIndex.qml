@@ -45,7 +45,7 @@ Singleton {
                     words: Translation.tr("translation country currency locale"), entries: [[Translation.tr("Language"), "language"], [Translation.tr("Formats"), "language"]] },
                 { id: "apps", icon: "apps", name: Translation.tr("Applications"), file: "system/AppsPage.qml",
                     words: Translation.tr("programs open with autostart"),
-                    entries: [[Translation.tr("Default applications"), "defaults"], [Translation.tr("Web browser"), "defaults"], [Translation.tr("Terminal"), "defaults"], [Translation.tr("Applications at startup"), "startup"]] },
+                    entries: [[Translation.tr("Install and remove programs"), "programs"], [Translation.tr("Updates"), "programs"], [Translation.tr("System copies"), "programs"], [Translation.tr("Default applications"), "defaults"], [Translation.tr("Web browser"), "defaults"], [Translation.tr("Terminal"), "defaults"], [Translation.tr("Applications at startup"), "startup"]] },
                 { id: "games", icon: "sports_esports", name: Translation.tr("Games"), file: "system/GamesPage.qml",
                     words: Translation.tr("graphics card driver nvidia amd steam proton gamepad play"),
                     entries: [[Translation.tr("Graphics card"), "card"], [Translation.tr("NVIDIA driver"), "card"], ["Steam", "play"], [Translation.tr("Controllers"), "controllers"], [Translation.tr("Less delay in full screen"), "delay"]] },

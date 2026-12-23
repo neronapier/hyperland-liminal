@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Compila todos los paquetes en un Arch limpio, sin root, y los deja en packages/dist/ con SHA256SUMS.
 # Uso: packages/build.sh [paquete...]      Necesita pacman, unshare y un rango en /etc/subuid y /etc/subgid.
+#      packages/build.sh --repo <huella>  Con lo que hay en dist/, prepara en dist/repo/ el repositorio firmado con esa clave.
 #   LIMINAL_BUILD_DIR   carpeta de trabajo (por defecto ~/.cache/liminal-build/pkg)
 #   LIMINAL_BASE_ROOT   Arch ya preparado que copiar, en vez de descargar uno
 set -euo pipefail
@@ -32,11 +33,39 @@ in_root() {
     exec env -i PATH=/usr/bin HOME=/root LANG=C.UTF-8 TERM=dumb chroot "$R" "$@"' _ "$root" "$@"
 }
 
+# make_repo <huella>: lo que se sube al servidor. La clave privada solo la toca gpg, que pide su contraseña.
+make_repo() {
+  local key=$1 out=$dist/repo/x86_64 keys=$here/liminal-keyring home f
+  [[ $key =~ ^[0-9A-F]{40}$ ]] || die "la clave se indica con su huella completa, sin espacios"
+  grep -qx "$key:4:" "$keys/liminal-trusted" 2>/dev/null || die "liminal-keyring no trae esa clave (docs/repositorio.md)"
+  compgen -G "$dist/liminal-keyring-*.pkg.tar.zst" >/dev/null || die "falta liminal-keyring en dist: compílalo antes"
+  rm -rf "$out"; mkdir -p "$out"
+  cp "$dist"/*.pkg.tar.zst "$out/"
+  for f in "$out"/*.pkg.tar.zst; do gpg --local-user "$key" --detach-sign --no-armor "$f"; done
+  repo-add --quiet --sign --key "$key" "$out/liminal.db.tar.gz" "$out"/*.pkg.tar.zst
+  # Son enlaces, y no todos los servidores los siguen.
+  for f in db files; do
+    cp --remove-destination "$out/liminal.$f.tar.gz" "$out/liminal.$f"
+    cp --remove-destination "$out/liminal.$f.tar.gz.sig" "$out/liminal.$f.sig"
+  done
+  rm -f "$out"/*.old "$out"/*.old.sig
+  # Como lo verá un equipo que solo tiene la clave pública del paquete.
+  home=$(mktemp -d); trap 'rm -rf "$home"' RETURN
+  gpg --homedir "$home" --quiet --import "$keys/liminal.gpg"
+  for f in "$out"/*.sig; do gpg --homedir "$home" --quiet --verify "$f" "${f%.sig}" 2>/dev/null || die "firma no válida: $f"; done
+  echo ":: Repositorio firmado y comprobado: $out"
+}
+
 (( EUID != 0 )) || die "no lo ejecutes como root"
+if [[ ${1:-} == --repo ]]; then make_repo "${2:-}"; exit; fi
 [[ $(uname -m) == x86_64 ]] || die "solo x86_64"
 
 if (( $# )); then pkgs=("$@"); else
   pkgs=(); for f in "$here"/*/PKGBUILD; do pkgs+=("$(basename "$(dirname "$f")")"); done
+  if [[ ! -f $here/liminal-keyring/liminal.gpg || ! -f $here/liminal-keyring/liminal-mirrorlist ]]; then
+    echo "Aviso: sin clave ni servidor propios, no se compila liminal-keyring (docs/repositorio.md)." >&2
+    for i in "${!pkgs[@]}"; do [[ ${pkgs[i]} != liminal-keyring ]] || unset "pkgs[i]"; done
+  fi
 fi
 for p in "${pkgs[@]}"; do [[ -f $here/$p/PKGBUILD ]] || die "no existe el paquete $p"; done
 [[ -z $(git -C "$repo" status --porcelain -- dots dots-extra licenses os/setup rust packages) ]] ||
