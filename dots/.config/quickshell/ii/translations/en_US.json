@@ -2189,5 +2189,18 @@
   "Choose what the other program will see": "Choose what the other program will see",
   "Screens": "Screens",
   "The whole screen": "The whole screen",
-  "The state of the firewall could not be read": "The state of the firewall could not be read"
+  "The state of the firewall could not be read": "The state of the firewall could not be read",
+  "Only one request is allowed in each answer": "Only one request is allowed in each answer",
+  "Rejected by the user": "Rejected by the user",
+  "Option changed: %1": "Option changed: %1",
+  "Only the user can change this option, in the settings: %1": "Only the user can change this option, in the settings: %1",
+  "There is no option called %1": "There is no option called %1",
+  "The AI wants to change an option": "The AI wants to change an option",
+  "The AI wants to run this command": "The AI wants to run this command",
+  "Option": "Option",
+  "It would be": "It would be",
+  "Restored": "Restored",
+  "The AI has switched to search mode to continue with this request": "The AI has switched to search mode to continue with this request",
+  "The AI wants to read the settings of the desktop": "The AI wants to read the settings of the desktop",
+  "They will be sent to %1 (%2), without passwords, folders, addresses nor your city": "They will be sent to %1 (%2), without passwords, folders, addresses nor your city"
 }

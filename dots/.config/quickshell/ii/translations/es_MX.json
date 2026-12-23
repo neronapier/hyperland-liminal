@@ -2260,5 +2260,18 @@
   "Choose what the other program will see": "Elige qué verá el otro programa",
   "Screens": "Pantallas",
   "The whole screen": "Toda la pantalla",
-  "The state of the firewall could not be read": "No se ha podido leer el estado del cortafuegos"
+  "The state of the firewall could not be read": "No se ha podido leer el estado del cortafuegos",
+  "Only one request is allowed in each answer": "Solo se admite una petición en cada respuesta",
+  "Rejected by the user": "Rechazado por el usuario",
+  "Option changed: %1": "Opción cambiada: %1",
+  "Only the user can change this option, in the settings: %1": "Esta opción solo la puede cambiar el usuario, en los ajustes: %1",
+  "There is no option called %1": "No hay ninguna opción llamada %1",
+  "The AI wants to change an option": "La IA quiere cambiar una opción",
+  "The AI wants to run this command": "La IA quiere ejecutar esta orden",
+  "Option": "Opción",
+  "It would be": "Pasaría a ser",
+  "Restored": "Restaurado",
+  "The AI has switched to search mode to continue with this request": "La IA ha pasado al modo de búsqueda para seguir con esta petición",
+  "The AI wants to read the settings of the desktop": "La IA quiere leer los ajustes del escritorio",
+  "They will be sent to %1 (%2), without passwords, folders, addresses nor your city": "Se enviarán a %1 (%2), sin claves, carpetas, direcciones ni tu ciudad"
 }

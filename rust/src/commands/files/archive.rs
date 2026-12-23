@@ -76,7 +76,7 @@ pub fn compress(job: &mut Job, files: &[PathBuf], to: &Path, name: &str, format:
             c.arg(arg);
         }
         job.phase("work");
-        run(job, c, &at, total, "")?;
+        run(job, c, &at, total, "", None)?;
         job.publish(temp, at, false)
     })
 }
@@ -137,7 +137,7 @@ pub fn extract(job: &mut Job, file: &Path, to: &Path, password: &str) -> R {
         if has_dos_names(file) {
             c.args(["--options", "hdrcharset=CP850"]);
         }
-        run(job, c, file, total, password)?;
+        run(job, c, file, total, password, Some(temp))?;
         let _ = fs::set_permissions(temp, std::os::unix::fs::PermissionsExt::from_mode(0o755));
         let failed = |e: std::io::Error| Stop::Failed(disk::about(file, &e));
         let inside: Vec<_> = fs::read_dir(temp).map_err(failed)?.flatten().collect();
@@ -153,8 +153,20 @@ pub fn extract(job: &mut Job, file: &Path, to: &Path, password: &str) -> R {
     })
 }
 
+const GIB: u64 = 1 << 30;
+
+/// Why not to go on extracting: a small file can take up the whole disk. Almost nothing real shrinks 500 times.
+fn too_much(read: u64, written: u64, space: Option<&disk::Space>) -> Option<&'static str> {
+    if written > 4 * GIB && written / read.max(1) > 500 {
+        return Some("ocupa muchísimo más de lo que aparenta: parece hecho para llenar el disco, y no se ha extraído");
+    }
+    // The system needs some room to work. What is small is let through, even if the disk was already like that.
+    let spare = space.map_or(0, |s| (s.total / 20).min(GIB / 2));
+    (written > spare && space.is_some_and(|s| s.free < spare)).then_some("no cabe: el disco se quedaría lleno")
+}
+
 /// Runs the tool until it ends, looking at how much it has read. The password is only given if it asks.
-fn run(job: &mut Job, mut c: Command, file: &Path, total: u64, password: &str) -> R {
+fn run(job: &mut Job, mut c: Command, file: &Path, total: u64, password: &str, into: Option<&Path>) -> R {
     let missing = |e| Stop::Failed(format!("{TOOL}: {e}"));
     // Without a terminal it reads the password from its input.
     c.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).env("LC_ALL", "C.UTF-8");
@@ -204,7 +216,12 @@ fn run(job: &mut Job, mut c: Command, file: &Path, total: u64, password: &str) -
             paused = want;
         }
         let read = fs::read_to_string(&io).unwrap_or_default();
-        let read = read.lines().find_map(|l| l.strip_prefix("rchar: ")?.parse().ok()).unwrap_or(0);
+        let bytes = |of: &str| read.lines().find_map(|l| l.strip_prefix(of)?.parse().ok()).unwrap_or(0);
+        let (read, written) = (bytes("rchar: "), bytes("wchar: "));
+        if let Some(why) = into.and_then(|d| too_much(total, written, disk::space(d).as_ref())) {
+            stop(&mut child);
+            return Err(Stop::Failed(format!("«{}»: {why}", uri::name(file))));
+        }
         job.set_progress(read, total);
         std::thread::sleep(Duration::from_millis(50));
     };
@@ -249,5 +266,20 @@ fn explain(text: &str) -> String {
     match last.filter(|l| !l.is_empty()) {
         Some(detail) => format!("no se pudo terminar ({detail})"),
         None => "no se pudo terminar".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_would_fill_the_disk_is_stopped() {
+        let space = |free| Some(disk::Space { free, total: 100 * GIB });
+        let stops = |read, written, free| too_much(read, written, space(free).as_ref()).is_some();
+        assert!(stops(GIB / 1024, 5 * GIB, 80 * GIB));
+        assert!(!stops(GIB / 10, 20 * GIB, 60 * GIB), "a large one, but real");
+        assert!(stops(GIB, 2 * GIB, GIB / 4));
+        assert!(!stops(1024, 4096, GIB / 4), "something small, with the disk almost full");
     }
 }

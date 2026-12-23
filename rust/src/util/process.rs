@@ -133,7 +133,7 @@ pub fn is_exec(p: &Path) -> bool {
 }
 
 pub fn notify(app: &str, title: &str, body: &str) {
-    detach("notify-send", &["-a", app, title, body]);
+    detach("notify-send", &["-a", app, "--", title, body]);
 }
 
 /// (pid, executable name, full argv) of this user's processes.

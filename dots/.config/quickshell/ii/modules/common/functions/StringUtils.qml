@@ -48,6 +48,17 @@ Singleton {
     }
 
     /**
+     * The same text with what cannot be seen at sight: line breaks marked, and the characters that are invisible or
+     * change the direction written with their number.
+     * @param { string } text
+     */
+    function withNothingHidden(text) {
+        // Written out: the engine of QML does not know \p{…}
+        return String(text).replace(/\udb40[\udc00-\udfff]|[\u0000-\u001f\u007f-\u00a0\u00ad\u034f\u061c\u115f\u1160\u1680\u17b4\u17b5\u180b-\u180f\u2000-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3000\u3164\ue000-\uf8ff\ufe00-\ufe0f\ufeff\uffa0\ufff0-\uffff]/g,
+            c => c === "\n" ? "↵\n" : `\\u{${c.codePointAt(0).toString(16)}}`);
+    }
+
+    /**
      * Opens a link written by others (a notification, a server, the AI): only web pages and mail,
      * since any other scheme can start a program or open a file.
      * @param { string } url

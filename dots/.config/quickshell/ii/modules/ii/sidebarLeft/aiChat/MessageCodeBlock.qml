@@ -19,8 +19,7 @@ ColumnLayout {
     property var segmentContent: ({})
     property var segmentLang: "txt"
     property var messageData: {}
-    property bool isCommandRequest: segmentLang === "command"
-    property var displayLang: (isCommandRequest ? "bash" : segmentLang)
+    property var displayLang: segmentLang === "command" ? "bash" : segmentLang // Conversations saved before
 
     property real codeBlockBackgroundRounding: Appearance.rounding.small
     property real codeBlockHeaderPadding: 3
@@ -90,9 +89,7 @@ ColumnLayout {
 
                     onClicked: {
                         const downloadPath = FileUtils.trimFileProtocol(Directories.downloads)
-                        Quickshell.execDetached(["bash", "-c", 
-                            `echo '${StringUtils.shellSingleQuoteEscape(segmentContent)}' > '${downloadPath}/code.${segmentLang || "txt"}'`
-                        ])
+                        Quickshell.execDetached(["bash", "-c", 'printf "%s\\n" "$1" > "$2"', "save", segmentContent, `${downloadPath}/code.${segmentLang || "txt"}`])
                         Quickshell.execDetached(["notify-send", 
                             Translation.tr("Code saved to file"), 
                             Translation.tr("Saved to %1").arg(`${downloadPath}/code.${segmentLang || "txt"}`),
@@ -245,35 +242,6 @@ ColumnLayout {
                             repository: Repository
                             definition: Repository.definitionForName(root.displayLang || "plaintext")
                             theme: Appearance.syntaxHighlightingTheme
-                        }
-                    }
-                }
-                Loader {
-                    active: root.isCommandRequest && root.messageData.functionPending
-                    visible: active
-                    Layout.fillWidth: true
-                    Layout.margins: 6
-                    Layout.topMargin: 0
-                    sourceComponent: RowLayout {
-                        Item { Layout.fillWidth: true }
-                        ButtonGroup {
-                            GroupButton {
-                                contentItem: StyledText {
-                                    text: Translation.tr("Reject")
-                                    font.pixelSize: Appearance.font.pixelSize.small
-                                    color: Appearance.colors.colOnLayer2
-                                }
-                                onClicked: Ai.rejectCommand(root.messageData)
-                            }
-                            GroupButton {
-                                toggled: true
-                                contentItem: StyledText {
-                                    text: Translation.tr("Approve")
-                                    font.pixelSize: Appearance.font.pixelSize.small
-                                    color: Appearance.colors.colOnPrimary
-                                }
-                                onClicked: Ai.approveCommand(root.messageData)
-                            }
                         }
                     }
                 }
