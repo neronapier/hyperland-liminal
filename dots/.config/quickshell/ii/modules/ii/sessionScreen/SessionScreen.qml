@@ -100,7 +100,7 @@ Scope {
                 }
 
                 GridLayout {
-                    columns: SessionWarnings.severalUsers ? 5 : 4
+                    columns: SessionWarnings.canSwitchUser ? 5 : 4
                     columnSpacing: 15
                     rowSpacing: 15
 
@@ -149,12 +149,12 @@ Scope {
                                 sessionRoot.subtitle = buttonText;
                         }
                         KeyNavigation.left: sessionSleep
-                        KeyNavigation.right: SessionWarnings.severalUsers ? sessionSwitch : sessionTaskManager
+                        KeyNavigation.right: SessionWarnings.canSwitchUser ? sessionSwitch : sessionTaskManager
                         KeyNavigation.down: sessionReboot
                     }
                     SessionActionButton {
                         id: sessionSwitch
-                        visible: SessionWarnings.severalUsers
+                        visible: SessionWarnings.canSwitchUser
                         buttonIcon: "switch_account"
                         buttonText: Translation.tr("Switch user")
                         onClicked: {
@@ -181,7 +181,7 @@ Scope {
                             if (focus)
                                 sessionRoot.subtitle = buttonText;
                         }
-                        KeyNavigation.left: SessionWarnings.severalUsers ? sessionSwitch : sessionLogout
+                        KeyNavigation.left: SessionWarnings.canSwitchUser ? sessionSwitch : sessionLogout
                         KeyNavigation.down: sessionFirmwareReboot
                     }
 
@@ -244,7 +244,7 @@ Scope {
                             if (focus)
                                 sessionRoot.subtitle = buttonText;
                         }
-                        KeyNavigation.up: SessionWarnings.severalUsers ? sessionSwitch : sessionTaskManager
+                        KeyNavigation.up: SessionWarnings.canSwitchUser ? sessionSwitch : sessionTaskManager
                         KeyNavigation.left: sessionReboot
                     }
                 }

@@ -29,11 +29,11 @@ Item {
                 Session.lock();
             }
             KeyNavigation.up: powerButton
-            KeyNavigation.down: SessionWarnings.severalUsers ? switchUserButton : signOutButton
+            KeyNavigation.down: SessionWarnings.canSwitchUser ? switchUserButton : signOutButton
         }
         WSessionScreenTextButton {
             id: switchUserButton
-            visible: SessionWarnings.severalUsers
+            visible: SessionWarnings.canSwitchUser
             text: Translation.tr("Switch user")
             onClicked: {
                 GlobalStates.sessionOpen = false;
@@ -50,7 +50,7 @@ Item {
                 GlobalStates.sessionOpen = false;
                 Session.logout();
             }
-            KeyNavigation.up: SessionWarnings.severalUsers ? switchUserButton : lockButton
+            KeyNavigation.up: SessionWarnings.canSwitchUser ? switchUserButton : lockButton
             KeyNavigation.down: changePasswordButton
         }
 

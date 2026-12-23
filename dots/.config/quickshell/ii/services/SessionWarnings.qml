@@ -11,19 +11,7 @@ Singleton {
 
     property bool packageManagerRunning: false
     property bool downloadRunning: false
-
-    /** More than one person has an account here. */
-    readonly property bool severalUsers: accounts.text().split("\n").filter(line => {
-        const [, , uid, , , , shell] = line.split(":");
-        return uid >= 1000 && uid < 60000 && !/(nologin|false)$/.test(shell);
-    }).length > 1
-
-    FileView {
-        id: accounts
-        path: "/etc/passwd"
-        watchChanges: true
-        onFileChanged: reload()
-    }
+    property bool canSwitchUser: false // Someone else has an account, and the screen to enter can be opened
 
     function refresh() {
         packageManagerRunning = false;
@@ -34,13 +22,14 @@ Singleton {
 
     Process {
         id: detectProc
-        command: ["liminal", "session", "busy"]
+        command: ["liminal", "session", "menu"]
         stdout: StdioCollector {
             onStreamFinished: {
                 if (!text) return;
-                const busy = JSON.parse(text);
-                root.packageManagerRunning = busy.packages;
-                root.downloadRunning = busy.downloads;
+                const now = JSON.parse(text);
+                root.packageManagerRunning = now.packages;
+                root.downloadRunning = now.downloads;
+                root.canSwitchUser = now.switch;
             }
         }
     }

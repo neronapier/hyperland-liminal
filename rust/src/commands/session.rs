@@ -69,9 +69,12 @@ pub const COMMANDS: &[Command] = &[
         ..Command::BASE
     },
     Command {
-        name: "session busy",
-        about: "Si se están instalando programas o descargando algo, en JSON: lo que se avisa antes de apagar",
-        run: |_| answer(&serde_json::json!({ "packages": installing(), "downloads": downloading() })),
+        name: "session menu",
+        about: "Lo que tiene en cuenta el menú de sesión, en JSON: instalaciones, descargas y si puede entrar otra persona",
+        run: |_| {
+            let switch = several(&fs::read_to_string("/etc/passwd").unwrap_or_default()) && greeter_again();
+            answer(&serde_json::json!({ "packages": installing(), "downloads": downloading(), "switch": switch }))
+        },
         ..Command::BASE
     },
     Command {
@@ -152,7 +155,28 @@ fn logout() -> Res<i32> {
     Ok(0)
 }
 
+/// More than one person has an account.
+fn several(passwd: &str) -> bool {
+    let person = |line: &&str| {
+        let mut parts = line.split(':');
+        let uid = parts.nth(2).and_then(|u| u.parse::<u32>().ok());
+        let enters = parts.next_back().is_some_and(|shell| !shell.ends_with("/nologin") && !shell.ends_with("/false"));
+        uid.is_some_and(|u| (1000..60000).contains(&u)) && enters
+    };
+    passwd.lines().filter(person).count() > 1
+}
+
+/// SDDM 0.21 looks for this text instead of «tty1», takes the terminal of the open session and leaves it frozen.
+/// Corrected in its repository (`Display.cpp`, `fetchAvailableVt`), in no version yet.
+fn greeter_again() -> bool {
+    let wrong: Vec<u8> = "ttySDDM_INITIAL_VT".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    fs::read("/usr/bin/sddm").is_ok_and(|program| !program.windows(wrong.len()).any(|w| w == wrong))
+}
+
 fn switch() -> Res<i32> {
+    if !greeter_again() {
+        return Err("esta versión de la pantalla de entrada no puede abrirse dos veces".into());
+    }
     lock_now()?;
     let seat = std::env::var("XDG_SEAT_PATH").unwrap_or_else(|_| "/org/freedesktop/DisplayManager/Seat0".into());
     let bus = Bus::system()?;
@@ -243,6 +267,14 @@ fn battery(supplies: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn who_has_an_account() {
+        let one = "root:x:0:0::/root:/bin/bash\nalberto:x:1000:1000:Gonzales Alberto:/home/alberto:/usr/bin/fish\nnobody:x:65534:65534::/:/usr/bin/nologin\n";
+        assert!(!several(one));
+        assert!(!several(&format!("{one}copias:x:1001:1001::/srv:/usr/bin/nologin\nrota\n")));
+        assert!(several(&format!("{one}rosa:x:1001:1001:Gonzales Rosa:/home/rosa:/bin/bash\n")));
+    }
 
     #[test]
     fn battery_text() {
