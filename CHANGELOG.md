@@ -82,7 +82,7 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - El diálogo del llavero no aparece al iniciar la sesión.
 - Al iniciar la sesión ya no se ve un instante en inglés, y el puntero espera a que esté la barra.
 - Una cuenta con el fondo o los colores dañados ya no impide que entren las demás.
-- Si la interfaz se cierra por un fallo, vuelve a abrirse sola en un momento, también con la pantalla bloqueada.
+- Si la interfaz se cierra por un fallo, vuelve a abrirse sola en un momento, también con la pantalla bloqueada. También si se queda sin conexión con la pantalla, y ya no sale una ventana en inglés para informar del fallo.
 - El chat de IA ya no mezcla dos respuestas y entiende las herramientas de los modelos en formato OpenAI y de Ollama.
 - El selector de fondos enseña también los vídeos, y sus miniaturas son correctas con la pantalla escalada.
 - Los errores salen en el idioma de la interfaz y sin mensajes internos.
@@ -105,6 +105,13 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - En portátiles con dos tarjetas, la barra ya no mantiene despierta la NVIDIA ni la despierta para leer su uso.
 - El nombre de la red Wi-Fi se ve también cuando no tiene salida a internet.
 - Cambiar de estilo de paneles con la pantalla bloqueada ya no deja la sesión sin pantalla de desbloqueo.
+- Al cambiar la zona horaria o la hora, todos los relojes y calendarios se ponen al día en el acto.
+- Todo se maneja con el teclado: Tab recorre los controles y enseña dónde está, Intro pulsa y Esc cierra también la música, los menús de la bandeja y los avisos de contraseña. Tab ya no se escribe en los campos de Configuración ni se sale de los diálogos.
+- IA «Solo local»: admite un servidor de tu red, y nada sale a internet aunque antes usaras un modelo en línea. Si el servidor no responde, lo dice sin culpar a internet.
+- Menú de sesión: solo se resalta un botón, el del teclado o el del ratón.
+- La barra ya no repite el nombre del programa cuando la ventana se llama igual.
+- El aviso de que usas una copia anterior del sistema desaparece al volver al de siempre.
+- La tabla de elementos sale en español.
 
 ### Atajos y velocidad
 
