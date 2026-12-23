@@ -11,109 +11,89 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
 import Quickshell
+import Quickshell.Io
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
-import qs.modules.common.functions as CF
+import qs.modules.settings
+import qs.modules.settings.system
 
 ApplicationWindow {
     id: root
-    property string firstRunFilePath: CF.FileUtils.trimFileProtocol(`${Directories.state}/user/first_run.txt`)
-    property string firstRunFileContent: "This file is just here to confirm you've been greeted :>"
     property real contentPadding: 8
-    property bool showNextTime: false
-    property var pages: [
-        {
-            name: Translation.tr("Quick"),
-            icon: "instant_mix",
-            component: "modules/settings/QuickConfig.qml"
-        },
-        {
-            name: Translation.tr("General"),
-            icon: "browse",
-            component: "modules/settings/GeneralConfig.qml"
-        },
-        {
-            name: Translation.tr("Bar"),
-            icon: "toast",
-            iconRotation: 180,
-            component: "modules/settings/BarConfig.qml"
-        },
-        {
-            name: Translation.tr("Background"),
-            icon: "texture",
-            component: "modules/settings/BackgroundConfig.qml"
-        },
-        {
-            name: Translation.tr("Interface"),
-            icon: "bottom_app_bar",
-            component: "modules/settings/InterfaceConfig.qml"
-        },
-        {
-            name: Translation.tr("Services"),
-            icon: "settings",
-            component: "modules/settings/ServicesConfig.qml"
-        },
-        {
-            name: Translation.tr("Advanced"),
-            icon: "construction",
-            component: "modules/settings/AdvancedConfig.qml"
-        },
-        {
-            name: Translation.tr("About"),
-            icon: "info",
-            component: "modules/settings/About.qml"
-        }
-    ]
-    property int currentPage: 0
+    property string currentPage: ""
+    property string pendingSection: ""
+    readonly property bool compact: root.width < 900
+    property bool sidebarOpen: false
+    readonly property var pageInfo: SettingsIndex.pages.find(p => p.id === root.currentPage) ?? SettingsIndex.pages[0]
 
     visible: Translation.ready
     onClosing: Qt.quit()
     title: Translation.tr("Settings")
 
+    function open(page: string, section: string) {
+        const known = SettingsIndex.pages.some(p => p.id === page);
+        root.pendingSection = section;
+        root.sidebarOpen = false;
+        if (known && page !== root.currentPage) root.currentPage = page;
+        else root.reveal();
+    }
+
+    function step(by: int) {
+        const all = SettingsIndex.pages;
+        const at = all.findIndex(p => p.id === root.currentPage);
+        root.open(all[(at + by + all.length) % all.length].id, "");
+    }
+
+    function reveal() {
+        if (root.pendingSection.length === 0 || pageLoader.status !== Loader.Ready) return;
+        const section = root.pendingSection;
+        root.pendingSection = "";
+        if (pageLoader.item.reveal) Qt.callLater(() => pageLoader.item?.reveal(section));
+    }
+
     Component.onCompleted: {
         MaterialThemeLoader.reapplyTheme()
         Config.readWriteDelay = 0 // Settings app always only sets one var at a time so delay isn't needed
+        const [page, section] = (Quickshell.env("LIMINAL_SETTINGS_PAGE") ?? "").split("/");
+        root.currentPage = SettingsIndex.pages.some(p => p.id === page) ? page : SettingsIndex.pages[0].id;
+        root.pendingSection = section ?? "";
+        if (!root.compact) Qt.callLater(sidebar.focusSearch); // Typing already searches
     }
 
-    minimumWidth: 750
-    minimumHeight: 500
+    // `liminal settings <page>` with the window already open
+    IpcHandler {
+        target: "settings"
+        function open(page: string): void {
+            const [id, section] = page.split("/");
+            if (id.length > 0) root.open(id, section ?? "");
+            root.raise();
+            root.requestActivate();
+        }
+    }
+
+    minimumWidth: 640
+    minimumHeight: 480
     width: 1100
     height: 750
     color: Appearance.m3colors.m3background
 
+    Shortcut { sequences: ["Ctrl+F", "Ctrl+K"]; onActivated: sidebar.focusSearch() }
+    Shortcut { sequences: ["Ctrl+PgDown", "Ctrl+Tab"]; onActivated: root.step(1) }
+    Shortcut { sequences: ["Ctrl+PgUp", "Ctrl+Shift+Tab"]; onActivated: root.step(-1) }
+    Shortcut { sequence: "Escape"; enabled: root.sidebarOpen; onActivated: root.sidebarOpen = false }
+
     ColumnLayout {
         anchors {
             fill: parent
-            margins: contentPadding
-        }
-
-        Keys.onPressed: (event) => {
-            if (event.modifiers === Qt.ControlModifier) {
-                if (event.key === Qt.Key_PageDown) {
-                    root.currentPage = Math.min(root.currentPage + 1, root.pages.length - 1)
-                    event.accepted = true;
-                } 
-                else if (event.key === Qt.Key_PageUp) {
-                    root.currentPage = Math.max(root.currentPage - 1, 0)
-                    event.accepted = true;
-                }
-                else if (event.key === Qt.Key_Tab) {
-                    root.currentPage = (root.currentPage + 1) % root.pages.length;
-                    event.accepted = true;
-                }
-                else if (event.key === Qt.Key_Backtab) {
-                    root.currentPage = (root.currentPage - 1 + root.pages.length) % root.pages.length;
-                    event.accepted = true;
-                }
-            }
+            margins: root.contentPadding
         }
 
         Item { // Titlebar
             visible: Config.options?.windows.showTitlebar
             Layout.fillWidth: true
             Layout.fillHeight: false
-            implicitHeight: Math.max(titleText.implicitHeight, windowControlsRow.implicitHeight)
+            implicitHeight: Math.max(titleText.implicitHeight, closeButton.implicitHeight)
             StyledText {
                 id: titleText
                 anchors {
@@ -130,173 +110,76 @@ ApplicationWindow {
                     variableAxes: Appearance.font.variableAxes.title
                 }
             }
-            RowLayout { // Window controls row
-                id: windowControlsRow
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.right: parent.right
-                RippleButton {
-                    buttonRadius: Appearance.rounding.full
-                    implicitWidth: 35
-                    implicitHeight: 35
-                    onClicked: root.close()
-                    contentItem: MaterialSymbol {
-                        anchors.centerIn: parent
-                        horizontalAlignment: Text.AlignHCenter
-                        text: "close"
-                        iconSize: 20
-                    }
-                }
-            }
         }
 
-        RowLayout { // Window content with navigation rail and content pane
+        Item {
+            id: body
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: contentPadding
-            Item {
-                id: navRailWrapper
-                Layout.fillHeight: true
-                Layout.margins: 5
-                implicitWidth: navRail.expanded ? 150 : fab.baseSize
-                Behavior on implicitWidth {
-                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-                }
-                NavigationRail { // Window content with navigation rail and content pane
-                    id: navRail
-                    anchors {
-                        left: parent.left
-                        top: parent.top
-                        bottom: parent.bottom
-                    }
-                    spacing: 10
-                    expanded: root.width > 900
-                    
-                    NavigationRailExpandButton {
-                        focus: root.visible
-                    }
 
-                    FloatingActionButton {
-                        id: fab
-                        property bool justCopied: false
-                        iconText: justCopied ? "check" : "edit"
-                        buttonText: justCopied ? Translation.tr("Path copied") : Translation.tr("Config file")
-                        expanded: navRail.expanded
-                        downAction: () => {
-                            Qt.openUrlExternally(`${Directories.config}/illogical-impulse/config.json`);
-                        }
-                        altAction: () => {
-                            Quickshell.clipboardText = CF.FileUtils.trimFileProtocol(`${Directories.config}/illogical-impulse/config.json`);
-                            fab.justCopied = true;
-                            revertTextTimer.restart()
-                        }
-
-                        Timer {
-                            id: revertTextTimer
-                            interval: 1500
-                            onTriggered: {
-                                fab.justCopied = false;
-                            }
-                        }
-
-                        StyledToolTip {
-                            text: Translation.tr("Open the shell config file\nAlternatively right-click to copy path")
-                        }
-                    }
-
-                    NavigationRailTabArray {
-                        currentIndex: root.currentPage
-                        expanded: navRail.expanded
-                        Repeater {
-                            model: root.pages
-                            NavigationRailButton {
-                                required property var index
-                                required property var modelData
-                                toggled: root.currentPage === index
-                                onPressed: root.currentPage = index;
-                                expanded: navRail.expanded
-                                buttonIcon: modelData.icon
-                                buttonIconRotation: modelData.iconRotation || 0
-                                buttonText: modelData.name
-                                showToggledHighlight: false
-                            }
-                        }
-                    }
-
-                    Item {
-                        Layout.fillHeight: true
-                    }
+            MouseArea { // Outside the open sidebar
+                anchors.fill: parent
+                z: 1
+                visible: root.compact && root.sidebarOpen
+                onClicked: root.sidebarOpen = false
+            }
+            Rectangle {
+                z: 1
+                anchors { top: parent.top; bottom: parent.bottom; left: parent.left }
+                width: root.compact && !root.sidebarOpen ? 56 : 248
+                color: Appearance.m3colors.m3background
+                radius: Appearance.rounding.normal
+                border.width: root.compact && root.sidebarOpen ? 1 : 0
+                border.color: Appearance.colors.colOutlineVariant
+                SettingsSidebar {
+                    id: sidebar
+                    anchors.fill: parent
+                    anchors.margins: root.compact && root.sidebarOpen ? 8 : 0
+                    compact: root.compact && !root.sidebarOpen
+                    current: root.currentPage
+                    onExpandRequested: root.sidebarOpen = true
+                    onOpened: (page, section) => root.open(page, section)
                 }
             }
+
             Rectangle { // Content container
-                Layout.fillWidth: true
-                Layout.fillHeight: true
+                anchors {
+                    fill: parent
+                    leftMargin: root.compact ? 64 : 256
+                }
                 color: Appearance.m3colors.m3surfaceContainerLow
                 radius: Appearance.rounding.windowRounding - root.contentPadding
 
                 Loader {
                     id: pageLoader
                     anchors.fill: parent
-                    opacity: 1.0
-
-                    active: Config.ready
-                    Component.onCompleted: {
-                        source = root.pages[0].component
+                    active: Config.ready && root.currentPage.length > 0
+                    source: active ? `modules/settings/${root.pageInfo.file}` : ""
+                    onLoaded: {
+                        appear.restart();
+                        root.reveal();
                     }
-
-                    Connections {
-                        target: root
-                        function onCurrentPageChanged() {
-                            switchAnim.complete();
-                            switchAnim.start();
-                        }
-                    }
-
-                    SequentialAnimation {
-                        id: switchAnim
-
-                        NumberAnimation {
-                            target: pageLoader
-                            properties: "opacity"
-                            from: 1
-                            to: 0
-                            duration: 100
-                            easing.type: Appearance.animation.elementMoveExit.type
-                            easing.bezierCurve: Appearance.animationCurves.emphasizedFirstHalf
-                        }
-                        ParallelAnimation {
-                            PropertyAction {
-                                target: pageLoader
-                                property: "source"
-                                value: root.pages[root.currentPage].component
-                            }
-                            PropertyAction {
-                                target: pageLoader
-                                property: "anchors.topMargin"
-                                value: 20
-                            }
-                        }
-                        ParallelAnimation {
-                            NumberAnimation {
-                                target: pageLoader
-                                properties: "opacity"
-                                from: 0
-                                to: 1
-                                duration: 200
-                                easing.type: Appearance.animation.elementMoveEnter.type
-                                easing.bezierCurve: Appearance.animationCurves.emphasizedLastHalf
-                            }
-                            NumberAnimation {
-                                target: pageLoader
-                                properties: "anchors.topMargin"
-                                to: 0
-                                duration: 200
-                                easing.type: Appearance.animation.elementMoveEnter.type
-                                easing.bezierCurve: Appearance.animationCurves.emphasizedLastHalf
-                            }
-                        }
+                    NumberAnimation {
+                        id: appear
+                        target: pageLoader
+                        property: "opacity"
+                        from: 0
+                        to: 1
+                        duration: 160
+                        easing.type: Easing.OutCubic
                     }
                 }
             }
         }
+    }
+
+    // The last one with the Tab key
+    SettingButton {
+        id: closeButton
+        visible: Config.options?.windows.showTitlebar ?? true
+        anchors { top: parent.top; right: parent.right; margins: root.contentPadding }
+        symbol: "close"
+        tip: Translation.tr("Close")
+        onClicked: root.close()
     }
 }

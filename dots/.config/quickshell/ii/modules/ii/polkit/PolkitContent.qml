@@ -74,9 +74,11 @@ Item {
             Layout.fillWidth: true
             focus: true
             enabled: PolkitService.interactionAvailable
-            placeholderText: PolkitService.cleanPrompt
+            readonly property bool wrong: (PolkitService.flow?.failed ?? false) && PolkitService.interactionAvailable && text.length === 0
+            placeholderText: wrong ? Translation.tr("Incorrect password") : PolkitService.cleanPrompt
             echoMode: root.usePasswordChars ? TextInput.Password : TextInput.Normal
             onAccepted: root.submit();
+            Component.onCompleted: forceActiveFocus()
 
             Keys.onPressed: event => { // Esc to close
                 if (event.key === Qt.Key_Escape) {

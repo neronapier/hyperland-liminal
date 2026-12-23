@@ -53,8 +53,15 @@ Item {
         anchors.fill: parent
         hoverEnabled: !Config.options.bar.tooltips.clickToShow
 
+        cursorShape: Qt.PointingHandCursor
+        onClicked: panel.toggle()
+
         Bar.ClockWidgetPopup {
-            hoverTarget: mouseArea
+            hoverTarget: panel.open ? null : mouseArea
+        }
+        Bar.ClockPanel {
+            id: panel
+            anchorItem: mouseArea
         }
     }
 }

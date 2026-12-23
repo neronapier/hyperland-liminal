@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
+<!-- Una acción por orden de liminal-admin (rust/src/bin/liminal-admin.rs): cada permiso vale solo para esa. -->
+<policyconfig>
+  <vendor>Liminal OS</vendor>
+  <action id="os.liminal.autologin">
+    <description>Change who enters without a password</description>
+    <description xml:lang="es">Cambiar quién entra sin contraseña</description>
+    <message>Authentication is required to change who enters without a password</message>
+    <message xml:lang="es">Hace falta permiso para cambiar quién entra sin contraseña</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/liminal/liminal-admin</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">autologin</annotate>
+  </action>
+  <action id="os.liminal.lid">
+    <description>Change what closing the lid does</description>
+    <description xml:lang="es">Cambiar qué hace el equipo al cerrar la tapa</description>
+    <message>Authentication is required to change what closing the lid does</message>
+    <message xml:lang="es">Hace falta permiso para cambiar qué hace el equipo al cerrar la tapa</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/liminal/liminal-admin</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">lid</annotate>
+  </action>
+  <action id="os.liminal.clean-packages">
+    <description>Remove old downloaded packages</description>
+    <description xml:lang="es">Borrar los paquetes antiguos ya descargados</description>
+    <message>Authentication is required to remove old downloaded packages</message>
+    <message xml:lang="es">Hace falta permiso para borrar los paquetes antiguos ya descargados</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/liminal/liminal-admin</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">clean-packages</annotate>
+  </action>
+  <action id="os.liminal.add-user">
+    <description>Add a user</description>
+    <description xml:lang="es">Agregar un usuario</description>
+    <message>Authentication is required to add a user to this computer</message>
+    <message xml:lang="es">Hace falta permiso para agregar un usuario a este equipo</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/liminal/liminal-admin</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">add-user</annotate>
+  </action>
+</policyconfig>
