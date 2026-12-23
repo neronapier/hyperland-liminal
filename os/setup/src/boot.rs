@@ -28,6 +28,8 @@ const GRUB_THEME: &str = "usr/share/grub/themes/liminal";
 const SPANISH: &str = "/usr/share/liminal-os/arranque/es";
 /// Changes `Liminal OS Linux` to `Liminal OS`: GRUB adds the word to the name of any distribution.
 const GRUB_TITLE: [&str; 2] = [r#"s/^\( *OS="${GRUB_DISTRIBUTOR}\) Linux"/\1"/"#, "/etc/grub.d/10_linux"];
+/// «Loading Linux…», in a console between the menu and the animation. The errors are still shown.
+const GRUB_CHATTER: [&str; 2] = [r#"/^[[:space:]]*echo[[:space:]].$(echo "$message" | grub_quote)/d"#, "/etc/grub.d/10_linux"];
 /// The only text of the menu that GRUB does not translate.
 const GRUB_FIRMWARE: [&str; 2] =
     [r#"s/^LABEL="UEFI Firmware Settings"$/LABEL="Configuración del equipo (UEFI)"/"#, "/etc/grub.d/30_uefi-firmware"];
@@ -304,7 +306,10 @@ impl Menu {
             )?;
             cmd("chmod", &["755", &format!("{ROOT}/{file}")])?;
         }
-        let texts = if self.language.starts_with("es") { vec![GRUB_TITLE, GRUB_FIRMWARE] } else { vec![GRUB_TITLE] };
+        let mut texts = vec![GRUB_TITLE, GRUB_CHATTER];
+        if self.language.starts_with("es") {
+            texts.push(GRUB_FIRMWARE);
+        }
         for [change, file] in &texts {
             inside("sed", &["-i", change, file])?;
         }
@@ -321,8 +326,9 @@ impl Menu {
         hook("91-liminal-grub", "usr/bin/grub-install", "", &format!("/usr/bin/grub-install {}", install.join(" ")))?;
         // A new version of GRUB brings its scripts again. Each change only finds something in its own.
         let changes: String = texts.iter().map(|[change, _]| format!(" -e '{change}'")).collect();
-        let files: String = texts.iter().map(|[_, file]| format!(" {file}")).collect();
-        let title = format!("/usr/bin/sed -i{changes}{files}");
+        let mut files: Vec<&str> = texts.iter().map(|[_, file]| *file).collect();
+        files.dedup();
+        let title = format!("/usr/bin/sed -i{changes} {}", files.join(" "));
         hook("90-liminal-grub-title", GRUB_TITLE[1].trim_start_matches('/'), "", &title)?;
         let remove = "Operation = Remove\n";
         hook(
