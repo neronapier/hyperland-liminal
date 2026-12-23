@@ -654,7 +654,7 @@ Singleton {
 
             /* Create command string */
             let scriptRequestContent = ""
-            scriptRequestContent += `curl --no-buffer "${endpoint}"`
+            scriptRequestContent += `curl --no-buffer '${CF.StringUtils.shellSingleQuoteEscape(endpoint)}'`
                 + ` ${headerString}`
                 + (authHeader ? ` ${authHeader}` : "")
                 + ` --data '${CF.StringUtils.shellSingleQuoteEscape(JSON.stringify(data))}'`
@@ -759,25 +759,69 @@ Singleton {
         root.messageByID[id] = aiMessage;
     }
 
-    function rejectCommand(message: AiMessageData) {
-        if (!message.functionPending) return;
-        message.functionPending = false; // User decided, no more "thinking"
-        addFunctionOutputMessage(message.functionName, Translation.tr("Command rejected by user"))
+    readonly property bool commandRunning: commandExecutionProc.running
+
+    /**
+     * Nothing is done until the person says so in the box of the message. The box shows this same object and the
+     * button acts on it: the text of the answer can say anything and changes nothing.
+     */
+    function askPermission(message: AiMessageData, request) {
+        if (message.request) { // It would change what the person is reading, just before the click
+            addFunctionOutputMessage(request.name, Translation.tr("Only one request is allowed in each answer"));
+            return;
+        }
+        message.request = Object.freeze(request);
+        message.functionPending = true;
     }
 
-    function approveCommand(message: AiMessageData) {
+    function rejectRequest(message: AiMessageData) {
         if (!message.functionPending) return;
-        message.functionPending = false; // User decided, no more "thinking"
+        message.functionPending = false;
+        addFunctionOutputMessage(message.request.name, Translation.tr("Rejected by the user"));
+    }
 
-        const responseMessage = createFunctionOutputMessage(message.functionName, "", false);
+    function approveRequest(message: AiMessageData) {
+        // One command at a time: the second would take the place of the first
+        if (!message.functionPending || (message.request.command !== undefined && root.commandRunning)) return;
+        message.functionPending = false;
+        const request = message.request;
+
+        if (request.key !== undefined) {
+            Config.setNestedValue(request.key, request.value);
+            addFunctionOutputMessage(request.name, Translation.tr("Option changed: %1").arg(request.key));
+            requester.makeRequest();
+            return;
+        }
+
+        const responseMessage = createFunctionOutputMessage(request.name, "", false);
         const id = idForMessage(responseMessage);
         root.messageIDs = [...root.messageIDs, id];
         root.messageByID[id] = responseMessage;
 
         commandExecutionProc.message = responseMessage;
         commandExecutionProc.baseMessageContent = responseMessage.content;
-        commandExecutionProc.shellCommand = message.functionCall.args.command;
-        commandExecutionProc.running = true; // Start the command execution
+        commandExecutionProc.shellCommand = request.command;
+        commandExecutionProc.running = true;
+    }
+
+    function settingValue(key: string): var {
+        let at = CF.ObjectUtils.toPlainObject(Config.options);
+        for (const part of key.split(".")) {
+            if (at === null || typeof at !== "object" || !Object.prototype.hasOwnProperty.call(at, part)) return undefined;
+            at = at[part];
+        }
+        return at;
+    }
+
+    /** Why the AI cannot change an option, not even with permission. */
+    function settingProblem(key: string): string {
+        // They are run as commands, decide where files and searches go, protect the session or limit the AI itself
+        if (/^(apps|ai|policies|lock|networking|search)(\.|$)|(^|\.)savePath$/.test(key))
+            return Translation.tr("Only the user can change this option, in the settings: %1").arg(key);
+        const value = root.settingValue(key);
+        if (value === undefined || (value !== null && typeof value === "object" && !Array.isArray(value)))
+            return Translation.tr("There is no option called %1").arg(key);
+        return "";
     }
 
     Process {
@@ -816,18 +860,19 @@ Singleton {
                 addFunctionOutputMessage(name, Translation.tr("Invalid arguments. Must provide `key` and `value`."));
                 return;
             }
-            const key = args.key;
-            const value = args.value;
-            Config.setNestedValue(key, value);
+            const key = String(args.key);
+            const problem = root.settingProblem(key);
+            if (problem) {
+                addFunctionOutputMessage(name, problem);
+                return;
+            }
+            root.askPermission(message, { name, key, before: JSON.stringify(root.settingValue(key)), value: String(args.value) });
         } else if (name === "run_shell_command") {
             if (!args.command || args.command.length === 0) {
                 addFunctionOutputMessage(name, Translation.tr("Invalid arguments. Must provide `command`."));
                 return;
             }
-            const contentToAppend = `\n\n**Command execution request**\n\n\`\`\`command\n${args.command}\n\`\`\``;
-            message.rawContent += contentToAppend;
-            message.content += contentToAppend;
-            message.functionPending = true; // Use thinking to indicate the command is waiting for approval
+            root.askPermission(message, { name, command: String(args.command) });
         }
         else root.addMessage(Translation.tr("Unknown function call: %1").arg(name), "assistant");
     }

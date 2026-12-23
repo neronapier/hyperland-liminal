@@ -2112,5 +2112,14 @@
   "The safest way is to shrink Windows from Windows: open «Disk Management», shrink the volume C: and come back here to use that free space. If you do it here, copy your files first and plug in the computer: a power cut halfway can leave Windows and its files unusable.": "The safest way is to shrink Windows from Windows: open «Disk Management», shrink the volume C: and come back here to use that free space. If you do it here, copy your files first and plug in the computer: a power cut halfway can leave Windows and its files unusable.",
   "If the power fails while Windows is being shrunk, it can be lost with all its files. Continue only if you have a copy.": "If the power fails while Windows is being shrunk, it can be lost with all its files. Continue only if you have a copy.",
   "Font installed": "Installed",
-  "With %1, a failed update can't be undone. With Btrfs, it can.": "With %1, a failed update can't be undone. With Btrfs, it can."
+  "With %1, a failed update can't be undone. With Btrfs, it can.": "With %1, a failed update can't be undone. With Btrfs, it can.",
+  "Only one request is allowed in each answer": "Only one request is allowed in each answer",
+  "Rejected by the user": "Rejected by the user",
+  "Option changed: %1": "Option changed: %1",
+  "Only the user can change this option, in the settings: %1": "Only the user can change this option, in the settings: %1",
+  "There is no option called %1": "There is no option called %1",
+  "The AI wants to change an option": "The AI wants to change an option",
+  "The AI wants to run this command": "The AI wants to run this command",
+  "Option": "Option",
+  "It would be": "It would be"
 }
