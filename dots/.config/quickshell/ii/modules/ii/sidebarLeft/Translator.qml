@@ -34,6 +34,10 @@ Item {
     property bool showLanguageSelector: false
     property bool languageSelectorTarget: false // true for target language, false for source language
 
+    function languageName(language: string): string {
+        return language === "auto" ? Translation.tr("Automatic") : language;
+    }
+
     function showLanguageSelectorDialog(isTargetLang: bool) {
         root.languageSelectorTarget = isTargetLang;
         root.showLanguageSelector = true
@@ -65,7 +69,7 @@ Item {
         id: translateProc
         command: ["trans", "-brief", "-no-bidi" //
             , "-source", root.sourceLanguage //
-            , "-target", root.targetLanguage //
+            , "-target", root.targetLanguage === "auto" ? Translation.languageCode.replace("_", "-").replace(/^(?!zh)(\w+)-.*/, "$1") : root.targetLanguage //
             , root.inputField.text.trim()]
         property string buffer: ""
         stdout: SplitParser {
@@ -117,7 +121,7 @@ Item {
 
                 LanguageSelectorButton { // Target language button
                     id: targetLanguageButton
-                    displayText: root.targetLanguage
+                    displayText: root.languageName(root.targetLanguage)
                     onClicked: {
                         root.showLanguageSelectorDialog(true);
                     }
@@ -172,7 +176,7 @@ Item {
 
         LanguageSelectorButton { // Source language button
             id: sourceLanguageButton
-            displayText: root.sourceLanguage
+            displayText: root.languageName(root.sourceLanguage)
             onClicked: {
                 root.showLanguageSelectorDialog(false);
             }
@@ -228,6 +232,7 @@ Item {
             id: languageSelectorDialog
             titleText: Translation.tr("Select Language")
             items: root.languages
+            itemText: root.languageName
             defaultChoice: root.languageSelectorTarget ? root.targetLanguage : root.sourceLanguage
             onCanceled: () => {
                 root.showLanguageSelector = false;

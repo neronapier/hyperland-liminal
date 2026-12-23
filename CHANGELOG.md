@@ -113,6 +113,7 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - Cerrar una ventana con la vista general abierta ya no cierra a veces la barra y los paneles.
 - El aviso de que usas una copia anterior del sistema desaparece al volver al de siempre.
 - La tabla de elementos sale en español.
+- Traductor: se ven los botones de copiar, buscar, pegar y borrar, y «Automático» traduce al idioma de la interfaz en vez de devolver el mismo texto.
 
 ### Atajos y velocidad
 
