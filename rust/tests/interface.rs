@@ -27,7 +27,7 @@ fn nothing_foreign_is_read_as_code() {
                 // In /tmp other accounts can read it, or put theirs first.
                 let shared = ["\"/tmp/", "`/tmp/", "'/tmp/", " /tmp/"].iter().any(|t| line.contains(t));
                 // Addresses always come from outside: as an argument, "$1", never inside the order.
-                let web = line.contains("curl ") && line.contains("'${") && !line.contains("shellSingleQuoteEscape(");
+                let web = line.contains("curl ") && line.contains("'${");
                 if shared || web || line.contains("Qt.createQmlObject(") {
                     bad.push(format!("{}:{}: {}", p.display(), n + 1, line.trim()));
                 }
