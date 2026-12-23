@@ -145,7 +145,8 @@ Item {
             function show(item: Item) {
                 const y = item.mapToItem(contentItem, 0, 0).y;
                 if (y < 0 || y > contentHeight) return;
-                if (y < contentY) contentY = Math.max(0, y - 8);
+                if (y + item.height + 8 <= height) contentY = 0;
+                else if (y < contentY) contentY = Math.max(0, y - 8);
                 else if (y + item.height > contentY + height) contentY = Math.max(0, Math.min(contentHeight - height, y + item.height - height + 8));
             }
 
