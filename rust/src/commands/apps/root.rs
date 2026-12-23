@@ -59,6 +59,13 @@ pub fn control_file() -> PathBuf {
     Path::new(RUN).join("control")
 }
 
+/// Whoever can open a file can lock it, and the list of copies would never be made again.
+fn private_lock(path: &Path) -> std::io::Result<fs::File> {
+    let f = fs::OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).open(path)?;
+    f.set_permissions(fs::Permissions::from_mode(0o600))?;
+    Ok(f)
+}
+
 /// It exists while turning the computer off would leave the system half changed.
 fn firm_file() -> PathBuf {
     Path::new(RUN).join("firm")
@@ -89,7 +96,7 @@ pub fn refresh() -> Res<i32> {
         write(&run.join("copies.json"), r#"{"copies":[],"limit":0}"#)?;
         return Ok(0);
     }
-    let turn = fs::File::create(run.join("copies.lock")).map_err(|e| fail(run, e))?;
+    let turn = private_lock(&run.join("copies.lock")).map_err(|e| fail(run, e))?;
     turn.lock().map_err(|e| fail(run, e))?;
     let disk = Disk::open()?;
     // What there is, at once; the sizes take a few seconds.
@@ -312,6 +319,11 @@ impl Work {
         let mut buffer = [0; 256];
         while let Some(Ok(n @ 1..)) = self.control.as_mut().map(|c| c.read(&mut buffer)) {
             self.typed += &String::from_utf8_lossy(&buffer[..n]);
+            // No order is this long, and this runs as root: it must neither fill the memory nor stay here.
+            if self.typed.len() > 4096 {
+                self.typed.clear();
+                break;
+            }
         }
         if STOP.load(Relaxed) {
             self.cancelled |= !self.firm;
