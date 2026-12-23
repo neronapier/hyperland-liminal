@@ -140,10 +140,11 @@ ToolWindow {
         else root.showFullScreen();
     }
 
-    Shortcut { sequences: ["Right", "Space", "PgDown"]; enabled: !picture.cropping && !dialogOpen.active; onActivated: root.go(root.index + 1) }
+    Shortcut { sequences: ["Right", "PgDown"]; enabled: !picture.cropping && !dialogOpen.active; onActivated: root.go(root.index + 1) }
+    Shortcut { sequence: "Space"; enabled: !picture.cropping && !dialogOpen.active && !root.onButton; onActivated: root.go(root.index + 1) }
     Shortcut { sequences: ["Left", "Backspace", "PgUp"]; enabled: !picture.cropping && !dialogOpen.active; onActivated: root.go(root.index - 1) }
-    Shortcut { sequence: "Home"; enabled: !picture.cropping; onActivated: root.go(0) }
-    Shortcut { sequence: "End"; enabled: !picture.cropping; onActivated: root.go(root.files.length - 1) }
+    Shortcut { sequence: "Home"; enabled: !picture.cropping && !dialogOpen.active; onActivated: root.go(0) }
+    Shortcut { sequence: "End"; enabled: !picture.cropping && !dialogOpen.active; onActivated: root.go(root.files.length - 1) }
     Shortcut { sequences: ["+", "=", "Ctrl++", "Ctrl+="]; enabled: !root.isFont; onActivated: picture.zoomBy(1.25) }
     Shortcut { sequences: ["-", "Ctrl+-"]; enabled: !root.isFont; onActivated: picture.zoomBy(0.8) }
     Shortcut { sequences: ["0", "Ctrl+0"]; enabled: !root.isFont; onActivated: picture.fit() }
