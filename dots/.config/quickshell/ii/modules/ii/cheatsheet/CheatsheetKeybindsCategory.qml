@@ -155,7 +155,7 @@ Column {
     function transformKey(key) {
         const replaced = root.keySubstitutions[key] || key;
         const denumbered = replaced === "1" ? "1 … 0" : replaced;
-        const dedirectioned = denumbered.replace("Left", root.categoryName === "Workspace" ? "← →" : "← ↑ ↓ →");
+        const dedirectioned = denumbered.replace(/^Left$/, root.categoryName === "Workspace" ? "← →" : "← ↑ ↓ →");
         return dedirectioned;
     }
 
