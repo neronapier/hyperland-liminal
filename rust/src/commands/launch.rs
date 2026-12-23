@@ -34,7 +34,7 @@ fn settings(a: Args) -> Res<i32> {
 pub fn window(file: &str, target: &str, variable: &str, page: &str) -> Res<i32> {
     let file = shell_dir().join(file);
     let file = file.to_string_lossy();
-    if quiet("qs", &["-p", &file, "ipc", "call", target, "open", page]) {
+    if attended(&["-p", &file], &[target, "open", page]) {
         return Ok(0);
     }
     let mut c = std::process::Command::new("qs");

@@ -306,7 +306,10 @@ ApplicationWindow {
         }
     }
 
-    InstallDialog { id: installDialog }
+    InstallDialog {
+        id: installDialog
+        onDeclined: programLoader.item?.installDeclined()
+    }
     RemoveDialog { id: removeDialog }
     RestoreDialog { id: restoreDialog }
     QuestionDialog {}

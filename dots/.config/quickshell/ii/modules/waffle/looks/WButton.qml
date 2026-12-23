@@ -105,6 +105,22 @@ Button {
         }
     }
 
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_Menu) {
+            root.altAction();
+            event.accepted = true;
+        }
+        if (![Qt.Key_Return, Qt.Key_Enter].includes(event.key)) return;
+        event.accepted = true;
+        if (!event.isAutoRepeat) root.click();
+    }
+
+    property bool focusOutline: true
+    WFocusOutline {
+        parent: root.background
+        target: root.focusOutline ? root : null
+    }
+
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.RightButton | Qt.MiddleButton

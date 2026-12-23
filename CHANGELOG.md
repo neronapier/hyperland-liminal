@@ -123,7 +123,10 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - Menú de sesión: solo se resalta un botón, el del teclado o el del ratón.
 - La barra ya no repite el nombre del programa cuando la ventana se llama igual.
 - Cerrar una ventana con la vista general abierta ya no cierra a veces la barra y los paneles.
-- El aviso de que usas una copia anterior del sistema desaparece al volver al de siempre.
+- El aviso de que usas una copia anterior del sistema desaparece al volver al de siempre, también si lo guardó una versión anterior.
+- Paneles Waffle: Tab enseña dónde está, Intro pulsa, y los menús se recorren con las flechas y se cierran con Esc. En el menú de apagado se ve la opción elegida.
+- Paneles Waffle: volver a pulsar Super mientras se cierra el menú Inicio lo abre otra vez, y ya no sale una casilla vacía por un programa que no está.
+- En Cámara e Imágenes, Espacio e Intro pulsan el botón elegido con Tab en vez de hacer otra foto o pasar de imagen.
 - La tabla de elementos sale en español.
 - Traductor: se ven los botones de copiar, buscar, pegar y borrar, y «Automático» traduce al idioma de la interfaz en vez de devolver el mismo texto.
 

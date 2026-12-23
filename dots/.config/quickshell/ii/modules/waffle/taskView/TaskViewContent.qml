@@ -289,7 +289,8 @@ Rectangle {
                         }
                     }
 
-                    onClicked: {
+                    onClicked: chosen()
+                    onChosen: {
                         GlobalStates.overviewOpen = false;
                         root.closed(); // Close immediately to avoid weird animations
                         Hyprland.dispatch(`hl.dsp.focus({workspace = ${workspaceItem.workspace}})`);

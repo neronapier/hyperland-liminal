@@ -27,7 +27,7 @@ MenuItem {
         if (root.checked) {
             if (root.down) {
                 return root.colBackgroundToggledActive;
-            } else if (root.hovered) {
+            } else if (root.hovered || root.highlighted) {
                 return root.colBackgroundToggledHover;
             } else {
                 return root.colBackgroundToggled;
@@ -35,7 +35,7 @@ MenuItem {
         }
         if (root.down) {
             return root.colBackgroundActive;
-        } else if (root.hovered) {
+        } else if (root.hovered || root.highlighted) {
             return root.colBackgroundHover;
         } else {
             return root.colBackground;
@@ -58,6 +58,7 @@ MenuItem {
 
     width: ListView.view?.width
     height: visible ? implicitHeight : 0
+    activeFocusOnTab: visible // The arrows would stop at the hidden ones
 
     background: Rectangle {
         id: backgroundRect
@@ -65,6 +66,10 @@ MenuItem {
         color: root.color
         Behavior on color {
             animation: Looks.transition.color.createObject(this)
+        }
+        WFocusOutline {
+            target: root
+            radius: backgroundRect.radius
         }
     }
 

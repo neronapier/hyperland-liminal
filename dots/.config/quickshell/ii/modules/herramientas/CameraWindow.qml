@@ -116,7 +116,7 @@ ToolWindow {
         return `${Math.floor(s / 60)}:${`${s % 60}`.padStart(2, "0")}`;
     }
 
-    Shortcut { sequences: ["Space", "Return"]; onActivated: root.shoot() }
+    Shortcut { sequences: ["Space", "Return", "Enter"]; enabled: !root.onButton; onActivated: root.shoot() }
     Shortcut { sequence: "V"; enabled: !root.recording; onActivated: root.video = !root.video }
     Shortcut { sequence: "Escape"; onActivated: root.countdown > 0 ? root.countdown = 0 : root.close() }
 
@@ -256,7 +256,7 @@ ToolWindow {
                     iconSize: 30
                     color: Appearance.colors.colOnPrimary
                 }
-                FocusRing { radius: 34 }
+                FocusRing { anchors.margins: -5; radius: 37 } // Apart: it has the same color
                 StyledToolTip {
                     id: tip
                     text: root.recording ? Translation.tr("Stop") : root.video ? Translation.tr("Record") : Translation.tr("Take a photo")

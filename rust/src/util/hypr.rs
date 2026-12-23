@@ -43,8 +43,29 @@ pub fn focused_monitor() -> Res<String> {
     name.map(str::to_owned).ok_or_else(|| "no hay ningún monitor activo".into())
 }
 
-/// Asks something to the shell. False if it is not running.
+/// Asks something to the shell. False if it is not running, or if the panel that attends to it is not there.
 pub fn shell_call(what: &[&str]) -> bool {
     let name = env::var("qsConfig").ok().filter(|n| !n.is_empty()).unwrap_or_else(|| "ii".into());
-    quiet("qs", &[&["-c", &name, "ipc", "call"], what].concat())
+    attended(&["-c", &name], what)
+}
+
+/// The same, to one of its windows. A target alone only asks whether it is running.
+pub fn attended(whom: &[&str], what: &[&str]) -> bool {
+    let answer = output("qs", &[whom, &["ipc", "call"], what].concat());
+    answer.is_some_and(|a| what.len() == 1 || !nobody(&a))
+}
+
+/// `qs` ends well even when nobody has attended.
+fn nobody(answer: &str) -> bool {
+    matches!(answer.trim(), "Target not found." | "Function not found.")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn nobody_attends() {
+        for (answer, expected) in [("Target not found.\n", true), ("Function not found.", true), ("", false), ("true", false)] {
+            assert_eq!(super::nobody(answer), expected, "{answer}");
+        }
+    }
 }

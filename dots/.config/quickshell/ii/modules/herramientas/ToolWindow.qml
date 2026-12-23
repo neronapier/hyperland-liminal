@@ -19,6 +19,8 @@ ApplicationWindow {
     property alias actions: actionRow.data
     property alias leading: leadingRow.data
     readonly property alias toast: toastItem
+    /** Space and Enter belong to the button reached with Tab, before any shortcut of the window. */
+    readonly property bool onButton: root.activeFocusItem?.visualFocus ?? false
 
     signal finished()
 

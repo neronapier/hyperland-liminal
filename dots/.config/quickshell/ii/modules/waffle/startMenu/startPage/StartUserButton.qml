@@ -43,6 +43,7 @@ WBorderlessButton {
 
     Popup {
         id: userMenu
+        focus: true
         x: -51
         y: -userMenu.implicitHeight + userButton.implicitHeight / 2 - 10
 

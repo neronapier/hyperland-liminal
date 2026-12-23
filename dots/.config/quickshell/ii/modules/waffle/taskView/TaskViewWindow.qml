@@ -21,7 +21,7 @@ WMouseAreaButton {
     required property int maxWidth
 
     property var hyprlandClient: HyprlandData.clientForToplevel(root.toplevel)
-    property string address: hyprlandClient?.address
+    property string address: hyprlandClient?.address ?? ""
 
     property string iconName: AppSearch.guessIcon(hyprlandClient?.class)
 
@@ -65,12 +65,15 @@ WMouseAreaButton {
         Hyprland.dispatch(`hl.dsp.window.close({window = "address:${root.hyprlandClient?.address}"})`)
     }
 
+    onChosen: {
+        GlobalStates.overviewOpen = false;
+        Hyprland.dispatch(`hl.dsp.focus({window = "address:${root.hyprlandClient?.address}"})`)
+    }
+    Keys.onDeletePressed: root.closeWindow()
     acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
     onClicked: event => {
         if (event.button === Qt.LeftButton) {
-            GlobalStates.overviewOpen = false;
-            Hyprland.dispatch(`hl.dsp.focus({window = "address:${root.hyprlandClient?.address}"})`)
-            GlobalStates.overviewOpen = false;
+            root.chosen();
         } else if (event.button === Qt.MiddleButton) {
             root.closeWindow();
             event.accepted = true;
