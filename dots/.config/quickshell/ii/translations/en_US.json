@@ -534,6 +534,7 @@
   "Polling interval (m)": "Polling interval (m)",
   "Inactive": "Inactive",
   "Authentication": "Authentication",
+  "Run “%1” as administrator": "Run “%1” as administrator",
   "Full warning": "Full warning",
   "Power Profile": "Power Profile",
   "Content region": "Content region",
