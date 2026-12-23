@@ -126,11 +126,11 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 textFormat: Text.MarkdownText
                 wrapMode: Text.Wrap
-                text: `**${Translation.tr("Screen Translator")}**\n\n${root.errorMessage}\n\n__[${Translation.tr("See setup instructions on the wiki")}](${root.wikiLink})__`
+                text: `**${Translation.tr("Screen Translator")}**\n\n${StringUtils.markdownWithoutImages(root.errorMessage)}\n\n__[${Translation.tr("See setup instructions on the wiki")}](${root.wikiLink})__`
                 font.pixelSize: Appearance.font.pixelSize.small * root.scaleFactor
                 color: root.textColor
                 onLinkActivated: (link) => {
-                    Qt.openUrlExternally(link)
+                    StringUtils.openWebLink(link)
                     GlobalStates.screenTranslatorOpen = false
                 }
 

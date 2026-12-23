@@ -3,6 +3,7 @@ import QtQuick
 Text {
     id: root
 
+    textFormat: Text.PlainText // As in StyledText
     renderType: Text.NativeRendering
     verticalAlignment: Text.AlignVCenter
     color: Looks.colors.fg

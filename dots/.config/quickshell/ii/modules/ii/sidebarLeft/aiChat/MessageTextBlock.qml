@@ -161,7 +161,7 @@ ColumnLayout {
             wrapMode: TextEdit.Wrap
             color: root.messageData?.thinking ? Appearance.colors.colSubtext : Appearance.colors.colOnLayer1
             textFormat: renderMarkdown ? TextEdit.MarkdownText : TextEdit.PlainText
-            text: modelData
+            text: renderMarkdown ? StringUtils.markdownWithoutImages(modelData, Directories.latexOutput) : modelData
 
             onTextChanged: {
                 if (!root.editing) return
@@ -169,7 +169,7 @@ ColumnLayout {
             }
 
             onLinkActivated: (link) => {
-                Qt.openUrlExternally(link)
+                StringUtils.openWebLink(link)
                 GlobalStates.sidebarLeftOpen = false
             }
 

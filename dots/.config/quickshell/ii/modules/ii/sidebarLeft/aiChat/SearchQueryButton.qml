@@ -25,7 +25,7 @@ RippleButton {
         for (let site of (Config?.options?.search.excludedSites ?? [])) {
             url += ` -site:${site}`;
         }
-        Qt.openUrlExternally(url);
+        StringUtils.openWebLink(url);
         GlobalStates.sidebarLeftOpen = false;
     }
 

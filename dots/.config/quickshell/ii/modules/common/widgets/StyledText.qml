@@ -7,6 +7,8 @@ Text {
     property real animationDistanceX: 0
     property real animationDistanceY: 6
 
+    // Songs, windows or networks can be called «<img src=…>». Whoever wants format asks for it.
+    textFormat: Text.PlainText
     renderType: Text.NativeRendering
     verticalAlignment: Text.AlignVCenter
     property bool shouldUseNumberFont: /^\d+$/.test(root.text)

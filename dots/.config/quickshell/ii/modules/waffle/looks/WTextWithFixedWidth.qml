@@ -5,6 +5,7 @@ Item {
 
     property string longestText
     property alias text: textItem.text
+    property alias textFormat: textItem.textFormat
     property alias font: textItem.font
     property alias horizontalAlignment: textItem.horizontalAlignment
     property alias verticalAlignment: textItem.verticalAlignment

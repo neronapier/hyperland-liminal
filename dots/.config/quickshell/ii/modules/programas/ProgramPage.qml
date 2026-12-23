@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import QtQuick.Window
 import Quickshell
 import qs.modules.common
+import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.modules.settings.system
 import qs.services
@@ -293,7 +294,7 @@ StyledFlickable {
             visible: (root.info.homepage ?? "").length > 0
             symbol: "open_in_new"
             buttonText: Translation.tr("Website")
-            onClicked: Qt.openUrlExternally(root.info.homepage)
+            onClicked: StringUtils.openWebLink(root.info.homepage)
         }
     }
 
