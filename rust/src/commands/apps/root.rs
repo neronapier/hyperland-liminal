@@ -239,7 +239,13 @@ impl Ran {
     fn failure(&self) -> Failure {
         // The answers are echoed among the errors.
         let text: Vec<&str> = self.errors.lines().filter(|l| !["y", "n"].contains(&l.trim())).collect();
-        Failure { code: classify(&self.errors), text: text.join("\n").trim().to_owned() }
+        Failure {
+            code: classify(&self.errors),
+            text: match text.join("\n").trim() {
+                "" => "pacman ha terminado de golpe".into(),
+                t => t.to_owned(),
+            },
+        }
     }
 
     /// `Total Download Size:   12.26 MiB`
@@ -557,7 +563,9 @@ impl Work {
             let again = cut.as_ref().map(|c| c["packages"].clone()).unwrap_or_default();
             let known = pacman::repositories(system)?;
             let names = again.as_array().into_iter().flatten().filter_map(Value::as_str);
+            self.wait_for_others()?;
             packages = names.filter(|n| pacman::valid(n) && known.contains_key(*n)).map(str::to_owned).collect();
+            drop_unwritten(&system.join("local"), &packages)?;
             extra = vec!["--overwrite", "*"];
         }
 
@@ -568,7 +576,14 @@ impl Work {
             self.prepare(system, &ours, update, options.multilib)?;
             self.plan(&ours, if update { "-Su" } else { "-S" }, &extra, &packages)?
         };
-        let Some(list) = list else { return Ok(json!({ "nothing": true })) };
+        let Some(list) = list else {
+            // The system is up to date with the new lists: with them, installing something later is not a partial update.
+            if update {
+                self.wait_for_others()?;
+                adopt(&ours, system)?;
+            }
+            return Ok(json!({ "nothing": true }));
+        };
         if kind != "remove" {
             self.stage("download");
             self.download(&ours, if update { "-Suw" } else { "-Sw" }, &extra, &packages)?;
@@ -581,7 +596,11 @@ impl Work {
         self.progress(61.0, json!({}));
         let reason = if ["repair", "update"].contains(&kind) { "update" } else { kind };
         let asked = if kind == "update" { &list } else { &packages };
+        // The one from before the cut is the good one: a copy of a half changed system is of no use.
+        let before = cut.as_ref().filter(|_| kind == "repair").and_then(|c| c["copy"].as_str());
+        let before = before.filter(|id| Disk::open().is_ok_and(|d| d.list().iter().any(|c| c.id == **id)));
         let copy = match copies::place() {
+            _ if before.is_some() => before.unwrap_or_default().to_owned(),
             Ok(_) if !options.no_copy => match Disk::open().and_then(|d| d.make(reason, asked)) {
                 Ok(c) => c.id,
                 Err(e) => return failure("copy", e),
@@ -589,7 +608,23 @@ impl Work {
             _ => String::new(),
         };
         let mark = Path::new(STATE).join("pending.json");
-        write(&mark, json!({ "kind": kind, "packages": list, "copy": copy, "update": update }).to_string())?;
+        // What was not asked for by name: finishing it later names everything, and it would no longer go away with its program.
+        let deps = match &cut {
+            Some(c) if kind == "repair" => c["deps"].clone(),
+            _ => {
+                let names = |q: &str| {
+                    pacman::ask(system, &[q])
+                        .unwrap_or_default()
+                        .lines()
+                        .map(str::to_owned)
+                        .collect::<std::collections::HashSet<_>>()
+                };
+                let (all, deps) = (names("-Qq"), names("-Qdq"));
+                list.iter().filter(|n| deps.contains(*n) || !all.contains(*n) && !packages.contains(n)).cloned().collect()
+            }
+        };
+        let doing = json!({ "kind": kind, "packages": list, "deps": deps, "copy": copy, "update": update });
+        write(&mark, doing.to_string())?;
         run_sync();
         if !copy.is_empty() {
             // Nothing has changed yet.
@@ -619,16 +654,27 @@ impl Work {
                 if let Some(old) = old {
                     old.back(system)?;
                 }
+                if let Some(c) = cut.as_ref().filter(|_| before.is_some()) {
+                    write(&mark, c.to_string())?;
+                    return Err(ran.failure());
+                }
                 let _ = fs::remove_file(&mark);
                 if !copy.is_empty() {
                     let _ = Disk::open().and_then(|d| d.remove(&copy));
                 }
                 return Err(ran.failure());
             }
-            let text = if ran.errors.trim().is_empty() { "pacman ha terminado de golpe".into() } else { ran.errors };
-            return failure("interrupted", text);
+            return failure("interrupted", ran.failure().text);
         }
         self.stage("finish");
+        if kind == "repair" {
+            let deps: Vec<&str> =
+                deps.as_array().into_iter().flatten().filter_map(Value::as_str).filter(|n| pacman::valid(n)).collect();
+            // It only says why each one is there, and one that is missing is no reason to fail.
+            for some in deps.chunks(200) {
+                quiet("pacman", &[&["-D", "--asdeps", "--"], some].concat());
+            }
+        }
         self.finish(&ran, &list, &copy, kind)
     }
 
@@ -923,6 +969,23 @@ fn copy_databases(from: &Path, to: &Path) -> Res {
         fs::copy(&f, &target).map_err(|e| fail(&target, e))?;
         if let (Ok(date), Ok(file)) = (date, fs::File::options().write(true).open(&target)) {
             let _ = file.set_modified(date);
+        }
+    }
+    Ok(())
+}
+
+/// Packages that were being noted down when it was cut. Pacman cannot do anything with them there, and they are installed again.
+fn drop_unwritten(local: &Path, names: &[String]) -> Res {
+    for f in fs::read_dir(local).map_err(|e| fail(local, e))?.flatten() {
+        let dir = f.path();
+        // `files` is empty in the packages that only bring others.
+        let whole = fs::metadata(dir.join("desc")).is_ok_and(|m| m.len() > 0) && dir.join("files").is_file();
+        let folder = f.file_name().to_string_lossy().into_owned();
+        // name-version-release
+        let name = folder.rsplitn(3, '-').nth(2).unwrap_or_default();
+        if dir.is_dir() && !whole && names.iter().any(|n| n == name) {
+            note(&format!("sin terminar de anotar: {}", dir.display()));
+            fs::remove_dir_all(&dir).map_err(|e| fail(&dir, e))?;
         }
     }
     Ok(())
