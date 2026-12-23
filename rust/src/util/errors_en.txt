@@ -96,6 +96,7 @@ no se ha podido crear el código QR = the QR code could not be created
 dirección IP no válida: «%1» (ejemplo: 192.168.1.20/24) = the IP address is not valid: “%1” (example: 192.168.1.20/24)
 puerta de enlace no válida: «%1» = the gateway is not valid: “%1”
 servidor DNS no válido: «%1» = the DNS server is not valid: “%1”
+falta el archivo %1, que tiene que estar junto al de la VPN = the file %1 is missing: it has to be next to the one of the VPN
 el archivo no es una configuración de WireGuard ni de OpenVPN = the file is not a WireGuard nor an OpenVPN configuration
 la VPN no aparece después de importarla = the VPN does not appear after importing it
 no se ha podido emparejar = it could not be paired
