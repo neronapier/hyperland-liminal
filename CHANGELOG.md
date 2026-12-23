@@ -1,49 +1,85 @@
 # Cambios
 
-Cambios de Umbra respecto a [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland), commit `21733c3`.
+Cambios de Liminal OS y de Umbra, su escritorio, respecto a [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland), commit `21733c3`.
 
 ## Próxima versión
 
+Nace **Liminal OS**, un sistema completo basado en Arch Linux con este escritorio, que pasa a llamarse **Umbra**. Quien ya lo usa sobre Arch puede seguir igual.
+
+### Seguridad
+
+Actualiza en cuanto salga esta versión: la 0.2.0 y las anteriores tienen estos fallos.
+
+- Se han corregido varios fallos que permitían ejecutar órdenes en tu cuenta con datos manipulados por otra persona.
+- Los textos que llegan de fuera, como avisos y títulos, se muestran tal cual: no cargan imágenes de internet ni abren programas.
+- La contraseña del Wi-Fi ya no queda a la vista de otros programas mientras se conecta.
+- Las capturas temporales y las órdenes de la IA se guardan en una carpeta privada de la sesión.
+- Las direcciones que copias ya no se envían a Google para mostrar su icono en el historial.
+- El teclado en pantalla ya no necesita que tu usuario pueda leer todo lo que se teclea en el equipo.
+- `Super+L` bloquea la sesión aunque la interfaz se haya cerrado, y la pantalla de bloqueo tapa las ventanas desde el primer momento.
+
+### Liminal OS
+
+- Se prueba desde el USB sin instalar nada, con el escritorio completo.
+- Instalador propio, en español, con mapa, prueba de teclado y vista previa del disco antes y después. Puede compartir el disco con otro sistema, reemplazar una partición, borrar el disco o dejarte elegir las particiones, y cifrar el sistema.
+- Hasta que confirmas en el resumen no cambia nada. Avisa si Secure Boot está activado, si un disco está fallando o si vas a borrar el arranque de otro sistema.
+- Menú de arranque, animación de inicio y pantalla de entrada con la misma imagen.
+- Cortafuegos activado de fábrica.
+- Las impresoras modernas, de red o USB, se añaden sin instalar controladores.
+- Necesita UEFI y Secure Boot desactivado. Las pruebas se han hecho en máquinas virtuales: faltan equipos físicos con NVIDIA, juegos, la suspensión y la convivencia con un Windows real.
+
+### Programas y copias del sistema
+
+- Programas: una ventana para buscar, instalar, quitar y actualizar, sin terminal. Se puede cancelar mientras descarga.
+- Antes de cada cambio se guarda una copia del sistema, si el disco usa Btrfs. Se vuelve a ella desde Programas o desde el menú de arranque.
+- Si se va la luz a medias, el equipo arranca solo en la última copia buena y lo avisa.
+- Al actualizar Umbra, la interfaz nueva se estrena al cerrar la sesión y volver a entrar. Lo que hayas modificado se conserva.
+
+### Configuración
+
+- Páginas nuevas para red, Bluetooth, sonido, pantallas, teclado y ratón, energía, fecha, alarmas, calendario, usuarios, idioma, almacenamiento y accesibilidad, con un buscador que las encuentra por varias palabras.
+- «Impresoras» permite añadirlas, probarlas, ver su cola y quitarlas. También hay páginas para el escáner y el cortafuegos.
+- «Copias de seguridad»: tus carpetas, cifradas en un disco externo, cada hora, día o semana. Se recuperan archivos sueltos o todo.
+
+### Aplicaciones propias
+
+- Archivos, el administrador de archivos. Se abre con `Super+E` y maneja discos, comprimidos y papelera.
+- Imágenes, Calculadora, Cámara, Grabadora de voz y Escáner. Imágenes también recorta, gira y guarda, y enseña e instala tipografías.
+- Cada tipo de archivo corriente se abre con un solo programa. Si falta el adecuado, «Abrir con» dice cuál hace falta.
+- Dolphin, Gwenview y Kate dejan de venir incluidos.
+
+### Juegos
+
+- Página «Juegos» en la configuración: enseña la tarjeta gráfica, su controlador y los mandos, e instala el controlador de NVIDIA o Steam con sus herramientas.
+- El controlador de NVIDIA se elige por la generación de la tarjeta: el de NVIDIA desde GTX 16 y RTX 20, y el libre en las anteriores.
+- Los juegos se reconocen al abrirse: sin animaciones ni efectos encima, sin que se apague la pantalla y con GameMode si está instalado.
+
 ### Nombre e imagen
-- El proyecto pasa a llamarse **Umbra**; el sistema que lo trae instalado es **Liminal OS**. La orden sigue siendo `liminal` y las carpetas de ajustes no cambian.
-- Símbolo, iconos y cinco fondos propios. El de la barra es ahora el de Umbra; si ya tenías Umbra instalado, se conserva el que hubiera en tus ajustes.
-- Con el fondo de fábrica, los colores salen del albaricoque de la marca en lugar del malva.
-- Ventana de bienvenida nueva: aspecto, barra y atajos esenciales. Se abre con Super+Shift+F1.
+
+- Símbolos, iconos y cinco fondos propios. Con el de fábrica, los colores salen del albaricoque de la marca en lugar del malva.
+- La orden sigue siendo `liminal` y las carpetas de ajustes no cambian. Si ya tenías Umbra instalado, se conserva el icono de la barra que hubiera en tus ajustes.
+- Ventana de bienvenida nueva: aspecto, barra y atajos esenciales. Se abre con `Super+Shift+F1`.
 - «Acerca de» muestra Umbra y, aparte, los créditos del proyecto original.
+- La web presenta Liminal OS y trae una guía para quien no conoce Linux.
 
 ### Corregido
-- La lista de atajos sale traducida y entera también en 1366×768, y se abre con Super+F1 y, en los teclados con la barra en el 7, con Super+/.
+
+- La lista de atajos sale traducida y entera también en 1366×768. Se abre con `Super+F1` y, en los teclados con la barra en el 7, con `Super+/`.
 - La primera terminal ya no muestra las novedades de fish.
 - El diálogo del llavero no aparece al iniciar la sesión.
 - Al iniciar la sesión ya no se ve un instante en inglés, y el puntero espera a que esté la barra.
+- Una cuenta con el fondo o los colores dañados ya no impide que entren las demás.
 
-## Sin publicar
-
-### Nuevo
-- Programas: una ventana para buscar, instalar, quitar y actualizar, sin terminal. Se puede cancelar mientras descarga.
-- Antes de cada cambio se guarda una copia del sistema (con Btrfs). Se vuelve a ella desde Programas o desde el menú de arranque, y si se va la luz a medias, el equipo arranca solo en la última buena.
-- Al actualizar Umbra, la interfaz nueva se estrena al cerrar la sesión y volver a entrar; lo que hayas modificado se conserva.
-- Página «Juegos» en los ajustes: enseña la tarjeta gráfica, su controlador y los mandos, e instala el de NVIDIA o Steam con sus herramientas. Se puede cancelar mientras descarga.
-- Los juegos se reconocen al abrirse: sin animaciones ni efectos encima, sin que se apague la pantalla y con GameMode si está instalado.
-- El instalador elige el controlador de NVIDIA por la generación de la tarjeta (de Turing en adelante; las anteriores siguen con el libre) y reintenta las descargas que se cortan.
-- Archivos, el administrador de archivos de Umbra. Se abre con Super+E y es el que abre las carpetas.
-- Imágenes, Calculadora, Cámara, Grabadora de voz y Escáner, programas propios de Umbra. El visor también recorta, gira y guarda, y enseña e instala tipografías.
-- «Impresoras» en los ajustes: encuentra las de la red y las USB sin instalar controladores, y permite añadirlas, probarlas, ver su cola y quitarlas.
-- «Cortafuegos» en los ajustes. En Liminal OS viene activado: nadie entra desde fuera y las impresoras y los equipos de la red se siguen encontrando.
-- «Copias de seguridad» en los ajustes: tus carpetas, cifradas en un disco externo, cada hora, día o semana. Se recuperan archivos sueltos o todo.
-- Cada tipo de archivo corriente se abre con un solo programa. Si falta el adecuado, «Abrir con» dice cuál hace falta.
-- Liminal OS ya no trae Dolphin, Gwenview ni Kate: su trabajo lo hacen Archivos, Imágenes y el Editor de texto.
-
-## 0.2.1: atajos y velocidad (22 de diciembre de 2026)
+### Atajos y velocidad
 
 Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más velocidad con el mismo resultado.
 
-### Más rápido
+#### Más rápido
 - Sacar los colores de un fondo 4K: de 100 a 27 ms; cambiar de fondo por completo: de 269 a 161 ms.
 - Buscar la zona despejada para el reloj: de 83 a 33 ms. Detectar las zonas de una captura 4K: de 100 a 48 ms.
 - Super+Shift+S ya no comprime la captura temporal, lo que más retrasaba el selector.
 
-### Corregido
+#### Corregido
 - Super+Shift+X (texto de la pantalla) vaciaba el portapapeles, también al cancelar. Las reservas de Super+V y Super+Shift+S lo vaciaban al cancelar.
 - Super+Alt+Espacio podía dejar la ventana flotante bajo la barra o fuera de la pantalla.
 - Super+número se ejecutaba dos veces. Ahora va por la posición de la tecla, igual que Super+Alt+número. Si en `custom/keybinds.lua` quitabas `SUPER + 1`, ahora es `SUPER + code:10`.

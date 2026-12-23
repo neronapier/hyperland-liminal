@@ -1,18 +1,20 @@
-# Umbra
+# Liminal OS
 
-A [Hyprland](https://hyprland.org) desktop configuration for Arch Linux and derivatives, with a [Quickshell](https://quickshell.org) bar, sidebars, launcher, settings app and lock screen.
-
-This is a modified version of [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland) (illogical-impulse), based on commit `21733c3`. Most of the work belongs to the original project. It is not an official end-4 project.
-
-Umbra is also the desktop of Liminal OS. It used to be called hyperland-liminal, a name the repository and some folders keep.
+A free operating system for PCs, based on Arch Linux. It has its own installer, a desktop called **Umbra** and system snapshots you can go back to when a change goes wrong. It is made in Spanish first; the interface is also in English.
 
 Website: <https://liminal.mi-aula.com> · [Español](README.md) (the full documentation is in Spanish)
 
 ![Desktop](docs/img/escritorio.jpg)
 
-## Install
+**There is no published ISO image yet.** When there is one, it will be on the [website](https://liminal.mi-aula.com/#descarga) with its SHA-256.
 
-Arch and derivatives only, x86_64. Run it as your normal user, without `sudo`:
+It needs an x86_64 computer with UEFI, 4 GiB of memory, 20 GiB of disk (40 is better) and Secure Boot turned off. Testing has been done in virtual machines: NVIDIA cards, games, suspend and installing next to a real Windows have not been tested on physical computers.
+
+## Umbra on Arch
+
+If you already run Arch Linux or a derivative on x86_64, you can install the desktop alone. Umbra is a modified version of [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland) (illogical-impulse), based on commit `21733c3`. Most of the work belongs to the original project, and this is not an official end-4 project. It used to be called hyperland-liminal, a name the repository and some folders keep.
+
+Run it as your normal user, without `sudo`:
 
 ```bash
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)"
@@ -24,7 +26,7 @@ The installation replaces whole directories in `~/.config`, including `~/.config
 
 `Super` opens search, `Super+F1` lists the keybinds, `Super+Enter` opens a terminal.
 
-## Changes from the original
+### Changes from the original
 
 - The original's Python and Bash scripts have been rewritten in Rust as a single program, `liminal`, so there is no Python environment to set up. The interface is still QML and the Hyprland configuration is still Lua. Two kitty plugins remain in Python, because kitty requires it, and the QML still runs some shell commands.
 - Packages that Arch does not ship are downloaded ready-made from this repository's releases. Nothing is compiled on your machine.
@@ -33,14 +35,14 @@ The installation replaces whole directories in `~/.config`, including `~/.config
 
 "Clean GPU" (`bar.utilButtons.showGpuClean`) is off by default. It sends SIGTERM, without asking, to your own processes that `nvidia-smi` lists as compute apps and that it recognises as llama.cpp, Ollama, vLLM, SGLang, KoboldCpp, ComfyUI or Whisper. Other Python programs, such as a training run, are left alone.
 
-## Limits
+### Limits of Umbra
 
 - Arch Linux and derivatives only, x86_64.
 - The full installation has been tested in a virtual machine running a fresh Arch system.
 - It does not install GPU drivers.
 - Some features use internet services. Image search uploads the selected region to uguu.se before opening Google Lens.
 
-## Update and uninstall
+### Update and uninstall
 
 To update, run the install command again. It keeps `~/.config/hypr/custom` and `~/.config/illogical-impulse/config.json`, and replaces the rest, backing up any file you had modified.
 
@@ -48,6 +50,6 @@ To uninstall, run `liminal uninstall`. It deletes only the installed files you h
 
 ## Credits and licence
 
-Derived from [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland) and distributed under the [GPL-3.0](LICENSE), like the original. It includes [rounded-polygon-qmljs](https://github.com/end-4/rounded-polygon-qmljs) (Apache-2.0) and other third-party code, Rust libraries and packages listed in [licenses/README.md](licenses/README.md).
+Umbra is derived from [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland) and distributed under the [GPL-3.0](LICENSE), like the original. It includes [rounded-polygon-qmljs](https://github.com/end-4/rounded-polygon-qmljs) (Apache-2.0) and other third-party code, Rust libraries and packages listed in [licenses/README.md](licenses/README.md).
 
-**This is a modified version. Changes were made on 22 December 2026** and are described in the [CHANGELOG](CHANGELOG.md) (Spanish). No warranty.
+**This is a modified version. Changes were made on 22 December 2026** and are described in the [CHANGELOG](CHANGELOG.md) (Spanish). No warranty. Liminal OS is not part of or endorsed by the Arch Linux project.

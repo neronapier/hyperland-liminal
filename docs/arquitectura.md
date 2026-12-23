@@ -122,7 +122,7 @@ Las órdenes, los sucesos y los errores están en [`rust/README.md`](../rust/REA
 
 ## Nombres internos
 
-El proyecto se llama Umbra, pero conserva estos nombres, del original y de antes de llamarse así:
+El sistema se llama Liminal OS y su escritorio, Umbra, pero el código conserva estos nombres, del original y de antes de llamarse así:
 
 | Nombre | Dónde |
 |:--|:--|
@@ -223,7 +223,7 @@ La interfaz puede conectarse a los siguientes servicios. La mayoría depende de 
 | Tiempo | wttr.in | Si activas el tiempo (desactivado). Envía la ciudad o, con `bar.weather.enableGPS`, tus coordenadas |
 | Panel de imágenes | yande.re, konachan.net, zerochan.net, danbooru.donmai.us, gelbooru.com, waifu.im y t.alcy.cc | Al buscar imágenes |
 | Fondos aleatorios | konachan.net y osu.ppy.sh | Al pedirlos |
-| Iconos de sitios | Google | Al mostrar resultados del buscador que contienen enlaces, **incluido el historial del portapapeles**, o las fuentes de una respuesta de IA. Envía el dominio, no la dirección completa; el icono queda guardado |
+| Iconos de sitios | Google | Al mostrar las fuentes de una respuesta de IA. Envía el dominio, no la dirección completa; el icono queda guardado |
 | Carátulas | La dirección que indique el reproductor | Al mostrar los controles multimedia |
 | Actualizaciones pendientes | Los servidores de paquetes, mediante `liminal apps updates` | Cada 120 minutos, y al abrir Programas; lo periódico se desactiva con `updates.enableCheck` |
 | Capturas de los programas | La dirección que da el catálogo de cada programa | Al abrir su ficha en Programas |

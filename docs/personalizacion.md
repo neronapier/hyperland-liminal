@@ -9,7 +9,7 @@
 | `~/.config/quickshell/ii/` | Código de la interfaz | Se sobrescribe, con copia previa |
 | `~/.config/hypr/hyprland/` | Configuración base de Hyprland | Se sobrescribe, con copia previa |
 
-Con [`liminal update`](instalacion.md#sin-tocar-los-archivos-que-has-modificado) también se conservan los archivos que hayas modificado en las dos últimas.
+Con [`liminal update`](instalacion.md#actualizar) también se conservan los archivos que hayas modificado en las dos últimas.
 
 Los nombres `ii` e `illogical-impulse` vienen del original y se mantienen por compatibilidad. [Más detalles](arquitectura.md#nombres-internos).
 
