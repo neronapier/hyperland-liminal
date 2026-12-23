@@ -91,6 +91,7 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - «Abrir terminal» en Archivos usa el terminal que has elegido.
 - El traductor de pantalla ya no espera sin fin cuando no hay texto.
 - La batería se lee en tu idioma en la pantalla de bloqueo.
+- Imágenes ya no guarda encima de un TIFF de varias páginas o un WebP animado: solo quedaba la primera.
 
 ### Atajos y velocidad
 

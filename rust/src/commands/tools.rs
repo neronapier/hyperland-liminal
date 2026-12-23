@@ -197,6 +197,10 @@ fn save(a: Args) -> Res<i32> {
     if !EDITABLE.contains(&extension.as_str()) {
         return Err("este tipo de imagen se puede ver, pero no modificar".into());
     }
+    // Only the first page would be left. A photo of a phone may also have several inside, but those are not pages.
+    if ["tiff", "webp"].contains(&extension.as_str()) && pages(&file)? > 1 {
+        return Err("tiene varias páginas o movimiento, y se perderían: se puede ver, pero no modificar".into());
+    }
     let turn: u32 = a.number("--rotate", 0)?;
     if !turn.is_multiple_of(90) || turn >= 360 {
         return Err("el giro tiene que ser de 0, 90, 180 o 270 grados".into());
@@ -225,6 +229,13 @@ fn save(a: Args) -> Res<i32> {
     done?;
     println!("{}", files::uri::of(&to));
     Ok(0)
+}
+
+fn pages(file: &Path) -> Res<usize> {
+    let mut c = std::process::Command::new("magick");
+    c.args(["identify", "-ping", "-format", "%p\n"]).arg(file).stdout(Stdio::piped()).stderr(Stdio::null());
+    let out = run_for(Duration::from_secs(20), &mut c)?;
+    Ok(String::from_utf8_lossy(&out.stdout).lines().count())
 }
 
 fn rectangle(text: &str) -> Res<[u32; 4]> {
