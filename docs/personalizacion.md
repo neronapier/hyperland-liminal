@@ -148,9 +148,10 @@ También se cargan `~/.config/hypr/monitors.lua` y `workspaces.lua`, si existen,
 | `cm_auto_hdr = 0` | Evitar que la salida cambie a HDR al pasar a pantalla completa |
 | `send_content_type = false` | Evitar que el monitor cambie de modo de imagen al reproducir vídeo |
 | `render_unfocused` para `steam_app*` y `gamescope` | Que los juegos sigan dibujando en espacios de trabajo ocultos |
-| `hyprland/games.lua` | Reconoce los juegos por su ventana o por `SteamGameId`: sin animaciones, sombras ni desenfoque, sin apagar la pantalla a pantalla completa y con GameMode. Las ventanas secundarias de Steam flotan centradas |
 | `render_unfocused_fps = 30` | Limitar a 30 FPS esas ventanas ocultas |
 | `not_shown_fifo_lock = 1` | Respetar `render_unfocused` en ventanas que no se ven |
+
+Además, `hyprland/games.lua` reconoce los juegos por su ventana o por la variable `SteamGameId`: les quita animaciones, sombras y desenfoque, impide que se apague la pantalla mientras están a pantalla completa y los registra en GameMode.
 
 Los juegos ocultos seguirán usando la GPU. Si usas HDR automático, cambia `cm_auto_hdr`.
 
