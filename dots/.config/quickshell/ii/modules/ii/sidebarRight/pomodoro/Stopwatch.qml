@@ -66,7 +66,7 @@ Item {
                 font.pixelSize: 40
                 color: Appearance.colors.colSubtext
                 text: {
-                    return `:<sub>${(Math.floor(TimerService.stopwatchTime) % 100).toString().padStart(2, '0')}</sub>`
+                    return `:${(Math.floor(TimerService.stopwatchTime) % 100).toString().padStart(2, '0')}`
                 }
             }
         }
