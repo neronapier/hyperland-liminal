@@ -1,7 +1,13 @@
 //! What the settings window has to do as root and no service of the system offers. It runs through
 //! `pkexec`, with one polkit action for each order (packages/liminal/os.liminal.policy). It takes no
 //! paths and no commands: only the values listed here, and it checks them again.
-use std::{fs, io::Read, os::unix::fs::chown, path::Path, process::Command};
+use std::{
+    fs,
+    io::{Read, Write},
+    os::unix::fs::{OpenOptionsExt, chown},
+    path::Path,
+    process::Command,
+};
 
 #[path = "../cards.rs"]
 #[allow(dead_code, reason = "the names of the cards are only for the interface")]
@@ -132,10 +138,17 @@ fn work(kind: &str, given: &[&str]) -> Result<(), String> {
     let _ = fs::remove_file(&control);
     run("/usr/bin/mkfifo", &["-m", "600", &control])?;
     chown(&control, Some(owner), None).map_err(error)?;
-    // A new file, so that whoever is still reading the previous one does not mix them. The names have no quotes to escape.
+    // A new file, so that whoever is still reading the previous one does not mix them, and only theirs: what others install is
+    // not everybody's business. The names have no quotes to escape.
     let names: Vec<String> = what.iter().map(|p| format!("\"{p}\"")).collect();
     let update = options.contains(&"--update");
-    write(&format!("{RUN}/events"), &format!("{{\"job\":\"{kind}\",\"packages\":[{}],\"update\":{update}}}\n", names.join(",")))?;
+    let events = format!("{RUN}/events");
+    let new = format!("{events}.new");
+    let first = format!("{{\"job\":\"{kind}\",\"packages\":[{}],\"update\":{update}}}\n", names.join(","));
+    let _ = fs::remove_file(&new);
+    let file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&new);
+    file.and_then(|mut f| f.write_all(first.as_bytes())).map_err(error)?;
+    chown(&new, Some(owner), None).and_then(|()| fs::rename(&new, &events)).map_err(error)?;
     // Turning the computer off waits for it to end, and only it decides when to stop pacman.
     let service = "--quiet --collect --service-type=exec --description=Liminal-OS-packages -p KillMode=mixed -p TimeoutStopSec=1h -p PrivateMounts=yes -p OOMScoreAdjust=-500 --unit";
     let mut args: Vec<&str> = service.split(' ').collect();

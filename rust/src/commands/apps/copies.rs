@@ -294,14 +294,17 @@ impl Disk {
             return;
         }
         let dir = self.folder().join(id);
+        let root = self.root(id);
+        // Snapshots have none inside, so these come from a system that was replaced and could not be moved to the new one. Only
+        // the empty ones, that systemd creates by itself, can go; the others hold data that is nowhere else.
+        for inner in nested(&self.top, &format!("{FOLDER}/{id}/root")) {
+            if fs::remove_dir(self.top.join(inner)).is_err() {
+                return;
+            }
+        }
         // First, so that half a copy is never offered.
         let _ = fs::remove_file(dir.join("info.json"));
-        let root = self.root(id);
         if root.exists() {
-            // The ones that systemd creates inside, empty in the copy, are plain folders; the others may be real.
-            for inner in nested(&self.top, &format!("{FOLDER}/{id}/root")) {
-                let _ = run("btrfs", &["subvolume", "delete", &self.top.join(inner).to_string_lossy()]);
-            }
             let _ = run("btrfs", &["subvolume", "delete", &root.to_string_lossy()]);
         }
         let _ = fs::remove_dir(&dir);
@@ -311,7 +314,7 @@ impl Disk {
         self.forget(id);
         self.sweep_kernels();
         if self.root(id).exists() {
-            return Err("esta copia está en uso: no se puede borrar hasta reiniciar".into());
+            return Err("esta copia está en uso o contiene datos que no están en otro sitio".into());
         }
         self.finish()
     }
@@ -429,7 +432,10 @@ impl Disk {
         for inner in nested(&self.top, &format!("{FOLDER}/{new}/root")) {
             let Some(rest) = inner.strip_prefix(&format!("{FOLDER}/{new}/root/")) else { continue };
             let to = system.join(rest);
-            if fs::remove_dir(&to).is_ok() || !to.exists() {
+            // It may be from after the copy, and then there is not even the folder that contains it.
+            let _ = fs::remove_dir(&to);
+            let _ = to.parent().map(fs::create_dir_all);
+            if !to.exists() {
                 let _ = fs::rename(self.top.join(&inner), &to);
             }
         }

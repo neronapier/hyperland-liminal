@@ -11,7 +11,7 @@ use std::{
     os::{
         fd::{AsRawFd, FromRawFd, OwnedFd},
         unix::{
-            fs::OpenOptionsExt,
+            fs::{OpenOptionsExt, PermissionsExt},
             process::{CommandExt, ExitStatusExt},
         },
     },
@@ -57,6 +57,15 @@ pub fn events_file() -> PathBuf {
 
 pub fn control_file() -> PathBuf {
     Path::new(RUN).join("control")
+}
+
+/// It exists while turning the computer off would leave the system half changed.
+fn firm_file() -> PathBuf {
+    Path::new(RUN).join("firm")
+}
+
+pub fn delicate() -> bool {
+    firm_file().exists() && busy()
 }
 
 pub fn busy() -> bool {
@@ -264,6 +273,13 @@ impl Work {
     fn say(&mut self, v: Value) {
         let _ = self.events.write_all(format!("{v}\n").as_bytes());
         note(&v.to_string());
+    }
+
+    /// From here on nothing stops it: neither the user, nor turning the computer off or sending it to sleep.
+    fn hold(&mut self) {
+        self.firm = true;
+        let _ = fs::write(firm_file(), "");
+        awake("shutdown:sleep:handle-lid-switch");
     }
 
     fn stage(&mut self, name: &str) {
@@ -558,7 +574,7 @@ impl Work {
         self.check()?;
         self.wait_for_others()?;
 
-        self.firm = true;
+        self.hold();
         self.stage("copy");
         self.progress(61.0, json!({}));
         let reason = if ["repair", "update"].contains(&kind) { "update" } else { kind };
@@ -767,13 +783,12 @@ pub fn work(a: &Args) -> Res<i32> {
         percent: -1,
     };
     note(&format!("\n== {} {kind} {what:?}", now("%Y-%m-%d %H:%M:%S")));
-    let why = "--why=Installing programs";
-    let tail = format!("--pid={}", std::process::id());
-    let awake = ["--what=shutdown:sleep:idle:handle-lid-switch", "--who=Liminal OS", why, "tail", &tail, "-f", "/dev/null"];
-    detach("systemd-inhibit", &awake);
+    let _ = fs::remove_file(firm_file());
+    // While it downloads, the user can still turn it off: that only cancels it.
+    awake("idle");
     let result = match kind.as_str() {
         "restore" => {
-            w.firm = true;
+            w.hold();
             w.stage("restore");
             let mut step = |f: f64| w.progress(f * 100.0, json!({}));
             let done = Disk::open().and_then(|d| d.restore(&what[0], &mut step));
@@ -801,8 +816,16 @@ pub fn work(a: &Args) -> Res<i32> {
             1
         }
     };
+    let _ = fs::remove_file(firm_file());
     quiet("systemctl", &["start", "--no-block", "liminal-copies.service"]);
     Ok(code)
+}
+
+/// Until this process ends.
+fn awake(what: &str) {
+    let (what, tail) = (format!("--what={what}"), format!("--pid={}", std::process::id()));
+    let who = ["--mode=block", "--who=Liminal OS", "--why=Installing programs"];
+    detach("systemd-inhibit", &[&[&*what], &who[..], &["tail", &tail, "-f", "/dev/null"]].concat());
 }
 
 /// What was being done when something cut it.
@@ -834,7 +857,8 @@ pub fn reboot(packages: &[String]) -> Vec<&'static str> {
 }
 
 fn note(text: &str) {
-    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(LOG) {
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).mode(0o600).open(LOG) {
+        let _ = f.set_permissions(fs::Permissions::from_mode(0o600));
         let _ = writeln!(f, "{text}");
     }
 }
