@@ -43,7 +43,7 @@ systemctl --global enable ydotool
 # La sesión viva: abre el instalador en vez de la bienvenida de Umbra y no se bloquea ni se suspende a mitad.
 # Va en la carpeta de «liminal», que el sistema instalado no conserva.
 home=/home/liminal
-mkdir -p "$home"/.config/{hypr/custom,illogical-impulse} "$home"/.local/{state/quickshell/user,share/applications}
+mkdir -p "$home"/.config/{hypr/custom,illogical-impulse} "$home"/.local/state/quickshell/user
 touch "$home/.local/state/quickshell/user/first_run.txt"
 cat > "$home/.config/hypr/hypridle.conf" <<'IDLE'
 general {
@@ -58,23 +58,11 @@ IDLE
 cat > "$home/.config/hypr/custom/execs.lua" <<'EXECS'
 hl.on("hyprland.start", function ()
     hl.exec_cmd("liminal wallpaper $HOME/.config/quickshell/ii/assets/images/liminal_wallpaper.jpg")
-    hl.exec_cmd("qs -p $HOME/.config/quickshell/ii/instalador.qml")
+    hl.exec_cmd("qs -n -p $HOME/.config/quickshell/ii/instalador.qml")
 end)
 EXECS
-# El dock aparece al cerrar la ventana, con el instalador el primero.
+# El dock aparece al cerrar la ventana, con el instalador el primero (su lanzador es del paquete liminal-setup).
 cat > "$home/.config/illogical-impulse/config.json" <<'CONFIG'
 {"dock": {"enable": true, "hoverToReveal": false, "monochromeIcons": false, "pinnedApps": ["liminal-setup", "firefox", "org.kde.dolphin", "kitty"]}}
 CONFIG
-cat > "$home/.local/share/applications/liminal-setup.desktop" <<'DESKTOP'
-[Desktop Entry]
-Type=Application
-Name=Install Liminal OS
-Name[es]=Instalar Liminal OS
-Comment=Install this system on the computer
-Comment[es]=Instala este sistema en el equipo
-Exec=qs -n -p /home/liminal/.config/quickshell/ii/instalador.qml
-Icon=system-software-install
-Keywords=install;setup;instalar;instalador;
-Categories=System;
-DESKTOP
 chown -R liminal: "$home"

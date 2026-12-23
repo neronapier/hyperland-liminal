@@ -58,7 +58,7 @@ Item {
         anchors.fill: parent
         visible: !root.editing
         enabled: visible
-        spacing: 10
+        spacing: 8
 
         RowLayout {
             spacing: 12
@@ -98,6 +98,42 @@ Item {
 
         ColumnLayout {
             spacing: 2
+            RowLayout {
+                visible: Setup.shareProblem !== "" && !Setup.modes.includes("parallel")
+                Layout.fillWidth: true
+                Layout.minimumHeight: 48
+                spacing: 14
+                Accessible.role: Accessible.StaticText
+                Accessible.name: `${root.modeTexts.parallel.name}. ${Setup.shareProblem}`
+                MaterialSymbol {
+                    Layout.leftMargin: 14
+                    text: "block"
+                    iconSize: 20
+                    color: Appearance.colors.colOnSurfaceVariant
+                }
+                MaterialSymbol {
+                    text: root.modeTexts.parallel.icon
+                    iconSize: 26
+                    color: Appearance.colors.colOnSurfaceVariant
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.rightMargin: 14
+                    spacing: 0
+                    StyledText {
+                        text: Translation.tr("%1 is not possible on this disk").arg(root.modeTexts.parallel.name)
+                        color: Appearance.colors.colOnSurfaceVariant
+                        font.weight: Font.DemiBold
+                    }
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: Setup.shareProblem
+                        font.pixelSize: Appearance.font.pixelSize.smallie
+                        color: Appearance.colors.colOnSurfaceVariant
+                        wrapMode: Text.Wrap
+                    }
+                }
+            }
             Repeater {
                 id: modeRepeater
                 model: Setup.modes
@@ -108,7 +144,7 @@ Item {
                     readonly property var texts: root.modeTexts[modelData]
                     readonly property bool on: Setup.mode === modelData
                     Layout.fillWidth: true
-                    implicitHeight: 52
+                    implicitHeight: 48
                     activeFocusOnTab: on || (Setup.mode === "" && index === 0)
                     focusPolicy: Qt.StrongFocus
                     Accessible.role: Accessible.RadioButton
@@ -195,13 +231,21 @@ Item {
             visible: Setup.mode !== "" && Setup.mode !== "manual"
         }
 
-        StyledText {
+        RowLayout {
             visible: Setup.mode === "parallel" || Setup.mode === "replace"
-            text: Setup.mode === "replace" ? Translation.tr("Choose the partition to replace:")
-                : Setup.engineMode === "shrink" ? Translation.tr("Choose what to share, and drag the division in «After»:")
-                : Translation.tr("Choose which space to use:")
-            font.weight: Font.DemiBold
-            color: Appearance.colors.colOnSurface
+            Layout.fillWidth: true
+            spacing: 16
+            StyledText {
+                text: Setup.mode === "replace" ? Translation.tr("Choose the partition to replace:")
+                    : Setup.engineMode === "shrink" ? Translation.tr("Choose what to share, and drag the division in «After»:")
+                    : Translation.tr("Choose which space to use:")
+                font.weight: Font.DemiBold
+                color: Appearance.colors.colOnSurface
+            }
+            Hint {
+                Layout.fillWidth: true
+                text: Setup.mode === "parallel" ? Setup.shareProblem : ""
+            }
         }
         DiskBar {
             Layout.fillWidth: true
@@ -230,25 +274,19 @@ Item {
         }
         ColumnLayout {
             Layout.leftMargin: 72
-            Layout.preferredHeight: 38
-            Layout.maximumHeight: 60
-            visible: Setup.mode !== "" && Setup.mode !== "manual"
+            visible: Setup.planError !== "" || (Setup.planned?.warnings ?? []).length > 0
             spacing: 4
             Hint {
                 Layout.fillWidth: true
                 kind: "warn"
                 text: Setup.planError
             }
-            Repeater {
-                model: Setup.planned?.warnings ?? []
-                Hint {
-                    required property string modelData
-                    Layout.fillWidth: true
-                    kind: "warn"
-                    text: modelData
-                }
+            Hint { // There is only room for one; the summary has them all
+                readonly property var all: Setup.planned?.warnings ?? []
+                Layout.fillWidth: true
+                kind: "warn"
+                text: all.length > 1 ? `${all[0]} ${Translation.tr("(%1 more in the summary)").arg(all.length - 1)}` : all[0] ?? ""
             }
-            Item { Layout.fillHeight: true }
         }
     }
 }

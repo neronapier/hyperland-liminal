@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Install Liminal OS
+Name[es]=Instalar Liminal OS
+Comment=Install this system on the computer
+Comment[es]=Instala este sistema en el equipo
+Exec=sh -c "exec qs -n -p \\"\\$HOME/.config/quickshell/ii/instalador.qml\\""
+Icon=system-software-install
+Keywords=install;setup;instalar;instalador;
+Categories=System;

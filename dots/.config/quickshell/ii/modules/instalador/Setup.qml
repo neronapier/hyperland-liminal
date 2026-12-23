@@ -102,6 +102,20 @@ Singleton {
         return [...list, "erase", "manual"];
     }
 
+    /** Why the disk cannot be shared, or why what it has cannot be shrunk; empty if there is nothing to explain. */
+    readonly property string shareProblem: {
+        const d = root.disk;
+        const used = (d?.parts ?? []).filter(p => p.path);
+        if (!d || d.blocked || used.length === 0)
+            return "";
+        if (d.table !== "gpt")
+            return Translation.tr("This disk uses an old partition table (MBR), and sharing it needs GPT.");
+        const stuck = used.filter(p => p.size >= root.minimum && !root.shrinkable(p));
+        if (stuck.length > 0)
+            return stuck.map(p => `${root.partName(p)}: ${p.why || Translation.tr("it does not have enough free space")}`).join(" · ");
+        return root.modes.includes("parallel") ? "" : Translation.tr("There is no room for %1.").arg(root.size(root.minimum));
+    }
+
     function chooseDisk(path) {
         root.diskPath = path;
         root.manual = [];
@@ -324,6 +338,7 @@ Singleton {
     property bool cancelling: false
     property bool finished: false
     property string installError: ""
+    property var warnings: [] // what went wrong without stopping the installation
     property string logPath: ""
     property int step: 0
     property int stepCount: 0
@@ -341,6 +356,7 @@ Singleton {
         root.cancelling = false;
         root.finished = false;
         root.installError = "";
+        root.warnings = [];
         root.step = 0;
         root.percent = 0;
         root.stepCount = 0;
@@ -386,8 +402,10 @@ Singleton {
         } else if (e.log !== undefined) {
             root.logged(e.log);
         }
-        if (e.done)
+        if (e.done) {
+            root.warnings = (e.warnings ?? []).map(w => w.charAt(0).toUpperCase() + w.slice(1));
             root.finished = true;
+        }
     }
     Process {
         id: runCall
@@ -568,7 +586,7 @@ Singleton {
             return Appearance.colors.colPrimary;
         const known = (root.disk?.parts ?? []).filter(q => q.path).findIndex(q => q.path === p.path);
         if (p.new && known < 0)
-            return root.isBoot(p.mount) ? Appearance.colors.colTertiary : root.partColors[(root.partColors.length - 1 - (p.order ?? 0) % root.partColors.length)];
+            return root.isBoot(p.mount) ? ColorUtils.mix(Appearance.colors.colPrimary, Appearance.m3colors.m3background, 0.55) : root.partColors[(root.partColors.length - 1 - (p.order ?? 0) % root.partColors.length)];
         return root.partColors[Math.max(0, known) % root.partColors.length];
     }
 }

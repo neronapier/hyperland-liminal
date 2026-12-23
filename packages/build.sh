@@ -39,7 +39,7 @@ if (( $# )); then pkgs=("$@"); else
   pkgs=(); for f in "$here"/*/PKGBUILD; do pkgs+=("$(basename "$(dirname "$f")")"); done
 fi
 for p in "${pkgs[@]}"; do [[ -f $here/$p/PKGBUILD ]] || die "no existe el paquete $p"; done
-[[ -z $(git -C "$repo" status --porcelain -- dots dots-extra licenses rust packages) ]] ||
+[[ -z $(git -C "$repo" status --porcelain -- dots dots-extra licenses os/setup rust packages) ]] ||
   echo "Aviso: hay cambios sin confirmar; se compila HEAD." >&2
 
 mkdir -p "$work" "$dist"
@@ -75,7 +75,7 @@ C
   rm -rf /build/repo /build/out
   mkdir -p /build/{repo,src,out,logs}' _ "$mirror" >"$work/prepare.log" 2>&1 || { tail -30 "$work/prepare.log"; die "no se pudo preparar el Arch"; }
 
-git -C "$repo" archive HEAD dots dots-extra licenses LICENSE rust packages | in_root tar -xf - -C /build/repo
+git -C "$repo" archive HEAD dots dots-extra licenses LICENSE os/setup rust packages | in_root tar -xf - -C /build/repo
 epoch=$(git -C "$repo" log -1 --format=%ct)
 
 in_root bash -euc '

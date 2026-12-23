@@ -963,5 +963,11 @@
   "The changes will be written to %1. Once it starts, they cannot be undone.": "Los cambios se escribirán en %1. Una vez que empiece, no se podrán deshacer.",
   "What is on the partitions that are deleted or formatted will be erased.": "Se borrará lo que hay en las particiones que se eliminan o se formatean.",
   "It starts with Latin letters; Alt + Shift switches to this layout and back.": "Empieza con letras latinas; Alt + Mayús cambia a esta distribución y vuelve.",
-  "To use it as swap it has to be formatted.": "Para usarla como intercambio hay que formatearla."
+  "To use it as swap it has to be formatted.": "Para usarla como intercambio hay que formatearla.",
+  "%1 is not possible on this disk": "%1: no es posible en este disco",
+  "Something was left undone:": "Algo quedó pendiente:",
+  "This disk uses an old partition table (MBR), and sharing it needs GPT.": "Este disco usa una tabla de particiones antigua (MBR), y para compartirlo hace falta GPT.",
+  "it does not have enough free space": "no tiene suficiente espacio libre",
+  "There is no room for %1.": "No hay sitio para %1.",
+  "(%1 more in the summary)": "(%1 más en el resumen)"
 }

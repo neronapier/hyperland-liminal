@@ -158,7 +158,7 @@ fn steps(a: &Answers) -> Res {
     let mut names = names.into_iter().enumerate();
     let mut step = |span: f64| {
         if let Some((i, text)) = names.next() {
-            say(json!({ "step": i, "of": of, "text": text }));
+            say(json!({ "step": i + 1, "of": of, "text": text }));
         }
         phase(if more { span / 2.0 } else { span });
     };
@@ -249,17 +249,14 @@ fn system(a: &Answers) -> Res {
     let model = if a.model.is_empty() { "pc105" } else { &a.model };
     let (layout, variant, options) = keyboard(a);
     let console = data::console(&a.layout, &a.variant);
-    put(
-        "etc/vconsole.conf",
-        &format!("KEYMAP={console}\nXKBLAYOUT={layout}\nXKBMODEL={model}\nXKBVARIANT={variant}\nXKBOPTIONS={options}\n"),
-    )?;
+    let xkb = [("Model", model), ("Layout", &*layout), ("Variant", &*variant), ("Options", options)];
+    let xkb = || xkb.into_iter().filter(|(_, v)| !v.is_empty());
+    let lines: String = xkb().map(|(k, v)| format!("XKB{}={v}\n", k.to_uppercase())).collect();
+    put("etc/vconsole.conf", &format!("KEYMAP={console}\n{lines}"))?;
     // The login screen.
-    put(
-        "etc/X11/xorg.conf.d/00-keyboard.conf",
-        &format!(
-            "Section \"InputClass\"\n    Identifier \"system-keyboard\"\n    MatchIsKeyboard \"on\"\n    Option \"XkbLayout\" \"{layout}\"\n    Option \"XkbModel\" \"{model}\"\n    Option \"XkbVariant\" \"{variant}\"\n    Option \"XkbOptions\" \"{options}\"\nEndSection\n"
-        ),
-    )?;
+    let lines: String = xkb().map(|(k, v)| format!("    Option \"Xkb{k}\" \"{v}\"\n")).collect();
+    let class = "    Identifier \"system-keyboard\"\n    MatchIsKeyboard \"on\"\n";
+    put("etc/X11/xorg.conf.d/00-keyboard.conf", &format!("Section \"InputClass\"\n{class}{lines}EndSection\n"))?;
     inside("ln", &["-sfn", &format!("/usr/share/zoneinfo/{}", a.zone), "/etc/localtime"])?;
     put("etc/hostname", &format!("{}\n", a.hostname))?;
     put("etc/hosts", &format!("127.0.0.1 localhost\n::1 localhost\n127.0.1.1 {}\n", a.hostname))?;

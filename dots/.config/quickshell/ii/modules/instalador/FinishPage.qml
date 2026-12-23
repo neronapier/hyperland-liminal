@@ -42,6 +42,34 @@ ColumnLayout {
         color: Appearance.colors.colOnSurfaceVariant
         text: root.failed ? Setup.installError.charAt(0).toUpperCase() + Setup.installError.slice(1) : Translation.tr("Restart to start using it, and take out the USB drive when the screen turns off. You can also stay in this temporary session: nothing you do here is kept.")
     }
+    ColumnLayout {
+        visible: !root.failed && Setup.warnings.length > 0
+        Layout.alignment: Qt.AlignHCenter
+        Layout.preferredWidth: 640
+        Layout.maximumWidth: 640
+        Layout.topMargin: 24
+        spacing: 8
+        StyledText {
+            text: Translation.tr("Something was left undone:")
+            font.weight: Font.DemiBold
+            color: Appearance.colors.colOnSurface
+        }
+        ListView {
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(contentHeight, 150)
+            clip: true
+            spacing: 6
+            activeFocusOnTab: contentHeight > height
+            boundsBehavior: Flickable.StopAtBounds
+            model: Setup.warnings
+            delegate: Hint {
+                required property string modelData
+                width: ListView.view.width
+                kind: "warn"
+                text: modelData
+            }
+        }
+    }
     Check {
         id: check
         visible: !root.failed

@@ -223,7 +223,7 @@ ColumnLayout {
                     }
                     StyledText {
                         id: about
-                        text: entry.part.fs === "free" ? Setup.size(entry.part.size) : `${Setup.size(entry.part.size)} ${Setup.fsName(entry.part.fs)}`
+                        text: entry.part.fs === "free" ? Setup.size(entry.part.size) : `${Setup.size(entry.part.size)} ${Setup.fsName(entry.part.fs)}` + (entry.part.encrypt || entry.part.encrypted ? ` · ${Translation.tr("Encrypted")}` : "")
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         color: Appearance.colors.colOnSurfaceVariant
                     }
