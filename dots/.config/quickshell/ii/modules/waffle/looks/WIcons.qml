@@ -142,6 +142,10 @@ Singleton {
             return "app-generic";
         case "travel_explore":
             return "globe-search";
+        case "content_copy":
+            return "image-copy";
+        case "delete":
+            return "dismiss";
         case "keep":
             return "pin";
         case "keep_off":

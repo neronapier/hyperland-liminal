@@ -37,6 +37,7 @@ WBorderlessButton {
     }
 
     WToolTip {
+        extraVisibleCondition: !userMenu.visible
         text: SystemInfo.username
     }
 
@@ -78,7 +79,7 @@ WBorderlessButton {
                         }
                         WText {
                             Layout.alignment: Qt.AlignVCenter
-                            text: "Megahard"
+                            text: SystemInfo.distroName
                             font.pixelSize: Looks.font.pixelSize.large
                             font.weight: Looks.font.weight.strong
                         }
