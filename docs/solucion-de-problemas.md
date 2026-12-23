@@ -2,6 +2,8 @@
 
 Empieza por `liminal doctor`: indica los programas, grupos y servicios que faltan y los archivos instalados que han cambiado.
 
+Si acabas de instalar o actualizar programas en Liminal OS y algo dejó de funcionar, [vuelve a la copia anterior](https://liminal.mi-aula.com/guia.html#volver).
+
 ## La interfaz no aparece
 
 Abre una terminal con `Super+Enter` y ejecuta:
@@ -95,7 +97,7 @@ systemctl --user status ydotool
 groups
 ```
 
-Deben aparecer `input` e `i2c`. Si faltan, ejecuta `liminal install --skip-allfiles` y vuelve a iniciar sesión.
+Debe aparecer `i2c`. Si falta, ejecuta `liminal install --skip-allfiles` y vuelve a iniciar sesión.
 
 ## No funciona el reconocimiento de texto en español
 
