@@ -238,19 +238,26 @@ fn ip(s: &Settings, group: &str) -> Value {
 fn in_short(bus: &Bus) -> Res<Value> {
     let root = nm(bus);
     let (mut cable, mut present, mut state, mut strength) = (false, false, "disconnected", 0);
+    let mut names = [None, None]; // cable and Wi-Fi
     for path in devices(bus)? {
         let d = bus.object(NM, path);
         let code = d.get::<u32>(DEVICE, "State").unwrap_or(0);
+        let connection = || d.get::<Path<'static>>(DEVICE, "ActiveConnection").filter(|p| code == 100 && p.len() > 1);
         match d.get::<u32>(DEVICE, "DeviceType") {
-            Some(ETHERNET) => cable |= code == 100,
+            Some(ETHERNET) => {
+                cable |= code == 100;
+                names[0] = names[0].take().or_else(&connection);
+            }
             Some(WIFI) => {
                 present = true;
+                names[1] = names[1].take().or_else(connection);
                 match code {
                     100 => {
                         // Limited: there is no Internet behind it.
                         state = if root.get::<u32>(NM, "Connectivity") == Some(3) { "limited" } else { "connected" };
                         let point = d.get::<Path<'static>>(WIRELESS, "ActiveAccessPoint").filter(|p| p.len() > 1);
-                        strength = point.and_then(|p| bus.object(NM, p).get::<u8>(POINT, "Strength")).unwrap_or(0);
+                        let signal = point.and_then(|p| bus.object(NM, p).get::<u8>(POINT, "Strength"));
+                        strength = signal.unwrap_or(0).max(strength);
                     }
                     40..=90 if state != "connected" => state = "connecting",
                     20 if state == "disconnected" => state = "disabled",
@@ -260,7 +267,9 @@ fn in_short(bus: &Bus) -> Res<Value> {
             _ => {}
         }
     }
+    // Without a way out to the Internet there is no primary one, but the computer is still connected to something.
     let main = root.get::<Path<'static>>(NM, "PrimaryConnection").filter(|p| p.len() > 1);
+    let main = main.or_else(|| names.into_iter().flatten().next());
     Ok(json!({
         "ethernet": cable,
         "wifi": state == "connected",
