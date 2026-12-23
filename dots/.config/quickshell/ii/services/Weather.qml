@@ -81,25 +81,17 @@ Singleton {
     }
 
     function getData() {
-        let command = "curl -s wttr.in";
-
-        if (root.gpsActive && root.location.valid) {
-            command += `/${root.location.lat},${root.location.long}`;
-        } else {
-            command += `/${formatCityName(root.city)}`;
-        }
-
-        // format as json
-        command += "?format=j1";
-        command += " | ";
-        // only take the current weather, location, asytronmy data
-        command += "jq '{current: .current_condition[0], location: .nearest_area[0], astronomy: .weather[0].astronomy[0]}'";
-        fetcher.command[2] = command;
+        // About a kilometre: enough for the weather
+        const place = root.gpsActive && root.location.valid ? `${Number(root.location.lat).toFixed(2)},${Number(root.location.long).toFixed(2)}` : formatCityName(root.city);
+        fetcher.command = ["bash", "-c",
+            // only take the current weather, location, asytronmy data
+            'curl -s -g --proto "=https" --max-time 30 --url "$1" | jq "{current: .current_condition[0], location: .nearest_area[0], astronomy: .weather[0].astronomy[0]}"',
+            "weather", `https://wttr.in/${place}?format=j1`];
         fetcher.running = true;
     }
 
     function formatCityName(cityName) {
-        return cityName.trim().split(/\s+/).join('+');
+        return cityName.trim().split(/\s+/).map(encodeURIComponent).join('+');
     }
 
     Component.onCompleted: {

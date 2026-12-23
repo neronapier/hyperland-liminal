@@ -16,15 +16,15 @@ IconImage {
     property string downloadUserAgent: Config.options?.networking.userAgent ?? ""
     property string faviconDownloadPath: Directories.favicons
     property string domainName: url.includes("vertexaisearch") ? displayText : StringUtils.getDomain(url)
-    property string faviconUrl: `https://www.google.com/s2/favicons?domain=${domainName}&sz=32`
-    property string fileName: `${domainName}.ico`
+    property string faviconUrl: `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domainName)}&sz=32`
+    property string fileName: `${encodeURIComponent(domainName)}.ico`
     property string faviconFilePath: `${faviconDownloadPath}/${fileName}`
     property string urlToLoad
 
     Process {
         id: faviconDownloadProcess
         running: false
-        command: ["bash", "-c", `[ -f ${faviconFilePath} ] || curl -s '${root.faviconUrl}' -o '${faviconFilePath}' -L -H 'User-Agent: ${downloadUserAgent}'`]
+        command: ["bash", "-c", '[ -f "$1" ] || curl -sL -g --proto "=https" --max-time 30 --max-filesize 1M -A "$3" -o "$1" --url "$2"', "favicon", root.faviconFilePath, root.faviconUrl, root.downloadUserAgent]
         onExited: (exitCode, exitStatus) => {
             root.urlToLoad = root.faviconFilePath
         }
@@ -34,7 +34,7 @@ IconImage {
         faviconDownloadProcess.running = true
     }
 
-    source: Qt.resolvedUrl(root.urlToLoad)
+    source: root.urlToLoad.length > 0 ? `file://${root.urlToLoad.split("/").map(encodeURIComponent).join("/")}` : ""
     implicitSize: root.size
 
     layer.enabled: true
