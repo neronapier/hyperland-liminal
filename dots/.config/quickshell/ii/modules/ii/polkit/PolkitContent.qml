@@ -74,7 +74,7 @@ Item {
             Layout.fillWidth: true
             focus: true
             enabled: PolkitService.interactionAvailable
-            readonly property bool wrong: (PolkitService.flow?.failed ?? false) && PolkitService.interactionAvailable && text.length === 0
+            readonly property bool wrong: PolkitService.wrong && PolkitService.interactionAvailable && text.length === 0
             placeholderText: wrong ? Translation.tr("Incorrect password") : PolkitService.cleanPrompt
             echoMode: root.usePasswordChars ? TextInput.Password : TextInput.Normal
             onAccepted: root.submit();
@@ -89,6 +89,15 @@ Item {
 
         WindowDialogButtonRow {
             Layout.bottomMargin: 10 // I honestly don't know why this is necessary
+            DialogButton {
+                visible: PolkitService.other !== null && (PolkitService.flow?.identities.length ?? 0) > 1
+                enabled: PolkitService.interactionAvailable
+                buttonText: Translation.tr("Another administrator")
+                onClicked: {
+                    PolkitService.nextIdentity();
+                    inputField.forceActiveFocus();
+                }
+            }
             Item {
                 Layout.fillWidth: true
             }
