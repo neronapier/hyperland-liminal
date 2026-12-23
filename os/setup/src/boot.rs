@@ -28,6 +28,9 @@ const GRUB_THEME: &str = "usr/share/grub/themes/liminal";
 const SPANISH: &str = "/usr/share/liminal-os/arranque/es";
 /// Changes `Liminal OS Linux` to `Liminal OS`: GRUB adds the word to the name of any distribution.
 const GRUB_TITLE: [&str; 2] = [r#"s/^\( *OS="${GRUB_DISTRIBUTOR}\) Linux"/\1"/"#, "/etc/grub.d/10_linux"];
+/// The only text of the menu that GRUB does not translate.
+const GRUB_FIRMWARE: [&str; 2] =
+    [r#"s/^LABEL="UEFI Firmware Settings"$/LABEL="Configuración del equipo (UEFI)"/"#, "/etc/grub.d/30_uefi-firmware"];
 
 /// The boot loaders that the image brings, the default one first.
 pub fn available() -> Vec<&'static str> {
@@ -79,8 +82,11 @@ fn options(volumes: &[Volume], plymouth: bool) -> Res<String> {
 
 fn hooks(plymouth: bool, luks: bool) -> String {
     let (p, l) = (if plymouth { " plymouth" } else { "" }, if luks { " sd-encrypt" } else { "" });
+    // Before «autodetect» it takes the drivers of every keyboard, not only of the one that is plugged in now: with another one,
+    // the password of the disk could not be typed.
+    let (first, then) = if luks { (" keyboard", "") } else { ("", " keyboard") };
     let hooks =
-        format!("HOOKS=(base systemd autodetect microcode modconf kms{p} keyboard sd-vconsole block{l} filesystems fsck)\n");
+        format!("HOOKS=(base systemd{first} autodetect microcode modconf kms{p}{then} sd-vconsole block{l} filesystems fsck)\n");
     // The startup does not know the language. The animation asks for the password in Spanish if it finds these images.
     let spanish = format!("case $(sed -n 's/^LANG=//p' /etc/locale.conf) in es*) FILES+=({SPANISH}/*.png) ;; esac\n");
     if plymouth && luks { hooks + &spanish } else { hooks }
@@ -298,7 +304,10 @@ impl Menu {
             )?;
             cmd("chmod", &["755", &format!("{ROOT}/{file}")])?;
         }
-        inside("sed", &["-i", GRUB_TITLE[0], GRUB_TITLE[1]])?;
+        let texts = if self.language.starts_with("es") { vec![GRUB_TITLE, GRUB_FIRMWARE] } else { vec![GRUB_TITLE] };
+        for [change, file] in &texts {
+            inside("sed", &["-i", change, file])?;
+        }
         inside("grub-install", &install)?;
         progress(0.85);
         // Its texts come out in the language of whoever runs it.
@@ -310,8 +319,10 @@ impl Menu {
         }
         // The loader and its modules must be of the same version; other kernels get their entry.
         hook("91-liminal-grub", "usr/bin/grub-install", "", &format!("/usr/bin/grub-install {}", install.join(" ")))?;
-        // A new version of GRUB brings its script again.
-        let title = format!("/usr/bin/sed -i '{}' {}", GRUB_TITLE[0], GRUB_TITLE[1]);
+        // A new version of GRUB brings its scripts again. Each change only finds something in its own.
+        let changes: String = texts.iter().map(|[change, _]| format!(" -e '{change}'")).collect();
+        let files: String = texts.iter().map(|[_, file]| format!(" {file}")).collect();
+        let title = format!("/usr/bin/sed -i{changes}{files}");
         hook("90-liminal-grub-title", GRUB_TITLE[1].trim_start_matches('/'), "", &title)?;
         let remove = "Operation = Remove\n";
         hook(
@@ -396,7 +407,10 @@ mod tests {
         assert!(
             hooks(true, true).contains(SPANISH) && !hooks(true, false).contains("FILES") && !hooks(false, true).contains("FILES")
         );
-        assert!(hooks(true, true).contains("kms plymouth keyboard sd-vconsole block sd-encrypt filesystems"));
+        assert!(
+            hooks(true, true)
+                .contains("systemd keyboard autodetect microcode modconf kms plymouth sd-vconsole block sd-encrypt filesystems")
+        );
     }
 
     #[test]
