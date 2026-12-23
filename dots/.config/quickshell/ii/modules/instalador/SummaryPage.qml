@@ -140,6 +140,7 @@ ColumnLayout {
                             StyledText {
                                 Layout.fillWidth: true
                                 text: stepLine.modelData
+                                textFormat: Text.PlainText // It quotes labels, and one with «<…>» would hide what is erased
                                 color: Appearance.colors.colOnSurfaceVariant
                                 wrapMode: Text.Wrap
                             }

@@ -229,7 +229,8 @@ fn make(u: &Use, device: &str) -> Res {
         args.extend([flag, label]);
     }
     args.push(device);
-    cmd(program, &args).map(drop)
+    // Some cards and USB drives take very long to discard what they had. It can be cancelled.
+    Job::new(program, &args).unlimited().run().map(drop)
 }
 
 /// One line of fstab: folder, options and order of revision.

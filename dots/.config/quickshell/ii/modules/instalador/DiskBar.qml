@@ -217,6 +217,7 @@ ColumnLayout {
                         id: name
                         Layout.maximumWidth: 190
                         text: Setup.partName(entry.part)
+                        textFormat: Text.PlainText
                         elide: Text.ElideRight
                         font.pixelSize: Appearance.font.pixelSize.smallie
                         color: Appearance.colors.colOnSurface
