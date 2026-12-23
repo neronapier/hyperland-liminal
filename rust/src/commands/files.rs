@@ -120,6 +120,10 @@ pub fn temporary(dir: &Path) -> PathBuf {
     disk::temporary(dir)
 }
 
+pub fn user_dirs() -> Vec<(&'static str, PathBuf)> {
+    info::user_dirs()
+}
+
 pub fn user_dir(key: &str) -> Option<PathBuf> {
     info::user_dirs().into_iter().find(|d| d.0 == key).map(|d| d.1)
 }

@@ -172,7 +172,9 @@ fn scan(a: Args) -> Res<i32> {
         add("-y", h);
     }
     let mut c = tool(&["-d", device, "--format=png", "-p"]);
-    c.arg(format!("--output-file={}", file.display())).args(&args).stdout(Stdio::null());
+    // Always the same: if it is cancelled, the next one writes over what was left halfway.
+    let half = dir.join("half");
+    c.arg(format!("--output-file={}", half.display())).args(&args).stdout(Stdio::null());
     // If the window closes, the scanner stops too.
     // SAFETY: prctl only changes the child itself and can be called after a fork.
     unsafe {
@@ -207,8 +209,8 @@ fn scan(a: Args) -> Res<i32> {
         said += &String::from_utf8_lossy(&line);
     }
     let done = child.wait().map_err(|e| format!("scanimage: {e}"))?;
-    if !done.success() || !file.is_file() {
-        let _ = fs::remove_file(&file);
+    if !done.success() || fs::rename(&half, &file).is_err() {
+        let _ = fs::remove_file(&half);
         return Err(why(&said));
     }
     println!("{}", json!({"file": file}));
@@ -238,7 +240,7 @@ fn save(format: &str, dots: &str, given: &[String]) -> Res<i32> {
     }
     let dir = crate::commands::files::user_dir("documents").unwrap_or_else(home).join(tr("Scans"));
     fs::create_dir_all(&dir).map_err(|e| fail(&dir, e))?;
-    let name = format!("{} {}", tr("Scan"), now("%Y-%m-%d %H.%M.%S"));
+    let name = format!("{} {}", tr("Scanned page"), now("%Y-%m-%d %H.%M.%S"));
     let one = |inputs: &[&Path], number: usize| -> Res<PathBuf> {
         let to = dir.join(if number == 0 { format!("{name}.{ending}") } else { format!("{name} ({number}).{ending}") });
         let to = crate::commands::files::free_name(&to);

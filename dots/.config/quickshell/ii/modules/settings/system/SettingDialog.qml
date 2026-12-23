@@ -19,6 +19,8 @@ Popup {
     property string error
     property bool showAccept: true
     property bool showCancel: true
+    /** What its button does instead of closing, in those with several steps. */
+    property var back: null
     property real dialogWidth: 440
     default property alias fields: fieldColumn.data
 
@@ -127,7 +129,7 @@ Popup {
                 visible: root.showCancel
                 buttonText: root.cancelText
                 enabled: !root.busy
-                onClicked: root.close()
+                onClicked: root.back ? root.back() : root.close()
             }
             SettingButton {
                 visible: root.showAccept
