@@ -15,14 +15,31 @@ liminal
 liminal-os
 sddm
 firefox
-kate
+firefox-i18n-es-es
+firefox-i18n-es-mx
+gnome-text-editor
+papers
+haruna
+elisa
 ark
-gwenview
+unrar
+gnome-disk-utility
+libavif
+# Imprimir, escanear, cortafuegos y copias de seguridad
+cups
+cups-pk-helper
+ipp-usb
+nss-mdns
+sane
+sane-airscan
+firewalld
+restic
 # Gráficos y sonido
 mesa
 vulkan-radeon
 vulkan-intel
 vulkan-icd-loader
+intel-media-driver
 pipewire-alsa
 pipewire-jack
 # Red

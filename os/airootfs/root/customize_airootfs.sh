@@ -7,7 +7,11 @@ locale-gen
 # Sin hora local, systemd-firstboot se para a preguntar en cada arranque.
 ln -sf /usr/share/zoneinfo/UTC /etc/localtime
 passwd -l root
-systemctl enable NetworkManager bluetooth sddm pacman-init qemu-guest-agent
+systemctl enable NetworkManager bluetooth sddm pacman-init qemu-guest-agent avahi-daemon cups.socket firewalld
+# Entrada cerrada salvo lo que permite /usr/lib/firewalld/zones/liminal.xml.
+sed -i 's/^DefaultZone=.*/DefaultZone=liminal/' /etc/firewalld/firewalld.conf
+# Los nombres «.local» de impresoras y otros equipos.
+sed -i '/^hosts:/s/ resolve/ mdns_minimal [NOTFOUND=return] resolve/' /etc/nsswitch.conf
 systemctl set-default graphical.target
 
 # El de Arch viene con todos los servidores comentados.
@@ -47,6 +51,6 @@ end)
 EXECS
 # El dock aparece al cerrar la ventana, con el instalador el primero (su lanzador es del paquete liminal-setup).
 cat > "$home/.config/illogical-impulse/config.json" <<'CONFIG'
-{"dock": {"enable": true, "hoverToReveal": false, "monochromeIcons": false, "pinnedApps": ["liminal-setup", "firefox", "org.kde.dolphin", "kitty"]}}
+{"dock": {"enable": true, "hoverToReveal": false, "monochromeIcons": false, "pinnedApps": ["liminal-setup", "firefox", "liminal-archivos", "kitty"]}}
 CONFIG
 chown -R liminal: "$home"

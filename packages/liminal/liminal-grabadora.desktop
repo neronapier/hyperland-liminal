@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Sound Recorder
+Name[es]=Grabadora
+GenericName=Sound Recorder
+GenericName[es]=Grabadora de sonido
+Comment=Record with the microphone
+Comment[es]=Graba con el micrófono
+Keywords=voice;microphone;audio;
+Keywords[es]=voz;micrófono;audio;nota;
+Exec=liminal recorder
+Icon=liminal-grabadora
+Terminal=false
+Categories=AudioVideo;Audio;Recorder;
+StartupWMClass=liminal-grabadora

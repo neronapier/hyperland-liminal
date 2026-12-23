@@ -21,7 +21,7 @@ pub struct Group {
     packages: &'static [&'static str],
 }
 
-pub const GROUPS: [Group; 5] = [
+pub const GROUPS: [Group; 6] = [
     Group {
         key: "office",
         name: ("Oficina", "Office"),
@@ -40,6 +40,13 @@ pub const GROUPS: [Group; 5] = [
         packages: &["thunderbird"],
     },
     Group {
+        key: "books",
+        name: ("Libros", "Books"),
+        about: ("Lectura de libros electrónicos EPUB con Foliate", "Reading of EPUB books with Foliate"),
+        size: 190,
+        packages: &["foliate"],
+    },
+    Group {
         key: "images",
         name: ("Imagen", "Images"),
         about: ("Retoque con GIMP y dibujo con Inkscape", "Photo editing with GIMP and drawing with Inkscape"),
@@ -56,9 +63,9 @@ pub const GROUPS: [Group; 5] = [
     Group {
         key: "develop",
         name: ("Programación", "Development"),
-        about: ("Compiladores, Git y herramientas básicas", "Compilers, Git and basic tools"),
-        size: 400,
-        packages: &["base-devel", "git"],
+        about: ("Compiladores, Git y el editor Kate", "Compilers, Git and the Kate editor"),
+        size: 440,
+        packages: &["base-devel", "git", "kate"],
     },
 ];
 

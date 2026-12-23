@@ -17,7 +17,7 @@ Rectangle {
 
     function show(text, failed, action, run) {
         root.text = text;
-        root.failed = failed;
+        root.failed = failed ?? false;
         root.action = action ?? "";
         root.run = run ?? null;
         root.shown = true;

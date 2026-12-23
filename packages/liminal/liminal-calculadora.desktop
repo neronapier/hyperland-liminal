@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Calculator
+Name[es]=Calculadora
+GenericName=Calculator
+GenericName[es]=Calculadora
+Comment=Solve sums
+Comment[es]=Resuelve cuentas
+Keywords=sum;math;add;
+Keywords[es]=cuenta;sumar;matemáticas;
+Exec=liminal calculator
+Icon=liminal-calculadora
+Terminal=false
+Categories=Utility;Calculator;
+StartupWMClass=liminal-calculadora
