@@ -18,13 +18,17 @@ Si el servidor propio no responde, las actualizaciones de Arch siguen llegando.
 Quien tenga esta clave puede instalar lo que quiera en todos los equipos. Se crea en un equipo de confianza, con contraseña, y
 no se guarda nunca en el repositorio, en el servidor ni en un servicio de compilación.
 
-1. La clave principal, que solo sirve para certificar, y una subclave para firmar cada día:
+1. La clave principal, que solo sirve para certificar, y dos subclaves: una para firmar cada día y otra de reserva, que solo se
+   guarda en las copias. Los equipos conocen las dos desde el principio, y así se puede cambiar de una a otra en cualquier momento:
 
    ```bash
    gpg --quick-generate-key "Liminal OS (paquetes)" ed25519 cert 5y
    gpg --list-keys --with-colons "Liminal OS (paquetes)" | awk -F: '/^fpr/ {print $10; exit}'   # la huella
-   gpg --quick-add-key <huella> ed25519 sign 2y
+   gpg --quick-add-key <huella> ed25519 sign 2y   # la de cada día
+   gpg --quick-add-key <huella> ed25519 sign 5y   # la de reserva
    ```
+
+   Con varias, gpg firma con la más nueva: para elegir otra se pone su huella acabada en `!` en `--local-user` y en `--key`.
 
 2. Copia de seguridad en dos memorias USB guardadas en sitios distintos. El certificado de revocación permite anular la clave
    aunque se pierda:
@@ -73,6 +77,8 @@ pacman no vuelve a bajar una versión que ya tiene.
   a exportar `liminal.gpg`, se sube `pkgver` de `liminal-keyring` y se publica **antes** de que caduque. Un equipo que se
   actualice después pedirá confirmar una firma que no conoce.
 - **Se ha perdido la subclave o alguien la tiene**: se revoca con la principal (`gpg --edit-key <huella>`, `key 1`, `revkey`), se
-  crea otra con `--quick-add-key` y se publica `liminal-keyring` igual que antes.
+  añade otra de reserva y se publica `liminal-keyring` firmado con la de reserva **que los equipos ya conocen**. Firmado con una
+  recién creada, los equipos rechazan la lista entera, `liminal-keyring` incluido, y dejan de recibir versiones propias sin
+  avisar: solo se arregla a mano en cada uno.
 - **Se ha perdido la principal**: se crea una clave nueva, se publica `liminal-keyring` con las dos firmado todavía con la
   antigua y, en la versión siguiente, la huella antigua pasa a `liminal-revoked`.
