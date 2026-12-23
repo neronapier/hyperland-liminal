@@ -28,6 +28,16 @@ function workspace_in_group(i)
     return newVal
 end
 
+-- Also the bar uses it
+function toggle_scratchpad()
+    hl.dispatch(hl.dsp.workspace.toggle_special("special"))
+    local window, current = hl.get_active_window(), hl.get_active_workspace().id
+    if hl.get_active_special_workspace() or current < 1 or not (window and window.workspace.special) then return end
+    -- If there is nothing below, Hyprland leaves the keyboard in the window it has just hidden: only leaving the workspace takes it away
+    hl.dispatch(hl.dsp.focus({ workspace = "emptynm" }))
+    hl.dispatch(hl.dsp.focus({ workspace = current }))
+end
+
 -- custom/variables.lua may still name the launcher script that `liminal launch` replaced
 function migrate_app_variables()
     for _, name in ipairs({ "terminal", "fileManager", "browser", "codeEditor", "officeSoftware", "textEditor", "volumeMixer", "settingsApp", "taskManager" }) do
