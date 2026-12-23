@@ -35,6 +35,11 @@ Item {
         property string detail
         property bool active: false
         property bool marked: false
+        onActiveChanged: if (active) {
+            list.activeEntry = entry;
+            Qt.callLater(list.showCurrent);
+        }
+        Component.onCompleted: activeChanged()
         Layout.fillWidth: true
         implicitHeight: entry.detail.length > 0 ? 48 : 40
         activeFocusOnTab: true
@@ -130,12 +135,18 @@ Item {
             clip: true
             contentHeight: column.implicitHeight + 12
             readonly property Item focused: Window.activeFocusItem
-            onFocusedChanged: {
-                if (!focused || !(focused instanceof Button)) return;
-                const y = focused.mapToItem(contentItem, 0, 0).y;
+            onFocusedChanged: if (focused instanceof Button) show(focused)
+            // The page can also be opened from outside, or when the window is short.
+            onHeightChanged: Qt.callLater(showCurrent)
+            function showCurrent() {
+                if (activeEntry) show(activeEntry);
+            }
+            property Item activeEntry: null
+            function show(item: Item) {
+                const y = item.mapToItem(contentItem, 0, 0).y;
                 if (y < 0 || y > contentHeight) return;
                 if (y < contentY) contentY = Math.max(0, y - 8);
-                else if (y + focused.height > contentY + height) contentY = Math.max(0, Math.min(contentHeight - height, y + focused.height - height + 8));
+                else if (y + item.height > contentY + height) contentY = Math.max(0, Math.min(contentHeight - height, y + item.height - height + 8));
             }
 
             ColumnLayout {
@@ -152,6 +163,7 @@ Item {
                         label: modelData.name
                         detail: modelData.detail
                         marked: index === search.at
+                        onMarkedChanged: if (marked) Qt.callLater(list.show, this)
                         onClicked: root.opened(modelData.page, modelData.section)
                     }
                 }
