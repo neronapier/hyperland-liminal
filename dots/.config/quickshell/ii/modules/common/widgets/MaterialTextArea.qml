@@ -18,6 +18,10 @@ TextArea {
     Material.containerStyle: Material.Filled
     renderType: Text.QtRendering
 
+    // It is a field of a form: Tab goes to the next one instead of being written.
+    Keys.onTabPressed: root.nextItemInFocusChain(true)?.forceActiveFocus(Qt.TabFocusReason)
+    Keys.onBacktabPressed: root.nextItemInFocusChain(false)?.forceActiveFocus(Qt.BacktabFocusReason)
+
     selectedTextColor: Appearance.m3colors.m3onSecondaryContainer
     selectionColor: Appearance.colors.colSecondaryContainer
     placeholderTextColor: Appearance.colors.colSubtext

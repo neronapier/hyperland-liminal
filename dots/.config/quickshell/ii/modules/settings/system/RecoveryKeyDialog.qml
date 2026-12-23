@@ -117,7 +117,6 @@ SettingDialog {
             id: kept
             activeFocusOnTab: true
             Accessible.name: Translation.tr("I have written it down or saved it")
-            FocusRing { radius: height / 2 }
         }
     }
     FileView {

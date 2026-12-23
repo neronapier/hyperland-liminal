@@ -415,7 +415,6 @@ SettingPage {
                 id: auto_
                 activeFocusOnTab: true
                 Accessible.name: Translation.tr("Connect automatically")
-                FocusRing { radius: height / 2 }
             }
         }
         ColumnLayout {
@@ -438,7 +437,6 @@ SettingPage {
                 activeFocusOnTab: true
                 Accessible.name: Translation.tr("IP address by hand")
                 onToggled: options.manual = checked
-                FocusRing { radius: height / 2 }
             }
         }
         SettingField {

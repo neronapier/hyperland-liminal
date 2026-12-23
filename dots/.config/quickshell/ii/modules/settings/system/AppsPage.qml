@@ -116,7 +116,6 @@ SettingPage {
                     activeFocusOnTab: true
                     Accessible.name: entry.modelData.name
                     onToggled: change.ask(["liminal", "system", "startup", "set", entry.modelData.id, checked ? "on" : "off"])
-                    FocusRing { radius: height / 2 }
                 }
             }
         }

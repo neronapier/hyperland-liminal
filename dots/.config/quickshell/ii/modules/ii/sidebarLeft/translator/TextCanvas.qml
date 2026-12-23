@@ -42,6 +42,8 @@ Rectangle {
                 padding: 15
                 background: null
                 onTextChanged: root.inputTextChanged()
+                Keys.onTabPressed: inputTextArea.nextItemInFocusChain(true)?.forceActiveFocus(Qt.TabFocusReason)
+                Keys.onBacktabPressed: inputTextArea.nextItemInFocusChain(false)?.forceActiveFocus(Qt.BacktabFocusReason)
             }
         }
 
