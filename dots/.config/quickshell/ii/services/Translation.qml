@@ -22,7 +22,7 @@ Singleton {
     property bool ready: false
     Timer {
         running: !root.ready
-        interval: 1000
+        interval: 6000 // Only if something fails: from a USB drive the first reading takes more than a second
         onTriggered: root.ready = true
     }
     property string translationKeepSuffix: "/*keep*/"
