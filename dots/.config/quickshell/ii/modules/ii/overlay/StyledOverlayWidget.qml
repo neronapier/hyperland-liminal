@@ -6,6 +6,7 @@ import Qt5Compat.GraphicalEffects
 import qs
 import qs.modules.common
 import qs.modules.common.functions
+import qs.services
 import qs.modules.common.widgets
 import qs.modules.common.widgets.widgetCanvas
 
@@ -30,7 +31,7 @@ AbstractOverlayWidget {
     required property var modelData
     readonly property string identifier: modelData.identifier
     readonly property string materialSymbol: modelData.materialSymbol ?? "widgets"
-    property string title: identifier.replace(/([A-Z])/g, " $1").replace(/^./, function(str){ return str.toUpperCase(); })
+    property string title: modelData.name
     property var persistentStateEntry: Persistent.states.overlay[identifier]
     property real radius: Appearance.rounding.windowRounding
     property real minimumWidth: contentItem.implicitWidth
@@ -74,8 +75,11 @@ AbstractOverlayWidget {
     }
 
     // Positioning & sizing
-    x: Math.round(persistentStateEntry.x) // Round or it'll be blurry
-    y: Math.round(persistentStateEntry.y) // Round or it'll be blurry
+    function inside(position, size, available) {
+        return Math.round(Math.max(0, Math.min(position, available - size))); // Round or it'll be blurry
+    }
+    x: inside(persistentStateEntry.x, width, parent?.width ?? 0)
+    y: inside(persistentStateEntry.y, height, parent?.height ?? 0)
     pinned: persistentStateEntry.pinned
     clickthrough: persistentStateEntry.clickthrough
     drag {
@@ -257,7 +261,7 @@ AbstractOverlayWidget {
                         materialSymbol: "recenter"
                         onClicked: root.center()
                         StyledToolTip {
-                            text: "Center"
+                            text: Translation.tr("Move to the center")
                         }
                     }
 
@@ -267,7 +271,7 @@ AbstractOverlayWidget {
                         toggled: !root.clickthrough
                         onClicked: root.toggleClickthrough()
                         StyledToolTip {
-                            text: "Clickable when pinned"
+                            text: Translation.tr("Use it with the mouse while pinned")
                         }
                     }
 
@@ -276,7 +280,7 @@ AbstractOverlayWidget {
                         toggled: root.pinned
                         onClicked: root.togglePinned()
                         StyledToolTip {
-                            text: "Pin"
+                            text: Translation.tr("Pin")
                         }
                     }
 
@@ -284,7 +288,7 @@ AbstractOverlayWidget {
                         materialSymbol: "close"
                         onClicked: root.close()
                         StyledToolTip {
-                            text: "Close"
+                            text: Translation.tr("Close")
                         }
                     }
                 }

@@ -40,13 +40,11 @@ LockScreen {
             height: parent.height
             onStatusChanged: {
                 if (status === Image.Ready) {
-                    print("Lock wallpaper loaded");
-                    print(lockSurfaceItem.height);
                     y = -lockSurfaceItem.height;
                     openAnim.restart();
                 }
             }
-            source: Config.options.background.wallpaperPath
+            source: GlobalStates.lockPicture
             fillMode: Image.PreserveAspectCrop
 
             PropertyAnimation {
@@ -142,10 +140,11 @@ LockScreen {
                     rightMargin: 31
                 }
                 IconIndicator {
-                    baseIcon: "wifi-1"
+                    baseIcon: Network.ethernet ? "" : "wifi-1"
                     icon: WIcons.internetIcon
                 }
                 IconIndicator {
+                    visible: Battery.available
                     baseIcon: WIcons.batteryIcon
                     icon: WIcons.batteryLevelIcon
                 }
@@ -282,7 +281,7 @@ LockScreen {
                             anchors.left: parent.left
                             anchors.verticalCenter: parent.verticalCenter
                             visible: passwordInput.text.length === 0
-                            text: Translation.tr("Password")
+                            text: GlobalStates.screenUnlockFailed ? root.context.failureText : Translation.tr("Password")
                             font.pixelSize: Looks.font.pixelSize.large
                             color: Looks.darkColors.fg
                             opacity: 0.8
@@ -309,6 +308,8 @@ LockScreen {
                             root.context.resetClearTimer();
                             // Shortcuts pressed by habit must not type into the password
                             if (event.modifiers & Qt.MetaModifier) event.accepted = true;
+                            // On a slow computer a short press can count as a held key
+                            if (event.isAutoRepeat && event.text >= " " && event.key !== Qt.Key_Delete) event.accepted = true;
                         }
 
                         MouseArea {

@@ -11,6 +11,7 @@ mod bluetooth;
 mod calendar;
 mod displays;
 mod firewall;
+pub mod firmware;
 mod games;
 mod input;
 mod locale;
@@ -38,6 +39,7 @@ pub const TABLES: &[&[Command]] = &[
     apps::COMMANDS,
     storage::COMMANDS,
     firewall::COMMANDS,
+    firmware::COMMANDS,
     backup::COMMANDS,
     printers::COMMANDS,
     scanner::COMMANDS,

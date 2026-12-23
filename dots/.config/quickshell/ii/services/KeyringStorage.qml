@@ -16,6 +16,7 @@ Singleton {
     id: root
 
     signal dataChanged()
+    signal fetched() // Whether it could be read or not
 
     property bool loaded: false
     // Also while the system asks for its password, which may be behind our windows
@@ -137,6 +138,7 @@ Singleton {
             } else {
                 root.locked = true;
             }
+            root.fetched();
         }
     }
     

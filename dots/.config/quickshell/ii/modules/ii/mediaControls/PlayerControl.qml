@@ -166,6 +166,15 @@ Item { // Player instance
                     }
                 }
 
+                MaterialSymbol {
+                    anchors.centerIn: parent
+                    visible: mediaArt.status !== Image.Ready
+                    iconSize: parent.height * 0.45
+                    fill: 1
+                    text: "music_note"
+                    color: blendedColors.colSubtext
+                }
+
                 StyledImage { // Art image
                     id: mediaArt
                     property int size: parent.height
@@ -191,7 +200,7 @@ Item { // Player instance
                     font.pixelSize: Appearance.font.pixelSize.large
                     color: blendedColors.colOnLayer0
                     elide: Text.ElideRight
-                    text: StringUtils.cleanMusicTitle(root.player?.trackTitle) || "Untitled"
+                    text: StringUtils.cleanMusicTitle(root.player?.trackTitle) || Translation.tr("Untitled")
                     animateChange: true
                     animationDistanceX: 6
                     animationDistanceY: 0

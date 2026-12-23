@@ -13,6 +13,7 @@ RippleButton {
     property var keycode: keyData.keycode
     property string shape: keyData.shape
     property bool isShift: Ydotool.shiftKeys.includes(keycode)
+    property bool isAltGr: keycode === 100
     property bool isBackspace: (key.toLowerCase() == "backspace")
     property bool isEnter: (key.toLowerCase() == "enter" || key.toLowerCase() == "return")
     property real baseWidth: 45
@@ -33,7 +34,7 @@ RippleButton {
         "shift": 1,
         "control": 1
     })
-    toggled: isShift ? Ydotool.shiftMode : false
+    toggled: isShift ? Ydotool.shiftMode : isAltGr ? Ydotool.altGr : false
 
     enabled: shape != "empty"
     colBackground: shape == "empty" ? ColorUtils.transparentize(Appearance.colors.colLayer1) : Appearance.colors.colLayer1
@@ -77,6 +78,14 @@ RippleButton {
             if (Ydotool.shiftMode == 1) {
                 Ydotool.releaseShiftKeys()
             }
+            if (Ydotool.altGr) {
+                Ydotool.release(100);
+                Ydotool.altGr = false;
+            }
+        } else if (isAltGr) {
+            if (Ydotool.altGr)
+                Ydotool.release(root.keycode);
+            Ydotool.altGr = !Ydotool.altGr;
         } else if (isShift) {
             if (Ydotool.shiftMode == 1) {
                 if (!capsLockTimer.hasStarted) {
@@ -114,6 +123,7 @@ RippleButton {
         horizontalAlignment: Text.AlignHCenter
         color: root.toggled ? Appearance.m3colors.m3onPrimary : Appearance.colors.colOnLayer1
         text: root.isBackspace ? "backspace" : root.isEnter ? "subdirectory_arrow_left" :
+            Ydotool.altGr ? (root.keyData.labelAlt || root.keyData.label) :
             Ydotool.shiftMode == 2 ? (root.keyData.labelCaps || root.keyData.labelShift || root.keyData.label) :
             Ydotool.shiftMode == 1 ? (root.keyData.labelShift || root.keyData.label) : 
             root.keyData.label

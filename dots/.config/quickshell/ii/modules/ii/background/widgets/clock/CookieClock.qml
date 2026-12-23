@@ -69,6 +69,7 @@ Item {
     FileView {
         id: categoryFileView
         path: Config.ready ? Directories.generatedWallpaperCategoryPath : ""
+        printErrors: false // Only there if the wallpapers are sorted by category
         watchChanges: true
         onFileChanged: reload()
         onLoaded: {

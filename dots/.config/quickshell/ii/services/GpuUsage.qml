@@ -2,6 +2,7 @@ pragma Singleton
 pragma ComponentBehavior: Bound
 
 import qs.modules.common
+import qs.modules.common.functions
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -30,7 +31,7 @@ Singleton {
     readonly property int updateInterval: Config.options?.resources?.updateInterval ?? 3000
 
     function mibToGbString(mib) {
-        return (mib / 1024).toFixed(1) + " GB";
+        return StringUtils.decimal(mib / 1024) + " GB";
     }
 
     function num(s) {

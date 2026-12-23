@@ -16,7 +16,7 @@ StyledImage {
     Layout.alignment: Qt.AlignTop
     sourceSize: Qt.size(32, 32)
     source: Directories.userAvatarPathAccountsService
-    fallbacks: [Directories.userAvatarPathRicersAndWeirdSystems, Directories.userAvatarPathRicersAndWeirdSystems2]
+    fallbacks: [Directories.userAvatarPathRicersAndWeirdSystems, Directories.userAvatarPathRicersAndWeirdSystems2, Quickshell.shellPath("assets/icons/fluent/avatar.svg")]
 
     layer.enabled: true
     layer.effect: OpacityMask {

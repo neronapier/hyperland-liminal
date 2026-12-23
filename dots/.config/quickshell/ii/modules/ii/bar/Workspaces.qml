@@ -307,8 +307,9 @@ ButtonMouseArea {
 
             StyledText {
                 id: specialWsText
+                readonly property string name: wsModel.specialWorkspaceName === "special" ? Translation.tr("Hidden") : (wsModel.specialWorkspaceName || " ")
                 anchors.centerIn: parent
-                text: (!root.vertical ? wsModel.specialWorkspaceName : "S")
+                text: root.vertical ? name[0] : name
                 color: Appearance.colors.colOnPrimary
                 font.pixelSize: root.specialTextSize
             }

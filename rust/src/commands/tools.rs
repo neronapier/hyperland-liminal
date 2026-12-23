@@ -28,8 +28,8 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         name: "view list",
-        args: "<archivo...>",
-        about: "Archivos que recorre el visor: con uno solo, los de su carpeta; en JSON",
+        args: "[archivo...]",
+        about: "Archivos que recorre el visor: con uno solo, los de su carpeta; sin ninguno, los de Imágenes; en JSON",
         run: |a| list(&a.rest),
         ..Command::BASE
     },
@@ -145,8 +145,13 @@ fn real(f: &str) -> PathBuf {
 // ---------------------------------------------------------------- viewer
 
 fn list(all: &[String]) -> Res<i32> {
-    let given: Vec<PathBuf> = all.iter().map(|f| real(f)).collect();
-    let first = &given[0];
+    let mut given: Vec<PathBuf> = all.iter().map(|f| real(f)).collect();
+    if given.is_empty() {
+        given.extend(newest_picture());
+    }
+    let Some(first) = given.first() else {
+        return answer(&json!({ "kind": "image", "index": 0, "files": [] }));
+    };
     if !first.exists() {
         return Err(format!("no existe «{}»", files::uri::name(first)));
     }
@@ -158,6 +163,12 @@ fn list(all: &[String]) -> Res<i32> {
         json!({ "uri": files::uri::of(f), "path": f.to_string_lossy(), "name": files::uri::name(f), "size": size })
     };
     answer(&json!({ "kind": kind, "index": at, "files": shown.iter().map(row).collect::<Vec<_>>() }))
+}
+
+/// The viewer opened by itself starts with the last one of the folder of images.
+fn newest_picture() -> Option<PathBuf> {
+    let files = fs::read_dir(pictures()).ok()?.flatten().map(|f| f.path());
+    files.filter(|f| files::kind_of(f) == "image").max_by_key(|f| fs::metadata(f).and_then(|m| m.modified()).ok())
 }
 
 fn size(file: &Path) -> Res<i32> {

@@ -19,6 +19,7 @@ pub mod launch;
 pub mod music;
 pub mod record;
 pub mod session;
+pub mod share;
 pub mod snip;
 pub mod system;
 pub mod thumbnails;
@@ -39,6 +40,7 @@ const TABLES: &[&[Command]] = &[
     files::COMMANDS,
     tools::COMMANDS,
     record::COMMANDS,
+    share::COMMANDS,
     music::COMMANDS,
     emoji::COMMANDS,
     snip::COMMANDS,

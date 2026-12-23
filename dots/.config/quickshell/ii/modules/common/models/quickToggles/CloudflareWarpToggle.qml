@@ -31,7 +31,7 @@ QuickToggleModel {
                 Quickshell.execDetached(["notify-send", 
                     Translation.tr("Cloudflare WARP"), 
                     Translation.tr("Connection failed. Please inspect manually with the <tt>warp-cli</tt> command")
-                    , "-a", "Shell"
+                    , "-a", "Umbra"
                 ])
             }
         }
@@ -48,7 +48,7 @@ QuickToggleModel {
                 Quickshell.execDetached(["notify-send", 
                     Translation.tr("Cloudflare WARP"), 
                     Translation.tr("Registration failed. Please inspect manually with the <tt>warp-cli</tt> command"),
-                    "-a", "Shell"
+                    "-a", "Umbra"
                 ])
             }
         }

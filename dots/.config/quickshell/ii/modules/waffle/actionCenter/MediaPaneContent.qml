@@ -127,7 +127,7 @@ Rectangle {
         MediaControlButton {
             readonly property bool playing: root.activePlayer?.isPlaying ?? false
             iconName: playing ? "pause" : "play"
-            enabled: (playing && root.activePlayer?.canPause) || (!playing && root.activePlayer?.canPlay)
+            enabled: (playing ? root.activePlayer?.canPause : root.activePlayer?.canPlay) ?? false
             onClicked: root.activePlayer?.togglePlaying()
         }
         MediaControlButton {

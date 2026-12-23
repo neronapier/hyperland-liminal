@@ -57,7 +57,7 @@ Singleton {
             Translation.tr("Low battery"), 
             Translation.tr("Consider plugging in your device"), 
             "-u", "critical",
-            "-a", "Shell",
+            "-a", "Umbra",
             "--hint=int:transient:1",
         ])
 
@@ -71,7 +71,7 @@ Singleton {
             Translation.tr("Critically low battery"), 
             Translation.tr("Please charge!\nAutomatic suspend triggers at %1%").arg(Config.options.battery.suspend), 
             "-u", "critical",
-            "-a", "Shell",
+            "-a", "Umbra",
             "--hint=int:transient:1",
         ]);
 
@@ -90,7 +90,7 @@ Singleton {
             "notify-send",
             Translation.tr("Battery full"),
             Translation.tr("Please unplug the charger"),
-            "-a", "Shell",
+            "-a", "Umbra",
             "--hint=int:transient:1",
         ]);
 
