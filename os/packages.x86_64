@@ -48,6 +48,7 @@ grub
 limine
 ntfsprogs
 parted
+smartmontools
 squashfs-tools
 xfsprogs
 # Máquinas virtuales

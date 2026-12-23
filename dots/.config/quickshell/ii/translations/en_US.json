@@ -717,6 +717,8 @@
   "The installer engine did not answer. Try again, or restart from the USB drive.": "The installer engine did not answer. Try again, or restart from the USB drive.",
   "Getting ready…": "Getting ready…",
   "The installer stopped before finishing.": "The installer stopped before finishing.",
+  "The safest way is to shrink Windows from Windows: open «Disk Management», shrink the volume C: and come back here to use that free space. If you do it here, copy your files first and plug in the computer: a power cut halfway can leave Windows and its files unusable.": "The safest way is to shrink Windows from Windows: open «Disk Management», shrink the volume C: and come back here to use that free space. If you do it here, copy your files first and plug in the computer: a power cut halfway can leave Windows and its files unusable.",
+  "If the power fails while Windows is being shrunk, it can be lost with all its files. Continue only if you have a copy.": "If the power fails while Windows is being shrunk, it can be lost with all its files. Continue only if you have a copy.",
   "The disk has changed. Go back and choose again what to do with it.": "The disk has changed. Go back and choose again what to do with it.",
   "Swap": "Swap",
   "Boot": "Boot",

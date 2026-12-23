@@ -226,6 +226,13 @@ Item {
 
         Item { Layout.fillHeight: true }
 
+        Hint {
+            Layout.fillWidth: true
+            visible: Setup.shrinksWindows
+            kind: "warn"
+            text: Translation.tr("The safest way is to shrink Windows from Windows: open «Disk Management», shrink the volume C: and come back here to use that free space. If you do it here, copy your files first and plug in the computer: a power cut halfway can leave Windows and its files unusable.")
+            textColor: Appearance.colors.colOnSurface
+        }
         EncryptRow {
             Layout.fillWidth: true
             visible: Setup.mode !== "" && Setup.mode !== "manual"
@@ -274,7 +281,7 @@ Item {
         }
         ColumnLayout {
             Layout.leftMargin: 72
-            Layout.minimumHeight: 20 // Always there, so that nothing moves when a warning comes
+            Layout.minimumHeight: Setup.shrinksWindows ? 0 : 20 // Always there, so that nothing moves when a warning comes
             visible: Setup.mode !== "" && Setup.mode !== "manual"
             spacing: 4
             Hint {
@@ -287,7 +294,8 @@ Item {
                 readonly property var all: (Setup.planned?.warnings ?? []).slice(Setup.info?.secureBoot ? 1 : 0)
                 Layout.fillWidth: true
                 kind: "warn"
-                text: all.length > 1 ? `${all[0]} ${Translation.tr("(%1 more in the summary)").arg(all.length - 1)}` : all[0] ?? ""
+                text: Setup.shrinksWindows ? "" // Said above, and there is no room for both
+                    : all.length > 1 ? `${all[0]} ${Translation.tr("(%1 more in the summary)").arg(all.length - 1)}` : all[0] ?? ""
             }
         }
     }

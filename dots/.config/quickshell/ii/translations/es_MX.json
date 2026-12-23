@@ -861,6 +861,8 @@
   "The installer engine did not answer. Try again, or restart from the USB drive.": "El motor del instalador no respondió. Reinténtalo, o reinicia desde la memoria USB.",
   "Getting ready…": "Preparando…",
   "The installer stopped before finishing.": "El instalador se detuvo antes de terminar.",
+  "The safest way is to shrink Windows from Windows: open «Disk Management», shrink the volume C: and come back here to use that free space. If you do it here, copy your files first and plug in the computer: a power cut halfway can leave Windows and its files unusable.": "Lo más seguro es encoger Windows desde Windows: abre «Administración de discos», reduce el volumen C: y vuelve aquí para usar ese espacio libre. Si lo haces aquí, copia antes tus archivos y enchufa el equipo: un corte de luz a mitad puede dejar inservibles Windows y sus archivos.",
+  "If the power fails while Windows is being shrunk, it can be lost with all its files. Continue only if you have a copy.": "Si se va la luz mientras se encoge Windows, se puede perder con todos sus archivos. Sigue solo si tienes una copia.",
   "The disk has changed. Go back and choose again what to do with it.": "El disco ha cambiado. Vuelve atrás y elige de nuevo qué hacer con él.",
   "Boot": "Arranque",
   "Disk": "Disco",

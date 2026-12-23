@@ -126,6 +126,23 @@ fn word(s: &str, max: usize, extra: &str) -> bool {
     !s.is_empty() && s.len() <= max && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || extra.contains(c))
 }
 
+/// Being interrupted halfway, or a disk that fails, can cost everything in the partition.
+fn can_shrink(disk: &str) -> Res {
+    if data::on_battery() {
+        return Err(t(
+            "el equipo funciona con batería: enchúfalo antes de encoger una partición",
+            "the computer is running on battery: plug it in before shrinking a partition",
+        ));
+    }
+    if data::disk_healthy(disk) == Some(false) {
+        return Err(t(
+            &format!("{disk} avisa de que está fallando: no se encoge nada en él. Copia tus archivos cuanto antes."),
+            &format!("{disk} says that it is failing: nothing is shrunk in it. Copy your files as soon as possible."),
+        ));
+    }
+    Ok(())
+}
+
 impl Answers {
     /// Everything that does not depend on the machine.
     fn check_text(&self, taken: &str) -> Res {
@@ -242,7 +259,11 @@ impl Answers {
             ));
         }
         let all = disks::list()?;
-        Ok((Layout::build(self, self.pick(&all)?)?, all))
+        let layout = Layout::build(self, self.pick(&all)?)?;
+        if layout.slots.iter().any(|s| s.shrunk().is_some()) {
+            can_shrink(&layout.disk.path)?;
+        }
+        Ok((layout, all))
     }
 
     fn pick<'a>(&self, disks: &'a [Disk]) -> Res<&'a Disk> {
