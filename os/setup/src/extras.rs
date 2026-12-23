@@ -1,5 +1,5 @@
 //! Programs that are not in the image: drivers, games and the groups the user ticks. Everything here is optional:
-//! by the time it runs, the system already starts, and a failure is only a warning.
+//! by the time it runs, the system is complete, and a failure is only a warning.
 use crate::{
     Res,
     answers::Answers,
@@ -18,7 +18,9 @@ pub struct Group {
     pub key: &'static str,
     name: (&'static str, &'static str),
     about: (&'static str, &'static str),
-    /// Installed, in MiB; approximate.
+    /// In MiB, with what the image does not bring of what they need. They change with every version: they are only a guide.
+    download: u64,
+    /// Once installed.
     size: u64,
     packages: &'static [&'static str],
 }
@@ -31,42 +33,48 @@ pub const GROUPS: [Group; 6] = [
             "Documentos, hojas de cálculo y presentaciones con LibreOffice",
             "Documents, spreadsheets and slides with LibreOffice",
         ),
-        size: 620,
+        download: 172,
+        size: 600,
         packages: &["libreoffice-fresh"],
     },
     Group {
         key: "mail",
         name: ("Correo", "Mail"),
         about: ("Correo y calendario con Thunderbird", "Mail and calendar with Thunderbird"),
-        size: 250,
+        download: 91,
+        size: 334,
         packages: &["thunderbird"],
     },
     Group {
         key: "books",
         name: ("Libros", "Books"),
         about: ("Lectura de libros electrónicos EPUB con Foliate", "Reading of EPUB books with Foliate"),
-        size: 190,
+        download: 58,
+        size: 233,
         packages: &["foliate"],
     },
     Group {
         key: "images",
         name: ("Imagen", "Images"),
         about: ("Retoque con GIMP y dibujo con Inkscape", "Photo editing with GIMP and drawing with Inkscape"),
-        size: 550,
+        download: 99,
+        size: 664,
         packages: &["gimp", "inkscape"],
     },
     Group {
         key: "video",
         name: ("Vídeo", "Video"),
         about: ("Montaje con Kdenlive y grabación con OBS", "Editing with Kdenlive and recording with OBS"),
-        size: 700,
+        download: 298,
+        size: 973,
         packages: &["kdenlive", "obs-studio"],
     },
     Group {
         key: "develop",
         name: ("Programación", "Development"),
         about: ("Compiladores, Git y el editor Kate", "Compilers, Git and the Kate editor"),
-        size: 440,
+        download: 109,
+        size: 473,
         packages: &["base-devel", "git", "kate"],
     },
 ];
@@ -74,8 +82,15 @@ pub const GROUPS: [Group; 6] = [
 impl Group {
     pub fn json(&self) -> Value {
         let pick = |p: (&'static str, &'static str)| if ui::english() { p.1 } else { p.0 };
-        json!({ "key": self.key, "name": pick(self.name), "about": pick(self.about), "size": self.size << 20, "default": false })
+        let (download, size) = (self.download << 20, self.size << 20);
+        json!({ "key": self.key, "name": pick(self.name), "about": pick(self.about), "download": download, "size": size, "default": false })
     }
+}
+
+/// The same for what is not in a group.
+pub fn sizes() -> Value {
+    let one = |download: u64, size: u64| json!({ "download": download << 20, "size": size << 20 });
+    json!({ "nvidia": one(558, 1961), "games": one(166, 609), "letters": one(188, 298) })
 }
 
 pub fn wanted(a: &Answers) -> bool {

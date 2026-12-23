@@ -365,6 +365,7 @@ pub fn data() -> Res<Value> {
         "gpus": gpus(),
         "taken": taken_names(),
         "packages": extras::GROUPS.iter().map(extras::Group::json).collect::<Vec<_>>(),
+        "sizes": extras::sizes(),
     }))
 }
 

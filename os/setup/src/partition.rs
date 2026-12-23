@@ -1,6 +1,6 @@
 //! Writes in the disk what `layout` worked out, and mounts it.
 use crate::{
-    Res,
+    Res, boot,
     disks::{self, Disk, Table},
     layout::{Layout, Slot, Use},
     probe,
@@ -10,7 +10,7 @@ use crate::{
 use std::{fs, os::unix::fs::OpenOptionsExt};
 
 pub const ROOT: &str = "/run/liminal-setup/root";
-const WORK: &str = "/run/liminal-setup/work";
+pub const WORK: &str = "/run/liminal-setup/work";
 /// Subvolumes and where they go. The snapshots of `/` then leave out logs and downloaded packages.
 const VOLUMES: [(&str, &str); 4] = [("@", "/"), ("@home", "/home"), ("@log", "/var/log"), ("@pkg", "/var/cache/pacman/pkg")];
 
@@ -184,19 +184,29 @@ fn mapper(mount: &str) -> String {
 /// Formats what has to be formatted. The first is `/`, and the others are after the folder that contains them.
 pub fn format(l: &Layout, password: &str) -> Res<Vec<Volume>> {
     let mut v = vec![];
-    let all = l.uses().count() as f64;
-    for (i, (s, used)) in l.uses().enumerate() {
+    // What there was at the same place of the disk before could pass for the content of a new partition.
+    for (s, _) in l.uses().filter(|(_, u)| u.format) {
+        cmd("wipefs", &["-af", &s.path])?;
+    }
+    // The boot partition first: from then on, whoever starts the disk is told that the installation did not end.
+    let boot = |s: &Slot| l.esp().is_some_and(|(e, _)| e.path == s.path);
+    let mut uses: Vec<_> = l.uses().enumerate().collect();
+    uses.sort_by_key(|(_, (s, _))| !boot(s));
+    let all = uses.len() as f64;
+    for (done, (i, (s, used))) in uses.into_iter().enumerate() {
         let mut volume = Volume { device: s.path.clone(), partition: s.path.clone(), used: used.clone(), mapper: String::new() };
         if used.format {
-            cmd("wipefs", &["-af", &s.path])?;
             if used.encrypt {
                 volume.mapper = if used.mount.is_empty() { format!("liminal-{i}") } else { mapper(&used.mount) };
                 encrypt(&mut volume, password)?;
             }
             make(used, &volume.device)?;
+            if boot(s) {
+                boot::warn_unfinished(&volume.device)?;
+            }
         }
         v.push(volume);
-        progress(0.1 + 0.6 * (i + 1) as f64 / all);
+        progress(0.1 + 0.6 * (done + 1) as f64 / all);
     }
     cmd("udevadm", &["settle", "--timeout=30"])?;
     v.sort_by_key(|v| (!v.used.mount.starts_with('/'), v.used.mount.trim_end_matches('/').matches('/').count()));

@@ -1,5 +1,8 @@
 //! What makes the computer start: the kernel in its place, and one of the three boot loaders.
 //!
+//! A new boot partition starts saying that the installation did not end, and goes on like that until all the rest is written in
+//! the disk. In one that is shared with other systems, ours is not in the menu of the firmware until then.
+//!
 //! The menus only name `vmlinuz-linux` and `initramfs-linux.img`, which pacman replaces when it updates the kernel, so they never change.
 use crate::{
     Res,
@@ -8,11 +11,14 @@ use crate::{
     disks::{Disk, Part},
     install::{inside, put},
     layout::Layout,
-    partition::{ROOT, Volume, crypttab, fstab, uuid},
-    sys::{cmd, log},
+    partition::{ROOT, Volume, WORK, crypttab, fstab, uuid},
+    sys::{cmd, log, replace, write},
     ui::{progress, t, warn},
 };
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 const LIMINE: &str = "/usr/share/limine/BOOTX64.EFI";
 const SYSTEMD: &str = "/usr/lib/systemd/boot/efi/systemd-bootx64.efi";
@@ -33,6 +39,13 @@ const GRUB_CHATTER: [&str; 2] = [r#"/^[[:space:]]*echo[[:space:]].$(echo "$messa
 /// The only text of the menu that GRUB does not translate.
 const GRUB_FIRMWARE: [&str; 2] =
     [r#"s/^LABEL="UEFI Firmware Settings"$/LABEL="Configuración del equipo (UEFI)"/"#, "/etc/grub.d/30_uefi-firmware"];
+
+/// In the system, until the installation ends.
+pub const UNFINISHED: &str = "etc/liminal-setup.pendiente";
+/// The same, in a boot partition that is shared: what has these names is of the installation that was cut.
+pub const PENDING: &str = "EFI/liminal/pendiente";
+/// First line of the menu that says it.
+pub const NOTICE: &str = "# liminal: instalacion sin terminar\n";
 
 /// The boot loaders that the image brings, the default one first.
 pub fn available() -> Vec<&'static str> {
@@ -61,6 +74,12 @@ fn windows(l: &Layout, disks: &[Disk]) -> Option<Windows> {
         let partition = d.layout.rows.iter().find(|r| r.path == p.path)?.field("uuid").to_lowercase();
         Some(Windows { path: p.path.clone(), partition, files: uuid(&p.path).ok()? })
     })
+}
+
+/// A file of the new system.
+fn installed(path: &str) -> Res<Vec<u8>> {
+    let file = Path::new(ROOT).join(path.trim_start_matches('/'));
+    fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))
 }
 
 fn inside_exists(path: &str) -> bool {
@@ -122,7 +141,60 @@ pub fn kernel(l: &Layout, volumes: &[Volume]) -> Res {
     Ok(())
 }
 
-pub fn loader(a: &Answers, l: &Layout, volumes: &[Volume], disks: &[Disk]) -> Res {
+/// A menu that only says what has happened. Without accents: the letters of the menu are few.
+pub fn notice(look: &str) -> String {
+    let look = if look.is_empty() { PLAIN } else { look };
+    let title = t("La instalacion de Liminal OS no termino", "The installation of Liminal OS did not end");
+    let what =
+        t("Arranca con el USB de Liminal OS e instalalo otra vez.", "Start from the Liminal OS USB drive and install it again.");
+    // There is nothing to start: choosing it shows the menu again.
+    format!(
+        "{NOTICE}timeout: no\neditor_enabled: no\nterse: yes\n{}\n\n/{title}\n    comment: {what}\n    protocol: efi\n    path: boot():{FALLBACK}\n",
+        look.trim_end()
+    )
+}
+
+/// The look of Limine's menu: its options, and the images it uses go to the partition. `from`: the system that has them.
+fn limine_look(from: &Path, esp: &Path) -> Res<String> {
+    let mut look = String::new();
+    for f in fs::read_dir(from.join(LIMINE_THEME)).into_iter().flatten().flatten().filter(|f| f.path().is_file()) {
+        let content = fs::read(f.path()).map_err(|e| format!("{}: {e}", f.path().display()))?;
+        if f.file_name() == "limine.conf" {
+            look = String::from_utf8_lossy(&content).into_owned();
+        } else {
+            replace(&esp.join("liminal").join(f.file_name()), &content)?;
+        }
+    }
+    Ok(look)
+}
+
+/// Whoever starts a disk with half an installation is told so, whatever boot loader was chosen.
+pub fn warn_unfinished(device: &str) -> Res {
+    let Ok(limine) = fs::read(LIMINE) else { return Ok(()) };
+    let esp = Path::new(WORK);
+    cmd("mount", &["--mkdir", "-t", "vfat", device, WORK])?;
+    let put = || {
+        // The notice first: it is also what tells that nobody needs this partition.
+        replace(&esp.join("limine.conf"), notice("").as_bytes())?;
+        replace(&esp.join(FALLBACK.trim_start_matches('/')), &limine)?;
+        let look = limine_look(Path::new("/"), esp)?;
+        replace(&esp.join("limine.conf"), notice(&look).as_bytes())
+    };
+    let done = put();
+    done.and(cmd("umount", &[WORK]).map(drop))
+}
+
+/// Everything is mounted and nothing has been copied yet.
+pub fn begin(l: &Layout) -> Res {
+    write(&Path::new(ROOT).join(UNFINISHED), "")?;
+    match l.esp() {
+        Some((_, used)) if !used.format => write(&Path::new(ROOT).join(used.mount.trim_start_matches('/')).join(PENDING), ""),
+        _ => Ok(()),
+    }
+}
+
+/// Everything but what makes the computer choose it, which is for `Loader::finish`.
+pub fn loader(a: &Answers, l: &Layout, volumes: &[Volume], disks: &[Disk]) -> Res<Loader> {
     let (slot, used) = l.esp().ok_or("ESP")?;
     let windows = windows(l, disks);
     let ours = used.format;
@@ -137,19 +209,58 @@ pub fn loader(a: &Answers, l: &Layout, volumes: &[Volume], disks: &[Disk]) -> Re
         ours,
         esp_path: slot.path.clone(),
     };
-    let app = match a.bootloader.as_str() {
+    match a.bootloader.as_str() {
         "limine" => menu.limine()?,
         "systemd-boot" => menu.systemd()?,
         "grub" => menu.grub()?,
         b => return Err(b.to_owned()),
-    };
-    if !Path::new(ROOT).join(&menu.esp).join(app.trim_start_matches('/')).is_file() {
-        return Err(t("no se ha podido instalar el gestor de arranque", "the boot loader could not be installed"));
     }
-    if let Err(e) = register(l, &slot.path, &app) {
+    Ok(Loader { menu, name: a.bootloader.clone(), layout: l.clone() })
+}
+
+/// One that is ready but that does not start by itself yet.
+pub struct Loader {
+    menu: Menu,
+    name: String,
+    layout: Layout,
+}
+
+impl Loader {
+    pub fn finish(self) -> Res {
+        let esp = Path::new(ROOT).join(&self.menu.esp);
+        // Complete in the disk before there is something that starts it.
+        cmd::<&str>("sync", &[])?;
+        let app = match self.name.as_str() {
+            "limine" => self.menu.start_limine()?,
+            "systemd-boot" => self.menu.start_systemd()?,
+            _ => self.menu.start_grub()?,
+        };
+        if !esp.join(app.trim_start_matches('/')).is_file() {
+            return Err(t("no se ha podido instalar el gestor de arranque", "the boot loader could not be installed"));
+        }
+        if self.menu.ours && self.name != "limine" {
+            // The notice, which nobody reads any more.
+            let _ = fs::remove_file(esp.join("limine.conf"));
+            let _ = fs::remove_dir_all(esp.join("liminal"));
+        }
+        cmd::<&str>("sync", &[])?;
+        enter(&self.layout, &self.menu, app)?;
+        for mark in [Path::new(ROOT).join(UNFINISHED), esp.join(PENDING)] {
+            match fs::remove_file(&mark) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{}: {e}", mark.display())),
+                _ => {}
+            }
+        }
+        cmd::<&str>("sync", &[]).map(drop)
+    }
+}
+
+/// In the menu of the firmware. If it does not let itself be written, a disk of ours still starts by its usual place.
+fn enter(l: &Layout, menu: &Menu, app: &str) -> Res {
+    if let Err(e) = register(l, &menu.esp_path, app) {
         log(&e);
         let disk = &l.disk.path;
-        if ours {
+        if menu.ours {
             warn(t(
                 &format!(
                     "El equipo no ha guardado la entrada de arranque. Si no arranca Liminal OS, elige el disco {disk} en el menú de arranque del equipo."
@@ -165,7 +276,7 @@ pub fn loader(a: &Answers, l: &Layout, volumes: &[Volume], disks: &[Disk]) -> Re
             ));
         }
     }
-    cmd("sync", &["-f", ROOT]).map(drop)
+    Ok(())
 }
 
 struct Menu {
@@ -182,6 +293,9 @@ struct Menu {
 
 /// Look of Limine's menu when the image has no theme.
 const PLAIN: &str = "interface_branding:\ninterface_help_hidden: yes\ninterface_help_colour: 8f918c\nterm_font_scale: 2x2\nterm_palette: 141413;ffb4ab;b9ccb4;c8c8a9;a2ced9;d3bfe6;a2ced9;c6c7c1\nterm_background: 00141413\nterm_foreground: e4e2dd\n";
+
+/// Where `grub-install` leaves its loader.
+const GRUB_OWN: &str = "/EFI/liminal/grubx64.efi";
 
 /// The place where any firmware looks, even without an entry.
 const FALLBACK: &str = "/EFI/BOOT/BOOTX64.EFI";
@@ -200,26 +314,29 @@ impl Menu {
         format!("{}/{}", self.esp, path.trim_start_matches('/'))
     }
 
-    fn limine(&self) -> Res<String> {
-        let (app, conf) =
-            if self.ours { (FALLBACK, "/limine.conf") } else { ("/EFI/liminal/BOOTX64.EFI", "/EFI/liminal/limine.conf") };
-        let copy = ["-Dm644", LIMINE, &format!("/{}", self.at(app))];
-        inside("install", &copy)?;
+    /// In the installed system, from the root.
+    fn file(&self, path: &str) -> PathBuf {
+        Path::new(ROOT).join(self.at(path))
+    }
+
+    /// Its loader and its menu.
+    fn limine_places(&self) -> (&'static str, &'static str) {
+        if self.ours { (FALLBACK, "/limine.conf") } else { ("/EFI/liminal/BOOTX64.EFI", "/EFI/liminal/limine.conf") }
+    }
+
+    fn limine(&self) -> Res {
+        let app = self.limine_places().0;
         // Through a file next to it: a cut never leaves half a loader.
         let update = format!("/usr/bin/liminal root-kernel loader {LIMINE} /{}", self.at(app));
-        hook("90-liminal-limine", LIMINE.trim_start_matches('/'), "", &update)?;
-        let theme = Path::new(ROOT).join(LIMINE_THEME);
-        let mut look = String::new();
-        for f in fs::read_dir(&theme).into_iter().flatten().flatten().filter(|f| f.path().is_file()) {
-            if f.file_name() == "limine.conf" {
-                look = fs::read_to_string(f.path()).map_err(|e| format!("{}: {e}", f.path().display()))?;
-            } else {
-                let to = format!("{ROOT}/{}", self.at(&format!("/liminal/{}", f.file_name().to_string_lossy())));
-                cmd("install", &["-Dm644", &f.path().to_string_lossy(), &to])?;
-            }
-        }
-        put(&self.at(conf), &self.limine_conf(&look))?;
-        Ok(app.into())
+        hook("90-liminal-limine", LIMINE.trim_start_matches('/'), "", &update)
+    }
+
+    fn start_limine(&self) -> Res<&'static str> {
+        let (app, conf) = self.limine_places();
+        replace(&self.file(app), &installed(LIMINE)?)?;
+        let look = limine_look(Path::new(ROOT), &Path::new(ROOT).join(&self.esp))?;
+        replace(&self.file(conf), self.limine_conf(&look).as_bytes())?;
+        Ok(app)
     }
 
     fn limine_conf(&self, look: &str) -> String {
@@ -236,13 +353,17 @@ impl Menu {
         s
     }
 
-    fn systemd(&self) -> Res<String> {
+    fn start_systemd(&self) -> Res<&'static str> {
         let own = "/EFI/systemd/systemd-bootx64.efi";
         if self.ours {
             cmd("bootctl", &["--esp-path", &format!("{ROOT}/{}", self.esp), "--no-variables", "install"])?;
         } else {
-            inside("install", &["-Dm644", SYSTEMD, &format!("/{}", self.at(own))])?;
+            replace(&self.file(own), &installed(SYSTEMD)?)?;
         }
+        Ok(own)
+    }
+
+    fn systemd(&self) -> Res {
         // By itself it lists the Windows of a shared partition, even one that has just been erased.
         let auto = if self.windows.is_some() { "" } else { "auto-entries no\n" };
         put(
@@ -268,15 +389,26 @@ impl Menu {
                 "title Windows\nsort-key 02\nefi /EFI/liminal/shell.efi\noptions -nointerrupt -nomap -noversion -delay 0\n",
             )?;
         }
-        inside("systemctl", &["enable", "systemd-boot-update"])?;
-        Ok(own.into())
+        inside("systemctl", &["enable", "systemd-boot-update"]).map(drop)
     }
 
-    fn grub(&self) -> Res<String> {
+    /// `grub-install` writes its loader over the one there is. That one goes where the firmware looks when it is complete, now and
+    /// in each update.
+    fn start_grub(&self) -> Res<&'static str> {
+        if !self.ours {
+            return Ok(GRUB_OWN);
+        }
+        let own = self.file(GRUB_OWN);
+        let content = fs::read(&own).map_err(|e| format!("{}: {e}", own.display()))?;
+        replace(&self.file(FALLBACK), &content)?;
+        let copy = format!("/usr/bin/liminal root-kernel loader /{} /{}", self.at(GRUB_OWN), self.at(FALLBACK));
+        hook("92-liminal-grub-loader", "usr/bin/grub-install", "", &copy)?;
+        Ok(FALLBACK)
+    }
+
+    fn grub(&self) -> Res {
         let folder = format!("/{}", self.esp);
-        let mut install = vec!["--target=x86_64-efi", "--efi-directory", &folder, "--no-nvram"];
-        // With --removable it goes to the place where any firmware looks.
-        install.extend(if self.ours { ["--removable", "--recheck"] } else { ["--bootloader-id=liminal", "--recheck"] });
+        let install = ["--target=x86_64-efi", "--efi-directory", &folder, "--no-nvram", "--bootloader-id=liminal", "--recheck"];
         // GRUB cannot read an encrypted root, so it uses a copy next to its menu.
         let mut theme = String::new();
         if inside_exists(&format!("{GRUB_THEME}/theme.txt")) {
@@ -339,8 +471,7 @@ impl Menu {
             remove,
             // Not grub-mkconfig itself, which writes over the menu in use.
             "/usr/bin/liminal root-kernel menu",
-        )?;
-        Ok(if self.ours { FALLBACK } else { "/EFI/liminal/grubx64.efi" }.into())
+        )
     }
 }
 

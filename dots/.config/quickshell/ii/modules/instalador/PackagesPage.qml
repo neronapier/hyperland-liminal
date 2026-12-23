@@ -14,8 +14,17 @@ ColumnLayout {
     // Con dos, manda la que puede usar el controlador nuevo.
     readonly property var gpu: root.gpus.find(g => g.driver === "nvidia") ?? root.gpus.find(g => g.driver.startsWith("nvidia")) ?? null
     readonly property var packages: Setup.info?.packages ?? []
-    readonly property real total: root.packages.filter(p => Setup.packages.includes(p.key)).reduce((sum, p) => sum + p.size, 0)
-    readonly property string hint: Setup.online && root.total > 0 ? Translation.tr("About %1 will be downloaded.").arg(Setup.size(root.total)) : ""
+    readonly property var sizes: Setup.info?.sizes ?? ({})
+    readonly property var chosen: [
+        ...root.packages.filter(p => Setup.packages.includes(p.key)),
+        ...(Setup.nvidia ? [root.sizes.nvidia] : []),
+        ...(Setup.games ? [root.sizes.games] : []),
+        ...(["ja", "ko", "zh"].includes(Setup.locale.split("_")[0]) ? [root.sizes.letters] : []) // The engine adds their letters
+    ].filter(p => p)
+    function sum(key) {
+        return Setup.size(root.chosen.reduce((sum, p) => sum + p[key], 0));
+    }
+    readonly property string hint: Setup.online && root.chosen.length > 0 ? Translation.tr("About %1 will be downloaded, besides the latest updates. Installed, they take %2.").arg(root.sum("download")).arg(root.sum("size")) : ""
 
     spacing: 12
 
@@ -66,16 +75,32 @@ ColumnLayout {
                 width: flick.width - 12
                 spacing: 4
 
-                component Group: StyledText {
+                component Group: RowLayout {
+                    id: group
+                    property alias text: name.text
+                    property bool first: false
+                    Layout.fillWidth: true
                     Layout.leftMargin: 8
+                    Layout.rightMargin: 8
                     Layout.topMargin: 8
                     Layout.bottomMargin: 2
-                    color: Appearance.colors.colPrimary
-                    font.weight: Font.DemiBold
+                    StyledText {
+                        id: name
+                        Layout.fillWidth: true
+                        color: Appearance.colors.colPrimary
+                        font.weight: Font.DemiBold
+                    }
+                    StyledText {
+                        visible: group.first // What the numbers of the column are
+                        text: Translation.tr("Download size")
+                        font.pixelSize: Appearance.font.pixelSize.smallie
+                        color: Appearance.colors.colOnSurfaceVariant
+                    }
                 }
 
                 Group {
                     visible: root.gpu !== null
+                    first: true
                     text: Translation.tr("Graphics card")
                 }
                 Check {
@@ -84,17 +109,22 @@ ColumnLayout {
                     Layout.fillWidth: true
                     text: Translation.tr("NVIDIA driver")
                     detail: root.gpu?.driver === "nvidia-legacy" ? Translation.tr("%1 is too old for the current driver. The free one, already included, will be used.").arg(root.gpu.name) : Translation.tr("For your %1. Recommended: without it, games and videos are slower.").arg(root.gpu?.name ?? "")
+                    trailing: root.gpu?.driver === "nvidia" && root.sizes.nvidia ? Setup.size(root.sizes.nvidia.download) : ""
                     checked: Setup.nvidia
                     onToggled: Setup.nvidia = checked
                     onActiveFocusChanged: if (activeFocus) flick.show(this)
                 }
-                Group { text: Translation.tr("Games") }
+                Group {
+                    first: root.gpu === null
+                    text: Translation.tr("Games")
+                }
                 Check {
                     id: games
                     enabled: Setup.online
                     Layout.fillWidth: true
                     text: Translation.tr("Ready to play")
                     detail: Translation.tr("Steam, compatibility with Windows games and tools to play better")
+                    trailing: root.sizes.games ? Setup.size(root.sizes.games.download) : ""
                     checked: Setup.games
                     onToggled: Setup.games = checked
                     onActiveFocusChanged: if (activeFocus) flick.show(this)
@@ -111,7 +141,7 @@ ColumnLayout {
                         enabled: Setup.online
                         text: modelData.name
                         detail: modelData.about
-                        trailing: modelData.size > 0 ? Setup.size(modelData.size) : ""
+                        trailing: Setup.size(modelData.download)
                         checked: Setup.online && Setup.packages.includes(modelData.key)
                         onToggled: Setup.packages = checked ? [...Setup.packages, modelData.key] : Setup.packages.filter(k => k !== modelData.key)
                         onActiveFocusChanged: if (activeFocus) flick.show(this)

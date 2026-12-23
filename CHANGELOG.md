@@ -19,6 +19,8 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - Se prueba desde el USB sin instalar nada, con el escritorio completo.
 - Instalador propio, en español, con mapa, prueba de teclado y vista previa del disco antes y después. Puede compartir el disco con otro sistema, reemplazar una partición, borrar el disco o dejarte elegir las particiones, y cifrar el sistema.
 - Hasta que confirmas en el resumen no cambia nada. Avisa si Secure Boot está activado, si un disco está fallando o si vas a borrar el arranque de otro sistema.
+- Si la instalación se corta, el equipo lo dice al encender y explica qué hacer, en vez de quedarse a medias sin arrancar. Al repetirla se aprovecha la partición de arranque que ya se había creado.
+- Los programas adicionales enseñan lo que se descarga y lo que ocupan instalados; antes el tamaño instalado aparecía como descarga.
 - Menú de arranque, animación de inicio y pantalla de entrada con la misma imagen.
 - Cortafuegos activado de fábrica.
 - Clave de recuperación del disco cifrado: el instalador la enseña al terminar, con su código QR, y la guarda en una memoria USB. Abre el disco si olvidas la contraseña.

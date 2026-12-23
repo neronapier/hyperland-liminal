@@ -245,6 +245,24 @@ pub fn write(path: &Path, text: &str) -> Res {
     fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// Puts a file that the computer reads when it starts: whole, or as it was. A copy that is cut would leave half a loader.
+pub fn replace(path: &Path, content: &[u8]) -> Res {
+    let error = |e: std::io::Error| format!("{}: {e}", path.display());
+    if fs::read(path).is_ok_and(|old| old == content) {
+        return Ok(());
+    }
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(error)?;
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".nuevo");
+    let written = fs::File::create(&tmp).and_then(|mut f| f.write_all(content).and_then(|()| f.sync_all()));
+    written.and_then(|()| fs::rename(&tmp, path)).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        error(e)
+    })
+}
+
 /// Mounts made from here on are only seen by this program and its children, and vanish with it, however it ends.
 pub fn private_mounts() -> Res {
     // SAFETY: called before starting any thread.
