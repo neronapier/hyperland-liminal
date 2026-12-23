@@ -2110,5 +2110,20 @@
   "You need %1, which is not installed.": "You need %1, which is not installed.",
   "MMMM d, yyyy": "MMMM d, yyyy",
   "Already installed": "Already installed",
-  "The interface of Umbra has changed with the system. Log out and back in to use it. What you have modified is kept.": "The interface of Umbra has changed with the system. Log out and back in to use it. What you have modified is kept."
+  "The interface of Umbra has changed with the system. Log out and back in to use it. What you have modified is kept.": "The interface of Umbra has changed with the system. Log out and back in to use it. What you have modified is kept.",
+  "You are up to date": "You are up to date",
+  "1 notification": "1 notification",
+  "%1   •   1 task": "%1   •   1 task",
+  "Finished": "Finished",
+  "Nothing to do": "Nothing to do",
+  "Wi-Fi is off": "Wi-Fi is off",
+  "Take a screenshot": "Take a screenshot",
+  "Record the screen": "Record the screen",
+  "Pick a color": "Pick a color",
+  "Turn on the microphone": "Turn on the microphone",
+  "Mute the microphone": "Mute the microphone",
+  "Light mode": "Light mode",
+  "Dark mode": "Dark mode",
+  "No tools": "No tools",
+  "Commands": "Commands"
 }

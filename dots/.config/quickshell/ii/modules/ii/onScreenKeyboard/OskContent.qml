@@ -1,3 +1,4 @@
+import qs.services
 import qs.modules.common
 import "layouts.js" as Layouts
 import QtQuick
@@ -6,9 +7,9 @@ import QtQuick.Layouts
 Item {
     id: root    
     property var layouts: Layouts.byName
-    property var activeLayoutName: (layouts.hasOwnProperty(Config.options?.osk.layout)) 
-        ? Config.options?.osk.layout 
-        : Layouts.defaultLayout
+    // The keys send codes, so the labels have to be those of the keyboard layout in use
+    property var activeLayoutName: [HyprlandXkb.currentLayoutName, HyprlandXkb.currentLayoutName.split(" (")[0], Config.options?.osk.layout]
+        .find(name => layouts.hasOwnProperty(name)) ?? Layouts.defaultLayout
     property var currentLayout: layouts[activeLayoutName]
 
     implicitWidth: keyRows.implicitWidth

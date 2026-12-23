@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Name[es]=Configuración
+GenericName=System Settings
+GenericName[es]=Ajustes del sistema
+Comment=Network, displays, sound, users, language and the look of the desktop
+Comment[es]=Red, pantallas, sonido, usuarios, idioma y aspecto del escritorio
+Keywords=preferences;options;wifi;network;bluetooth;sound;display;screen;keyboard;mouse;language;user;password;printer;wallpaper;theme;
+Keywords[es]=ajustes;preferencias;opciones;wifi;red;internet;bluetooth;sonido;pantalla;teclado;ratón;idioma;usuario;contraseña;impresora;fondo;tema;
+Exec=liminal settings
+Icon=liminal-ajustes
+Terminal=false
+Categories=Settings;
+StartupWMClass=liminal-ajustes

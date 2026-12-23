@@ -145,13 +145,16 @@ Singleton {
             if (expr.startsWith(Config.options.search.prefix.math)) {
                 expr = expr.slice(Config.options.search.prefix.math.length);
             }
-            mathProc.calculateExpression(expr);
+            root.mathResult = "";
+            // Without a number it is a word, and qalc makes units and constants of its letters
+            if (/\d/.test(expr))
+                mathProc.calculateExpression(expr);
         }
     }
 
     Process {
         id: mathProc
-        property list<string> baseCommand: ["qalc", "-t"]
+        property list<string> baseCommand: ["liminal", "calc", "--"]
         function calculateExpression(expression) {
             mathProc.running = false;
             mathProc.command = baseCommand.concat(expression);
@@ -159,7 +162,7 @@ Singleton {
         }
         stdout: SplitParser {
             onRead: data => {
-                root.mathResult = data;
+                root.mathResult = data.replace(/\./g, Qt.locale().decimalPoint);
             }
         }
     }
@@ -299,7 +302,7 @@ Singleton {
             iconType: LauncherSearchResult.IconType.Material,
             execute: () => {
                 let query = StringUtils.cleanPrefix(root.query, Config.options.search.prefix.webSearch);
-                let url = Config.options.search.engineBaseUrl + query;
+                let url = Config.options.search.engineBaseUrl + encodeURIComponent(query);
                 for (let site of Config.options.search.excludedSites) {
                     url += ` -site:${site}`;
                 }
@@ -329,7 +332,8 @@ Singleton {
         const startsWithMathPrefix = root.query.startsWith(Config.options.search.prefix.math);
         const startsWithShellCommandPrefix = root.query.startsWith(Config.options.search.prefix.shellCommand);
         const startsWithWebSearchPrefix = root.query.startsWith(Config.options.search.prefix.webSearch);
-        if (startsWithNumber || startsWithMathPrefix) {
+        const hasMathResult = root.mathResult !== "" && /\d/.test(root.query);
+        if ((startsWithNumber || startsWithMathPrefix) && hasMathResult) {
             result.push(mathResultObject);
         } else if (startsWithShellCommandPrefix) {
             result.push(commandResultObject);
@@ -347,7 +351,7 @@ Singleton {
         if (Config.options.search.prefix.showDefaultActionsWithoutPrefix) {
             if (!startsWithShellCommandPrefix)
                 result.push(commandResultObject);
-            if (!startsWithNumber && !startsWithMathPrefix)
+            if (!startsWithNumber && !startsWithMathPrefix && hasMathResult)
                 result.push(mathResultObject);
             if (!startsWithWebSearchPrefix)
                 result.push(webSearchResultObject);

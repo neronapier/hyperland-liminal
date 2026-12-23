@@ -69,13 +69,27 @@ Singleton {
                 .map(item => item.entry)
         }
 
-        return Fuzzy.go(search, preppedNames, {
+        const byName = Fuzzy.go(search, preppedNames, {
             all: true,
             key: "name"
         }).map(r => {
             return r.obj.entry
         });
+        // Then, by what the application is for: «video», «música», «pdf»
+        const wanted = root.plain(search.trim());
+        if (wanted.length < 3)
+            return byName;
+        return byName.concat(preppedWords.filter(a => a.words.some(w => w.startsWith(wanted)) && !byName.includes(a.entry)).map(a => a.entry));
     }
+
+    function plain(text: string): string {
+        return text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    }
+
+    readonly property var preppedWords: list.map(a => ({
+        words: root.plain([a.genericName, ...a.keywords].join(" ")).split(/[\s,;/]+/),
+        entry: a
+    }))
 
     function iconExists(iconName) {
         if (!iconName || iconName.length == 0) return false;

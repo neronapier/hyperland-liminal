@@ -142,6 +142,11 @@ TabButton {
                 }
             }
             text: buttonText
+            // Under the icon, a long name shrinks a little instead of touching the edge
+            width: root.expanded ? implicitWidth : Math.min(implicitWidth, root.baseSize + 18)
+            horizontalAlignment: Text.AlignHCenter
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: 11
             font.pixelSize: 14
             color: Appearance.colors.colOnLayer1
         }

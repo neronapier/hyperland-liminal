@@ -17,6 +17,7 @@ Singleton {
     property bool wifi: true
     property bool ethernet: false
 
+    property bool wifiPresent: true
     property bool wifiEnabled: false
     property bool wifiScanning: false
     property bool wifiConnecting: connectProc.running
@@ -150,6 +151,7 @@ Singleton {
                 getNetworks.running = true;
             }
         }
+        onExited: root.wifiScanning = false // Without a card there is nothing to read
     }
 
     // Status update
@@ -189,8 +191,9 @@ Singleton {
             let hasEthernet = false;
             let hasWifi = false;
             let wifiStatus = "disconnected";
+            root.wifiPresent = lines.some(line => line.startsWith("wifi:"));
             lines.forEach(line => {
-                if (line.includes("ethernet") && line.includes("connected"))
+                if (line.startsWith("ethernet:connected"))
                     hasEthernet = true;
                 else if (line.includes("wifi:")) {
                     if (line.includes("disconnected")) {
