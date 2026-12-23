@@ -53,12 +53,13 @@ Las publicaciones incluyen estos programas, fuentes y temas de otros autores. Ca
 | `microtex` | [end-4/MicroTeX](https://github.com/end-4/MicroTeX) | MIT; sus fuentes, OFL-1.1, GPL-3.0 o posterior y licencias propias de Knuth y dsrom | Compilar, con el parche `headless.patch` |
 | `mpvpaper` | [GhostNaN/mpvpaper](https://github.com/GhostNaN/mpvpaper) | GPL-3.0 o posterior | Compilar |
 | `quickshell` | [quickshell](https://git.outfoxxed.me/quickshell/quickshell), sin cambios | LGPL-3.0 | Compilar con el Qt actual |
+| `sddm` | [sddm](https://github.com/sddm/sddm), con la receta de Arch, tres correcciones de su repositorio y `sesion-cortada.patch` | GPL-2.0 o posterior | Compilar |
 | `otf-space-grotesk` | [floriankarsten/space-grotesk](https://github.com/floriankarsten/space-grotesk) | OFL-1.1 | Empaquetar |
 | `ttf-google-sans-flex` | [end-4/google-sans-flex](https://github.com/end-4/google-sans-flex) | OFL-1.1 | Empaquetar |
 | `ttf-readex-pro` | [ThomasJockin/readexpro](https://github.com/ThomasJockin/readexpro) | OFL-1.1, con nombre reservado | Empaquetar |
 | `ttf-twemoji` | [jdecked/twemoji](https://github.com/jdecked/twemoji), compilada por [JoeBlakeB](https://github.com/JoeBlakeB/ttf-twemoji-aur) | Apache-2.0 y CC BY 4.0 | Empaquetar |
 | `wlogout` | [ArtsyMacaw/wlogout](https://github.com/ArtsyMacaw/wlogout) | MIT | Compilar |
 
-Varios PKGBUILD parten de los de AUR, como indica su primera línea. El código fuente de `breeze-plus`, `darkly`, `mpvpaper` y `quickshell` se publica junto a los paquetes, en archivos `.src.tar.gz`; el de `liminal` es este repositorio.
+Varios PKGBUILD parten de los de AUR, como indica su primera línea. El código fuente de `breeze-plus`, `darkly`, `mpvpaper`, `quickshell` y `sddm` se publica junto a los paquetes, en archivos `.src.tar.gz`; el de `liminal` es este repositorio.
 
 Los demás programas se instalan desde los repositorios de Arch y no forman parte de este proyecto.

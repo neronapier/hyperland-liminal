@@ -103,6 +103,7 @@ no se ha podido leer el cortafuegos = the firewall could not be read
 tiene que quedar al menos un administrador = at least one administrator has to remain
 no puedes borrar la cuenta que estás usando = you cannot delete the account you are using
 esa cuenta tiene la sesión abierta: ciérrala antes = that account has its session open: log it out first
+esa cuenta tiene programas que no se pueden cerrar = that account has programs that cannot be closed
 esa cuenta ya no existe = that account no longer exists
 ya existe la cuenta %1 = the account %1 already exists
 la cuenta solo admite minúsculas sin tilde, números, «-» y «_», y empieza por una letra = the account only admits lowercase letters without accents, numbers, “-” and “_”, and it starts with a letter

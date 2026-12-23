@@ -55,6 +55,19 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/liminal/liminal-admin</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">add-user</annotate>
   </action>
+  <action id="os.liminal.remove-user">
+    <description>Delete an account</description>
+    <description xml:lang="es">Borrar una cuenta</description>
+    <message>Authentication is required to delete an account</message>
+    <message xml:lang="es">Hace falta permiso para borrar una cuenta</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/liminal/liminal-admin</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">remove-user</annotate>
+  </action>
   <action id="os.liminal.install-packages">
     <description>Install programs</description>
     <description xml:lang="es">Instalar programas</description>

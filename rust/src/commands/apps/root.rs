@@ -2,7 +2,7 @@
 //! closing the window, or the whole session, does not cut a transaction halfway. The service writes what happens in
 //! `events`, a JSON object per line, and reads answers from `control`, which only the user who asked for it can write to.
 use super::{RUN, STATE, copies, copies::Disk, kernel, pacman};
-use crate::{cli::Args, util::*};
+use crate::{accounts, cli::Args, util::*};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -95,6 +95,10 @@ pub fn refresh() -> Res<i32> {
     let run = Path::new(RUN);
     fs::create_dir_all(run).map_err(|e| fail(run, e))?;
     kernel::sweep_lent();
+    // Those of accounts deleted by hand.
+    for f in accounts::orphans(Path::new(accounts::LOGIN), accounts::exists) {
+        let _ = fs::remove_dir_all(f);
+    }
     if copies::place().is_err() {
         copies::sweep_hibernation();
         write(&run.join("copies.json"), r#"{"copies":[],"limit":0}"#)?;
