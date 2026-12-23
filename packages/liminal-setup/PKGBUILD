@@ -1,0 +1,37 @@
+# Se compila desde este mismo repositorio; build.sh usa una copia limpia de HEAD.
+# La ventana (instalador.qml) va en el paquete «liminal», con el resto de la interfaz.
+_repo=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgname=liminal-setup
+pkgver=$(sed -n 's/^version = "\(.*\)"/\1/p' "$_repo/os/setup/Cargo.toml")
+pkgrel=1
+pkgdesc='Installer of Liminal OS'
+arch=(x86_64)
+url='https://github.com/neronapier/hyperland-liminal'
+license=('GPL-3.0-or-later')
+depends=(
+  liminal
+  # Particiones y sistemas de archivos
+  btrfs-progs coreutils cryptsetup dosfstools e2fsprogs f2fs-tools ntfsprogs util-linux xfsprogs
+  # Copia y arranque
+  arch-install-scripts edk2-shell efibootmgr grub limine squashfs-tools systemd
+  # Lo que ofrece la ventana: idiomas, teclados, zonas, tarjetas gráficas y conexión
+  glibc libgcc networkmanager pciutils sudo tzdata xkeyboard-config
+)
+makedepends=(rust)
+options=(!lto) # Cargo ya hace LTO
+
+build() {
+  cd "$_repo/os/setup"
+  CARGO_TARGET_DIR="$srcdir/target" cargo build --release --locked
+}
+
+check() {
+  cd "$_repo/os/setup"
+  CARGO_TARGET_DIR="$srcdir/target" cargo test --release --locked
+}
+
+package() {
+  install -Dm755 "$srcdir/target/release/liminal-setup" -t "$pkgdir/usr/bin/"
+  install -Dm644 "$_repo/packages/liminal-setup/liminal-setup.desktop" -t "$pkgdir/usr/share/applications/"
+  install -Dm644 "$_repo/LICENSE" -t "$pkgdir/usr/share/licenses/$pkgname/"
+}
