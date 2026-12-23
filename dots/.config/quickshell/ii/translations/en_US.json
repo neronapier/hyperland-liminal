@@ -611,5 +611,14 @@
   "Use varying shapes for password characters": "Use varying shapes for password characters",
   "Battery full": "Battery full",
   "Pin": "Pin",
-  "Unpin": "Unpin"
+  "Unpin": "Unpin",
+  "Only one request is allowed in each answer": "Only one request is allowed in each answer",
+  "Rejected by the user": "Rejected by the user",
+  "Option changed: %1": "Option changed: %1",
+  "Only the user can change this option, in the settings: %1": "Only the user can change this option, in the settings: %1",
+  "There is no option called %1": "There is no option called %1",
+  "The AI wants to change an option": "The AI wants to change an option",
+  "The AI wants to run this command": "The AI wants to run this command",
+  "Option": "Option",
+  "It would be": "It would be"
 }

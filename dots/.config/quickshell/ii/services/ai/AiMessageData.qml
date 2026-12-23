@@ -20,5 +20,7 @@ QtObject {
     property var functionCall
     property string functionResponse
     property bool functionPending: false
+    /** What was asked permission for: { name, command } or { name, key, before, value }. One for each message. */
+    property var request: null
     property bool visibleToUser: true
 }
