@@ -127,6 +127,16 @@ impl From<String> for Failure {
     }
 }
 
+/// For a window: a conflict can name thousands of files, which are all in the log.
+fn few(lines: &[&str]) -> String {
+    const MOST: usize = 30;
+    let mut text = lines[..lines.len().min(MOST)].join("\n");
+    if lines.len() > MOST {
+        text += &format!("\n… (+{})", lines.len() - MOST);
+    }
+    text
+}
+
 fn failure<T>(code: &'static str, text: impl Into<String>) -> Result<T, Failure> {
     Err(Failure { code, text: text.into() })
 }
@@ -251,7 +261,7 @@ impl Ran {
         let text: Vec<&str> = self.errors.lines().filter(|l| !["y", "n"].contains(&l.trim())).collect();
         Failure {
             code: classify(&self.errors),
-            text: match text.join("\n").trim() {
+            text: match few(&text).trim() {
                 "" => "pacman ha terminado de golpe".into(),
                 t => t.to_owned(),
             },
@@ -597,7 +607,9 @@ impl Work {
         let cut = pending();
         let update = options.update || kind == "update" || kind == "repair";
         let mut packages = packages.to_vec();
+        let lent = kernel::lent();
         let mut extra: Vec<&str> = vec!["--needed"];
+        extra.extend(lent.iter().flat_map(|f| ["--overwrite", f]));
         if kind == "repair" {
             let again = cut.as_ref().map(|c| c["packages"].clone()).unwrap_or_default();
             let known = pacman::repositories(system)?;
@@ -1136,6 +1148,13 @@ mod tests {
 
     fn ask(before: &str, prompt: &str) -> Option<Question> {
         question(&before.lines().map(str::to_owned).collect::<Vec<_>>(), prompt)
+    }
+
+    #[test]
+    fn long_errors_fit_in_a_window() {
+        assert_eq!(few(&["a", "b"]), "a\nb");
+        let many = few(&["x"; 500]);
+        assert!(many.lines().count() == 31 && many.ends_with("… (+470)"));
     }
 
     #[test]
