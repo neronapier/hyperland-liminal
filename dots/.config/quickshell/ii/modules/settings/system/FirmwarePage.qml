@@ -559,6 +559,6 @@ SettingPage {
         title: off ? Translation.tr("Turn off now?") : Translation.tr("Restart now?")
         description: off ? Translation.tr("Save what you have open first") : Translation.tr("Save what you have open first. The screen may stay black for several minutes while the firmware is installed: do not turn off the computer.")
         acceptText: off ? Translation.tr("Turn off") : Translation.tr("Restart")
-        onAccepted: Quickshell.execDetached(["systemctl", off ? "poweroff" : "reboot"])
+        onAccepted: Quickshell.execDetached(["systemctl", off ? "poweroff" : "reboot", "--no-wall"])
     }
 }

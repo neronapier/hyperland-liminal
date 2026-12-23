@@ -131,9 +131,21 @@ pub fn run(a: &Answers) -> Res {
     if done.is_ok() || Path::new(ROOT).join("var/log").is_dir() {
         let _ = fs::copy(LOG, format!("{ROOT}/var/log/liminal-setup.log"));
     }
+    // A disk pulled out fails first and disappears a moment later.
+    let gone = done.is_err()
+        && sys::check_cancel().is_ok()
+        && (0..20).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            !Path::new(&a.disk).exists()
+        });
     sys::forget_cancel();
     let closed = close();
     if let Err(e) = done.and(closed) {
+        let e = if gone {
+            t("El disco se ha desconectado a mitad de la instalación", "The disk was disconnected during the installation")
+        } else {
+            e
+        };
         say(json!({ "error": e, "log": LOG }));
         drop(lock);
         std::process::exit(1);
@@ -189,9 +201,11 @@ fn steps(a: &Answers, recovery: &mut String) -> Res {
     let quiet = || Stdio::null();
     let _awake = std::process::Command::new("systemd-inhibit").args(awake).stdin(quiet()).stdout(quiet()).stderr(quiet()).spawn();
 
-    step(5.0);
+    // Each key of an encrypted disk takes seconds on purpose, however fast the disk is.
+    let keys = if l.uses().any(|(_, u)| u.encrypt) { 13.0 } else { 0.0 };
+    step(5.0 + keys);
     let volumes = disk(a, &l, recovery)?;
-    step(57.0);
+    step(57.0 - keys);
     copy(image)?;
     step(4.0);
     system(a)?;
@@ -210,8 +224,9 @@ fn steps(a: &Answers, recovery: &mut String) -> Res {
 
 fn disk(a: &Answers, l: &Layout, recovery: &mut String) -> Res<Vec<partition::Volume>> {
     partition::apply(l)?;
-    progress(0.5);
+    progress(0.1);
     let volumes = partition::format(l, &a.encrypt)?;
+    progress(0.7);
     // One for all of them, as with the password: the startup opens the rest with what was typed for the first.
     for v in volumes.iter().filter(|v| !v.mapper.is_empty()) {
         sys::check_cancel()?;

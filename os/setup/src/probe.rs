@@ -27,6 +27,9 @@ pub struct Found {
     /// Files with names that Liminal OS also uses, of a FAT one.
     #[serde(skip)]
     pub taken: Vec<&'static str>,
+    /// The partition of the only system that starts from it, of a FAT one with nothing else inside.
+    #[serde(skip)]
+    pub starts: Option<String>,
     #[serde(skip)]
     pub hibernated: bool,
     /// It is only a piece of something that takes several disks or partitions.
@@ -124,9 +127,36 @@ fn fat(device: &str) -> Found {
         f.windows_boot = m.0.join("EFI/Microsoft/Boot/bootmgfw.efi").is_file();
         f.boots = m.0.join("EFI").is_dir();
         f.taken = OURS.into_iter().filter(|p| m.0.join(p).exists()).collect();
+        f.starts = only_system(&m.0);
         f.room = free_space(&m.0);
     }
     f
+}
+
+/// The UUID of the root of the system that owns a boot partition: `None` if it has anything that is not known to be of that one.
+fn only_system(boot: &Path) -> Option<String> {
+    let names = |d: &str| -> Vec<String> {
+        let all = fs::read_dir(boot.join(d)).into_iter().flatten().flatten();
+        all.map(|e| e.file_name().to_string_lossy().into_owned()).collect()
+    };
+    let known = |n: &String| {
+        ["EFI", "loader", "grub", "liminal", "limine.conf"].contains(&n.as_str())
+            || ["vmlinuz-", "initramfs-"].iter().any(|p| n.starts_with(p))
+            || n.ends_with("-ucode.img")
+    };
+    let ours = |n: &String| ["BOOT", "liminal", "systemd", "Linux"].contains(&n.as_str());
+    if !names("").iter().all(known) || !names("EFI").iter().all(ours) || !names("EFI/Linux").is_empty() {
+        return None;
+    }
+    let mut menus = vec!["limine.conf".to_owned(), "grub/grub.cfg".to_owned()];
+    menus.extend(names("loader/entries").into_iter().map(|n| format!("loader/entries/{n}")));
+    let text: String = menus.iter().filter_map(|m| fs::read_to_string(boot.join(m)).ok()).collect::<Vec<_>>().join("\n");
+    let mut roots = text.split_whitespace().filter_map(|w| {
+        let id = w.strip_prefix("root=UUID=").or_else(|| w.strip_prefix("rd.luks.name=")?.split('=').next())?;
+        Some(id.to_lowercase())
+    });
+    let first = roots.next()?;
+    roots.all(|r| r == first).then_some(first)
 }
 
 fn free_space(at: &Path) -> u64 {
@@ -271,6 +301,27 @@ mod tests {
         let name = os_name(&root);
         fs::remove_dir_all(&root).unwrap();
         assert_eq!(name, "Otro");
+    }
+
+    #[test]
+    fn owner_of_the_boot() {
+        let d = std::env::temp_dir().join(format!("liminal-boot-{}", std::process::id()));
+        for dir in ["EFI/BOOT", "EFI/liminal", "loader/entries"] {
+            fs::create_dir_all(d.join(dir)).unwrap();
+        }
+        fs::write(d.join("vmlinuz-linux"), "").unwrap();
+        assert_eq!(only_system(&d), None);
+        fs::write(d.join("limine.conf"), "/Liminal OS\n  cmdline: root=UUID=2b37-A rw\n").unwrap();
+        assert_eq!(only_system(&d).as_deref(), Some("2b37-a"));
+        let entry = d.join("loader/entries/a.conf");
+        fs::write(&entry, "options rd.luks.name=2b37-a=liminal-root root=/dev/mapper/liminal-root rw\n").unwrap();
+        assert_eq!(only_system(&d).as_deref(), Some("2b37-a"));
+        fs::write(&entry, "options root=UUID=other rw\n").unwrap();
+        assert_eq!(only_system(&d), None);
+        fs::remove_file(&entry).unwrap();
+        fs::create_dir_all(d.join("EFI/fedora")).unwrap();
+        assert_eq!(only_system(&d), None);
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

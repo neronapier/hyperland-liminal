@@ -34,6 +34,8 @@ pub struct Part {
     pub size: u64,
     pub fs: String,
     pub label: String,
+    #[serde(skip)]
+    pub uuid: String,
     #[serde(flatten)]
     pub found: Found,
 }
@@ -151,6 +153,13 @@ pub fn can_format(fs: &str) -> bool {
     cfg!(test) || std::path::Path::new("/usr/bin").join(format!("mkfs.{}", if fs == "fat32" { "fat" } else { fs })).exists()
 }
 
+impl Part {
+    /// Whether this is the boot partition of that system, and of no other.
+    pub fn started(&self, root: &Part) -> bool {
+        !root.uuid.is_empty() && self.found.starts.as_deref() == Some(root.uuid.to_lowercase().as_str())
+    }
+}
+
 pub fn hole(start: u64, size: u64) -> Part {
     Part { start, size, fs: "free".into(), ..Part::default() }
 }
@@ -231,6 +240,7 @@ pub fn parse(lsblk: &Value, read: impl Fn(&str) -> Res<Table>, blank: impl Fn(&s
                         size: p["size"].as_u64().unwrap_or(0),
                         fs: fs_name(&text(p, "fstype")),
                         label: text(p, "label"),
+                        uuid: text(p, "uuid"),
                         path,
                         ..Part::default()
                     }

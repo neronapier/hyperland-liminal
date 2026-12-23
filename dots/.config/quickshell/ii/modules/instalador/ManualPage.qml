@@ -70,8 +70,13 @@ ColumnLayout {
     property real selectedStart: -1
     readonly property var selected: root.parts.find(p => p.start === root.selectedStart) ?? null
 
+    /** Only what has been accepted counts, not what was tried in the dialog. */
+    function countEncrypted() {
+        Setup.encrypt = Setup.manual.some(o => o.encrypt);
+    }
     function change(ops) {
         Setup.manual = root.blank && ops.length && ops[0].op !== "table" ? [{ op: "table" }, ...ops] : ops;
+        root.countEncrypted();
         Setup.planned = null;
         Setup.planError = "";
         Setup.replan();
@@ -317,6 +322,9 @@ ColumnLayout {
             if (op?.op === "create")
                 root.selectedStart = op.start;
         }
-        onClosed: table.forceActiveFocus(Qt.TabFocusReason)
+        onClosed: {
+            root.countEncrypted();
+            table.forceActiveFocus(Qt.TabFocusReason);
+        }
     }
 }

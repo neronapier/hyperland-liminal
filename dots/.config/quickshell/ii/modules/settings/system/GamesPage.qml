@@ -360,6 +360,6 @@ SettingPage {
         title: Translation.tr("Restart now?")
         description: Translation.tr("Save what you have open first")
         acceptText: Translation.tr("Restart")
-        onAccepted: Quickshell.execDetached(["systemctl", "reboot"])
+        onAccepted: Quickshell.execDetached(["systemctl", "reboot", "--no-wall"])
     }
 }

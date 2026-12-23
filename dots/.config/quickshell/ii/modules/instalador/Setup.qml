@@ -264,24 +264,33 @@ Singleton {
             byName(result.models);
             byName(result.layouts).forEach(l => byName(l.variants));
             const first = !root.info;
-            const old = JSON.stringify(root.disk);
+            const last = root.disk;
+            const old = JSON.stringify(last);
+            const again = root.retry;
+            const full = root.planFull;
+            root.retry = false;
             root.info = result;
             if (first) {
                 root.nvidia = root.online && result.gpus.some(g => g.driver === "nvidia");
                 root.packages = result.packages.filter(p => p.default).map(p => p.key);
                 if (!result.bootloaders.includes(root.bootloader))
                     root.bootloader = result.bootloaders[0] ?? "";
-                const last = lastLocale.text().trim();
-                if (result.locales.some(l => l.key === last))
-                    root.chooseLocale(last);
+                const chosen = lastLocale.text().trim();
+                if (result.locales.some(l => l.key === chosen))
+                    root.chooseLocale(chosen);
                 else if (root.lang === "es" && result.locales.some(l => l.key === "es_ES.UTF-8"))
                     root.chooseLocale("es_ES.UTF-8");
             }
             const same = JSON.stringify(root.disk) === old;
             if (!root.disk || root.disk.blocked)
                 root.chooseDisk(result.disks.find(d => !d.blocked)?.path ?? "");
-            else if (!same)
+            else if (!same) {
                 root.chooseDisk(root.diskPath);
+                if (again && ["serial", "size", "model"].every(k => root.disk[k] === last[k])) {
+                    root.mode = "erase";
+                    root.replan(full);
+                }
+            }
         }
     }
     // The network has just changed: it takes a moment to have Internet.
@@ -365,8 +374,14 @@ Singleton {
             root.log.remove(0, 1000);
     }
 
+    /** The disk has changed because of us. Erasing all of it is still the same; for the rest, the parts are no longer those. */
+    property bool retry: false
+    /** An installation has been started since the window was opened. */
+    property bool tried: false
+
     function install() {
         root.installing = true;
+        root.tried = true;
         root.cancelling = false;
         root.finished = false;
         root.installError = "";
@@ -447,6 +462,8 @@ Singleton {
             // The last lines can arrive after the end of the process.
             Qt.callLater(() => {
                 root.installing = false;
+                root.cancelling = false;
+                root.retry = !root.finished && root.mode === "erase";
                 if (!root.finished && !root.installError) {
                     root.installError = Translation.tr("The installer stopped before finishing.");
                     cancelCall.ask(["cancel", root.lang], ""); // It may have left something open; then it looks at the disks

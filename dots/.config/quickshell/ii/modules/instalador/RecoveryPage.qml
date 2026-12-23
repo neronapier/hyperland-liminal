@@ -33,6 +33,7 @@ ColumnLayout {
             }
         }
         RecoveryKey {
+            id: recovery
             Layout.fillWidth: true
             key: Setup.recovery
             computer: Setup.hostname
@@ -40,6 +41,7 @@ ColumnLayout {
         }
         Check {
             id: check
+            checked: recovery.savedIn.length > 0
             Layout.fillWidth: true
             Layout.leftMargin: -8
             text: Translation.tr("I have written it down or saved it")

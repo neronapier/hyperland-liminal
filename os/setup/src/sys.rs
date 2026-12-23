@@ -194,7 +194,9 @@ impl<'a> Job<'a> {
         if status.is_some_and(|s| s.success()) {
             return Ok(out);
         }
-        let lines: Vec<&str> = err.lines().chain(out.lines()).filter(|l| !l.trim().is_empty()).collect();
+        // What it normally writes, like a percentage, only counts if it did not say what failed.
+        let said = if err.trim().is_empty() { &out } else { &err };
+        let lines: Vec<&str> = said.lines().filter(|l| !l.trim().is_empty()).collect();
         Err(format!("{program}: {}", lines[lines.len().saturating_sub(4)..].join("\n")))
     }
 }
