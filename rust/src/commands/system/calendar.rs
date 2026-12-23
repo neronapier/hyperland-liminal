@@ -264,6 +264,8 @@ struct Rule {
     until: Option<Wall>,
     /// Days of the week of a weekly event.
     days: Vec<i64>,
+    /// Those of a monthly one, as «the second Tuesday» (2, 2) or «the last Friday» (-1, 5); 0, all of them.
+    places: Vec<(i64, i64)>,
 }
 
 impl Rule {
@@ -278,6 +280,13 @@ impl Rule {
             .map(|i| i as i64 + 1)
             .collect();
         days.sort_unstable();
+        let place = |d: &str| {
+            let (n, name) = d.split_at_checked(d.len().checked_sub(2)?)?;
+            let day = names.iter().position(|x| *x == name)? as i64 + 1;
+            let nth = if n.is_empty() { part("BYSETPOS").map_or(Some(0), |p| p.parse().ok()) } else { n.parse().ok() };
+            Some((nth?, day))
+        };
+        let places = part("BYDAY").iter().flat_map(|d| d.split(',')).filter_map(place).collect();
         let until = part("UNTIL").and_then(|u| Line::new("UNTIL", "", u).when());
         Some(Self {
             kind: part("FREQ")?,
@@ -285,8 +294,27 @@ impl Rule {
             count: part("COUNT").and_then(|c| c.parse().ok()),
             until: until.map(|(w, whole)| if whole { Wall::new(w.day(), 1439) } else { w }),
             days,
+            places,
         })
     }
+}
+
+/// The days of a month that a monthly rule names by their place in it.
+fn placed(places: &[(i64, i64)], y: i64, m: i64) -> Vec<i64> {
+    let (first, length) = (days(y, m, 1), month_days(y, m));
+    let mut out: Vec<i64> = places
+        .iter()
+        .flat_map(|(nth, day)| {
+            let all: Vec<i64> = (first..first + length).filter(|d| weekday(*d) == *day).collect();
+            match *nth {
+                0 => all,
+                n if n > 0 => all.get(n as usize - 1).copied().into_iter().collect(),
+                n => all.iter().rev().nth(n.unsigned_abs() as usize - 1).copied().into_iter().collect(),
+            }
+        })
+        .collect();
+    out.sort_unstable();
+    out
 }
 
 /// Starts of an event that touch the days asked for.
@@ -314,7 +342,13 @@ fn occurrences(e: &Event, from: i64, to: i64) -> Vec<Wall> {
             "MONTHLY" => {
                 let (yy, mm) = (y + (m - 1 + i).div_euclid(12), (m - 1 + i).rem_euclid(12) + 1);
                 // A month without that day is skipped, as the standard says.
-                if d <= month_days(yy, mm) { vec![days(yy, mm, d)] } else { vec![] }
+                if !rule.places.is_empty() {
+                    placed(&rule.places, yy, mm)
+                } else if d <= month_days(yy, mm) {
+                    vec![days(yy, mm, d)]
+                } else {
+                    vec![]
+                }
             }
             "YEARLY" if d <= month_days(y + i, m) => vec![days(y + i, m, d)],
             "YEARLY" => vec![],
@@ -514,6 +548,28 @@ fn remove(a: Args) -> Res<i32> {
     store(&all)
 }
 
+/// A repetition that was moved comes as another event with the same name (UID) and the date it had. It becomes an event of
+/// its own, and that date is taken out of the series: otherwise it would be seen twice.
+fn apart(all: &mut Vec<Event>) {
+    let mut gone: Vec<(String, Line)> = vec![];
+    for e in all.iter_mut() {
+        let Some(date) = line(e, "RECURRENCE-ID").cloned() else { continue };
+        let uid = text(e, "UID");
+        e.retain(|l| *l != date);
+        if let Some(l) = e.iter_mut().find(|l| l.name == "UID") {
+            l.value = format!("{}-{}", l.value, date.value);
+        }
+        gone.push((uid, Line { name: "EXDATE".into(), ..date }));
+    }
+    for e in all.iter_mut().filter(|e| line(e, "RRULE").is_some()) {
+        let uid = text(e, "UID");
+        let dates: Vec<Line> = gone.iter().filter(|g| g.0 == uid).map(|g| g.1.clone()).collect();
+        e.splice(0..0, dates);
+    }
+    // One that was only cancelled leaves nothing in its place.
+    all.retain(|e| !text(e, "STATUS").eq_ignore_ascii_case("CANCELLED"));
+}
+
 fn import(a: Args) -> Res<i32> {
     let from = expand(&a.rest[0]);
     if fs::metadata(&from).map_err(|e| fail(&from, e))?.len() > 20 << 20 {
@@ -531,6 +587,7 @@ fn import(a: Args) -> Res<i32> {
             e.insert(0, Line::new("UID", "", format!("{:x}-{i}-{:x}@liminal", epoch(), random(usize::MAX))));
         }
     }
+    apart(&mut new);
     let count = new.len();
     // The same file twice does not repeat its events.
     let key = |e: &Event| (text(e, "UID"), line(e, "RECURRENCE-ID").map(|l| l.value.clone()));
@@ -559,11 +616,28 @@ mod tests {
         assert_eq!(starts(weekly, "2026-12-01", "2027-02-01"), ["2026-12-21T10:00", "2026-12-23T10:00", "2026-12-28T10:00"]);
         let monthly = "DTSTART;VALUE=DATE:20261031\nRRULE:FREQ=MONTHLY";
         assert_eq!(starts(monthly, "2026-10-01", "2027-01-31"), ["2026-10-31T00:00", "2026-12-31T00:00", "2027-01-31T00:00"]);
+        let second = "DTSTART:20261208T100000\nRRULE:FREQ=MONTHLY;BYDAY=2TU";
+        assert_eq!(starts(second, "2026-12-01", "2027-02-28"), ["2026-12-08T10:00", "2027-01-12T10:00", "2027-02-09T10:00"]);
+        let last = "DTSTART:20261225T100000\nRRULE:FREQ=MONTHLY;BYDAY=FR;BYSETPOS=-1";
+        assert_eq!(starts(last, "2026-12-01", "2027-01-31"), ["2026-12-25T10:00", "2027-01-29T10:00"]);
         let leap = "DTSTART;VALUE=DATE:20240229\nRRULE:FREQ=YEARLY";
         assert_eq!(starts(leap, "2025-01-01", "2028-12-31"), ["2028-02-29T00:00"]);
         let daily = "DTSTART:20261224T090000\nRRULE:FREQ=DAILY;INTERVAL=2;UNTIL=20261230\nEXDATE:20261226T090000";
         assert_eq!(starts(daily, "2026-12-01", "2027-02-01"), ["2026-12-24T09:00", "2026-12-28T09:00", "2026-12-30T09:00"]);
         assert_eq!(starts("DTSTART:20261224T090000\nRRULE:FREQ=RARO", "2026-12-01", "2027-02-01").len(), 1);
+    }
+
+    #[test]
+    fn a_repetition_that_was_moved_is_seen_once() {
+        let mut all = vec![
+            event("UID:a\nDTSTART:20261221T100000\nRRULE:FREQ=DAILY;COUNT=3"),
+            event("UID:a\nRECURRENCE-ID:20261222T100000\nDTSTART:20261222T170000"),
+            event("UID:a\nRECURRENCE-ID:20261223T100000\nDTSTART:20261223T100000\nSTATUS:CANCELLED"),
+        ];
+        apart(&mut all);
+        let l = list(&all, days(2026, 12, 1), days(2026, 12, 31));
+        assert_eq!(items(&l).map(|e| &e["start"]).collect::<Vec<_>>(), ["2026-12-21T10:00", "2026-12-22T17:00"]);
+        assert_ne!(l[0]["uid"], l[1]["uid"]);
     }
 
     #[test]
