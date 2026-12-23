@@ -22,6 +22,14 @@ pub fn dir(name: &str) -> PathBuf {
         // SAFETY: once, and the standard library protects its own reads.
         unsafe { std::env::set_var("XDG_DATA_HOME", base.join("data")) };
         fs::create_dir_all(disk::home()).unwrap();
+        // What previous runs left
+        for e in fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
+            let name = e.file_name();
+            let pid = name.to_str().and_then(|n| n.strip_prefix("liminal-files-")).filter(|p| p.parse::<u32>().is_ok());
+            if pid.is_some_and(|p| !Path::new("/proc").join(p).exists()) {
+                let _ = fs::remove_dir_all(e.path());
+            }
+        }
     });
     let d = base.join(name);
     let _ = fs::remove_dir_all(&d);
