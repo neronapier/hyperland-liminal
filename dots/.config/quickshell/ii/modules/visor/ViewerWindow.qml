@@ -50,7 +50,7 @@ ToolWindow {
         }
     }
     function load(uris: var) {
-        if (uris.length > 0) lister.ask(["liminal", "view", "list", "--", ...uris]);
+        lister.ask(["liminal", "view", "list", "--", ...uris]);
     }
     Component.onCompleted: root.load(root.place.files ?? [])
 
@@ -69,6 +69,7 @@ ToolWindow {
             picture.restore();
             then();
         });
+        root.question = d;
         d.open();
     }
     function go(to: int) {
@@ -76,6 +77,7 @@ ToolWindow {
         const n = root.files.length;
         root.calmly(() => root.index = (to + n) % n);
     }
+    property var question: null
     property bool leaving: false
     function leave(): bool {
         if (!picture.changed || root.leaving) return true;
@@ -163,7 +165,7 @@ ToolWindow {
     }
     QtObject {
         id: dialogOpen
-        readonly property bool active: (root.Overlay.overlay?.visibleChildren.length ?? 0) > 0
+        readonly property bool active: menu.opened || (root.question?.opened ?? false)
     }
 
     actions: [
@@ -231,7 +233,7 @@ ToolWindow {
         }
         SettingButton {
             visible: !root.file && !lister.busy
-            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: parent.height * 0.14 }
+            anchors { horizontalCenter: parent.horizontalCenter; verticalCenter: parent.verticalCenter; verticalCenterOffset: 120 }
             primary: true
             buttonText: Translation.tr("Open an image")
             onClicked: opener.open()
