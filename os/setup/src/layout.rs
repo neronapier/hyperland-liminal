@@ -635,6 +635,13 @@ impl Layout {
                 "If you forget the password of the disk, there is no way to recover your files.",
             ));
         }
+        if let Some((_, root)) = self.at("/").filter(|(_, u)| u.fs != "btrfs") {
+            let fs = fs_name(&root.fs);
+            v.push(t(
+                &format!("Con {fs} no se guardan copias del sistema: si una actualización sale mal, no se puede volver atrás. Con Btrfs, sí."),
+                &format!("With {fs} no copies of the system are kept: if an update goes wrong, there is no going back. With Btrfs, there is."),
+            ));
+        }
         v
     }
 }
@@ -879,6 +886,10 @@ mod tests {
             (Some("/"), Some(true), Some("btrfs"))
         );
         assert_eq!(l.steps().len(), 3);
+        assert!(!l.warnings(&[windows()]).iter().any(|w| w.contains("Btrfs")));
+        let l = build(json!({"mode":"shrink","part":"/dev/vdb3","part_size":40 * G,"fs":"ext4"}));
+        assert!(l.warnings(&[windows()]).iter().any(|w| w.contains("ext4") && w.contains("Btrfs")));
+        let l = build(json!({"mode":"shrink","part":"/dev/vdb3","part_size":40 * G}));
         assert_eq!(l.warnings(&[windows()]).len(), 2);
     }
 }

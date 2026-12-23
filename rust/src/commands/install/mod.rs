@@ -51,7 +51,7 @@ const INSTALL: Command = Command {
         let mut t = start(&a)?;
         t.first |= a.flag("--firstrun");
         t.backup = !a.flag("--skip-backup");
-        let _lock = t.lock()?;
+        let _lock = t.lock(false)?;
         install(t, &Skip::parse(&a)?, !a.flag("--skip-allfiles"), !a.flag("--skip-allsetups"))
     },
     ..Command::BASE
@@ -70,9 +70,12 @@ const UPDATE: Command = Command {
         if a.flag("--if-new") && (!state_dir().join("installed").is_file() || same_build(&share(), &state_dir())) {
             return Ok(0);
         }
-        let t = start(&a)?;
-        let _lock = t.lock()?;
-        update(t)
+        let _lock = start(&a)?.lock(a.flag("--if-new"))?;
+        // Another one may have done it while this one waited for its turn
+        if a.flag("--if-new") && same_build(&share(), &state_dir()) {
+            return Ok(0);
+        }
+        update(start(&a)?)
     },
     ..Command::BASE
 };
@@ -83,7 +86,7 @@ const UNINSTALL: Command = Command {
     options: &[FORCE, flag(&["--restore"], "recupera sin preguntar la copia de seguridad original"), DRY, FOLLOW],
     run: |a| {
         let t = start(&a)?;
-        let _lock = t.lock()?;
+        let _lock = t.lock(false)?;
         uninstall(t, a.flag("--restore"))
     },
     ..Command::BASE
@@ -109,6 +112,12 @@ fn not_root() -> Res {
 fn same_build(share: &Path, state: &Path) -> bool {
     let read = |dir: &Path| fs::read_to_string(dir.join("build")).ok();
     read(share).is_none_or(|new| read(state).is_some_and(|old| old == new))
+}
+
+/// The interface in use is not the one of the package: it was updated, or the system went back to an earlier copy.
+/// It changes the next time that the session starts.
+pub fn outdated() -> bool {
+    state_dir().join("installed").is_file() && !same_build(&share(), &state_dir())
 }
 
 fn save_build() -> Res {

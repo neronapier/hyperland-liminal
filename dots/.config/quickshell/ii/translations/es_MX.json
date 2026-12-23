@@ -1927,8 +1927,6 @@
   "Of the system and of all the programs": "Del sistema y de todos los programas",
   "To go back if something goes wrong": "Para volver atrás si algo sale mal",
   "Umbra has been updated too. Log out and back in to start using the new interface.": "También se ha actualizado Umbra. Cierra la sesión y vuelve a entrar para estrenar la interfaz nueva.",
-  "You went back to an earlier copy of the system, and your personal folder keeps a later interface. Put the one of this system so that everything works. What you have modified is kept.": "Has vuelto a una copia anterior del sistema y tu carpeta personal conserva una interfaz posterior. Pon la de este sistema para que todo funcione. Lo que hayas modificado se conserva.",
-  "Put the one of this system": "Poner la de este sistema",
   "Backups": "Copias de seguridad",
   "Settings of the programs": "Ajustes de los programas",
   "Every hour": "Cada hora",
@@ -2181,5 +2179,6 @@
   "Scanned page": "Escaneo",
   "Start copying": "Empezar a copiar",
   "You need %1, which is not installed.": "Hace falta %1, que no está instalado.",
-  "MMMM d, yyyy": "d 'de' MMMM 'de' yyyy"
+  "MMMM d, yyyy": "d 'de' MMMM 'de' yyyy",
+  "The interface of Umbra has changed with the system. Log out and back in to use it. What you have modified is kept.": "La interfaz de Umbra ha cambiado con el sistema. Cierra la sesión y vuelve a entrar para usarla. Lo que hayas modificado se conserva."
 }

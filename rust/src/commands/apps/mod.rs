@@ -358,7 +358,7 @@ fn status() -> Res<i32> {
     leftovers(Path::new("/etc"), &mut pacnew);
     print(&json!({
         "supported": place.is_ok(), "filesystem": place.err().unwrap_or_else(|| "btrfs".into()),
-        "copies": known["copies"].as_array().cloned().unwrap_or_default(), "ahead": super::install::interface_ahead(), "limit": known["limit"].as_u64().unwrap_or(0),
+        "copies": known["copies"].as_array().cloned().unwrap_or_default(), "session": super::install::outdated(), "limit": known["limit"].as_u64().unwrap_or(0),
         "elsewhere": copies::elsewhere().unwrap_or_default(), "running": copies::running().unwrap_or_default(),
         "busy": busy, "mine": fs::File::open(root::events_file()).is_ok(), "pending": if busy { None } else { root::pending().or_else(|| known.get("cut").filter(|c| c.is_object()).cloned()) },
         "reboot": list("reboot").split_whitespace().collect::<Vec<_>>(), "pacnew": pacnew,
@@ -510,12 +510,6 @@ fn notice() -> Res<i32> {
             say("Estás usando una copia anterior del sistema", "You are using an earlier copy of the system"),
             text,
         )
-    } else if super::install::interface_ahead() {
-        let text = say(
-            "Has vuelto a una copia anterior y tu carpeta personal conserva la interfaz de después. En Programas puedes poner la de este sistema.",
-            "You went back to an earlier copy, and your personal folder keeps the later interface. In Programs you can put the one of this system.",
-        );
-        ("copies", "normal", say("La interfaz es más nueva que el sistema", "The interface is newer than the system"), text)
     } else {
         let recent = fs::metadata(&stamp).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e < WEEK));
         if recent || pacman::age().is_none() {
