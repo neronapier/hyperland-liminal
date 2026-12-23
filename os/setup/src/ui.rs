@@ -96,9 +96,41 @@ impl Percent {
     }
 }
 
+/// A size as the window writes it: «1,5 GiB» or “1.5 GiB”, and «35 GiB» if it is exact.
 pub fn gib(bytes: u64) -> String {
-    let g = bytes as f64 / (1u64 << 30) as f64;
-    if g >= 1.0 { format!("{g:.1} GiB") } else { format!("{:.0} MiB", bytes as f64 / (1u64 << 20) as f64) }
+    let (mib, gib, tib) = (1u64 << 20, 1u64 << 30, 1u64 << 40);
+    let (unit, name, decimals) = match bytes {
+        b if b >= tib => (tib, "TiB", 2),
+        b if b >= gib => (gib, "GiB", usize::from(b % gib != 0)),
+        _ => (mib, "MiB", 0),
+    };
+    let mut n = format!("{:.decimals$}", bytes as f64 / unit as f64);
+    if !english() {
+        // Spanish only groups the digits from five on, and there are never that many.
+        n = n.replace('.', ",");
+    } else if n.split('.').next().is_some_and(|whole| whole.len() == 4) {
+        n.insert(1, ',');
+    }
+    format!("{n} {name}")
+}
+
+/// The name of a file system for people, the same as in the window.
+pub fn fs_name(key: &str) -> &str {
+    match key {
+        "btrfs" => "Btrfs",
+        "xfs" => "XFS",
+        "f2fs" => "F2FS",
+        "fat32" | "vfat" => "FAT32",
+        "exfat" => "exFAT",
+        "ntfs" => "NTFS",
+        "swap" if english() => "Swap",
+        "swap" => "Intercambio",
+        "crypto_LUKS" if english() => "Encrypted",
+        "crypto_LUKS" => "Cifrada",
+        "linux_raid_member" => "RAID",
+        "LVM2_member" => "LVM",
+        k => k,
+    }
 }
 
 #[cfg(test)]
@@ -118,6 +150,8 @@ mod tests {
 
     #[test]
     fn sizes() {
-        assert_eq!((gib(49 << 30).as_str(), gib(700 << 20).as_str()), ("49.0 GiB", "700 MiB"));
+        assert_eq!((gib(49 << 30).as_str(), gib(700 << 20).as_str()), ("49 GiB", "700 MiB"));
+        assert_eq!((gib(3 << 29).as_str(), gib(3 << 39).as_str()), ("1,5 GiB", "1,50 TiB"));
+        assert_eq!((fs_name("btrfs"), fs_name("ext4"), fs_name("swap")), ("Btrfs", "ext4", "Intercambio"));
     }
 }

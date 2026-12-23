@@ -55,6 +55,15 @@ pub fn plan(a: &Answers) -> Res<Value> {
         steps.push(t("Descargar e instalar los programas adicionales", "Download and install the additional programs"));
     }
     let mut warnings = l.warnings();
+    if data::secure_boot() {
+        warnings.insert(
+            0,
+            t(
+                "Este equipo tiene activado el arranque seguro (Secure Boot), que solo deja arrancar sistemas firmados, y Liminal OS no lo está. Desactívalo en la configuración UEFI del equipo antes de arrancar el sistema instalado. Si tienes un Windows con BitLocker, guarda antes su clave de recuperación, porque puede pedírtela.",
+                "This computer has Secure Boot turned on, which only lets signed systems start, and Liminal OS is not signed. Turn it off in the UEFI settings of the computer before starting the installed system. If you have a Windows with BitLocker, save its recovery key first, because it may ask for it.",
+            ),
+        );
+    }
     if extras::wanted(a) && !data::online() {
         warnings.push(t(
             "No hay conexión a internet: los programas adicionales no se instalarán.",

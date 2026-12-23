@@ -53,7 +53,7 @@ un argumento opcional: `liminal-setup data en`. Un idioma desconocido se trata c
 ```
 
 ## Datos (`data`)
-`uefi`, `online`, `ram`, `min` (bytes), `disks` [{`path`,`model`,`serial`,`size`,`removable`,`table`,`blocked`,
+`uefi`, `secureBoot` (activado: `plan` lo avisa, porque Liminal OS no está firmado), `online`, `ram`, `min` (bytes), `disks` [{`path`,`model`,`serial`,`size`,`removable`,`table`,`blocked`,
 `parts`:[{`path`,`start`,`size`,`fs`,`label`,`os`,`min_size` (0 = no se puede encoger, y `why` dice por qué)}] con los huecos como `{"path":"","fs":"free",…}`}],
 `locales` [{`key`,`name`}], `zones` [{`key`,`lat`,`lon`,`country`}] (`country`: código de dos letras de `zone.tab`), `models`, `layouts` [{`key`,`name`,`variants`:[{`key`,`name`}]}],
 `bootloaders` y `filesystems` (listas de claves, `["limine","systemd-boot","grub"]`, solo con lo posible en ese equipo; los nombres y las
@@ -73,12 +73,12 @@ El motor escribe las entradas; el aspecto sale de la imagen del sistema, si est�
 | Gestor | Aspecto | Dónde queda |
 |---|---|---|
 | Limine | `/usr/share/liminal-os/limine/limine.conf`: solo opciones globales (colores, letra, `wallpaper: boot():/liminal/…`). El resto de los archivos de esa carpeta se copian a `/boot/liminal/` | `/boot/limine.conf`; en una partición EFI compartida, `/boot/EFI/liminal/limine.conf` |
-| GRUB | `/usr/share/grub/themes/liminal/theme.txt` | `/etc/default/grub` y `/boot/grub/grub.cfg` |
+| GRUB | `/usr/share/grub/themes/liminal/`: `theme.txt`, imágenes y letras. Se copia entero a `/boot/grub/themes/liminal/`, porque GRUB no puede leer una raíz cifrada | `/etc/default/grub` y `/boot/grub/grub.cfg` |
 | systemd-boot | no admite temas | `/boot/loader/` |
 
 `timeout`, `default_entry`, `editor_enabled`, `terse` y las entradas son del motor. Si la imagen trae Plymouth, se añade a la imagen de
 arranque (`/etc/mkinitcpio.conf.d/liminal.conf`) y se arranca con `splash`.
 
 Los menús nombran siempre `vmlinuz-linux` e `initramfs-linux.img`, que pacman sustituye al actualizar el núcleo. Unos «hooks» en
-`/etc/pacman.d/hooks` ponen al día el propio gestor. Windows se arranca desde su propia partición EFI, en la que solo se
+`/etc/pacman.d/hooks` ponen al día el propio gestor; con GRUB, otro quita de `/etc/grub.d/10_linux` la palabra «Linux» que añade al nombre. Windows se arranca desde su propia partición EFI, en la que solo se
 escribe si en el modo manual se elige como partición de arranque; aun entonces, sin tocar sus archivos.
