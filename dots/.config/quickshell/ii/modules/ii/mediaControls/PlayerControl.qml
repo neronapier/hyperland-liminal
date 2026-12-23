@@ -77,7 +77,8 @@ Item { // Player instance
         id: coverArtDownloader
         property string targetFile: root.artUrl
         property string artFilePath: root.artFilePath
-        command: [ "bash", "-c", `[ -f ${artFilePath} ] || curl -4 -sSL '${targetFile}' -o '${artFilePath}'` ]
+        // The address comes from the player: as an argument, never inside the order
+        command: ["bash", "-c", '[ -f "$1" ] || curl -4 -sSL -o "$1" -- "$2"', "_", artFilePath, targetFile]
         onExited: (exitCode, exitStatus) => {
             root.downloaded = true
         }
@@ -165,6 +166,15 @@ Item { // Player instance
                     }
                 }
 
+                MaterialSymbol {
+                    anchors.centerIn: parent
+                    visible: mediaArt.status !== Image.Ready
+                    iconSize: parent.height * 0.45
+                    fill: 1
+                    text: "music_note"
+                    color: blendedColors.colSubtext
+                }
+
                 StyledImage { // Art image
                     id: mediaArt
                     property int size: parent.height
@@ -190,7 +200,7 @@ Item { // Player instance
                     font.pixelSize: Appearance.font.pixelSize.large
                     color: blendedColors.colOnLayer0
                     elide: Text.ElideRight
-                    text: StringUtils.cleanMusicTitle(root.player?.trackTitle) || "Untitled"
+                    text: StringUtils.cleanMusicTitle(root.player?.trackTitle) || Translation.tr("Untitled")
                     animateChange: true
                     animationDistanceX: 6
                     animationDistanceY: 0

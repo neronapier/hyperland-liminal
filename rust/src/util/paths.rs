@@ -50,7 +50,15 @@ pub fn expand(p: &str) -> PathBuf {
 }
 
 pub fn pictures() -> PathBuf {
-    output("xdg-user-dir", &["PICTURES"]).filter(|s| !s.is_empty()).map(PathBuf::from).unwrap_or_else(|| home().join("Pictures"))
+    user_dir("PICTURES", "Pictures")
+}
+
+pub fn videos() -> PathBuf {
+    user_dir("VIDEOS", "Videos")
+}
+
+fn user_dir(key: &str, default: &str) -> PathBuf {
+    output("xdg-user-dir", &[key]).filter(|s| !s.is_empty()).map_or_else(|| home().join(default), PathBuf::from)
 }
 
 /// An error with the file it is about.

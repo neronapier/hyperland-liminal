@@ -17,7 +17,18 @@ pub const COMMANDS: &[Command] = &[
         about: "Aviso de Bloq Mayús para la pantalla de bloqueo; vacío si está desactivado",
         run: |_| {
             let on = items(&hyprland("devices")["keyboards"]).any(|k| k["main"] == true && k["capsLock"] == true);
-            println!("{}", if on { "Caps Lock active" } else { "" });
+            println!("{}", if on { tr("Caps Lock active") } else { String::new() });
+            Ok(0)
+        },
+        ..Command::BASE
+    },
+    Command {
+        name: "notify",
+        args: "<título> [texto]",
+        about: "Muestra un aviso en el idioma de la interfaz; para los atajos",
+        needs: &["notify-send"],
+        run: |a| {
+            notify("Umbra", &tr(&a.rest[0]), &a.arg(1).map(tr).unwrap_or_default());
             Ok(0)
         },
         ..Command::BASE

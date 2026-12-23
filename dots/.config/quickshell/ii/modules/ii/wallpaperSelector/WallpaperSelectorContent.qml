@@ -191,7 +191,7 @@ MouseArea {
                             },
                             {
                                 icon: "",
-                                name: "---",
+                                name: "",
                                 path: "INTENTIONALLY_INVALID_DIR"
                             },
                             {
@@ -226,6 +226,16 @@ MouseArea {
                             colRippleToggled: Appearance.colors.colSecondaryContainerActive
                             buttonRadius: height / 2
                             implicitHeight: 38
+
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.margins: 12
+                                visible: quickDirButton.modelData.name.length === 0
+                                implicitHeight: 1
+                                color: Appearance.colors.colOutlineVariant
+                            }
 
                             contentItem: RowLayout {
                                 MaterialSymbol {
@@ -326,8 +336,8 @@ MouseArea {
                             fileModelData: modelData
                             width: grid.cellWidth
                             height: grid.cellHeight
-                            colBackground: (index === grid?.currentIndex || containsMouse) ? Appearance.colors.colPrimary : (fileModelData.filePath === Config.options.background.wallpaperPath) ? Appearance.colors.colSecondaryContainer : ColorUtils.transparentize(Appearance.colors.colPrimaryContainer)
-                            colText: (index === grid.currentIndex || containsMouse) ? Appearance.colors.colOnPrimary : (fileModelData.filePath === Config.options.background.wallpaperPath) ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer0
+                            colBackground: (index === grid?.currentIndex || containsMouse) ? (isDirectory ? Appearance.colors.colSecondaryContainer : Appearance.colors.colPrimary) : (fileModelData.filePath === Config.options.background.wallpaperPath) ? Appearance.colors.colSecondaryContainer : ColorUtils.transparentize(Appearance.colors.colPrimaryContainer)
+                            colText: (index === grid.currentIndex || containsMouse) ? (isDirectory ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnPrimary) : (fileModelData.filePath === Config.options.background.wallpaperPath) ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer0
 
                             onEntered: {
                                 grid.currentIndex = index;

@@ -720,7 +720,27 @@ Singleton {
     function sendUserMessage(message) {
         if (message.length === 0) return;
         root.addMessage(message, "user");
-        requester.makeRequest();
+        root.answer();
+    }
+
+    property bool waitingForKeys: false
+    function answer() {
+        if (!root.currentModelHasApiKey && !root.apiKeysLoaded) {
+            root.waitingForKeys = true;
+            KeyringStorage.fetchKeyringData();
+            return;
+        }
+        if (root.currentModelHasApiKey) requester.makeRequest();
+        else root.addApiKeyAdvice(root.models[root.currentModelId]);
+    }
+    Connections {
+        target: KeyringStorage
+        enabled: root.waitingForKeys
+        function onFetched() {
+            root.waitingForKeys = false;
+            if (root.currentModelHasApiKey) requester.makeRequest();
+            else root.addApiKeyAdvice(root.models[root.currentModelId]);
+        }
     }
 
     function attachFile(filePath: string) {

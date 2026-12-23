@@ -216,8 +216,8 @@ fn primary_buffer(a: Args) -> Res<i32> {
         if e.contains("Connection refused") { "Ollama no está en marcha: inícialo o instálalo".into() } else { e }
     })?;
     let answer = reply["response"].as_str().filter(|r| !r.trim().is_empty()).ok_or("Ollama no devolvió texto")?;
-    let title = if text.chars().count() <= 30 { text } else { "AI Response" };
+    let title = if text.chars().count() <= 30 { text } else { &tr("Answer") };
     // «--»: the selection may start with a dash.
-    quiet("notify-send", &["--app-name=Text selection query", "--expire-time=10000", "--", title, answer]);
+    quiet("notify-send", &["--app-name=Umbra", "--expire-time=10000", "--", title, answer]);
     Ok(0)
 }

@@ -12,10 +12,10 @@ import Quickshell.Io
  */
 Singleton {
     id: root
-    property string emojiFilePath: `${Directories.assetsPath}/emojis.txt`
+    property string emojiFilePath: `${Directories.assetsPath}/${Translation.languageCode.startsWith("es") ? "emojis-es" : "emojis"}.txt`
     property list<var> list
     readonly property var preparedEntries: list.map(a => ({
-        name: Fuzzy.prepare(`${a}`),
+        name: Fuzzy.prepare(AppSearch.plain(a)),
         entry: a
     }))
     function fuzzyQuery(search: string): var {
@@ -29,7 +29,7 @@ Singleton {
                 .map(item => item.entry)
         }
 
-        return Fuzzy.go(search, preparedEntries, {
+        return Fuzzy.go(AppSearch.plain(search), preparedEntries, {
             all: true,
             key: "name"
         }).map(r => {

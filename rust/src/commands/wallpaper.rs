@@ -17,7 +17,7 @@ use std::{
     time::Duration,
 };
 
-const APP: &str = "Wallpaper switcher";
+const APP: &str = "Umbra";
 const TYPES: [&str; 8] = [
     "scheme-content",
     "scheme-expressive",
@@ -94,7 +94,7 @@ fn save_setting(key: &str, value: &str) -> bool {
     ok
 }
 
-fn enabled(key: &str) -> bool {
+pub fn enabled(key: &str) -> bool {
     setting(key) != Some(Value::Bool(false))
 }
 
@@ -322,7 +322,7 @@ fn recolor(from: &Source, dark: bool, scheme: &str) -> Res<i32> {
     let number = |k: &str, default: f64| props(k).and_then(|v| v.as_f64()).unwrap_or(default);
     let term = colors::Terminal {
         base: &shell_dir().join("scripts/colors/terminal/scheme-base.json"),
-        harmony: number("harmony", 0.8),
+        harmony: number("harmony", 0.6),
         threshold: number("harmonizeThreshold", 100.0),
         fg_boost: number("termFgBoost", 0.35),
         blend: true,
@@ -427,13 +427,15 @@ fn offer_upscale(image: &Path) {
     if w as u64 >= sw && h as u64 >= sh {
         return;
     }
-    let text = format!("Image resolution ({w}x{h}) is lower than screen resolution ({sw}x{sh})");
+    let text = tr("The picture (%1) is smaller than the screen (%2)")
+        .replace("%1", &format!("{w} × {h}"))
+        .replace("%2", &format!("{sw} × {sh}"));
     if which("upscayl").is_none() {
-        notify(APP, "Low resolution wallpaper", &format!("{text}. Upscayl (upscayl.org) can enlarge it"));
+        notify(APP, &tr("The wallpaper may look blurry"), &text);
         return;
     }
     // With an action, notify-send waits for an answer that may never come.
-    let ask = ["300", "notify-send", "Upscale?", &text, "-A", "open_upscayl=Open Upscayl", "-a", APP];
+    let ask = ["300", "notify-send", &tr("The wallpaper may look blurry"), &text, "-A", "open_upscayl=Upscayl", "-a", APP];
     if chosen("timeout", &ask).as_deref() == Some("open_upscayl") {
         detach("upscayl", &[]);
     }
@@ -445,9 +447,9 @@ fn video_tools() -> bool {
     if missing.is_empty() {
         return true;
     }
-    let body = format!("Missing programs: {}. Reinstall Umbra to get them back", missing.join(" "));
+    let body = tr("Missing programs: %1. Reinstall Umbra to get them back").replace("%1", &missing.join(" "));
     eprintln!("{body}");
-    notify(APP, "Can't switch to video wallpaper", &body);
+    notify(APP, &tr("The video cannot be used as a wallpaper"), &body);
     false
 }
 

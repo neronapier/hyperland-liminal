@@ -49,7 +49,7 @@ Singleton {
     )
     
     readonly property var preppedNames: list.map(a => ({
-        name: Fuzzy.prepare(`${a.name} `),
+        name: Fuzzy.prepare(`${root.plain(a.name)} `),
         entry: a
     }))
 
@@ -69,7 +69,7 @@ Singleton {
                 .map(item => item.entry)
         }
 
-        const byName = Fuzzy.go(search, preppedNames, {
+        const byName = Fuzzy.go(root.plain(search), preppedNames, {
             all: true,
             key: "name"
         }).map(r => {
