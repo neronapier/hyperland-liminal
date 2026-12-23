@@ -1,4 +1,6 @@
-# Instalación
+# Instalar Umbra sobre Arch
+
+Esta página es para añadir el escritorio a un Arch que ya usas. El sistema completo está en [Liminal OS](liminal-os.md).
 
 ## Requisitos
 
@@ -41,7 +43,7 @@ Muestra cuántos archivos va a crear, sustituir y retirar, y dónde guardará la
 
 Enumera las órdenes que faltan por hacer y pregunta «¿Hacerlos?». Son estas:
 
-- Crear el grupo `i2c` si no existe y añadir tu usuario a `video`, `i2c` e `input`.
+- Crear el grupo `i2c` si no existe y añadir tu usuario a `video` e `i2c`.
 - Con systemd, cargar el módulo `i2c-dev` al arrancar y activar los servicios `ydotool` (de usuario) y `bluetooth`.
 - Cambiar la fuente y el modo oscuro de las aplicaciones GTK y, si no se copia `kdeglobals`, el estilo de las aplicaciones Qt.
 
@@ -148,7 +150,7 @@ sudo pacman -Rns liminal bibata-modern-classic breeze-plus darkly microtex mpvpa
   ttf-twemoji wlogout
 ```
 
-`pacman` retira también las dependencias que no use nadie más y que no hayas instalado por tu cuenta. Revisa la lista antes de aceptar: puede incluir Hyprland, Quickshell o Dolphin.
+`pacman` retira también las dependencias que no use nadie más y que no hayas instalado por tu cuenta. Revisa la lista antes de aceptar: puede incluir Hyprland o Quickshell.
 
 ## Compilar desde el código
 

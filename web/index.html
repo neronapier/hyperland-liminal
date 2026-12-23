@@ -3,134 +3,163 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Umbra: escritorio Hyprland para Arch Linux</title>
-<meta name="description" content="Escritorio Hyprland libre para Arch Linux con shell en Quickshell y colores Material You tomados del fondo. Derivado corregido de illogical-impulse.">
+<title>Liminal OS: sistema operativo basado en Arch Linux</title>
+<meta name="description" content="Liminal OS es un sistema libre para PC, en español y basado en Arch Linux. Trae el escritorio Umbra, instalador propio y copias del sistema antes de cada cambio.">
 <link rel="canonical" href="https://liminal.mi-aula.com/">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="Liminal OS">
 <meta property="og:locale" content="es_ES">
-<meta property="og:title" content="Umbra: escritorio Hyprland para Arch Linux">
-<meta property="og:description" content="Escritorio Hyprland libre para Arch Linux con shell en Quickshell y colores Material You tomados del fondo. Derivado corregido de illogical-impulse.">
-<meta property="og:image" content="https://liminal.mi-aula.com/assets/share.jpg">
+<meta property="og:title" content="Liminal OS: sistema operativo basado en Arch Linux">
+<meta property="og:description" content="Liminal OS es un sistema libre para PC, en español y basado en Arch Linux. Trae el escritorio Umbra, instalador propio y copias del sistema antes de cada cambio.">
+<meta property="og:image" content="https://liminal.mi-aula.com/assets/compartir.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Liminal OS: una puerta con luz en una pared a oscuras">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#1c2622">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6efeb">
+<meta name="theme-color" content="#14151f">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/assets/icono-180.png">
 <link rel="preload" href="/assets/fonts/google-sans-flex-display.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/google-sans-flex-text.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/site.css">
 <script src="/assets/site.js" type="module"></script>
 </head>
-<body>
+<body class="inicio">
 <a class="skip" href="#contenido">Saltar al contenido</a>
 <header class="nav"><div class="wrap">
-<a class="brand" href="/"><svg viewBox="0 0 64 64" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M8 4h48v32a24 24 0 0 1-48 0zM28 4v28a10 10 0 0 0 20 0V4z"/></svg>Umbra</a>
-<nav aria-label="Principal"><a href="/#escritorio" class="opt">Escritorio</a><a href="/#atajos" class="opt">Atajos</a><a href="/#cambios" class="opt">Cambios</a><a href="/guia.html">Guía</a><a href="https://github.com/neronapier/hyperland-liminal">GitHub</a></nav>
+<a class="brand" href="/"><svg viewBox="8 2 48 60" aria-hidden="true"><path fill="var(--luz)" d="M12 40V16a12 12 0 0 1 24 0v24z"/><path fill="var(--penumbra)" d="M12 44h24l16 16H28z"/></svg>Liminal OS</a>
+<nav aria-label="Principal"><a href="/#escritorio" class="opt">Escritorio</a><a href="/#instalador" class="opt">Instalador</a><a href="/#programas" class="opt">Programas</a><a href="/#requisitos" class="opt">Requisitos</a><a href="/guia.html">Guía</a><a href="/#descarga">Descarga</a></nav>
 </div></header>
 <main id="contenido">
 <section class="hero">
-<picture class="hero__bg"><source media="(max-width: 1023px)" srcset="/assets/img/pasillo-movil-900.webp"><img src="/assets/img/pasillo-1600.webp" srcset="/assets/img/pasillo-1600.webp 1600w, /assets/img/pasillo-2560.webp 2560w" sizes="100vw" width="2560" height="1440" alt="" fetchpriority="high"></picture>
+<picture class="hero__bg"><source type="image/avif" media="(max-width: 899px) and (prefers-color-scheme: light)" srcset="/assets/img/puerta-dia-movil-900.avif 900w" sizes="100vw"><source type="image/webp" media="(max-width: 899px) and (prefers-color-scheme: light)" srcset="/assets/img/puerta-dia-movil-900.webp 900w" sizes="100vw"><source type="image/avif" media="(max-width: 899px)" srcset="/assets/img/puerta-noche-movil-900.avif 900w" sizes="100vw"><source type="image/webp" media="(max-width: 899px)" srcset="/assets/img/puerta-noche-movil-900.webp 900w" sizes="100vw"><source type="image/avif" media="(prefers-color-scheme: light)" srcset="/assets/img/puerta-dia-1600.avif 1600w, /assets/img/puerta-dia-2880.avif 2880w" sizes="100vw"><source type="image/webp" media="(prefers-color-scheme: light)" srcset="/assets/img/puerta-dia-1600.webp 1600w, /assets/img/puerta-dia-2880.webp 2880w" sizes="100vw"><source type="image/avif" srcset="/assets/img/puerta-noche-1600.avif 1600w, /assets/img/puerta-noche-2880.avif 2880w" sizes="100vw"><source type="image/webp" srcset="/assets/img/puerta-noche-1600.webp 1600w, /assets/img/puerta-noche-2880.webp 2880w" sizes="100vw"><img src="/assets/img/puerta-noche-2880.webp" width="3840" height="2160" alt="" fetchpriority="high"></picture>
 <div class="wrap">
-<h1>Escritorio Hyprland para Arch Linux</h1>
-<p class="hero__lead">Umbra instala barra, paneles, buscador y ajustes hechos con Quickshell, y toma los colores de tu fondo de pantalla. Es una versión corregida de illogical-impulse, de end-4, gratis y con licencia GPL-3.0.</p>
-<div class="cmd"><code>bash -c &quot;$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)&quot;</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar comando</span></button></div>
-<p class="hero__more"><a href="/guia.html">Leer la guía de instalación</a></p>
+<h1>Un sistema completo para tu PC, basado en Arch Linux</h1>
+<p class="hero__lead">Liminal OS trae escritorio, instalador, programas y ajustes en español. Puedes probarlo desde una memoria USB antes de tocar el disco.</p>
+<div class="row"><a class="btn" href="#descarga">Ver la descarga</a><a class="btn btn--line" href="/guia.html">Leer la guía</a></div>
+<p class="hero__more">Libre y gratis, con licencia GPL-3.0. Pide un equipo de 64&nbsp;bits con UEFI y 4&nbsp;GiB de memoria.</p>
 </div>
 </section>
 
-<section class="sec dark"><div class="wrap"><div class="color">
-<div>
-<h2>Colores Material You sacados del fondo</h2>
-<p>Al cambiar de imagen, la barra, los paneles y los ajustes recalculan su paleta. Puedes elegir el tipo de paleta y pasar de oscuro a claro cuando quieras.</p>
-<fieldset class="seg"><legend class="vh">Tema de la captura</legend><label><input type="radio" name="tema" id="oscuro" checked>Oscuro</label><label><input type="radio" name="tema" id="claro">Claro</label></fieldset>
-</div>
-<div class="stack">
-<img src="/assets/img/ajustes-dark-945.webp" srcset="/assets/img/ajustes-dark-945.webp 945w, /assets/img/ajustes-dark-640.webp 640w" sizes="(min-width: 1024px) 55vw, 92vw" width="945" height="820" alt="Ventana de ajustes en tema oscuro, con el fondo de pantalla, el tipo de paleta y la posición de la barra" loading="lazy" decoding="async">
-<img src="/assets/img/ajustes-light-945.webp" srcset="/assets/img/ajustes-light-945.webp 945w, /assets/img/ajustes-light-640.webp 640w" sizes="(min-width: 1024px) 55vw, 92vw" width="945" height="820" alt="La misma ventana de ajustes en tema claro" loading="lazy" decoding="async">
-</div>
-</div></div></section>
-
-<section class="sec dark" id="escritorio" style="--bg:var(--wall-2)"><div class="wrap">
-<div class="head"><h2>Vista general y panel lateral</h2><p class="soft">La vista general reúne diez escritorios y un buscador que también calcula y ejecuta comandos. El panel derecho guarda conexiones, sonido, notificaciones y calendario.</p></div>
-<div class="panels">
-<div class="shot"><img src="/assets/img/vista-1280.webp" srcset="/assets/img/vista-1280.webp 1280w, /assets/img/vista-1920.webp 1920w, /assets/img/vista-800.webp 800w" sizes="(min-width: 768px) 66vw, 92vw" width="1920" height="1080" alt="Vista general con diez escritorios y el buscador encima de dos ventanas abiertas" loading="lazy" decoding="async"></div>
-<div>
-<div class="shot"><img src="/assets/img/rapidos-440.webp" width="440" height="205" alt="Panel lateral: internet, Bluetooth, micrófono, salida de audio y luz nocturna" loading="lazy" decoding="async"></div>
-<div class="shot"><img src="/assets/img/calendario-440.webp" width="440" height="360" alt="Panel lateral: calendario del mes, tareas y temporizador" loading="lazy" decoding="async"></div>
-</div>
-</div>
-</div></section>
-
-<section class="sec dark" id="atajos" style="--bg:#35412f"><div class="wrap">
-<div class="head"><h2>Atajos de teclado</h2><p class="soft">Estos doce cubren el uso diario. Dentro del escritorio, <span class="kb"><kbd>Super</kbd> + <kbd>F1</kbd></span> abre la lista completa.</p></div>
+<section class="sec" id="escritorio"><div class="wrap">
+<div class="head"><h2>Umbra, el escritorio</h2><p>Las ventanas se reparten la pantalla solas y hay diez espacios para separar tareas. La barra reúne la hora, el sonido y las conexiones; lo demás se abre con el teclado o con un clic.</p></div>
+<div class="shot escritorio"><picture><source type="image/avif" media="(prefers-color-scheme: light)" srcset="/assets/img/mosaico-dia-900.avif 900w, /assets/img/mosaico-dia-1600.avif 1600w, /assets/img/mosaico-dia-2560.avif 2560w" sizes="(min-width: 1440px) 1280px, 92vw"><source type="image/webp" media="(prefers-color-scheme: light)" srcset="/assets/img/mosaico-dia-900.webp 900w, /assets/img/mosaico-dia-1600.webp 1600w, /assets/img/mosaico-dia-2560.webp 2560w" sizes="(min-width: 1440px) 1280px, 92vw"><source type="image/avif" srcset="/assets/img/mosaico-noche-900.avif 900w, /assets/img/mosaico-noche-1600.avif 1600w, /assets/img/mosaico-noche-2560.avif 2560w" sizes="(min-width: 1440px) 1280px, 92vw"><source type="image/webp" srcset="/assets/img/mosaico-noche-900.webp 900w, /assets/img/mosaico-noche-1600.webp 1600w, /assets/img/mosaico-noche-2560.webp 2560w" sizes="(min-width: 1440px) 1280px, 92vw"><img src="/assets/img/mosaico-noche-1600.webp" width="3200" height="1800" alt="Tres ventanas repartidas en la pantalla: un presupuesto en PDF, unas notas y la carpeta Documentos" loading="lazy" decoding="async"></picture></div>
 <dl class="keys">
-<div><dt>Buscar y abrir aplicaciones</dt><dd><span class="kb"><kbd>Super</kbd></span></dd></div>
-<div><dt>Vista general de escritorios</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>Tab</kbd></span></dd></div>
-<div><dt>Panel lateral derecho</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>N</kbd></span></dd></div>
-<div><dt>Panel lateral izquierdo</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>A</kbd></span></dd></div>
-<div><dt>Lista completa de atajos</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>F1</kbd></span></dd></div>
-<div><dt>Ajustes</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>I</kbd></span></dd></div>
-<div><dt>Cambiar el fondo de pantalla</dt><dd><span class="kb"><kbd>Ctrl</kbd> + <kbd>Super</kbd> + <kbd>T</kbd></span></dd></div>
-<div><dt>Historial del portapapeles</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>V</kbd></span></dd></div>
-<div><dt>Capturar una región</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd></span></dd></div>
-<div><dt>Copiar el texto de una imagen</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>X</kbd></span></dd></div>
-<div><dt>Terminal</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>Enter</kbd></span></dd></div>
-<div><dt>Cerrar la ventana</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>Q</kbd></span></dd></div>
+<div><dt>Buscar, calcular y abrir</dt><dd><span class="kb"><kbd>Super</kbd></span></dd></div>
+<div><dt>Ver todos los espacios</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>Tab</kbd></span></dd></div>
+<div><dt>Avisos y calendario</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>N</kbd></span></dd></div>
+<div><dt>Lista de atajos</dt><dd><span class="kb"><kbd>Super</kbd> + <kbd>F1</kbd></span></dd></div>
 </dl>
 </div></section>
 
-<section class="sec lit" id="cambios" style="--bg:var(--khaki)"><div class="wrap">
-<div class="head"><h2>Instalación sin AUR y sin compilar</h2><p class="soft">La interfaz es la de illogical-impulse, en el commit 21733c3. Esto es lo que cambia al instalarla y en los programas que usa por debajo.</p></div>
-<table class="diff"><thead><tr><th scope="col"><span class="vh">Parte</span></th><th scope="col">illogical-impulse</th><th scope="col">Umbra</th></tr></thead><tbody>
-<tr><th scope="row">Quickshell</th><td data-l="illogical-impulse">Se compila durante la instalación</td><td data-l="Umbra">Llega compilado desde el repositorio oficial «extra»</td></tr>
-<tr><th scope="row">Paquetes que Arch no incluye</th><td data-l="illogical-impulse">Se obtienen de AUR con yay</td><td data-l="Umbra">Se descargan ya preparados de las publicaciones del proyecto y se comprueba su SHA-256</td></tr>
-<tr><th scope="row">Herramientas propias</th><td data-l="illogical-impulse">Scripts de Python y Bash, con 33 bibliotecas de Python</td><td data-l="Umbra">Un programa en Rust, liminal. La interfaz sigue en QML y la configuración, en Lua</td></tr>
-<tr><th scope="row">Desinstalación</th><td data-l="illogical-impulse">Borra todos los archivos de la lista de instalados</td><td data-l="Umbra">Borra solo los que no has modificado</td></tr>
-</tbody></table>
+<section class="sec alt"><div class="wrap split split--der">
+<div>
+<h2>Los colores salen del fondo de pantalla</h2>
+<p>Al cambiar de imagen, la barra, los paneles y las ventanas de Umbra calculan otra vez su paleta. Estos cuatro fondos vienen incluidos.</p>
+<fieldset class="fondos"><legend>Prueba un fondo</legend><label><input type="radio" name="fondo" value="umbral" checked><span class="muestra muestra--umbral"></span>Umbral</label><label><input type="radio" name="fondo" value="dia"><span class="muestra muestra--dia"></span>Umbral de día</label><label><input type="radio" name="fondo" value="arcadas"><span class="muestra muestra--arcadas"></span>Arcadas</label><label><input type="radio" name="fondo" value="eclipse"><span class="muestra muestra--eclipse"></span>Eclipse</label></fieldset>
+</div>
+<div class="shot pila"><picture class="c-umbral"><source type="image/avif" srcset="/assets/img/color-umbral-900.avif 900w, /assets/img/color-umbral-1600.avif 1600w" sizes="(min-width: 1000px) 60vw, 92vw"><source type="image/webp" srcset="/assets/img/color-umbral-900.webp 900w, /assets/img/color-umbral-1600.webp 1600w" sizes="(min-width: 1000px) 60vw, 92vw"><img src="/assets/img/color-umbral-1600.webp" width="3200" height="1800" alt="Escritorio con el fondo Umbral: paneles castaños y botones albaricoque" loading="lazy" decoding="async"></picture><picture class="c-dia"><source type="image/avif" srcset="/assets/img/color-dia-900.avif 900w, /assets/img/color-dia-1600.avif 1600w" sizes="(min-width: 1000px) 60vw, 92vw"><source type="image/webp" srcset="/assets/img/color-dia-900.webp 900w, /assets/img/color-dia-1600.webp 1600w" sizes="(min-width: 1000px) 60vw, 92vw"><img src="/assets/img/color-dia-1600.webp" width="3200" height="1800" alt="Escritorio con el fondo Umbral de día: paneles claros y botones pardos" loading="lazy" decoding="async"></picture><picture class="c-arcadas"><source type="image/avif" srcset="/assets/img/color-arcadas-900.avif 900w, /assets/img/color-arcadas-1600.avif 1600w" sizes="(min-width: 1000px) 60vw, 92vw"><source type="image/webp" srcset="/assets/img/color-arcadas-900.webp 900w, /assets/img/color-arcadas-1600.webp 1600w" sizes="(min-width: 1000px) 60vw, 92vw"><img src="/assets/img/color-arcadas-1600.webp" width="3200" height="1800" alt="Escritorio con el fondo Arcadas: paneles oscuros y botones rosados" loading="lazy" decoding="async"></picture><picture class="c-eclipse"><source type="image/avif" srcset="/assets/img/color-eclipse-900.avif 900w, /assets/img/color-eclipse-1600.avif 1600w" sizes="(min-width: 1000px) 60vw, 92vw"><source type="image/webp" srcset="/assets/img/color-eclipse-900.webp 900w, /assets/img/color-eclipse-1600.webp 1600w" sizes="(min-width: 1000px) 60vw, 92vw"><img src="/assets/img/color-eclipse-1600.webp" width="3200" height="1800" alt="Escritorio con el fondo Eclipse: paneles oscuros y botones de un azul grisáceo" loading="lazy" decoding="async"></picture></div>
 </div></section>
 
-<section class="sec lit" style="--bg:#dccc92"><div class="wrap">
-<h2 class="vh">Errores corregidos y funciones añadidas</h2>
-<div class="two"><div><h3>Errores corregidos</h3><ul>
-<li><strong>Monitor de las notificaciones</strong> La opción para elegirlo leía un ajuste que no existía.</li>
-<li><strong>Márgenes de la barra</strong> Uno de ellos usaba un valor sin definir.</li>
-<li><strong>Pantalla de bloqueo</strong> Faltaban los avisos de Bloq Mayús y del estado de la batería.</li>
-<li><strong>Paquete que faltaba</strong> plasma-systemmonitor, necesario para el botón del administrador de tareas.</li>
-</ul></div><div><h3>Funciones añadidas</h3><ul>
-<li><strong>VRAM de NVIDIA en la barra</strong> Al pasar el cursor muestra carga, temperatura, consumo, reloj y ventilador. Sin NVIDIA no aparece.</li>
-<li><strong>Botón «Limpiar GPU»</strong> Cierra los servidores de IA conocidos que ocupan la tarjeta, como Ollama o ComfyUI. Es opcional y viene apagado.</li>
-<li><strong>Vídeo a pantalla completa por HDMI</strong> El cambio automático a HDR está desactivado para evitar pantallas en negro.</li>
-<li><strong>Juegos en escritorios ocultos</strong> Siguen dibujándose a 30 FPS cuando cambias de escritorio.</li>
-</ul></div></div>
+<section class="sec" id="instalador"><div class="wrap split split--izq">
+<picture><source type="image/avif" srcset="/assets/img/paralela-900.avif 900w, /assets/img/paralela-1600.avif 1600w, /assets/img/paralela-2204.avif 2204w" sizes="(min-width: 1000px) 60vw, 92vw"><source type="image/webp" srcset="/assets/img/paralela-900.webp 900w, /assets/img/paralela-1600.webp 1600w, /assets/img/paralela-2204.webp 2204w" sizes="(min-width: 1000px) 60vw, 92vw"><img src="/assets/img/paralela-1600.webp" width="2204" height="1384" alt="Instalador de Liminal OS: dos barras enseñan el disco ahora, con Windows y espacio libre, y cómo quedará después" loading="lazy" decoding="async"></picture>
+<div>
+<h2>Instalador con vista previa del disco</h2>
+<p>Dos barras enseñan cómo está el disco ahora y cómo quedará. Hasta que pulsas «Instalar» en el resumen no cambia nada.</p>
+<dl class="lista">
+<div><dt>Instalación paralela</dt><dd>Comparte el disco con lo que ya hay.</dd></div>
+<div><dt>Reemplazar una partición</dt><dd>Usa su sitio y borra lo que contiene.</dd></div>
+<div><dt>Borrar el disco</dt><dd>Lo ocupa entero. Se puede cifrar.</dd></div>
+<div><dt>Particionado manual</dt><dd>Tú creas, borras y eliges las particiones.</dd></div>
+</dl>
+</div>
 </div></section>
 
-<section class="sec lit" style="--bg:var(--amber)"><div class="wrap">
-<div class="head"><h2>Requisitos y límites</h2></div>
-<ul class="limits">
-<li><strong>Arch y derivadas</strong> Solo funciona con pacman y en equipos x86_64.</li>
-<li><strong>Cambia tu ~/.config</strong> Muestra un resumen, pide permiso y guarda copia de lo que sustituye.</li>
-<li><strong>Sesión Hyprland, sin UWSM</strong> En la pantalla de inicio de sesión no elijas la opción que dice UWSM.</li>
-<li><strong>Drivers de la GPU aparte</strong> No instala controladores gráficos. Déjalos funcionando antes.</li>
-<li><strong>Actualiza todo el sistema</strong> Ejecuta pacman -Syu antes de instalar, porque Arch no admite actualizaciones parciales.</li>
-<li><strong>Unos 650 MiB de descarga</strong> Ocupa unos 2,7 GiB. Está probada en una máquina virtual con Arch recién instalado.</li>
+<section class="sec alt" id="programas"><div class="wrap">
+<div class="head"><h2>Programas y copias del sistema</h2><p>Busca, instala, quita y actualiza desde una ventana. Antes de cada cambio se guarda una copia del sistema. Si algo sale mal, vuelves a ella desde Programas o desde el menú de arranque, y tus documentos se quedan como están.</p></div>
+<div class="par">
+<picture><source type="image/avif" media="(prefers-color-scheme: light)" srcset="/assets/img/programas-dia-900.avif 900w, /assets/img/programas-dia-1600.avif 1600w, /assets/img/programas-dia-2400.avif 2400w" sizes="(min-width: 1000px) 62vw, 92vw"><source type="image/webp" media="(prefers-color-scheme: light)" srcset="/assets/img/programas-dia-900.webp 900w, /assets/img/programas-dia-1600.webp 1600w, /assets/img/programas-dia-2400.webp 2400w" sizes="(min-width: 1000px) 62vw, 92vw"><source type="image/avif" srcset="/assets/img/programas-noche-900.avif 900w, /assets/img/programas-noche-1600.avif 1600w, /assets/img/programas-noche-2400.avif 2400w" sizes="(min-width: 1000px) 62vw, 92vw"><source type="image/webp" srcset="/assets/img/programas-noche-900.webp 900w, /assets/img/programas-noche-1600.webp 1600w, /assets/img/programas-noche-2400.webp 2400w" sizes="(min-width: 1000px) 62vw, 92vw"><img src="/assets/img/programas-noche-1600.webp" width="2724" height="1584" alt="Ventana Programas con aplicaciones destacadas y categorías como Internet, Oficina y Gráficos" loading="lazy" decoding="async"></picture>
+<div class="shot"><picture><source type="image/avif" srcset="/assets/img/rescate-740.avif 740w" sizes="(min-width: 1000px) 30vw, 92vw"><source type="image/webp" srcset="/assets/img/rescate-740.webp 740w" sizes="(min-width: 1000px) 30vw, 92vw"><img src="/assets/img/rescate-740.webp" width="740" height="790" alt="Menú de arranque con Liminal OS, Windows y dos copias anteriores del sistema" loading="lazy" decoding="async"></picture></div>
+</div>
+</div></section>
+
+<section class="sec"><div class="wrap split">
+<div>
+<h2>Juegos y tarjetas NVIDIA</h2>
+<p>La página «Juegos» de la configuración instala Steam con sus herramientas, enseña los mandos conectados y pone el controlador de NVIDIA que corresponde a cada tarjeta.</p>
+<p>Con un juego abierto se quitan las animaciones y la pantalla no se apaga.</p>
+<p class="nota">Todavía falta probar tarjetas NVIDIA y juegos en equipos físicos. Las NVIDIA anteriores a GTX 16 y RTX 20 usan el controlador libre, que es más lento.</p>
+</div>
+<div class="shot"><picture><source type="image/avif" media="(prefers-color-scheme: light)" srcset="/assets/img/juegos-dia-750.avif 750w, /assets/img/juegos-dia-1502.avif 1502w" sizes="(min-width: 1000px) 50vw, 92vw"><source type="image/webp" media="(prefers-color-scheme: light)" srcset="/assets/img/juegos-dia-750.webp 750w, /assets/img/juegos-dia-1502.webp 1502w" sizes="(min-width: 1000px) 50vw, 92vw"><source type="image/avif" srcset="/assets/img/juegos-noche-750.avif 750w, /assets/img/juegos-noche-1502.avif 1502w" sizes="(min-width: 1000px) 50vw, 92vw"><source type="image/webp" srcset="/assets/img/juegos-noche-750.webp 750w, /assets/img/juegos-noche-1502.webp 1502w" sizes="(min-width: 1000px) 50vw, 92vw"><img src="/assets/img/juegos-noche-1502.webp" width="1514" height="796" alt="Página Juegos: instalar Steam, conectar un mando y reducir el retraso a pantalla completa" loading="lazy" decoding="async"></picture></div>
+</div></section>
+
+<section class="sec alt"><div class="wrap split split--izq">
+<picture><source type="image/avif" media="(prefers-color-scheme: light)" srcset="/assets/img/archivos-dia-820.avif 820w, /assets/img/archivos-dia-1640.avif 1640w" sizes="(min-width: 1000px) 55vw, 92vw"><source type="image/webp" media="(prefers-color-scheme: light)" srcset="/assets/img/archivos-dia-820.webp 820w, /assets/img/archivos-dia-1640.webp 1640w" sizes="(min-width: 1000px) 55vw, 92vw"><source type="image/avif" srcset="/assets/img/archivos-noche-820.avif 820w, /assets/img/archivos-noche-1640.avif 1640w" sizes="(min-width: 1000px) 55vw, 92vw"><source type="image/webp" srcset="/assets/img/archivos-noche-820.webp 820w, /assets/img/archivos-noche-1640.webp 1640w" sizes="(min-width: 1000px) 55vw, 92vw"><img src="/assets/img/archivos-noche-1640.webp" width="2244" height="1404" alt="Archivos, con las carpetas personales a la izquierda y cinco fondos de pantalla en Imágenes" loading="lazy" decoding="async"></picture>
+<div>
+<h2>Aplicaciones incluidas</h2>
+<dl class="lista">
+<div><dt>Archivos</dt><dd>Carpetas, discos, comprimidos y papelera.</dd></div>
+<div><dt>Imágenes</dt><dd>Ver, recortar y girar fotos.</dd></div>
+<div><dt>Utilidades</dt><dd>Calculadora, Cámara, Grabadora de voz y Escáner.</dd></div>
+<div><dt>Internet y documentos</dt><dd>Firefox, visor de PDF y editor de texto.</dd></div>
+<div><dt>Música y vídeo</dt><dd>Elisa y Haruna.</dd></div>
+</dl>
+<p>El instalador ofrece además LibreOffice, Thunderbird, GIMP, Kdenlive y otros.</p>
+</div>
+</div></section>
+
+<section class="sec" id="requisitos"><div class="wrap">
+<h2>Requisitos y límites</h2>
+<div class="dos">
+<div><h3>Lo que necesitas</h3>
+<dl class="lista lista--dos">
+<div><dt>Equipo</dt><dd>PC de 64&nbsp;bits (x86_64) que arranque en UEFI.</dd></div>
+<div><dt>Memoria</dt><dd>4&nbsp;GiB.</dd></div>
+<div><dt>Disco</dt><dd>20&nbsp;GiB libres. Mejor 40 o más.</dd></div>
+<div><dt>USB</dt><dd>Una memoria de 4&nbsp;GiB, que se borra entera.</dd></div>
+<div><dt>Secure Boot</dt><dd>Desactivado en la placa. Liminal OS no está firmado.</dd></div>
+</dl></div>
+<div><h3>Lo que falta por probar</h3>
+<p>Las pruebas se han hecho en máquinas virtuales. En un equipo físico quedan pendientes:</p>
+<ul class="puntos">
+<li>Las tarjetas NVIDIA y los juegos.</li>
+<li>La suspensión.</li>
+<li>La instalación junto a un Windows real. Hasta ahora se ha usado un disco que lo imita.</li>
 </ul>
+<p>Haz una copia de tus archivos antes de instalar, sobre todo si compartes el disco con otro sistema.</p></div>
+</div>
+</div></section>
+
+<section class="sec alt" id="umbra"><div class="wrap">
+<div class="head"><h2>Instalar solo Umbra en Arch</h2><p>Si ya usas Arch Linux o una derivada, puedes añadir el escritorio sin cambiar de sistema. El comando enseña lo que hará, pregunta antes y guarda copia de lo que sustituye.</p></div>
+<div class="cmd"><code>bash -c &quot;$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)&quot;</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15"/></svg><span>Copiar comando</span></button></div>
+<dl class="tres">
+<div><dt><code class="nb">--core</code></dt><dd>Copia solo Quickshell, Hyprland y los iconos.</dd></div>
+<div><dt><code class="nb">--dry-run</code></dt><dd>Instala los paquetes y enseña los cambios sin hacerlos.</dd></div>
+<div><dt><code class="nb">--skip-fish</code></dt><dd>Deja tu configuración de Fish como está.</dd></div>
+</dl>
+<p class="enlace"><a href="/umbra.html">Leer la guía de Umbra</a></p>
+</div></section>
+
+<section class="sec luz" id="descarga"><div class="wrap">
+<h2>Descargar Liminal OS</h2>
+<div data-descarga="sin-datos"><p>Las imágenes publicadas aparecen en las publicaciones del proyecto.</p>
+<div class="row"><a class="btn" href="https://github.com/neronapier/hyperland-liminal/releases">Ver las publicaciones</a><a class="btn btn--line" href="/guia.html">Leer la guía</a></div></div>
+<div data-descarga="pendiente" hidden><p>Todavía no hay una imagen publicada. Cuando la haya, aquí estarán el enlace, el tamaño y la suma SHA-256 para comprobarla.</p>
+<div class="row"><a class="btn" href="/guia.html">Leer la guía</a><a class="btn btn--line" href="https://github.com/neronapier/hyperland-liminal">Ver el código en GitHub</a></div></div>
+<div data-descarga="lista" hidden><p>Versión <span data-iso="version"></span>, imagen ISO de <span data-iso="tamano"></span>. Antes de usarla, compara su suma SHA-256 con esta:</p>
+<div class="cmd"><code data-iso="sha256"></code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15"/></svg><span>Copiar suma</span></button></div>
+<div class="row"><a class="btn" data-iso="url" href="/guia.html">Descargar la imagen ISO</a><a class="btn btn--line" href="/guia.html#descargar">Cómo comprobarla</a></div></div>
 </div></section>
 </main>
-<div class="end lit"><section class="wrap" id="instalar">
-<h2>Instalar Umbra</h2>
-<p>Ejecuta el comando con tu usuario, sin sudo. Pregunta antes de copiar los archivos y antes de cambiar el sistema.</p>
-<div class="cmd"><code>bash -c &quot;$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)&quot;</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar comando</span></button></div>
-<dl class="opts">
-<div><dt><code class="nb">--core</code></dt><dd>Copia solo Quickshell, Hyprland y los iconos. No toca Fish, fontconfig ni el resto de programas de ~/.config.</dd></div>
-<div><dt><code class="nb">--dry-run</code></dt><dd>Instala los paquetes, pero solo muestra lo que haría con tu configuración.</dd></div>
-<div><dt><code class="nb">--skip-fish</code></dt><dd>Deja como está tu configuración de Fish. Las opciones van al final del comando, después de <code class="nb">--</code>.</dd></div>
-</dl>
-<div class="row"><a class="btn" href="/guia.html">Leer la guía</a><a class="btn btn--line" href="https://github.com/neronapier/hyperland-liminal">Ver el código en GitHub</a></div>
-</section>
 <footer class="foot"><div class="wrap">
-<p>Umbra es software libre con licencia GPL-3.0. Deriva de <a href="https://github.com/end-4/dots-hyprland">illogical-impulse, de end-4</a>.</p>
-<ul><li><a class="tap" href="https://github.com/neronapier/hyperland-liminal">Código fuente</a></li><li><a class="tap" href="https://github.com/neronapier/hyperland-liminal/blob/main/LICENSE">Licencia</a></li></ul>
-</div></footer></div>
+<div class="foot__txt"><p>Liminal OS y Umbra son software libre con licencia GPL-3.0. Umbra deriva de <a href="https://github.com/end-4/dots-hyprland">illogical-impulse, de end-4</a>. Los demás programas conservan la licencia de sus autores.</p>
+<p>Liminal OS no forma parte del proyecto Arch Linux ni cuenta con su respaldo. Capturas hechas en una máquina virtual, con datos inventados.</p></div>
+<ul><li><a href="/guia.html">Guía de Liminal OS</a></li><li><a href="/umbra.html">Umbra sobre Arch</a></li><li><a href="https://github.com/neronapier/hyperland-liminal">Código fuente</a></li><li><a href="https://github.com/neronapier/hyperland-liminal/blob/main/licenses/README.md">Licencias de terceros</a></li></ul>
+</div></footer>
 <div id="estado" class="vh" role="status"></div>
 </body>
 </html>
