@@ -53,6 +53,7 @@ Item {
 
         SwipeView {
             id: swipeView
+            activeFocusOnTab: false
             Layout.topMargin: 10
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -62,6 +63,7 @@ Item {
 
             // To Do tab
             TaskList {
+                enabled: SwipeView.isCurrentItem
                 listBottomPadding: root.fabSize + root.fabMargins * 2
                 emptyPlaceholderIcon: "check_circle"
                 emptyPlaceholderText: Translation.tr("Nothing to do")
@@ -70,6 +72,7 @@ Item {
                     .filter(function(item) { return !item.done; })
             }
             TaskList {
+                enabled: SwipeView.isCurrentItem
                 listBottomPadding: root.fabSize + root.fabMargins * 2
                 emptyPlaceholderIcon: "checklist"
                 emptyPlaceholderText: Translation.tr("Finished tasks will go here")

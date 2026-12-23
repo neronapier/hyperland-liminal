@@ -148,7 +148,7 @@ Button {
         parent: buttonBackground.parent
         anchors.fill: buttonBackground
         target: root
-        gap: 1
+        gap: root.toggled ? 3 : 1 // On its own color it would not be seen
         radius: Math.min(height / 2, Math.max(root.leftRadius, root.rightRadius) + gap)
     }
 

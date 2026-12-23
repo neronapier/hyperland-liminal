@@ -106,7 +106,8 @@ MouseArea {
             filterField.forceActiveFocus();
             event.accepted = true;
         } else {
-            if (event.text.length > 0) {
+            if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) return;
+            if (event.text >= " " && event.text !== "\x7f") {
                 filterField.text += event.text;
                 filterField.cursorPosition = filterField.text.length;
                 filterField.forceActiveFocus();
@@ -232,6 +233,7 @@ MouseArea {
                             colBackgroundToggledHover: Appearance.colors.colSecondaryContainerHover
                             colRippleToggled: Appearance.colors.colSecondaryContainerActive
                             buttonRadius: height / 2
+                            focusGap: 0 // The list cuts what is outside
                             implicitHeight: 38
 
                             Rectangle {

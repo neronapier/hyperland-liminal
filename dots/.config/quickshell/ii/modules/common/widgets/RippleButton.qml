@@ -75,10 +75,10 @@ Button {
     property real focusGap: 2
     property bool showFocus: true // False for those that already show it in their own way
     FocusOutline {
-        parent: buttonBackground.parent
-        anchors.fill: buttonBackground
+        parent: root.background?.parent ?? root
+        anchors.fill: root.background // Some buttons bring their own
         target: root.showFocus ? root : null
-        gap: root.focusGap
+        gap: root.focusGap > 0 && root.toggled ? root.focusGap + 2 : root.focusGap // On its own color it would not be seen
         radius: Math.min(height / 2, root.buttonEffectiveRadius + gap)
     }
 
