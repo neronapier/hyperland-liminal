@@ -8,7 +8,7 @@ Nace **Liminal OS**, un sistema completo basado en Arch Linux con este escritori
 
 ### Seguridad
 
-Actualiza en cuanto salga esta versión: la 0.2.1 y las anteriores tienen estos fallos.
+Actualiza en cuanto salga esta versión: la 0.2.0 y las anteriores tienen estos fallos.
 
 - Se han corregido varios fallos que permitían ejecutar órdenes en tu cuenta con datos manipulados por otra persona.
 - Los textos que llegan de fuera, como avisos y títulos, se muestran tal cual: no cargan imágenes de internet ni abren programas.
@@ -70,16 +70,16 @@ Actualiza en cuanto salga esta versión: la 0.2.1 y las anteriores tienen estos 
 - Al iniciar la sesión ya no se ve un instante en inglés, y el puntero espera a que esté la barra.
 - Una cuenta con el fondo o los colores dañados ya no impide que entren las demás.
 
-## 0.2.1: atajos y velocidad (22 de diciembre de 2026)
+### Atajos y velocidad
 
 Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más velocidad con el mismo resultado.
 
-### Más rápido
+#### Más rápido
 - Sacar los colores de un fondo 4K: de 100 a 27 ms; cambiar de fondo por completo: de 269 a 161 ms.
 - Buscar la zona despejada para el reloj: de 83 a 33 ms. Detectar las zonas de una captura 4K: de 100 a 48 ms.
 - Super+Shift+S ya no comprime la captura temporal, lo que más retrasaba el selector.
 
-### Corregido
+#### Corregido
 - Super+Shift+X (texto de la pantalla) vaciaba el portapapeles, también al cancelar. Las reservas de Super+V y Super+Shift+S lo vaciaban al cancelar.
 - Super+Alt+Espacio podía dejar la ventana flotante bajo la barra o fuera de la pantalla.
 - Super+número se ejecutaba dos veces. Ahora va por la posición de la tecla, igual que Super+Alt+número. Si en `custom/keybinds.lua` quitabas `SUPER + 1`, ahora es `SUPER + code:10`.
