@@ -102,7 +102,7 @@ Singleton {
         property real brightnessMultiplier: 1.0
         property real multipliedBrightness: Math.max(0, Math.min(1, brightness * (Config.options.light.antiFlashbang.enable ? brightnessMultiplier : 1)))
         property bool ready: false
-        property bool animateChanges: !monitor.isDdc
+        property bool animateChanges: !monitor.isDdc && monitor.ready
 
         onBrightnessChanged: {
             if (!monitor.ready) return;
@@ -118,6 +118,7 @@ Singleton {
             }
         }
         onMultipliedBrightnessChanged: {
+            if (!monitor.ready) return; // It has just been read: setting it again, animated from zero, made the screen blink at login
             if (monitor.animationEnabled) syncBrightness();
             else setTimer.restart();
         }
