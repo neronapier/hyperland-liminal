@@ -160,7 +160,7 @@ ColumnLayout {
                     icon: "public"
                     title: Translation.tr("Location")
                     lines: [
-                        Translation.tr("Time zone: %1.").arg(Setup.zone.replace(/_/g, " ")),
+                        Translation.tr("Time zone: %1.").arg(Setup.cityName(Setup.zone)),
                         Translation.tr("The system language will be %1.").arg(Setup.localeName(Setup.locale)),
                         Translation.tr("Numbers and dates will be written as in %1.").arg(Setup.localeName(Setup.formats))
                     ]

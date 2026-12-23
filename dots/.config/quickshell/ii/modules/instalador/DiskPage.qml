@@ -235,6 +235,7 @@ Item {
         }
         EncryptRow {
             Layout.fillWidth: true
+            Layout.minimumHeight: 40 // The same with its fields and without them
             visible: Setup.mode !== "" && Setup.mode !== "manual"
         }
 
@@ -283,6 +284,7 @@ Item {
         }
         ColumnLayout {
             Layout.leftMargin: 72
+            Layout.fillHeight: false // Empty, it would take the space above, and everything would jump when a warning came
             Layout.minimumHeight: Setup.shrinksWindows ? 0 : 20 // Always there, so that nothing moves when a warning comes
             visible: Setup.mode !== "" && Setup.mode !== "manual"
             spacing: 4

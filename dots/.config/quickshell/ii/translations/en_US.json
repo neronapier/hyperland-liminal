@@ -787,6 +787,7 @@
   "Leave the installer?": "Leave the installer?",
   "Leave": "Leave",
   "Stay": "Stay",
+  "The installation did not finish, and the disk may have been left without a system that starts. You can open the installer again from the desktop with «Install Liminal OS».": "The installation did not finish, and the disk may have been left without a system that starts. You can open the installer again from the desktop with «Install Liminal OS».",
   "Nothing on your disks has been changed. You can open it again from the desktop with «Install Liminal OS».": "Nothing on your disks has been changed. You can open it again from the desktop with «Install Liminal OS».",
   "Stop the installation?": "Stop the installation?",
   "Stop": "Stop",

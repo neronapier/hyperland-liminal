@@ -220,11 +220,11 @@ ApplicationWindow {
                 id: doneButton
                 visible: root.atEnd && !root.atKey
                 primary: true
-                symbol: root.page?.reboot ? "restart_alt" : "check"
-                buttonText: root.page?.reboot ? Translation.tr("Restart") : Translation.tr("Done")
+                symbol: root.page?.reboot ? "restart_alt" : Setup.installError ? "close" : "check"
+                buttonText: root.page?.reboot ? Translation.tr("Restart") : Setup.installError ? Translation.tr("Close") : Translation.tr("Done")
                 onClicked: {
                     if (root.page?.reboot)
-                        Quickshell.execDetached(["systemctl", "reboot"]);
+                        Quickshell.execDetached(["systemctl", "reboot", "--no-wall"]);
                     Qt.quit();
                 }
             }
@@ -284,7 +284,8 @@ ApplicationWindow {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: Appearance.colors.colOnSurfaceVariant
-            text: Translation.tr("Nothing on your disks has been changed. You can open it again from the desktop with «Install Liminal OS».")
+            text: Setup.tried ? Translation.tr("The installation did not finish, and the disk may have been left without a system that starts. You can open the installer again from the desktop with «Install Liminal OS».")
+                : Translation.tr("Nothing on your disks has been changed. You can open it again from the desktop with «Install Liminal OS».")
         }
     }
     SetupDialog {

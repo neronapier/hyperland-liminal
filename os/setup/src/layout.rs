@@ -523,10 +523,11 @@ impl Layout {
             inside.map_or(format!("{} ({})", p.path, gib(p.size)), |i| format!("{} ({i}, {})", p.path, gib(p.size)))
         };
         if self.fresh {
-            let model = if d.model.is_empty() { &d.path } else { &d.model };
+            // Virtual disks and some cards do not say their model.
+            let name = if d.model.is_empty() { d.path.clone() } else { format!("{} ({})", d.model, d.path) };
             v.push(t(
-                &format!("Borrar el disco {model} entero ({}, {})", d.path, gib(d.size)),
-                &format!("Erase the whole disk {model} ({}, {})", d.path, gib(d.size)),
+                &format!("Borrar entero el disco {name}, de {}", gib(d.size)),
+                &format!("Erase the whole disk {name}, of {}", gib(d.size)),
             ));
         }
         for p in self.deleted.iter().filter(|_| !self.fresh) {
