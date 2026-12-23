@@ -11,3 +11,21 @@ hl.env("XDG_DATA_DIRS", home_dir .. "/.local/share/flatpak/exports/share:/var/li
 hl.env("QT_QPA_PLATFORM", "wayland;xcb")
 hl.env("QT_QPA_PLATFORMTHEME", "kde")
 hl.env("XDG_MENU_PREFIX", "plasma-")
+
+-- Video decoding with NVIDIA, only when it is the one that draws the screen and its driver is working. Any other card is
+-- recognized without help, and with two cards this would leave the other one without video.
+local function first_line(path)
+    local file = io.open(path)
+    if not file then return "" end
+    local line = file:read("l") or ""
+    file:close()
+    return line
+end
+if first_line("/sys/module/nvidia_drm/version") ~= "" then
+    for i = 0, 7 do
+        local card = "/sys/class/drm/card" .. i .. "/device/"
+        if first_line(card .. "boot_vga") == "1" and first_line(card .. "vendor") == "0x10de" then
+            hl.env("LIBVA_DRIVER_NAME", "nvidia")
+        end
+    end
+end
