@@ -121,7 +121,7 @@ Item {
 
                 LanguageSelectorButton { // Target language button
                     id: targetLanguageButton
-                    displayText: root.languageName(root.targetLanguage)
+                    displayText: root ? root.languageName(root.targetLanguage) : ""
                     onClicked: {
                         root.showLanguageSelectorDialog(true);
                     }
@@ -176,7 +176,7 @@ Item {
 
         LanguageSelectorButton { // Source language button
             id: sourceLanguageButton
-            displayText: root.languageName(root.sourceLanguage)
+            displayText: root ? root.languageName(root.sourceLanguage) : ""
             onClicked: {
                 root.showLanguageSelectorDialog(false);
             }
