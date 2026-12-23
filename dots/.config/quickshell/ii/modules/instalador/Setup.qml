@@ -435,8 +435,12 @@ Singleton {
             // The last lines can arrive after the end of the process.
             Qt.callLater(() => {
                 root.installing = false;
-                if (!root.finished && !root.installError)
+                if (!root.finished && !root.installError) {
                     root.installError = Translation.tr("The installer stopped before finishing.");
+                    cancelCall.ask(["cancel", root.lang], ""); // It may have left something open
+                }
+                if (!root.finished) // The disk may be another one now, and what was chosen no longer makes sense
+                    root.load();
                 if (root.finished)
                     root.forgetPasswords();
             });

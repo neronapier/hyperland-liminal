@@ -10,7 +10,7 @@ ColumnLayout {
     id: root
 
     readonly property bool canNext: !Setup.planning && Setup.planned !== null
-    readonly property string hint: Setup.planning ? Translation.tr("Checking everything…") : ""
+    readonly property string hint: Setup.mode === "" ? Translation.tr("The disk has changed. Go back and choose again what to do with it.") : Setup.planning ? Translation.tr("Checking everything…") : ""
     readonly property var chosen: [
         ...(Setup.nvidia ? [Translation.tr("NVIDIA driver")] : []),
         ...(Setup.games ? [Translation.tr("Games")] : []),
