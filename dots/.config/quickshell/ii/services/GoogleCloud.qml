@@ -15,7 +15,7 @@ Singleton {
     property date tokenExpiry
     property bool tokenError: false
     property bool tokenReady: false
-    readonly property string projectId: keyProjectId
+    readonly property string projectId: String(keyProjectId ?? "").replace(/[^\w.:-]/g, "") // It goes inside orders
 
     readonly property bool loaded: keyReady && tokenReady
 

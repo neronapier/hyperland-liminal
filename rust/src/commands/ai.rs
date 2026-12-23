@@ -123,7 +123,7 @@ fn translate(a: Args) -> Res<i32> {
 }
 
 fn say(title: &str, body: &str) {
-    quiet("notify-send", &[title, body, "-a", "Shell"]);
+    quiet("notify-send", &["-a", "Shell", "--", title, body]);
 }
 
 fn translate_to(locale: &str, model: &str) -> Res<String> {
