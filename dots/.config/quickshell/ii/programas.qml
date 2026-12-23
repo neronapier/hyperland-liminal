@@ -192,7 +192,7 @@ ApplicationWindow {
                                 onClicked: Session.logout()
                             }
                             SettingButton {
-                                visible: Programs.status?.pending && Programs.status.elsewhere === ""
+                                visible: !!Programs.status?.pending && Programs.status.elsewhere === ""
                                 buttonText: Translation.tr("Finish it")
                                 onClicked: Programs.repair()
                             }
