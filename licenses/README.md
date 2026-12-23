@@ -36,7 +36,7 @@ Partes de `liminal` son traducciones a Rust de otros proyectos. Los avisos compl
 
 ## Bibliotecas de Rust
 
-`liminal` enlaza 157 paquetes de crates.io. [`rust-crates.txt`](rust-crates.txt) contiene la lista, la licencia de cada uno y los textos. Hay que rehacerlo cuando cambie `rust/Cargo.lock`; los datos salen de:
+`liminal` enlaza 156 paquetes de crates.io. [`rust-crates.txt`](rust-crates.txt) contiene la lista, la licencia de cada uno y los textos. Hay que rehacerlo cuando cambie `rust/Cargo.lock`; los datos salen de:
 
 ```bash
 cargo tree --locked -e normal --prefix none -f '{p} {l}' --target x86_64-unknown-linux-gnu | sort -u

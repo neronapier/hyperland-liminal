@@ -45,6 +45,8 @@ El paquete `liminal` instala el programa en `/usr/bin/liminal` y una copia de `d
 | `image` | Encontrar regiones en una captura, zonas despejadas del fondo y el color del texto |
 | `thumbnails` | Miniaturas de los selectores de archivos y fondos |
 | `files` | Motor de Archivos, el administrador de archivos: listar, copiar, mover, papelera, comprimidos y discos. `files open` abre la ventana (`archivos.qml`) y `files service` atiende «Mostrar en la carpeta» |
+| `apps` | [Programas](#programas-y-copias-del-sistema): buscar, instalar, quitar, actualizar y volver a una copia. `apps open` abre la ventana (`programas.qml`) |
+| `view`, `calculator`, `camera`, `recorder` | Abrir Imágenes, la Calculadora, la Cámara y la Grabadora, y lo que estas necesitan de disco |
 | `system` | Lo que consultan y cambian las páginas de «Sistema» de los [ajustes](#la-ventana-de-ajustes). Responde en JSON |
 | `settings` | Abrir los ajustes en una página: `liminal settings displays`, o `displays/night` para ir a un grupo |
 | `hyprconfig` | Guardar los ajustes de Hyprland que se cambian desde la interfaz |
@@ -66,6 +68,7 @@ En `~/.local/state/hyperland-liminal`:
 |:--|:--|
 | `installed` | Suma SHA-256 y ruta de cada archivo tal como se instaló. Si la suma ya no coincide, el archivo se considera tuyo |
 | `options` | Opciones `--skip-*` de la última instalación |
+| `build` | Huella del paquete del que salieron los archivos. Si no es la del sistema, la interfaz se pone al día al salir de la sesión o al arrancar |
 | `undo` | Cambios hechos en el sistema y la orden que revierte cada uno |
 | `backups/` | Copias de lo sustituido después de la primera instalación |
 
@@ -106,6 +109,16 @@ SettingPage {
 Las piezas están en esa misma carpeta: `SettingRow`, `SettingSwitch`, `SettingChoice` (lista corta), `SettingPicker` (lista larga con buscador), `SettingRadio`, `SettingSlider`, `SettingField`, `SettingButton`, `SettingDialog` y `SettingNotice`. Ya resuelven el teclado, el foco, los colores y los errores.
 
 **Permisos.** Primero, el servicio del sistema que ya lo haga por D-Bus (`util/bus.rs`): pide permiso él mismo. Si no hay ninguno, una orden nueva y cerrada en `rust/src/bin/liminal-admin.rs`, que valida lo que recibe, y su acción en `packages/liminal/os.liminal.policy`. Nunca `sudo`, ni una orden que ejecute lo que le digan. Si se niega el permiso, `liminal` sale con el código 126 y la página lo dice sin tratarlo como un fallo.
+
+## Programas y copias del sistema
+
+La ventana solo presenta. `liminal apps` llama a pacman, y el trabajo lo hace un servicio aparte (`liminal-apps`), que sigue aunque se cierre la ventana o la sesión.
+
+- **Copias.** Con la raíz en Btrfs, cada cambio guarda antes una copia del sistema con su núcleo. Con ext4, XFS o F2FS no hay copias, y lo dicen el instalador y la ventana.
+- **Rescate.** Mientras dura un cambio, la copia recién hecha es la entrada predeterminada del arranque. Si se va la luz a medias, el equipo arranca en ella y avisa.
+- **Carpeta personal.** Volver a una copia no toca tus archivos, salvo los de la interfaz que no hayas modificado: vuelven a los de ese sistema en el arranque siguiente.
+
+Las órdenes, los sucesos y los errores están en [`rust/README.md`](../rust/README.md), y el repositorio propio, en [Repositorio](repositorio.md).
 
 ## Nombres internos
 
@@ -159,7 +172,8 @@ Las que `liminal` usa directamente, según `rust/Cargo.toml`:
 | `material-colors` | Espacios de color de Material Design y parte del cuantizador |
 | `image` | Leer y escribir imágenes |
 | `serde_json` | JSON |
-| `ureq` | Peticiones HTTP |
+| `ureq` | Peticiones HTTP. El cifrado es `rustls`, enlazado dentro: con el OpenSSL del sistema, una actualización a medias podría impedir que `liminal` arranque |
+| `roxmltree` | Leer el catálogo de programas (AppStream) |
 | `ring`, `base64` | Firmar la petición de credenciales de Google Cloud |
 | `dbus` | Hablar con los servicios del sistema desde los ajustes: cuentas, red, hora, energía |
 | `sha1`, `sha2`, `md-5` | Sumas de archivos y nombres de las miniaturas |
@@ -211,7 +225,8 @@ La interfaz puede conectarse a los siguientes servicios. La mayoría depende de 
 | Fondos aleatorios | konachan.net y osu.ppy.sh | Al pedirlos |
 | Iconos de sitios | Google | Al mostrar resultados del buscador que contienen enlaces, **incluido el historial del portapapeles**, o las fuentes de una respuesta de IA. Envía el dominio, no la dirección completa; el icono queda guardado |
 | Carátulas | La dirección que indique el reproductor | Al mostrar los controles multimedia |
-| Actualizaciones pendientes | Los servidores de paquetes, mediante `checkupdates` | Cada 120 minutos si `checkupdates` está instalado; se desactiva con `updates.enableCheck` |
+| Actualizaciones pendientes | Los servidores de paquetes, mediante `liminal apps updates` | Cada 120 minutos, y al abrir Programas; lo periódico se desactiva con `updates.enableCheck` |
+| Capturas de los programas | La dirección que da el catálogo de cada programa | Al abrir su ficha en Programas |
 | Portal de redes públicas | nmcheck.gnome.org | Al abrir el portal de una red Wi-Fi |
 
 GeoClue, que obtiene la ubicación, puede consultar sus propios servicios según su configuración.

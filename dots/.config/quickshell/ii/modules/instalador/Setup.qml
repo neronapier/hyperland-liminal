@@ -68,6 +68,9 @@ Singleton {
     readonly property real minimum: root.info?.min ?? 20 * root.gib
     readonly property bool encryptReady: !root.encrypt || (root.encryptPassword.length >= 8 && root.encryptPassword === root.encryptRepeat)
 
+    onEncryptReadyChanged: if (root.encrypt && root.mode !== "" && !root.installing && !root.finished)
+        root.replan()
+
     property var planned: null
     property string planError: ""
     property bool planning: false
@@ -132,7 +135,7 @@ Singleton {
         const parts = root.disk?.parts ?? [];
         const largest = f => parts.filter(f).sort((a, b) => b.size - a.size)[0];
         if (mode === "parallel")
-            root.choosePart(root.hole ?? largest(root.shrinkable));
+            root.choosePart(root.hole ?? largest(p => root.shrinkable(p) && p.fs !== "ntfs") ?? null); // Shrinking a Windows is never the choice of the program
         else if (mode === "replace")
             root.choosePart(null); // What gets erased is always chosen by the person
         else
@@ -154,7 +157,9 @@ Singleton {
     }
 
     readonly property string engineMode: root.mode !== "parallel" ? root.mode : root.part ? "shrink" : "free"
-    readonly property bool diskReady: root.mode !== "" && !(root.mode === "replace" && !root.part)
+    readonly property bool diskReady: root.mode !== "" && !(root.mode === "replace" && !root.part) && !(root.mode === "parallel" && !root.part && !root.hole)
+    /** What is offered is to shrink a Windows, which is safer from Windows itself. */
+    readonly property bool shrinksWindows: root.mode === "parallel" && (root.part ? root.disk?.parts.find(p => p.path === root.part)?.fs === "ntfs" : !root.hole)
 
     function diskAnswers() {
         return {

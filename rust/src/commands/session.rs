@@ -64,7 +64,11 @@ fn geoclue_agent() -> Res<i32> {
     for path in ["/usr/libexec", "/usr/lib"].map(|d| format!("{d}/{AGENT}")) {
         if is_exec(Path::new(&path)) {
             println!("Starting GeoClue agent from: {path}");
-            detach(&path, &[]);
+            // As a service it ends with the session; on its own it would stay, and with it all those of the user
+            let unit = ["--user", "--collect", "--quiet", "--unit=liminal-geoclue", "-pPartOf=graphical-session.target", &path];
+            if !quiet("systemd-run", &unit) {
+                detach(&path, &[]);
+            }
             return Ok(0);
         }
     }

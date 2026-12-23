@@ -2167,5 +2167,10 @@
   "Next page": "Next page",
   "The interface could not be reloaded": "The interface could not be reloaded",
   "Interface reloaded": "Interface reloaded",
-  "Color copied": "Color copied"
+  "Color copied": "Color copied",
+  "The safest way is to shrink Windows from Windows: open «Disk Management», shrink the volume C: and come back here to use that free space. If you do it here, copy your files first and plug in the computer: a power cut halfway can leave Windows and its files unusable.": "The safest way is to shrink Windows from Windows: open «Disk Management», shrink the volume C: and come back here to use that free space. If you do it here, copy your files first and plug in the computer: a power cut halfway can leave Windows and its files unusable.",
+  "If the power fails while Windows is being shrunk, it can be lost with all its files. Continue only if you have a copy.": "If the power fails while Windows is being shrunk, it can be lost with all its files. Continue only if you have a copy.",
+  "Font installed": "Installed",
+  "Turned off or not connected": "Turned off or not connected",
+  "With %1, a failed update can't be undone. With Btrfs, it can.": "With %1, a failed update can't be undone. With Btrfs, it can."
 }

@@ -20,11 +20,19 @@ Cambios de Umbra respecto a [end-4/dots-hyprland](https://github.com/end-4/dots-
 ## Sin publicar
 
 ### Nuevo
+- Programas: una ventana para buscar, instalar, quitar y actualizar, sin terminal. Se puede cancelar mientras descarga.
+- Antes de cada cambio se guarda una copia del sistema (con Btrfs). Se vuelve a ella desde Programas o desde el menú de arranque, y si se va la luz a medias, el equipo arranca solo en la última buena.
+- Al actualizar Umbra, la interfaz nueva se estrena al cerrar la sesión y volver a entrar; lo que hayas modificado se conserva.
 - Página «Juegos» en los ajustes: enseña la tarjeta gráfica, su controlador y los mandos, e instala el de NVIDIA o Steam con sus herramientas. Se puede cancelar mientras descarga.
 - Los juegos se reconocen al abrirse: sin animaciones ni efectos encima, sin que se apague la pantalla y con GameMode si está instalado.
 - El instalador elige el controlador de NVIDIA por la generación de la tarjeta (de Turing en adelante; las anteriores siguen con el libre) y reintenta las descargas que se cortan.
-- Archivos, el administrador de archivos de Umbra. Se abre con Super+E y es el que abre las carpetas; Dolphin sigue instalado como reserva.
-- Las imágenes se abren con Gwenview, y los guiones de consola, con Kate, si no has elegido otro programa.
+- Archivos, el administrador de archivos de Umbra. Se abre con Super+E y es el que abre las carpetas.
+- Imágenes, Calculadora, Cámara, Grabadora de voz y Escáner, programas propios de Umbra. El visor también recorta, gira y guarda, y enseña e instala tipografías.
+- «Impresoras» en los ajustes: encuentra las de la red y las USB sin instalar controladores, y permite añadirlas, probarlas, ver su cola y quitarlas.
+- «Cortafuegos» en los ajustes. En Liminal OS viene activado: nadie entra desde fuera y las impresoras y los equipos de la red se siguen encontrando.
+- «Copias de seguridad» en los ajustes: tus carpetas, cifradas en un disco externo, cada hora, día o semana. Se recuperan archivos sueltos o todo.
+- Cada tipo de archivo corriente se abre con un solo programa. Si falta el adecuado, «Abrir con» dice cuál hace falta.
+- Liminal OS ya no trae Dolphin, Gwenview ni Kate: su trabajo lo hacen Archivos, Imágenes y el Editor de texto.
 
 ## 0.2.1: atajos y velocidad (22 de diciembre de 2026)
 

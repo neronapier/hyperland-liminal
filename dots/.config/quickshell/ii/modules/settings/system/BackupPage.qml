@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Dialogs
 import QtQuick.Layouts
+import Quickshell
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.archivos
@@ -209,7 +210,11 @@ SettingPage {
         Layout.fillWidth: true
         spacing: 0
         Repeater {
-            model: root.folders
+            // Only what changes is made again: the rest keeps the focus and the click it was getting.
+            model: ScriptModel {
+                objectProp: "id"
+                values: root.folders
+            }
             SettingSwitch {
                 required property var modelData
                 icon: modelData.icon
@@ -220,7 +225,9 @@ SettingPage {
             }
         }
         Repeater {
-            model: list.chosen.filter(p => !root.folders.some(f => f.paths.includes(p)))
+            model: ScriptModel {
+                values: list.chosen.filter(p => !root.folders.some(f => f.paths.includes(p)))
+            }
             SettingRow {
                 id: other
                 required property string modelData
@@ -281,7 +288,9 @@ SettingPage {
             color: Appearance.colors.colOnSurfaceVariant
         }
         Repeater {
-            model: root.info.exclude ?? []
+            model: ScriptModel {
+                values: root.info.exclude ?? []
+            }
             SettingRow {
                 id: left
                 required property string modelData
@@ -402,7 +411,10 @@ SettingPage {
                 }
             }
             Repeater {
-                model: finder.result ?? []
+                model: ScriptModel {
+                    objectProp: "id"
+                    values: finder.result ?? []
+                }
                 SettingRadio {
                     required property var modelData
                     Layout.leftMargin: -12

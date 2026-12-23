@@ -312,15 +312,23 @@ impl Tree {
         })
     }
 
-    pub(super) fn lock(&self) -> Res<Option<fs::File>> {
+    /// `wait`: up to ten seconds for the one that is under way.
+    pub(super) fn lock(&self, wait: bool) -> Res<Option<fs::File>> {
         if self.dry {
             return Ok(None);
         }
         let p = state_dir().join("lock");
         fs::create_dir_all(state_dir()).map_err(|e| fail(&p, e))?;
         let f = fs::File::create(&p).map_err(|e| fail(&p, e))?;
-        f.try_lock().map_err(|_| "ya hay otra instalación en marcha")?;
-        Ok(Some(f))
+        for _ in 0..if wait { 100 } else { 1 } {
+            if f.try_lock().is_ok() {
+                return Ok(Some(f));
+            }
+            if wait {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+        Err("ya hay otra instalación en marcha".into())
     }
 
     /// A copy that only notes what would be done.

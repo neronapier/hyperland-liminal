@@ -56,6 +56,7 @@ a su biblioteca: si una actualización trae una libalpm nueva, `liminal` sigue a
 | `apps restore <copia>` · `apps forget <copia>` | vuelve a una copia · la borra |
 | `apps watch` | repite los sucesos de la operación en marcha desde el principio y la sigue |
 | `apps cancel` · `apps answer <pregunta> <opción>` | cancela (solo hasta que acaba la descarga) · responde |
+| `apps open [página]` · `apps notice` | abre la ventana · avisa al iniciar la sesión de un corte, de una copia en uso o de actualizaciones |
 | `apps explore`, `search`, `show`, `installed`, `updates`, `plan`, `status` | consultas, sin permisos; un objeto JSON |
 
 Las que cambian algo se lanzan **como el usuario**: piden permiso con polkit (`pkexec`, acciones `os.liminal.*`, a través de `liminal-admin`) y no necesitan
@@ -64,6 +65,8 @@ terminal. Esperan hasta el final y escriben un objeto JSON por línea. Un progra
 enseguida (código 3 si ya hay otra), y la sigue con `liminal apps watch`. Solo se admiten nombres de paquete, nunca opciones de pacman.
 
 El trabajo lo hace el servicio `liminal-apps`, que no se corta al cerrar la ventana ni la sesión. Solo hay uno a la vez.
+Mientras dura, impide apagar y suspender. Solo quien lo empezó puede seguirlo, responder o cancelarlo; `apps status` dice si es suyo (`mine`),
+si la interfaz de su carpeta no es la del sistema (`session`) y, tras un corte, qué quedó a medias (`pending`).
 
 **Sucesos:**
 
@@ -78,11 +81,11 @@ El trabajo lo hace el servicio `liminal-apps`, que no se corta al cerrar la vent
 {"question":{"id":3,"kind":"key","key":"…","default":1}}                         // 0 = confiar, 1 = no
 {"answered":1}
 {"log":"…"}                                               // avisos de pacman, en inglés
-{"done":true,"copy":"20261222-203231","pacnew":[],"reboot":["kernel"],"hooks":false}  // código de salida 0; "nothing": no había nada que hacer
+{"done":true,"copy":"20261222-203231","pacnew":[],"reboot":["kernel"],"session":false,"hooks":false}  // código de salida 0; "nothing": no había nada que hacer
 {"error":"…","code":"network","copy":""}                  // código de salida 1; 126 si no se dio permiso
 ```
 
-`reboot`: `kernel`, `driver`, `system` o `restore`. `code`: `running` (hay otra operación), `dismissed` (el usuario cerró la petición de
+`session`: ha cambiado Umbra y basta con cerrar la sesión. `reboot`: `kernel`, `driver`, `system` o `restore`. `code`: `running` (hay otra operación), `dismissed` (el usuario cerró la petición de
 contraseña), `denied`, `cancelled`, `stale` (hay que repetir con `--update`), `network`, `space` (el texto son los bytes necesarios y los
 libres), `boot-space`, `conflict`, `dependencies`, `files`, `missing`, `signature`, `vital` (no se puede quitar), `copy` (no se ha podido
 hacer la copia; no se ha cambiado nada), `elsewhere` (se ha arrancado una copia, o hay que reiniciar tras volver a una), `boot`,

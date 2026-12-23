@@ -290,8 +290,8 @@ ApplicationWindow {
         id: confirmDialog
         readonly property bool erases: Setup.mode !== "parallel" && (Setup.planned?.before ?? []).some(p => p.path && !(Setup.planned?.after ?? []).some(q => q.path === p.path && !q.new))
         title: Translation.tr("Install now?")
-        icon: erases ? "warning" : "help"
-        danger: erases
+        icon: danger ? "warning" : "help"
+        danger: erases || Setup.shrinksWindows
         acceptText: Translation.tr("Install now")
         rejectText: Translation.tr("Go back")
         onAccepted: {
@@ -309,7 +309,7 @@ ApplicationWindow {
         Hint {
             Layout.fillWidth: true
             kind: "danger"
-            text: confirmDialog.erases ? (Setup.mode === "erase" ? Translation.tr("Everything on that disk will be erased.") : Translation.tr("What is on the partitions that are deleted or formatted will be erased.")) : ""
+            text: confirmDialog.erases ? (Setup.mode === "erase" ? Translation.tr("Everything on that disk will be erased.") : Translation.tr("What is on the partitions that are deleted or formatted will be erased.")) : Setup.shrinksWindows ? Translation.tr("If the power fails while Windows is being shrunk, it can be lost with all its files. Continue only if you have a copy.") : ""
         }
     }
 }

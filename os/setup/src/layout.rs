@@ -619,8 +619,11 @@ impl Layout {
         }
         for s in self.slots.iter().filter(|s| s.shrunk().is_some()) {
             v.push(t(
-                &format!("Haz antes una copia de lo importante de {}, y no apagues el equipo mientras se encoge.", s.path),
-                &format!("Back up what matters in {} first, and don't turn off the computer while it is being shrunk.", s.path),
+                &format!(
+                    "Haz antes una copia de lo importante de {}: si se va la luz mientras se encoge, se puede perder todo lo que contiene.",
+                    s.path
+                ),
+                &format!("Back up what matters in {} first: if the power fails while it is being shrunk, everything in it can be lost.", s.path),
             ));
             if s.old.as_ref().is_some_and(|o| o.fs == "ntfs") {
                 v.push(t(
@@ -633,6 +636,13 @@ impl Layout {
             v.push(t(
                 "Si olvidas la contraseña del disco, no hay forma de recuperar tus archivos.",
                 "If you forget the password of the disk, there is no way to recover your files.",
+            ));
+        }
+        if let Some((_, root)) = self.at("/").filter(|(_, u)| u.fs != "btrfs") {
+            let fs = fs_name(&root.fs);
+            v.push(t(
+                &format!("Con {fs} no se guardan copias del sistema: si una actualización sale mal, no se puede volver atrás. Con Btrfs, sí."),
+                &format!("With {fs} no copies of the system are kept: if an update goes wrong, there is no going back. With Btrfs, there is."),
             ));
         }
         v
@@ -849,6 +859,14 @@ mod tests {
         assert!(warned(&other, "Windows no podrá arrancar"));
         other.parts[2].found.os = "Fedora".into();
         assert!(!warned(&other, "Windows no podrá") && warned(&other, "/dev/sdz2 (Fedora)"));
+        // With BitLocker: its key is needed if anything in the start changes, and it can't be shrunk.
+        assert!(!warned(&other, "BitLocker"));
+        other.parts[2].fs = "BitLocker".into();
+        assert!(warned(&other, "guarda antes su clave de recuperación"));
+        let mut d = windows();
+        d.parts[2].fs = "BitLocker".into();
+        d.parts[2].found = crate::probe::look("/dev/vdb3", "BitLocker", d.parts[2].size);
+        assert!(Layout::build(&sample(json!({"mode":"shrink","part":"/dev/vdb3","part_size":40 * G})), &d).is_err());
         // A partition of which another system starts.
         let shared = |taken: &[&'static str], loader: &str| {
             let mut d = windows();
@@ -879,6 +897,10 @@ mod tests {
             (Some("/"), Some(true), Some("btrfs"))
         );
         assert_eq!(l.steps().len(), 3);
+        assert!(!l.warnings(&[windows()]).iter().any(|w| w.contains("Btrfs")));
+        let l = build(json!({"mode":"shrink","part":"/dev/vdb3","part_size":40 * G,"fs":"ext4"}));
+        assert!(l.warnings(&[windows()]).iter().any(|w| w.contains("ext4") && w.contains("Btrfs")));
+        let l = build(json!({"mode":"shrink","part":"/dev/vdb3","part_size":40 * G}));
         assert_eq!(l.warnings(&[windows()]).len(), 2);
     }
 }

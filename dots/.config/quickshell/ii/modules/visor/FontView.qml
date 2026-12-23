@@ -64,7 +64,7 @@ Item {
                     primary: !there
                     enabled: !there && !install.busy && about.loaded
                     symbol: there ? "check" : ""
-                    buttonText: there ? Translation.tr("Already installed") : Translation.tr("Install")
+                    buttonText: there ? Translation.tr("Font installed") : Translation.tr("Install")
                     onClicked: install.ask(["liminal", "view", "font", "install", "--", root.file.uri])
                 }
             }
