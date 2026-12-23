@@ -59,6 +59,10 @@ pub(super) fn groups() -> &'static [&'static str] {
     if rule { &["video", "i2c"] } else { &["video", "i2c", "input"] }
 }
 
+fn belongs(mine: &str, group: &str) -> bool {
+    mine.split_whitespace().any(|m| m == group)
+}
+
 /// Only what is not already done.
 pub(super) fn pending(misc_copied: bool) -> Res<Vec<Step>> {
     let mut v = vec![];
@@ -67,13 +71,18 @@ pub(super) fn pending(misc_copied: bool) -> Res<Vec<Step>> {
         v.push(Step { cmd: words(&["sudo", "groupadd", "i2c"]), stdin: None, undo: vec![] });
     }
     let mine = output("id", &["-nG", &user]).unwrap_or_default();
-    let missing: Vec<&str> = groups().iter().copied().filter(|g| !mine.split_whitespace().any(|m| m == *g)).collect();
+    let missing: Vec<&str> = groups().iter().copied().filter(|g| !belongs(&mine, g)).collect();
     if !missing.is_empty() {
         v.push(Step {
             cmd: words(&["sudo", "usermod", "-aG", &missing.join(","), &user]),
             stdin: None,
             undo: missing.iter().map(|g| (format!("group-{g}"), words(&["sudo", "gpasswd", "-d", &user, g]))).collect(),
         });
+    }
+
+    // An earlier version put the user there. Whoever joined on their own stays.
+    if !groups().contains(&"input") && belongs(&mine, "input") && read_undo().iter().any(|u| u[0] == "group-input") {
+        v.push(Step { cmd: words(&["sudo", "gpasswd", "-d", &user, "input"]), stdin: None, undo: vec![] });
     }
 
     if Path::new("/run/systemd/system").is_dir() {
@@ -167,6 +176,10 @@ pub(super) fn setups(t: &Tree, misc_copied: bool) -> Res<bool> {
         write_undo(&undo)?;
         if !execute(&s.cmd, s.stdin) {
             failed.push(shown(&s.cmd));
+        } else if s.cmd[1] == "gpasswd" {
+            // There is nothing left to revert.
+            undo.retain(|u| u[0] != "group-input");
+            write_undo(&undo)?;
         }
     }
     if !failed.is_empty() {
