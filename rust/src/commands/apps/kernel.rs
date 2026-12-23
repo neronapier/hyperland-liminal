@@ -332,6 +332,10 @@ fn modules() -> Res {
     let Some(p) = noted().filter(|p| on_previous() && p.version == running) else { return Ok(()) };
     let to = Path::new(MODULES).join(&running);
     link(&Path::new(STORE).join("modules"), &to, p.changing, &[]).map_err(|e| fail(&to, e))?;
+    // Its generator has already tried, without modules, and the startup would wait a minute and a half for it.
+    if Path::new("/run/systemd/generator/dev-zram0.swap").exists() {
+        run("modprobe", &["zram"])?;
+    }
     // The rest of the driver of NVIDIA has to be of the same version. If it is not, the desktop would not start, and with the
     // card as the firmware leaves it, or with the other one of the computer, it does.
     if let Some(module) = driver(&running).filter(|v| !Path::new("/usr/lib").join(format!("libnvidia-glcore.so.{v}")).exists()) {
