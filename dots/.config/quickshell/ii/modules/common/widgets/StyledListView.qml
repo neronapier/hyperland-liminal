@@ -27,6 +27,31 @@ ListView {
         root.dragDistance = 0
     }
 
+    /**
+     * positionViewAtEnd() does not arrive when the items are tall: it creates them again, small, and as they grow
+     * they push the end away. This moves the view and stays at the end until the height settles or someone scrolls.
+     */
+    function scrollToEnd() {
+        endTimer.ticks = 0;
+        endTimer.settled = 0;
+        endTimer.start();
+    }
+
+    Timer {
+        id: endTimer
+        property int ticks: 0
+        property int settled: 0
+        interval: 16
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: {
+            settled = root.atYEnd ? settled + 1 : 0;
+            if (++ticks > 180 || settled > 25 || root.dragging) stop();
+            else if (!root.atYEnd)
+                root.contentY = Math.max(root.originY - root.topMargin, root.originY + root.contentHeight + root.bottomMargin - root.height);
+        }
+    }
+
     maximumFlickVelocity: 3500
     boundsBehavior: Flickable.DragOverBounds
     ScrollBar.vertical: StyledScrollBar {}
@@ -36,6 +61,7 @@ ListView {
         anchors.fill: parent
         acceptedButtons: Qt.NoButton
         onWheel: function(wheelEvent) {
+            endTimer.stop();
             const delta = wheelEvent.angleDelta.y / root.mouseScrollDeltaThreshold;
             // The angleDelta.y of a touchpad is usually small and continuous,
             // while that of a mouse wheel is typically in multiples of ±120.
@@ -52,6 +78,7 @@ ListView {
     }
 
     Behavior on contentY {
+        enabled: !endTimer.running
         NumberAnimation {
             id: scrollAnim
             alwaysRunToEnd: true

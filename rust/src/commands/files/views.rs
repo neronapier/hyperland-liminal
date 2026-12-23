@@ -178,7 +178,7 @@ impl Views {
         if error.is_some() {
             self.forget(id);
         }
-        self.out.send(json!({ "ev": "listed", "view": id, "turn": turn, "error": error }));
+        self.out.send(json!({ "ev": "listed", "view": id, "turn": turn, "error": error.as_deref().map(crate::util::readable) }));
     }
 
     fn send_rows(&self, id: u64, turn: u64, rows: &[Entry]) {

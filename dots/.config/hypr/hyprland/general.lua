@@ -287,8 +287,11 @@ hl.config({
         focus_on_activate = true
     },
 
-    -- La ventana de novedades sale en inglés tras cada actualización.
-    ecosystem = { no_update_news = true },
+    -- Its windows about new versions and donations are in English and look like nothing here; updates come with the system
+    ecosystem = {
+        no_update_news = true,
+        no_donation_nag = true
+    },
 
     binds = {
         scroll_event_delay = 0,

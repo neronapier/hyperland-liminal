@@ -488,7 +488,7 @@ Singleton {
         if (modelList.indexOf(modelId) !== -1) {
             const model = models[modelId]
             // See if policy prevents online models
-            if (Config.options.policies.ai === 2 && !model.endpoint.includes("localhost")) {
+            if (Config.options.policies.ai === 2 && !/^https?:\/\/(localhost|127\.[\d.]+|\[::1\])(:\d+)?(\/|$)/i.test(model.endpoint)) {
                 root.addMessage(
                     Translation.tr("Online models disallowed\n\nControlled by `policies.ai` config option"),
                     root.interfaceRole
@@ -504,7 +504,7 @@ Singleton {
                 }
             }
         } else {
-            if (feedback) root.addMessage(Translation.tr("Invalid model. Supported: \n```\n") + modelList.join("\n```\n```\n"), Ai.interfaceRole) + "\n```"
+            if (feedback) root.addMessage(Translation.tr("Invalid model. Supported: \n```\n") + modelList.join("\n```\n```\n") + "\n```", Ai.interfaceRole)
         }
     }
 
@@ -565,6 +565,8 @@ Singleton {
     }
 
     function clearMessages() {
+        requester.askAgain = false;
+        requester.stop();
         root.messageIDs = [];
         root.messageByID = ({});
         root.tokenCount.input = -1;
@@ -584,6 +586,17 @@ Singleton {
         }
         property AiMessageData message
         property ApiStrategy currentStrategy
+        property bool dropped: false // What is still to come from this answer is of no use
+        property bool askAgain: false
+
+        /** Leaves the answer as it is, so that its remains do not end up in the next one. */
+        function stop() {
+            if (!requester.running) return;
+            requester.dropped = true;
+            requester.message.thinking = false;
+            requester.message.done = true;
+            requester.running = false;
+        }
 
         function markDone() {
             requester.message.done = true;
@@ -596,6 +609,11 @@ Singleton {
         }
 
         function makeRequest() {
+            if (requester.running) {
+                requester.askAgain = true;
+                requester.stop();
+                return;
+            }
             const model = models[currentModelId];
 
             // Fetch API keys if needed
@@ -645,7 +663,7 @@ Singleton {
 
         stdout: SplitParser {
             onRead: data => {
-                if (data.length === 0) return;
+                if (data.length === 0 || requester.dropped) return;
                 if (requester.message.thinking) requester.message.thinking = false;
                 // console.log("[Ai] Raw response line: ", data);
 
@@ -676,6 +694,13 @@ Singleton {
         }
 
         onExited: (exitCode, exitStatus) => {
+            if (requester.dropped) {
+                const again = requester.askAgain;
+                requester.dropped = requester.askAgain = false;
+                if (again) requester.makeRequest();
+                return;
+            }
+
             const result = requester.currentStrategy.onRequestFinished(requester.message);
             
             if (result.finished) {

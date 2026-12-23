@@ -1,31 +1,15 @@
-import qs.modules.common
+import qs.modules.common.models.quickToggles
 import qs.modules.common.widgets
-import qs.services
-import Quickshell
-import Quickshell.Io
 
 QuickToggleButton {
-    id: root
     buttonIcon: "gamepad"
-    toggled: toggled
+    toggled: game.toggled
+    onClicked: game.mainAction()
 
-    onClicked: {
-        root.toggled = !root.toggled
-        if (root.toggled) {
-            Quickshell.execDetached(["hyprctl", "--batch", "keyword animations:enabled 0; keyword decoration:shadow:enabled 0; keyword decoration:blur:enabled 0; keyword general:gaps_in 0; keyword general:gaps_out 0; keyword general:border_size 1; keyword decoration:rounding 0; keyword general:allow_tearing 1"])
-        } else {
-            Quickshell.execDetached(["hyprctl", "reload"])
-        }
-    }
-    Process {
-        id: fetchActiveState
-        running: true
-        command: ["hyprctl", "getoption", "animations:enabled", "-j"]
-        stdout: StdioCollector {
-            onStreamFinished: root.toggled = /"(int|bool)": *(0|false)/.test(text)
-        }
+    GameModeToggle {
+        id: game
     }
     StyledToolTip {
-        text: Translation.tr("Game mode")
+        text: game.tooltipText
     }
 }

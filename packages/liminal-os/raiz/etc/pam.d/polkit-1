@@ -1,0 +1,15 @@
+#%PAM-1.0
+# Como «system-auth», con una diferencia: cerrar el aviso sin contestar (authtok_err) no cuenta como contraseña errónea.
+# Si contara, diez avisos cerrados, incluso desde una cuenta sin permisos, dejarían al administrador sin poder entrar.
+
+auth       required                    pam_faillock.so      preauth
+-auth      [success=2 default=ignore]  pam_systemd_home.so
+auth       [success=1 authtok_err=die default=bad]  pam_unix.so  try_first_pass nullok
+auth       [default=die]               pam_faillock.so      authfail
+auth       optional                    pam_permit.so
+auth       required                    pam_env.so
+auth       required                    pam_faillock.so      authsucc
+
+account    include                     system-auth
+password   include                     system-auth
+session    include                     system-auth

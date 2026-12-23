@@ -6,7 +6,7 @@ import QtQuick.Layouts
 
 RippleButton {
     id: root
-    required property ListView target
+    required property StyledListView target
 
     anchors {
         bottom: parent.bottom
@@ -33,7 +33,7 @@ RippleButton {
     buttonRadius: Appearance.rounding.verysmall
 
     downAction: () => {
-        target.positionViewAtEnd()
+        target.scrollToEnd()
     }
 
     contentItem: Row {

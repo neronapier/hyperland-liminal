@@ -13,7 +13,7 @@ hl.on("hyprland.start", function ()
 
     -- Bar, wallpaper
     hl.exec_cmd("liminal geoclue-agent")
-    hl.exec_cmd("qs -c $qsConfig")
+    hl.exec_cmd("liminal shell")
     hl.exec_cmd("liminal wallpaper restore")
 
     -- Core components (authentication, lock screen, notification daemon)

@@ -18,7 +18,7 @@ impl Manager {
         self.calls.fetch_add(1, Relaxed);
         if let Err(e) = window::open(&uris, how) {
             eprintln!("liminal: {e}");
-            notify("Archivos", "No se pudo abrir la carpeta", &e);
+            notify(&tr("Files"), &tr("The folder could not be opened"), &readable(&e));
         }
     }
 }

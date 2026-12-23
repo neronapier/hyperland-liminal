@@ -23,6 +23,7 @@ pub mod music;
 pub mod record;
 pub mod session;
 pub mod share;
+mod shell;
 pub mod shot;
 pub mod system;
 pub mod thumbnails;
@@ -51,6 +52,7 @@ const TABLES: &[&[Command]] = &[
     fetch::COMMANDS,
     key::COMMANDS,
     session::COMMANDS,
+    shell::COMMANDS,
     keyring::COMMANDS,
     gpu::COMMANDS,
     ai::COMMANDS,

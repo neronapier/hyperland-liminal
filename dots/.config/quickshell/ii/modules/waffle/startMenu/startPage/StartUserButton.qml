@@ -27,7 +27,7 @@ WBorderlessButton {
             }
             WText {
                 Layout.alignment: Qt.AlignVCenter
-                text: SystemInfo.username
+                text: SystemInfo.displayName
             }
         }
     }
@@ -37,7 +37,8 @@ WBorderlessButton {
     }
 
     WToolTip {
-        text: SystemInfo.username
+        extraVisibleCondition: !userMenu.visible
+        text: SystemInfo.displayName
     }
 
     Popup {
@@ -78,7 +79,7 @@ WBorderlessButton {
                         }
                         WText {
                             Layout.alignment: Qt.AlignVCenter
-                            text: "Megahard"
+                            text: SystemInfo.distroName
                             font.pixelSize: Looks.font.pixelSize.large
                             font.weight: Looks.font.weight.strong
                         }
@@ -111,7 +112,7 @@ WBorderlessButton {
                             Layout.alignment: Qt.AlignVCenter
                             spacing: 2
                             WText {
-                                text: SystemInfo.username
+                                text: SystemInfo.displayName
                                 font.pixelSize: Looks.font.pixelSize.larger
                                 font.weight: Looks.font.weight.strong
                             }

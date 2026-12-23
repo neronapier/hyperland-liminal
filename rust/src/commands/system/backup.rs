@@ -13,6 +13,7 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::Stdio,
+    sync::atomic::{AtomicBool, Ordering::Relaxed},
     time::Duration,
 };
 
@@ -207,13 +208,19 @@ fn read_disks(all: &Value) -> Vec<Disk> {
     out
 }
 
+/// It is copying because it is time, without anybody having asked for it.
+static ALONE: AtomicBool = AtomicBool::new(false);
+
 /// The disk of the copies, mounted.
 fn ready(uuid: &str) -> Res<(Disk, PathBuf)> {
     let find = || disks().into_iter().find(|d| d.uuid == uuid);
     let mut disk = find().ok_or(AWAY)?;
     if disk.at.is_none() {
-        // The service of the disks lets the user in the session do it without a password.
-        quiet_for(Duration::from_secs(40), "udisksctl", &["mount", "--no-user-interaction", "-b", &disk.device]);
+        // An external one opens without a password. An internal one asks for it, and then somebody has to be there.
+        let alone = ALONE.load(Relaxed);
+        let mut args = vec!["mount", "-b", &disk.device];
+        args.extend(alone.then_some("--no-user-interaction"));
+        quiet_for(Duration::from_secs(if alone { 40 } else { 300 }), "udisksctl", &args);
         disk = find().ok_or(AWAY)?;
     }
     let at = disk.at.clone().ok_or("no se ha podido abrir el disco de las copias")?;
@@ -400,10 +407,17 @@ fn setup() -> Res<i32> {
     let _turn = running_lock().ok_or("espera a que termine la copia en marcha")?;
     let (disk, at) = ready(uuid)?;
     let repo = repository(&at);
-    let message = |f: Failure| f.message(&repo);
     if repo.join("config").is_file() {
         // Copies from before, perhaps of a system that is no longer there: they go on with their password.
-        restic(&repo, password, &words(&["cat", "config"]), |_| {}).map_err(message)?;
+        restic(&repo, password, &words(&["cat", "config"]), |_| {}).map_err(|f| match f.code {
+            // Nobody can open them without it, but the disk is still good.
+            12 => format!(
+                "{}. Si la has olvidado, no se pueden abrir: para empezar de nuevo, elige otro disco o borra de este la carpeta «{}»",
+                f.message(&repo),
+                repo.strip_prefix(&at).unwrap_or(&repo).display()
+            ),
+            _ => f.message(&repo),
+        })?;
     } else {
         fs::create_dir_all(&repo).map_err(|e| match e.kind() {
             std::io::ErrorKind::PermissionDenied => {
@@ -497,6 +511,8 @@ fn try_running_lock() -> Option<fs::File> {
 fn state() -> Value {
     let installed = which("restic").is_some();
     let settings = read_json(&config_file());
+    // Before looking whether there is one in progress: one that starts in between has already written down that it stopped.
+    let last = read_json(&state_file());
     let running = try_running_lock().is_none().then(|| read_json(&progress_file()).unwrap_or(json!({"phase": "starting"})));
     let folders: BTreeMap<&str, PathBuf> = files::user_dirs().into_iter().filter(|d| d.0 != "templates").collect();
     let settings_folders = [config(), data()];
@@ -515,7 +531,7 @@ fn state() -> Value {
         "include": s["include"],
         "exclude": s["exclude"],
         "every": s["every"],
-        "last": read_json(&state_file()),
+        "last": last,
         "running": running,
         "folders": folders,
         "settings": settings_folders,
@@ -579,6 +595,7 @@ fn since(when: &Value) -> i64 {
 
 fn run(scheduled: bool) -> Res<i32> {
     let old = read_json(&state_file()).unwrap_or_default();
+    ALONE.store(scheduled, Relaxed);
     if scheduled {
         let Some(s) = read_json(&config_file()) else { return Ok(0) };
         let wait = EVERY.iter().find(|e| s["every"] == e.0).map_or(86_400, |e| e.1);
@@ -599,10 +616,16 @@ fn run(scheduled: bool) -> Res<i32> {
             return Ok(0);
         }
         // Whoever logs in without a password has the keyring closed, and nobody wants to be asked out of the blue.
-        if !open_keyring() {
+        let why = if !open_keyring() {
+            tr("The keyring with its password is locked. Open Settings, Backups, and choose “Back up now”.")
+        } else if ready(s["disk"].as_str().unwrap_or_default()).is_err() {
+            tr("Opening its disk needs your password. Open Settings, Backups, and choose “Back up now”.")
+        } else {
+            String::new()
+        };
+        if !why.is_empty() {
             if ago("reminded") > 86_400 {
-                let how = tr("The keyring with its password is locked. Open Settings, Backups, and choose “Back up now”.");
-                tell(&tr("It is time to back up"), &how);
+                tell(&tr("It is time to back up"), &why);
                 save_state(&old, json!({"reminded": epoch()}))?;
             }
             return Ok(0);

@@ -14,6 +14,11 @@ Singleton {
     property string distroId: "unknown"
     property string distroIcon: "linux-symbolic"
     property string username: "user"
+    /** The one that the person has given, as in the login screen. */
+    readonly property string displayName: {
+        const mine = filePasswd.text().split("\n").find(line => line.startsWith(`${root.username}:`));
+        return mine?.split(":")[4]?.split(",")[0].trim() || root.username;
+    }
     property string homeUrl: ""
     property string documentationUrl: ""
     property string supportUrl: ""
@@ -101,5 +106,9 @@ Singleton {
     FileView {
         id: fileOsRelease
         path: "/etc/os-release"
+    }
+    FileView {
+        id: filePasswd
+        path: "/etc/passwd"
     }
 }

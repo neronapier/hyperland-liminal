@@ -46,12 +46,18 @@ Singleton {
         lastRefresh: 0,
     })
 
+    /** The service always says "05:07 AM". */
+    function hour(text: string): string {
+        const date = Date.fromLocaleString(Qt.locale("C"), text, "hh:mm AP");
+        return isNaN(date) ? text : Qt.locale().toString(date, DateTime.shortTimeFormat);
+    }
+
     function refineData(data) {
         let temp = {};
         temp.uv = data?.current?.uvIndex || 0;
         temp.humidity = (data?.current?.humidity || 0) + "%";
-        temp.sunrise = data?.astronomy?.sunrise || "0.0";
-        temp.sunset = data?.astronomy?.sunset || "0.0";
+        temp.sunrise = root.hour(data?.astronomy?.sunrise ?? "");
+        temp.sunset = root.hour(data?.astronomy?.sunset ?? "");
         temp.windDir = data?.current?.winddir16Point || "N";
         temp.wCode = data?.current?.weatherCode || "113";
         temp.city = data?.location?.areaName[0]?.value || "City";
@@ -60,8 +66,8 @@ Singleton {
         if (root.useUSCS) {
             temp.wind = (data?.current?.windspeedMiles || 0) + " mph";
             temp.precip = (data?.current?.precipInches || 0) + " in";
-            temp.visib = (data?.current?.visibilityMiles || 0) + " m";
-            temp.press = (data?.current?.pressureInches || 0) + " psi";
+            temp.visib = (data?.current?.visibilityMiles || 0) + " mi";
+            temp.press = (data?.current?.pressureInches || 0) + " inHg";
             temp.temp += (data?.current?.temp_F || 0);
             temp.tempFeelsLike += (data?.current?.FeelsLikeF || 0);
             temp.temp += "°F";

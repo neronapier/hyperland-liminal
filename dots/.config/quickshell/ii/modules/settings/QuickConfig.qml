@@ -303,6 +303,7 @@ ContentPage {
                 Quickshell.clipboardText = FileUtils.trimFileProtocol(`${Directories.config}/illogical-impulse/config.json`);
                 revertTextTimer.restart();
             }
+            colContent: Appearance.colors.colOnPrimaryContainer
             colBackground: ColorUtils.transparentize(Appearance.colors.colPrimaryContainer)
             colBackgroundHover: Appearance.colors.colPrimaryContainerHover
             colRipple: Appearance.colors.colPrimaryContainerActive

@@ -7,6 +7,8 @@ pub mod menu;
 mod pacman;
 mod root;
 
+pub use kernel::LENT;
+
 use crate::{
     cli::{Command, Opt, flag, opt},
     util::*,
@@ -552,7 +554,11 @@ fn notice() -> Res<i32> {
             1 => say("Hay 1 actualización", "There is 1 update"),
             _ => say(&format!("Hay {n} actualizaciones"), &format!("There are {n} updates")),
         };
-        ("updates", "normal", title, say("Puedes instalarlas cuando te venga bien.", "You can install them when it suits you."))
+        let text = match n {
+            1 => say("Puedes instalarla cuando te venga bien.", "You can install it when it suits you."),
+            _ => say("Puedes instalarlas cuando te venga bien.", "You can install them when it suits you."),
+        };
+        ("updates", "normal", title, text)
     };
     let mut c = process::Command::new("notify-send");
     let open = format!("--action=open={}", say("Abrir", "Open"));

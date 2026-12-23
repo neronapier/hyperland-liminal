@@ -185,7 +185,7 @@ Singleton {
                 property string network: "liminal settings network"
                 property string manageUser: "liminal settings users"
                 property string networkEthernet: "liminal settings network"
-                property string taskManager: "plasma-systemmonitor --page-name Processes"
+                property string taskManager: "plasma-systemmonitor --page-id processes.page"
                 property string terminal: "kitty -1" // This is only for shell actions
                 property string update: "liminal apps open updates"
                 property string volumeMixer: "liminal settings sound"

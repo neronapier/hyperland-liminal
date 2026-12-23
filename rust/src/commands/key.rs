@@ -4,7 +4,6 @@ use crate::{
     cli::{self, Args, Command},
     util::*,
 };
-use std::env;
 
 pub const COMMANDS: &[Command] = &[Command {
     name: "key",
@@ -64,6 +63,6 @@ fn restart() -> Res<i32> {
     for program in ["ydotool", "qs", "quickshell"] {
         end(program);
     }
-    let name = env::var("qsConfig").unwrap_or_else(|_| "ii".into());
-    if detach("qs", &["-c", &name]) { Ok(0) } else { Err("no se ha podido abrir la interfaz".into()) }
+    // Who was watching the previous one leaves with it.
+    if detach("liminal", &["shell"]) { Ok(0) } else { Err("no se ha podido abrir la interfaz".into()) }
 }

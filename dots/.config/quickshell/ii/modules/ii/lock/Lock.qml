@@ -14,6 +14,11 @@ LockScreen {
     // Monitor name -> workspace id to restore on unlock (set when locking)
     property var savedWorkspaces: ({})
 
+    /** If the interface closed with the screen locked, the workspace in use is the one with nothing. */
+    function realWorkspace(id: int): int {
+        return id > 2147483647 / 2 ? 2147483647 - id : id;
+    }
+
     Timer {
         id: restoreTimer
         interval: 150
@@ -22,7 +27,9 @@ LockScreen {
             const orders = []
             for (var j = 0; j < Quickshell.screens.length; ++j) {
                 var monName = Quickshell.screens[j].name
-                var wsId = root.savedWorkspaces[monName]
+                // It may have been locked before knowing about the monitors
+                const now = HyprlandData.monitors.find(m => m.name === monName)?.activeWorkspace?.id
+                var wsId = root.savedWorkspaces[monName] ?? (now === undefined ? undefined : root.realWorkspace(now))
                 if (wsId !== undefined) {
                     orders.push(`dispatch hl.dsp.focus({monitor="${monName}"})`, `dispatch hl.dsp.focus({workspace=${wsId}})`)
                 }
@@ -51,7 +58,7 @@ LockScreen {
                     if (mData?.activeWorkspace == undefined) {
                         return;
                     }
-                    var ws = (mData?.activeWorkspace?.id ?? 1)
+                    var ws = root.realWorkspace(mData?.activeWorkspace?.id ?? 1)
                     next[mon] = ws
                     orders.push(`dispatch hl.dsp.focus({monitor="${mon}"})`, `dispatch hl.dsp.focus({workspace=${2147483647 - ws}})`)
                 }

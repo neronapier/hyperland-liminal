@@ -7,6 +7,7 @@ use crate::util::*;
 use std::{
     collections::HashMap,
     fs,
+    io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, SystemTime},
@@ -32,10 +33,33 @@ pub fn valid(name: &str) -> bool {
     (1..=128).contains(&name.len()) && name.bytes().all(fits) && !name.starts_with(['-', '.'])
 }
 
+/// The settings without our repository, if its list is not there: the server has not answered yet, or what it sent was refused.
+/// Pacman does not install anything from any other while one is missing.
+pub fn without_ours(conf: &str, db: &Path) -> Option<String> {
+    let ours = |l: &&str| l.trim() == "[liminal]";
+    if db.join("sync/liminal.db").exists() || !conf.lines().any(|l| ours(&l)) {
+        return None;
+    }
+    let mut inside = false;
+    let rest = conf.lines().filter(|l| {
+        if l.trim_start().starts_with('[') {
+            inside = ours(l);
+        }
+        !inside
+    });
+    Some(rest.flat_map(|l| [l, "\n"]).collect())
+}
+
 pub fn ask(db: &Path, args: &[&str]) -> Res<String> {
     let mut c = Command::new("pacman");
-    c.args(["--color", "never", "--dbpath"]).arg(db).args(args).env("LC_ALL", "C");
-    let done = run_for(Duration::from_secs(60), c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()))?;
+    c.args(["--color", "never", "--dbpath"]).arg(db).env("LC_ALL", "C").stdin(Stdio::null());
+    if let Some(conf) = without_ours(&fs::read_to_string("/etc/pacman.conf").unwrap_or_default(), db) {
+        let (reader, mut writer) = std::io::pipe().map_err(|e| e.to_string())?;
+        // It fits in the pipe: nobody has to be reading yet.
+        writer.write_all(conf.as_bytes()).map_err(|e| e.to_string())?;
+        c.args(["--config", "/dev/stdin"]).stdin(reader);
+    }
+    let done = run_for(Duration::from_secs(60), c.args(args).stdout(Stdio::piped()).stderr(Stdio::piped()))?;
     if done.status.success() {
         return Ok(String::from_utf8_lossy(&done.stdout).into_owned());
     }
@@ -222,6 +246,13 @@ mod tests {
         assert!(ours(line("liminal.db") + &line("liminal.db.sig")) && ours(signed("liminal")));
         assert!(!ours(line("liminal.db") + &line("core.db")) && !ours(signed("liminal") + &signed("core")));
         assert!(!ours(String::new()));
+    }
+
+    #[test]
+    fn a_missing_list_of_ours_does_not_stop_the_rest() {
+        let (conf, dir) = ("[options]\nA\n[liminal]\nServer = x\n\n[otro]\nServer = y\n", Path::new("/nonexistent"));
+        assert_eq!(without_ours(conf, dir).as_deref(), Some("[options]\nA\n[otro]\nServer = y\n"));
+        assert_eq!(without_ours("[core]\n#[liminal]\n", dir), None);
     }
 
     #[test]

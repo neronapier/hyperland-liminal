@@ -144,6 +144,7 @@ SettingPage {
         id: photoDialog
         property string account
         title: Translation.tr("Choose a photo")
+        currentFolder: Directories.pictures
         nameFilters: [`${Translation.tr("Images")} (*.png *.jpg *.jpeg *.webp *.gif *.bmp)`]
         onAccepted: change.ask(["liminal", "system", "users", "photo", photoDialog.account, FileUtils.trimFileProtocol(decodeURIComponent(photoDialog.selectedFile))])
     }
