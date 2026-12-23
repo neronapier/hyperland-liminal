@@ -23,6 +23,14 @@ Menu {
         return Math.min(w, 380) + leftPadding + rightPadding;
     }
 
+    // Another window that takes the keyboard would leave it open
+    Connections {
+        target: root.parent?.Window.window ?? null
+        function onActiveChanged() {
+            if (!target.active) root.dismiss();
+        }
+    }
+
     function show(items, parent, x, y) {
         while (root.count > 0) {
             const sub = root.menuAt(0);

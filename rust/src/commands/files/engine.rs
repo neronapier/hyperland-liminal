@@ -285,13 +285,14 @@ impl Engine {
                 let list: Vec<String> = items(&v["uris"]).filter_map(Value::as_str).map(str::to_owned).collect();
                 clip::set(&list, on(v, "cut"))?;
             }
+            // What the menu of a folder has to know when it opens.
             "clip" => {
                 let f = clip::files();
                 let some = f.is_some();
                 let (list, cut) = f.map(|f| (f.paths, f.cut)).unwrap_or_default();
                 let picture = !some && clip::picture().is_some();
                 return Ok(
-                    json!({ "uris": list.iter().map(|p| uri::of(p)).collect::<Vec<_>>(), "cut": cut, "picture": picture }),
+                    json!({ "uris": list.iter().map(|p| uri::of(p)).collect::<Vec<_>>(), "cut": cut, "picture": picture, "templates": templates() }),
                 );
             }
             "drives" => {
@@ -308,13 +309,8 @@ impl Engine {
     fn hello(&self) -> Value {
         let dirs: Vec<Value> =
             info::user_dirs().into_iter().map(|(k, p)| json!({ "key": k, "uri": uri::of(&p), "name": uri::name(&p) })).collect();
-        let templates = info::user_dirs().into_iter().find(|d| d.0 == "templates").map(|d| d.1);
-        let files = templates.and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|e| e.path());
-        let mut files: Vec<PathBuf> = files.filter(|p| p.is_file()).collect();
-        files.sort();
         json!({
             "home": uri::of(&home()), "dirs": dirs, "prefs": read_json(&prefs_file()), "formats": archive::FORMATS,
-            "templates": files.iter().map(|p| json!({ "uri": uri::of(p), "name": uri::name(p) })).collect::<Vec<_>>(),
             "trash": !trash::list().is_empty(), "drives": held(&self.drives).clone(),
         })
     }
@@ -445,6 +441,11 @@ impl Engine {
             let result = me.work(&mut j, &v);
             let (steps, results) = (std::mem::take(&mut j.steps), std::mem::take(&mut j.results));
             let (notes, skipped, files) = (std::mem::take(&mut j.notes), j.skipped, j.progress.nfiles);
+            let mut near: HashSet<PathBuf> = paths(&v).into_iter().chain(path(&v, "to")).collect();
+            near.extend(items(&v["pairs"]).filter_map(|p| uri::path(text(p, "u"))));
+            near.extend(results.iter().cloned());
+            near.extend(near.iter().filter_map(|p| p.parent().map(Path::to_path_buf)).collect::<Vec<_>>());
+            me.views.touch(&near, if text(&v, "kind") == "rename" { &results } else { &[] });
             me.end(&v, result, steps, json!({
                 "results": results.iter().map(|p| uri::of(p)).collect::<Vec<_>>(), "notes": notes, "skipped": skipped, "files": files,
             }));
@@ -580,6 +581,15 @@ fn describe(q: &Question) -> Value {
 }
 
 /// Favourites with their name, and whether they still exist.
+/// The documents that can be made from those of the user.
+fn templates() -> Vec<Value> {
+    let dir = info::user_dirs().into_iter().find(|d| d.0 == "templates").map(|d| d.1);
+    let files = dir.and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|e| e.path());
+    let mut files: Vec<PathBuf> = files.filter(|p| p.is_file()).collect();
+    files.sort();
+    files.iter().map(|p| json!({ "uri": uri::of(p), "name": uri::name(p) })).collect()
+}
+
 fn places(v: &Value) -> Value {
     let one = |p: PathBuf| json!({ "uri": uri::of(&p), "name": uri::name(&p), "exists": p.is_dir(), "path": list::short(&p) });
     json!({ "places": paths(v).into_iter().map(one).collect::<Vec<_>>() })

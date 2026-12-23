@@ -17,8 +17,17 @@ CheckBox {
         height: 20
         radius: 6
         color: root.checked ? Appearance.colors.colPrimary : "transparent"
-        border.width: root.visualFocus || !root.checked ? 2 : 0
-        border.color: root.visualFocus ? Appearance.colors.colPrimary : Appearance.colors.colOnSurfaceVariant
+        border.width: root.checked ? 0 : 2
+        border.color: Appearance.colors.colOnSurfaceVariant
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -4
+            visible: root.visualFocus
+            radius: parent.radius + 4
+            color: "transparent"
+            border.width: 2
+            border.color: Appearance.colors.colPrimary
+        }
         MaterialSymbol {
             anchors.centerIn: parent
             visible: root.checked

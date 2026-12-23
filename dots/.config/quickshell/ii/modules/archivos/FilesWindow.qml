@@ -113,6 +113,7 @@ ApplicationWindow {
         FilesEngine.ask({ do: "clip" }, r => {
             root.canPaste = (r.uris?.length ?? 0) > 0 || (r.picture ?? false);
             if (!r.cut && FilesEngine.cut.size > 0) FilesEngine.cut = Ids.texts([]);
+            FilesEngine.templates = r.templates ?? [];
             then?.();
         });
     }

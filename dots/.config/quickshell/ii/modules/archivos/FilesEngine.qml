@@ -224,7 +224,6 @@ Singleton {
         onStarted: root.ask({ do: "hello" }, r => {
             root.home = r.home;
             root.userDirs = r.dirs;
-            root.templates = r.templates;
             root.formats = r.formats;
             root.trashFull = r.trash;
             if (r.drives) root.drives = r.drives;

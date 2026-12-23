@@ -335,6 +335,29 @@ impl Views {
         self.update(id, v, new.collect());
     }
 
+    /// After a task: what the kernel does not say of the folders that are seen from outside (how many things they
+    /// have) and of the files of a search. `renamed` takes in the search the place of the old name.
+    pub fn touch(&self, paths: &HashSet<PathBuf>, renamed: &[PathBuf]) {
+        for (id, v) in self.views().iter_mut().filter(|(_, v)| v.ready) {
+            let search = match &v.source {
+                Source::Folder(_) => false,
+                Source::Trash => continue,
+                Source::Recent | Source::Search(..) => true,
+            };
+            let read = |p: &Path| p.file_name().and_then(|n| Entry::read(p.into(), n).ok());
+            let seen = v.entries.iter().filter(|e| paths.contains(&e.path));
+            let mut new: HashMap<_, _> = seen.map(|e| (e.path.clone(), read(&e.path))).collect();
+            if search && new.values().any(Option::is_none) {
+                new.extend(renamed.iter().map(|p| {
+                    let mut e = read(p);
+                    e.iter_mut().for_each(|e| e.place = true);
+                    (p.clone(), e)
+                }));
+            }
+            self.update(*id, v, new);
+        }
+    }
+
     /// Puts each file as it is now; without it, it is removed.
     fn update(&self, id: u64, v: &mut View, new: HashMap<PathBuf, Option<Entry>>) {
         if new.is_empty() {
