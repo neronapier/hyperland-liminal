@@ -9,10 +9,13 @@ mod apps;
 mod bluetooth;
 mod calendar;
 mod displays;
+mod firewall;
 mod input;
 mod locale;
 mod network;
 mod power;
+mod printers;
+mod scanner;
 mod storage;
 mod time;
 mod users;
@@ -32,6 +35,9 @@ pub const TABLES: &[&[Command]] = &[
     locale::COMMANDS,
     apps::COMMANDS,
     storage::COMMANDS,
+    firewall::COMMANDS,
+    printers::COMMANDS,
+    scanner::COMMANDS,
     about::COMMANDS,
 ];
 

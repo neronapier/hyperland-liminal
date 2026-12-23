@@ -27,7 +27,6 @@ gnome-disk-utility
 libavif
 # Imprimir, escanear, cortafuegos y copias de seguridad
 cups
-cups-pk-helper
 ipp-usb
 nss-mdns
 sane

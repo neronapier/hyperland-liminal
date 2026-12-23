@@ -10,8 +10,9 @@ passwd -l root
 systemctl enable NetworkManager bluetooth sddm pacman-init qemu-guest-agent avahi-daemon cups.socket firewalld
 # Entrada cerrada salvo lo que permite /usr/lib/firewalld/zones/liminal.xml.
 sed -i 's/^DefaultZone=.*/DefaultZone=liminal/' /etc/firewalld/firewalld.conf
-# Los nombres «.local» de impresoras y otros equipos.
-sed -i '/^hosts:/s/ resolve/ mdns_minimal [NOTFOUND=return] resolve/' /etc/nsswitch.conf
+# Los nombres «.local» de impresoras y otros equipos. Con /etc/mdns.allow, porque la variante «minimal» deja de
+# funcionar en las redes cuyo DNS contesta a todo.
+sed -i '/^hosts:/s/ resolve/ mdns4 [NOTFOUND=return] resolve/' /etc/nsswitch.conf
 systemctl set-default graphical.target
 
 # El de Arch viene con todos los servidores comentados.

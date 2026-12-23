@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Zona de fábrica: todo lo que sale pasa; de fuera solo entra lo necesario para encontrar aparatos en la red. -->
+<zone>
+  <short>Liminal</short>
+  <description>Everything can go out. From outside, only what is needed to find printers, phones and other computers of the network comes in.</description>
+  <service name="dhcpv6-client"/>
+  <service name="mdns"/>
+  <service name="ws-discovery-client"/>
+  <service name="samba-client"/>
+  <service name="kdeconnect"/>
+  <forward/>
+</zone>
