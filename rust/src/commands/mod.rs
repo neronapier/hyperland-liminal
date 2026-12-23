@@ -22,6 +22,7 @@ pub mod session;
 pub mod snip;
 pub mod system;
 pub mod thumbnails;
+pub mod tools;
 pub mod wallpaper;
 
 /// In the order `liminal --help` shows them.
@@ -36,6 +37,7 @@ const TABLES: &[&[Command]] = &[
     hyprconfig::COMMANDS,
     launch::COMMANDS,
     files::COMMANDS,
+    tools::COMMANDS,
     record::COMMANDS,
     music::COMMANDS,
     emoji::COMMANDS,

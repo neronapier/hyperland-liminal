@@ -226,6 +226,13 @@ Item {
 
         Item { Layout.fillHeight: true }
 
+        Hint {
+            Layout.fillWidth: true
+            visible: Setup.shrinksWindows
+            kind: "warn"
+            text: Translation.tr("The safest way is to shrink Windows from Windows: open «Disk Management», shrink the volume C: and come back here to use that free space. If you do it here, copy your files first and plug in the computer: a power cut halfway can leave Windows and its files unusable.")
+            textColor: Appearance.colors.colOnSurface
+        }
         EncryptRow {
             Layout.fillWidth: true
             visible: Setup.mode !== "" && Setup.mode !== "manual"
@@ -274,7 +281,7 @@ Item {
         }
         ColumnLayout {
             Layout.leftMargin: 72
-            Layout.minimumHeight: 20 // Always there, so that nothing moves when a warning comes
+            Layout.minimumHeight: Setup.shrinksWindows ? 0 : 20 // Always there, so that nothing moves when a warning comes
             visible: Setup.mode !== "" && Setup.mode !== "manual"
             spacing: 4
             Hint {
@@ -286,13 +293,14 @@ Item {
                 id: warnings
                 // The first one is about Secure Boot, already said at the start: here, what happens to the disk
                 readonly property var all: (Setup.planned?.warnings ?? []).slice(Setup.info?.secureBoot ? 1 : 0)
-                model: all.slice(0, 2)
+                // What shrinking Windows risks is said above, and there is no room for both: only that there will be no going back
+                model: Setup.shrinksWindows ? all.filter(w => Setup.fs !== "btrfs" && w.includes("Btrfs")) : all.slice(0, 2)
                 Hint {
                     required property string modelData
                     required property int index
                     Layout.fillWidth: true
                     kind: "warn"
-                    text: index === 1 && warnings.all.length > 2 ? `${modelData} ${Translation.tr("(%1 more in the summary)").arg(warnings.all.length - 2)}` : modelData
+                    text: index === 1 && !Setup.shrinksWindows && warnings.all.length > 2 ? `${modelData} ${Translation.tr("(%1 more in the summary)").arg(warnings.all.length - 2)}` : modelData
                 }
             }
         }

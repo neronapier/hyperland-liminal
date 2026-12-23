@@ -15,7 +15,7 @@ pub struct Entry {
     pub id: u32,
     pub path: PathBuf,
     pub name: String,
-    key: Vec<u8>,
+    pub key: Vec<u8>,
     folded: String,
     pub dir: bool,
     link: bool,

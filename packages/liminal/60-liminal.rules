@@ -1,0 +1,5 @@
+// La página del cortafuegos enseña qué está permitido sin pedir la contraseña; cambiarlo sí la pide.
+polkit.addRule(function (action, subject) {
+    if (action.id == "org.fedoraproject.FirewallD1.config.info" && subject.local && subject.active)
+        return polkit.Result.YES;
+});

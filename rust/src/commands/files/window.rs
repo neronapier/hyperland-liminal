@@ -40,29 +40,35 @@ pub fn open(uris: &[String], how: Place) -> Res {
     let mut what: Vec<Value> = uris.iter().filter(|u| virtual_place(u)).map(|u| json!({ "uri": u, "select": [] })).collect();
     let real: Vec<String> = uris.iter().filter(|u| !virtual_place(u)).cloned().collect();
     what.extend(plan(&real, how));
-    // Not a bare list: `qs ipc` takes the brackets as its own syntax.
-    let what = json!({ "places": what }).to_string();
-    let file = shell_dir().join("archivos.qml");
+    start("archivos.qml", "archivos", "Archivos", &json!({ "places": what }))
+}
+
+/// Shows a window of Umbra: in the program that already has it open, or in a new one. `what` is an object and
+/// not a bare list: `qs ipc` takes the brackets as its own syntax.
+pub fn start(qml: &str, target: &str, title: &str, what: &Value) -> Res {
+    let what = what.to_string();
+    let file = shell_dir().join(qml);
     if !file.is_file() {
         return Err(format!("no existe {}", file.display()));
     }
-    let _turn = lock("archivos");
+    let _turn = lock(target);
     let path = file.to_string_lossy();
     // `qs ipc` ends well even if the call was wrong, so what counts is the answer.
-    let ask = |call: &[&str]| {
-        output("qs", &[&["-p", &path, "ipc", "call", "archivos"], call].concat()).is_some_and(|o| o.trim() == "true")
-    };
+    let ask =
+        |call: &[&str]| output("qs", &[&["-p", &path, "ipc", "call", target], call].concat()).is_some_and(|o| o.trim() == "true");
     if ask(&["open", &what]) {
         return Ok(());
     }
     let mut c = Command::new("qs");
-    c.args(["-n", "-p", &path]).env("LIMINAL_FILES_OPEN", &what).process_group(0);
+    c.args(["-n", "-p", &path]).env("LIMINAL_OPEN", &what).process_group(0);
+    // Qt refuses images of more than 256 MiB once open, which are 64 megapixels: today's phones make bigger ones.
+    c.env("QT_IMAGEIO_MAXALLOC", "1536");
     let mut child = c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| format!("qs: {e}"))?;
     // Until it answers, another call would open a second program; and if it can't start, someone has to know.
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(10) {
         if let Ok(Some(s)) = child.try_wait() {
-            return if s.success() { Ok(()) } else { Err("no se pudo abrir la ventana de Archivos".into()) };
+            return if s.success() { Ok(()) } else { Err(format!("no se pudo abrir la ventana de {title}")) };
         }
         if ask(&["ready"]) {
             return Ok(());

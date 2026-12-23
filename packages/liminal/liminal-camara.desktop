@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Camera
+Name[es]=Cámara
+GenericName=Camera
+GenericName[es]=Cámara
+Comment=Take photos and videos with the camera
+Comment[es]=Haz fotos y vídeos con la cámara
+Keywords=photo;video;webcam;
+Keywords[es]=foto;vídeo;webcam;
+Exec=liminal camera
+Icon=liminal-camara
+Terminal=false
+Categories=AudioVideo;Video;Recorder;
+StartupWMClass=liminal-camara

@@ -30,7 +30,7 @@ un argumento opcional: `liminal-setup data en`. Un idioma desconocido se trata c
 {
   "disk": "/dev/vda", "serial": "…", "id": "…", "size": 0,        // tal como los dio «data»: si han cambiado, no se toca nada
   "mode": "erase",       // erase | free | replace | shrink | manual
-  "part": "/dev/vda3",   // replace: la que se sustituye; shrink: la que se encoge
+  "part": "/dev/vda3",   // replace: la que se sustituye; shrink: la que se encoge (con batería o si el disco avisa de que falla, se niega)
   "part_size": 0,        // shrink: tamaño con el que se queda, en bytes
   "manual": [            // manual: en orden
     {"op":"table"},                                                    // tabla GPT nueva: borra el disco

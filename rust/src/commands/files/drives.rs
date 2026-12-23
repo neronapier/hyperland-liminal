@@ -3,7 +3,7 @@ use super::{disk, uri};
 use crate::util::Res;
 use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
     time::Duration,
@@ -64,11 +64,29 @@ fn system() -> Value {
     json!({ "id": "", "system": true, "uri": "file:///", "free": s.free, "total": s.total })
 }
 
+/// The USB stick that this session runs from, with all its partitions, and the image inside it: taking them
+/// out would leave the computer without a system.
+fn installer(all: &Objects) -> HashSet<String> {
+    let mut out = HashSet::new();
+    for (path, faces) in all {
+        if faces.get(FS).map(mounts).unwrap_or_default().iter().any(|m| m.starts_with("/run/archiso")) {
+            let drive = faces.get(BLOCK).map(|b| text(b, "Drive")).unwrap_or_default();
+            // Images have no drive, only «/».
+            out.extend([path.to_string()].into_iter().chain((drive.len() > 1).then_some(drive)));
+        }
+    }
+    out
+}
+
 pub fn list(c: Option<&Connection>) -> Vec<Value> {
     let objects = c.and_then(|c| objects(c).ok()).unwrap_or_default();
+    let installer = installer(&objects);
     let mut v: Vec<(bool, String, Value)> = vec![];
     for (path, faces) in &objects {
         let Some(block) = faces.get(BLOCK) else { continue };
+        if installer.contains(path.as_str()) || installer.contains(&text(block, "Drive")) {
+            continue;
+        }
         let drive = objects.iter().find(|(p, _)| p.as_str() == text(block, "Drive")).and_then(|(_, f)| f.get(DRIVE));
         let locked = faces.contains_key(CRYPT);
         let opened = |f: &HashMap<String, Props>| f.get(BLOCK).is_some_and(|b| text(b, "CryptoBackingDevice") == path.as_str());
@@ -249,4 +267,36 @@ fn users(at: &Path) -> Vec<String> {
         }
     }
     v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zbus::zvariant::{ObjectPath, Value};
+
+    #[test]
+    fn the_installer_is_hidden() {
+        let path = |p: &str| ObjectPath::try_from(p.to_owned()).unwrap();
+        let block = |drive: &str, at: &str| {
+            let list: Vec<Vec<u8>> = (!at.is_empty()).then(|| [at.as_bytes(), &[0]].concat()).into_iter().collect();
+            let own = |v: Value<'_>| v.try_to_owned().unwrap();
+            HashMap::from([
+                (BLOCK.into(), Props::from([("Drive".into(), own(path(drive).into()))])),
+                (FS.into(), Props::from([("MountPoints".into(), own(list.into()))])),
+            ])
+        };
+        let all: Objects = [
+            ("/b/sda1", "/d/usb", "/run/archiso/bootmnt"),
+            ("/b/sda2", "/d/usb", ""),
+            ("/b/loop0", "/", "/run/archiso/airootfs"),
+            ("/b/loop1", "/", "/run/media/alberto/imagen"),
+            ("/b/sdb1", "/d/otro", ""),
+        ]
+        .into_iter()
+        .map(|(p, d, at)| (path(p).into(), block(d, at)))
+        .collect();
+        let mut found: Vec<String> = installer(&all).into_iter().collect();
+        found.sort();
+        assert_eq!(found, ["/b/loop0", "/b/sda1", "/d/usb"]);
+    }
 }
