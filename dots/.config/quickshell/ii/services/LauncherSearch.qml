@@ -214,10 +214,11 @@ Singleton {
                 if (mightBlurImage) {
                     shouldBlurImage = shouldBlurImage && (root.containsUnsafeLink(array[index - 1]) || root.containsUnsafeLink(array[index + 1]));
                 }
+                const imageSize = Cliphist.entryIsImage(entry) ? entry.match(/(\d+)x(\d+)[^x]*$/) : null;
                 const type = `#${entry.match(/^\s*(\S+)/)?.[1] || ""}`;
                 return resultComp.createObject(null, {
                     rawValue: entry,
-                    name: StringUtils.cleanCliphistEntry(entry),
+                    name: imageSize ? `${Translation.tr("Image")} · ${imageSize[1]} × ${imageSize[2]}` : StringUtils.cleanCliphistEntry(entry),
                     verb: "",
                     type: type,
                     execute: () => {

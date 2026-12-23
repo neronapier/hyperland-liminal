@@ -2175,5 +2175,6 @@
   "With %1, a failed update can't be undone. With Btrfs, it can.": "With %1, a failed update can't be undone. With Btrfs, it can.",
   "File": "File",
   "Show in folder": "Show in folder",
-  "Account locked for %1 min": "Account locked for %1 min"
+  "Account locked for %1 min": "Account locked for %1 min",
+  "Image": "Image"
 }
