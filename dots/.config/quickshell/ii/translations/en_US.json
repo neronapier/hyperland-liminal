@@ -2181,5 +2181,8 @@
   "Open the disk %1": "Open the disk %1",
   "Unlock the encrypted disk %1": "Unlock the encrypted disk %1",
   "Eject the disk %1": "Eject the disk %1",
-  "Change the disk %1": "Change the disk %1"
+  "Change the disk %1": "Change the disk %1",
+  "Hidden": "Hidden",
+  "That did not work": "That did not work",
+  "No program is installed for this. Look for one in Programs.": "No program is installed for this. Look for one in Programs."
 }

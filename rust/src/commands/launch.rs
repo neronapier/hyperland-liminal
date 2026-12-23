@@ -76,7 +76,7 @@ fn launch(a: Args) -> Res<i32> {
             return Ok(0);
         }
     }
-    Err(format!("ningún programa disponible: {}", a.rest.join(", ")))
+    Err(crate::util::tr("No program is installed for this. Look for one in Programs."))
 }
 
 /// Splits a command line joined with `&&` into words, with quotes, `~`, `$VAR` and `${VAR}`.

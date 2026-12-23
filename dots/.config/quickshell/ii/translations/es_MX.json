@@ -2252,5 +2252,8 @@
   "Open the disk %1": "Abrir el disco %1",
   "Unlock the encrypted disk %1": "Desbloquear el disco cifrado %1",
   "Eject the disk %1": "Expulsar el disco %1",
-  "Change the disk %1": "Modificar el disco %1"
+  "Change the disk %1": "Modificar el disco %1",
+  "Hidden": "Oculto",
+  "That did not work": "No ha funcionado",
+  "No program is installed for this. Look for one in Programs.": "No hay ningún programa instalado para esto. Busca uno en Programas."
 }
