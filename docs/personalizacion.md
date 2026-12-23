@@ -33,7 +33,7 @@ Modifica la clave dentro del archivo existente, sin reemplazarlo por este fragme
 
 ## Idioma
 
-Con `language.ui` en `auto`, la interfaz busca una traducción con el nombre exacto de tu configuración regional. Si no existe, usa otra variante del mismo idioma: con `es_ES` o `es_PE` carga `es_MX`. Para fijar un idioma, elígelo en Ajustes o en `config.json`:
+Con `language.ui` en `auto`, la interfaz busca una traducción con el nombre exacto de tu configuración regional. Si no existe, usa otra variante del mismo idioma: con `es_ES` o `es_PE` carga `es_MX`. Para fijar un idioma, elígelo en Configuración o en `config.json`:
 
 ```json
 "language": { "ui": "es_MX" }
@@ -51,7 +51,7 @@ Hay dos: `ii`, la predeterminada, y `waffle`. Cambia con `Ctrl+Super+P` o con la
 
 ## Notificaciones en un monitor concreto
 
-Por defecto aparecen en el monitor activo. Para fijar uno, usa Ajustes o estas opciones:
+Por defecto aparecen en el monitor activo. Para fijar uno, usa Configuración o estas opciones:
 
 ```json
 "notifications": {
@@ -71,7 +71,7 @@ El intervalo de lectura es `resources.updateInterval`, en milisegundos (3000 por
 
 ## Botón «Limpiar GPU»
 
-Cierra procesos de IA locales para liberar VRAM. Está desactivado de fábrica (`bar.utilButtons.showGpuClean: false`). Se activa en Ajustes, dentro de los botones de utilidad de la barra, y solo aparece en la barra horizontal, si hay sitio y se detecta una GPU NVIDIA.
+Cierra procesos de IA locales para liberar VRAM. Está desactivado de fábrica (`bar.utilButtons.showGpuClean: false`). Se activa en Configuración, dentro de los botones de utilidad de la barra, y solo aparece en la barra horizontal, si hay sitio y se detecta una GPU NVIDIA.
 
 **Actúa al primer clic, sin pedir confirmación.** Envía SIGTERM a los procesos que cumplen estas tres condiciones:
 
@@ -139,7 +139,7 @@ En `general.lua`:
 hl.monitor({ output = "HDMI-A-1", mode = "2560x1440@144", position = "auto", scale = 1 })
 ```
 
-También se cargan `~/.config/hypr/monitors.lua` y `workspaces.lua`, si existen, El primero lo escribe Ajustes › Pantallas y manda sobre `general.lua`. Los dos sirven también con nwg-displays.
+También se cargan `~/.config/hypr/monitors.lua` y `workspaces.lua`, si existen. El primero lo escribe Configuración › Pantallas y manda sobre `general.lua`. Los dos sirven también con nwg-displays.
 
 ### Ajustes incluidos para juegos y vídeo
 
