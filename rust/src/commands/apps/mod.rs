@@ -522,7 +522,13 @@ fn notice() -> Res<i32> {
         );
         ("copies", "critical", say("El último cambio se cortó", "The last change was cut"), text)
     } else if cut {
-        let text = say("Termínalo o vuelve a como estaba antes.", "Finish it, or go back to how it was before.");
+        // Without Btrfs there are no copies, and nowhere to go back to.
+        let before = root::pending().or_else(|| known.get("cut").cloned()).unwrap_or_default()["copy"].clone();
+        let text = if known["copies"].as_array().is_some_and(|all| all.iter().any(|c| c["id"].is_string() && c["id"] == before)) {
+            say("Termínalo o vuelve a como estaba antes.", "Finish it, or go back to how it was before.")
+        } else {
+            say("Ábrelo para terminarlo.", "Open it to finish it.")
+        };
         (
             "copies",
             "critical",

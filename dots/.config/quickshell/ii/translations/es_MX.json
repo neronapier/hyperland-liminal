@@ -1813,6 +1813,7 @@
   "Monitor name to show notifications on (e.g., eDP-1)": "Nombre de la pantalla para las notificaciones (por ejemplo, eDP-1)",
   "To download": "Descarga",
   "The last change of programs was cut halfway. Finish it, or go back to how the system was before.": "El último cambio de programas se cortó a medias. Termínalo o vuelve a como estaba el sistema antes.",
+  "The last change of programs was cut halfway. Finish it so that the system is complete.": "El último cambio de programas se cortó a medias. Termínalo para que el sistema quede completo.",
   "Restart to finish going back to the earlier copy.": "Reinicia para terminar de volver a la copia anterior.",
   "Finish it": "Terminarlo",
   "The programs could not be read": "No se han podido leer los programas",
