@@ -117,6 +117,45 @@ pub fn quiet_for(limit: Duration, cmd: &str, args: &[&str]) -> bool {
     run_for(limit, &mut command(cmd, args)).is_ok_and(|d| d.status.success())
 }
 
+/// Something already in memory, as the standard input of a program. It is a file and not a pipe, so nobody has to
+/// be writing while the other reads.
+pub fn input(data: &[u8]) -> Res<fs::File> {
+    use std::{
+        io::{Seek, Write},
+        os::fd::FromRawFd,
+    };
+    // SAFETY: the name is a constant, and the descriptor is new and only of this file.
+    let mut f = unsafe {
+        match libc::memfd_create(c"liminal".as_ptr(), libc::MFD_CLOEXEC) {
+            -1 => return Err(format!("memoria: {}", io::Error::last_os_error())),
+            fd => fs::File::from_raw_fd(fd),
+        }
+    };
+    f.write_all(data).and_then(|()| f.rewind()).map_err(|e| format!("memoria: {e}"))?;
+    Ok(f)
+}
+
+/// What a program answers to what it is given by its standard input.
+pub fn feed(limit: Duration, cmd: &str, args: &[&str], data: &[u8]) -> Res<Vec<u8>> {
+    let done = run_for(limit, command(cmd, args).stdin(input(data)?).stdout(Stdio::piped()))?;
+    if done.status.success() { Ok(done.stdout) } else { Err(format!("{cmd} ha fallado")) }
+}
+
+/// Puts something in the clipboard. The type is always given: `wl-copy` takes long to guess it.
+pub fn to_clipboard(data: &[u8], mime: &str) -> Res {
+    let done = run_for(LIMIT, command("wl-copy", &["--type", mime]).stdin(input(data)?))?;
+    if done.status.success() { Ok(()) } else { Err("no se ha podido copiar".into()) }
+}
+
+/// Whether any of these programs is running, of this user or of another.
+pub fn running(names: &[&str]) -> bool {
+    // The kernel cuts the names to 15 letters.
+    let is = |comm: &str| names.iter().any(|n| n.get(..15).unwrap_or(n) == comm);
+    let all = fs::read_dir("/proc").into_iter().flatten().flatten();
+    all.filter(|e| e.file_name().as_encoded_bytes()[0].is_ascii_digit())
+        .any(|e| fs::read_to_string(e.path().join("comm")).is_ok_and(|c| is(c.trim_end())))
+}
+
 /// Starts a program that outlives us.
 pub fn detach(cmd: &str, args: &[&str]) -> bool {
     use std::os::unix::process::CommandExt;
@@ -180,6 +219,15 @@ mod tests {
             assert_eq!(e, "sh no responde");
         }
         assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn programs_are_given_what_is_in_memory() {
+        let data = vec![b'a'; 300_000];
+        assert_eq!(feed(LIMIT, "cat", &[], &data).unwrap(), data);
+        assert!(feed(LIMIT, "false", &[], b"").is_err());
+        let me = fs::read_to_string("/proc/self/comm").unwrap();
+        assert!(running(&["no-existe-liminal", me.trim_end()]) && !running(&["no-existe-liminal"]));
     }
 
     #[test]

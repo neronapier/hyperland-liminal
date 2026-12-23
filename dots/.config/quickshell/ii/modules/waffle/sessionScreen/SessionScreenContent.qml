@@ -29,6 +29,17 @@ Item {
                 Session.lock();
             }
             KeyNavigation.up: powerButton
+            KeyNavigation.down: SessionWarnings.severalUsers ? switchUserButton : signOutButton
+        }
+        WSessionScreenTextButton {
+            id: switchUserButton
+            visible: SessionWarnings.severalUsers
+            text: Translation.tr("Switch user")
+            onClicked: {
+                GlobalStates.sessionOpen = false;
+                Session.switchUser();
+            }
+            KeyNavigation.up: lockButton
             KeyNavigation.down: signOutButton
         }
         WSessionScreenTextButton {
@@ -39,7 +50,7 @@ Item {
                 GlobalStates.sessionOpen = false;
                 Session.logout();
             }
-            KeyNavigation.up: lockButton
+            KeyNavigation.up: SessionWarnings.severalUsers ? switchUserButton : lockButton
             KeyNavigation.down: changePasswordButton
         }
 
@@ -63,7 +74,7 @@ Item {
                 GlobalStates.sessionOpen = false;
                 Session.launchTaskManager();
             }
-            KeyNavigation.up: signOutButton
+            KeyNavigation.up: changePasswordButton
             KeyNavigation.down: cancelButton
         }
 

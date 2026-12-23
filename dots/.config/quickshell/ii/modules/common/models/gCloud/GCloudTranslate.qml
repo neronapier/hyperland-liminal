@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import qs.modules.common.functions
-import qs.modules.common.utils
+import Quickshell.Io
 import qs.services
 import ".."
 
@@ -31,29 +30,23 @@ GCloudApi {
             "mimeType": "text/plain"
         };
 
-        // print("PENDING STRINGS:", root.pendingStrings)
-
-        var seq = [];
-        seq.push([ //
-            "bash", "-c", //
-            `curl -sL -X POST \
--H @<(printf 'Authorization: Bearer %s' "$GCLOUD_TOKEN") \
--H "x-goog-user-project: ${GoogleCloud.projectId}" \
--H "Content-Type: application/json" \
--d '${StringUtils.shellSingleQuoteEscape(JSON.stringify(payload))}' \
-"https://translation.googleapis.com/v3/projects/${GoogleCloud.projectId}:translateText"`
-        ]);
-
-        seq.push(((out) => {
-            root.handleApiOutput(out);
-        }));
-
-        multiproc.runSequence(seq);
+        translateProc.payload = JSON.stringify(payload);
+        translateProc.stdinEnabled = true;
+        translateProc.running = true;
     }
 
-    MultiTurnProcess {
-        id: multiproc
+    Process {
+        id: translateProc
+        property string payload
+        command: ["liminal", "gcloud", "translate", "--", GoogleCloud.projectId]
         // By environment: arguments are visible to every user in /proc
         environment: ({ GCLOUD_TOKEN: GoogleCloud.token })
+        onStarted: {
+            write(payload);
+            stdinEnabled = false;
+        }
+        stdout: StdioCollector {
+            onStreamFinished: root.handleApiOutput(text)
+        }
     }
 }

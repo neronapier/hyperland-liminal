@@ -16,10 +16,6 @@ Item {
     property bool focusingThisMonitor: HyprlandData.activeWorkspace?.monitor == monitor?.name
     property var biggestWindow: HyprlandData.biggestWindowForWorkspace(HyprlandData.monitors[root.monitor?.id]?.activeWorkspace.id)
 
-    function nameOf(id: string): string {
-        return DesktopEntries.heuristicLookup(id)?.name ?? id;
-    }
-
     implicitWidth: colLayout.implicitWidth
 
     ColumnLayout {
@@ -36,8 +32,8 @@ Item {
             color: Appearance.colors.colSubtext
             elide: Text.ElideRight
             text: root.focusingThisMonitor && root.activeWindow?.activated && root.biggestWindow ? 
-                root.nameOf(root.activeWindow?.appId ?? "") :
-                root.biggestWindow ? root.nameOf(root.biggestWindow.class) : Translation.tr("Desktop")
+                AppSearch.appName(root.activeWindow?.appId ?? "") :
+                root.biggestWindow ? AppSearch.appName(root.biggestWindow.class) : Translation.tr("Desktop")
 
         }
 

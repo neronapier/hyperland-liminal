@@ -100,7 +100,7 @@ Scope {
                 }
 
                 GridLayout {
-                    columns: 4
+                    columns: SessionWarnings.severalUsers ? 5 : 4
                     columnSpacing: 15
                     rowSpacing: 15
 
@@ -149,8 +149,25 @@ Scope {
                                 sessionRoot.subtitle = buttonText;
                         }
                         KeyNavigation.left: sessionSleep
-                        KeyNavigation.right: sessionTaskManager
+                        KeyNavigation.right: SessionWarnings.severalUsers ? sessionSwitch : sessionTaskManager
                         KeyNavigation.down: sessionReboot
+                    }
+                    SessionActionButton {
+                        id: sessionSwitch
+                        visible: SessionWarnings.severalUsers
+                        buttonIcon: "switch_account"
+                        buttonText: Translation.tr("Switch user")
+                        onClicked: {
+                            Session.switchUser();
+                            sessionRoot.hide();
+                        }
+                        onFocusChanged: {
+                            if (focus)
+                                sessionRoot.subtitle = buttonText;
+                        }
+                        KeyNavigation.left: sessionLogout
+                        KeyNavigation.right: sessionTaskManager
+                        KeyNavigation.down: sessionFirmwareReboot
                     }
                     SessionActionButton {
                         id: sessionTaskManager
@@ -164,7 +181,7 @@ Scope {
                             if (focus)
                                 sessionRoot.subtitle = buttonText;
                         }
-                        KeyNavigation.left: sessionLogout
+                        KeyNavigation.left: SessionWarnings.severalUsers ? sessionSwitch : sessionLogout
                         KeyNavigation.down: sessionFirmwareReboot
                     }
 
@@ -227,7 +244,7 @@ Scope {
                             if (focus)
                                 sessionRoot.subtitle = buttonText;
                         }
-                        KeyNavigation.up: sessionTaskManager
+                        KeyNavigation.up: SessionWarnings.severalUsers ? sessionSwitch : sessionTaskManager
                         KeyNavigation.left: sessionReboot
                     }
                 }

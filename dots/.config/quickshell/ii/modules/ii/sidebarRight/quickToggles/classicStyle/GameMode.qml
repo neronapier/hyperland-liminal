@@ -20,9 +20,9 @@ QuickToggleButton {
     Process {
         id: fetchActiveState
         running: true
-        command: ["bash", "-c", `test "$(hyprctl getoption animations:enabled -j | jq ".int")" -ne 0`]
-        onExited: (exitCode, exitStatus) => {
-            root.toggled = exitCode !== 0 // Inverted because enabled = nonzero exit
+        command: ["hyprctl", "getoption", "animations:enabled", "-j"]
+        stdout: StdioCollector {
+            onStreamFinished: root.toggled = /"(int|bool)": *(0|false)/.test(text)
         }
     }
     StyledToolTip {

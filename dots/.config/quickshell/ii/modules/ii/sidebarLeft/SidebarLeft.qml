@@ -42,15 +42,21 @@ Scope { // Scope
         }
         function doIt3(output) {
             root.pin = !root.pin;
-            command = ["bash", "-c", `sleep 0.01; hyprctl dispatch 'hl.dsp.cursor.move({x=${cursorX},y=${cursorY}})'`];
-            hook = null
-            running = true;
+            command = ["hyprctl", "dispatch", `hl.dsp.cursor.move({x=${cursorX},y=${cursorY}})`];
+            hook = () => {}
+            cursorBackTimer.start();
         }
         stdout: StdioCollector {
             onStreamFinished: {
                 pinWithFunnyHyprlandWorkaroundProc.hook(text);
             }
         }
+    }
+
+    Timer {
+        id: cursorBackTimer
+        interval: 10
+        onTriggered: pinWithFunnyHyprlandWorkaroundProc.running = true
     }
 
     function togglePin() {

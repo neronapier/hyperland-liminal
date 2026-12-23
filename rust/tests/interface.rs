@@ -1,15 +1,20 @@
 //! What the interface must not do again: it was possible to run orders from the title of a song or a copied address.
+use regex::Regex;
 use std::{fs, path::Path};
 
-fn each(dir: &Path, f: &mut impl FnMut(&Path, &str)) {
+fn files(dir: &Path, f: &mut impl FnMut(&Path)) {
     for e in fs::read_dir(dir).unwrap().flatten() {
         let p = e.path();
-        if p.is_dir() {
-            each(&p, f);
-        } else if p.extension().is_some_and(|x| x == "qml" || x == "js" || x == "lua") {
-            f(&p, &fs::read_to_string(&p).unwrap());
-        }
+        if p.is_dir() { files(&p, f) } else { f(&p) }
     }
+}
+
+fn each(dir: &Path, f: &mut impl FnMut(&Path, &str)) {
+    files(dir, &mut |p| {
+        if p.extension().is_some_and(|x| x == "qml" || x == "js" || x == "lua") {
+            f(p, &fs::read_to_string(p).unwrap());
+        }
+    });
 }
 
 #[test]
@@ -36,96 +41,110 @@ fn nothing_foreign_is_read_as_code() {
     }
 }
 
-/// What goes inside the text of an order without quotes of its own, and why it can: numbers, fixed texts of the
-/// shell, and the orders that the user writes in the settings (the AI cannot change those).
-const TRUSTED: &[(&str, &[&str])] = &[
-    ("Directories.qml", &["coverArt", "booruPreviews", "latexOutput", "cliphistDecode"]),
-    ("Session.qml", &["Config.options.apps.changePassword", "Config.options.apps.taskManager"]),
-    ("GCloudTranslate.qml", &["GoogleCloud.projectId"]),
-    (
-        "GCloudVision.qml",
-        &["GoogleCloud.projectId", "Directories.screenshotTemp", "niceFilePath", "imageBase64FilePath", "payloadFilePath"],
-    ),
-    // `tell` only with texts written there.
-    (
-        "ScreenshotAction.qml",
-        &[
-            "cropToStdout",
-            "cropInPlace",
-            "cleanup",
-            "annotationCommand",
-            "uploadAndGetUrl(screenshotPath)",
-            "tell(\"Screenshot copied\", \"Paste it wherever you want with Ctrl + V.\")",
-            "tell(\"Screenshot copied and saved\", \"\")",
-            "tell(\"Text copied\", \"Paste it wherever you want with Ctrl + V.\")",
-        ],
-    ),
-    ("CliphistImage.qml", &["imageDecodeFilePath", "Cliphist.cliphistBinary"]),
-    ("AiChat.qml", &["imageDecodeFilePath", "Cliphist.cliphistBinary"]),
-    ("TempScreenshotProcess.qml", &["screenshotProc.compression"]),
-    ("SidebarLeft.qml", &["cursorX", "cursorY"]),
-    ("BluetoothToggle.qml", &["Config.options.apps.bluetooth"]),
-    ("BluetoothDialog.qml", &["Config.options.apps.bluetooth"]),
-    ("VolumeDialog.qml", &["Config.options.apps.volumeMixer"]),
-    ("NetworkToggle.qml", &["Network.ethernet ? Config.options.apps.networkEthernet : Config.options.apps.network"]),
-    ("WifiDialog.qml", &["Network.ethernet ? Config.options.apps.networkEthernet : Config.options.apps.network"]),
-    ("Cliphist.qml", &["root.cliphistBinary", "entryNumber", "root.pressPasteCommand", "root.pasteDelay"]),
-    ("LauncherSearch.qml", &["Config.options.apps.terminal"]),
-    ("FirstRunExperience.qml", &["root.firstRunFileContent", "root.firstRunFilePath"]),
-];
+/// The only file that may start an interpreter; the rest use lists of arguments or orders of `liminal`.
+const INTERPRETER: &str = "UserOrder.qml";
 
-/// Orders that are not written there but in a variable, one for each file: `next` and the like.
-const VARIABLES: &[(&str, &str)] = &[
-    ("Session.qml", "next"),
-    ("Lock.qml", "batch"),
-    ("FpsLimiterContent.qml", "cmd"),
-    ("Ai.qml", "shellCommand"),
-    ("Cliphist.qml", "pasteCommands"),
-    ("LauncherSearch.qml", "root.query"),
-];
+/// What may be handed to it: what the user has written on purpose, or has read and approved.
+const OF_THE_USER: &[(&str, &str)] = &[("Ai.qml", "shellCommand"), ("LauncherSearch.qml", "cleanedCommand")];
 
-/// The first argument after `-c`, and the rest of the text.
-fn order(text: &str) -> &str {
-    let (mut depth, mut quote, mut inner, mut skip) = (0, None, 0, false);
-    for (i, c) in text.char_indices() {
-        if std::mem::take(&mut skip) {
-            continue;
-        }
-        match (quote, c) {
-            (Some(_), '\\') => skip = true,
-            // `${…}` inside a template has its own quotes and braces.
-            (Some('`'), '{') if inner > 0 || text[..i].ends_with('$') => inner += 1,
-            (Some('`'), '}') if inner > 0 => inner -= 1,
-            (Some(q), c) if c == q && inner == 0 => quote = None,
-            (Some(_), _) => {}
-            (None, '"' | '\'' | '`') => quote = Some(c),
-            (None, '(' | '[' | '{') => depth += 1,
-            (None, ')' | ']' | '}') if depth == 0 => return &text[..i],
-            (None, ')' | ']' | '}') => depth -= 1,
-            (None, ',') if depth == 0 => return &text[..i],
-            _ => {}
-        }
-    }
-    text
+/// The first argument of a call, with `text` starting after its parenthesis.
+fn first_argument(text: &str) -> &str {
+    let mut depth = 0;
+    let end = text.char_indices().find(|(_, c)| {
+        depth += i32::from("([{".contains(*c)) - i32::from(")]}".contains(*c));
+        depth < 0 || (depth == 0 && *c == ',')
+    });
+    text[..end.map_or(text.len(), |e| e.0)].trim()
 }
 
-/// What is left without its texts nor comments: variables.
-fn outside(order: &str) -> String {
-    let (mut out, mut quote, mut skip) = (String::new(), None, false);
-    for line in order.lines() {
-        for (i, c) in line.char_indices() {
-            match (quote, c) {
-                _ if std::mem::take(&mut skip) => {}
-                (Some(_), '\\') => skip = true,
-                (Some(q), c) if c == q => quote = None,
-                (None, '"' | '\'' | '`') => quote = Some(c),
-                (None, '/') if line[i..].starts_with("//") => break,
-                (None, c) => out.push(c),
-                _ => {}
+/// Everything in a file of the interface that ends up in an interpreter and should not.
+fn interpreters(name: &str, text: &str) -> Vec<String> {
+    let names = "bash|sh|dash|zsh|fish|ksh|python[0-9.]*|perl|ruby|node|lua|awk|gawk|env";
+    // Alone in quotes, with its path, or followed by its options.
+    let started = Regex::new(&format!(r#"["'`](/usr)?(/bin/)?({names})["'`]|\b({names})\s+-[a-zA-Z]*c\b|\beval\s"#)).unwrap();
+    let mut bad = vec![];
+    let text = text.lines().map(|l| if l.trim_start().starts_with("//") || l.trim_start().starts_with("--") { "" } else { l });
+    let text = text.collect::<Vec<_>>().join("\n");
+    for (n, line) in text.lines().enumerate() {
+        // The name of a language in a block of code is not an order.
+        let language = name == "MessageCodeBlock.qml" && line.contains("property var displayLang");
+        let code = line.split(" // ").next().unwrap();
+        if name != INTERPRETER && !language && started.is_match(code) {
+            bad.push(format!("{name}:{}: {}", n + 1, line.trim()));
+        }
+        // Lua: these two go through /bin/sh and stop the compositor.
+        if name.ends_with(".lua") && ["os.execute", "io.popen"].iter().any(|f| line.contains(f)) {
+            bad.push(format!("{name}:{}: {}", n + 1, line.trim()));
+        }
+    }
+    // Hyprland hands these to /bin/sh: a program and its arguments, nothing that needs its language.
+    if name.ends_with(".lua") {
+        let variables = Regex::new(r"\$\{?(HOME|qsConfig)\b").unwrap();
+        for (at, _) in text.match_indices("exec_cmd(") {
+            let order = first_argument(&text[at + "exec_cmd(".len()..]);
+            let plain = variables.replace_all(order, "");
+            if plain.contains(['|', '&', ';', '`', '$', '>', '<']) {
+                bad.push(format!("{name}: exec_cmd({order})"));
             }
         }
     }
-    out
+    let setting = Regex::new(r"^(Network\.ethernet \? Config\.options\.apps\.\w+ : )?Config\.options\.apps\.\w+$").unwrap();
+    for (at, call) in ["UserOrder.run(", "UserOrder.argv(", "UserOrder.inTerminal("].iter().flat_map(|c| text.match_indices(c)) {
+        let order = first_argument(&text[at + call.len()..]);
+        if !setting.is_match(order) && !OF_THE_USER.contains(&(name, order)) {
+            bad.push(format!("{name}: {call}{order})"));
+        }
+    }
+    bad
+}
+
+#[test]
+fn only_the_orders_of_the_user_reach_an_interpreter() {
+    let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dots/.config");
+    let mut bad = vec![];
+    let mut sites = 0;
+    for dir in ["quickshell", "hypr", "kitty"] {
+        each(&config.join(dir), &mut |p, text| {
+            let name = p.file_name().unwrap().to_string_lossy();
+            sites += if name == INTERPRETER { text.matches("\"-c\"").count() } else { 0 };
+            bad.extend(interpreters(&name, text));
+        });
+    }
+    assert!(bad.is_empty(), "usa una lista de argumentos o una orden de «liminal»:\n{}", bad.join("\n"));
+    assert_eq!(sites, 1, "{INTERPRETER} llama al intérprete en un solo sitio");
+    // Neither programs of our own in another language.
+    let mut scripts = vec![];
+    files(&config, &mut |p| {
+        let other = p.extension().is_some_and(|x| ["py", "sh", "bash", "pl", "rb"].iter().any(|s| x == *s));
+        let shebang = fs::read(p).is_ok_and(|b| b.starts_with(b"#!") && !b.starts_with(b"#!/usr/bin/env -S qs"));
+        // The settings of the shell in which the user writes are of that shell.
+        let of_the_shell = p.parent().is_some_and(|d| d.ends_with("zshrc.d"));
+        if (other || shebang) && !of_the_shell {
+            scripts.push(p.display().to_string());
+        }
+    });
+    assert!(scripts.is_empty(), "{}", scripts.join("\n"));
+    // That it does see them.
+    for (name, bad) in [
+        ("X.qml", r#"command: ["bash", "-c", `echo ${title}`]"#),
+        ("X.qml", r#"Quickshell.execDetached(["/usr/bin/sh", "-c", order])"#),
+        ("X.qml", r#"Quickshell.execDetached(["kitty", "fish -c ls"])"#),
+        ("X.qml", r#"command: ["python3", script]"#),
+        ("X.qml", "UserOrder.run(title)"),
+        ("X.qml", "UserOrder.run(`${Config.options.apps.terminal} ${title}`)"),
+        ("X.qml", "UserOrder.run(Config.options.apps.terminal + title, [])"),
+        ("x.lua", r#"hl.exec_cmd("pidof qs || true")"#),
+        ("x.lua", r#"hl.exec_cmd("cat " .. "$(ls)")"#),
+        ("x.lua", r#"os.execute("mkdir x")"#),
+    ] {
+        assert!(!interpreters(name, bad).is_empty(), "{bad}");
+    }
+    for (name, good) in [
+        ("X.qml", "UserOrder.run(Config.options.apps.terminal, [\"-e\", ...entry.command])"),
+        ("x.lua", r#"hl.exec_cmd("qs -c $qsConfig")"#),
+    ] {
+        assert!(interpreters(name, good).is_empty(), "{good}");
+    }
 }
 
 /// Each `${…}` of a text, with the letters before and after it.
@@ -142,53 +161,6 @@ fn pieces(order: &str) -> Vec<(char, &str, char)> {
         found.push((near(order[..at].chars().last()), &order[at + 2..end], near(order[end..].chars().nth(1))));
     }
     found
-}
-
-fn unsafe_orders(name: &str, text: &str) -> Vec<String> {
-    let text = &text.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
-    let of = |all: &'static [(&str, &[&str])]| all.iter().find(|t| t.0 == name).map_or(&[][..], |t| t.1);
-    let mut bad = vec![];
-    for (at, mark) in ["\"-c\"", "'-c'", "\"-lc\"", "\"-ic\""].iter().flat_map(|m| text.match_indices(m)) {
-        let before = text[..at].trim_end_matches([' ', ',', '\n', '"', '\'']);
-        if !["bash", "sh", "fish", "zsh"].iter().any(|s| before.ends_with(s)) {
-            continue;
-        }
-        let rest = text[at + mark.len()..].trim_start_matches([' ', ',', '/', '\n']);
-        let order = order(rest).trim();
-        // In the other quotes, `${…}` is of the shell.
-        for (left, what, right) in pieces(order).into_iter().filter(|_| order.contains('`')) {
-            let escaped = what.contains("shellSingleQuoteEscape(") && left == '\'' && right == '\'';
-            if !escaped && !of(TRUSTED).contains(&what) {
-                bad.push(format!("{name}: ${{{what}}}"));
-            }
-        }
-        let written = !outside(order).contains(char::is_alphabetic);
-        let mine = VARIABLES.iter().any(|v| v.0 == name && order.contains(v.1)) || order.starts_with("Config.options.apps.");
-        if !written && !mine {
-            bad.push(format!("{name}: {order}"));
-        }
-    }
-    bad
-}
-
-#[test]
-fn orders_take_what_is_foreign_as_arguments() {
-    let mut bad = vec![];
-    each(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../dots/.config/quickshell"), &mut |p, text| {
-        bad.extend(unsafe_orders(&p.file_name().unwrap().to_string_lossy(), text));
-    });
-    assert!(bad.is_empty(), "pásalo como argumento («$1») o añádelo a TRUSTED con su motivo:\n{}", bad.join("\n"));
-    // That it does see them.
-    for bad in [
-        r#"["bash", "-c", `echo ${title}`]"#,
-        r#"["bash", "-c", `echo "${StringUtils.shellSingleQuoteEscape(title)}"`]"#,
-        r#"["sh", "-c", "echo " + title]"#,
-        r#"["bash", "-c", title]"#,
-    ] {
-        assert_eq!(unsafe_orders("X.qml", bad).len(), 1, "{bad}");
-    }
-    let good = r#"["bash", "-c", `echo '${StringUtils.shellSingleQuoteEscape(title)}' "$1"`, "x", title]"#;
-    assert!(unsafe_orders("X.qml", good).is_empty());
 }
 
 /// Hyprland reads these as Lua: only numbers and the addresses that it gives itself.

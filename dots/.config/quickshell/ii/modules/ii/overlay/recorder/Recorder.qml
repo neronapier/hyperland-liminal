@@ -40,7 +40,7 @@ StyledOverlayWidget {
                     name: Translation.tr("Screenshot")
                     onClicked: {
                         GlobalStates.overlayOpen = false;
-                        Quickshell.execDetached(["bash", "-c", "sleep 0.4; grim -l 1 - | wl-copy && liminal notify 'Screenshot copied' 'Paste it wherever you want with Ctrl + V.'"]);
+                        Quickshell.execDetached(["liminal", "shot", "--all", "--wait", "400"]);
                     }
                 }
 

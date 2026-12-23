@@ -338,7 +338,7 @@ PanelWindow {
         WToolbarIconButton {
             icon.name: "eyedropper"
             onClicked: {
-                Quickshell.execDetached(["bash", "-c", "sleep 0.2; liminal pick-color"]);
+                Quickshell.execDetached(["liminal", "pick-color", "--wait", "200"]);
                 root.closed();
             }
             WToolTip {

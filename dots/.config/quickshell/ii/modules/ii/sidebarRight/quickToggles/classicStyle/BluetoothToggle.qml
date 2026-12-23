@@ -18,7 +18,7 @@ QuickToggleButton {
         Bluetooth.defaultAdapter.enabled = !Bluetooth.defaultAdapter?.enabled
     }
     altAction: () => {
-        Quickshell.execDetached(["bash", "-c", `${Config.options.apps.bluetooth}`])
+        UserOrder.run(Config.options.apps.bluetooth)
         GlobalStates.sidebarRightOpen = false
     }
     StyledToolTip {

@@ -12,28 +12,36 @@ Singleton {
     property bool packageManagerRunning: false
     property bool downloadRunning: false
 
+    /** More than one person has an account here. */
+    readonly property bool severalUsers: accounts.text().split("\n").filter(line => {
+        const [, , uid, , , , shell] = line.split(":");
+        return uid >= 1000 && uid < 60000 && !/(nologin|false)$/.test(shell);
+    }).length > 1
+
+    FileView {
+        id: accounts
+        path: "/etc/passwd"
+        watchChanges: true
+        onFileChanged: reload()
+    }
+
     function refresh() {
         packageManagerRunning = false;
         downloadRunning = false;
-        detectPackageManagerProc.running = false;
-        detectPackageManagerProc.running = true;
-        detectDownloadProc.running = false;
-        detectDownloadProc.running = true;
+        detectProc.running = false;
+        detectProc.running = true;
     }
 
     Process {
-        id: detectPackageManagerProc
-        command: ["bash", "-c", "pidof yay paru dnf zypper apt apx xbps snap apk yum epsi pikman || ls /var/lib/pacman/db.lck || systemctl is-active liminal-apps"]
-        onExited: (exitCode, exitStatus) => {
-            root.packageManagerRunning = (exitCode === 0);
-        }
-    }
-
-    Process {
-        id: detectDownloadProc
-        command: ["bash", "-c", "pidof curl wget aria2c yt-dlp || ls ~/Downloads | grep -E '\.crdownload$|\.part$'"]
-        onExited: (exitCode, exitStatus) => {
-            root.downloadRunning = (exitCode === 0);
+        id: detectProc
+        command: ["liminal", "session", "busy"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (!text) return;
+                const busy = JSON.parse(text);
+                root.packageManagerRunning = busy.packages;
+                root.downloadRunning = busy.downloads;
+            }
         }
     }
 }

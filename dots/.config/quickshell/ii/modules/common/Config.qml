@@ -178,15 +178,15 @@ Singleton {
             }
 
             property JsonObject apps: JsonObject {
-                property string bluetooth: "liminal settings bluetooth || kcmshell6 kcm_bluetooth"
-                property string changePassword: "liminal settings users || kcmshell6 kcm_users"
-                property string network: "liminal settings network || kcmshell6 kcm_networkmanagement"
-                property string manageUser: "liminal settings users || kcmshell6 kcm_users"
-                property string networkEthernet: "liminal settings network || kcmshell6 kcm_networkmanagement"
+                property string bluetooth: "liminal settings bluetooth"
+                property string changePassword: "liminal settings users"
+                property string network: "liminal settings network"
+                property string manageUser: "liminal settings users"
+                property string networkEthernet: "liminal settings network"
                 property string taskManager: "plasma-systemmonitor --page-name Processes"
                 property string terminal: "kitty -1" // This is only for shell actions
-                property string update: "kitty -1 --hold=yes fish -i -c 'pkexec pacman -Syu'"
-                property string volumeMixer: "liminal settings sound || pavucontrol-qt"
+                property string update: "liminal apps open updates"
+                property string volumeMixer: "liminal settings sound"
             }
 
             property JsonObject background: JsonObject {

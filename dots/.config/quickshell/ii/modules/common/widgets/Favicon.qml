@@ -24,7 +24,7 @@ IconImage {
     Process {
         id: faviconDownloadProcess
         running: false
-        command: ["bash", "-c", '[ -f "$1" ] || curl -sL -g --proto "=https" --max-time 30 --max-filesize 1M -A "$3" -o "$1" --url "$2"', "favicon", root.faviconFilePath, root.faviconUrl, root.downloadUserAgent]
+        command: ["liminal", "fetch", "--max", "1", "--agent", root.downloadUserAgent, "--", root.faviconUrl, root.faviconFilePath]
         onExited: (exitCode, exitStatus) => {
             root.urlToLoad = root.faviconFilePath
         }

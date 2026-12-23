@@ -37,9 +37,7 @@ fn record(a: Args) -> Res<i32> {
 
     let mut target = Vec::new();
     if a.flag("--fullscreen") {
-        let monitors = monitors();
-        let name = monitors.iter().find(|m| m["focused"] == true).and_then(|m| m["name"].as_str());
-        target.extend(["-o".to_owned(), name.ok_or("no hay ningún monitor activo")?.to_owned()]);
+        target.extend(["-o".to_owned(), focused_monitor()?]);
     } else {
         let region = a.value("--region").filter(|r| !r.is_empty()).map(str::to_owned);
         let Some(r) = region.or_else(|| chosen("slurp", &[])) else {

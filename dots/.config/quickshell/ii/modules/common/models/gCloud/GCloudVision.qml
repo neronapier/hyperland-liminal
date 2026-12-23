@@ -1,8 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import Quickshell
+import Quickshell.Io
 import qs.modules.common.functions
-import qs.modules.common.utils
 import qs.services
 import qs.modules.common
 import ".."
@@ -10,32 +9,15 @@ import ".."
 GCloudApi {
     id: root
 
-    readonly property string imageBase64FilePath: `${Directories.screenshotTemp}/vision_base64.txt`
-    readonly property string payloadFilePath: `${Directories.screenshotTemp}/vision_payload.json`
-    property string uploadEndpoint: "https://uguu.se/upload"
-
-    property bool tokenReady: GoogleCloud.tokenReady
-    property bool onlineImageReady: false
-    readonly property bool preparationReady: tokenReady && onlineImageReady
+    property string imagePath: ""
+    readonly property bool preparationReady: GoogleCloud.tokenReady && imagePath !== ""
 
     function annotateImage(imageUri: string) {
         resetState();
         root.state = GCloudApi.State.Preparing;
-        root.onlineImageReady = false
+        root.imagePath = "";
         GoogleCloud.load();
-
-        var seq = []; // command sequence
-
-        const niceFilePath = StringUtils.shellSingleQuoteEscape(FileUtils.trimFileProtocol(imageUri))
-        seq = [ //
-            ["bash", "-c", `mkdir -p '${Directories.screenshotTemp}'; base64 '${niceFilePath}' -w 0 > '${imageBase64FilePath}'`], //
-            (out) => { //
-                root.onlineImageReady = true; //
-            }
-        ]
-
-        // Execute the base64 conversion & load the token
-        prepMultiproc.runSequence(seq);
+        root.imagePath = FileUtils.trimFileProtocol(imageUri);
     }
 
     onPreparationReadyChanged: {
@@ -46,40 +28,16 @@ GCloudApi {
             return;
         }
         root.state = GCloudApi.State.Processing;
-        var seq = []; // command sequence
-
-        // Construct the JSON payload using jq to read from the base64 file
-        seq.push([
-            "bash", "-c",
-            `jq -n --rawfile content '${imageBase64FilePath}' \
-'{"requests": [{"image": {"content": $content}, "features": [{"type": "DOCUMENT_TEXT_DETECTION"}]}]}' \
-> '${payloadFilePath}'`
-        ]);
-
-        seq.push([
-            "bash", "-c",
-            `curl -s -X POST \
--H @<(printf 'Authorization: Bearer %s' "$GCLOUD_TOKEN") \
--H "x-goog-user-project: ${GoogleCloud.projectId}" \
--H "Content-Type: application/json" \
-https://vision.googleapis.com/v1/images:annotate \
--d @'${payloadFilePath}'`
-        ]);
-
-        seq.push((out) => {
-            root.handleApiOutput(out);
-        });
-
-        lookMultiproc.runSequence(seq);
+        lookProc.running = true;
     }
 
-    MultiTurnProcess {
-        id: prepMultiproc
-    }
-
-    MultiTurnProcess {
-        id: lookMultiproc
+    Process {
+        id: lookProc
+        command: ["liminal", "gcloud", "vision", "--", GoogleCloud.projectId, root.imagePath]
         // By environment: arguments are visible to every user in /proc
         environment: ({ GCLOUD_TOKEN: GoogleCloud.token })
+        stdout: StdioCollector {
+            onStreamFinished: root.handleApiOutput(text)
+        }
     }
 }

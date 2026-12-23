@@ -27,11 +27,6 @@ ApiStrategy {
         return model.extraParams ? Object.assign({}, baseData, model.extraParams) : baseData;
     }
 
-    function buildAuthorizationHeader(apiKeyEnvVarName: string): string {
-        // Not as an argument: those are visible to every user in /proc
-        return `-H @<(printf 'Authorization: Bearer %s' "\$\{${apiKeyEnvVarName}\}")`;
-    }
-
     function parseResponseLine(line, message) {
         // Remove 'data: ' prefix if present and trim whitespace
         let cleanData = line.trim();

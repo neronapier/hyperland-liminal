@@ -2144,8 +2144,6 @@
   "Missing programs: %1. Reinstall Umbra to get them back": "Missing programs: %1. Reinstall Umbra to get them back",
   "The video cannot be used as a wallpaper": "The video cannot be used as a wallpaper",
   "Answer": "Answer",
-  "Windows close with Super + Q": "Windows close with Super + Q",
-  "Alt + F4 is left for virtual machines.": "Alt + F4 is left for virtual machines.",
   "Shortcuts on again": "Shortcuts on again",
   "You left the mode for virtual machines.": "You left the mode for virtual machines.",
   "Shortcuts off": "Shortcuts off",
@@ -2153,7 +2151,6 @@
   "Screenshot copied": "Screenshot copied",
   "Paste it wherever you want with Ctrl + V.": "Paste it wherever you want with Ctrl + V.",
   "Screenshot copied and saved": "Screenshot copied and saved",
-  "It is in Screenshots, inside your pictures folder.": "It is in Screenshots, inside your pictures folder.",
   "Text copied": "Text copied",
   "FPS limit": "FPS limit",
   "Floating image": "Floating image",
@@ -2202,5 +2199,10 @@
   "Restored": "Restored",
   "The AI has switched to search mode to continue with this request": "The AI has switched to search mode to continue with this request",
   "The AI wants to read the settings of the desktop": "The AI wants to read the settings of the desktop",
-  "They will be sent to %1 (%2), without passwords, folders, addresses nor your city": "They will be sent to %1 (%2), without passwords, folders, addresses nor your city"
+  "They will be sent to %1 (%2), without passwords, folders, addresses nor your city": "They will be sent to %1 (%2), without passwords, folders, addresses nor your city",
+  "Name of the screenshots folder": "Screenshots",
+  "It is in %1, inside your pictures folder.": "It is in %1, inside your pictures folder.",
+  "No text found": "No text found",
+  "Choose a region with larger or clearer letters.": "Choose a region with larger or clearer letters.",
+  "Switch user": "Switch user"
 }

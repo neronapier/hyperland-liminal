@@ -11,12 +11,14 @@ function is_file_exists(name)
 end
 
 function create_if_not_exists(path)
-   if not is_file_exists(path) then
-      os.execute("mkdir -p \"$(dirname \"" .. path .. "\")\"")
-      os.execute("echo '-- This file will not be overwritten across dots-hyprland updates.\n-- The file name is for the sake of organization and does not matter\n-- See the corresponding files in ~/.config/hypr/hyprland for examples' > \"" .. path .. "\"")
-      return true
-   end
-   return false
+   if is_file_exists(path) then return false end
+   local f = io.open(path, "w")
+   if not f then return false end
+   f:write("-- This file will not be overwritten across dots-hyprland updates.\n" ..
+      "-- The file name is for the sake of organization and does not matter\n" ..
+      "-- See the corresponding files in ~/.config/hypr/hyprland for examples\n")
+   f:close()
+   return true
 end
 
 function workspace_in_group(i)

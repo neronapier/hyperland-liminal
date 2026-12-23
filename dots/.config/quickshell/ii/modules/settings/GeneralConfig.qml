@@ -118,9 +118,11 @@ ContentPage {
             ConfigSpinBox {
                 icon: "charger"
                 text: Translation.tr("Full warning")
-                value: Config.options.battery.full
+                value: Config.options.battery.full > 100 ? to : Config.options.battery.full
                 from: 0
-                to: 101
+                to: 105 // One more step than 100
+                lastNumber: 100
+                beyond: Translation.tr("Never")
                 stepSize: 5
                 onValueChanged: {
                     Config.options.battery.full = value;

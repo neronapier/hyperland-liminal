@@ -107,12 +107,12 @@ Singleton {
             LANG: "C",
             LC_ALL: "C"
         })
-        command: ["bash", "-c", "lscpu | grep 'CPU max MHz' | awk '{print $4}'"]
+        command: ["lscpu"]
         running: true
         stdout: StdioCollector {
             id: outputCollector
             onStreamFinished: {
-                const mhz = parseFloat(outputCollector.text); // Virtual machines do not say it
+                const mhz = parseFloat(outputCollector.text.match(/CPU max MHz:\s*([\d.]+)/)?.[1]); // Virtual machines do not say it
                 if (mhz > 0) root.maxAvailableCpuString = (mhz / 1000).toFixed(0) + " GHz"
             }
         }

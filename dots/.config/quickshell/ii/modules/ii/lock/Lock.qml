@@ -19,16 +19,16 @@ LockScreen {
         interval: 150
         repeat: false
         onTriggered: {
-            var batch = ""
+            const orders = []
             for (var j = 0; j < Quickshell.screens.length; ++j) {
                 var monName = Quickshell.screens[j].name
                 var wsId = root.savedWorkspaces[monName]
                 if (wsId !== undefined) {
-                    batch += `hyprctl dispatch 'hl.dsp.focus({monitor="${monName}"})'; hyprctl dispatch 'hl.dsp.focus({workspace=${wsId}})';`
+                    orders.push(`dispatch hl.dsp.focus({monitor="${monName}"})`, `dispatch hl.dsp.focus({workspace=${wsId}})`)
                 }
             }
-            if (batch.length > 0) {
-                Quickshell.execDetached(["bash", "-c", batch])
+            if (orders.length > 0) {
+                Quickshell.execDetached(["hyprctl", "--batch", orders.join("; ")])
             }
         }
     }
@@ -44,7 +44,7 @@ LockScreen {
             if (GlobalStates.screenLocked) {
                 // Lock: save workspace per monitor and move all to temp workspace in one batch
                 var next = {}
-                var batch = "keyword animation workspaces,1,7,menu_decel,slidevert; "
+                const orders = []
                 for (var i = 0; i < Quickshell.screens.length; ++i) {
                     var mon = Quickshell.screens[i].name
                     var mData = HyprlandData.monitors.find(m => m.name === mon)
@@ -53,10 +53,10 @@ LockScreen {
                     }
                     var ws = (mData?.activeWorkspace?.id ?? 1)
                     next[mon] = ws
-                    batch += `hyprctl dispatch 'hl.dsp.focus({monitor="${mon}"})'; hyprctl dispatch 'hl.dsp.focus({workspace=${2147483647 - ws}})';`
+                    orders.push(`dispatch hl.dsp.focus({monitor="${mon}"})`, `dispatch hl.dsp.focus({workspace=${2147483647 - ws}})`)
                 }
                 root.savedWorkspaces = next
-                Quickshell.execDetached(["bash", "-c", batch])
+                Quickshell.execDetached(["hyprctl", "--batch", orders.join("; ")])
             } else {
                 restoreTimer.start()
             }

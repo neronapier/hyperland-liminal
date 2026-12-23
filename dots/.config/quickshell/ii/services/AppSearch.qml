@@ -94,6 +94,22 @@ Singleton {
         entry: a
     }))
 
+    // Windows without an entry in the menu
+    readonly property var ownNames: ({
+        "liminal-compartir": Translation.tr("Share the screen"),
+        "liminal-setup": Translation.tr("Install Liminal OS"),
+        "org.quickshell": "Umbra"
+    })
+
+    /** The name of the program of a window: «org.gnome.Some_tool» is «Some tool» if nobody says it better. */
+    function appName(id: string): string {
+        const known = DesktopEntries.heuristicLookup(id)?.name ?? root.ownNames[id];
+        if (known || !id) return known ?? "";
+        const last = /^[a-z]+(\.[\w-]+){2,}$/i.test(id) ? id.split(".").pop() : id;
+        const words = last.replace(/\.(exe|py)$/i, "").replace(/[-_]+/g, " ").trim();
+        return words.charAt(0).toUpperCase() + words.slice(1);
+    }
+
     function iconExists(iconName) {
         if (!iconName || iconName.length == 0) return false;
         return (Quickshell.iconPath(iconName, true).length > 0) 
