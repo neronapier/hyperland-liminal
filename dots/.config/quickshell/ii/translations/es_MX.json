@@ -861,6 +861,7 @@
   "The installer engine did not answer. Try again, or restart from the USB drive.": "El motor del instalador no respondió. Reinténtalo, o reinicia desde la memoria USB.",
   "Getting ready…": "Preparando…",
   "The installer stopped before finishing.": "El instalador se detuvo antes de terminar.",
+  "The disk has changed. Go back and choose again what to do with it.": "El disco ha cambiado. Vuelve atrás y elige de nuevo qué hacer con él.",
   "Boot": "Arranque",
   "Disk": "Disco",
   "This is Umbra": "Esto es Umbra",

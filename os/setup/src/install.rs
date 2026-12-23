@@ -40,7 +40,7 @@ pub fn prepare() -> Res {
 /// What the user must read before accepting. It changes nothing.
 pub fn plan(a: &Answers) -> Res<Value> {
     prepare()?;
-    let (l, _) = a.check(a.only_disk())?;
+    let (l, disks) = a.check(a.only_disk())?;
     let mut steps = l.steps();
     let loader = match a.bootloader.as_str() {
         "limine" => "Limine",
@@ -54,7 +54,7 @@ pub fn plan(a: &Answers) -> Res<Value> {
     if extras::wanted(a) {
         steps.push(t("Descargar e instalar los programas adicionales", "Download and install the additional programs"));
     }
-    let mut warnings = l.warnings();
+    let mut warnings = l.warnings(&disks);
     if data::secure_boot() {
         warnings.insert(
             0,
@@ -175,9 +175,17 @@ fn steps(a: &Answers) -> Res {
 
     let (l, disks) = a.check(false)?;
     log(&format!("Liminal OS en {} ({}, {}), modo {:?}", l.disk.path, l.disk.model, gib(l.disk.size), a.mode));
-    // The computer must not go to sleep halfway. It ends by itself when we do.
+    // The computer must not go to sleep or turn off halfway. It ends by itself when we do.
     let tail = format!("--pid={}", std::process::id());
-    let awake = ["--what=sleep:idle:handle-lid-switch", "--who=Liminal OS", "--why=Installing", "tail", &tail, "-f", "/dev/null"];
+    let awake = [
+        "--what=shutdown:sleep:idle:handle-lid-switch:handle-power-key",
+        "--who=Liminal OS",
+        "--why=Installing",
+        "tail",
+        &tail,
+        "-f",
+        "/dev/null",
+    ];
     let quiet = || Stdio::null();
     let _awake = std::process::Command::new("systemd-inhibit").args(awake).stdin(quiet()).stdout(quiet()).stderr(quiet()).spawn();
 

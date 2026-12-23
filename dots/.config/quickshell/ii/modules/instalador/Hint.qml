@@ -22,6 +22,7 @@ RowLayout {
     StyledText {
         Layout.fillWidth: true
         text: root.text
+        textFormat: Text.PlainText // It can quote the label of a disk
         color: root.textColor
         font.pixelSize: Appearance.font.pixelSize.smallie
         lineHeight: 1.1

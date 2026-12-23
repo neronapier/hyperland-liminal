@@ -130,7 +130,7 @@ pub fn loader(a: &Answers, l: &Layout, volumes: &[Volume], disks: &[Disk]) -> Re
     if !Path::new(ROOT).join(&menu.esp).join(app.trim_start_matches('/')).is_file() {
         return Err(t("no se ha podido instalar el gestor de arranque", "the boot loader could not be installed"));
     }
-    if let Err(e) = register(&l.disk.path, &slot.path, &app) {
+    if let Err(e) = register(l, &slot.path, &app) {
         log(&e);
         let disk = &l.disk.path;
         if ours {
@@ -312,23 +312,26 @@ impl Menu {
 }
 
 /// The entry of the firmware, that also puts it first.
-fn register(disk: &str, partition: &str, app: &str) -> Res {
+fn register(l: &Layout, partition: &str, app: &str) -> Res {
+    let disk = l.disk.path.as_str();
     let number = partition.strip_prefix(disk).unwrap_or_default().trim_start_matches('p');
-    let ids = cmd("lsblk", &["-nro", "PARTUUID"])?.to_lowercase();
-    for n in stale(&cmd("efibootmgr", &[] as &[&str])?, &ids) {
+    let left: Vec<String> = l.slots.iter().map(|s| s.uuid().to_lowercase()).collect();
+    let gone: Vec<String> =
+        l.disk.layout.rows.iter().map(|r| r.field("uuid").to_lowercase()).filter(|id| !left.contains(id)).collect();
+    for n in stale(&cmd("efibootmgr", &[] as &[&str])?, &gone) {
         cmd("efibootmgr", &["--quiet", "--bootnum", &n, "--delete-bootnum"])?;
     }
     let app = app.replace('/', "\\");
     cmd("efibootmgr", &["--quiet", "--create", "--disk", disk, "--part", number, "--label", NAME, "--loader", &app]).map(drop)
 }
 
-/// Entries of ours whose partition no longer exists: `Boot0003* Liminal OS<TAB>HD(1,GPT,57d7…,0x800,0x64000)/…`.
-fn stale(entries: &str, partitions: &str) -> Vec<String> {
+/// Entries of ours whose partition has just been deleted. One that is only missing can be in a disk that is unplugged: `Boot0003* Liminal OS<TAB>HD(1,GPT,57d7…,0x800,0x64000)/…`.
+fn stale(entries: &str, gone: &[String]) -> Vec<String> {
     let one = |l: &str| {
         let (head, place) = l.strip_prefix("Boot")?.split_once('\t')?;
         let (number, name) = head.split_at_checked(4)?;
         let id = place.strip_prefix("HD(")?.split(',').nth(2)?.to_lowercase();
-        (name.trim_start_matches('*').trim() == NAME && !partitions.lines().any(|p| p.trim() == id)).then(|| number.to_owned())
+        (name.trim_start_matches('*').trim() == NAME && gone.contains(&id)).then(|| number.to_owned())
     };
     entries.lines().filter_map(one).collect()
 }
@@ -382,7 +385,7 @@ mod tests {
     #[test]
     fn old_entries() {
         let e = "BootCurrent: 0001\nBootOrder: 0001\nBoot0001* Liminal OS\tHD(1,GPT,AAAA-1,0x800,0x200000)/\\EFI\\BOOT\nBoot0002* Liminal OS\tHD(1,GPT,bbbb-2,0x800,0x2)/x\nBoot0003* Windows Boot Manager\tHD(1,GPT,cccc,0x800,0x2)/x\nBoot0004* UEFI PXE\tPciRoot(0x0)\n";
-        assert_eq!(stale(e, "\naaaa-1\n"), ["0002"]);
-        assert!(stale("", "").is_empty());
+        assert_eq!(stale(e, &["bbbb-2".into(), "cccc".into()]), ["0002"]);
+        assert!(stale(e, &[]).is_empty() && stale("", &["bbbb-2".into()]).is_empty());
     }
 }

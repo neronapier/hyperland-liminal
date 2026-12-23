@@ -10,9 +10,12 @@ La ventana habla con el motor así, siempre como root (`sudo -n liminal-setup �
 | `run` | respuestas | una línea JSON por suceso |
 | `cancel [idioma]` | – | pide parar a un `run` en marcha; deja los discos desmontados |
 
+`id` cambia si otro disco toma ese nombre o si cambian sus particiones: hay que devolverlo tal cual. Un disco sin tabla de particiones pero
+con algo dentro trae una parte cuyo `path` es el del propio disco; solo está vacío si es un hueco.
+
 Un error es `{"error":"texto para mostrar"}` y código 1. El motor vuelve a comprobarlo todo: no se fía de la ventana.
 
-`plan` sin `user` ni `password` (ausentes o vacíos) comprueba solo la parte del disco: `disk`, `serial`, `size`, `mode`, `part`,
+`plan` sin `user` ni `password` (ausentes o vacíos) comprueba solo la parte del disco: `disk`, `serial`, `id`, `size`, `mode`, `part`,
 `part_size`, `manual`, `fs`, `bootloader` y `encrypt`. `run` lo exige todo.
 
 `before` y `after` tienen la forma de `parts` de `data` (`path`, `start`, `size`, `fs`, `label`, `os`; los huecos, con `fs` «free»).
@@ -25,7 +28,7 @@ un argumento opcional: `liminal-setup data en`. Un idioma desconocido se trata c
 ## Respuestas
 ```jsonc
 {
-  "disk": "/dev/vda", "serial": "…", "size": 0,        // tal como los dio «data»: si han cambiado, no se toca nada
+  "disk": "/dev/vda", "serial": "…", "id": "…", "size": 0,        // tal como los dio «data»: si han cambiado, no se toca nada
   "mode": "erase",       // erase | free | replace | shrink | manual
   "part": "/dev/vda3",   // replace: la que se sustituye; shrink: la que se encoge
   "part_size": 0,        // shrink: tamaño con el que se queda, en bytes
@@ -53,7 +56,7 @@ un argumento opcional: `liminal-setup data en`. Un idioma desconocido se trata c
 ```
 
 ## Datos (`data`)
-`uefi`, `secureBoot` (activado: `plan` lo avisa, porque Liminal OS no está firmado), `online`, `ram`, `min` (bytes), `disks` [{`path`,`model`,`serial`,`size`,`removable`,`table`,`blocked`,
+`uefi`, `secureBoot` (activado: `plan` lo avisa, porque Liminal OS no está firmado), `online`, `ram`, `min` (bytes), `disks` [{`path`,`id`,`model`,`serial`,`size`,`removable`,`table`,`blocked`,
 `parts`:[{`path`,`start`,`size`,`fs`,`label`,`os`,`min_size` (0 = no se puede encoger, y `why` dice por qué)}] con los huecos como `{"path":"","fs":"free",…}`}],
 `locales` [{`key`,`name`}], `zones` [{`key`,`lat`,`lon`,`country`}] (`country`: código de dos letras de `zone.tab`), `models`, `layouts` [{`key`,`name`,`variants`:[{`key`,`name`}]}],
 `bootloaders` y `filesystems` (listas de claves, `["limine","systemd-boot","grub"]`, solo con lo posible en ese equipo; los nombres y las

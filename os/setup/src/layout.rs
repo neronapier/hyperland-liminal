@@ -38,6 +38,19 @@ pub struct Slot {
     pub used: Option<Use>,
 }
 
+impl Use {
+    /// Type and name of its partition in the table.
+    fn kind(&self) -> (&'static str, &'static str) {
+        match self.fs.as_str() {
+            "fat32" if FOLDERS.contains(&self.mount.as_str()) => (ESP_TYPE, "Liminal EFI"),
+            "fat32" => (DATA_TYPE, ""),
+            "swap" => (SWAP_TYPE, "Liminal swap"),
+            _ if self.mount == "/" => (ROOT_TYPE, "Liminal OS"),
+            _ => (LINUX_TYPE, ""),
+        }
+    }
+}
+
 impl Slot {
     pub fn shrunk(&self) -> Option<u64> {
         self.old.as_ref().map(|o| o.size).filter(|s| *s > self.size)
@@ -125,6 +138,16 @@ impl Layout {
     }
 
     fn needs_gpt(&self) -> Res {
+        let odd = |r: &disks::Row| disks::WINDOWS_VOLUMES.contains(&r.field("type").to_uppercase().as_str());
+        if !self.fresh && self.disk.layout.rows.iter().any(odd) {
+            return Err(t(
+                &format!(
+                    "{} usa discos dinámicos o espacios de almacenamiento de Windows: solo se puede borrar entero",
+                    self.disk.path
+                ),
+                &format!("{} uses dynamic disks or storage spaces of Windows: it can only be erased", self.disk.path),
+            ));
+        }
         if self.fresh || self.disk.table == "gpt" {
             return Ok(());
         }
@@ -219,13 +242,7 @@ impl Layout {
         let n = (1..=128)
             .find(|n| !taken(*n))
             .ok_or_else(|| t("la tabla no admite más particiones", "the table can't hold more partitions"))?;
-        let (kind, name) = match used.fs.as_str() {
-            "fat32" if FOLDERS.contains(&used.mount.as_str()) => (ESP_TYPE, "Liminal EFI"),
-            "fat32" => (DATA_TYPE, ""),
-            "swap" => (SWAP_TYPE, "Liminal swap"),
-            _ if used.mount == "/" => (ROOT_TYPE, "Liminal OS"),
-            _ => (LINUX_TYPE, ""),
-        };
+        let (kind, name) = used.kind();
         let mut rest = format!("type={kind}, uuid={}", new_id()?);
         if !name.is_empty() {
             rest += &format!(", name=\"{name}\"");
@@ -269,15 +286,13 @@ impl Layout {
                         continue;
                     }
                     let fs = if *format { fs.clone() } else { now };
-                    slot.used = Some(Use { fs, mount: mount.clone(), label: label.clone(), encrypt: false, format: *format });
-                    // The firmware looks for the loader in partitions of this type.
-                    let kind = slot.kind();
-                    if FOLDERS.contains(&mount.as_str())
-                        && slot.used.as_ref().is_some_and(|u| u.fs == "fat32")
-                        && kind != ESP_TYPE
-                    {
-                        slot.rest = slot.rest.replacen(&format!("type={kind}"), &format!("type={ESP_TYPE}"), 1);
+                    let used = Use { fs, mount: mount.clone(), label: label.clone(), encrypt: false, format: *format };
+                    // The firmware looks for the loader by the type, and Windows offers to format what has its own and it can't read.
+                    let (kind, now) = (used.kind().0, slot.kind());
+                    if (used.format || kind == ESP_TYPE) && kind != now {
+                        slot.rest = slot.rest.replacen(&format!("type={now}"), &format!("type={kind}"), 1);
                     }
+                    slot.used = Some(used);
                 }
             }
         }
@@ -395,6 +410,26 @@ impl Layout {
         };
         if used.encrypt {
             return err("la partición de arranque no se puede cifrar", "the boot partition can't be encrypted");
+        }
+        // With the same names, one of the two systems would be left without a kernel or without a menu.
+        let writes = |p: &str| match p {
+            "vmlinuz-linux" | "initramfs-linux.img" => used.mount == "/boot",
+            "grub" => grub && used.mount == "/boot",
+            "liminal" => a.bootloader == "limine",
+            "EFI/liminal" => true,
+            _ => a.bootloader == "systemd-boot",
+        };
+        let taken = esp.old.as_ref().and_then(|o| o.found.taken.iter().find(|p| writes(p)));
+        if let Some(file) = taken.filter(|_| !used.format) {
+            let p = &esp.path;
+            return err(
+                &format!(
+                    "{p} ya tiene el arranque de otro Linux («{file}»), y se perdería. Crea otra partición y deja esta como está."
+                ),
+                &format!(
+                    "{p} already has the boot files of another Linux (“{file}”), and they would be lost. Create another partition and leave this as it is."
+                ),
+            );
         }
         if used.mount == "/boot" {
             if esp.size < MIN_BOOT {
@@ -528,7 +563,8 @@ impl Layout {
         v
     }
 
-    pub fn warnings(&self) -> Vec<String> {
+    /// `all` are the disks of the computer: what is erased here can be what starts a system that is in another.
+    pub fn warnings(&self, all: &[Disk]) -> Vec<String> {
         let mut v = vec![];
         let lost: Vec<&Part> =
             self.deleted.iter().chain(self.slots.iter().filter(|s| s.formats()).filter_map(|s| s.old.as_ref())).collect();
@@ -538,10 +574,47 @@ impl Layout {
             let s = systems.join(", ");
             v.push(t(&format!("Se borra {s} con todos sus archivos."), &format!("{s} and all its files will be erased.")));
         }
-        if !self.fresh && lost.iter().any(|p| p.found.windows_boot) {
+        let left = || all.iter().flat_map(|d| &d.parts).filter(|p| !lost.iter().any(|l| l.path == p.path));
+        let windows = |p: &Part| p.found.os.starts_with("Windows");
+        if lost.iter().any(|p| p.found.windows_boot) && (!self.fresh || left().any(windows)) {
             v.push(t(
                 "Se borra el arranque de Windows: Windows no podrá arrancar.",
                 "The boot files of Windows are erased: Windows will not start.",
+            ));
+        }
+        if lost.iter().any(|p| p.found.boots && p.found.os.is_empty()) {
+            let closed = |p: &Part| ["crypto_LUKS", "LVM2_member"].contains(&p.fs.as_str());
+            let others = left().filter(|p| closed(p) || (!p.found.os.is_empty() && !windows(p)));
+            let others: Vec<String> = others
+                .map(|p| format!("{} ({})", p.path, if p.found.os.is_empty() { fs_name(&p.fs) } else { &p.found.os }))
+                .collect();
+            if !others.is_empty() {
+                let s = others.join(", ");
+                v.push(t(
+                    &format!("Se borran archivos de arranque de los que puede depender {s}: quizá no vuelva a arrancar."),
+                    &format!("Boot files that {s} may need are erased: it might not start again."),
+                ));
+            }
+        }
+        for p in lost.iter().filter(|p| p.found.piece) {
+            let (p, fs) = (&p.path, fs_name(&p.fs));
+            v.push(t(
+                &format!(
+                    "{p} forma parte de un volumen {fs} que puede ocupar otros discos: se perderá lo que haya en todos ellos."
+                ),
+                &format!("{p} is part of a {fs} volume that can take other disks: what is in all of them will be lost."),
+            ));
+        }
+        if lost.iter().any(|p| p.path == self.disk.path) {
+            v.push(t(
+                "El disco no tiene particiones, pero no está vacío: se borra lo que contiene.",
+                "The disk has no partitions, but it is not empty: what it holds is erased.",
+            ));
+        }
+        if left().any(|p| p.fs == "BitLocker") {
+            v.push(t(
+                "Windows está cifrado con BitLocker: guarda antes su clave de recuperación, porque puede pedírtela al arrancar.",
+                "Windows is encrypted with BitLocker: save its recovery key first, because it may ask for it when starting.",
             ));
         }
         for s in self.slots.iter().filter(|s| s.shrunk().is_some()) {
@@ -653,7 +726,7 @@ mod tests {
         assert_eq!(l.slots[1].size, 119 * G - 2 * MIB);
         no_overlap(&l);
         assert!(l.script_with(4096).unwrap().starts_with("label: gpt\nunit: sectors\n/dev/vdb1 : start=256, "));
-        assert!(l.warnings().iter().any(|w| w.contains("Windows")));
+        assert!(l.warnings(&[windows()]).iter().any(|w| w.contains("Windows")));
         assert_eq!(device("/dev/nvme0n1", 2), "/dev/nvme0n1p2");
     }
 
@@ -724,6 +797,8 @@ mod tests {
         .unwrap();
         assert_eq!((untouched(&l), l.deleted.len(), l.esp().unwrap().0.path.as_str()), (1, 1, "/dev/vdb1"));
         assert!(l.slots[0].rest.contains("EFI system partition"));
+        // Formatted for Linux, it no longer says that it is of Windows.
+        assert!(l.slots[2].rest.starts_with(&format!("type={ROOT_TYPE}, uuid=544583F7")));
 
         let boot = || create(0, G, "fat32", "/boot");
         let root = || create(G, 25 * G, "btrfs", "/");
@@ -758,6 +833,39 @@ mod tests {
     }
 
     #[test]
+    fn other_systems() {
+        // The boot of this Windows is in the disk that is erased, and the rest in another.
+        let (mut disk, mut other) = (windows(), windows());
+        disk.parts[0].found.windows_boot = true;
+        disk.parts[0].found.boots = true;
+        disk.parts[2].found = Default::default();
+        for (i, p) in other.parts.iter_mut().enumerate() {
+            p.path = format!("/dev/sdz{i}");
+        }
+        let warned = |other: &Disk, text: &str| {
+            let l = Layout::build(&sample(json!({})), &disk).unwrap();
+            l.warnings(&[disk.clone(), other.clone()]).iter().any(|w| w.contains(text))
+        };
+        assert!(warned(&other, "Windows no podrá arrancar"));
+        other.parts[2].found.os = "Fedora".into();
+        assert!(!warned(&other, "Windows no podrá") && warned(&other, "/dev/sdz2 (Fedora)"));
+        // A partition of which another system starts.
+        let shared = |taken: &[&'static str], loader: &str| {
+            let mut d = windows();
+            (d.layout.rows[0].size, d.parts[0].size) = (G, G);
+            (d.parts[0].found.room, d.parts[0].found.taken) = (G, taken.to_vec());
+            let ops = json!([{"op":"use","part":"/dev/vdb1","format":false,"mount":"/boot"}, {"op":"create","start":(147245056 + 1433600) * 512u64,"size":25 * G,"fs":"btrfs","mount":"/"}]);
+            Layout::build(&sample(json!({"mode":"manual","manual":ops,"bootloader":loader})), &d).is_ok()
+        };
+        assert!(shared(&[], "limine") && shared(&["loader/loader.conf", "grub"], "limine"));
+        assert!(!shared(&["vmlinuz-linux"], "limine") && !shared(&["loader/loader.conf"], "systemd-boot"));
+        assert!(!shared(&["EFI/liminal"], "grub") && !shared(&["grub"], "grub"));
+        let mut d = windows();
+        d.layout.rows[2].rest = format!("type={}, uuid=x", disks::WINDOWS_VOLUMES[1]);
+        assert!(Layout::build(&sample(json!({"mode":"free"})), &d).is_err() && Layout::build(&sample(json!({})), &d).is_ok());
+    }
+
+    #[test]
     fn shown() {
         let l = build(json!({"mode":"shrink","part":"/dev/vdb3","part_size":40 * G}));
         let after = l.after();
@@ -771,6 +879,6 @@ mod tests {
             (Some("/"), Some(true), Some("btrfs"))
         );
         assert_eq!(l.steps().len(), 3);
-        assert_eq!(l.warnings().len(), 2);
+        assert_eq!(l.warnings(&[windows()]).len(), 2);
     }
 }

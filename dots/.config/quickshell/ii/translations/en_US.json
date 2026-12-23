@@ -717,6 +717,7 @@
   "The installer engine did not answer. Try again, or restart from the USB drive.": "The installer engine did not answer. Try again, or restart from the USB drive.",
   "Getting ready…": "Getting ready…",
   "The installer stopped before finishing.": "The installer stopped before finishing.",
+  "The disk has changed. Go back and choose again what to do with it.": "The disk has changed. Go back and choose again what to do with it.",
   "Swap": "Swap",
   "Boot": "Boot",
   "Disk": "Disk",

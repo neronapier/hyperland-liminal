@@ -29,7 +29,7 @@ fn still(d: &Disk) -> Res {
     };
     let now = disks::quick()?.into_iter().find(|n| n.path == d.path).ok_or_else(changed)?;
     let content = |d: &Disk| d.parts.iter().map(|p| (p.path.clone(), p.start, p.size, p.fs.clone())).collect::<Vec<_>>();
-    if (&now.serial, &now.model, now.size, &now.layout.text) != (&d.serial, &d.model, d.size, &d.layout.text)
+    if (&now.id, &now.serial, &now.model, now.size, &now.layout.text) != (&d.id, &d.serial, &d.model, d.size, &d.layout.text)
         || !now.blocked.is_empty()
         || content(&now) != content(d)
     {
@@ -125,20 +125,31 @@ fn shrink(s: &Slot) -> Res {
             &format!("{device} could not be shrunk; the partition keeps its size. {e}"),
         )
     };
+    // A failing disk accepts what is written and only says at the end that it could not keep it.
+    let halfway = |e: String| {
+        t(
+            &format!(
+                "No se ha podido terminar de encoger {device}, y puede haber quedado dañada. No se ha tocado nada más. Antes de usarla, repárala: en Windows, con «chkdsk /f». {e}"
+            ),
+            &format!(
+                "{device} could not be shrunk to the end, and it may be damaged. Nothing else has been touched. Before using it, repair it: in Windows, with “chkdsk /f”. {e}"
+            ),
+        )
+    };
     match s.old.as_ref().map_or("", |o| o.fs.as_str()) {
         "ntfs" => {
             cmd("ntfsresize", &["--no-action", "--no-progress-bar", "--size", &size, device]).map_err(failed)?;
             let mut percent = Percent::default();
             let mut read = |text: &str| percent.feed(text);
             // It asks for confirmation. With --force it would also skip its own checks.
-            Job::new("ntfsresize", &["--size", &size, device]).input("y\n").on_text(&mut read).firm().run().map_err(failed)?;
+            Job::new("ntfsresize", &["--size", &size, device]).input("y\n").on_text(&mut read).firm().run().map_err(halfway)?;
         }
         "ext2" | "ext3" | "ext4" => {
             // It ends with 1 if it corrected something, which is also fine.
             let check = firm("sh", &["-c", "e2fsck -f -p \"$1\" || [ $? -eq 1 ]", "sh", device]);
             check.map_err(failed)?;
-            firm("resize2fs", &[device, &format!("{}K", s.size / 1024)]).map_err(failed)?;
-            firm("sh", &["-c", "e2fsck -f -p \"$1\" || [ $? -eq 1 ]", "sh", device]).map_err(failed)?;
+            firm("resize2fs", &[device, &format!("{}K", s.size / 1024)]).map_err(halfway)?;
+            firm("sh", &["-c", "e2fsck -f -p \"$1\" || [ $? -eq 1 ]", "sh", device]).map_err(halfway)?;
         }
         "btrfs" => {
             let id = probe::btrfs_id(device)?.ok_or_else(|| failed(String::new()))?;
@@ -218,7 +229,8 @@ fn make(u: &Use, device: &str) -> Res {
         args.extend([flag, label]);
     }
     args.push(device);
-    cmd(program, &args).map(drop)
+    // Some cards and USB drives take very long to discard what they had. It can be cancelled.
+    Job::new(program, &args).unlimited().run().map(drop)
 }
 
 /// One line of fstab: folder, options and order of revision.
