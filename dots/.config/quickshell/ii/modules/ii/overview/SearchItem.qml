@@ -209,13 +209,11 @@ RippleButton {
                         }
                     }
                 }
-                Repeater { // Favicons for links
-                    model: root.query == root.itemName ? [] : root.urls
-                    Favicon {
-                        required property var modelData
-                        size: parent.height
-                        url: modelData
-                    }
+                MaterialSymbol { // The icon of the website would tell somebody else what has been copied
+                    visible: root.query != root.itemName && root.urls.length > 0
+                    text: "link"
+                    iconSize: Appearance.font.pixelSize.normal
+                    color: root.colForeground
                 }
                 StyledText { // Item name/content
                     Layout.fillWidth: true
