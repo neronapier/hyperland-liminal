@@ -25,6 +25,8 @@ dbus = "0.9.12"
 # For the file manager: disks through UDisks2, and lists of files in the clipboard
 zbus = "5"
 wl-clipboard-rs = "0.9"
+roxmltree = "0.21.3"
+flate2 = "1.1.11"
 
 [profile.release]
 lto = true

@@ -1,6 +1,6 @@
 //! Graphics cards and games: what there is, what is missing and installing it. The work is done by
 //! `liminal-admin games`, which goes on alone and leaves how far it is in a file.
-use super::{admin, admin_slow};
+use super::admin_slow;
 use crate::{
     cards::{self, Card},
     cli::Command,
@@ -41,12 +41,6 @@ pub const COMMANDS: &[Command] = &[
         args: "<nvidia>",
         about: "Quita el controlador de NVIDIA y vuelve al libre",
         run: |a| work("remove", &a.rest[0], &["nvidia"]),
-        ..Command::BASE
-    },
-    Command {
-        name: "system games cancel",
-        about: "Detiene la instalación mientras descarga",
-        run: |_| admin(&["games-cancel"]).map(|_| 0),
         ..Command::BASE
     },
 ];

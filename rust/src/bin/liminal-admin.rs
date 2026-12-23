@@ -20,7 +20,6 @@ fn main() {
         ["lid", action] => lid(action),
         ["clean-packages"] => clean_packages(),
         ["games", ref what @ ..] => games::run(what),
-        ["games-cancel"] => games::cancel(),
         ["add-user", account, name, kind @ ("admin" | "standard")] => add_user(account, name, kind == "admin"),
         _ => Err("orden no válida".into()),
     };

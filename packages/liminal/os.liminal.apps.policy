@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Una acción por operación: pkexec elige la que coincide con la primera palabra de la orden. -->
+<policyconfig>
+  <vendor>Liminal OS</vendor>
+  <action id="os.liminal.apps.install">
+    <description>Install programs</description>
+    <description xml:lang="es">Instalar programas</description>
+    <message>Authentication is needed to install programs</message>
+    <message xml:lang="es">Escribe tu contraseña para instalar programas</message>
+    <icon_name>system-software-install</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/liminal</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">root-install</annotate>
+  </action>
+  <action id="os.liminal.apps.remove">
+    <description>Remove programs</description>
+    <description xml:lang="es">Quitar programas</description>
+    <message>Authentication is needed to remove programs</message>
+    <message xml:lang="es">Escribe tu contraseña para quitar programas</message>
+    <icon_name>system-software-install</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/liminal</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">root-remove</annotate>
+  </action>
+  <action id="os.liminal.apps.update">
+    <description>Update the system</description>
+    <description xml:lang="es">Actualizar el sistema</description>
+    <message>Authentication is needed to update the system</message>
+    <message xml:lang="es">Escribe tu contraseña para actualizar el sistema</message>
+    <icon_name>system-software-install</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/liminal</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">root-update</annotate>
+  </action>
+  <action id="os.liminal.apps.repair">
+    <description>Finish an interrupted update</description>
+    <description xml:lang="es">Terminar una actualización interrumpida</description>
+    <message>Authentication is needed to finish the interrupted update</message>
+    <message xml:lang="es">Escribe tu contraseña para terminar la actualización interrumpida</message>
+    <icon_name>system-software-install</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/liminal</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">root-repair</annotate>
+  </action>
+  <action id="os.liminal.apps.restore">
+    <description>Go back to a copy of the system</description>
+    <description xml:lang="es">Volver a una copia del sistema</description>
+    <message>Authentication is needed to go back to an earlier copy of the system</message>
+    <message xml:lang="es">Escribe tu contraseña para volver a una copia anterior del sistema</message>
+    <icon_name>system-software-install</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/liminal</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">root-restore</annotate>
+  </action>
+  <action id="os.liminal.apps.forget">
+    <description>Delete a copy of the system</description>
+    <description xml:lang="es">Borrar una copia del sistema</description>
+    <message>Authentication is needed to delete a copy of the system</message>
+    <message xml:lang="es">Escribe tu contraseña para borrar una copia del sistema</message>
+    <icon_name>system-software-install</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/liminal</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">root-forget</annotate>
+  </action>
+</policyconfig>

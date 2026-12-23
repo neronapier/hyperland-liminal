@@ -139,6 +139,7 @@ SettingPage {
                 font.features: ({ "tnum": 1 })
                 color: Appearance.colors.colOnSurfaceVariant
                 text: bar.step === "download" ? Translation.tr("Downloading: %1 of %2").arg(root.size(root.job?.got ?? 0)).arg(root.size(root.job?.total ?? 0))
+                    : bar.step === "waiting" ? Translation.tr("Waiting for another program to finish installing…")
                     : bar.step === "install" ? Translation.tr("Installing. Do not turn off the computer.")
                     : Translation.tr("Checking what is needed…")
             }
@@ -146,7 +147,7 @@ SettingPage {
                 visible: root.job?.cancellable ?? false
                 enabled: !cancelling.busy
                 buttonText: Translation.tr("Cancel")
-                onClicked: cancelling.ask(["liminal", "system", "games", "cancel"])
+                onClicked: cancelling.ask(["liminal", "apps", "cancel"])
             }
         }
     }
