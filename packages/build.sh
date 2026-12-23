@@ -39,7 +39,7 @@ if (( $# )); then pkgs=("$@"); else
   pkgs=(); for f in "$here"/*/PKGBUILD; do pkgs+=("$(basename "$(dirname "$f")")"); done
 fi
 for p in "${pkgs[@]}"; do [[ -f $here/$p/PKGBUILD ]] || die "no existe el paquete $p"; done
-[[ -z $(git -C "$repo" status --porcelain -- dots dots-extra licenses rust packages) ]] ||
+[[ -z $(git -C "$repo" status --porcelain -- dots dots-extra licenses os/setup rust packages) ]] ||
   echo "Aviso: hay cambios sin confirmar; se compila HEAD." >&2
 
 mkdir -p "$work" "$dist"
@@ -67,7 +67,7 @@ in_root bash -euc '
   cat > /etc/makepkg.conf.d/liminal.conf <<C
 OPTIONS+=(!debug)
 COMPRESSZST=(zstd -c -T0 --ultra -20 -)
-PACKAGER="hyperland-liminal <https://github.com/neronapier/hyperland-liminal>"
+PACKAGER="Liminal OS <https://github.com/neronapier/hyperland-liminal>"
 SRCDEST=/build/src
 PKGDEST=/build/out
 SRCPKGDEST=/build/out
@@ -75,13 +75,13 @@ C
   rm -rf /build/repo /build/out
   mkdir -p /build/{repo,src,out,logs}' _ "$mirror" >"$work/prepare.log" 2>&1 || { tail -30 "$work/prepare.log"; die "no se pudo preparar el Arch"; }
 
-git -C "$repo" archive HEAD dots dots-extra licenses LICENSE rust packages | in_root tar -xf - -C /build/repo
+git -C "$repo" archive HEAD dots dots-extra licenses LICENSE os/setup rust packages | in_root tar -xf - -C /build/repo
 epoch=$(git -C "$repo" log -1 --format=%ct)
 
 in_root bash -euc '
   epoch=$1; shift
   cd /build/repo/packages
-  mapfile -t deps < <(for p; do (source "$p/PKGBUILD"; printf "%s\n" "${makedepends[@]:-}"; [[ $p == liminal ]] || printf "%s\n" "${depends[@]:-}"); done | grep . | sort -u)
+  mapfile -t deps < <(for p; do (source "$p/PKGBUILD"; printf "%s\n" "${makedepends[@]:-}"; [[ $p == liminal* ]] || printf "%s\n" "${depends[@]:-}"); done | grep . | sort -u)
   echo ":: Instalando dependencias de compilación"
   pacman -Syu --noconfirm --needed "${deps[@]}" >/build/logs/pacman.log 2>&1 || { tail -30 /build/logs/pacman.log; exit 1; }
   chown -R builder: /build

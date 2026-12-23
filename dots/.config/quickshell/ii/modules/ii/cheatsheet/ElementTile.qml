@@ -7,8 +7,9 @@ RippleButton {
     id: root
     required property var element
     opacity: element.type != "empty" ? 1 : 0
-    implicitHeight: 70
-    implicitWidth: 70
+    property real side: 70
+    implicitHeight: side
+    implicitWidth: side
     colBackground: Appearance.colors.colLayer2
     buttonRadius: Appearance.rounding.small
 
@@ -66,8 +67,11 @@ RippleButton {
 
     StyledText {
         id: elementName
+        horizontalAlignment: Text.AlignHCenter
+        elide: Text.ElideRight
         anchors {
-            horizontalCenter: parent.horizontalCenter
+            left: parent.left
+            right: parent.right
             bottom: parent.bottom
             bottomMargin: 4
         }

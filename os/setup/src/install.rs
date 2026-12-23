@@ -1,25 +1,17 @@
-//! The installation: partitions, copy of the live system, and what turns the copy into the user's.
+//! The installation: disk, copy of the live system, and what turns the copy into the user's.
 use crate::{
     Res,
-    answers::{Answers, Mode},
-    data,
-    disks::{self, Disk},
-    sys::{LOG, cmd, log, with_input, write},
+    answers::Answers,
+    boot, data, extras,
+    layout::Layout,
+    partition::{self, ROOT, close},
+    sys::{self, Job, LOG, cmd, log, write},
+    ui::{Percent, gib, phase, progress, say, t, warn, warnings},
 };
 use serde_json::{Value, json};
-use std::{
-    collections::HashSet,
-    fs,
-    io::{Read, Write},
-    path::Path,
-    process::{Command, Stdio},
-};
+use std::{fs, io::Seek, io::Write, os::fd::AsRawFd, path::Path, process::Stdio, time::Duration};
 
-const ROOT: &str = "/run/liminal-setup/root";
-const MAPPER: &str = "liminal-root";
-const OPTIONS: &str = "noatime,compress=zstd:1";
-/// Subvolumes and where they go. The snapshots of `/` then leave out logs and downloaded packages.
-const VOLUMES: [(&str, &str); 4] = [("@", ""), ("@home", "home"), ("@log", "var/log"), ("@pkg", "var/cache/pacman/pkg")];
+const LOCK: &str = "/run/liminal-setup/lock";
 /// Only for the live system.
 const LIVE: [&str; 9] = [
     "etc/sudoers.d/live",
@@ -34,191 +26,220 @@ const LIVE: [&str; 9] = [
 ];
 const LIVE_PACKAGES: [&str; 3] = ["liminal-setup", "mkinitcpio-archiso", "syslinux"];
 
-fn say(v: Value) {
-    let mut out = std::io::stdout().lock();
-    let _ = writeln!(out, "{v}").and_then(|()| out.flush());
+fn need_root() -> Res {
+    // SAFETY: geteuid(2) cannot fail.
+    if unsafe { libc::geteuid() } == 0 { Ok(()) } else { Err(t("hay que ejecutarlo como root", "it must be run as root")) }
 }
 
-fn gib(bytes: u64) -> String {
-    format!("{:.1} GiB", bytes as f64 / (1u64 << 30) as f64)
+/// Before looking inside the disks: what is mounted for that disappears with the program.
+pub fn prepare() -> Res {
+    need_root()?;
+    sys::private_mounts()
 }
 
-/// What the user must read before accepting.
+/// What the user must read before accepting. It changes nothing.
 pub fn plan(a: &Answers) -> Res<Value> {
-    let d = a.check()?;
-    let lost: Vec<String> = if a.mode == Mode::Erase {
-        let name =
-            |p: &disks::Part| [&p.label, &p.fs].into_iter().filter(|t| !t.is_empty()).cloned().collect::<Vec<_>>().join(", ");
-        d.parts.iter().map(|p| format!("{} · {} · {}", p.path, gib(p.size), name(p))).collect()
-    } else {
-        vec![]
+    prepare()?;
+    let (l, _) = a.check(a.only_disk())?;
+    let mut steps = l.steps();
+    let loader = match a.bootloader.as_str() {
+        "limine" => "Limine",
+        "grub" => "GRUB",
+        _ => "systemd-boot",
     };
-    let room = if a.mode == Mode::Erase { d.size } else { d.free };
-    Ok(
-        json!({ "disk": d.path, "model": d.model, "erase": a.mode == Mode::Erase, "lost": lost, "room": room, "encrypted": !a.encrypt.is_empty() }),
-    )
+    steps.push(t(
+        &format!("Copiar Liminal OS y poner {loader} como primer arranque del equipo"),
+        &format!("Copy Liminal OS and make {loader} the first thing the computer starts"),
+    ));
+    if extras::wanted(a) {
+        steps.push(t("Descargar e instalar los programas adicionales", "Download and install the additional programs"));
+    }
+    let mut warnings = l.warnings();
+    if data::secure_boot() {
+        warnings.insert(
+            0,
+            t(
+                "Este equipo tiene activado el arranque seguro (Secure Boot), que solo deja arrancar sistemas firmados, y Liminal OS no lo está. Desactívalo en la configuración UEFI del equipo antes de arrancar el sistema instalado. Si tienes un Windows con BitLocker, guarda antes su clave de recuperación, porque puede pedírtela.",
+                "This computer has Secure Boot turned on, which only lets signed systems start, and Liminal OS is not signed. Turn it off in the UEFI settings of the computer before starting the installed system. If you have a Windows with BitLocker, save its recovery key first, because it may ask for it.",
+            ),
+        );
+    }
+    if extras::wanted(a) && !data::online() {
+        warnings.push(t(
+            "No hay conexión a internet: los programas adicionales no se instalarán.",
+            "There is no internet connection: the additional programs will not be installed.",
+        ));
+    }
+    if on_battery() {
+        warnings.push(t("El equipo funciona con batería: enchúfalo.", "The computer is running on battery: plug it in."));
+    }
+    Ok(json!({ "before": l.disk.parts, "after": l.after(), "steps": steps, "warnings": warnings }))
 }
 
-struct Made {
-    esp: String,
-    /// The partition, which with encryption is not what gets mounted.
-    root: String,
+fn on_battery() -> bool {
+    let supplies = || fs::read_dir("/sys/class/power_supply").into_iter().flatten().flatten().map(|d| d.path());
+    let is = |p: &Path, file: &str, value: &str| fs::read_to_string(p.join(file)).is_ok_and(|t| t.trim() == value);
+    supplies().any(|p| is(&p, "type", "Battery") && is(&p, "status", "Discharging"))
+        && !supplies().any(|p| is(&p, "type", "Mains") && is(&p, "online", "1"))
+}
+
+/// Taken by an installation while it runs, with its process number inside.
+fn lock(wait: bool) -> Res<Option<fs::File>> {
+    fs::create_dir_all("/run/liminal-setup").map_err(|e| format!("{LOCK}: {e}"))?;
+    let f = fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(LOCK);
+    let f = f.map_err(|e| format!("{LOCK}: {e}"))?;
+    loop {
+        // SAFETY: flock(2) on a descriptor that is open.
+        if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | if wait { 0 } else { libc::LOCK_NB }) } == 0 {
+            return Ok(Some(f));
+        }
+        let e = std::io::Error::last_os_error();
+        match e.raw_os_error() {
+            Some(libc::EINTR) => {}
+            Some(libc::EWOULDBLOCK) => return Ok(None),
+            _ => return Err(format!("{LOCK}: {e}")),
+        }
+    }
+}
+
+/// Asks the installation to stop, and waits until it has left the disks closed.
+pub fn cancel() -> Res {
+    need_root()?;
+    if let Some(_free) = lock(false)? {
+        // None is running, but one that died could have left something open.
+        return close();
+    }
+    let pid = fs::read_to_string(LOCK).ok().and_then(|p| p.trim().parse::<libc::pid_t>().ok()).filter(|p| *p > 1);
+    let pid = pid.ok_or_else(|| t("no se sabe qué instalación hay en marcha", "the running installation is unknown"))?;
+    // SAFETY: kill(2) on the process that holds the lock, which is of root.
+    unsafe { libc::kill(pid, libc::SIGTERM) };
+    lock(true).map(drop)
 }
 
 pub fn run(a: &Answers) -> Res {
-    // SAFETY: geteuid(2) cannot fail.
-    if unsafe { libc::geteuid() } != 0 {
-        return Err("hay que ejecutarlo como root".into());
+    prepare()?;
+    // Before being findable, so that nobody can stop it without cleaning.
+    sys::catch_signals();
+    let busy = || t("ya hay una instalación en marcha", "an installation is already running");
+    let mut lock = lock(false)?.ok_or_else(busy)?;
+    let mut note = || -> std::io::Result<()> {
+        lock.set_len(0)?;
+        lock.rewind()?;
+        write!(lock, "{}", std::process::id())?;
+        lock.flush()
+    };
+    note().map_err(|e| format!("{LOCK}: {e}"))?;
+    sys::start_log()?;
+    // From here on, a failure leaves details in the log.
+    let done = steps(a);
+    if done.is_ok() || Path::new(ROOT).join("var/log").is_dir() {
+        let _ = fs::copy(LOG, format!("{ROOT}/var/log/liminal-setup.log"));
     }
+    sys::forget_cancel();
+    let closed = close();
+    if let Err(e) = done.and(closed) {
+        say(json!({ "error": e, "log": LOG }));
+        drop(lock);
+        std::process::exit(1);
+    }
+    progress(1.0);
+    say(json!({ "done": true, "warnings": warnings() }));
+    Ok(())
+}
+
+fn steps(a: &Answers) -> Res {
     let image = ["/run/archiso/copytoram/airootfs.sfs", "/run/archiso/bootmnt/liminal/x86_64/airootfs.sfs"];
-    let image =
-        image.into_iter().find(|p| Path::new(p).is_file()).ok_or("esto solo funciona arrancando desde el USB de Liminal OS")?;
-    let disk = a.check()?;
-    log(&format!("Liminal OS en {} ({}, {}), modo {:?}", disk.path, disk.model, gib(disk.size), a.mode));
-
-    // The desktop would mount the new partitions as they appear.
-    let result = steps(a, &disk, image);
-    let copied = fs::copy(LOG, format!("{ROOT}/var/log/liminal-setup.log"));
-    let closed = close(!a.encrypt.is_empty());
-    result?;
-    copied.map_err(|e| format!("registro: {e}"))?;
-    closed?;
-    say(json!({ "done": true }));
-    Ok(())
-}
-
-fn close(encrypted: bool) -> Res {
-    if Path::new(ROOT).is_dir() && cmd("mountpoint", &["-q", ROOT]).is_ok() {
-        cmd("umount", &["-R", ROOT])?;
+    let image = image.into_iter().find(|p| Path::new(p).is_file()).ok_or_else(|| {
+        t("esto solo funciona arrancando desde el USB de Liminal OS", "this only works when started from the USB of Liminal OS")
+    })?;
+    let more = extras::wanted(a);
+    let mut names = vec![
+        t("Preparando el disco", "Preparing the disk"),
+        t("Copiando el sistema", "Copying the system"),
+        t("Idioma, teclado y hora", "Language, keyboard and time"),
+        t("Creando tu usuario", "Creating your user"),
+        t("Preparando el arranque", "Preparing the start of the computer"),
+    ];
+    if more {
+        names.push(t("Descargando los programas adicionales", "Downloading the additional programs"));
     }
-    if encrypted && Path::new("/dev/mapper").join(MAPPER).exists() {
-        cmd("cryptsetup", &["close", MAPPER])?;
-    }
-    Ok(())
-}
+    let of = names.len();
+    // What each part takes, in percent, measured in a computer with a USB of 3.0.
+    let mut names = names.into_iter().enumerate();
+    let mut step = |span: f64| {
+        if let Some((i, text)) = names.next() {
+            say(json!({ "step": i + 1, "of": of, "text": text }));
+        }
+        phase(if more { span / 2.0 } else { span });
+    };
 
-fn steps(a: &Answers, disk: &Disk, image: &str) -> Res {
-    let names =
-        ["Preparando el disco", "Copiando el sistema", "Idioma, teclado y hora", "Creando tu usuario", "Preparando el arranque"];
-    let step = |i: usize| say(json!({ "step": i, "of": names.len(), "text": names[i] }));
-    step(0);
-    let made = partition(a, disk)?;
-    let device = format_and_mount(a, &made)?;
-    step(1);
+    let (l, disks) = a.check(false)?;
+    log(&format!("Liminal OS en {} ({}, {}), modo {:?}", l.disk.path, l.disk.model, gib(l.disk.size), a.mode));
+    // The computer must not go to sleep halfway. It ends by itself when we do.
+    let tail = format!("--pid={}", std::process::id());
+    let awake = ["--what=sleep:idle:handle-lid-switch", "--who=Liminal OS", "--why=Installing", "tail", &tail, "-f", "/dev/null"];
+    let quiet = || Stdio::null();
+    let _awake = std::process::Command::new("systemd-inhibit").args(awake).stdin(quiet()).stdout(quiet()).stderr(quiet()).spawn();
+
+    step(5.0);
+    let volumes = disk(a, &l)?;
+    step(57.0);
     copy(image)?;
-    step(2);
+    step(4.0);
     system(a)?;
-    step(3);
+    step(9.0);
     user(a)?;
-    step(4);
-    boot(a, &made, &device)
+    step(25.0);
+    clean(a)?;
+    boot::kernel(&l, &volumes)?;
+    boot::loader(a, &l, &volumes, &disks)?;
+    if more {
+        step(100.0);
+        extras::install(a)?;
+    }
+    cmd("sync", &["-f", ROOT]).map(drop)
 }
 
-fn parts_of(disk: &str) -> Res<Vec<String>> {
-    Ok(cmd("lsblk", &["-nrpo", "PATH,TYPE", disk])?.lines().filter_map(|l| l.strip_suffix(" part")).map(str::to_owned).collect())
-}
-
-fn partition(a: &Answers, disk: &Disk) -> Res<Made> {
-    let d = disk.path.as_str();
-    if a.mode == Mode::Erase {
-        // Without this, what a previous system left could be found again in the new partitions.
-        for p in &disk.parts {
-            cmd("wipefs", &["-af", &p.path])?;
-        }
-        cmd("wipefs", &["-af", d])?;
-        // It fails when the old table was damaged, but leaves the disk without it, which is what matters.
-        let _ = cmd("sgdisk", &["--zap-all", d]);
-    }
-    cmd("udevadm", &["settle"])?;
-    let before: HashSet<String> = parts_of(d)?.into_iter().collect();
-    let esp_size = format!("0:0:+{}M", disks::ESP >> 20);
-    // `0:0:0`: next number, in the largest free piece, up to its end.
-    cmd("sgdisk", &["-n", &esp_size, "-t", "0:ef00", "-c", "0:Liminal EFI", d])?;
-    cmd("sgdisk", &["-n", "0:0:0", "-t", "0:8304", "-c", "0:Liminal OS", d])?;
-    cmd("partprobe", &[d])?;
-    cmd("udevadm", &["settle"])?;
-    let new: Vec<String> = parts_of(d)?.into_iter().filter(|p| !before.contains(p)).collect();
-    let size = |p: &str| cmd("blockdev", &["--getsize64", p]).ok().and_then(|s| s.trim().parse::<u64>().ok()).unwrap_or(0);
-    match &new[..] {
-        // By size, not by order: the two numbers can come out in any order between others that exist.
-        [x, y] => {
-            let (esp, root) = if size(x) == disks::ESP { (x, y) } else { (y, x) };
-            if size(esp) != disks::ESP || size(root) < disks::MIN - (2 << 30) {
-                return Err("las particiones nuevas no tienen el tamaño esperado; no se ha formateado nada".into());
-            }
-            Ok(Made { esp: esp.clone(), root: root.clone() })
-        }
-        _ => Err(format!("se esperaban dos particiones nuevas y hay {}; no se ha formateado nada", new.len())),
-    }
-}
-
-/// Returns the device with the files.
-fn format_and_mount(a: &Answers, made: &Made) -> Res<String> {
-    let mut device = made.root.clone();
-    if !a.encrypt.is_empty() {
-        let format = ["luksFormat", "--type", "luks2", "--batch-mode", "--label", "liminal-luks", "--key-file", "-", &device];
-        with_input("cryptsetup", &format, Some(&a.encrypt))?;
-        // Trims reveal how much space is free, but without them an SSD wears out sooner.
-        let open = ["open", "--allow-discards", "--persistent", "--key-file", "-", &device, MAPPER];
-        with_input("cryptsetup", &open, Some(&a.encrypt))?;
-        device = format!("/dev/mapper/{MAPPER}");
-    }
-    cmd("mkfs.fat", &["-F", "32", "-n", "LIMINAL", &made.esp])?;
-    cmd("mkfs.btrfs", &["-f", "-L", "liminal", &device])?;
-
-    fs::create_dir_all(ROOT).map_err(|e| e.to_string())?;
-    cmd("mount", &[&device, ROOT])?;
-    for (name, _) in VOLUMES {
-        cmd("btrfs", &["subvolume", "create", &format!("{ROOT}/{name}")])?;
-    }
-    cmd("umount", &[ROOT])?;
-    for (name, at) in VOLUMES {
-        cmd("mount", &["--mkdir", "-o", &format!("{OPTIONS},subvol={name}"), &device, &format!("{ROOT}/{at}")])?;
-    }
-    cmd("mount", &["--mkdir", "-o", "umask=0077", &made.esp, &format!("{ROOT}/boot")])?;
-    Ok(device)
+fn disk(a: &Answers, l: &Layout) -> Res<Vec<partition::Volume>> {
+    partition::apply(l)?;
+    progress(0.5);
+    let volumes = partition::format(l, &a.encrypt)?;
+    partition::mount(&volumes)?;
+    Ok(volumes)
 }
 
 /// Unpacks the image of the live system, without what has been done since it started.
 fn copy(image: &str) -> Res {
-    log(&format!("$ unsquashfs {image}"));
-    let errors = fs::OpenOptions::new().append(true).open(LOG).map_or(Stdio::null(), Stdio::from);
-    let mut child = Command::new("unsquashfs")
-        .args(["-f", "-percentage", "-d", ROOT, image])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(errors)
-        .spawn()
-        .map_err(|e| format!("unsquashfs: {e}"))?;
-    let (mut number, mut last, mut buffer) = (0u32, None, [0u8; 4096]);
-    let mut out = child.stdout.take().ok_or("unsquashfs: sin salida")?;
-    while let Ok(n @ 1..) = out.read(&mut buffer) {
-        for b in &buffer[..n] {
-            if b.is_ascii_digit() {
-                number = (number * 10 + u32::from(b - b'0')).min(1000);
-            } else {
-                if number <= 100 && number > last.unwrap_or(0) {
-                    say(json!({ "percent": number }));
-                    last = Some(number);
-                }
-                number = 0;
-            }
+    let mut percent = Percent::default();
+    let mut read = |text: &str| percent.feed(text);
+    let job = Job::new("unsquashfs", &["-f", "-percentage", "-d", ROOT, image]).unlimited().on_text(&mut read);
+    job.run().map(drop).map_err(|e| {
+        if let Err(cancelled) = sys::check_cancel() {
+            return cancelled;
         }
-    }
-    let status = child.wait().map_err(|e| format!("unsquashfs: {e}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("no se pudo copiar el sistema; puede que el USB esté dañado (detalles en {LOG})"))
-    }
+        let what = t(
+            "no se pudo copiar el sistema; puede que el USB esté dañado o el disco falle",
+            "the system could not be copied; the USB may be damaged or the disk failing",
+        );
+        format!("{what}\n{e}")
+    })
 }
 
-fn inside(program: &str, args: &[&str]) -> Res<String> {
+pub fn inside(program: &str, args: &[&str]) -> Res<String> {
     cmd("arch-chroot", &[&[ROOT, program], args].concat())
 }
 
-fn put(path: &str, text: &str) -> Res {
+pub fn put(path: &str, text: &str) -> Res {
     write(&Path::new(ROOT).join(path), text)
+}
+
+/// Layout and variant for X and Hyprland. With keyboards without Latin letters, also the English one.
+fn keyboard(a: &Answers) -> (String, String, &'static str) {
+    if data::needs_latin(&a.layout) {
+        (format!("us,{}", a.layout), format!(",{}", a.variant), "grp:alt_shift_toggle")
+    } else {
+        (a.layout.clone(), a.variant.clone(), "")
+    }
 }
 
 fn system(a: &Answers) -> Res {
@@ -230,22 +251,26 @@ fn system(a: &Answers) -> Res {
     }
     cmd("systemd-machine-id-setup", &["--root", ROOT])?;
 
-    put("etc/locale.gen", &locale_gen(&a.locale))?;
+    let formats = if a.formats.is_empty() { &a.locale } else { &a.formats };
+    put("etc/locale.gen", &locale_gen(&[&a.locale, formats]))?;
     inside("locale-gen", &[])?;
-    put("etc/locale.conf", &format!("LANG={}\n", a.locale))?;
-    put("etc/vconsole.conf", &format!("KEYMAP={}\n", data::console(&a.layout)))?;
+    put("etc/locale.conf", &locale_conf(&a.locale, formats))?;
+
+    let model = if a.model.is_empty() { "pc105" } else { &a.model };
+    let (layout, variant, options) = keyboard(a);
+    let console = data::console(&a.layout, &a.variant);
+    let xkb = [("Model", model), ("Layout", &*layout), ("Variant", &*variant), ("Options", options)];
+    let xkb = || xkb.into_iter().filter(|(_, v)| !v.is_empty());
+    let lines: String = xkb().map(|(k, v)| format!("XKB{}={v}\n", k.to_uppercase())).collect();
+    put("etc/vconsole.conf", &format!("KEYMAP={console}\n{lines}"))?;
     // The login screen.
-    put(
-        "etc/X11/xorg.conf.d/00-keyboard.conf",
-        &format!(
-            "Section \"InputClass\"\n    Identifier \"system-keyboard\"\n    MatchIsKeyboard \"on\"\n    Option \"XkbLayout\" \"{}\"\nEndSection\n",
-            a.layout
-        ),
-    )?;
+    let lines: String = xkb().map(|(k, v)| format!("    Option \"Xkb{k}\" \"{v}\"\n")).collect();
+    let class = "    Identifier \"system-keyboard\"\n    MatchIsKeyboard \"on\"\n";
+    put("etc/X11/xorg.conf.d/00-keyboard.conf", &format!("Section \"InputClass\"\n{class}{lines}EndSection\n"))?;
     inside("ln", &["-sfn", &format!("/usr/share/zoneinfo/{}", a.zone), "/etc/localtime"])?;
     put("etc/hostname", &format!("{}\n", a.hostname))?;
     put("etc/hosts", &format!("127.0.0.1 localhost\n::1 localhost\n127.0.1.1 {}\n", a.hostname))?;
-    inside("systemctl", &["enable", "systemd-timesyncd", "systemd-boot-update", "fstrim.timer"])?;
+    inside("systemctl", &["enable", "systemd-timesyncd", "fstrim.timer"])?;
 
     // The Wi-Fi typed in the live system.
     let from = Path::new("/etc/NetworkManager/system-connections");
@@ -253,23 +278,51 @@ fn system(a: &Answers) -> Res {
         let to = format!("{ROOT}/etc/NetworkManager/system-connections/");
         cmd("cp", &["-p", &f.path().to_string_lossy(), &to])?;
     }
+    // pacman can't download anything if all the servers are commented, as the package brings them.
+    let mirrors = Path::new(ROOT).join("etc/pacman.d/mirrorlist");
+    if !fs::read_to_string(&mirrors).is_ok_and(|t| t.lines().any(|l| l.trim_start().starts_with("Server"))) {
+        let server = |host: &str| format!("Server = https://{host}.mirror.pkgbuild.com/$repo/os/$arch\n");
+        write(&mirrors, &(server("geo") + &server("fastly")))?;
+    }
     Ok(())
 }
 
-fn locale_gen(chosen: &str) -> String {
-    let english = "en_US.UTF-8 UTF-8\n";
-    if chosen == "en_US.UTF-8" { english.into() } else { format!("{chosen} UTF-8\n{english}") }
+fn locale_gen(chosen: &[&str]) -> String {
+    let mut all: Vec<&str> = chosen.iter().copied().chain(["en_US.UTF-8"]).collect();
+    all.sort_unstable();
+    all.dedup();
+    all.iter().map(|l| format!("{l} UTF-8\n")).collect()
+}
+
+fn locale_conf(language: &str, formats: &str) -> String {
+    let mut s = format!("LANG={language}\n");
+    if formats != language {
+        for k in ["TIME", "NUMERIC", "MONETARY", "PAPER", "MEASUREMENT", "NAME", "ADDRESS", "TELEPHONE"] {
+            s += &format!("LC_{k}={formats}\n");
+        }
+    }
+    s
+}
+
+fn password(user: &str, password: &str) -> Res {
+    let line = format!("{user}:{password}\n");
+    Job::new("arch-chroot", &[ROOT, "chpasswd"]).input(&line).run().map(drop)
 }
 
 fn user(a: &Answers) -> Res {
     inside("userdel", &["-r", "liminal"]).or_else(|e| if e.contains("mail spool") { Ok(String::new()) } else { Err(e) })?;
     // The live system's administrator has no password.
     inside("passwd", &["-l", "root"])?;
-    inside("useradd", &["-m", "-c", &a.name, "-s", "/usr/bin/fish", "-G", "wheel,video,input,i2c", &a.user])?;
-    with_input("arch-chroot", &[ROOT, "chpasswd"], Some(&format!("{}:{}\n", a.user, a.password)))?;
+    let groups = "wheel,video,input,i2c";
+    inside("useradd", &["-m", "-c", &a.name, "-s", "/usr/bin/fish", "-G", groups, &a.user])?;
+    password(&a.user, &a.password)?;
+    if !a.root_password.is_empty() {
+        password("root", &a.root_password)?;
+    }
     let sudoers = format!("{ROOT}/etc/sudoers.d/10-wheel");
     put("etc/sudoers.d/10-wheel", "%wheel ALL=(ALL:ALL) ALL\n")?;
     cmd("chmod", &["440", &sudoers])?;
+    progress(0.2);
 
     let home = format!("HOME=/home/{}", a.user);
     let name = format!("USER={}", a.user);
@@ -283,85 +336,43 @@ fn user(a: &Answers) -> Res {
         &name,
         &lang,
         "XDG_RUNTIME_DIR=/tmp",
+        // The Plasma tool that sets the colours needs a screen, even one that is not there.
+        "QT_QPA_PLATFORM=offscreen",
         "dbus-run-session",
         "liminal",
         "install",
         "--force",
     ];
+    // It takes the keyboard from vconsole.conf.
     inside("runuser", &desktop)?;
-    if a.layout != "us" {
-        let file = Path::new(ROOT).join(format!("home/{}/.config/hypr/custom/general.lua", a.user));
-        let old = fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-        // Written over the same file, which keeps its owner.
-        write(&file, &format!("{old}\nhl.config({{ input = {{ kb_layout = \"{}\" }} }})\n", a.layout))?;
-    }
     if a.autologin {
         put("etc/sddm.conf.d/autologin.conf", &format!("[Autologin]\nUser={}\nSession=hyprland\n", a.user))?;
     }
     Ok(())
 }
 
-fn uuid(device: &str) -> Res<String> {
-    let id = cmd("blkid", &["-s", "UUID", "-o", "value", device])?.trim().to_owned();
-    if id.is_empty() { Err(format!("{device} no tiene identificador")) } else { Ok(id) }
-}
-
-fn fstab(root: &str, esp: &str) -> String {
-    let mut s = String::from("# <dispositivo> <carpeta> <tipo> <opciones> <copia> <revisión>\n");
-    for (name, at) in VOLUMES {
-        s += &format!("UUID={root} /{at} btrfs {OPTIONS},subvol=/{name} 0 0\n");
-    }
-    s + &format!("UUID={esp} /boot vfat umask=0077 0 2\n")
-}
-
-fn kernel_options(root: &str, luks: Option<&str>) -> String {
-    match luks {
-        Some(id) => format!("rd.luks.name={id}={MAPPER} root=/dev/mapper/{MAPPER} rootflags=subvol=@ rw quiet"),
-        None => format!("root=UUID={root} rootflags=subvol=@ rw quiet"),
-    }
-}
-
-fn boot(a: &Answers, made: &Made, device: &str) -> Res {
-    let root = uuid(device)?;
-    put("etc/fstab", &fstab(&root, &uuid(&made.esp)?))?;
-    let luks = if a.encrypt.is_empty() { None } else { Some(uuid(&made.root)?) };
-
-    let installed: Vec<&str> = LIVE_PACKAGES.into_iter().filter(|p| inside("pacman", &["-Qq", p]).is_ok()).collect();
+/// What the installed system does not need.
+fn clean(a: &Answers) -> Res {
+    let extra = [&LIVE_PACKAGES[..], &boot::unused(a)[..]].concat();
+    let installed: Vec<&str> = extra.into_iter().filter(|p| inside("pacman", &["-Qq", p]).is_ok()).collect();
     if !installed.is_empty() {
         inside("pacman", &[&["-Rn", "--noconfirm"], &installed[..]].concat())?;
     }
     // Each computer creates its own key: one in the image would be known by everybody.
-    inside("pacman-key", &["--init"])?;
-    inside("pacman-key", &["--populate"])?;
-
-    // The image comes without /boot.
-    let modules = format!("{ROOT}/usr/lib/modules");
-    let kernel = fs::read_dir(&modules)
-        .map_err(|e| format!("{modules}: {e}"))?
-        .flatten()
-        .map(|d| d.path().join("vmlinuz"))
-        .find(|p| p.is_file());
-    let kernel = kernel.ok_or("la imagen no trae el núcleo")?;
-    cmd("install", &["-m644", &kernel.to_string_lossy(), &format!("{ROOT}/boot/vmlinuz-linux")])?;
-    let preset = format!("{ROOT}/usr/share/mkinitcpio/hook.preset");
-    let preset = fs::read_to_string(&preset).map_err(|e| format!("{preset}: {e}"))?;
-    put("etc/mkinitcpio.d/linux.preset", &preset.replace("%PKGBASE%", "linux"))?;
-    if luks.is_some() {
-        put(
-            "etc/mkinitcpio.conf.d/liminal-luks.conf",
-            "HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt filesystems fsck)\n",
-        )?;
+    let keys = Duration::from_secs(300);
+    for what in ["--init", "--populate"] {
+        if let Err(e) = Job::new("arch-chroot", &[ROOT, "pacman-key", what]).limit(keys).run() {
+            sys::check_cancel()?;
+            log(&e);
+            warn(t(
+                "No se han podido crear las claves para actualizar. En el sistema instalado, ejecuta «sudo pacman-key --init» y «sudo pacman-key --populate».",
+                "The keys for updating could not be created. In the installed system, run “sudo pacman-key --init” and “sudo pacman-key --populate”.",
+            ));
+            break;
+        }
     }
-    inside("mkinitcpio", &["-P"])?;
-
-    cmd("bootctl", &["--esp-path", &format!("{ROOT}/boot"), "install"])?;
-    put("boot/loader/loader.conf", "default liminal.conf\ntimeout 3\nconsole-mode keep\neditor no\n")?;
-    let options = kernel_options(&root, luks.as_deref());
-    put(
-        "boot/loader/entries/liminal.conf",
-        &format!("title Liminal OS\nlinux /vmlinuz-linux\ninitrd /initramfs-linux.img\noptions {options}\n"),
-    )?;
-    cmd("sync", &[]).map(drop)
+    progress(0.1);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -369,13 +380,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn files() {
-        let t = fstab("R", "E");
-        assert!(t.contains("UUID=R / btrfs noatime,compress=zstd:1,subvol=/@ 0 0\n") && t.contains("UUID=E /boot vfat"));
-        assert_eq!(t.lines().count(), 6);
-        assert!(kernel_options("R", None).starts_with("root=UUID=R "));
-        assert!(kernel_options("R", Some("L")).starts_with("rd.luks.name=L=liminal-root root=/dev/mapper/liminal-root "));
-        assert_eq!(locale_gen("en_US.UTF-8"), "en_US.UTF-8 UTF-8\n");
-        assert!(locale_gen("es_PE.UTF-8").starts_with("es_PE.UTF-8 UTF-8\n"));
+    fn languages() {
+        assert_eq!(locale_gen(&["en_US.UTF-8", "en_US.UTF-8"]), "en_US.UTF-8 UTF-8\n");
+        assert_eq!(locale_gen(&["es_PE.UTF-8", "es_ES.UTF-8"]).lines().count(), 3);
+        assert_eq!(locale_conf("es_PE.UTF-8", "es_PE.UTF-8"), "LANG=es_PE.UTF-8\n");
+        assert!(locale_conf("en_US.UTF-8", "es_PE.UTF-8").contains("LC_TIME=es_PE.UTF-8\n"));
     }
 }

@@ -1,6 +1,6 @@
 # Licencias
 
-hyperland-liminal es una versión modificada de [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland) y se distribuye bajo la GPL-3.0. El texto completo está en [`LICENSE`](../LICENSE). Los cambios se hicieron el 22 de diciembre de 2026 y se describen en [`CHANGELOG.md`](../CHANGELOG.md).
+Umbra es una versión modificada de [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland) y se distribuye bajo la GPL-3.0. El texto completo está en [`LICENSE`](../LICENSE). Los cambios se hicieron el 22 de diciembre de 2026 y se describen en [`CHANGELOG.md`](../CHANGELOG.md).
 
 El repositorio contiene código de otros proyectos. Los avisos que incluye cada archivo se conservan:
 
@@ -14,6 +14,7 @@ El repositorio contiene código de otros proyectos. Los avisos que incluye cada 
 | Iconos «start-here», «search» y «task view» de `dots/.config/quickshell/ii/assets/icons/fluent/` | [Windows 11, de Joshua Oghenekaro Okwe](https://www.figma.com/community/file/1123040825921884189/windows-11), con cambios | CC BY 4.0, según el [`README.md`](../dots/.config/quickshell/ii/assets/icons/fluent/README.md) de esa carpeta |
 | `dots/.config/matugen/templates/ags/sourceviewtheme*.xml` | © 2014 Leo Iannacone | GNU Library GPL 2 o posterior, según el aviso del archivo |
 | `dots/.config/quickshell/ii/services/MprisController.qml` | [outfoxxed/nixnew](https://git.outfoxxed.me/outfoxxed/nixnew) | Sin licencia; según el aviso del archivo, el autor permite redistribuirlo |
+| `dots/.config/quickshell/ii/modules/instalador/world.json` | Contornos de los países de [Natural Earth](https://www.naturalearthdata.com/) 1:50m, simplificados con mapshaper y convertidos a trazos SVG | Dominio público |
 
 `LGPL-3.0.txt` procede del repositorio original y se conserva.
 
@@ -34,7 +35,7 @@ Partes de `liminal` son traducciones a Rust de otros proyectos. Los avisos compl
 
 ## Bibliotecas de Rust
 
-`liminal` enlaza 81 paquetes de crates.io. [`rust-crates.txt`](rust-crates.txt) contiene la lista, la licencia de cada uno y los textos. Hay que rehacerlo cuando cambie `rust/Cargo.lock`; los datos salen de:
+`liminal` enlaza 157 paquetes de crates.io. [`rust-crates.txt`](rust-crates.txt) contiene la lista, la licencia de cada uno y los textos. Hay que rehacerlo cuando cambie `rust/Cargo.lock`; los datos salen de:
 
 ```bash
 cargo tree --locked -e normal --prefix none -f '{p} {l}' --target x86_64-unknown-linux-gnu | sort -u

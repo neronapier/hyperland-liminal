@@ -1,0 +1,11 @@
+NAME="Liminal OS"
+PRETTY_NAME="Liminal OS"
+ID=liminal
+ID_LIKE=arch
+BUILD_ID=rolling
+ANSI_COLOR="38;2;255;185;138"
+HOME_URL="https://liminal.mi-aula.com/"
+DOCUMENTATION_URL="https://github.com/neronapier/hyperland-liminal"
+SUPPORT_URL="https://github.com/neronapier/hyperland-liminal/issues"
+BUG_REPORT_URL="https://github.com/neronapier/hyperland-liminal/issues"
+LOGO=liminal-os

@@ -1,0 +1,43 @@
+# Menú de GRUB de Liminal OS. Las imágenes salen de packages/liminal-os/marca y las letras, de Adwaita Sans.
+title-text: ""
+desktop-image: "fondo.png"
+desktop-image-scale-method: "crop"
+desktop-color: "#14151f"
+terminal-font: "Liminal Mono Regular 16"
+# Entera: al arrancar se pasa a negro sin un recuadro en medio.
+terminal-left: "0"
+terminal-top: "0"
+terminal-width: "100%"
+terminal-height: "100%"
+terminal-border: "0"
+
++ boot_menu {
+    left = 50%-280
+    top = 50%
+    width = 560
+    height = 36%
+    item_font = "Liminal Regular 24"
+    selected_item_font = "Liminal Regular 24"
+    item_color = "#cfc9da"
+    selected_item_color = "#2b1609"
+    item_height = 52
+    item_padding = 0
+    item_spacing = 8
+    item_icon_space = 0
+    icon_width = 0
+    icon_height = 0
+    selected_item_pixmap_style = "sel_*.png"
+    scrollbar = false
+}
+
+# Solo el número: el tema no puede saber el idioma del sistema.
++ label {
+    id = "__timeout__"
+    left = 0
+    top = 90%
+    width = 100%
+    align = "center"
+    font = "Liminal Regular 24"
+    color = "#8f88a6"
+    text = "%d"
+}

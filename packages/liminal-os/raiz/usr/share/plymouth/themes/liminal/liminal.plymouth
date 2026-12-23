@@ -1,0 +1,10 @@
+[Plymouth Theme]
+Name=Liminal OS
+Description=Una puerta que se abre a la luz
+ModuleName=script
+# mkinitcpio lee la letra de aquí
+Font=Adwaita Sans 14
+
+[script]
+ImageDir=/usr/share/plymouth/themes/liminal
+ScriptFile=/usr/share/plymouth/themes/liminal/liminal.script

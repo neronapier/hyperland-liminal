@@ -2,22 +2,6 @@
 # Lo ejecuta mkarchiso dentro del sistema de la ISO, y luego lo borra.
 set -euo pipefail
 
-# De Arch es un enlace que pertenece a «filesystem»: no puede ir en airootfs.
-rm -f /etc/os-release
-cat > /etc/os-release <<'EOF'
-NAME="Liminal OS"
-PRETTY_NAME="Liminal OS"
-ID=liminal
-ID_LIKE=arch
-BUILD_ID=rolling
-ANSI_COLOR="38;2;190;202;184"
-HOME_URL="https://liminal.mi-aula.com/"
-DOCUMENTATION_URL="https://github.com/neronapier/hyperland-liminal"
-SUPPORT_URL="https://github.com/neronapier/hyperland-liminal/issues"
-BUG_REPORT_URL="https://github.com/neronapier/hyperland-liminal/issues"
-LOGO=archlinux-logo
-EOF
-
 sed -i 's/^#\(\(en_US\|es_ES\|es_MX\|es_PE\)\.UTF-8\)/\1/' /etc/locale.gen
 locale-gen
 # Sin hora local, systemd-firstboot se para a preguntar en cada arranque.
@@ -39,3 +23,30 @@ echo i2c-dev > /etc/modules-load.d/i2c-dev.conf
 # Aquí no hay systemd en marcha: los servicios se activan a mano.
 runuser -u liminal -- env HOME=/home/liminal USER=liminal XDG_RUNTIME_DIR=/tmp dbus-run-session liminal install --force
 systemctl --global enable ydotool
+
+# La sesión viva: abre el instalador en vez de la bienvenida de Umbra y no se bloquea ni se suspende a mitad.
+# Va en la carpeta de «liminal», que el sistema instalado no conserva.
+home=/home/liminal
+mkdir -p "$home"/.config/{hypr/custom,illogical-impulse} "$home"/.local/state/quickshell/user
+touch "$home/.local/state/quickshell/user/first_run.txt"
+cat > "$home/.config/hypr/hypridle.conf" <<'IDLE'
+general {
+    before_sleep_cmd = true
+}
+listener {
+    timeout = 1200
+    on-timeout = hyprctl dispatch 'hl.dsp.dpms({ action = "disable" })'
+    on-resume = hyprctl dispatch 'hl.dsp.dpms({ action = "enable" })'
+}
+IDLE
+cat > "$home/.config/hypr/custom/execs.lua" <<'EXECS'
+hl.on("hyprland.start", function ()
+    hl.exec_cmd("liminal wallpaper $HOME/.config/quickshell/ii/assets/images/liminal_wallpaper.jpg")
+    hl.exec_cmd("qs -n -p $HOME/.config/quickshell/ii/instalador.qml")
+end)
+EXECS
+# El dock aparece al cerrar la ventana, con el instalador el primero (su lanzador es del paquete liminal-setup).
+cat > "$home/.config/illogical-impulse/config.json" <<'CONFIG'
+{"dock": {"enable": true, "hoverToReveal": false, "monochromeIcons": false, "pinnedApps": ["liminal-setup", "firefox", "org.kde.dolphin", "kitty"]}}
+CONFIG
+chown -R liminal: "$home"

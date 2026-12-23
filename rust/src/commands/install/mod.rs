@@ -138,6 +138,9 @@ fn install(mut t: Tree, skip: &Skip, with_files: bool, with_setups: bool) -> Res
             if old_venv {
                 fs::remove_dir_all(&venv).map_err(|e| fail(&venv, e))?;
             }
+            if t.first && !skip.hyprland {
+                first_keyboard()?;
+            }
             write(&first_run_file(), "")?;
             if !t.blocked.is_empty() {
                 code = 1;
@@ -151,6 +154,9 @@ fn install(mut t: Tree, skip: &Skip, with_files: bool, with_setups: bool) -> Res
         code = 1;
     }
     if !t.dry {
+        if with_files && !skip.quickshell {
+            first_wallpaper();
+        }
         reload();
         println!(
             "\nTerminado. Cierra la sesión y elige «Hyprland» (NO la opción UWSM).\n\
@@ -158,6 +164,53 @@ fn install(mut t: Tree, skip: &Skip, with_files: bool, with_setups: bool) -> Res
         );
     }
     Ok(code)
+}
+
+/// The shell creates its settings when it starts, and would do it at the same time as the wallpaper is saved in them
+/// for the first time, losing it. With both ready beforehand, the first session already starts with its background and colours.
+fn first_wallpaper() {
+    let image = shell_dir().join("assets/images/liminal_wallpaper.jpg");
+    if shell_config().exists() || !image.is_file() {
+        return;
+    }
+    let settings = serde_json::json!({ "background": { "wallpaperPath": image } });
+    let done = write_json(&shell_config(), &settings).and_then(|()| {
+        let me = std::env::current_exe().map_err(|e| e.to_string())?;
+        let mut cmd = std::process::Command::new(me);
+        cmd.arg("wallpaper").arg(&image).stdin(std::process::Stdio::null());
+        let done = run_for(std::time::Duration::from_secs(120), &mut cmd)?;
+        if done.status.success() { Ok(()) } else { Err(format!("liminal wallpaper: {}", done.status)) }
+    });
+    if let Err(e) = done {
+        println!("Aviso: no se han podido preparar los colores del fondo: {e}");
+    }
+}
+
+/// The keyboard chosen for the system: a password may not be typed with another one.
+fn first_keyboard() -> Res {
+    let file = config().join("hypr/custom/general.lua");
+    let system = fs::read_to_string("/etc/vconsole.conf").unwrap_or_default();
+    match (fs::read_to_string(&file), keyboard(&system)) {
+        (Ok(old), Some(lua)) if !old.contains("kb_layout") => write(&file, format!("{old}\n{lua}")),
+        _ => Ok(()),
+    }
+}
+
+/// `None` if it is the default one, or if nobody has chosen any.
+fn keyboard(vconsole: &str) -> Option<String> {
+    let value = |key: &str| {
+        let v = vconsole.lines().find_map(|l| l.trim().strip_prefix(key)?.strip_prefix('=')).unwrap_or_default();
+        v.trim().trim_matches(['"', '\'']).to_owned()
+    };
+    let v = ["XKBMODEL", "XKBLAYOUT", "XKBVARIANT", "XKBOPTIONS"].map(value);
+    let [model, layout, variant, options] = &v;
+    let odd = v.iter().any(|v| v.contains(|c: char| !c.is_ascii_alphanumeric() && !"_-,:+()".contains(c)));
+    let default = layout == "us" && variant.is_empty() && options.is_empty() && ["", "pc105"].contains(&&**model);
+    (!layout.is_empty() && !odd && !default).then(|| {
+        format!(
+            "hl.config({{ input = {{ kb_model = \"{model}\", kb_layout = \"{layout}\", kb_variant = \"{variant}\", kb_options = \"{options}\" }} }})\n"
+        )
+    })
 }
 
 fn reload() {
@@ -287,4 +340,19 @@ fn restore_backup(t: &mut Tree, yes: bool) -> Res {
     }
     println!("Recuperados {n} archivos. La copia sigue en su sitio.");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn system_keyboard() {
+        let lua = keyboard("KEYMAP=la-latin1\nXKBMODEL=pc105\nXKBLAYOUT=\"latam\"\n").unwrap();
+        assert!(lua.contains(r#"kb_layout = "latam", kb_variant = "", kb_options = "" }"#));
+        assert!(keyboard("XKBLAYOUT=us,ru\nXKBVARIANT=,\nXKBOPTIONS=grp:alt_shift_toggle\n").is_some());
+        for none in ["", "KEYMAP=es\n", "XKBMODEL=pc105\nXKBLAYOUT=us\n", "XKBLAYOUT=es\"x\\y\n"] {
+            assert_eq!(keyboard(none), None);
+        }
+    }
 }

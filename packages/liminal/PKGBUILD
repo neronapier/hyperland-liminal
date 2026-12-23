@@ -3,7 +3,7 @@ _repo=$(realpath "${BASH_SOURCE[0]%/*}/../..")
 pkgname=liminal
 pkgver=$(sed -n 's/^version = "\(.*\)"/\1/p' "$_repo/rust/Cargo.toml")
 pkgrel=1
-pkgdesc='hyperland-liminal: Hyprland and Quickshell desktop, installer and tools'
+pkgdesc='Umbra: Hyprland and Quickshell desktop, installer and tools'
 arch=(x86_64)
 url='https://github.com/neronapier/hyperland-liminal'
 license=('GPL-3.0-or-later AND Apache-2.0 AND MIT AND LGPL-3.0-or-later')
@@ -31,8 +31,8 @@ depends=(
   sound-theme-freedesktop xkeyboard-config
   # Órdenes que llaman QML, Lua, fish y la propia herramienta
   bash bc coreutils curl dbus eza ffmpeg file findutils fish fuzzel gawk glib2 glibc grep
-  gsettings-desktop-schemas imagemagick jq kconfig libgcc libheif openssl libnotify libqalculate libsecret mpv
-  pacman-contrib procps-ng psmisc sed shadow songrec starship sudo systemd translate-shell util-linux
+  gsettings-desktop-schemas imagemagick jq kconfig libarchive libgcc libheif openssl libnotify libqalculate libsecret mpv
+  pacman-contrib poppler procps-ng psmisc sed shadow songrec starship sudo systemd translate-shell udisks2 util-linux
   which xdg-user-dirs xdg-utils
   # Temas y fuentes
   adw-gtk-theme breeze fontconfig kitty matugen noto-fonts
@@ -67,8 +67,8 @@ package() {
   # Lo que los ajustes hacen como root, con una acción de polkit por orden
   install -Dm755 "$srcdir/target/release/liminal-admin" -t "$pkgdir/usr/lib/liminal/"
   install -Dm644 "$_repo/packages/liminal/os.liminal.policy" -t "$pkgdir/usr/share/polkit-1/actions/"
-  # Programas predeterminados mientras el usuario no elija otros
-  install -Dm644 "$_repo/packages/liminal/hyprland-mimeapps.list" -t "$pkgdir/usr/share/applications/"
+  install -Dm644 "$_repo/packages/liminal/liminal-archivos.desktop" "$_repo/packages/liminal/hyprland-mimeapps.list" -t "$pkgdir/usr/share/applications/"
+  install -Dm644 "$_repo/packages/liminal/liminal-archivos.svg" -t "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
   install -d "$share/dots-extra"
   cp -r --no-preserve=ownership "$_repo/dots" "$share/"
   cp -r --no-preserve=ownership "$_repo"/dots-extra/{emacs,fcitx5,fontsets,swaylock} "$share/dots-extra/"
@@ -78,5 +78,8 @@ package() {
   ln -s ../conf.avail/60-liminal-nerd-font.conf "$pkgdir/usr/share/fontconfig/conf.default/"
   install -d "$pkgdir/etc/fonts/conf.d"
   ln -s /usr/share/fontconfig/conf.default/60-liminal-nerd-font.conf "$pkgdir/etc/fonts/conf.d/"
+  install -Dm644 "$_repo/packages/liminal/umbra.desktop" -t "$pkgdir/usr/share/applications/"
+  install -Dm644 "$_repo/packages/liminal-os/marca/umbra-app.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/umbra.svg"
+  install -Dm644 "$_repo/packages/liminal-os/marca/umbra-symbolic.svg" -t "$pkgdir/usr/share/icons/hicolor/symbolic/apps/"
   install -Dm644 "$_repo/LICENSE" "$_repo"/licenses/* -t "$pkgdir/usr/share/licenses/$pkgname/"
 }

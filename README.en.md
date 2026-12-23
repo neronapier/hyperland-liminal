@@ -1,8 +1,10 @@
-# hyperland-liminal
+# Umbra
 
 A [Hyprland](https://hyprland.org) desktop configuration for Arch Linux and derivatives, with a [Quickshell](https://quickshell.org) bar, sidebars, launcher, settings app and lock screen.
 
 This is a modified version of [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland) (illogical-impulse), based on commit `21733c3`. Most of the work belongs to the original project. It is not an official end-4 project.
+
+Umbra is also the desktop of Liminal OS. It used to be called hyperland-liminal, a name the repository and some folders keep.
 
 Website: <https://liminal.mi-aula.com> · [Español](README.md) (the full documentation is in Spanish)
 
@@ -20,7 +22,7 @@ The command works in bash, zsh and fish. It downloads the packages from the [lat
 
 The installation replaces whole directories in `~/.config`, including `~/.config/quickshell`. It shows a summary and asks first, and backs up what it replaces to `~/ii-original-dots-backup`. When it finishes, log out and choose the **Hyprland** session, **not the UWSM one**.
 
-`Super` opens search, `Super+/` lists the keybinds, `Super+Enter` opens a terminal.
+`Super` opens search, `Super+F1` lists the keybinds, `Super+Enter` opens a terminal.
 
 ## Changes from the original
 

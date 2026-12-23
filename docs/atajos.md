@@ -1,6 +1,6 @@
 # Atajos de teclado
 
-Lista extraída de `dots/.config/hypr/hyprland/keybinds.lua`. En el escritorio, `Super+/` muestra los atajos que tienen descripción.
+Lista extraída de `dots/.config/hypr/hyprland/keybinds.lua`. En el escritorio, `Super+F1` muestra los atajos que tienen descripción.
 
 `Super` es la tecla Windows. Para añadir o cambiar atajos, consulta [Personalización](personalizacion.md#atajos-propios).
 
@@ -13,7 +13,7 @@ Lista extraída de `dots/.config/hypr/hyprland/keybinds.lua`. En el escritorio, 
 | `Super+A`, `Super+B` o `Super+O` | Panel izquierdo |
 | `Super+Alt+A` | Separar o acoplar el panel izquierdo |
 | `Super+N` | Panel derecho |
-| `Super+/` | Lista de atajos |
+| `Super+F1`, `Super+/` | Lista de atajos |
 | `Super+K` | Teclado en pantalla |
 | `Super+M` | Controles multimedia |
 | `Super+G` | Capa de widgets |
@@ -25,7 +25,7 @@ Lista extraída de `dots/.config/hypr/hyprland/keybinds.lua`. En el escritorio, 
 | `Ctrl+Super+Shift+D` | Modo claro u oscuro |
 | `Ctrl+Super+P` | Cambiar de familia de paneles (`ii` o `waffle`) |
 | `Ctrl+Super+R` | Reiniciar los widgets |
-| `Shift+Super+Alt+/` | Ventana de bienvenida |
+| `Super+Shift+F1` | Ventana de bienvenida |
 
 ## Aplicaciones
 

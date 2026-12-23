@@ -6,7 +6,8 @@ hl.config({
         },
     },
     misc = {
-        background_color = "rgba({{colors.surface.dark.hex_stripped}}FF)",
+        -- The night of the boot animation: it is seen until the wallpaper is there
+        background_color = "rgb(14151f)",
     },
 })
 

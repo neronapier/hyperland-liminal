@@ -3,11 +3,11 @@
 # Perfil de archiso de Liminal OS. Se construye con os/build.sh.
 iso_name=liminal-os
 iso_label="LIMINAL_$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y%m)"
-iso_publisher='hyperland-liminal <https://github.com/neronapier/hyperland-liminal>'
+iso_publisher='Liminal OS <https://github.com/neronapier/hyperland-liminal>'
 iso_application='Liminal OS, based on Arch Linux'
 iso_version="$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y.%m.%d)"
 install_dir=liminal
-bootmodes=(bios.syslinux uefi.systemd-boot)
+bootmodes=(bios.syslinux uefi.grub)
 pacman_conf=pacman.conf
 airootfs_image_type=squashfs
 # zstd: ocupa algo más que xz, pero arranca e instala varias veces más rápido.

@@ -1,0 +1,27 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Name[es]=Archivos
+GenericName=File Manager
+GenericName[es]=Administrador de archivos
+Comment=Browse, copy and organize your files
+Comment[es]=Explora, copia y organiza tus archivos
+Keywords=folder;explorer;disk;usb;trash;
+Keywords[es]=carpeta;explorador;disco;usb;papelera;
+Exec=liminal files open %U
+Icon=liminal-archivos
+Terminal=false
+Categories=System;FileTools;FileManager;
+MimeType=inode/directory;
+StartupWMClass=liminal-archivos
+Actions=trash;recent;
+
+[Desktop Action trash]
+Name=Trash
+Name[es]=Papelera
+Exec=liminal files open trash:///
+
+[Desktop Action recent]
+Name=Recent files
+Name[es]=Recientes
+Exec=liminal files open recent:///

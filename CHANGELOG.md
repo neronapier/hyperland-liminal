@@ -1,6 +1,27 @@
 # Cambios
 
-Cambios de hyperland-liminal respecto a [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland), commit `21733c3`.
+Cambios de Umbra respecto a [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland), commit `21733c3`.
+
+## Próxima versión
+
+### Nombre e imagen
+- El proyecto pasa a llamarse **Umbra**; el sistema que lo trae instalado es **Liminal OS**. La orden sigue siendo `liminal` y las carpetas de ajustes no cambian.
+- Símbolo, iconos y cinco fondos propios. El de la barra es ahora el de Umbra; si ya tenías Umbra instalado, se conserva el que hubiera en tus ajustes.
+- Con el fondo de fábrica, los colores salen del albaricoque de la marca en lugar del malva.
+- Ventana de bienvenida nueva: aspecto, barra y atajos esenciales. Se abre con Super+Shift+F1.
+- «Acerca de» muestra Umbra y, aparte, los créditos del proyecto original.
+
+### Corregido
+- La lista de atajos sale traducida y entera también en 1366×768, y se abre con Super+F1 y, en los teclados con la barra en el 7, con Super+/.
+- La primera terminal ya no muestra las novedades de fish.
+- El diálogo del llavero no aparece al iniciar la sesión.
+- Al iniciar la sesión ya no se ve un instante en inglés, y el puntero espera a que esté la barra.
+
+## Sin publicar
+
+### Nuevo
+- Archivos, el administrador de archivos de Umbra. Se abre con Super+E y es el que abre las carpetas; Dolphin sigue instalado como reserva.
+- Las imágenes se abren con Gwenview, y los guiones de consola, con Kate, si no has elegido otro programa.
 
 ## 0.2.1: atajos y velocidad (22 de diciembre de 2026)
 

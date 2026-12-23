@@ -4,7 +4,7 @@ version = "0.2.1"
 edition = "2024"
 license = "GPL-3.0-or-later"
 default-run = "liminal"
-description = "Herramienta de hyperland-liminal: instalador, colores y utilidades del escritorio"
+description = "Herramienta de Umbra: instalador, colores y utilidades del escritorio"
 repository = "https://github.com/neronapier/hyperland-liminal"
 
 [dependencies]
@@ -22,6 +22,9 @@ sha2 = "0.11.3"
 md-5 = "0.11.0"
 # Official interfaces of the system (accounts, network, time…); libdbus is already part of any Arch
 dbus = "0.9.12"
+# For the file manager: disks through UDisks2, and lists of files in the clipboard
+zbus = "5"
+wl-clipboard-rs = "0.9"
 
 [profile.release]
 lto = true

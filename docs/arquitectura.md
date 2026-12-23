@@ -44,6 +44,9 @@ El paquete `liminal` instala el programa en `/usr/bin/liminal` y una copia de `d
 | `kde` | Llevar los colores a KDE, Qt, Kate y Konsole |
 | `image` | Encontrar regiones en una captura, zonas despejadas del fondo y el color del texto |
 | `thumbnails` | Miniaturas de los selectores de archivos y fondos |
+| `files` | Motor de Archivos, el administrador de archivos: listar, copiar, mover, papelera, comprimidos y discos. `files open` abre la ventana (`archivos.qml`) y `files service` atiende «Mostrar en la carpeta» |
+| `system` | Lo que consultan y cambian las páginas de «Sistema» de los [ajustes](#la-ventana-de-ajustes). Responde en JSON |
+| `settings` | Abrir los ajustes en una página: `liminal settings displays`, o `displays/night` para ir a un grupo |
 | `hyprconfig` | Guardar los ajustes de Hyprland que se cambian desde la interfaz |
 | `ai`, `gcloud`, `keyring` | Gemini y Ollama, credenciales de Google Cloud y llavero |
 | `record`, `music`, `snip-search`, `emoji` | Grabar la pantalla, reconocer música, buscar una región y elegir emojis |
@@ -66,16 +69,55 @@ En `~/.local/state/hyperland-liminal`:
 | `undo` | Cambios hechos en el sistema y la orden que revierte cada uno |
 | `backups/` | Copias de lo sustituido después de la primera instalación |
 
+## La ventana de ajustes
+
+`settings.qml` enseña las páginas que enumera `modules/settings/SettingsIndex.qml`. El menú, el buscador, `liminal settings <página>` y el paso con `Ctrl + AvPág` salen de esa lista. Para añadir una página:
+
+1. **La lógica, en Rust.** Un módulo en `rust/src/commands/system/` con su tabla `COMMANDS`, añadida a la lista de `system/mod.rs`. Leer imprime JSON; cambiar algo no imprime nada, y si falla devuelve una frase que entienda cualquiera. Las contraseñas llegan por la entrada estándar, nunca como argumento.
+2. **La página, en `modules/settings/system/`.** Solo presenta. Este es el esqueleto:
+
+```qml
+SettingPage {
+    id: root
+    title: Translation.tr("Printers")
+    loading: !status.loaded && status.error.length === 0
+    error: status.error
+    errorSource: change
+
+    SystemCommand { id: status; Component.onCompleted: ask(["liminal", "system", "printers"]) }
+    SystemCommand { id: change; onDone: status.ask(["liminal", "system", "printers"]) }
+
+    SettingGroup {
+        section: "general"
+        title: Translation.tr("Printing")
+        SettingSwitch {
+            icon: "print"
+            title: Translation.tr("Share the printer")
+            checked: status.result?.shared ?? false
+            onChanged: on => change.ask(["liminal", "system", "printers", "share", on ? "on" : "off"])
+        }
+    }
+}
+```
+
+3. **Una línea en `SettingsIndex.qml`**, en «Sistema»: `id` (el de `liminal settings <id>`), icono de Material Symbols, nombre, archivo, `words` (otras palabras con las que se busca) y `entries` (cada ajuste y el `section` de su grupo).
+4. **Los textos** en `translations/es_MX.json` y `en_US.json`.
+
+Las piezas están en esa misma carpeta: `SettingRow`, `SettingSwitch`, `SettingChoice` (lista corta), `SettingPicker` (lista larga con buscador), `SettingRadio`, `SettingSlider`, `SettingField`, `SettingButton`, `SettingDialog` y `SettingNotice`. Ya resuelven el teclado, el foco, los colores y los errores.
+
+**Permisos.** Primero, el servicio del sistema que ya lo haga por D-Bus (`util/bus.rs`): pide permiso él mismo. Si no hay ninguno, una orden nueva y cerrada en `rust/src/bin/liminal-admin.rs`, que valida lo que recibe, y su acción en `packages/liminal/os.liminal.policy`. Nunca `sudo`, ni una orden que ejecute lo que le digan. Si se niega el permiso, `liminal` sale con el código 126 y la página lo dice sin tratarlo como un fallo.
+
 ## Nombres internos
 
-El proyecto se llama hyperland-liminal, pero conserva estos nombres del original:
+El proyecto se llama Umbra, pero conserva estos nombres, del original y de antes de llamarse así:
 
 | Nombre | Dónde |
 |:--|:--|
 | `ii` | `~/.config/quickshell/ii`, la orden `qs -c ii` y la familia de paneles predeterminada |
-| `illogical-impulse` | `~/.config/illogical-impulse`, con los ajustes y las indicaciones de IA propias |
+| `illogical-impulse` | `~/.config/illogical-impulse`, con los ajustes y las indicaciones de IA propias, y el atributo de las claves en el llavero |
+| `hyperland-liminal` | El repositorio, `/usr/share/hyperland-liminal` y `~/.local/state/hyperland-liminal` |
 
-Se mantienen por compatibilidad: muchos archivos dependen de esas rutas, permite conservar los ajustes de una instalación previa del original y facilita comparar e incorporar sus cambios. Por eso **no se puede tener a la vez** la interfaz del original y esta en el mismo usuario.
+Se mantienen por compatibilidad: muchos archivos dependen de esas rutas, permite conservar los ajustes de una instalación previa, del original o de este proyecto, y facilita comparar e incorporar sus cambios. Por eso **no se puede tener a la vez** la interfaz del original y esta en el mismo usuario.
 
 ## Lenguajes
 
@@ -119,6 +161,7 @@ Las que `liminal` usa directamente, según `rust/Cargo.toml`:
 | `serde_json` | JSON |
 | `ureq` | Peticiones HTTP |
 | `ring`, `base64` | Firmar la petición de credenciales de Google Cloud |
+| `dbus` | Hablar con los servicios del sistema desde los ajustes: cuentas, red, hora, energía |
 | `sha1`, `sha2`, `md-5` | Sumas de archivos y nombres de las miniaturas |
 | `regex`, `libc` | Expresiones regulares y llamadas al sistema |
 

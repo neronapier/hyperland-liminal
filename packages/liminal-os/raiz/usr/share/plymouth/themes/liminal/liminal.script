@@ -1,0 +1,199 @@
+# Animación de arranque y apagado de Liminal OS. Las imágenes las dibuja packages/liminal-os/marca.
+night.r = 0.0784; night.g = 0.0824; night.b = 0.1216;
+Window.SetBackgroundTopColor(night.r, night.g, night.b);
+Window.SetBackgroundBottomColor(night.r, night.g, night.b);
+
+FRAMES = 26;
+closing = Plymouth.GetMode() == "shutdown" || Plymouth.GetMode() == "reboot";
+
+now = 0;
+if (closing) now = FRAMES - 1;
+
+halo.source = Image("halo.png");
+for (i = 0; i < FRAMES; i++) door[i].source = Image("puerta-" + i + ".png");
+halo.sprite = Sprite();
+door_sprite = Sprite();
+
+fun move(sprite, image, x, y, z)
+  {
+    sprite.SetPosition(Math.Int(x - image.GetWidth() / 2), Math.Int(y - image.GetHeight() / 2), z);
+  }
+
+fun place(image, x, y, z)
+  {
+    local.s = Sprite(image);
+    move(s, image, x, y, z);
+    return s;
+  }
+
+fun measure()
+  {
+    global.w = Window.GetWidth();
+    global.h = Window.GetHeight();
+    global.unit = Math.Max(1, Math.Min(w, h) / 900);
+    global.cx = Window.GetX() + w / 2;
+    global.cy = Window.GetY() + h * 0.44;
+    local.size = Math.Int(150 * unit);
+    halo.image = halo.source.Scale(Math.Int(size * 3.4), Math.Int(size * 3.4));
+    halo.sprite.SetImage(halo.image);
+    move(halo.sprite, halo.image, cx, cy, 1);
+    for (i = 0; i < FRAMES; i++) door[i].image = door[i].source.Scale(size, size);
+    door_sprite.SetImage(door[now].image);
+    move(door_sprite, door[now].image, cx, cy, 2);
+  }
+
+measure();
+halo.sprite.SetOpacity(0);
+if (!closing) door_sprite.SetOpacity(0);
+light = 0;
+shown = 0;
+tick = 0;
+
+fun refresh()
+  {
+    # La primera pantalla es la que deja el firmware; la de la tarjeta gráfica puede tener otro tamaño.
+    if (Window.GetWidth() != w || Window.GetHeight() != h)
+      {
+        measure();
+        ask_again();
+      }
+    if (closing)
+      {
+        if (now > 0) global.now--;
+        else if (shown < 25) { global.shown++; door_sprite.SetOpacity(1 - shown / 50); }
+        door_sprite.SetImage(door[now].image);
+        halo.sprite.SetOpacity(now / (FRAMES - 1));
+        return;
+      }
+    if (shown < 8)
+      {
+        global.shown++;
+        door_sprite.SetOpacity(shown / 8);
+        return;
+      }
+    if (now < FRAMES - 1)
+      {
+        global.now++;
+        door_sprite.SetImage(door[now].image);
+        halo.sprite.SetOpacity(now / (FRAMES - 1));
+        return;
+      }
+    # Abierta del todo, la luz respira cada cuatro segundos mientras algo tarda.
+    global.tick++;
+    halo.sprite.SetOpacity(0.8 + 0.2 * Math.Cos(tick * 2 * Math.Pi / 200));
+  }
+Plymouth.SetRefreshFunction(refresh);
+
+#--- Contraseña del disco
+
+asking = 0;
+had = 0;
+
+fun ask_setup()
+  {
+    local.y = Window.GetY() + h * 0.70;
+    ask.y = y;
+    ask.width = Math.Int(320 * unit);
+    ask.height = Math.Int(52 * unit);
+    ask.normal = Image("campo.png").Scale(ask.width, ask.height);
+    ask.wrong = Image("campo-error.png").Scale(ask.width, ask.height);
+    ask.field = place(ask.normal, cx, y, 10);
+    local.icon = Math.Int(22 * unit);
+    ask.lock = place(Image("candado.png").Scale(icon, icon), cx - ask.width / 2 + 28 * unit, y, 11);
+    ask.caps = place(Image("mayus.png").Scale(icon, icon), cx + ask.width / 2 - 28 * unit, y, 11);
+    ask.dot = Image("punto.png").Scale(Math.Int(9 * unit), Math.Int(9 * unit));
+    ask.note = Sprite();
+    ask.shake = 0;
+    global.ask = ask;
+  }
+
+fun ask_opacity(o)
+  {
+    ask.field.SetOpacity(o);
+    ask.lock.SetOpacity(o);
+    ask.caps.SetOpacity(0);
+    ask.note.SetOpacity(o);
+    for (i = 0; ask.dots[i]; i++) ask.dots[i].SetOpacity(0);
+  }
+
+# Solo se escribe lo que piden cuando no es la contraseña de siempre (un PIN, una llave…).
+fun ask_note(text)
+  {
+    if (ask.text == text) return;
+    ask.text = text;
+    local.image = Image.Text(text, 0.78, 0.76, 0.86, 1, "Adwaita Sans " + Math.Int(11 * unit));
+    ask.note.SetImage(image);
+    ask.note.SetPosition(Math.Int(cx - image.GetWidth() / 2), Math.Int(ask.y + 46 * unit), 11);
+  }
+
+fun password(prompt, count)
+  {
+    global.last_prompt = prompt;
+    global.last_count = count;
+    if (!global.ask) ask_setup();
+    if (!asking)
+      {
+        ask_opacity(1);
+        # Vuelve a preguntar después de haber escrito: no era esa.
+        if (had) ask.field.SetImage(ask.wrong);
+        global.asking = 1;
+      }
+    if (count > 0)
+      {
+        ask.field.SetImage(ask.normal);
+        global.had = 1;
+      }
+    if (String(prompt).SubString(0, 23) != "Please enter passphrase") ask_note(prompt);
+    if (Plymouth.GetCapslockState()) ask.caps.SetOpacity(1);
+    else ask.caps.SetOpacity(0);
+
+    local.gap = 15 * unit;
+    local.most = Math.Int((ask.width - 116 * unit) / gap);
+    local.seen = Math.Min(count, most);
+    for (i = 0; i < seen || ask.dots[i]; i++)
+      {
+        if (!ask.dots[i])
+          ask.dots[i] = place(ask.dot, cx - ask.width / 2 + 58 * unit + i * gap, ask.y, 12);
+        if (i < seen) ask.dots[i].SetOpacity(1);
+        else ask.dots[i].SetOpacity(0);
+      }
+  }
+Plymouth.SetDisplayPasswordFunction(password);
+
+fun question(prompt, text)
+  {
+    password(prompt, String(text).Length());
+  }
+Plymouth.SetDisplayQuestionFunction(question);
+
+fun normal()
+  {
+    if (global.ask) ask_opacity(0);
+    global.asking = 0;
+  }
+Plymouth.SetDisplayNormalFunction(normal);
+
+# Lo dibuja de nuevo en la pantalla que haya ahora.
+fun ask_again()
+  {
+    if (!global.ask) return;
+    ask_opacity(0);
+    global.ask = 0;
+    if (!asking) return;
+    global.asking = 0;
+    password(last_prompt, last_count);
+  }
+
+#--- Mensajes (la revisión de un disco, por ejemplo)
+
+message.sprite = Sprite();
+fun message_show(text)
+  {
+    local.image = Image.Text(text, 0.72, 0.70, 0.80, 1, "Adwaita Sans " + Math.Int(11 * unit));
+    message.sprite.SetImage(image);
+    message.sprite.SetPosition(Math.Int(cx - image.GetWidth() / 2), Math.Int(Window.GetY() + h * 0.92), 20);
+    message.sprite.SetOpacity(1);
+  }
+fun message_hide(text) { message.sprite.SetOpacity(0); }
+Plymouth.SetDisplayMessageFunction(message_show);
+Plymouth.SetHideMessageFunction(message_hide);

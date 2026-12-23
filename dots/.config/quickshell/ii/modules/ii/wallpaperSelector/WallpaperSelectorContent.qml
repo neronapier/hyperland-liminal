@@ -195,6 +195,11 @@ MouseArea {
                                 path: "INTENTIONALLY_INVALID_DIR"
                             },
                             {
+                                icon: "door_open",
+                                name: "Umbra",
+                                path: FileUtils.trimFileProtocol(`${Directories.assetsPath}/images`)
+                            },
+                            {
                                 icon: "wallpaper",
                                 name: "Wallpapers",
                                 path: `${Directories.pictures}/Wallpapers`
@@ -233,7 +238,7 @@ MouseArea {
                                     Layout.fillWidth: true
                                     horizontalAlignment: Text.AlignLeft
                                     color: quickDirButton.toggled ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer1
-                                    text: quickDirButton.modelData.name
+                                    text: Translation.tr(quickDirButton.modelData.name)
                                 }
                             }
                         }

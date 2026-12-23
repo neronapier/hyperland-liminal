@@ -12,6 +12,7 @@ man-db
 zram-generator
 # Escritorio
 liminal
+liminal-os
 sddm
 firefox
 kate
@@ -31,6 +32,7 @@ wireless-regdb
 openssh
 reflector
 # Para arrancar desde el USB e instalar en el disco
+liminal-setup
 mkinitcpio-archiso
 syslinux
 arch-install-scripts
@@ -38,10 +40,15 @@ btrfs-progs
 cryptsetup
 dosfstools
 e2fsprogs
+edk2-shell
 efibootmgr
+f2fs-tools
 gptfdisk
+grub
+limine
 ntfsprogs
 parted
 squashfs-tools
+xfsprogs
 # Máquinas virtuales
 qemu-guest-agent

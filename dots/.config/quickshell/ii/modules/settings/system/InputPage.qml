@@ -96,7 +96,7 @@ SettingPage {
             title: Translation.tr("Keys to change the layout")
             value: root.info.switch || "none"
             options: [
-                { value: "none", name: Translation.tr("None") },
+                { value: "none", name: Translation.tr("No shortcut") },
                 { value: "grp:alt_shift_toggle", name: Translation.tr("Alt + Shift") },
                 { value: "grp:ctrl_shift_toggle", name: Translation.tr("Ctrl + Shift") },
                 { value: "grp:ctrl_alt_toggle", name: Translation.tr("Ctrl + Alt") },

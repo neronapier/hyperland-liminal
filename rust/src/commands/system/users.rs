@@ -227,7 +227,7 @@ fn add(a: Args) -> Res<i32> {
     good_password(&password)?;
     let hash = encrypt(&password)?;
     let kind = if a.flag("--admin") { "admin" } else { "standard" };
-    // Not with AccountsService: its accounts are born without the desktop.
+    // Not with AccountsService: its accounts are born without the groups and the shell that Umbra needs.
     admin_with(&["add-user", account, &name, kind], &hash)?;
     Ok(0)
 }

@@ -1,11 +1,15 @@
 import "periodic_table.js" as PTable
 import QtQuick
+import Quickshell
 
 Item {
     id: root
     readonly property var elements: PTable.elements
     readonly property var series: PTable.series
     property real spacing: 6
+    // 18 columns; 9 rows and a gap, below the tabs
+    readonly property var screen: QsWindow.window?.screen
+    readonly property real side: Math.min(70, Math.floor(((screen?.width ?? 1600) - 100) / 18 - spacing), Math.floor(((screen?.height ?? 900) - 220) / 9 - spacing))
     implicitWidth: mainLayout.implicitWidth
     implicitHeight: mainLayout.implicitHeight
 
@@ -27,6 +31,7 @@ Item {
                     delegate: ElementTile {
                         required property var modelData
                         element: modelData
+                        side: root.side
                     }
 
                 }
@@ -52,6 +57,7 @@ Item {
                     delegate: ElementTile {
                         required property var modelData
                         element: modelData
+                        side: root.side
                     }
 
                 }
