@@ -213,7 +213,7 @@ SetupDialog {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 secret: true
-                placeholderText: Translation.tr("Disk password")
+                Accessible.name: Translation.tr("Disk password")
                 text: Setup.encryptPassword
                 onTextEdited: Setup.encryptPassword = text
             }

@@ -274,7 +274,7 @@ Item {
         }
         ColumnLayout {
             Layout.leftMargin: 72
-            visible: Setup.planError !== "" || (Setup.planned?.warnings ?? []).length > 0
+            visible: Setup.mode !== "manual" && (Setup.planError !== "" || (Setup.planned?.warnings ?? []).length > 0)
             spacing: 4
             Hint {
                 Layout.fillWidth: true

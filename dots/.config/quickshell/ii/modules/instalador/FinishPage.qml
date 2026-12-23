@@ -40,7 +40,7 @@ ColumnLayout {
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.Wrap
         color: Appearance.colors.colOnSurfaceVariant
-        text: root.failed ? Setup.installError.charAt(0).toUpperCase() + Setup.installError.slice(1) : Translation.tr("Restart to start using it, and take out the USB drive when the screen turns off. You can also stay in this temporary session: nothing you do here is kept.")
+        text: root.failed ? Setup.sentence(Setup.installError) : Translation.tr("Restart to start using it, and take out the USB drive when the screen turns off. You can also stay in this temporary session: nothing you do here is kept.")
     }
     ColumnLayout {
         visible: !root.failed && Setup.warnings.length > 0

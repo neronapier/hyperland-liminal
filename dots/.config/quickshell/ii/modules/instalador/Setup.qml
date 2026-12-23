@@ -310,7 +310,7 @@ Singleton {
             if (planTimer.running) // Something has changed since
                 return;
             root.planning = false;
-            root.planError = result.error ?? "";
+            root.planError = root.sentence(result.error ?? "");
             root.planned = result.error ? null : result;
         }
     }
@@ -403,7 +403,7 @@ Singleton {
             root.logged(e.log);
         }
         if (e.done) {
-            root.warnings = (e.warnings ?? []).map(w => w.charAt(0).toUpperCase() + w.slice(1));
+            root.warnings = (e.warnings ?? []).map(root.sentence);
             root.finished = true;
         }
     }
@@ -579,13 +579,17 @@ Singleton {
         const away = h => Math.abs(((h - accent.hslHue + 1.5) % 1) - 0.5) > 0.08;
         return [0.58, 0.12, 0.77, 0.47, 0.87, 0.30, 0.67].filter(away).map(h => Qt.hsla(h, dark ? 0.42 : 0.45, dark ? 0.66 : 0.52, 1));
     }
+    /** The engine writes its messages without a capital, as they go after «error:» in a console. */
+    function sentence(text) {
+        return text ? text.charAt(0).toUpperCase() + text.slice(1) : "";
+    }
     function partColor(p) {
         if (p.fs === "free")
             return Appearance.colors.colSurfaceContainerHighest;
         if (p.mount === "/")
             return Appearance.colors.colPrimary;
-        const known = (root.disk?.parts ?? []).filter(q => q.path).findIndex(q => q.path === p.path);
-        if (p.new && known < 0)
+        const known = (root.disk?.parts ?? []).filter(q => q.path).findIndex(q => q.path === p.path && q.start === p.start);
+        if (p.new && (known < 0 || root.isBoot(p.mount)))
             return root.isBoot(p.mount) ? ColorUtils.mix(Appearance.colors.colPrimary, Appearance.m3colors.m3background, 0.55) : root.partColors[(root.partColors.length - 1 - (p.order ?? 0) % root.partColors.length)];
         return root.partColors[Math.max(0, known) % root.partColors.length];
     }
