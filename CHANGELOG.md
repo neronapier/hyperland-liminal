@@ -2,6 +2,19 @@
 
 Cambios de hyperland-liminal respecto a [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland), commit `21733c3`.
 
+## 0.2.1: seguridad
+
+Actualiza cuanto antes: la 0.2.0 y las anteriores tienen estos fallos. Algunos venían del proyecto original.
+
+- Se han corregido varios fallos que permitían ejecutar órdenes en tu cuenta con datos manipulados por otra persona.
+- La IA de la barra lateral enseña entera cada orden antes de que la apruebes, y pide permiso para leer o cambiar los ajustes. No puede tocar las opciones que ejecutan órdenes.
+- Los textos que llegan de fuera, como avisos y títulos, se muestran tal cual: no cargan imágenes de internet ni abren programas.
+- Las capturas temporales y las órdenes de la IA se guardan en una carpeta privada de la sesión.
+- Las direcciones que copias ya no se envían a Google para mostrar su icono en el historial.
+- La sesión se bloquea aunque la interfaz no responda, y la pantalla de bloqueo tapa las ventanas desde el primer momento.
+
+Queda para la próxima versión: al cambiar la contraseña de una red Wi-Fi guardada, otra cuenta abierta en el mismo equipo podría verla durante un instante.
+
 ## 0.2.0: revisión de `liminal` (22 de diciembre de 2026)
 
 ### Corregido
