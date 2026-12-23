@@ -71,6 +71,7 @@ Singleton {
 
         const byName = Fuzzy.go(root.plain(search), preppedNames, {
             all: true,
+            threshold: 0.28, // Below, the letters are scattered: «nota» in «moNitOr del sisTemA»
             key: "name"
         }).map(r => {
             return r.obj.entry

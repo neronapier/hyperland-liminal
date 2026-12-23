@@ -36,13 +36,7 @@ ToolWindow {
     minimumHeight: 320
 
     function size(bytes: real): string {
-        const units = ["B", "KB", "MB", "GB"];
-        let i = 0;
-        while (bytes >= 1000 && i < 3) {
-            bytes /= 1000;
-            i++;
-        }
-        return `${bytes.toLocaleString(Qt.locale(), "f", i < 2 ? 0 : 1)} ${units[i]}`;
+        return StringUtils.size(bytes);
     }
 
     // ---- which one is seen

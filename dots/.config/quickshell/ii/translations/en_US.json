@@ -2172,5 +2172,7 @@
   "If the power fails while Windows is being shrunk, it can be lost with all its files. Continue only if you have a copy.": "If the power fails while Windows is being shrunk, it can be lost with all its files. Continue only if you have a copy.",
   "Font installed": "Installed",
   "Turned off or not connected": "Turned off or not connected",
-  "With %1, a failed update can't be undone. With Btrfs, it can.": "With %1, a failed update can't be undone. With Btrfs, it can."
+  "With %1, a failed update can't be undone. With Btrfs, it can.": "With %1, a failed update can't be undone. With Btrfs, it can.",
+  "File": "File",
+  "Show in folder": "Show in folder"
 }

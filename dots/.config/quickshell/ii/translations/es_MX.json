@@ -2244,5 +2244,7 @@
   "If the power fails while Windows is being shrunk, it can be lost with all its files. Continue only if you have a copy.": "Si se va la luz mientras se encoge Windows, se puede perder con todos sus archivos. Sigue solo si tienes una copia.",
   "Font installed": "Instalada",
   "Turned off or not connected": "Apagada o sin conexión",
-  "With %1, a failed update can't be undone. With Btrfs, it can.": "Con %1 no se puede deshacer una actualización fallida. Con Btrfs, sí."
+  "With %1, a failed update can't be undone. With Btrfs, it can.": "Con %1 no se puede deshacer una actualización fallida. Con Btrfs, sí.",
+  "File": "Archivo",
+  "Show in folder": "Mostrar en la carpeta"
 }

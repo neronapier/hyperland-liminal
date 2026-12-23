@@ -13,7 +13,11 @@ Singleton {
     id: root
 
     property string query: ""
-    onQueryChanged: nonAppResultsTimer.restart()
+    onQueryChanged: {
+        root.foundFiles = [];
+        filesTimer.restart();
+        nonAppResultsTimer.restart();
+    }
 
     function ensurePrefix(prefix) {
         if ([Config.options.search.prefix.action, Config.options.search.prefix.app, Config.options.search.prefix.clipboard, Config.options.search.prefix.emojis, Config.options.search.prefix.math, Config.options.search.prefix.shellCommand, Config.options.search.prefix.webSearch,].some(i => root.query.startsWith(i))) {
@@ -125,6 +129,8 @@ Singleton {
     property var allActions: searchActions.concat(userActionScripts)
 
     property string mathResult: ""
+    property var foundFiles: []
+    readonly property var fileSymbols: ({ folder: "folder", image: "image", video: "movie", audio: "music_note", pdf: "picture_as_pdf", archive: "folder_zip", doc: "description", sheet: "table_chart", slides: "slideshow", book: "menu_book", text: "notes", code: "code" })
     property bool clipboardWorkSafetyActive: {
         const enabled = Config.options.workSafety.enable.clipboard;
         const sensitiveNetwork = (StringUtils.stringListContainsSubstring(Network.networkName.toLowerCase(), Config.options.workSafety.triggerCondition.networkNameKeywords));
@@ -150,6 +156,30 @@ Singleton {
             // Without a number it is a word, and qalc makes units and constants of its letters
             if (/\d/.test(expr))
                 mathProc.calculateExpression(expr);
+        }
+    }
+
+    Timer {
+        id: filesTimer
+        interval: 150
+        onTriggered: {
+            const q = root.query.trim();
+            filesProc.running = false;
+            // The ones that start with a symbol ask for something else
+            if (q.length < 3 || !/^[\w\u0080-\uffff]/.test(q)) return;
+            filesProc.command = ["liminal", "files", "find", "--", q];
+            filesProc.running = true;
+        }
+    }
+
+    Process {
+        id: filesProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    root.foundFiles = JSON.parse(this.text);
+                } catch (e) {} // Stopped halfway: another search has started
+            }
         }
     }
 
@@ -291,7 +321,7 @@ Singleton {
                 if (cleanedCommand.startsWith(Config.options.search.prefix.shellCommand)) {
                     cleanedCommand = cleanedCommand.slice(Config.options.search.prefix.shellCommand.length);
                 }
-                Quickshell.execDetached(["bash", "-c", root.query.startsWith('sudo') ? `${Config.options.apps.terminal} fish -C '${cleanedCommand}'` : cleanedCommand]);
+                Quickshell.execDetached(["bash", "-c", root.query.startsWith('sudo') ? `${Config.options.apps.terminal} fish -C '${StringUtils.shellSingleQuoteEscape(cleanedCommand)}'` : cleanedCommand]);
             }
         });
         const webSearchResultObject = resultComp.createObject(null, {
@@ -343,6 +373,23 @@ Singleton {
 
         //////////////// Apps //////////////////
         result = result.concat(appResultObjects);
+
+        //////////////// Files /////////////////
+        result = result.concat(root.foundFiles.map(file => resultComp.createObject(null, {
+            type: file.p ? `${Translation.tr("File")} · ${file.p}` : Translation.tr("File"),
+            rawValue: file.u,
+            name: file.n,
+            iconName: root.fileSymbols[file.k] ?? "draft",
+            iconType: LauncherSearchResult.IconType.Material,
+            verb: Translation.tr("Open"),
+            execute: () => Qt.openUrlExternally(file.u),
+            actions: [resultComp.createObject(null, {
+                name: Translation.tr("Show in folder"),
+                iconName: "folder_open",
+                iconType: LauncherSearchResult.IconType.Material,
+                execute: () => Quickshell.execDetached(["liminal", "files", "open", "--select", "--", file.u])
+            })]
+        })));
 
         ////////// Launcher actions ////////////
         result = result.concat(launcherActionObjects);

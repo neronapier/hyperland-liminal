@@ -4,6 +4,7 @@ import QtQuick.Dialogs
 import QtQuick.Layouts
 import Quickshell
 import qs.modules.common
+import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.modules.archivos
 import qs.services
@@ -55,13 +56,7 @@ SettingPage {
         return text.charAt(0).toUpperCase() + text.slice(1);
     }
     function size(bytes: real): string {
-        const units = ["B", "KB", "MB", "GB", "TB"];
-        let i = 0;
-        while (bytes >= 1000 && i < 4) {
-            bytes /= 1000;
-            i++;
-        }
-        return `${bytes.toLocaleString(Qt.locale(), "f", i < 3 || bytes >= 100 ? 0 : 1)} ${units[i]}`;
+        return StringUtils.size(bytes);
     }
     function moment(when: date): string {
         const today = new Date();

@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import qs.modules.common
+import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.services
 
@@ -36,13 +37,7 @@ SettingPage {
     readonly property var parts: (usage.result?.parts ?? []).filter(p => p.size > 0).sort((a, b) => b.size - a.size)
 
     function size(bytes: real): string {
-        const units = ["B", "KB", "MB", "GB", "TB"];
-        let i = 0;
-        while (bytes >= 1000 && i < 4) {
-            bytes /= 1000;
-            i++;
-        }
-        return `${bytes.toLocaleString(Qt.locale(), "f", i < 2 || bytes >= 100 ? 0 : 1)} ${units[i]}`;
+        return StringUtils.size(bytes);
     }
     function refresh() {
         status.ask(["liminal", "system", "storage"]);
