@@ -372,6 +372,8 @@ fn every(v: &Value) -> Res<&'static str> {
 fn setup() -> Res<i32> {
     let asked = stdin_json()?;
     let (uuid, password) = (asked["disk"].as_str().unwrap_or_default(), asked["password"].as_str().unwrap_or_default());
+    // restic does it when it reads it from a file, but not when it is typed on another system.
+    let password = password.trim();
     let include = paths(&asked["include"]);
     let every = every(&asked["every"])?;
     if include.is_empty() {
@@ -465,6 +467,14 @@ fn off() -> Res<i32> {
 
 /// Whoever holds it is copying or restoring. It is free again by itself if that process dies.
 fn running_lock() -> Option<fs::File> {
+    // Whoever asks for the state also takes it, for an instant.
+    (0..10).find_map(|n| {
+        std::thread::sleep(Duration::from_millis(if n == 0 { 0 } else { 30 }));
+        try_running_lock()
+    })
+}
+
+fn try_running_lock() -> Option<fs::File> {
     let f = fs::File::create(runtime_file("backup.lock")).ok()?;
     f.try_lock().is_ok().then_some(f)
 }
@@ -472,7 +482,7 @@ fn running_lock() -> Option<fs::File> {
 fn state() -> Value {
     let installed = which("restic").is_some();
     let settings = read_json(&config_file());
-    let running = running_lock().is_none().then(|| read_json(&progress_file()).unwrap_or(json!({"phase": "starting"})));
+    let running = try_running_lock().is_none().then(|| read_json(&progress_file()).unwrap_or(json!({"phase": "starting"})));
     let folders: BTreeMap<&str, PathBuf> = files::user_dirs().into_iter().filter(|d| d.0 != "templates").collect();
     let settings_folders = [config(), data()];
     let Some(s) = settings else {
@@ -530,12 +540,14 @@ impl Drop for Progress {
 
 /// What programs create again by themselves, or is already deleted.
 fn left_out(settings: &Value) -> Vec<String> {
-    let mut all: Vec<PathBuf> = paths(&settings["exclude"]);
-    for d in ["Trash", "containers", "flatpak/repo", "baloo", "gvfs-metadata", "Steam", "lutris/runners"] {
-        all.push(data().join(d));
+    let own =
+        ["Trash", "containers", "flatpak/repo", "baloo", "gvfs-metadata", "Steam", "lutris/runners"].map(|d| data().join(d));
+    let mut all: Vec<String> = paths(&settings["exclude"]).iter().chain(&own).map(|p| literal(&p.to_string_lossy())).collect();
+    // Only where programs keep them: a folder of the user can have the same name.
+    for place in [config(), data()].map(|p| literal(&p.to_string_lossy())) {
+        all.extend(["Cache", "CacheStorage", "Code Cache", "GPUCache"].map(|d| format!("{place}/**/{d}")));
     }
-    let mut all: Vec<String> = all.iter().map(|p| literal(&p.to_string_lossy())).collect();
-    all.extend([".Trash-*", "Cache", "CacheStorage", "Code Cache", "GPUCache", "node_modules", "__pycache__"].map(str::to_owned));
+    all.extend([".Trash-*", "node_modules", "__pycache__"].map(str::to_owned));
     all
 }
 
@@ -544,12 +556,18 @@ fn literal(path: &str) -> String {
     path.chars().flat_map(|c| if "*?[\\".contains(c) { vec!['\\', c] } else { vec![c] }).collect()
 }
 
+/// Seconds since then. If it is in the future, the clock was wrong: what was due would wait for that day.
+fn since(when: &Value) -> i64 {
+    let ago = epoch() - when.as_i64().unwrap_or(0);
+    if ago < 0 { i64::MAX } else { ago }
+}
+
 fn run(scheduled: bool) -> Res<i32> {
     let old = read_json(&state_file()).unwrap_or_default();
     if scheduled {
         let Some(s) = read_json(&config_file()) else { return Ok(0) };
         let wait = EVERY.iter().find(|e| s["every"] == e.0).map_or(86_400, |e| e.1);
-        let ago = |k: &str| epoch() - old[k].as_i64().unwrap_or(0);
+        let ago = |k: &str| since(&old[k]);
         if wait == 0 || ago("when") < wait {
             return Ok(0);
         }
@@ -612,7 +630,7 @@ fn save_state(old: &Value, new: Value) -> Res {
 fn copy(old: &Value) -> Res<Value> {
     let mut progress = Progress::new("starting");
     let copies = Copies::open()?;
-    let include: Vec<PathBuf> = paths(&copies.settings["include"]).into_iter().filter(|p| p.exists()).collect();
+    let (include, gone): (Vec<PathBuf>, Vec<PathBuf>) = paths(&copies.settings["include"]).into_iter().partition(|p| p.exists());
     if include.is_empty() {
         return Err("las carpetas elegidas ya no existen".into());
     }
@@ -639,7 +657,7 @@ fn copy(old: &Value) -> Res<Value> {
         let _ = fs::remove_file(copies.repo.with_file_name(".reserve"));
         let _ = copies.ask(&words(&["unlock"]), |_| {});
         // Deleting old copies is what they are for, but the last ones are never touched.
-        let _ = copies.ask(&words(&["forget", "--group-by", "", "--keep-last", "2"]), |_| {});
+        let _ = copies.ask(&words(&["forget", "--group-by", "host", "--keep-last", "2"]), |_| {});
         // Apart: together with the other one, it does nothing if there was no copy to delete.
         let room = || copies.ask(&words(&["prune", "--max-repack-size", "0"]), |_| {});
         if room().is_ok() {
@@ -656,9 +674,10 @@ fn copy(old: &Value) -> Res<Value> {
         Err(f) if f.code == 3 && !summary.is_null() => f.text.lines().filter(|l| l.contains("error")).count().max(1),
         Err(f) => return Err(f.message(&copies.repo)),
         Ok(()) => 0,
-    };
+    } + gone.len();
     let _ = write_json(&progress_file(), &json!({"phase": "finishing"}));
-    let mut keep = words(&["forget", "--group-by", ""]);
+    // Each computer keeps its own: with the same user and disk, one would delete those of the other.
+    let mut keep = words(&["forget", "--group-by", "host"]);
     keep.extend(words(&[
         "--keep-last",
         "1",
@@ -673,7 +692,7 @@ fn copy(old: &Value) -> Res<Value> {
     ]));
     // Giving back the room takes longer: once a week is enough.
     let pruned = old["pruned"].as_i64().unwrap_or(0);
-    let prune = epoch() - pruned > 7 * 86_400;
+    let prune = since(&old["pruned"]) > 7 * 86_400;
     let mut kept = copies.ask(&keep, |_| {}).is_ok();
     if prune {
         kept &= copies.ask(&words(&["prune"]), |_| {}).is_ok();
@@ -706,7 +725,8 @@ fn list() -> Res<i32> {
             })
         })
         .collect();
-    all.sort_by_key(|s| std::cmp::Reverse(s["when"].as_str().unwrap_or_default().to_owned()));
+    // restic gives them by their time; as text, two time zones would mix.
+    all.reverse();
     answer(&json!(all))
 }
 
@@ -790,6 +810,8 @@ fn bring_back(id: &str, wanted: &[String], to: Option<&Path>) -> Res<(u64, usize
     let (mut files, mut missed) = (0, 0);
     for (parent, names) in &groups {
         let target = match to {
+            // What is there is not of the copy, or is another file with the same name.
+            Some(t) if names.iter().any(|n| fs::symlink_metadata(t.join(n)).is_ok()) => files::free_name(&t.join(tr("Restored"))),
             Some(t) => t.to_owned(),
             None => parent.clone(),
         };
@@ -850,6 +872,19 @@ mod tests {
         assert_eq!(literal("/a/[1] que?*"), "/a/\\[1] que\\?\\*");
         assert!(snapshot("latest").is_ok() && snapshot("0123abcd").is_ok());
         assert!(snapshot("--help").is_err() && snapshot("a:/b").is_err());
+    }
+
+    #[test]
+    fn a_wrong_clock_does_not_stop_the_copies() {
+        assert_eq!((since(&json!(epoch() + 900)), since(&json!(epoch() - 50)) / 60), (i64::MAX, 0));
+        assert!(since(&Value::Null) > 86_400);
+    }
+
+    #[test]
+    fn folders_of_the_user_are_not_caches() {
+        let all = left_out(&json!({"exclude": ["/a/b*"]}));
+        assert!(all.contains(&"/a/b\\*".to_owned()) && !all.contains(&"Cache".to_owned()));
+        assert!(all.iter().any(|p| p.ends_with("/.config/**/Cache") || p.ends_with("/**/Cache")));
     }
 
     #[test]
