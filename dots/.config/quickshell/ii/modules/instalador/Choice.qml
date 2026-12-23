@@ -6,7 +6,7 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 
-/** Drop-down list of `{key, name, detail?, icon?, disabled?}`. Long ones can be searched. */
+/** Drop-down list of `{key, name, detail?, search?, icon?, disabled?}`. Long ones can be searched. */
 AbstractButton {
     id: root
 
@@ -70,7 +70,7 @@ AbstractButton {
         readonly property bool up: below < 260 && root.mapToItem(null, 0, 0).y > below
         y: up ? -height - 4 : root.height + 4
         width: Math.max(root.width, 220)
-        height: Math.min(320, (up ? root.mapToItem(null, 0, 0).y : below) - 16, list.contentHeight + (search.visible ? search.height + 6 : 0) + 2 * padding)
+        height: Math.min(320, (up ? root.mapToItem(null, 0, 0).y : below) - 16, Math.max(36, list.contentHeight) + (search.visible ? search.height + 6 : 0) + 2 * padding)
         margins: 8
         padding: 8
         onAboutToShow: {
@@ -117,7 +117,7 @@ AbstractButton {
                 model: {
                     const words = Setup.plain(search.text).split(/\s+/).filter(w => w);
                     return words.length === 0 ? root.options : root.options.filter(o => {
-                        const text = Setup.plain(`${o.name} ${o.detail ?? ""}`);
+                        const text = Setup.plain(`${o.name} ${o.detail ?? ""} ${o.search ?? ""}`);
                         return words.every(w => text.includes(w));
                     });
                 }

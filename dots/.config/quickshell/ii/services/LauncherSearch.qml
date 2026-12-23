@@ -306,7 +306,7 @@ Singleton {
                 Qt.openUrlExternally(url);
             }
         });
-        const launcherActionObjects = root.allActions.map(action => {
+        const launcherActionObjects = root.allActions.filter(a => a.action !== "konachanwallpaper" || Config.options.policies.weeb === 1).map(action => {
             const actionString = `${Config.options.search.prefix.action}${action.action}`;
             if (actionString.startsWith(root.query) || root.query.startsWith(actionString)) {
                 return resultComp.createObject(null, {

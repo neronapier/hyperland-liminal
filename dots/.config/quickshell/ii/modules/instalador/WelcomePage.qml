@@ -10,6 +10,7 @@ ColumnLayout {
 
     readonly property bool usable: Setup.info !== null && Setup.info.uefi && Setup.disks.some(d => !d.blocked)
     readonly property bool canNext: root.usable
+    readonly property bool secureBoot: Setup.info?.secureBoot ?? false
     readonly property var notices: {
         const i = Setup.info;
         if (!i)
@@ -58,12 +59,15 @@ ColumnLayout {
         wrapMode: Text.Wrap
     }
     Illustration {
+        id: drawing
+        visible: root.notices.length + (root.secureBoot ? 2 : 0) < 4 // What it says matters more
         Layout.alignment: Qt.AlignHCenter
         Layout.topMargin: 24
         Layout.bottomMargin: 24
     }
     Choice {
         id: language
+        Layout.topMargin: drawing.visible ? 0 : 24
         Layout.alignment: Qt.AlignHCenter
         Layout.preferredWidth: 480
         symbol: "translate"
@@ -81,6 +85,43 @@ ColumnLayout {
         Layout.fillWidth: false
         spacing: 8
 
+        Rectangle {
+            Layout.fillWidth: true
+            visible: root.secureBoot
+            implicitHeight: secure.implicitHeight + 24
+            radius: Appearance.rounding.normal
+            color: Appearance.colors.colTertiaryContainer
+            RowLayout {
+                id: secure
+                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 16 }
+                spacing: 14
+                MaterialSymbol {
+                    Layout.alignment: Qt.AlignTop
+                    text: "lock"
+                    fill: 1
+                    iconSize: 24
+                    color: Appearance.colors.colOnTertiaryContainer
+                }
+                ColumnLayout {
+                    spacing: 3
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: Translation.tr("Turn off Secure Boot before starting Liminal OS")
+                        color: Appearance.colors.colOnTertiaryContainer
+                        font.weight: Font.Medium
+                        wrapMode: Text.Wrap
+                    }
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: Translation.tr("With it on, this computer only starts signed systems, and Liminal OS is not signed. Restart, enter the settings of the board (usually with Del or F2), look for «Secure Boot» and turn it off. If Windows uses BitLocker, save its recovery key first.")
+                        color: Appearance.colors.colOnTertiaryContainer
+                        font.pixelSize: Appearance.font.pixelSize.smallie
+                        lineHeight: 1.1
+                        wrapMode: Text.Wrap
+                    }
+                }
+            }
+        }
         Repeater {
             model: root.notices
             delegate: RowLayout {
@@ -119,7 +160,7 @@ ColumnLayout {
         Hint {
             Layout.alignment: Qt.AlignHCenter
             Layout.fillWidth: false
-            visible: Setup.info !== null && Setup.infoError === "" && root.notices.length === 0
+            visible: Setup.info !== null && Setup.infoError === "" && root.notices.length === 0 && !root.secureBoot
             kind: "ok"
             text: Translation.tr("This computer is ready to install Liminal OS.")
         }

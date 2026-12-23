@@ -96,7 +96,7 @@ pub const COMMANDS: &[Command] = &[
         about: "Instala, pidiendo permiso; un suceso JSON por línea",
         options: INSTALL,
         needs: &["pkexec"],
-        run: |a| change("root-install", &a),
+        run: |a| change("install-packages", &a),
         ..Command::BASE
     },
     Command {
@@ -104,35 +104,35 @@ pub const COMMANDS: &[Command] = &[
         args: "<paquete...>",
         about: "Quita programas y lo que solo usaban ellos",
         options: UPDATE,
-        run: |a| change("root-remove", &a),
+        run: |a| change("remove-packages", &a),
         ..Command::BASE
     },
     Command {
         name: "apps update",
         about: "Actualiza todo el sistema",
         options: UPDATE,
-        run: |a| change("root-update", &a),
+        run: |a| change("update-system", &a),
         ..Command::BASE
     },
     Command {
         name: "apps repair",
         about: "Termina una operación que se cortó a medias",
         options: UPDATE,
-        run: |a| change("root-repair", &a),
+        run: |a| change("repair-system", &a),
         ..Command::BASE
     },
     Command {
         name: "apps restore",
         args: "<copia>",
         about: "Vuelve a una copia del sistema",
-        run: |a| change("root-restore", &a),
+        run: |a| change("restore-copy", &a),
         ..Command::BASE
     },
     Command {
         name: "apps forget",
         args: "<copia>",
         about: "Borra una copia del sistema",
-        run: |a| change("root-forget", &a),
+        run: |a| change("forget-copy", &a),
         ..Command::BASE
     },
     Command { name: "apps watch", about: "Sigue la operación en marcha", run: |_| follow(), ..Command::BASE },
@@ -150,50 +150,6 @@ pub const COMMANDS: &[Command] = &[
             (Ok(q), Ok(n)) => send(&format!("answer {q} {n}")),
             _ => Err("la pregunta y la opción son números".into()),
         },
-        ..Command::BASE
-    },
-    Command {
-        name: "root-install",
-        args: "<paquete...>",
-        about: "Como «apps install», ya con permisos",
-        options: INSTALL,
-        run: |a| root::packages("install", &a),
-        ..Command::BASE
-    },
-    Command {
-        name: "root-remove",
-        args: "<paquete...>",
-        about: "Como «apps remove», ya con permisos",
-        options: UPDATE,
-        run: |a| root::packages("remove", &a),
-        ..Command::BASE
-    },
-    Command {
-        name: "root-update",
-        about: "Como «apps update», ya con permisos",
-        options: UPDATE,
-        run: |a| root::packages("update", &a),
-        ..Command::BASE
-    },
-    Command {
-        name: "root-repair",
-        about: "Como «apps repair», ya con permisos",
-        options: UPDATE,
-        run: |a| root::packages("repair", &a),
-        ..Command::BASE
-    },
-    Command {
-        name: "root-restore",
-        args: "<copia>",
-        about: "Como «apps restore», ya con permisos",
-        run: |a| root::on_copy("restore", &a),
-        ..Command::BASE
-    },
-    Command {
-        name: "root-forget",
-        args: "<copia>",
-        about: "Como «apps forget», ya con permisos",
-        run: |a| root::on_copy("forget", &a),
         ..Command::BASE
     },
     Command {
@@ -381,6 +337,10 @@ fn leftovers(dir: &Path, to: &mut Vec<String>) {
     }
 }
 
+const ADMIN: &str = "/usr/lib/liminal/liminal-admin";
+/// What it answers when there is already another operation.
+const RUNNING: i32 = 3;
+
 fn say_error(code: &str, text: &str) -> Res<i32> {
     println!("{}", json!({ "error": text, "code": code, "copy": "" }));
     Ok(1)
@@ -397,7 +357,7 @@ fn change(command: &'static str, a: &crate::cli::Args) -> Res<i32> {
         return say_error("running", "ya hay otra operación en marcha");
     }
     let mut c = process::Command::new("pkexec");
-    c.args(["/usr/bin/liminal", command]);
+    c.args([ADMIN, command]);
     for o in ["--update", "--multilib", "--no-copy"] {
         if a.has(o) && (a.flag(o) || (o == "--update" && a.flag("--multilib"))) {
             c.arg(o);
@@ -408,10 +368,10 @@ fn change(command: &'static str, a: &crate::cli::Args) -> Res<i32> {
     let done = c.output().map_err(|e| format!("pkexec: {e}"))?;
     match done.status.code() {
         Some(0) => follow(),
-        Some(root::RUNNING) => say_error("running", "ya hay otra operación en marcha"),
-        Some(126) => say_error("dismissed", "no se ha dado permiso"),
-        Some(127) => say_error("denied", "no se ha podido pedir permiso"),
-        _ => say_error("other", String::from_utf8_lossy(&done.stderr).trim()),
+        Some(RUNNING) => say_error("running", "ya hay otra operación en marcha"),
+        Some(126) => say_error("dismissed", "no se ha dado permiso").map(|_| 126),
+        Some(127) => say_error("denied", "no se ha podido pedir permiso").map(|_| 126),
+        _ => say_error("other", String::from_utf8_lossy(&done.stderr).trim().trim_start_matches("liminal-admin: ")),
     }
 }
 

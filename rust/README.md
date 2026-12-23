@@ -58,9 +58,10 @@ a su biblioteca: si una actualización trae una libalpm nueva, `liminal` sigue a
 | `apps cancel` · `apps answer <pregunta> <opción>` | cancela (solo hasta que acaba la descarga) · responde |
 | `apps explore`, `search`, `show`, `installed`, `updates`, `plan`, `status` | consultas, sin permisos; un objeto JSON |
 
-Las que cambian algo se lanzan **como el usuario**: piden permiso con polkit (`pkexec`, acciones `os.liminal.apps.*`) y no necesitan
-terminal. Esperan hasta el final y escriben un objeto JSON por línea. Un programa que ya es root usa `liminal root-install …`, que
-empieza la operación y vuelve enseguida, y la sigue con `apps watch`. Solo se admiten nombres de paquete, nunca opciones de pacman.
+Las que cambian algo se lanzan **como el usuario**: piden permiso con polkit (`pkexec`, acciones `os.liminal.*`, a través de `liminal-admin`) y no necesitan
+terminal. Esperan hasta el final y escriben un objeto JSON por línea. Un programa que ya es root usa
+`/usr/lib/liminal/liminal-admin install-packages [--update] [--multilib] [--no-copy] -- <paquete…>`, que empieza la operación y vuelve
+enseguida (código 3 si ya hay otra), y la sigue con `liminal apps watch`. Solo se admiten nombres de paquete, nunca opciones de pacman.
 
 El trabajo lo hace el servicio `liminal-apps`, que no se corta al cerrar la ventana ni la sesión. Solo hay uno a la vez.
 
@@ -78,7 +79,7 @@ El trabajo lo hace el servicio `liminal-apps`, que no se corta al cerrar la vent
 {"answered":1}
 {"log":"…"}                                               // avisos de pacman, en inglés
 {"done":true,"copy":"20261222-203231","pacnew":[],"reboot":["kernel"],"hooks":false}  // código de salida 0; "nothing": no había nada que hacer
-{"error":"…","code":"network","copy":""}                  // código de salida 1
+{"error":"…","code":"network","copy":""}                  // código de salida 1; 126 si no se dio permiso
 ```
 
 `reboot`: `kernel`, `driver`, `system` o `restore`. `code`: `running` (hay otra operación), `dismissed` (el usuario cerró la petición de

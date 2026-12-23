@@ -1,0 +1,248 @@
+//! What the settings window has to do as root and no service of the system offers. It runs through
+//! `pkexec`, with one polkit action for each order (packages/liminal/os.liminal.policy). It takes no
+//! paths and no commands: only the values listed here, and it checks them again.
+use std::{fs, io::Read, os::unix::fs::chown, path::Path, process::Command};
+
+const AUTOLOGIN: &str = "/etc/sddm.conf.d/autologin.conf";
+const LID: &str = "/etc/systemd/logind.conf.d/60-liminal.conf";
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let done = match args[..] {
+        ["autologin", user] => autologin(user),
+        ["lid", action] => lid(action),
+        ["clean-packages"] => clean_packages(),
+        ["add-user", account, name, kind @ ("admin" | "standard")] => add_user(account, name, kind == "admin"),
+        ["install-packages", ref rest @ ..] => work("install", rest),
+        ["remove-packages", ref rest @ ..] => work("remove", rest),
+        ["update-system", ref rest @ ..] => work("update", rest),
+        ["repair-system", ref rest @ ..] => work("repair", rest),
+        ["restore-copy", id] => work("restore", &[id]),
+        ["forget-copy", id] => work("forget", &[id]),
+        _ => Err("orden no válida".into()),
+    };
+    if let Err(e) = done {
+        eprintln!("liminal-admin: {e}");
+        std::process::exit(1);
+    }
+}
+
+/// `-` for nobody.
+fn autologin(user: &str) -> Result<(), String> {
+    if user == "-" {
+        return match fs::remove_file(AUTOLOGIN) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{AUTOLOGIN}: {e}")),
+            _ => Ok(()),
+        };
+    }
+    let accounts = fs::read_to_string("/etc/passwd").map_err(|e| format!("/etc/passwd: {e}"))?;
+    if !is_person(&accounts, user) {
+        return Err(format!("no existe la cuenta {user}"));
+    }
+    write(AUTOLOGIN, &format!("[Autologin]\nUser={user}\nSession=hyprland\n"))
+}
+
+/// Creates an account with what Umbra needs (groups and shell); its desktop is copied the first time
+/// it logs in. The password comes already encrypted through the standard input.
+fn add_user(account: &str, name: &str, admin: bool) -> Result<(), String> {
+    let mut hash = String::new();
+    std::io::stdin().take(1024).read_to_string(&mut hash).map_err(|e| format!("entrada: {e}"))?;
+    let hash = hash.trim();
+    if !valid_account(account) || !valid_name(name) || !valid_hash(hash) {
+        return Err("los datos de la cuenta no son válidos".into());
+    }
+    let home = format!("/home/{account}");
+    if Path::new(&home).exists() {
+        return Err(format!("ya existe la carpeta {home}: elige otro nombre de cuenta"));
+    }
+    let groups = if admin { "wheel,video,input,i2c" } else { "video,input,i2c" };
+    run("/usr/bin/useradd", &["-m", "-d", &home, "-c", name, "-s", "/usr/bin/fish", "-G", groups, account])?;
+    let ready = run("/usr/bin/usermod", &["-p", hash, account]);
+    if ready.is_err() {
+        let _ = run("/usr/bin/userdel", &["-r", account]);
+    }
+    ready
+}
+
+fn valid_account(name: &str) -> bool {
+    let first = name.starts_with(|c: char| c.is_ascii_lowercase() || c == '_');
+    first && name.len() <= 32 && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "_-".contains(c))
+}
+
+fn valid_name(name: &str) -> bool {
+    !name.trim().is_empty() && name.chars().count() <= 80 && !name.contains([':', ',', '=']) && !name.contains(char::is_control)
+}
+
+fn valid_hash(hash: &str) -> bool {
+    hash.starts_with("$y$") && hash.chars().all(|c| c.is_ascii_alphanumeric() || "$./".contains(c))
+}
+
+/// An account of a person: neither root nor those of the services.
+fn is_person(accounts: &str, user: &str) -> bool {
+    accounts.lines().any(|l| {
+        let f: Vec<&str> = l.split(':').collect();
+        f.len() == 7 && f[0] == user && f[2].parse().is_ok_and(|id: u32| (1000..60_000).contains(&id))
+    })
+}
+
+fn lid(action: &str) -> Result<(), String> {
+    if !["suspend", "lock", "ignore"].contains(&action) {
+        return Err(format!("valor no válido: {action}"));
+    }
+    // With an external screen the default is still to do nothing.
+    write(LID, &format!("[Login]\nHandleLidSwitch={action}\nHandleLidSwitchExternalPower={action}\n"))?;
+    run("/usr/bin/systemctl", &["reload", "systemd-logind.service"])
+}
+
+/// Leaves the installed version of each package, to be able to repair it, and removes the rest.
+fn clean_packages() -> Result<(), String> {
+    run("/usr/bin/paccache", &["-r", "-k", "1"])?;
+    run("/usr/bin/paccache", &["-r", "-u", "-k", "0"])
+}
+
+/// Folder that `liminal apps` reads (rust/src/commands/apps).
+const RUN: &str = "/run/liminal/apps";
+const UNIT: &str = "liminal-apps.service";
+/// Exit code when there is already another operation.
+const RUNNING: i32 = 3;
+
+/// Starts `liminal root-work` as a service and returns at once. It can't be done here: it takes minutes, and it has to go on if
+/// the window or the session is closed.
+fn work(kind: &str, given: &[&str]) -> Result<(), String> {
+    let (options, what) = order(kind, given)?;
+    let error = |e: std::io::Error| format!("{RUN}: {e}");
+    fs::create_dir_all(RUN).map_err(error)?;
+    let turn = fs::File::create(format!("{RUN}/lock")).map_err(error)?;
+    let state = Command::new("/usr/bin/systemctl").args(["show", "--property=ActiveState", "--value", UNIT]).output();
+    let state = state.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned()).unwrap_or_default();
+    if turn.try_lock().is_err() || !["inactive", "failed"].contains(&state.as_str()) {
+        std::process::exit(RUNNING);
+    }
+    // Only who asks for it can answer its questions or cancel it.
+    let owner = std::env::var("PKEXEC_UID").or_else(|_| std::env::var("SUDO_UID")).ok().and_then(|u| u.parse().ok()).unwrap_or(0);
+    let control = format!("{RUN}/control");
+    let _ = fs::remove_file(&control);
+    run("/usr/bin/mkfifo", &["-m", "600", &control])?;
+    chown(&control, Some(owner), None).map_err(error)?;
+    // A new file, so that whoever is still reading the previous one does not mix them. The names have no quotes to escape.
+    let names: Vec<String> = what.iter().map(|p| format!("\"{p}\"")).collect();
+    let update = options.contains(&"--update");
+    write(&format!("{RUN}/events"), &format!("{{\"job\":\"{kind}\",\"packages\":[{}],\"update\":{update}}}\n", names.join(",")))?;
+    // Turning the computer off waits for it to end, and only it decides when to stop pacman.
+    let service = "--quiet --collect --service-type=exec --description=Liminal-OS-packages -p KillMode=mixed -p TimeoutStopSec=1h -p PrivateMounts=yes -p OOMScoreAdjust=-500 --unit";
+    let mut args: Vec<&str> = service.split(' ').collect();
+    args.extend([UNIT, "--", "/usr/bin/liminal", "root-work"]);
+    args.extend(options);
+    args.extend(["--", kind]);
+    args.extend(what);
+    run("/usr/bin/systemd-run", &args)
+}
+
+type Order<'a> = (Vec<&'a str>, Vec<&'a str>);
+
+/// Separates the options from the names, and refuses anything else.
+fn order<'a>(kind: &str, given: &[&'a str]) -> Result<Order<'a>, String> {
+    let split = given.iter().position(|a| *a == "--").unwrap_or(given.iter().take_while(|a| a.starts_with("--")).count());
+    let (options, what) = given.split_at(split);
+    let what: Vec<&str> = what.iter().copied().skip_while(|a| *a == "--").collect();
+    let known: &[&str] = match kind {
+        "install" => &["--update", "--multilib", "--no-copy"],
+        "restore" | "forget" => &[],
+        _ => &["--no-copy"],
+    };
+    if let Some(bad) = options.iter().find(|o| !known.contains(o)) {
+        return Err(format!("opción no válida: {bad:?}"));
+    }
+    let (least, most) = match kind {
+        "install" | "remove" => (1, 200),
+        "restore" | "forget" => (1, 1),
+        _ => (0, 0),
+    };
+    if !(least..=most).contains(&what.len()) {
+        return Err("número de argumentos no válido".into());
+    }
+    let valid = if most == 1 { valid_copy } else { valid_package };
+    if let Some(bad) = what.iter().find(|w| !valid(w)) {
+        return Err(format!("nombre no válido: {bad:?}"));
+    }
+    Ok((options.to_vec(), what))
+}
+
+fn valid_package(name: &str) -> bool {
+    let fits = |b: u8| b.is_ascii_alphanumeric() || b"@._+-".contains(&b);
+    (1..=128).contains(&name.len()) && name.bytes().all(fits) && !name.starts_with(['-', '.'])
+}
+
+/// `20261222-203231`
+fn valid_copy(id: &str) -> bool {
+    id.len() == 15 && id.bytes().enumerate().all(|(i, b)| if i == 8 { b == b'-' } else { b.is_ascii_digit() })
+}
+
+fn run(program: &str, args: &[&str]) -> Result<(), String> {
+    let mut c = Command::new(program);
+    c.args(args).env_clear().env("PATH", "/usr/bin").env("LC_ALL", "C.UTF-8");
+    match c.output() {
+        Ok(o) if o.status.success() => Ok(()),
+        Ok(o) => Err(format!("{program}: {}", String::from_utf8_lossy(&o.stderr).trim())),
+        Err(e) => Err(format!("{program}: {e}")),
+    }
+}
+
+fn write(path: &str, text: &str) -> Result<(), String> {
+    let path = Path::new(path);
+    let error = |e: std::io::Error| format!("{}: {e}", path.display());
+    if let Some(d) = path.parent() {
+        fs::create_dir_all(d).map_err(error)?;
+    }
+    let new = path.with_extension("new");
+    fs::write(&new, text).and_then(|()| fs::rename(&new, path)).map_err(error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn data_of_a_new_account() {
+        assert!(valid_account("perez") && valid_account("_a-1"));
+        for bad in ["", "-r", "Perez", "pérez", "a b", "a:b", "../a", "a\nb"] {
+            assert!(!valid_account(bad), "{bad}");
+        }
+        assert!(valid_name("Pérez Ñuñez 'Juan' $x") && !valid_name("a:b") && !valid_name("a\nb") && !valid_name(" "));
+        assert!(valid_hash("$y$j9T$abc./$X") && !valid_hash("") && !valid_hash("*") && !valid_hash("$y$a:b"));
+    }
+
+    #[test]
+    fn orders_about_packages() {
+        assert_eq!(
+            order("install", &["--update", "--", "vlc", "qt6-5compat"]),
+            Ok((vec!["--update"], vec!["vlc", "qt6-5compat"]))
+        );
+        assert_eq!(order("update", &["--"]), Ok((vec![], vec![])));
+        assert_eq!(order("restore", &["20261222-203231"]).map(|o| o.1.len()), Ok(1));
+        let bad: [(&str, &[&str]); 9] = [
+            ("install", &[]),
+            ("install", &["--root=/x", "vlc"]),
+            ("install", &["vlc", "--overwrite"]),
+            ("install", &["--", "-Rdd"]),
+            ("install", &["a\"b"]),
+            ("remove", &["--update", "vlc"]),
+            ("update", &["vlc"]),
+            ("restore", &["../../etc"]),
+            ("restore", &["20261222-203231", "vlc"]),
+        ];
+        for (kind, given) in bad {
+            assert!(order(kind, given).is_err(), "{kind} {given:?}");
+        }
+    }
+
+    #[test]
+    fn only_people() {
+        let all = "root:x:0:0::/root:/bin/bash\nsddm:x:968:968::/:/bin/false\nalberto:x:1000:1000:Gonzales Alberto:/home/alberto:/usr/bin/fish\nnobody:x:65534:65534::/:/bin/false";
+        assert!(is_person(all, "alberto"));
+        for bad in ["root", "sddm", "nobody", "", "alberto\nUser=root", "albert"] {
+            assert!(!is_person(all, bad), "{bad}");
+        }
+    }
+}
