@@ -2052,6 +2052,8 @@
   "Scanned page": "Scanned page",
   "Start copying": "Start copying",
   "You need %1, which is not installed.": "You need %1, which is not installed.",
+  "No program opens “%1”.": "No program opens “%1”.",
+  "Get %1": "Get %1",
   "MMMM d, yyyy": "MMMM d, yyyy",
   "The interface of Umbra has changed with the system. Log out and back in to use it. What you have modified is kept.": "The interface of Umbra has changed with the system. Log out and back in to use it. What you have modified is kept.",
   "You are up to date": "You are up to date",

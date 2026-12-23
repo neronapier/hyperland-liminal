@@ -41,6 +41,7 @@ pub const COMMANDS: &[Command] = &[
         options: &[
             flag(&["-s", "--select"], "muestra los archivos seleccionados en su carpeta, sin entrar en ninguna"),
             flag(&["-p", "--properties"], "muestra sus propiedades"),
+            flag(&["-w", "--with"], "pregunta con qué programa se abren"),
         ],
         needs: &["qs"],
         notify: true,
@@ -159,6 +160,7 @@ pub fn user_dir(key: &str) -> Option<PathBuf> {
 fn open(a: Args) -> Res<i32> {
     let how = match () {
         () if a.flag("--properties") => window::Place::Properties,
+        () if a.flag("--with") => window::Place::Choose,
         () if a.flag("--select") => window::Place::Select,
         () => window::Place::Open,
     };

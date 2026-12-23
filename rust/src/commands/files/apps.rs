@@ -95,6 +95,9 @@ fn languages() -> Vec<String> {
     vec![full, short]
 }
 
+/// It opens this same program to ask which one to use: here, it would never end.
+const CHOOSER: &str = "liminal-abrir.desktop";
+
 /// Files with the choices of the user, of the administrator and of the distribution, most important first.
 fn choices() -> Vec<PathBuf> {
     let desktops = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_lowercase();
@@ -156,7 +159,7 @@ impl Apps {
         let first = mime::database().canonical(t).to_owned();
         let add = |out: &mut Vec<&'a App>, a: &'a App, t: &str| {
             let removed = [t, &first].iter().any(|t| self.removed.get(*t).is_some_and(|r| r.contains(&a.id)));
-            if !removed && !out.iter().any(|o| o.id == a.id) {
+            if !removed && a.id != CHOOSER && !out.iter().any(|o| o.id == a.id) {
                 out.push(a);
             }
         };

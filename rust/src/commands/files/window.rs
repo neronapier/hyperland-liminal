@@ -16,6 +16,8 @@ pub enum Place {
     Folder,
     Select,
     Properties,
+    /// Asks which program opens them.
+    Choose,
 }
 
 /// What each window has to show: a folder and what to select in it.
@@ -31,8 +33,11 @@ fn plan(uris: &[String], how: Place) -> Vec<Value> {
             None => out.push((dir, item.into_iter().collect())),
         }
     }
-    let props = how == Place::Properties;
-    out.into_iter().map(|(d, s)| json!({ "uri": uri::of(&d), "select": s, "properties": props })).collect()
+    out.into_iter()
+        .map(|(d, s)| {
+            json!({ "uri": uri::of(&d), "select": s, "properties": how == Place::Properties, "choose": how == Place::Choose })
+        })
+        .collect()
 }
 
 pub fn open(uris: &[String], how: Place) -> Res {
@@ -87,8 +92,13 @@ mod tests {
         let uris = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let v = plan(&uris(&["file:///usr/a%20b", "/usr/c", "/etc/x"]), Place::Select);
         assert_eq!(v.len(), 2);
-        assert_eq!(v[0], json!({ "uri": "file:///usr", "select": ["file:///usr/a%20b", "file:///usr/c"], "properties": false }));
+        assert_eq!(
+            v[0],
+            json!({ "uri": "file:///usr", "select": ["file:///usr/a%20b", "file:///usr/c"], "properties": false, "choose": false })
+        );
         let v = plan(&uris(&["/usr/../etc/"]), Place::Open);
-        assert_eq!(v[0], json!({ "uri": "file:///etc", "select": [], "properties": false }));
+        assert_eq!(v[0], json!({ "uri": "file:///etc", "select": [], "properties": false, "choose": false }));
+        let v = plan(&uris(&["/usr/a.docx"]), Place::Choose);
+        assert_eq!(v[0], json!({ "uri": "file:///usr", "select": ["file:///usr/a.docx"], "properties": false, "choose": true }));
     }
 }

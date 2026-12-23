@@ -2157,6 +2157,8 @@
   "Scanned page": "Escaneo",
   "Start copying": "Empezar a copiar",
   "You need %1, which is not installed.": "Hace falta %1, que no está instalado.",
+  "No program opens “%1”.": "Ningún programa abre «%1».",
+  "Get %1": "Instalar %1",
   "MMMM d, yyyy": "d 'de' MMMM 'de' yyyy",
   "The interface of Umbra has changed with the system. Log out and back in to use it. What you have modified is kept.": "La interfaz de Umbra ha cambiado con el sistema. Cierra la sesión y vuelve a entrar para usarla. Lo que hayas modificado se conserva.",
   "You are up to date": "Estás al día",

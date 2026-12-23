@@ -19,12 +19,13 @@ FilesDialog {
     property string chosen: programs.best[0]?.id ?? ""
     wide: 440
     title: Translation.tr("Open with")
-    text: (note !== "" ? note : about) + (missing !== "" ? " " + Translation.tr("You need %1, which is not installed.").arg(missing) : "")
+    text: (note !== "" ? note : programs.best.length > 0 ? about : Translation.tr("No program opens “%1”.").arg(about)) + (missing ? " " + Translation.tr("You need %1, which is not installed.").arg(missing.name) : "")
 
     /** What usually opens these files, when there is nothing for them. */
-    readonly property string missing: programs.best.length > 0 ? ""
-        : /officedocument|opendocument|msword|ms-excel|ms-powerpoint/.test(programs.mime ?? "") ? "LibreOffice"
-        : /epub|mobipocket/.test(programs.mime ?? "") ? "Foliate" : ""
+    readonly property var missing: programs.best.length > 0 ? null
+        : /officedocument|opendocument|msword|ms-excel|ms-powerpoint|rtf/.test(programs.mime ?? "") ? { name: "LibreOffice", package: "libreoffice-fresh" }
+        : /epub|mobipocket/.test(programs.mime ?? "") ? { name: "Foliate", package: "foliate" }
+        : /bittorrent/.test(programs.mime ?? "") ? { name: "qBittorrent", package: "qbittorrent" } : null
 
     readonly property var shown: {
         const plain = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -125,7 +126,16 @@ FilesDialog {
     }
     buttons: [
         FilesDialogButton {
+            visible: root.missing !== null
             main: true
+            buttonText: Translation.tr("Get %1").arg(root.missing?.name ?? "")
+            onClicked: {
+                Quickshell.execDetached(["liminal", "apps", "open", "package/" + root.missing.package]);
+                root.close();
+            }
+        },
+        FilesDialogButton {
+            main: root.missing === null
             enabled: root.chosen !== ""
             buttonText: Translation.tr("Open")
             onClicked: root.accept()
