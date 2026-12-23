@@ -79,7 +79,12 @@ impl Group {
 }
 
 pub fn wanted(a: &Answers) -> bool {
-    a.nvidia || a.games || !a.packages.is_empty()
+    a.nvidia || a.games || !a.packages.is_empty() || (east_asian(&a.locale) && data::online())
+}
+
+/// The letters in the image are enough to read a website, not to live with them every day.
+fn east_asian(locale: &str) -> bool {
+    ["ja", "ko", "zh"].iter().any(|l| locale.split(['_', '.']).next() == Some(l))
 }
 
 /// The driver of NVIDIA, only if there is a card for it: without one, it would leave the others without theirs.
@@ -95,6 +100,9 @@ fn packages(a: &Answers, found: &[Card]) -> Vec<String> {
     }
     if a.games {
         v.extend(cards::game_packages(found, driver(a, found)));
+    }
+    if east_asian(&a.locale) {
+        v.push("noto-fonts-cjk".to_owned());
     }
     let chosen = GROUPS.iter().filter(|g| a.packages.iter().any(|p| p == g.key));
     v.extend(chosen.flat_map(|g| g.packages).map(|p| p.to_string()));
@@ -220,6 +228,12 @@ fn multilib() -> Res {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn letters() {
+        assert!(["ja_JP.UTF-8", "ko_KR.UTF-8", "zh_CN.UTF-8", "zh_TW.UTF-8"].into_iter().all(east_asian));
+        assert!(!["es_PE.UTF-8", "zu_ZA.UTF-8", "jam_JM.UTF-8", ""].into_iter().any(east_asian));
+    }
     use crate::answers::tests::sample;
 
     #[test]

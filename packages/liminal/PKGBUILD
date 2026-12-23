@@ -81,6 +81,9 @@ package() {
   cp -r --no-preserve=ownership "$_repo/dots" "$share/"
   cp -r --no-preserve=ownership "$_repo"/dots-extra/{emacs,fcitx5,fontsets,swaylock} "$share/dots-extra/"
   chmod -R u=rwX,go=rX "$share"
+  # «liminal update --if-new» compara esta huella para saber si los archivos del usuario se han quedado atrás.
+  ( cd "$share"; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1 > "$srcdir/build" )
+  install -Dm644 "$srcdir/build" -t "$share/"
   install -Dm644 "$_repo/packages/liminal/60-liminal-nerd-font.conf" -t "$pkgdir/usr/share/fontconfig/conf.avail/"
   install -d "$pkgdir/usr/share/fontconfig/conf.default"
   ln -s ../conf.avail/60-liminal-nerd-font.conf "$pkgdir/usr/share/fontconfig/conf.default/"
