@@ -1,12 +1,14 @@
 import QtQuick
 import Quickshell.Io
+import qs.modules.common
 import qs.modules.common.models.hyprland
 import qs.services
 
 QuickToggleModel {
     id: root
     name: Translation.tr("Game mode")
-    toggled: !confOpt.value
+    // Reducing motion also turns the animations off, but nothing else
+    toggled: !confOpt.value && !(Config.options.appearance.reduceMotion && blurOpt.value)
     icon: "gamepad"
 
     mainAction: () => {
@@ -33,12 +35,17 @@ QuickToggleModel {
                 "decoration:rounding", //
                 "general:allow_tearing", //
             ]);
+            if (Config.options.appearance.reduceMotion) HyprlandConfig.set("animations:enabled", "false");
         }
     }
 
     HyprlandConfigOption {
         id: confOpt
         key: "animations:enabled"
+    }
+    HyprlandConfigOption {
+        id: blurOpt
+        key: "decoration:blur:enabled"
     }
 
     tooltipText: Translation.tr("Game mode")

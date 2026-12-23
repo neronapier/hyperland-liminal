@@ -237,7 +237,7 @@ LockScreen {
 
         WText {
             Layout.alignment: Qt.AlignHCenter
-            text: SystemInfo.username
+            text: SystemInfo.displayName
             color: Looks.darkColors.fg
             font.pixelSize: 26
             font.weight: Looks.font.weight.strong

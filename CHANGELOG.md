@@ -82,6 +82,11 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - Al iniciar la sesión ya no se ve un instante en inglés, y el puntero espera a que esté la barra.
 - Una cuenta con el fondo o los colores dañados ya no impide que entren las demás.
 - Si la interfaz se cierra por un fallo, vuelve a abrirse sola en un momento, también con la pantalla bloqueada.
+- El chat de IA ya no mezcla dos respuestas y entiende las herramientas de los modelos en formato OpenAI y de Ollama.
+- El selector de fondos enseña también los vídeos, y sus miniaturas son correctas con la pantalla escalada.
+- Los errores salen en el idioma de la interfaz y sin mensajes internos.
+- La pantalla de bloqueo dice tu nombre, no el de la cuenta.
+- «Reducir el movimiento» ya no aparece como Modo juego encendido.
 - El aviso de contraseña dice de qué administrador es y, si hay varios, deja elegir otro.
 
 - En un equipo lento, una letra de la contraseña ya no se escribe dos veces en la pantalla de bloqueo ni al iniciar la sesión.

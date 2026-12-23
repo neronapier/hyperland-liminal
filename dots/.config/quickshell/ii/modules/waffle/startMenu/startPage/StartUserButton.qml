@@ -27,7 +27,7 @@ WBorderlessButton {
             }
             WText {
                 Layout.alignment: Qt.AlignVCenter
-                text: SystemInfo.username
+                text: SystemInfo.displayName
             }
         }
     }
@@ -38,7 +38,7 @@ WBorderlessButton {
 
     WToolTip {
         extraVisibleCondition: !userMenu.visible
-        text: SystemInfo.username
+        text: SystemInfo.displayName
     }
 
     Popup {
@@ -112,7 +112,7 @@ WBorderlessButton {
                             Layout.alignment: Qt.AlignVCenter
                             spacing: 2
                             WText {
-                                text: SystemInfo.username
+                                text: SystemInfo.displayName
                                 font.pixelSize: Looks.font.pixelSize.larger
                                 font.weight: Looks.font.weight.strong
                             }

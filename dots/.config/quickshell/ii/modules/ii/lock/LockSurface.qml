@@ -294,7 +294,7 @@ MouseArea {
         IconAndTextPair {
             Layout.leftMargin: 8
             icon: "account_circle"
-            text: SystemInfo.username
+            text: SystemInfo.displayName
         }
 
         // Keyboard layout (Xkb)

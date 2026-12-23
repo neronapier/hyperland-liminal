@@ -55,6 +55,7 @@ SettingPage {
     }
 
     function lengthText(seconds: real): string {
+        if (seconds < 60) return `${Math.round(seconds)} s`;
         const m = Math.round(seconds / 60);
         return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`;
     }
