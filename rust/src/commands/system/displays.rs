@@ -283,7 +283,12 @@ fn apply(new: &[Screen]) -> Res {
 fn undo() -> Res {
     let trial = runtime_file("displays.json");
     let Some(t) = read_json(&trial) else { return Ok(()) };
-    let done = read_all(&t["before"]).and_then(|b| apply(&b));
+    // One of them may have been unplugged meanwhile: the others go back all the same.
+    let now = all();
+    let before = items(&t["before"]).filter(|b| now.iter().any(|m| m["name"] == b["name"])).cloned().collect();
+    let done = read_all(&Value::Array(before)).and_then(|b| apply(&b));
+    // With no screen left on, Hyprland says yes and does nothing until it reads its files again, which have the ones kept.
+    let done = done.or_else(|e| output("hyprctl", &["reload"]).map(drop).ok_or(e));
     fs::remove_file(&trial).map_err(|e| fail(&trial, e))?;
     done
 }
