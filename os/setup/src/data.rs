@@ -56,7 +56,82 @@ fn translations(domain: &str) -> HashMap<String, String> {
     if ui::english() {
         return HashMap::new();
     }
-    fs::read(format!("/usr/share/locale/es/LC_MESSAGES/{domain}.mo")).ok().and_then(|b| parse_mo(&b)).unwrap_or_default()
+    fs::read(format!("/usr/share/locale/es/LC_MESSAGES/{domain}.mo"))
+        .ok()
+        .and_then(|b| parse_mo(&b))
+        .map(mend)
+        .unwrap_or_default()
+}
+
+/// Misprints of the Spanish catalogue of keyboards, wherever they appear.
+const MISPRINTS: [(&str, &str); 32] = [
+    ("  ", " "),
+    (" )", ")"),
+    ("Arabe ", "árabe "),
+    ("Azerbaijaní", "Azerbaiyano"),
+    ("Azerbajaní", "Azerbaiyano"),
+    ("Breton ", "Bretón "),
+    ("Cuvash", "Chuvash"),
+    ("EE. UU,", "EE. UU.,"),
+    ("EEUU", "EE. UU."),
+    ("Escosés", "escocés"),
+    ("Faroés", "Feroés"),
+    ("Gagaúzia", "Gagauzo"),
+    ("Indonés ", "Indonesio "),
+    ("Inálambrico", "inalámbrico"),
+    ("KaPaGa", "KaGaPa"),
+    ("Portatil", "Portátil"),
+    ("Sirio", "Siríaco"),
+    ("Tajico", "Tayiko"),
+    ("Tamilnet ' 99", "TamilNet '99"),
+    ("Turkmenistano", "Turcomano"),
+    ("Uzbeco", "Uzbeko"),
+    ("YAZERTY", "YAZHERTY"),
+    ("ingeniaria", "ingeniería"),
+    ("(Checo,", "(Chequia,"),
+    ("(Iran)", "(Irán)"),
+    ("(Irán latino", "(Irán, latino"),
+    ("(Iraq)", "(Irak)"),
+    ("(Mali", "(Malí"),
+    ("(Noruego,", "(Noruega,"),
+    ("(Suizo", "(Suiza"),
+    (",alternativo", ", alternativo"),
+    (",internacional", ", internacional"),
+];
+
+/// Names that the catalogue has wrong as a whole: another language, or the same as their neighbour.
+const MISTAKES: [(&str, &str); 19] = [
+    ("Abkhazian (Russia)", "Abjasio (Rusia)"),
+    ("Arabic (Morocco)", "Árabe (Marruecos)"),
+    ("Bangla", "Bengalí"),
+    ("Berber (Algeria, Latin)", "Bereber (Argelia, latino)"),
+    ("Berber (Algeria, Tifinagh)", "Bereber (Argelia, tifinagh)"),
+    ("Bosnian (US, with Bosnian digraphs)", "Bosnio (EE. UU., con dígrafos bosnios)"),
+    ("Croatian (US, with Croatian digraphs)", "Croata (EE. UU., con dígrafos croatas)"),
+    ("English (UK, Colemak-DH)", "Inglés (RU, Colemak-DH)"),
+    ("German (dead tilde)", "Alemán (tilde muerta)"),
+    ("Indonesian (Latin)", "Indonesio (latino)"),
+    ("Japanese", "Japonés"),
+    ("Japanese 106-key", "Japonés 106 teclas"),
+    ("Marathi (enhanced InScript)", "Maratí (Inscript mejorado)"),
+    ("PinePhone Keyboard", "Teclado PinePhone"),
+    ("Russian (Sweden, phonetic)", "Ruso (Suecia, fonético)"),
+    ("SteelSeries Apex 300 (Apex RAW)", "SteelSeries Apex 300 (Apex RAW)"),
+    ("Truly Ergonomic 227", "Truly Ergonomic 227"),
+    ("Truly Ergonomic 229", "Truly Ergonomic 229"),
+    ("Vietnamese (France)", "Vietnamita (Francia)"),
+];
+
+fn mend(mut words: HashMap<String, String>) -> HashMap<String, String> {
+    for name in words.values_mut() {
+        for (wrong, right) in MISPRINTS {
+            if name.contains(wrong) {
+                *name = name.replace(wrong, right);
+            }
+        }
+    }
+    words.extend(MISTAKES.map(|(key, name)| (key.to_owned(), name.to_owned())));
+    words
 }
 
 /// GNU gettext: two tables of (length, position), of originals and translations.
@@ -369,5 +444,19 @@ mod tests {
         b.extend(b"hihey");
         assert_eq!(parse_mo(&b).unwrap()["hi"], "hey");
         assert!(parse_mo(&b[..40]).is_none() && parse_mo(b"").is_none());
+    }
+
+    #[test]
+    fn misprints() {
+        let words = [
+            ("Arabic (Morocco)", "Árabbe (Marruecos)"),
+            ("German (Switzerland)", "Alemán (Suizo)"),
+            ("Dutch (US)", "Holandés (EEUU)"),
+        ];
+        let words = mend(words.map(|(k, n)| (k.to_owned(), n.to_owned())).into());
+        assert_eq!(words["Arabic (Morocco)"], "Árabe (Marruecos)");
+        assert_eq!(words["German (Switzerland)"], "Alemán (Suiza)");
+        assert_eq!(words["Dutch (US)"], "Holandés (EE. UU.)");
+        assert_eq!(words["Japanese"], "Japonés");
     }
 }
