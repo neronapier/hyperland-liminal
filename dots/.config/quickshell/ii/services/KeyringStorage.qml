@@ -31,7 +31,7 @@ Singleton {
             return arr.concat([key, root.properties[key]]);
         }, []
     )
-    property string keyringLabel: Translation.tr("%1 Safe Storage").arg("illogical-impulse")
+    property string keyringLabel: Translation.tr("%1 Safe Storage").arg("Umbra")
 
     function setNestedField(path, value) {
         if (!root.keyringData) root.keyringData = {};

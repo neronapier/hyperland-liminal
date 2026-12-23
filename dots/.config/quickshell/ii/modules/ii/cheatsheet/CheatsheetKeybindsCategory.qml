@@ -15,7 +15,8 @@ Column {
     required property string categoryName
     readonly property bool isCategorized: categoryName?.length > 0
     property int maxBindWidth: 0
-    property real columnSpacing: 24
+    property real fit: 1 // Reduces the letters and the gaps
+    property real columnSpacing: 12 * fit
     property real titleSpacing: 7
 
     // Excellent symbol explaination and source :
@@ -121,7 +122,7 @@ Column {
 
     StyledText {
         text: root.titles[root.categoryName] ?? root.categoryName
-        font.pixelSize: Appearance.font.pixelSize.title
+        font.pixelSize: Math.round(Appearance.font.pixelSize.title * root.fit)
     }
 
     function hasDescription(bind) {
@@ -192,7 +193,7 @@ Column {
         property string categoryName: ""
 
         Row {
-            spacing: 16
+            spacing: 16 * root.fit
             Row {
                 id: modRow
                 Component.onCompleted: root.maxBindWidth = Math.max(root.maxBindWidth, implicitWidth)
@@ -208,7 +209,7 @@ Column {
                     delegate: KeyboardKey {
                         required property var modelData
                         key: root.transformKey(modelData)
-                        pixelSize: Config.options.cheatsheet.fontSize.key
+                        pixelSize: Math.round(Config.options.cheatsheet.fontSize.key * root.fit)
                     }
                 }
                 StyledText {
@@ -222,7 +223,7 @@ Column {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: !keyBlacklist.includes(bindLine.keyData.key)
                     key: root.transformKey(bindLine.keyData.key)
-                    pixelSize: Config.options.cheatsheet.fontSize.key
+                    pixelSize: Math.round(Config.options.cheatsheet.fontSize.key * root.fit)
                     color: Appearance.colors.colOnLayer0
                 }
             }
@@ -234,7 +235,7 @@ Column {
                     id: commentText
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
-                    font.pixelSize: Config.options.cheatsheet.fontSize.comment || Appearance.font.pixelSize.smaller
+                    font.pixelSize: Math.round((Config.options.cheatsheet.fontSize.comment || Appearance.font.pixelSize.smaller) * root.fit)
                     text: Translation.tr(root.transformDescription(bindLine.keyData, bindLine.categoryName).trim())
                 }
             }

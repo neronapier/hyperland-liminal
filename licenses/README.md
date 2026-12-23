@@ -1,6 +1,6 @@
 # Licencias
 
-hyperland-liminal es una versión modificada de [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland) y se distribuye bajo la GPL-3.0. El texto completo está en [`LICENSE`](../LICENSE). Los cambios se hicieron el 22 de diciembre de 2026 y se describen en [`CHANGELOG.md`](../CHANGELOG.md).
+Umbra es una versión modificada de [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland) y se distribuye bajo la GPL-3.0. El texto completo está en [`LICENSE`](../LICENSE). Los cambios se hicieron el 22 de diciembre de 2026 y se describen en [`CHANGELOG.md`](../CHANGELOG.md).
 
 El repositorio contiene código de otros proyectos. Los avisos que incluye cada archivo se conservan:
 

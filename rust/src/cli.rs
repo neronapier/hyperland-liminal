@@ -212,7 +212,7 @@ fn overview(group: &str) -> String {
     if lines.is_empty() {
         return lines;
     }
-    let title = if group.is_empty() { "liminal: herramientas de hyperland-liminal\n\n" } else { "" };
+    let title = if group.is_empty() { "liminal: herramientas de Umbra\n\n" } else { "" };
     format!("{title}{lines}\n«liminal <orden> --help» muestra las opciones de cada una.\n")
 }
 

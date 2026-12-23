@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Instala hyperland-liminal en Arch Linux con sus propios paquetes ya compilados y los repos oficiales.
+# Instala Umbra en Arch Linux con sus propios paquetes ya compilados y los repos oficiales.
 # Uso (bash, zsh y fish): bash -c "$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)"
 # Las opciones de «liminal install» van al final:  -- --core
 # LIMINAL_RELEASE_URL: otra URL o una carpeta local con SHA256SUMS y los paquetes.
@@ -46,7 +46,7 @@ EOF
   # Sin ningún JACK instalado pacman preguntaría cuál usar; este es el de PipeWire, el sonido del escritorio.
   pacman -T jack >/dev/null 2>&1 || extra=(pipewire-jack)
 
-  echo ":: Actualizando el sistema e instalando hyperland-liminal (Arch no admite instalaciones parciales)"
+  echo ":: Actualizando el sistema e instalando Umbra (Arch no admite instalaciones parciales)"
   echo "   Si pregunta por sustituir paquetes antiguos illogical-impulse, responde que sí."
   # shellcheck disable=SC2016 # se expande en el sh de root
   sudo sh -c '

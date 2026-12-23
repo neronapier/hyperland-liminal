@@ -217,7 +217,7 @@ fn ask() -> Option<PathBuf> {
     let base = pictures();
     let dirs = [base.join("Wallpapers/showcase"), base.join("Wallpapers"), base];
     let dir = dirs.iter().find(|d| d.is_dir())?.to_str()?.to_owned();
-    chosen("kdialog", &["--getopenfilename", &dir, "--title", "Choose wallpaper"]).map(PathBuf::from)
+    chosen("kdialog", &["--getopenfilename", &dir, "--title", "Elegir fondo de pantalla"]).map(PathBuf::from)
 }
 
 fn pick_scheme(mut scheme: String, image: Option<&Path>) -> String {
@@ -445,7 +445,7 @@ fn video_tools() -> bool {
     if missing.is_empty() {
         return true;
     }
-    let body = format!("Missing programs: {}. Reinstall hyperland-liminal to get them back", missing.join(" "));
+    let body = format!("Missing programs: {}. Reinstall Umbra to get them back", missing.join(" "));
     eprintln!("{body}");
     notify(APP, "Can't switch to video wallpaper", &body);
     false

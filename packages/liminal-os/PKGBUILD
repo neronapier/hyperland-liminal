@@ -18,10 +18,8 @@ package() {
   cp -r --no-preserve=ownership "$_repo/packages/liminal-os/raiz/." "$pkgdir/"
   chmod -R u=rwX,go=rX "$pkgdir"
   local svg="$_repo/packages/liminal-os/marca" icons="$pkgdir/usr/share/icons/hicolor" i
-  for i in liminal-os:liminal umbra:umbra; do
-    install -Dm644 "$svg/${i#*:}-app.svg" "$icons/scalable/apps/${i%:*}.svg"
-    install -Dm644 "$svg/${i#*:}-symbolic.svg" "$icons/symbolic/apps/${i%:*}-symbolic.svg"
-  done
+  install -Dm644 "$svg/liminal-app.svg" "$icons/scalable/apps/liminal-os.svg"
+  install -Dm644 "$svg/liminal-symbolic.svg" "$icons/symbolic/apps/liminal-os-symbolic.svg"
   install -Dm644 "$svg/liminal.svg" "$pkgdir/usr/share/pixmaps/liminal-os.svg"
   # Los fondos son de «liminal»; aquí, donde los buscan otros escritorios.
   install -d "$pkgdir/usr/share/backgrounds/liminal"
