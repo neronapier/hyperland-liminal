@@ -20,7 +20,8 @@ Button {
     property string previewDownloadPath
     property string downloadPath
     property string nsfwPath
-    property string fileName: decodeURIComponent((imageData.file_url).substring((imageData.file_url).lastIndexOf('/') + 1))
+    // The server chooses it: decoded, it can have bars and climb out of the folder
+    property string fileName: decodeURIComponent((imageData.file_url).substring((imageData.file_url).lastIndexOf('/') + 1)).replace(/[\/\x00-\x1f]/g, "_").replace(/^\.+/, "_")
     property string filePath: `${root.previewDownloadPath}/${root.fileName}`
     property int maxTagStringLineLength: 50
     property real imageRadius: Appearance.rounding.small
@@ -148,7 +149,7 @@ Button {
                             onClicked: {
                                 root.showActions = false
                                 Hyprland.dispatch("hl.config({cursor = {no_warps = true}})")
-                                Qt.openUrlExternally(root.imageData.file_url)
+                                StringUtils.openWebLink(root.imageData.file_url)
                                 Hyprland.dispatch("hl.config({cursor = {no_warps = false}})")
                             }
                         }
@@ -161,7 +162,7 @@ Button {
                             onClicked: {
                                 root.showActions = false
                                 Hyprland.dispatch("hl.config({cursor = {no_warps = true}})")
-                                Qt.openUrlExternally(root.imageData.source)
+                                StringUtils.openWebLink(root.imageData.source)
                                 Hyprland.dispatch("hl.config({cursor = {no_warps = false}})")
                             }
                         }
@@ -173,9 +174,9 @@ Button {
                                 root.showActions = false;
                                 const targetPath = root.imageData.is_nsfw ? root.nsfwPath : root.downloadPath;
                                 const userAgent = Config.options?.networking?.userAgent ?? ""
-                                const userAgentHeader = userAgent ? ` -H 'User-Agent: ${StringUtils.shellSingleQuoteEscape(userAgent)}'` : ""
                                 Quickshell.execDetached(["bash", "-c", 
-                                    `mkdir -p '${targetPath}' && curl '${StringUtils.shellSingleQuoteEscape(root.imageData.file_url)}'${userAgentHeader} -o '${targetPath}/${root.fileName}' && notify-send '${Translation.tr("Download complete")}' '${root.downloadPath}/${root.fileName}' -a 'Shell'`
+                                    'mkdir -p "$1" && curl -g --proto "=http,https" ${4:+-A "$4"} -o "$1/$2" --url "$3" && notify-send -a Shell -- "$5" "$1/$2"',
+                                    "download", targetPath, root.fileName, root.imageData.file_url, userAgent, Translation.tr("Download complete")
                                 ])
                             }
                         }

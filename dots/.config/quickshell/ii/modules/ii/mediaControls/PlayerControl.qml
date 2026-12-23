@@ -77,7 +77,8 @@ Item { // Player instance
         id: coverArtDownloader
         property string targetFile: root.artUrl
         property string artFilePath: root.artFilePath
-        command: [ "bash", "-c", `[ -f ${artFilePath} ] || curl -4 -sSL '${targetFile}' -o '${artFilePath}'` ]
+        // The address comes from the player, that is, from any web page: never inside the order
+        command: ["bash", "-c", '[ -f "$1" ] || curl -4 -sSL -g --proto "=http,https,file" --proto-redir "=http,https" --max-time 30 --max-filesize 30M -o "$1" --url "$2"', "art", artFilePath, targetFile]
         onExited: (exitCode, exitStatus) => {
             root.downloaded = true
         }
