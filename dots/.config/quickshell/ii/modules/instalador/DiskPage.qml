@@ -99,6 +99,7 @@ Item {
         ColumnLayout {
             spacing: 2
             RowLayout {
+                id: notShared
                 visible: Setup.shareProblem !== "" && !Setup.modes.includes("parallel")
                 Layout.fillWidth: true
                 Layout.minimumHeight: 48
@@ -293,17 +294,18 @@ Item {
                 kind: "warn"
                 text: Setup.planError
             }
-            Repeater { // There is only room for two; the summary has them all
+            Repeater { // There is only room for two, or for one with all the rows above; the summary has them all
                 id: warnings
                 // The first one is about Secure Boot, already said at the start: here, what happens to the disk
                 readonly property var all: (Setup.planned?.warnings ?? []).slice(Setup.info?.secureBoot ? 1 : 0)
-                model: Setup.shrinksWindows ? [] : all.slice(0, 2) // Said above, and there is no room for both
+                readonly property int room: notShared.visible && Setup.mode === "replace" ? 1 : 2
+                model: Setup.shrinksWindows ? [] : all.slice(0, room) // Said above, and there is no room for both
                 Hint {
                     required property string modelData
                     required property int index
                     Layout.fillWidth: true
                     kind: "warn"
-                    text: index === 1 && warnings.all.length > 2 ? `${modelData} ${Translation.tr("(%1 more in the summary)").arg(warnings.all.length - 2)}` : modelData
+                    text: index === warnings.room - 1 && warnings.all.length > warnings.room ? `${modelData} ${Translation.tr("(%1 more in the summary)").arg(warnings.all.length - warnings.room)}` : modelData
                 }
             }
         }
