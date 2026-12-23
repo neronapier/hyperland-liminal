@@ -400,10 +400,17 @@ fn setup() -> Res<i32> {
     let _turn = running_lock().ok_or("espera a que termine la copia en marcha")?;
     let (disk, at) = ready(uuid)?;
     let repo = repository(&at);
-    let message = |f: Failure| f.message(&repo);
     if repo.join("config").is_file() {
         // Copies from before, perhaps of a system that is no longer there: they go on with their password.
-        restic(&repo, password, &words(&["cat", "config"]), |_| {}).map_err(message)?;
+        restic(&repo, password, &words(&["cat", "config"]), |_| {}).map_err(|f| match f.code {
+            // Nobody can open them without it, but the disk is still good.
+            12 => format!(
+                "{}. Si la has olvidado, no se pueden abrir: para empezar de nuevo, elige otro disco o borra de este la carpeta «{}»",
+                f.message(&repo),
+                repo.strip_prefix(&at).unwrap_or(&repo).display()
+            ),
+            _ => f.message(&repo),
+        })?;
     } else {
         fs::create_dir_all(&repo).map_err(|e| match e.kind() {
             std::io::ErrorKind::PermissionDenied => {
