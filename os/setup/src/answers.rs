@@ -67,6 +67,9 @@ pub struct Answers {
     /// The disk as it was shown. If it is another one now, nothing is touched.
     #[serde(default)]
     pub serial: String,
+    /// A `run` without it is refused, like one with the wrong one.
+    #[serde(default)]
+    pub id: String,
     pub size: u64,
     pub mode: Mode,
     #[serde(default)]
@@ -248,10 +251,10 @@ impl Answers {
             .iter()
             .find(|d| d.path == *name)
             .ok_or_else(|| t(&format!("no está el disco {name}"), &format!("the disk {name} is not there")))?;
-        if d.serial != self.serial || d.size != self.size {
+        if d.serial != self.serial || d.size != self.size || d.id != self.id {
             return Err(t(
-                &format!("{name} ya no es el disco que elegiste; vuelve a elegirlo"),
-                &format!("{name} is no longer the disk you chose; choose it again"),
+                &format!("{name} ya no es el disco que elegiste, o ha cambiado; búscalo y elígelo de nuevo"),
+                &format!("{name} is no longer the disk you chose, or it has changed; look for it and choose it again"),
             ));
         }
         if !d.blocked.is_empty() {
@@ -264,6 +267,7 @@ impl Answers {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::disks::tests::windows;
     use serde_json::json;
 
     pub fn sample(change: serde_json::Value) -> Answers {
@@ -307,16 +311,13 @@ pub mod tests {
     #[test]
     fn same_disk() {
         let disk = |serial: &str, blocked: &str| {
-            vec![Disk {
-                serial: serial.into(),
-                size: 500 << 30,
-                path: "/dev/sda".into(),
-                blocked: blocked.into(),
-                ..disks::tests::windows()
-            }]
+            vec![Disk { serial: serial.into(), size: 500 << 30, path: "/dev/sda".into(), blocked: blocked.into(), ..windows() }]
         };
-        let a = sample(json!({"disk":"/dev/sda","serial":"X1","size":500u64 << 30}));
+        let a = sample(json!({"disk":"/dev/sda","serial":"X1","id":windows().id,"size":500u64 << 30}));
         assert!(a.pick(&disk("X1", "")).is_ok());
+        let mut twin = disk("X1", "");
+        twin[0].id = "otro".into();
+        assert!(a.pick(&twin).is_err());
         assert!(a.pick(&disk("X2", "")).is_err());
         assert!(a.pick(&disk("X1", "está en uso")).is_err());
         assert!(a.pick(&[]).is_err());

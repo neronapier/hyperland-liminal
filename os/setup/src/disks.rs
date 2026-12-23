@@ -7,6 +7,10 @@ use crate::{
 };
 use serde::Serialize;
 use serde_json::Value;
+use std::{
+    hash::{DefaultHasher, Hash, Hasher},
+    io::Read,
+};
 
 /// File systems for `/`.
 pub const ROOTS: [&str; 4] = ["btrfs", "ext4", "xfs", "f2fs"];
@@ -18,6 +22,9 @@ pub const MIB: u64 = 1 << 20;
 const MIN_HOLE: u64 = 8 * MIB;
 
 pub const ESP_TYPE: &str = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B";
+/// Dynamic disks and storage spaces of Windows: their volumes do not follow the partition table.
+pub const WINDOWS_VOLUMES: [&str; 3] =
+    ["5808C8AA-7E8F-42E0-85D2-E1E90434CFB3", "AF9B60A0-1431-4F62-BC68-3311714A69AD", "E75CAF8F-F680-4CEE-AFA3-B001E56EFC2D"];
 
 #[derive(Serialize, Debug, Clone, PartialEq, Default)]
 pub struct Part {
@@ -34,6 +41,8 @@ pub struct Part {
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct Disk {
     pub path: String,
+    /// Changes if another disk takes its name, or if its partitions change. Serial numbers are often empty or repeated.
+    pub id: String,
     pub model: String,
     pub serial: String,
     pub size: u64,
@@ -179,8 +188,24 @@ fn blocked(d: &Value, size: u64) -> String {
     }
 }
 
-/// `read` returns the table of a disk, and is asked only of those that have one.
-pub fn parse(lsblk: &Value, read: impl Fn(&str) -> Res<Table>) -> Vec<Disk> {
+fn identity(d: &Value, layout: &Table) -> String {
+    let mut h = DefaultHasher::new();
+    layout.text.hash(&mut h);
+    for v in std::iter::once(d).chain(children(d)) {
+        ["serial", "wwn", "size", "fstype", "uuid"].iter().for_each(|k| v[k].to_string().hash(&mut h));
+    }
+    // The kernel never repeats the first number until the computer restarts.
+    format!("{}-{:016x}", d["disk-seq"], h.finish())
+}
+
+/// Whether a disk without a partition table has nothing at its start either.
+fn blank(disk: &str) -> bool {
+    let mut start = vec![1; MIB as usize];
+    std::fs::File::open(disk).and_then(|mut f| f.read_exact(&mut start)).is_ok() && start.iter().all(|b| *b == 0)
+}
+
+/// `read` returns the table of a disk, and `blank` is asked only of those that have none.
+pub fn parse(lsblk: &Value, read: impl Fn(&str) -> Res<Table>, blank: impl Fn(&str) -> bool) -> Vec<Disk> {
     let all = lsblk["blockdevices"].as_array().into_iter().flatten();
     let real =
         all.filter(|d| d["type"] == "disk" && !["zram", "loop", "ram", "fd"].iter().any(|p| text(d, "name").starts_with(p)));
@@ -189,7 +214,7 @@ pub fn parse(lsblk: &Value, read: impl Fn(&str) -> Res<Table>) -> Vec<Disk> {
             let (path, size, mut table) = (text(d, "path"), d["size"].as_u64().unwrap_or(0), text(d, "pttype"));
             let mut blocked = blocked(d, size);
             let layout = match read(&path) {
-                Ok(l) if !table.is_empty() => l,
+                Ok(l) if ["gpt", "dos"].contains(&&*table) => l,
                 // A damaged table, or none: only good for erasing.
                 _ => {
                     table.clear();
@@ -215,16 +240,25 @@ pub fn parse(lsblk: &Value, read: impl Fn(&str) -> Res<Table>) -> Vec<Disk> {
                 if blocked.is_empty()
                     && (parts.len() != layout.rows.len() || layout.rows.iter().any(|r| !parts.iter().any(|p| p.path == r.path)))
                 {
-                    blocked =
-                        t("su tabla de particiones acaba de cambiar; reinicia", "its partition table has just changed; restart");
+                    blocked = t(
+                        "su tabla de particiones está dañada o acaba de cambiar; reinicia y, si sigue igual, repárala antes",
+                        "its partition table is damaged or has just changed; restart and, if it goes on like this, repair it first",
+                    );
                 }
                 let used = layout.rows.iter().map(|r| (r.start, r.size));
                 parts.extend(holes(layout.first, layout.end, used).into_iter().map(|(s, z)| hole(s, z)));
             } else if table.is_empty() && parts.is_empty() {
-                parts.push(hole(0, size));
+                let fs = fs_name(&text(d, "fstype"));
+                // A file system in the whole disk, or something unknown, must not pass for free space.
+                parts.push(if fs.is_empty() && blank(&path) {
+                    hole(0, size)
+                } else {
+                    Part { path: path.clone(), size, fs, label: text(d, "label"), ..Part::default() }
+                });
             }
             parts.sort_by_key(|p| p.start);
             Disk {
+                id: identity(d, &layout),
                 model: text(d, "model"),
                 serial: text(d, "serial"),
                 size,
@@ -240,14 +274,14 @@ pub fn parse(lsblk: &Value, read: impl Fn(&str) -> Res<Table>) -> Vec<Disk> {
 }
 
 fn lsblk() -> Res<Value> {
-    let columns = "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,RM,HOTPLUG,RO,TRAN,PTTYPE,FSTYPE,LABEL,MOUNTPOINTS";
+    let columns = "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,WWN,DISK-SEQ,RM,HOTPLUG,RO,TRAN,PTTYPE,FSTYPE,UUID,LABEL,MOUNTPOINTS";
     let json = ask("lsblk", &["--json", "--bytes", "--output", columns])?;
     serde_json::from_str(&json).map_err(|e| format!("lsblk: {e}"))
 }
 
 /// The disks and their partitions, without looking inside.
 pub fn quick() -> Res<Vec<Disk>> {
-    Ok(parse(&lsblk()?, Table::read))
+    Ok(parse(&lsblk()?, Table::read, blank))
 }
 
 /// Also the systems they have and how much each partition can shrink. It mounts them, read-only.
@@ -260,6 +294,17 @@ pub fn list() -> Res<Vec<Disk>> {
             }
         }
     });
+    // On resuming, Windows goes on with what it had in memory of all of them.
+    let found = || disks.iter().flat_map(|d| &d.parts);
+    if found().any(|p| p.found.hibernated) {
+        let why = t(
+            "Windows está hibernado. Entra en Windows, desactiva el inicio rápido y apágalo con «Apagar».",
+            "Windows is hibernated. Start Windows, turn off fast startup and choose “Shut down”.",
+        );
+        for p in disks.iter_mut().flat_map(|d| &mut d.parts).filter(|p| p.fs == "ntfs") {
+            (p.found.min_size, p.found.why) = (0, why.clone());
+        }
+    }
     Ok(disks)
 }
 
@@ -287,7 +332,7 @@ sector-size: 512
         let part = |path: &str, size: u64, fs: &str, label: &str| json!({"path":path,"type":"part","size":size*512,"fstype":fs,"label":label,"mountpoints":[null]});
         let v = json!({"blockdevices":[{"name":"vdb","path":"/dev/vdb","type":"disk","size":120u64<<30,"serial":"WINDOWS","pttype":"gpt","mountpoints":[null],
             "children":[part("/dev/vdb1",409600,"vfat","SYSTEM"),part("/dev/vdb2",32768,"",""),part("/dev/vdb3",146800640,"ntfs","Windows"),part("/dev/vdb4",1433600,"ntfs","R")]}]});
-        let mut d = parse(&v, |_| Table::parse(DUMP)).remove(0);
+        let mut d = parse(&v, |_| Table::parse(DUMP), |_| true).remove(0);
         d.parts[2].found = Found { os: "Windows".into(), min_size: 25 << 30, ..Found::default() };
         d
     }
@@ -299,7 +344,7 @@ sector-size: 512
         let empty = "label: gpt\nfirst-lba: 34\nlast-lba: 1048575966\nsector-size: 512\n";
         let two = format!("{empty}\n/dev/sda1 : start= 2048, size= 2048, type=X, uuid=Y\n");
         let with = d["children"].is_array();
-        parse(&json!({ "blockdevices": [d] }), |_| Table::parse(if with { &two } else { empty })).remove(0)
+        parse(&json!({ "blockdevices": [d] }), |_| Table::parse(if with { &two } else { empty }), |_| true).remove(0)
     }
 
     #[test]
@@ -375,6 +420,30 @@ sector-size: 512
             {"name":"sr0","path":"/dev/sr0","type":"rom","size":9},
             {"name":"loop0","path":"/dev/loop0","type":"loop","size":9},
             {"name":"sdb","path":"/dev/sdb","type":"disk","size":0}]});
-        assert!(parse(&v, |_| Err(String::new())).is_empty());
+        assert!(parse(&v, |_| Err(String::new()), |_| true).is_empty());
+    }
+
+    #[test]
+    fn whole_disk() {
+        let see = |fs: Value, table: Value, blank: bool| {
+            let v = json!({"blockdevices":[{"name":"sdb","path":"/dev/sdb","type":"disk","size":40u64 << 30,"fstype":fs,"pttype":table,"mountpoints":[null]}]});
+            let p = parse(&v, |_| Table::parse(""), |_| blank).remove(0).parts.remove(0);
+            (p.path, p.fs)
+        };
+        assert_eq!(see(json!(null), json!(null), true), (String::new(), "free".into()));
+        assert_eq!(see(json!("ext4"), json!(null), false), ("/dev/sdb".into(), "ext4".into()));
+        assert_eq!(see(json!(null), json!(null), false), ("/dev/sdb".into(), String::new()));
+        // What is left of a GPT whose two copies are lost.
+        assert_eq!(see(json!(null), json!("PMBR"), false), ("/dev/sdb".into(), String::new()));
+    }
+
+    #[test]
+    fn identities() {
+        let id = |x: Value| one(x).id;
+        let same = id(json!({"disk-seq":3}));
+        assert_eq!(same, id(json!({"disk-seq":3})));
+        for other in [json!({"disk-seq":4}), json!({"disk-seq":3,"serial":"X2"}), json!({"disk-seq":3,"children":[]})] {
+            assert_ne!(same, id(other));
+        }
     }
 }

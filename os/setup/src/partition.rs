@@ -29,7 +29,7 @@ fn still(d: &Disk) -> Res {
     };
     let now = disks::quick()?.into_iter().find(|n| n.path == d.path).ok_or_else(changed)?;
     let content = |d: &Disk| d.parts.iter().map(|p| (p.path.clone(), p.start, p.size, p.fs.clone())).collect::<Vec<_>>();
-    if (&now.serial, &now.model, now.size, &now.layout.text) != (&d.serial, &d.model, d.size, &d.layout.text)
+    if (&now.id, &now.serial, &now.model, now.size, &now.layout.text) != (&d.id, &d.serial, &d.model, d.size, &d.layout.text)
         || !now.blocked.is_empty()
         || content(&now) != content(d)
     {

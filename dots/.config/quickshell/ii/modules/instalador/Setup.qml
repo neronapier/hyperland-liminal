@@ -108,6 +108,8 @@ Singleton {
         const used = (d?.parts ?? []).filter(p => p.path);
         if (!d || d.blocked || used.length === 0)
             return "";
+        if (d.table === "")
+            return "";
         if (d.table !== "gpt")
             return Translation.tr("This disk uses an old partition table (MBR), and sharing it needs GPT.");
         // Other systems first, and then the largest: they are the ones somebody would want to share with.
@@ -159,6 +161,7 @@ Singleton {
             lang: root.lang,
             disk: root.disk?.path ?? "",
             serial: root.disk?.serial ?? "",
+            id: root.disk?.id ?? "",
             size: root.disk?.size ?? 0,
             mode: root.engineMode,
             part: ["shrink", "replace"].includes(root.engineMode) ? root.part : "",
