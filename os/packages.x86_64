@@ -46,7 +46,6 @@ networkmanager
 wpa_supplicant
 wireless-regdb
 openssh
-reflector
 # Para arrancar desde el USB e instalar en el disco
 liminal-setup
 mkinitcpio-archiso
