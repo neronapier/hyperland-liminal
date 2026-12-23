@@ -149,7 +149,16 @@ fn download_and_install(a: &Answers, found: &[Card]) -> Res {
         }
     };
     let get = pacman(&["-Suw", "--needed"], &packages);
-    Job::new("arch-chroot", &get).limit(slow).on_tick(&mut tick).run()?;
+    // A server that goes silent for ten seconds is enough for pacman to give up. What has arrived is not downloaded again.
+    let mut left = 3;
+    while let Err(e) = Job::new("arch-chroot", &get).limit(slow).on_tick(&mut tick).run() {
+        check_cancel()?;
+        left -= 1;
+        if left == 0 || !data::online() {
+            return Err(e);
+        }
+        ui::say(json!({ "log": e }));
+    }
     progress(0.7);
     let mut text = String::new();
     let mut read = |piece: &str| {
