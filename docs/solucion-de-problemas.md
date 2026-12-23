@@ -6,7 +6,9 @@ Si acabas de instalar o actualizar programas en Liminal OS y algo dejó de funci
 
 ## La interfaz no aparece
 
-Abre una terminal con `Super+Enter` y ejecuta:
+Si se cierra por un fallo, vuelve a abrirse sola. Tras cuatro fallos en un minuto deja de intentarlo y avisa.
+
+Abre una terminal con `Super+Intro` y ejecuta:
 
 ```bash
 qs -c ii
@@ -55,7 +57,7 @@ Si `liminal update` dice que «no consta una instalación completa», ejecuta an
 
 ## La interfaz está en inglés
 
-Tu configuración regional no está en español. Elige `es_MX` en Ajustes: consulta [Idioma](personalizacion.md#idioma).
+Tu configuración regional no está en español. Elige `es_MX` en Configuración: consulta [Idioma](personalizacion.md#idioma).
 
 ## No veo la GPU en la barra
 
@@ -68,7 +70,7 @@ Con varias GPU NVIDIA, el indicador muestra solo la primera.
 
 ## No aparece «Limpiar GPU»
 
-Debe estar activado en Ajustes y la GPU, detectada. Además, los botones de utilidad se ocultan si la barra no tiene sitio o si `bar.verbose` está desactivado.
+Debe estar activado en Configuración y la GPU, detectada. Además, los botones de utilidad se ocultan si la barra no tiene sitio o si `bar.verbose` está desactivado.
 
 ## «Limpiar GPU» no libera memoria
 

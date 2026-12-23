@@ -24,7 +24,7 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - Clave de recuperación del disco cifrado: el instalador la enseña al terminar, con su código QR, y la guarda en una memoria USB. Abre el disco si olvidas la contraseña.
 - Al encender, el equipo pide la contraseña del disco o la clave de recuperación hasta que una sea correcta, con el teclado elegido al instalar.
 - Las impresoras modernas, de red o USB, se añaden sin instalar controladores.
-- Necesita UEFI y Secure Boot desactivado. Las pruebas se han hecho en máquinas virtuales: faltan equipos físicos con NVIDIA, juegos, la suspensión y la hibernación. Compartir el equipo con Windows no tiene soporte.
+- Necesita UEFI y Secure Boot desactivado. Las pruebas se han hecho en máquinas virtuales: faltan por probar en equipos físicos NVIDIA, los juegos, la suspensión, la hibernación, el Wi-Fi, el Bluetooth, las impresoras y los escáneres. Compartir el equipo con Windows no tiene soporte.
 
 ### Programas y copias del sistema
 
@@ -64,7 +64,7 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - La orden sigue siendo `liminal` y las carpetas de ajustes no cambian. Si ya tenías Umbra instalado, se conserva el icono de la barra que hubiera en tus ajustes.
 - Ventana de bienvenida nueva: aspecto, barra y atajos esenciales. Se abre con `Super+Shift+F1`.
 - «Acerca de» muestra Umbra y, aparte, los créditos del proyecto original.
-- La web presenta Liminal OS y trae una guía para quien no conoce Linux.
+- La web presenta Liminal OS y trae una guía para quien no conoce Linux, con la clave de recuperación, la hibernación y la vuelta a una copia.
 
 ### Corregido
 
@@ -89,7 +89,6 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - La pantalla de bloqueo dice tu nombre, no el de la cuenta.
 - «Reducir el movimiento» ya no aparece como Modo juego encendido.
 - El aviso de contraseña dice de qué administrador es y, si hay varios, deja elegir otro.
-
 - En un equipo lento, una letra de la contraseña ya no se escribe dos veces en la pantalla de bloqueo ni al iniciar la sesión.
 - La pantalla de bloqueo dice cuánto falta cuando la cuenta se bloquea por demasiados intentos.
 - El fondo y la vista general se ajustan al cambiar la resolución o la escala de la pantalla.
