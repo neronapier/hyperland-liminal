@@ -10,6 +10,8 @@ sudo
 nano
 man-db
 zram-generator
+# Letras chinas, japonesas y coreanas en 5 MB: sin ellas las webs salen con cuadrados
+wqy-microhei
 # Escritorio
 liminal
 liminal-os

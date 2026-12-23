@@ -5,6 +5,7 @@
 //! State, in ~/.local/state/hyperland-liminal:
 //! - `installed`: `<sha256>  <path>` of every file as we left it. A file with another hash is the user's.
 //! - `options`: the --skip-* options of the last installation, so that `update` respects them.
+//! - `build`: fingerprint of the package those files came from.
 //! - `undo`: system changes made, as `key<TAB>command<TAB>arguments…`.
 //! - `backups/<date>`: files replaced after the first installation (those go to ~/ii-original-dots-backup).
 mod doctor;
@@ -59,8 +60,16 @@ const INSTALL: Command = Command {
 const UPDATE: Command = Command {
     name: "update",
     about: "Aplica la versión nueva del paquete sin tocar lo que hayas modificado",
-    options: &[FORCE, DRY, FOLLOW],
+    options: &[
+        FORCE,
+        DRY,
+        FOLLOW,
+        flag(&["--if-new"], "no hace nada si el paquete es el mismo de la última vez; para el inicio de sesión"),
+    ],
     run: |a| {
+        if a.flag("--if-new") && (!state_dir().join("installed").is_file() || same_build(&share(), &state_dir())) {
+            return Ok(0);
+        }
         let t = start(&a)?;
         let _lock = t.lock()?;
         update(t)
@@ -93,6 +102,20 @@ const DOCTOR: Command = Command {
 fn not_root() -> Res {
     // SAFETY: geteuid(2) cannot fail.
     if unsafe { libc::geteuid() } == 0 { Err("no lo ejecutes como root ni con sudo".into()) } else { Ok(()) }
+}
+
+/// The package brings a fingerprint of its files. Older or newer, a different one means that the user's have to follow:
+/// going back to a copy of the system must also bring back its interface.
+fn same_build(share: &Path, state: &Path) -> bool {
+    let read = |dir: &Path| fs::read_to_string(dir.join("build")).ok();
+    read(share).is_none_or(|new| read(state).is_some_and(|old| old == new))
+}
+
+fn save_build() -> Res {
+    match fs::read_to_string(share().join("build")) {
+        Ok(build) => write(&state_dir().join("build"), build),
+        Err(_) => Ok(()),
+    }
 }
 
 fn start(a: &Args) -> Res<Tree> {
@@ -135,6 +158,7 @@ fn install(mut t: Tree, skip: &Skip, with_files: bool, with_setups: bool) -> Res
             write(&state_dir().join("options"), skip.to_text())?;
             t.install(&rules).map_err(|e| format!("{e}\nInstalación incompleta: corrige el problema y repite la orden."))?;
             t.save_installed()?;
+            save_build()?;
             if old_venv {
                 fs::remove_dir_all(&venv).map_err(|e| fail(&venv, e))?;
             }
@@ -233,6 +257,7 @@ fn update(mut t: Tree) -> Res<i32> {
         list("Retirados:", &t.removed);
     } else {
         t.save_installed()?;
+        save_build()?;
         reload();
     }
     t.report();
@@ -299,7 +324,7 @@ fn uninstall(mut t: Tree, restore: bool) -> Res<i32> {
         done.push(state_dir().join("undo"));
     }
     if t.installed.is_empty() {
-        done.extend(["installed", "options", "lock"].map(|f| state_dir().join(f)));
+        done.extend(["installed", "options", "build", "lock"].map(|f| state_dir().join(f)));
     }
     for f in done {
         let _ = fs::remove_file(f);
@@ -345,6 +370,23 @@ fn restore_backup(t: &mut Tree, yes: bool) -> Res {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn follows_the_package_in_both_directions() {
+        let base = std::env::temp_dir().join(format!("liminal-build-{}", std::process::id()));
+        let (share, state) = (base.join("share"), base.join("state"));
+        for d in [&share, &state] {
+            fs::create_dir_all(d).unwrap();
+        }
+        assert!(same_build(&share, &state), "a package without a fingerprint changes nothing");
+        fs::write(share.join("build"), "b\n").unwrap();
+        assert!(!same_build(&share, &state), "installed before there were fingerprints");
+        for (old, same) in [("a\n", false), ("b\n", true), ("c\n", false)] {
+            fs::write(state.join("build"), old).unwrap();
+            assert_eq!(same_build(&share, &state), same);
+        }
+        fs::remove_dir_all(base).unwrap();
+    }
 
     #[test]
     fn system_keyboard() {
