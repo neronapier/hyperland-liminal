@@ -29,4 +29,6 @@ Translation.tr("Say \"Hello\"")
 Translation.tr("Hello, %1!").arg(name)
 ```
 
-Add `/*keep*/` at the end of a translated value to stop `update` and `clean` from removing its key.
+The texts that `liminal` itself translates, `tr("…")` in its Rust code, are included in the program when it is built.
+
+Add `/*keep*/` at the end of a translated value to stop `update` and `clean` from removing its key, in every language. It is for the keys that are built at run time, such as the descriptions of the shortcuts.

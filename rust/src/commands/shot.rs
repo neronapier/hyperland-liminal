@@ -129,8 +129,9 @@ fn whole(a: Args) -> Res<i32> {
 
 /// In the language of the interface. The key is not the name itself, which other languages may not have translated.
 fn folder_name() -> String {
-    const KEY: &str = "Name of the screenshots folder";
-    Some(tr(KEY)).filter(|n| n != KEY && !n.contains('/')).unwrap_or_else(|| "Screenshots".into())
+    Some(tr("Name of the screenshots folder"))
+        .filter(|n| n != "Name of the screenshots folder" && !n.contains('/'))
+        .unwrap_or_else(|| "Screenshots".into())
 }
 
 fn keep(png: &[u8], dir: &Path, start: &str) -> Res<PathBuf> {

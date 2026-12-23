@@ -395,12 +395,12 @@ fn is_number(text: &str) -> bool {
 
 fn takes(what: &str) -> Res<i32> {
     let (dir, folder, name, ending) = match what {
-        "photos" => ("pictures", "Camera", "Photo", "jpg"),
-        "videos" => ("videos", "Camera", "Video", "mp4"),
-        "sounds" => ("music", "Recordings", "Recording", "ogg"),
+        "photos" => ("pictures", tr("Camera"), tr("Photo"), "jpg"),
+        "videos" => ("videos", tr("Camera"), tr("Video"), "mp4"),
+        "sounds" => ("music", tr("Recordings"), tr("Recording"), "ogg"),
         _ => return Err(format!("no existe «{what}»")),
     };
-    let dir = files::user_dir(dir).unwrap_or_else(home).join(tr(folder));
+    let dir = files::user_dir(dir).unwrap_or_else(home).join(folder);
     fs::create_dir_all(&dir).map_err(|e| fail(&dir, e))?;
     let mut all: Vec<(std::time::SystemTime, PathBuf, u64)> = fs::read_dir(&dir)
         .into_iter()
@@ -410,7 +410,7 @@ fn takes(what: &str) -> Res<i32> {
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path(), e.metadata().ok()?.len())))
         .collect();
     all.sort_by_key(|x| std::cmp::Reverse(x.0));
-    let next = files::free_name(&dir.join(format!("{} {}.{ending}", tr(name), now("%Y-%m-%d %H.%M.%S"))));
+    let next = files::free_name(&dir.join(format!("{} {}.{ending}", name, now("%Y-%m-%d %H.%M.%S"))));
     let row = |x: &(std::time::SystemTime, PathBuf, u64)| {
         let when = x.0.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let name = x.1.file_stem().unwrap_or_default().to_string_lossy();

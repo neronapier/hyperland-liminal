@@ -15,6 +15,9 @@ use std::{
 type Texts = BTreeSet<String>;
 type Table = Map<String, Value>;
 
+/// The ones of this program, which `build.rs` collects.
+const OWN: &[&str] = include!(concat!(env!("OUT_DIR"), "/texts.rs"));
+
 struct Job {
     dir: PathBuf,
     source: PathBuf,
@@ -68,7 +71,10 @@ pub const COMMANDS: &[Command] = &[
 pub fn current_texts(shell: &Path) -> Res<String> {
     let job = Job { dir: shell.join("translations"), source: shell.to_owned(), yes: true };
     let mut t = job.load("en_US")?;
-    for k in extract(shell) {
+    for v in t.values_mut() {
+        *v = v.as_str().unwrap_or_default().trim_end_matches("/*keep*/").trim_end().into();
+    }
+    for k in used(shell) {
         t.entry(k.clone()).or_insert(Value::String(k));
     }
     if t.is_empty() {
@@ -110,6 +116,12 @@ impl Job {
         v
     }
 
+    /// Keys built at run time, which the extractor can't see: a value ends in a mark, in any of the languages.
+    fn marked(&self) -> Texts {
+        let all = self.languages().into_iter().filter_map(|l| self.load(&l).ok()).flatten();
+        all.filter(|(_, v)| v.as_str().is_some_and(|s| s.trim().ends_with("/*keep*/"))).map(|(k, _)| k).collect()
+    }
+
     /// A missing file is an empty table; a broken one is an error, so it is never overwritten.
     fn load(&self, lang: &str) -> Res<Table> {
         let file = self.file(lang);
@@ -145,7 +157,7 @@ impl Job {
         println!("Translation directory: {}", self.dir.display());
         println!("Source code directory: {}", self.source.display());
         println!("\nExtracting translatable texts...");
-        let texts = extract(&self.source);
+        let texts = used(&self.source);
         println!("Extracted {} translatable texts", texts.len());
         texts
     }
@@ -167,13 +179,14 @@ impl Job {
                 None => return Ok(0),
             },
         };
+        let marked = self.marked();
         for lang in langs {
             let line = "=".repeat(50);
             println!("\n{line}\nProcessing language: {lang}\n{line}");
             let mut t = self.load(&lang)?;
             let missing: Vec<&String> = texts.iter().filter(|k| !t.contains_key(*k)).collect();
             let (kept, extra): (Vec<String>, Vec<String>) =
-                t.keys().filter(|k| !texts.contains(*k)).cloned().partition(|k| keep(&t[k]));
+                t.keys().filter(|k| !texts.contains(*k)).cloned().partition(|k| marked.contains(k));
             if missing.is_empty() && extra.is_empty() && kept.is_empty() {
                 println!("Translation file for language {lang} is already up to date");
                 continue;
@@ -271,7 +284,7 @@ impl Job {
     fn clean(&self) -> Res<i32> {
         println!("Cleaning unused translation keys...\nStarting translation file cleanup...");
         println!("Extracting currently used translatable texts...");
-        let texts = extract(&self.source);
+        let texts = used(&self.source);
         println!("Extracted {} currently used texts", texts.len());
         let langs = self.languages();
         if langs.is_empty() {
@@ -279,13 +292,13 @@ impl Job {
             return Ok(0);
         }
         println!("Found language files: {}", langs.join(", "));
+        let marked = self.marked();
         let mut total = 0;
         for lang in langs {
             println!("\nProcessing language: {lang}");
             let mut t = self.load(&lang)?;
             let before = t.len();
-            let mut unused: Vec<String> =
-                t.iter().filter(|(k, v)| !texts.contains(*k) && !keep(v)).map(|(k, _)| k.clone()).collect();
+            let mut unused: Vec<String> = t.keys().filter(|k| !texts.contains(*k) && !marked.contains(*k)).cloned().collect();
             unused.sort();
             let n = unused.len();
             if n == 0 {
@@ -359,7 +372,7 @@ impl Job {
 
     fn status(&self) -> Res<i32> {
         println!("Analyzing translation status...\n=== Current Project Status ===");
-        println!("Extracted {} translatable texts", extract(&self.source).len());
+        println!("Extracted {} translatable texts", used(&self.source).len());
         println!("\n=== Translation File Status ===");
         if !self.dir.is_dir() {
             println!("  Translation directory does not exist: {}", self.dir.display());
@@ -370,11 +383,6 @@ impl Job {
         }
         Ok(0)
     }
-}
-
-/// Values ending in this mark belong to keys built at run time, which the extractor can't see.
-fn keep(v: &Value) -> bool {
-    v.as_str().is_some_and(|s| s.trim().ends_with("/*keep*/"))
 }
 
 fn pretty(t: &Table) -> Res<String> {
@@ -393,6 +401,13 @@ fn ask(question: &str) -> Res<String> {
         Ok(n) if n > 0 => Ok(s.trim().to_owned()),
         _ => Err("sin respuesta; usa --yes para confirmar todo".into()),
     }
+}
+
+/// What the interface in this folder and this program translate.
+fn used(dir: &Path) -> Texts {
+    let mut texts = extract(dir);
+    texts.extend(OWN.iter().map(|t| t.to_string()));
+    texts
 }
 
 fn extract(dir: &Path) -> Texts {
@@ -471,6 +486,21 @@ mod tests {
         assert_eq!(unescape(r#"a\nb \"c\" \\n é"#), "a\nb \"c\" \\n é");
         assert_eq!(unescape(r"ñ \u00e9 \x41 \ud83d\ude00"), "ñ é A 😀");
         assert_eq!(unescape(r"fin \u12"), "fin u12");
+    }
+
+    #[test]
+    fn nothing_is_missing_or_left_over() {
+        let shell = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dots/.config/quickshell/ii");
+        let job = Job { dir: shell.join("translations"), source: shell.clone(), yes: true };
+        let (texts, marked) = (used(&shell), job.marked());
+        assert!(texts.contains("Built-in screen"), "only this program uses it");
+        for lang in ["es_MX", "en_US"] {
+            let t = job.load(lang).unwrap();
+            let missing: Vec<_> = texts.iter().filter(|k| !t.contains_key(*k)).collect();
+            assert!(missing.is_empty(), "faltan en {lang}: {missing:#?}");
+            let extra: Vec<_> = t.keys().filter(|k| !texts.contains(*k) && !marked.contains(*k)).collect();
+            assert!(extra.is_empty(), "sobran en {lang} (si se forman en marcha, su valor acaba en /*keep*/): {extra:#?}");
+        }
     }
 
     #[test]
