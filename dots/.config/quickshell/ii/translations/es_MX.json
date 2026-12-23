@@ -2027,5 +2027,6 @@
   "Start copying": "Empezar a copiar",
   "You need %1, which is not installed.": "Hace falta %1, que no está instalado.",
   "MMMM d": "d 'de' MMMM",
-  "MMMM d, yyyy": "d 'de' MMMM 'de' yyyy"
+  "MMMM d, yyyy": "d 'de' MMMM 'de' yyyy",
+  "Turned off or not connected": "Apagada o sin conexión"
 }

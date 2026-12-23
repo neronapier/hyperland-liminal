@@ -1954,5 +1954,6 @@
   "Start copying": "Start copying",
   "You need %1, which is not installed.": "You need %1, which is not installed.",
   "MMMM d": "MMMM d",
-  "MMMM d, yyyy": "MMMM d, yyyy"
+  "MMMM d, yyyy": "MMMM d, yyyy",
+  "Turned off or not connected": "Turned off or not connected"
 }
