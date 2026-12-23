@@ -70,6 +70,8 @@ check() {
 package() {
   local share="$pkgdir/usr/share/hyperland-liminal"
   install -Dm755 "$srcdir/target/release/liminal" -t "$pkgdir/usr/bin/"
+  # El portal de Hyprland llama a un programa por su nombre, sin argumentos: es «liminal share»
+  ln -s liminal "$pkgdir/usr/bin/liminal-share-picker"
   # Lo que los ajustes hacen como root, con una acción de polkit por orden
   install -Dm755 "$srcdir/target/release/liminal-admin" -t "$pkgdir/usr/lib/liminal/"
   install -Dm644 "$_repo/packages/liminal/os.liminal.policy" -t "$pkgdir/usr/share/polkit-1/actions/"

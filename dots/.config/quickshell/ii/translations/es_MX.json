@@ -2255,5 +2255,9 @@
   "Change the disk %1": "Modificar el disco %1",
   "Hidden": "Oculto",
   "That did not work": "No ha funcionado",
-  "No program is installed for this. Look for one in Programs.": "No hay ningún programa instalado para esto. Busca uno en Programas."
+  "No program is installed for this. Look for one in Programs.": "No hay ningún programa instalado para esto. Busca uno en Programas.",
+  "Share the screen": "Compartir pantalla",
+  "Choose what the other program will see": "Elige qué verá el otro programa",
+  "Screens": "Pantallas",
+  "The whole screen": "Toda la pantalla"
 }
