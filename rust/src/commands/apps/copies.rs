@@ -574,10 +574,16 @@ fn digest(files: &[PathBuf]) -> Res<String> {
     Ok(h.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Folder of the modules of the package `linux`.
+/// Folder of the modules of the package `linux`. A cut can leave there those of the one from before, which are no longer of any
+/// package.
 fn modules_dir(root: &Path) -> Option<PathBuf> {
     let dir = fs::read_dir(root.join("usr/lib/modules")).ok()?.flatten().map(|f| f.path());
-    dir.filter(|d| d.join("vmlinuz").is_file()).find(|d| fs::read_to_string(d.join("pkgbase")).is_ok_and(|p| p.trim() == "linux"))
+    let ours =
+        |d: &PathBuf| d.join("vmlinuz").is_file() && fs::read_to_string(d.join("pkgbase")).is_ok_and(|p| p.trim() == "linux");
+    let mut all: Vec<PathBuf> = dir.filter(ours).collect();
+    let owned = |d: &PathBuf| d.file_name().is_some_and(|n| hibernation::installed(root, &n.to_string_lossy()));
+    let at = if all.len() > 1 { all.iter().position(owned).unwrap_or(0) } else { 0 };
+    (!all.is_empty()).then(|| all.swap_remove(at))
 }
 
 pub fn modules(root: &Path) -> Option<String> {
@@ -656,6 +662,22 @@ mod tests {
         for bad in ["", "..", "20261222-20100", "20261222_201005", "2026/222-201005", "20261222-2010051"] {
             assert!(!valid(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_modules_of_the_package() {
+        let root = std::env::temp_dir().join(format!("liminal-modules-{}", std::process::id()));
+        for v in ["7.3.10-arch1-1", "7.3.9-arch1-1"] {
+            write(&root.join("usr/lib/modules").join(v).join("vmlinuz"), v).unwrap();
+            write(&root.join("usr/lib/modules").join(v).join("pkgbase"), "linux\n").unwrap();
+        }
+        for (package, v) in [("linux-7.3.10.arch1-1", "7.3.10-arch1-1"), ("linux-7.3.9.arch1-1", "7.3.9-arch1-1")] {
+            let local = root.join("var/lib/pacman/local");
+            let _ = fs::remove_dir_all(&local);
+            write(&local.join(package).join("files"), format!("%FILES%\nusr/lib/modules/{v}/vmlinuz\n")).unwrap();
+            assert_eq!(modules(&root).as_deref(), Some(v));
+        }
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
