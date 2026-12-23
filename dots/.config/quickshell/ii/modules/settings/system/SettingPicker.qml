@@ -29,8 +29,9 @@ SettingDialog {
         // "ruso" is Ruso, then Ruso (Georgia), then Bielorruso.
         const all = words.join(" ");
         const rank = e => root.plain(e.item.name) === all ? 0 : e.text.startsWith(all) ? 1 : e.text.includes(` ${all}`) || e.text.includes(`(${all}`) ? 2 : 3;
-        return root.items.map((item, i) => ({ item, text: index[i] })).filter(e => words.every(w => e.text.includes(w)))
-            .sort((a, b) => rank(a) - rank(b)).map(e => e.item);
+        // The order of the list decides between equals: sort() does not keep it by itself.
+        return root.items.map((item, i) => ({ item, i, text: index[i] })).filter(e => words.every(w => e.text.includes(w)))
+            .sort((a, b) => rank(a) - rank(b) || a.i - b.i).map(e => e.item);
     }
     readonly property var index: root.items.map(i => root.plain(`${i.name} ${i.detail ?? ""} ${i.search ?? ""}`))
 

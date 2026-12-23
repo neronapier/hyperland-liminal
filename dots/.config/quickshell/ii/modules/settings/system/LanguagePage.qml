@@ -28,7 +28,9 @@ SettingPage {
     }
     readonly property var choices: {
         const all = root.info.available.filter(a => !a.id.startsWith("C")).map(a => ({ value: a.id, name: root.nameOf(a.id), detail: a.id.split(".")[0], search: a.words }));
-        return all.sort((a, b) => a.name.localeCompare(b.name));
+        // Those without a name in Qt go last: few people look for them by their code.
+        const unnamed = a => a.name === a.value ? 1 : 0;
+        return all.sort((a, b) => unnamed(a) - unnamed(b) || a.name.localeCompare(b.name));
     }
     readonly property var sample: Qt.locale((root.info.formats ?? "C").split(/[.@]/)[0])
     function change_(language: string, formats: string) {
