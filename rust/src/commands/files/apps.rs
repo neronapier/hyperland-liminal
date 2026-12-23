@@ -298,7 +298,12 @@ pub fn terminal(dir: &Path, run: &[std::ffi::OsString]) -> Res {
     // (program, option before the order)
     const KNOWN: [(&str, &str); 7] =
         [("foot", ""), ("kitty", ""), ("alacritty", "-e"), ("wezterm", "-e"), ("konsole", "-e"), ("kgx", "--"), ("xterm", "-e")];
-    let (name, sep) = KNOWN.into_iter().find(|t| which(t.0).is_some()).ok_or("no hay ningún terminal instalado")?;
+    // The one chosen in the settings goes first.
+    let chosen = setting_str("apps.terminal");
+    let chosen = chosen.split_whitespace().next().and_then(|p| p.rsplit('/').next()).unwrap_or_default();
+    let mut known = KNOWN;
+    known.sort_by_key(|t| t.0 != chosen);
+    let (name, sep) = known.into_iter().find(|t| which(t.0).is_some()).ok_or("no hay ningún terminal instalado")?;
     let mut cmd = Command::new(name);
     if !run.is_empty() {
         cmd.args([sep].iter().filter(|s| !s.is_empty())).args(run);
