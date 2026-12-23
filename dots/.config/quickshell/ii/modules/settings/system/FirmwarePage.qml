@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
+import Quickshell.Services.UPower
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.services
@@ -115,21 +116,21 @@ SettingPage {
                 } catch (e) {
                     return;
                 }
-                if (before && !root.running) root.look([]);
+                if (before !== root.running) root.look([]);
             }
         }
     }
     Connections {
-        target: Battery
-        function onIsPluggedInChanged() {
+        target: UPower
+        function onOnBatteryChanged() {
             if (!root.working) root.look([]);
         }
     }
-    // Another program is updating: it does not say when it ends.
+    // Another program is updating, or fwupd is being installed: neither says when it ends.
     Timer {
         interval: 5000
         repeat: true
-        running: (root.info?.busy ?? false) && !root.working && !list.busy
+        running: ((root.info?.busy ?? false) || root.info?.installed === false) && !root.working && !list.busy
         onTriggered: root.look([])
     }
 
@@ -196,7 +197,7 @@ SettingPage {
     }
     SettingNotice {
         icon: "wifi_off"
-        text: root.info?.offline ?? false ? Translation.tr("LVFS, where the manufacturers publish their firmware, cannot be reached. This is what was known the last time.") : ""
+        text: (root.info?.offline ?? false) && root.job?.error !== "offline" ? Translation.tr("LVFS, where the manufacturers publish their firmware, cannot be reached. This is what was known the last time.") : ""
     }
 
     // Without the service there is nothing to show
@@ -398,7 +399,7 @@ SettingPage {
                 font.pixelSize: Appearance.font.pixelSize.smallie
                 font.features: ({ "tnum": 1 })
                 color: Appearance.colors.colOnSurfaceVariant
-                text: root.job?.step === "download" ? Translation.tr("Downloading: %1 of %2").arg(root.size(root.job.got ?? 0)).arg(root.size(root.job.total ?? 0))
+                text: root.job?.step === "download" && !root.job.total ? Translation.tr("Downloading…") : root.job?.step === "download" ? Translation.tr("Downloading: %1 of %2").arg(root.size(root.job.got ?? 0)).arg(root.size(root.job.total ?? 0))
                     : root.job?.step === "install" ? Translation.tr("Installing: %1 %. Do not turn off the computer or unplug anything.").arg(Math.round((root.job.progress ?? 0) * 100))
                     : Translation.tr("Preparing…")
             }
@@ -475,7 +476,8 @@ SettingPage {
         Fact {
             visible: Battery.available
             symbol: "power"
-            text: Translation.tr("Keep the computer plugged in from beginning to end.")
+            strong: UPower.onBattery
+            text: UPower.onBattery ? Translation.tr("The computer is running on battery: plug it in before continuing.") : Translation.tr("Keep the computer plugged in from beginning to end.")
         }
         Fact {
             visible: confirming.device?.restarts || confirming.device?.shutdown || false

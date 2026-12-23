@@ -23,6 +23,7 @@ use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering::Relaxed},
+        mpsc::{RecvTimeoutError, SyncSender, sync_channel},
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -102,6 +103,8 @@ const INSTALL: Duration = Duration::from_secs(2 * 3600);
 const DAY: u64 = 86_400;
 /// More than any firmware takes up.
 const MOST: u64 = 512 << 20;
+/// After this long without receiving anything, the connection is lost.
+const SILENCE: Duration = Duration::from_secs(60);
 /// How long an update that has ended is worth telling about.
 const RECENT: u64 = 1800;
 
@@ -768,7 +771,13 @@ fn download(release: &Value, report: &Mutex<Report>) -> Result<fs::File, Failure
 /// SHA-1 and SHA-256, in hexadecimal.
 type Sums = [String; 2];
 
-fn fetch(address: &str, report: &Mutex<Report>) -> Result<(fs::File, Sums), Failure> {
+/// What arrives from whoever reads the file: first how much it takes, and then it, in pieces.
+enum Piece {
+    Size(u64),
+    Data(Vec<u8>),
+}
+
+fn read(address: &str, to: &SyncSender<Result<Piece, Failure>>) -> Result<(), Failure> {
     let offline = |e: String| Failure("offline", e);
     let mut answer;
     // The size that comes in the list is that of what is written, not that of the file.
@@ -782,6 +791,21 @@ fn fetch(address: &str, report: &Mutex<Report>) -> Result<(fs::File, Sums), Fail
         size = answer.body().content_length().unwrap_or(0);
         Box::new(answer.body_mut().with_config().limit(MOST).reader())
     };
+    // Nobody listens any more if it was cancelled.
+    let gone = |_| Failure("cancelled", String::new());
+    to.send(Ok(Piece::Size(size))).map_err(gone)?;
+    loop {
+        let mut piece = vec![0; 1 << 16];
+        let n = from.read(&mut piece).map_err(|e| offline(e.to_string()))?;
+        if n == 0 {
+            return Ok(());
+        }
+        piece.truncate(n);
+        to.send(Ok(Piece::Data(piece))).map_err(gone)?;
+    }
+}
+
+fn fetch(address: &str, report: &Mutex<Report>) -> Result<(fs::File, Sums), Failure> {
     // Without a name: nobody can change it between checking it and using it, and it goes away by itself.
     // SAFETY: a valid C string; the descriptor, new and only ours, is checked before owning it.
     let mut file = unsafe {
@@ -792,26 +816,45 @@ fn fetch(address: &str, report: &Mutex<Report>) -> Result<(fs::File, Sums), Fail
         fs::File::from_raw_fd(fd)
     };
     let (mut old, mut new) = (sha1::Sha1::new(), sha2::Sha256::new());
-    let (mut got, mut buffer) = (0, vec![0; 1 << 16]);
-    say(report, json!({ "step": "download", "cancellable": true, "progress": 0, "got": 0, "total": size }));
+    let (mut got, mut size, mut heard) = (0, 0, Instant::now());
+    say(report, json!({ "step": "download", "cancellable": true, "progress": 0, "got": 0, "total": 0 }));
+    // Apart, so that a connection that says nothing can also be cancelled.
+    let (to, from) = sync_channel(16);
+    let address = address.to_owned();
+    std::thread::spawn(move || {
+        if let Err(e) = read(&address, &to) {
+            let _ = to.send(Err(e));
+        }
+    });
     loop {
         if cancel_file().exists() {
             return Err(Failure("cancelled", String::new()));
         }
-        let n = from.read(&mut buffer).map_err(|e| offline(e.to_string()))?;
-        if n == 0 {
-            break;
-        }
-        got += n as u64;
-        if got > MOST {
-            return Err(Failure("file", "el archivo es demasiado grande".into()));
-        }
-        old.update(&buffer[..n]);
-        new.update(&buffer[..n]);
-        file.write_all(&buffer[..n]).map_err(|e| e.to_string())?;
-        if let Ok(mut r) = report.lock() {
-            r.value["got"] = got.into();
-            r.progress(if size > 0 { got as f64 / size as f64 } else { 0.0 });
+        let piece = match from.recv_timeout(Duration::from_millis(200)) {
+            Ok(piece) => piece?,
+            Err(RecvTimeoutError::Timeout) if heard.elapsed() < SILENCE => continue,
+            Err(RecvTimeoutError::Timeout) => return Err(Failure("offline", "el servidor ha dejado de responder".into())),
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
+        heard = Instant::now();
+        match piece {
+            Piece::Size(n) => {
+                size = n;
+                say(report, json!({ "total": size }));
+            }
+            Piece::Data(piece) => {
+                got += piece.len() as u64;
+                if got > MOST {
+                    return Err(Failure("file", "el archivo es demasiado grande".into()));
+                }
+                old.update(&piece);
+                new.update(&piece);
+                file.write_all(&piece).map_err(|e| e.to_string())?;
+                if let Ok(mut r) = report.lock() {
+                    r.value["got"] = got.into();
+                    r.progress(if size > 0 { got as f64 / size as f64 } else { 0.0 });
+                }
+            }
         }
     }
     let hex = |b: &[u8]| b.iter().map(|b| format!("{b:02x}")).collect::<String>();

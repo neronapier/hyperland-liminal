@@ -175,6 +175,7 @@ Item {
         icon: "memory"
         text: devices > 0 ? Programs.count(devices, Translation.tr("There is new firmware for 1 device. It is updated separately, from Settings."), Translation.tr("There is new firmware for %1 devices. It is updated separately, from Settings.")) : ""
         SettingButton {
+            primary: true
             buttonText: Translation.tr("See it")
             onClicked: Quickshell.execDetached(["liminal", "settings", "firmware"])
         }
