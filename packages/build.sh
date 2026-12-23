@@ -81,7 +81,7 @@ epoch=$(git -C "$repo" log -1 --format=%ct)
 in_root bash -euc '
   epoch=$1; shift
   cd /build/repo/packages
-  mapfile -t deps < <(for p; do (source "$p/PKGBUILD"; printf "%s\n" "${makedepends[@]:-}"; [[ $p == liminal ]] || printf "%s\n" "${depends[@]:-}"); done | grep . | sort -u)
+  mapfile -t deps < <(for p; do (source "$p/PKGBUILD"; printf "%s\n" "${makedepends[@]:-}"; [[ $p == liminal* ]] || printf "%s\n" "${depends[@]:-}"); done | grep . | sort -u)
   echo ":: Instalando dependencias de compilación"
   pacman -Syu --noconfirm --needed "${deps[@]}" >/build/logs/pacman.log 2>&1 || { tail -30 /build/logs/pacman.log; exit 1; }
   chown -R builder: /build

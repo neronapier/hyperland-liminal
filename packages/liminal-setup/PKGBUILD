@@ -15,9 +15,9 @@ depends=(
   # Copia y arranque
   arch-install-scripts edk2-shell efibootmgr grub limine squashfs-tools systemd
   # Lo que ofrece la ventana: idiomas, teclados, zonas, tarjetas gráficas y conexión
-  glibc libgcc networkmanager pciutils sudo tzdata xkeyboard-config
+  glibc libgcc libxkbcommon networkmanager pciutils sudo tzdata xkeyboard-config
 )
-makedepends=(rust)
+makedepends=(libxkbcommon rust)
 options=(!lto) # Cargo ya hace LTO
 
 build() {
