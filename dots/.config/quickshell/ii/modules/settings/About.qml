@@ -31,8 +31,8 @@ ContentPage {
                 }
                 StyledText {
                     font.pixelSize: Appearance.font.pixelSize.normal
-                    text: SystemInfo.homeUrl
-                    textFormat: Text.MarkdownText
+                    text: `<a href="${SystemInfo.homeUrl}">${SystemInfo.homeUrl.replace(/^https?:\/\/|\/$/g, "")}</a>`
+                    textFormat: Text.StyledText
                     onLinkActivated: (link) => {
                         Qt.openUrlExternally(link)
                     }
@@ -101,9 +101,9 @@ ContentPage {
                     font.pixelSize: Appearance.font.pixelSize.title
                 }
                 StyledText {
-                    text: "https://liminal.mi-aula.com"
+                    text: '<a href="https://liminal.mi-aula.com">liminal.mi-aula.com</a>'
                     font.pixelSize: Appearance.font.pixelSize.normal
-                    textFormat: Text.MarkdownText
+                    textFormat: Text.StyledText
                     onLinkActivated: (link) => {
                         Qt.openUrlExternally(link)
                     }

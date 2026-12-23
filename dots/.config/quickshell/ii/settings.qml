@@ -157,6 +157,7 @@ ApplicationWindow {
                     active: Config.ready && root.currentPage.length > 0
                     source: active ? `modules/settings/${root.pageInfo.file}` : ""
                     onLoaded: {
+                        if (!item.title) item.title = Qt.binding(() => root.pageInfo.name);
                         appear.restart();
                         root.reveal();
                     }

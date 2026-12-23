@@ -284,7 +284,7 @@ ContentPage {
 
     NoticeBox {
         Layout.fillWidth: true
-        text: Translation.tr('Not all options are available in this app. You should also check the config file by hitting the "Config file" button on the topleft corner or opening %1 manually.').arg(Directories.shellConfigPath)
+        text: Translation.tr("There are more options in the file %1").arg(Directories.shellConfigPath)
 
         Item {
             Layout.fillWidth: true

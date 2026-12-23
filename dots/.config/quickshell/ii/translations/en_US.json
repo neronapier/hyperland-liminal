@@ -281,7 +281,6 @@
   "App": "App",
   "Sides": "Sides",
   "No active player": "No active player",
-  "Not all options are available in this app. You should also check the config file by hitting the \"Config file\" button on the topleft corner or opening %1 manually.": "Not all options are available in this app. You should also check the config file by hitting the \"Config file\" button on the topleft corner or opening %1 manually.",
   "There might be a download in progress": "There might be a download in progress",
   "Math result": "Math result",
   "Fidelity": "Fidelity",
@@ -2177,5 +2176,6 @@
   "Show in folder": "Show in folder",
   "Account locked for %1 min": "Account locked for %1 min",
   "Image": "Image",
-  "Show %1 more": "Show %1 more"
+  "Show %1 more": "Show %1 more",
+  "There are more options in the file %1": "There are more options in the file %1"
 }
