@@ -148,6 +148,18 @@ fn parse_mo(b: &[u8]) -> Option<HashMap<String, String>> {
     (0..count.min(100_000)).map(|i| Some((text(from + i * 8)?, text(to + i * 8)?))).collect()
 }
 
+/// Names that a new user can't have: those of the users of the system, and those of its groups, as each user gets a group
+/// with the same name. Those of the live session will not be in the installed one.
+pub fn taken_names() -> Vec<String> {
+    let files = ["/etc/passwd", "/etc/group"].map(|f| fs::read_to_string(f).unwrap_or_default());
+    let mut names: Vec<String> =
+        files.iter().flat_map(|f| f.lines()).filter_map(|l| l.split(':').next()).map(str::to_owned).collect();
+    names.retain(|n| !n.is_empty() && n != "liminal");
+    names.sort_unstable();
+    names.dedup();
+    names
+}
+
 pub fn locales() -> Res<Vec<String>> {
     Ok(read(LOCALES)?
         .lines()
@@ -351,6 +363,7 @@ pub fn data() -> Res<Value> {
         "bootloaders": boot::available(),
         "filesystems": disks::ROOTS.iter().filter(|f| disks::can_format(f)).collect::<Vec<_>>(),
         "gpus": gpus(),
+        "taken": taken_names(),
         "packages": extras::GROUPS.iter().map(extras::Group::json).collect::<Vec<_>>(),
     }))
 }
