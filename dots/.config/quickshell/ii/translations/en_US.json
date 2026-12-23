@@ -1599,5 +1599,6 @@
   "Screenshot Path (leave empty to just copy)": "Screenshot Path (leave empty to just copy)",
   "System updates (Arch only)": "System updates (Arch only)",
   "Enable update checks": "Enable update checks",
-  "Check interval (mins)": "Check interval (mins)"
+  "Check interval (mins)": "Check interval (mins)",
+  "Not rotated": "Not rotated"
 }
