@@ -1,5 +1,5 @@
 //! `doctor`: what is missing or has changed.
-use super::{old, tree::*};
+use super::{old, system, tree::*};
 use crate::{commands, util::*};
 use std::{collections::BTreeSet, fs};
 
@@ -56,8 +56,8 @@ pub(super) fn doctor(t: &Tree) -> Res<i32> {
         println!("falta la fuente Google Sans Flex");
     }
     let groups = output("id", &["-nG"]).unwrap_or_default();
-    for g in ["video", "i2c", "input"] {
-        if !groups.split_whitespace().any(|x| x == g) {
+    for g in system::groups() {
+        if !groups.split_whitespace().any(|x| x == *g) {
             bad = true;
             println!("la sesión no tiene el grupo {g} (tras instalar hay que cerrarla)");
         }

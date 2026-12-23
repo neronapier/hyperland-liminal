@@ -321,7 +321,7 @@ fn user(a: &Answers) -> Res {
     inside("userdel", &["-r", "liminal"]).or_else(|e| if e.contains("mail spool") { Ok(String::new()) } else { Err(e) })?;
     // The live system's administrator has no password.
     inside("passwd", &["-l", "root"])?;
-    let groups = "wheel,video,input,i2c";
+    let groups = "wheel,video,i2c";
     inside("useradd", &["-m", "-c", &a.name, "-s", "/usr/bin/fish", "-G", groups, &a.user])?;
     password(&a.user, &a.password)?;
     if !a.root_password.is_empty() {
