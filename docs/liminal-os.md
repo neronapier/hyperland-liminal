@@ -32,7 +32,7 @@ Hasta que pulses «Instalar» en el resumen no se cambia nada.
 
 ### Junto a Windows
 
-Probado en una máquina virtual con un disco que imita al de Windows; falta probarlo con uno real. Haz antes una copia de tus archivos. Lo más seguro es dejar el hueco **desde Windows** (Administración de discos → Reducir volumen) y elegir aquí ese espacio libre. En Windows, además:
+No tiene soporte. El instalador lo permite, y solo se ha probado con un disco que imita al de Windows, en una máquina virtual. Haz antes una copia de tus archivos. Lo más seguro es dejar el hueco **desde Windows** (Administración de discos → Reducir volumen) y elegir aquí ese espacio libre. En Windows, además:
 
 - Desactiva el inicio rápido y apaga del todo: Mayús + «Apagar».
 - Si usas BitLocker o el cifrado del dispositivo, guarda la clave de recuperación.

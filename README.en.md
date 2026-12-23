@@ -8,7 +8,7 @@ Website: <https://liminal.mi-aula.com> · [Español](README.md) (the full docume
 
 **There is no published ISO image yet.** When there is one, it will be on the [website](https://liminal.mi-aula.com/#descarga) with its SHA-256.
 
-It needs an x86_64 computer with UEFI, 4 GiB of memory, 20 GiB of disk (40 is better) and Secure Boot turned off. Testing has been done in virtual machines: NVIDIA cards, games, suspend and installing next to a real Windows have not been tested on physical computers.
+It needs an x86_64 computer with UEFI, 4 GiB of memory, 20 GiB of disk (40 is better) and Secure Boot turned off. Testing has been done in virtual machines: NVIDIA cards, games and suspend are still untested on physical computers. Sharing the computer with Windows is not supported.
 
 ## Umbra on Arch
 
