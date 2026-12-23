@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Quickshell
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.settings.system
@@ -115,6 +116,7 @@ Item {
                         : Translation.tr("It should be restarted at the end: basic parts of the system change.")
                 }
             }
+            Firmware {}
             Item { implicitHeight: 1 }
         }
 
@@ -163,7 +165,19 @@ Item {
                 onClicked: Programs.refresh(true)
             }
         }
+        Firmware {}
         Leftovers {}
+    }
+
+    // It is not part of «Update everything»: it has other risks, and its own page
+    component Firmware: SettingNotice {
+        readonly property int devices: root.status?.firmware ?? 0
+        icon: "memory"
+        text: devices > 0 ? Programs.count(devices, Translation.tr("There is new firmware for 1 device. It is updated separately, from Settings."), Translation.tr("There is new firmware for %1 devices. It is updated separately, from Settings.")) : ""
+        SettingButton {
+            buttonText: Translation.tr("See it")
+            onClicked: Quickshell.execDetached(["liminal", "settings", "firmware"])
+        }
     }
 
     component Fact: RowLayout {
