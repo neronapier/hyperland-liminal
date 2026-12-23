@@ -26,9 +26,13 @@ FilesDialog {
         }
     }
 
+    property bool applied: false // To what is inside
+
     function setMode(set, clear, inside) {
         FilesEngine.start("chmod", { uris: [root.one.u], set: set, clear: clear, inside: inside }, root.window, r => {
-            if (r.state === "ok") root.mode = root.mode & ~clear | set;
+            if (r.state !== "ok") return;
+            if (!inside) root.mode = root.mode & ~clear | set;
+            root.applied = inside;
         });
     }
 
@@ -151,8 +155,12 @@ FilesDialog {
                     }
                     FilesDialogButton {
                         visible: root.folder && (root.info.mine ?? false)
-                        Layout.leftMargin: -18
-                        buttonText: Translation.tr("Apply these permissions to everything inside")
+                        Layout.fillWidth: true
+                        colBackground: Appearance.colors.colSecondaryContainer
+                        colBackgroundHover: Appearance.colors.colSecondaryContainerHover
+                        colEnabled: Appearance.colors.colOnSecondaryContainer
+                        enabled: !root.applied
+                        buttonText: root.applied ? Translation.tr("Applied to everything inside") : Translation.tr("Apply these permissions to everything inside")
                         onClicked: root.setMode(root.mode & 0o666, 0o666 & ~root.mode, true)
                     }
                     StyledText {

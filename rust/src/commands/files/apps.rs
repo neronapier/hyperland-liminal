@@ -133,14 +133,16 @@ impl Apps {
 
     fn read_choices(&mut self, text: &str) {
         let ids = |v: &str| v.split(';').map(str::trim).filter(|i| !i.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+        // They may use an old name of the type.
+        let name = |t: &str| mime::database().canonical(t).to_owned();
         for (t, v) in section(text, "Default Applications") {
-            self.defaults.entry(t.into()).or_default().extend(ids(v));
+            self.defaults.entry(name(t)).or_default().extend(ids(v));
         }
         for (t, v) in section(text, "Added Associations") {
-            self.added.entry(t.into()).or_default().extend(ids(v));
+            self.added.entry(name(t)).or_default().extend(ids(v));
         }
         for (t, v) in section(text, "Removed Associations") {
-            self.removed.entry(t.into()).or_default().extend(ids(v));
+            self.removed.entry(name(t)).or_default().extend(ids(v));
         }
     }
 

@@ -461,7 +461,7 @@ ApplicationWindow {
                 ...(best.length > 1 ? [null] : []),
                 { text: Translation.tr("Another program…"), icon: "more_horiz", run: () => root.openWith(rows) }
             ] } : undefined,
-            one && one.x && (one.k === "exec" || one.m === "application/x-shellscript" || one.n.endsWith(".AppImage")) ? { text: Translation.tr("Run"), icon: "play_arrow", run: () => root.askEngine({ do: "run", uri: one.u }) } : undefined,
+            one && one.x && (one.k === "exec" || /\/x-(shellscript|csh|python3?|perl|ruby)$/.test(one.m) || one.n.endsWith(".AppImage")) ? { text: Translation.tr("Run"), icon: "play_arrow", run: () => root.askEngine({ do: "run", uri: one.u }) } : undefined,
             t.isRecent || t.searching ? { text: Translation.tr("Show in its folder"), icon: "folder_open", run: () => t.go(one.u.slice(0, one.u.lastIndexOf("/")) || "file:///", [one.u]), enabled: one !== null } : undefined,
             null,
             { text: Translation.tr("Cut"), icon: "content_cut", keys: "Ctrl+X", enabled: writable, run: () => FilesEngine.copy(uris, true) },

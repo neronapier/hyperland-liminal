@@ -24,7 +24,8 @@ DialogButton {
     Rectangle {
         anchors.fill: parent
         anchors.margins: root.main ? -3 : 0
-        visible: root.visualFocus
+        // Also when the dialog has just opened: it says what Enter will press
+        visible: root.activeFocus && root.focusReason !== Qt.MouseFocusReason
         radius: height / 2
         color: "transparent"
         border.width: 2
