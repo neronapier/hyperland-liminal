@@ -92,11 +92,13 @@ Item {
     TabBar {
         id: tabBar
         z: -1
+        focusPolicy: Qt.NoFocus
         background: null
         Repeater {
             // This is to fool the TabBar that it has tabs so it does the indices properly
             model: root.tabButtonList.length
             delegate: TabButton {
+                focusPolicy: Qt.NoFocus
                 background: null
             }
         }

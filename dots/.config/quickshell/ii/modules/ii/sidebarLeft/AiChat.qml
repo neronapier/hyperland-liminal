@@ -27,7 +27,8 @@ Item {
     }
 
     Keys.onPressed: event => {
-        if (!messageInputField.activeFocus) {
+        const onTheWay = [Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_AltGr, Qt.Key_Meta, Qt.Key_Escape, Qt.Key_Tab, Qt.Key_Backtab].includes(event.key);
+        if (!messageInputField.activeFocus && !onTheWay) {
             messageInputField.forceActiveFocus();
             // The key that brings the focus is also part of what is being written
             if (event.text >= " " && event.text !== "\x7f" && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
@@ -408,7 +409,7 @@ Inline w/ backslash and round brackets \\(e^{i\\pi} + 1 = 0\\)
                 shown: Ai.messageIDs.length === 0
                 icon: "neurology"
                 title: Translation.tr("Large language models")
-                description: Translation.tr("Type /key to get started with online models\nCtrl+O to expand sidebar\nCtrl+P to pin sidebar\nCtrl+D to detach sidebar")
+                description: (Config.options.policies.ai === 2 ? "" : Translation.tr("Type /key to get started with online models") + "\n") + Translation.tr("Ctrl+O to expand sidebar\nCtrl+P to pin sidebar\nCtrl+D to detach sidebar")
                 shape: MaterialShape.Shape.PixelCircle
             }
 
@@ -648,7 +649,11 @@ Inline w/ backslash and round brackets \\(e^{i\\pi} + 1 = 0\\)
 
                         Keys.onPressed: event => {
                             if (event.key === Qt.Key_Tab) {
-                                suggestions.acceptSelectedWord();
+                                if (suggestions.visible) suggestions.acceptSelectedWord();
+                                else messageInputField.nextItemInFocusChain(true)?.forceActiveFocus(Qt.TabFocusReason);
+                                event.accepted = true;
+                            } else if (event.key === Qt.Key_Backtab) {
+                                messageInputField.nextItemInFocusChain(false)?.forceActiveFocus(Qt.BacktabFocusReason);
                                 event.accepted = true;
                             } else if (event.key === Qt.Key_Up && suggestions.visible) {
                                 suggestions.selectedIndex = Math.max(0, suggestions.selectedIndex - 1);
@@ -714,14 +719,12 @@ Inline w/ backslash and round brackets \\(e^{i\\pi} + 1 = 0\\)
                     enabled: messageInputField.text.length > 0
                     toggled: enabled
 
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: sendButton.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                        onClicked: {
-                            const inputText = messageInputField.text;
-                            root.handleInput(inputText);
-                            messageInputField.clear();
-                        }
+                    pointingHandCursor: sendButton.enabled
+                    onClicked: {
+                        const inputText = messageInputField.text;
+                        root.handleInput(inputText);
+                        messageInputField.clear();
+                        messageInputField.forceActiveFocus();
                     }
 
                     contentItem: MaterialSymbol {
@@ -759,8 +762,8 @@ Inline w/ backslash and round brackets \\(e^{i\\pi} + 1 = 0\\)
                 ApiInputBoxIndicator {
                     // Model indicator
                     icon: "api"
-                    text: Ai.getModel().name
-                    tooltipText: Translation.tr("Current model: %1\nSet it with %2model MODEL").arg(Ai.getModel().name).arg(root?.commandPrefix ?? "/")
+                    text: Ai.getModel()?.name ?? Translation.tr("No model")
+                    tooltipText: Translation.tr("Current model: %1\nSet it with %2model MODEL").arg(Ai.getModel()?.name ?? Translation.tr("No model")).arg(root?.commandPrefix ?? "/")
                 }
 
                 ApiInputBoxIndicator {

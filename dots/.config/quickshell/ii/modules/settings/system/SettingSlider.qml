@@ -50,7 +50,6 @@ SettingRow {
             interval: 900
             onTriggered: slider.value = Qt.binding(() => root.value)
         }
-        FocusRing { radius: Appearance.rounding.verysmall }
     }
     StyledText {
         Layout.preferredWidth: 56

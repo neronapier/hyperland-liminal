@@ -213,7 +213,6 @@ SettingPage {
                 id: whole
                 activeFocusOnTab: true
                 Accessible.name: Translation.tr("All day")
-                FocusRing { radius: height / 2 }
             }
         }
         component When: RowLayout {

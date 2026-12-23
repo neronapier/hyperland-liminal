@@ -28,6 +28,7 @@ Item {
 
         StyledText {
             Layout.fillWidth: true
+            visible: text !== titleText.text // Many windows have only the name of the program
             font.pixelSize: Appearance.font.pixelSize.smaller
             color: Appearance.colors.colSubtext
             elide: Text.ElideRight
@@ -38,6 +39,7 @@ Item {
         }
 
         StyledText {
+            id: titleText
             Layout.fillWidth: true
             font.pixelSize: Appearance.font.pixelSize.small
             color: Appearance.colors.colOnLayer0

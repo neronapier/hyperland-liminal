@@ -14,6 +14,7 @@ Switch {
     property color inactiveColor: Appearance?.colors.colSurfaceContainerHighest ?? "#45464F"
 
     PointingHandInteraction {}
+    FocusOutline {}
 
     // Custom track styling
     background: Rectangle {

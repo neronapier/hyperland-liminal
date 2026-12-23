@@ -199,7 +199,6 @@ SettingPage {
                 id: files
                 activeFocusOnTab: true
                 Accessible.name: Translation.tr("Delete their files too")
-                FocusRing { radius: height / 2 }
             }
         }
     }
@@ -361,7 +360,6 @@ SettingPage {
                 id: admin
                 activeFocusOnTab: true
                 Accessible.name: Translation.tr("Administrator")
-                FocusRing { radius: height / 2 }
             }
         }
     }

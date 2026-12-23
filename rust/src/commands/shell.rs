@@ -4,9 +4,12 @@ use crate::{cli::Command, util::*};
 use serde_json::Value;
 use std::{
     env,
-    os::unix::{net::UnixStream, process::ExitStatusExt},
+    os::{
+        fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
+        unix::{net::UnixStream, process::ExitStatusExt},
+    },
     path::PathBuf,
-    process::{ExitStatus, Stdio},
+    process::{Child, ExitStatus, Stdio},
     time::{Duration, Instant},
 };
 
@@ -28,10 +31,14 @@ fn shell() -> Res<i32> {
     let mut falls: Vec<Instant> = vec![];
     loop {
         let mut c = std::process::Command::new("qs");
+        // Its own handler opens a window in English that offers to report it, and there is nothing to do: it is opened again here.
+        // Without it, the kernel gives the fall to systemd, which keeps it: `coredumpctl info quickshell`.
+        c.env("QS_DISABLE_CRASH_HANDLER", "1");
         let mut child = c.args(["-c", &name]).stdin(Stdio::null()).spawn().map_err(|e| format!("qs: {e}"))?;
         if !falls.is_empty() {
             relock();
         }
+        watch(&child);
         let end = child.wait().map_err(|e| e.to_string())?;
         if asked(end) {
             return Ok(0);
@@ -59,6 +66,71 @@ fn shell() -> Res<i32> {
     Err("la interfaz se cierra nada más abrirse".into())
 }
 
+/// Returns when it closes or is closed. The compositor throws out whoever takes too long to listen («error in client
+/// communication»), and Qt then stays waiting for itself: a process that is alive, with nothing on the screen.
+fn watch(child: &Child) {
+    let pid = child.id() as libc::pid_t;
+    // SAFETY: a system call without pointers; it gives a new descriptor or an error.
+    let Some(process) = owned(unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) }) else { return };
+    let Some(screen) = (0..150).find_map(|_| {
+        // It connects a moment after starting.
+        if ready(&[(process.as_raw_fd(), libc::POLLIN)], 200) {
+            return Some(None);
+        }
+        connection(pid, &process).map(Some)
+    }) else {
+        return;
+    };
+    let Some(screen) = screen else { return };
+    let ends = (process.as_raw_fd(), libc::POLLIN);
+    // Being closed is always told, even without asking for it.
+    ready(&[ends, (screen.as_raw_fd(), 0)], -1);
+    // While this one is open, the compositor does not know that the other has gone.
+    drop(screen);
+    if ready(&[ends], 3000) {
+        return;
+    }
+    // With a fall, what it was doing is kept. At the end of the session there is nothing to look into.
+    let signal = if compositor() { libc::SIGABRT } else { libc::SIGKILL };
+    // SAFETY: it is a child that nobody has waited for yet, so the number is still its own.
+    unsafe { libc::kill(pid, signal) };
+}
+
+fn owned(fd: libc::c_long) -> Option<OwnedFd> {
+    // SAFETY: the kernel has just given it, and nobody else has it.
+    (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd as RawFd) })
+}
+
+/// Whether something happens to one of them before that many milliseconds; with -1, it waits for as long as needed.
+fn ready(what: &[(RawFd, libc::c_short)], wait: libc::c_int) -> bool {
+    let mut list: Vec<_> = what.iter().map(|&(fd, events)| libc::pollfd { fd, events, revents: 0 }).collect();
+    loop {
+        // SAFETY: the list lives longer than the call, and its length is the real one.
+        let n = unsafe { libc::poll(list.as_mut_ptr(), list.len() as libc::nfds_t, wait) };
+        if n >= 0 || std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+            return n > 0;
+        }
+    }
+}
+
+/// A copy of its connection with the compositor: the first one, which is the one of its windows.
+fn connection(pid: libc::pid_t, process: &OwnedFd) -> Option<OwnedFd> {
+    let mut all: Vec<RawFd> = std::fs::read_dir(format!("/proc/{pid}/fd"))
+        .ok()?
+        .flatten()
+        .filter(|f| std::fs::read_link(f.path()).is_ok_and(|to| to.to_string_lossy().starts_with("socket:")))
+        .filter_map(|f| f.file_name().to_str()?.parse().ok())
+        .collect();
+    all.sort_unstable();
+    let path = display()?;
+    all.into_iter().find_map(|fd| {
+        // SAFETY: a system call without pointers; it gives a new descriptor or an error.
+        let copy = owned(unsafe { libc::syscall(libc::SYS_pidfd_getfd, process.as_raw_fd(), fd, 0) })?;
+        let stream = UnixStream::from(copy);
+        (stream.peer_addr().ok()?.as_pathname()? == path).then(|| OwnedFd::from(stream))
+    })
+}
+
 /// Someone has closed it: with its own order, or with the shortcut that opens it again.
 fn asked(end: ExitStatus) -> bool {
     end.success() || end.signal().is_some_and(|s| [libc::SIGTERM, libc::SIGINT, libc::SIGHUP].contains(&s))
@@ -70,10 +142,14 @@ fn again(falls: &mut Vec<Instant>, now: Instant) -> bool {
     falls.len() < TIMES
 }
 
-fn compositor() -> bool {
+fn display() -> Option<PathBuf> {
     let display = env::var_os("WAYLAND_DISPLAY").unwrap_or_else(|| "wayland-0".into());
     // With a whole path, it is the one that counts.
-    env::var_os("XDG_RUNTIME_DIR").is_some_and(|d| UnixStream::connect(PathBuf::from(d).join(display)).is_ok())
+    Some(PathBuf::from(env::var_os("XDG_RUNTIME_DIR")?).join(display))
+}
+
+fn compositor() -> bool {
+    display().is_some_and(|d| UnixStream::connect(d).is_ok())
 }
 
 fn locked() -> bool {

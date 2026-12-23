@@ -34,6 +34,7 @@ RippleButton {
         StyledSwitch {
             id: switchWidget
             down: root.down
+            focusPolicy: Qt.NoFocus // The row is what the keyboard stops at
             Layout.fillWidth: false
             checked: root.checked
             onClicked: root.clicked()

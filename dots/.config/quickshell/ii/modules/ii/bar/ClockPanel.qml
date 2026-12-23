@@ -204,12 +204,10 @@ LazyLoader {
                         Layout.fillWidth: true
                         implicitHeight: 36
                         buttonRadius: Appearance.rounding.full
-                        activeFocusOnTab: true
                         colBackground: Appearance.colors.colSecondaryContainer
                         colBackgroundHover: Appearance.colors.colSecondaryContainerHover
                         colRipple: Appearance.colors.colSecondaryContainerActive
                         Accessible.name: label
-                        Keys.onReturnPressed: click()
                         contentItem: Item {
                             implicitWidth: actionRow.implicitWidth + 24
                             RowLayout {
@@ -226,14 +224,6 @@ LazyLoader {
                                     color: Appearance.colors.colOnSecondaryContainer
                                 }
                             }
-                        }
-                        Rectangle {
-                            anchors.fill: parent
-                            visible: action.visualFocus
-                            radius: height / 2
-                            color: "transparent"
-                            border.width: 2
-                            border.color: Appearance.colors.colPrimary
                         }
                     }
                     Action {

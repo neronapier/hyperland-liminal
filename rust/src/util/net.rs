@@ -41,10 +41,29 @@ pub fn net(url: &str) -> impl Fn(ureq::Error) -> String {
     let host = url.split("://").last().and_then(|u| u.split(['/', '?']).next()).unwrap_or(url).to_owned();
     move |e| match e {
         ureq::Error::Io(_) | ureq::Error::Timeout(_) | ureq::Error::HostNotFound | ureq::Error::ConnectionFailed => {
-            tr("Could not reach %1. Check your internet connection.").replace("%1", &host)
+            let text = match near(&host) {
+                true => tr("Could not reach %1. Check that the server is running."),
+                false => tr("Could not reach %1. Check your internet connection."),
+            };
+            text.replace("%1", &host)
         }
         e => format!("red ({host}): {e}"),
     }
+}
+
+/// A server of this computer or of the local network: the internet has nothing to do with it.
+fn near(host: &str) -> bool {
+    use std::net::IpAddr;
+    let name = match host.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or_default(),
+        None => host.split(':').next().unwrap_or_default(),
+    };
+    name == "localhost"
+        || match name.parse() {
+            Ok(IpAddr::V4(a)) => a.is_loopback() || a.is_private() || a.is_link_local(),
+            Ok(IpAddr::V6(a)) => a.is_loopback() || a.is_unique_local() || a.is_unicast_link_local(),
+            Err(_) => false,
+        }
 }
 
 fn agent_or_ours(
@@ -102,4 +121,20 @@ fn save(url: &str, mut res: ureq::http::Response<ureq::Body>, to: &Path, limit: 
         let _ = fs::remove_file(&part);
         format!("{url}: {e}")
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn servers_nearby() {
+        for host in ["localhost", "localhost:11434", "127.0.0.1:8080", "192.168.1.20:1234", "10.0.0.3", "[::1]:8080", "[fd00::5]"]
+        {
+            assert!(near(host), "{host}");
+        }
+        for host in ["example.org", "8.8.8.8", "192.168.1.5.example.org", "localhost.example.org:80", "[2001:db8::1]:80", ""] {
+            assert!(!near(host), "{host}");
+        }
+    }
 }

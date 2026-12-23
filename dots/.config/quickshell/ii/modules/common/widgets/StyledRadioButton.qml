@@ -35,6 +35,8 @@ RadioButton {
             border.width: 2
             color: "transparent"
 
+            FocusOutline { target: root; gap: 3 }
+
             // Checked indicator
             Rectangle {
                 anchors.centerIn: parent

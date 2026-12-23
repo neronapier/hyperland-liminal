@@ -414,7 +414,11 @@ Item {
 
                     Keys.onPressed: (event) => {
                         if (event.key === Qt.Key_Tab) {
-                            tagSuggestions.acceptSelectedTag();
+                            if (tagSuggestions.visible) tagSuggestions.acceptSelectedTag();
+                            else tagInputField.nextItemInFocusChain(true)?.forceActiveFocus(Qt.TabFocusReason);
+                            event.accepted = true;
+                        } else if (event.key === Qt.Key_Backtab) {
+                            tagInputField.nextItemInFocusChain(false)?.forceActiveFocus(Qt.BacktabFocusReason);
                             event.accepted = true;
                         } else if (event.key === Qt.Key_Up) {
                             tagSuggestions.selectedIndex = Math.max(0, tagSuggestions.selectedIndex - 1);

@@ -1,4 +1,5 @@
 import qs.modules.common
+import qs.services
 import qs.modules.common.functions
 import qs.modules.common.widgets
 import QtQuick
@@ -8,6 +9,7 @@ RippleButton {
     required property var element
     opacity: element.type != "empty" ? 1 : 0
     property real side: 70
+    focusPolicy: Qt.NoFocus // It does nothing, and there are 118
     implicitHeight: side
     implicitWidth: side
     colBackground: Appearance.colors.colLayer2
@@ -77,6 +79,6 @@ RippleButton {
         }
         font.pixelSize: Appearance.font.pixelSize.smallest
         color: Appearance.colors.colOnLayer2
-        text: root.element.name
+        text: root.element.name ? Translation.tr(root.element.name) : ""
     }
 }

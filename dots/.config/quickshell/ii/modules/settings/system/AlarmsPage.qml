@@ -103,7 +103,6 @@ SettingPage {
                     activeFocusOnTab: true
                     Accessible.name: `${alarm.title} ${DateTime.clockText(alarm.modelData.time)}`
                     onToggled: Alarms.enable(alarm.modelData.id, checked)
-                    FocusRing { radius: height / 2 }
                 }
             }
         }

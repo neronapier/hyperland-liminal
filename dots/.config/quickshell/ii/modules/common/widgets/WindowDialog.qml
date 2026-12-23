@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import QtQuick.Layouts
 import Quickshell
 import qs.modules.common
@@ -20,6 +21,11 @@ Rectangle {
             root.dismiss();
             event.accepted = true;
         }
+    }
+
+    FocusTrap {
+        target: root
+        active: root.show
     }
 
     color: root.show ? Appearance.colors.colScrim : ColorUtils.transparentize(Appearance.colors.colScrim)

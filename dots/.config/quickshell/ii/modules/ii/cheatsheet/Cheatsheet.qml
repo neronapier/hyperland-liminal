@@ -154,6 +154,7 @@ Scope { // Scope
 
                     SwipeView { // Content pages
                         id: swipeView
+                        activeFocusOnTab: false
                         Layout.topMargin: 5
                         Layout.fillWidth: true
                         Layout.fillHeight: true

@@ -41,6 +41,5 @@ SettingRow {
             root.toggle();
             control.checked = Qt.binding(() => root.shown);
         }
-        FocusRing { radius: height / 2 }
     }
 }

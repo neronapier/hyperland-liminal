@@ -134,6 +134,12 @@ Item {
             Layout.fillHeight: true
             clip: true
             contentHeight: column.implicitHeight + 12
+            ScrollEdgeFade {
+                parent: list
+                target: list
+                fadeSize: list.edge - 2
+                color: Appearance.m3colors.m3background
+            }
             readonly property Item focused: Window.activeFocusItem
             onFocusedChanged: if (focused instanceof Button) show(focused)
             // The page can also be opened from outside, or when the window is short.
@@ -142,12 +148,13 @@ Item {
                 if (activeEntry) show(activeEntry);
             }
             property Item activeEntry: null
+            readonly property real edge: 26 // What the fade covers
             function show(item: Item) {
                 const y = item.mapToItem(contentItem, 0, 0).y;
                 if (y < 0 || y > contentHeight) return;
-                if (y + item.height + 8 <= height) contentY = 0;
-                else if (y < contentY) contentY = Math.max(0, y - 8);
-                else if (y + item.height > contentY + height) contentY = Math.max(0, Math.min(contentHeight - height, y + item.height - height + 8));
+                if (y + item.height + edge <= height) contentY = 0;
+                else if (y < contentY + edge) contentY = Math.max(0, y - edge);
+                else if (y + item.height + edge > contentY + height) contentY = Math.max(0, Math.min(contentHeight - height, y + item.height - height + edge));
             }
 
             ColumnLayout {

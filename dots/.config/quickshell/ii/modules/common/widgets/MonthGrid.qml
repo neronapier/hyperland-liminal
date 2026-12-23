@@ -34,8 +34,26 @@ ColumnLayout {
         root.year = d.getFullYear();
         root.month = d.getMonth();
     }
+    // Whoever has not chosen another day stays on the current one, at midnight or with another time zone.
+    property bool followsToday: true
+    function followToday() {
+        if (!root.followsToday) return;
+        const seen = root.year === root.selected.getFullYear() && root.month === root.selected.getMonth();
+        root.selected = new Date();
+        if (!seen) return;
+        root.year = root.selected.getFullYear();
+        root.month = root.selected.getMonth();
+    }
+    onTodayChanged: root.followToday()
+    Connections {
+        target: DateTime
+        function onChanged() {
+            root.followToday();
+        }
+    }
     function pick(day: date) {
         root.selected = day;
+        root.followsToday = CalendarEvents.iso(day) === root.today;
         root.year = day.getFullYear();
         root.month = day.getMonth();
         root.picked(day);

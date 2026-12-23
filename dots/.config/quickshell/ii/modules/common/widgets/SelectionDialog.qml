@@ -7,6 +7,7 @@ import Quickshell
 
 Item {
     id: root
+    property var itemText: item => item.toString()
     property real dialogPadding: 15
     property real dialogMargin: 30
     property string titleText: "Selection Dialog"
@@ -16,6 +17,12 @@ Item {
 
     signal canceled();
     signal selected(var result);
+
+    Component.onCompleted: root.forceActiveFocus()
+    Keys.onEscapePressed: root.canceled()
+    FocusTrap {
+        target: root
+    }
 
     Rectangle { // Scrim
         id: scrimOverlay
@@ -85,7 +92,7 @@ Item {
                         rightMargin: root.dialogPadding
                     }
 
-                    description: modelData.toString()
+                    description: root.itemText(modelData)
                     checked: index === choiceListView.currentIndex
 
                     onCheckedChanged: {
