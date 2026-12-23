@@ -376,13 +376,13 @@ Singleton {
 
         //////////////// Files /////////////////
         result = result.concat(root.foundFiles.map(file => resultComp.createObject(null, {
-            type: file.p ? `${Translation.tr("File")} · ${file.p}` : Translation.tr("File"),
+            type: [file.d ? Translation.tr("Folder") : Translation.tr("File"), file.p].filter(Boolean).join(" · "),
             rawValue: file.u,
             name: file.n,
             iconName: root.fileSymbols[file.k] ?? "draft",
             iconType: LauncherSearchResult.IconType.Material,
             verb: Translation.tr("Open"),
-            execute: () => Qt.openUrlExternally(file.u),
+            execute: () => Quickshell.execDetached(["xdg-open", file.u]), // Through Qt, the portal would ask with which program
             actions: [resultComp.createObject(null, {
                 name: Translation.tr("Show in folder"),
                 iconName: "folder_open",

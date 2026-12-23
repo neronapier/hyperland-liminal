@@ -132,7 +132,7 @@ SettingPage {
                 title: root.names[modelData.name]
                 clickable: !!modelData.path
                 arrowSpace: true
-                onClicked: Qt.openUrlExternally(`file://${encodeURI(modelData.path)}`)
+                onClicked: Quickshell.execDetached(["liminal", "files", "open", "--", modelData.path])
                 Rectangle {
                     Layout.preferredWidth: 160
                     implicitHeight: 6

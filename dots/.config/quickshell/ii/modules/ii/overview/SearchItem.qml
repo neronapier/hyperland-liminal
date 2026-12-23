@@ -60,8 +60,8 @@ RippleButton {
         if (!query || query.length === 0 || content == query || fontType === "monospace")
             return StringUtils.escapeHtml(content);
 
-        let contentLower = content.toLowerCase();
-        let queryLower = query.toLowerCase();
+        let contentLower = AppSearch.plain(content); // One letter for each one of the content
+        let queryLower = AppSearch.plain(query);
 
         let result = "";
         let lastIndex = 0;

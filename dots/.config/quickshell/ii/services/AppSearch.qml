@@ -71,7 +71,7 @@ Singleton {
 
         const byName = Fuzzy.go(root.plain(search), preppedNames, {
             all: true,
-            threshold: 0.28, // Below, the letters are scattered: «nota» in «moNitOr del sisTemA»
+            threshold: 0.33, // Below, the letters are scattered: «nota» in «moNitOr del sisTemA»
             key: "name"
         }).map(r => {
             return r.obj.entry
@@ -87,8 +87,10 @@ Singleton {
         return text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     }
 
+    // Some players only say what they open in their categories
+    readonly property var categoryWords: ({ Video: "video película movie", Audio: "audio música music sonido sound" })
     readonly property var preppedWords: list.map(a => ({
-        words: root.plain([a.genericName, ...a.keywords].join(" ")).split(/[\s,;/]+/),
+        words: root.plain([a.genericName, ...a.keywords, ...a.categories.map(c => root.categoryWords[c] ?? "")].join(" ")).split(/[\s,;/]+/),
         entry: a
     }))
 
