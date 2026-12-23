@@ -928,5 +928,6 @@
   "Downloads": "Downloads",
   "Pictures": "Pictures",
   "Videos": "Videos",
-  "Wallpapers": "Wallpapers"
+  "Wallpapers": "Wallpapers",
+  "Secure Boot is on, and Liminal OS is not signed. Turn it off in the firmware settings before starting the installed system.": "Secure Boot is on, and Liminal OS is not signed. Turn it off in the firmware settings before starting the installed system."
 }

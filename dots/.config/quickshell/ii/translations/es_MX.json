@@ -926,7 +926,7 @@
   "Welcome": "Bienvenida",
   "Summary": "Resumen",
   "Installation": "Instalación",
-  "Finish": "Terminar",
+  "Finish": "Fin",
   "Install Liminal OS": "Instalar Liminal OS",
   "Install": "Instalar",
   "Stopping…": "Deteniendo…",
@@ -1066,5 +1066,13 @@
   "Downloads": "Descargas",
   "Pictures": "Imágenes",
   "Videos": "Vídeos",
-  "Wallpapers": "Fondos"
+  "Wallpapers": "Fondos",
+  "Secure Boot is on, and Liminal OS is not signed. Turn it off in the firmware settings before starting the installed system.": "El arranque seguro (Secure Boot) está activado y Liminal OS no está firmado. Desactívalo en la configuración del equipo antes de arrancar el sistema instalado.",
+  "Mo": "Lu",
+  "Tu": "Ma",
+  "We": "Mi",
+  "Th": "Ju",
+  "Fr": "Vi",
+  "Sa": "Sá",
+  "Su": "Do"
 }

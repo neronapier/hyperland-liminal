@@ -17,6 +17,8 @@ ColumnLayout {
         const list = [];
         if (!i.uefi)
             list.push({ kind: "warn", text: Translation.tr("This computer started in BIOS mode. Liminal OS needs UEFI: turn it on in the firmware settings and start again from the USB drive.") });
+        if (i.secureBoot)
+            list.push({ kind: "warn", text: Translation.tr("Secure Boot is on, and Liminal OS is not signed. Turn it off in the firmware settings before starting the installed system.") });
         if (Setup.disks.length === 0)
             list.push({ kind: "warn", text: Translation.tr("No disk was found. Check that it is connected, and that the firmware is not using it in RAID mode.") });
         else if (!Setup.disks.some(d => !d.blocked))

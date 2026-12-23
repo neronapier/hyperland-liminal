@@ -101,7 +101,7 @@ pub fn gib(bytes: u64) -> String {
     let (mib, gib, tib) = (1u64 << 20, 1u64 << 30, 1u64 << 40);
     let (unit, name, decimals) = match bytes {
         b if b >= tib => (tib, "TiB", 2),
-        b if b >= gib => (gib, "GiB", usize::from(b % gib != 0)),
+        b if b >= gib => (gib, "GiB", usize::from((b * 10 + gib / 2) / gib % 10 != 0)),
         _ => (mib, "MiB", 0),
     };
     let mut n = format!("{:.decimals$}", bytes as f64 / unit as f64);
@@ -151,6 +151,7 @@ mod tests {
     #[test]
     fn sizes() {
         assert_eq!((gib(49 << 30).as_str(), gib(700 << 20).as_str()), ("49 GiB", "700 MiB"));
+        assert_eq!((gib((39 << 30) - 1).as_str(), gib((39 << 30) + (100 << 20)).as_str()), ("39 GiB", "39,1 GiB"));
         assert_eq!((gib(3 << 29).as_str(), gib(3 << 39).as_str()), ("1,5 GiB", "1,50 TiB"));
         assert_eq!((fs_name("btrfs"), fs_name("ext4"), fs_name("swap")), ("Btrfs", "ext4", "Intercambio"));
     }
