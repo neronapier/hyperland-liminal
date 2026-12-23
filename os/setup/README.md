@@ -63,6 +63,10 @@ descripciones los pone la ventana), `gpus` [{`name`,`driver`: `nvidia`|`nvidia-l
 `{"step":1,"of":6,"text":"…"}` · `{"percent":37}` (del total) · `{"log":"…"}` · `{"done":true,"warnings":["…"]}` (lo que no ha salido bien
 sin impedir la instalación, como los programas que no se han podido descargar) · `{"error":"…","log":"/var/log/liminal-setup.log"}`
 
+## Teclas (`keys <distribución> [variante]`)
+Lo que escribe cada tecla, para dibujar el teclado: `{"AE01":["1","!","|","¡"],…}` (sola, con Mayús, con AltGr y con las dos).
+Los nombres son los de xkb: `TLDE`, `AE01`–`AE12`, `AD01`–`AD12`, `AC01`–`AC11`, `BKSL`, `LSGT` y `AB01`–`AB10`. No necesita root.
+
 ## Menús de arranque
 El motor escribe las entradas; el aspecto sale de la imagen del sistema, si está:
 
