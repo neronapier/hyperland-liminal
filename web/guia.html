@@ -3,19 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Guía de Umbra: instalación, atajos y problemas</title>
-<meta name="description" content="Cómo instalar Umbra en Arch Linux, sus atajos de teclado, personalización, actualización, desinstalación y solución de problemas.">
+<title>Guía de Liminal OS: instalar y dar los primeros pasos</title>
+<meta name="description" content="Cómo preparar el USB, instalar Liminal OS paso a paso, compartir el disco con Windows, añadir programas y volver atrás si algo falla.">
 <link rel="canonical" href="https://liminal.mi-aula.com/guia.html">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="Liminal OS">
 <meta property="og:locale" content="es_ES">
-<meta property="og:title" content="Guía de Umbra: instalación, atajos y problemas">
-<meta property="og:description" content="Cómo instalar Umbra en Arch Linux, sus atajos de teclado, personalización, actualización, desinstalación y solución de problemas.">
-<meta property="og:image" content="https://liminal.mi-aula.com/assets/share.jpg">
+<meta property="og:title" content="Guía de Liminal OS: instalar y dar los primeros pasos">
+<meta property="og:description" content="Cómo preparar el USB, instalar Liminal OS paso a paso, compartir el disco con Windows, añadir programas y volver atrás si algo falla.">
+<meta property="og:image" content="https://liminal.mi-aula.com/assets/compartir.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Liminal OS: una puerta con luz en una pared a oscuras">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#1c2622">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6efeb">
+<meta name="theme-color" content="#14151f">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/assets/icono-180.png">
 <link rel="preload" href="/assets/fonts/google-sans-flex-display.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/google-sans-flex-text.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/site.css">
@@ -24,105 +30,138 @@
 <body>
 <a class="skip" href="#contenido">Saltar al contenido</a>
 <header class="nav"><div class="wrap">
-<a class="brand" href="/"><svg viewBox="0 0 64 64" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M8 4h48v32a24 24 0 0 1-48 0zM28 4v28a10 10 0 0 0 20 0V4z"/></svg>Umbra</a>
-<nav aria-label="Principal"><a href="/#escritorio" class="opt">Escritorio</a><a href="/#atajos" class="opt">Atajos</a><a href="/#cambios" class="opt">Cambios</a><a href="/guia.html" aria-current="page">Guía</a><a href="https://github.com/neronapier/hyperland-liminal">GitHub</a></nav>
+<a class="brand" href="/"><svg viewBox="8 2 48 60" aria-hidden="true"><path fill="var(--luz)" d="M12 40V16a12 12 0 0 1 24 0v24z"/><path fill="var(--penumbra)" d="M12 44h24l16 16H28z"/></svg>Liminal OS</a>
+<nav aria-label="Principal"><a href="/#escritorio" class="opt">Escritorio</a><a href="/#instalador" class="opt">Instalador</a><a href="/#programas" class="opt">Programas</a><a href="/#requisitos" class="opt">Requisitos</a><a href="/guia.html" aria-current="page">Guía</a><a href="/#descarga">Descarga</a></nav>
 </div></header>
 <main id="contenido">
-<div class="doc-top"><div class="wrap"><h1>Guía de instalación y uso</h1><p>Todo lo necesario para instalar Umbra, adaptarlo, actualizarlo y quitarlo.</p></div></div>
-<div class="doc lit"><div class="wrap"><nav class="toc" aria-label="Apartados de la guía"><ul><li><a href="#requisitos">Requisitos</a></li><li><a href="#instalar">Instalación</a></li><li><a href="#primer-inicio">Primer inicio</a></li><li><a href="#atajos">Atajos de teclado</a></li><li><a href="#personalizar">Personalización</a></li><li><a href="#actualizar">Actualización</a></li><li><a href="#desinstalar">Desinstalación</a></li><li><a href="#problemas">Solución de problemas</a></li></ul></nav>
-<div class="art"><section id="requisitos"><h2>Requisitos</h2>
-<ul><li>Arch Linux o una derivada con <code class="nb">pacman</code>, como EndeavourOS o CachyOS, en un equipo x86_64.</li>
-<li>Un usuario normal con permiso para usar <code class="nb">sudo</code>. El instalador se niega a ejecutarse como root.</li>
-<li>Los controladores de tu tarjeta gráfica ya instalados. Este proyecto no los toca.</li>
-<li>Conexión a internet y <code class="nb">curl</code>.</li></ul>
-<p>La instalación completa está probada en una máquina virtual con Arch recién instalado. La descarga ronda los 650 MiB.</p>
-<p>No se usa AUR ni se compila nada en tu equipo. Los paquetes que Arch no incluye se descargan de las <a href="https://github.com/neronapier/hyperland-liminal/releases/latest">publicaciones del proyecto</a>; los demás, de los repositorios oficiales.</p></section>
-<section id="instalar"><h2>Instalación</h2>
-<p>Abre una terminal y ejecuta este comando, que funciona igual en bash, zsh y fish:</p>
-<div class="cmd"><code>bash -c &quot;$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)&quot;</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
-<p>El comando hace esto:</p>
-<ol><li><strong>Descarga.</strong> Obtiene los paquetes del proyecto y comprueba su SHA-256. Si alguno no coincide, termina sin instalar nada.</li>
-<li><strong>Paquetes.</strong> Actualiza el sistema con <code class="nb">pacman -Syu</code> e instala los paquetes. Si vienes de illogical-impulse, pacman pregunta si quieres retirar los paquetes antiguos en conflicto: responde que sí.</li>
-<li><strong>Archivos.</strong> Ejecuta <code class="nb">liminal install</code>, que muestra un resumen y pregunta antes de copiar la configuración a <code class="nb">~/.config</code>. Lo que sustituye se guarda en <code>~/ii-original-dots-backup</code>.</li>
-<li><strong>Permisos y servicios.</strong> Enumera los cambios y vuelve a preguntar. Añade tu usuario a los grupos <code class="nb">video</code>, <code class="nb">i2c</code> e <code class="nb">input</code>, y activa Bluetooth y ydotool.</li></ol>
-<p class="note">Si respondes que no a los archivos, los paquetes quedan instalados y tu configuración no cambia. Puedes seguir más tarde con <code class="nb">liminal install</code>.</p>
-<h3>Opciones</h3>
-<p>Se añaden al final del mismo comando, después de <code class="nb">--</code>. Por ejemplo, para copiar solo lo esencial:</p>
-<div class="cmd"><code>bash -c &quot;$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)&quot; -- <span class="nb">--core</span></code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
-<table class="k"><thead><tr><th scope="col">Opción</th><th scope="col">Efecto</th></tr></thead><tbody>
-<tr><td><code class="nb">--core</code></td><td>Copia solo Quickshell, Hyprland y los iconos. No toca Fish, fontconfig ni otros programas (kitty, foot, mpv…).</td></tr>
-<tr><td><code class="nb">--skip-fish</code></td><td>Respeta tu configuración de Fish.</td></tr>
-<tr><td><code class="nb">--skip-backup</code></td><td>No guarda copia de lo que sustituye.</td></tr>
-<tr><td><code class="nb">--force</code></td><td>No pregunta nada.</td></tr>
-<tr><td><code class="nb">--dry-run</code></td><td>Instala los paquetes, pero solo muestra lo que haría con tu configuración.</td></tr></tbody></table>
-<p>Con todo instalado, <code class="nb">liminal install --help</code> muestra la lista completa.</p></section>
-<section id="primer-inicio"><h2>Primer inicio</h2>
-<ol><li>Cierra la sesión. Así también se aplican los grupos nuevos de tu usuario.</li>
-<li>En la pantalla de inicio de sesión elige <strong>Hyprland</strong>. No elijas la entrada que menciona UWSM.</li>
-<li>Se abre una ventana de bienvenida con los primeros ajustes: idioma, barra, fondo y tema.</li>
-<li>Pulsa <span class="kb"><kbd>Super</kbd> + <kbd>F1</kbd></span> para ver los atajos y <span class="kb"><kbd>Ctrl</kbd> + <kbd>Super</kbd> + <kbd>T</kbd></span> para elegir otro fondo.</li></ol>
-<p>El fondo inicial es el pasillo «liminal». Los colores se calculan de nuevo con cada imagen que pongas.</p></section>
-<section id="atajos"><h2>Atajos de teclado</h2>
-<p>Super es la tecla con el logotipo de Windows en la mayoría de los teclados.</p>
-<div class="shot"><img src="/assets/img/atajos-1400.webp" srcset="/assets/img/atajos-1400.webp 1400w, /assets/img/atajos-800.webp 800w" sizes="(min-width: 1024px) 70vw, 92vw" width="1400" height="866" alt="Lista de atajos dentro del escritorio, agrupada por shell, utilidades, ventanas y aplicaciones" loading="lazy" decoding="async"></div><h3>Shell</h3><table class="k"><thead><tr><th scope="col">Atajo</th><th scope="col">Acción</th></tr></thead><tbody><tr><td><span class="kb"><kbd>Super</kbd></span></td><td>Buscador de aplicaciones</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Tab</kbd></span></td><td>Vista general</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>N</kbd></span></td><td>Panel derecho</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>A</kbd></span></td><td>Panel izquierdo</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>F1</kbd></span></td><td>Lista de atajos</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>M</kbd></span></td><td>Controles multimedia</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>G</kbd></span></td><td>Widgets superpuestos</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>J</kbd></span></td><td>Mostrar u ocultar la barra</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>I</kbd></span></td><td>Ajustes</td></tr><tr><td><span class="kb"><kbd>Ctrl</kbd> + <kbd>Super</kbd> + <kbd>T</kbd></span></td><td>Elegir fondo</td></tr><tr><td><span class="kb"><kbd>Ctrl</kbd> + <kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd></span></td><td>Cambiar entre claro y oscuro</td></tr><tr><td><span class="kb"><kbd>Ctrl</kbd> + <kbd>Super</kbd> + <kbd>R</kbd></span></td><td>Reiniciar la shell</td></tr><tr><td><span class="kb"><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Supr</kbd></span></td><td>Menú de sesión</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>L</kbd></span></td><td>Bloquear</td></tr></tbody></table><h3>Ventanas y escritorios</h3><table class="k"><thead><tr><th scope="col">Atajo</th><th scope="col">Acción</th></tr></thead><tbody><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Q</kbd></span></td><td>Cerrar la ventana</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Flechas</kbd></span></td><td>Mover el foco</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>Flechas</kbd></span></td><td>Mover la ventana</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Alt</kbd> + <kbd>Espacio</kbd></span></td><td>Alternar ventana flotante</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>D</kbd></span></td><td>Maximizar</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>F</kbd></span></td><td>Pantalla completa</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>1…0</kbd></span></td><td>Ir al escritorio 1 a 10</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Alt</kbd> + <kbd>1…0</kbd></span></td><td>Enviar la ventana a ese escritorio</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>S</kbd></span></td><td>Escritorio auxiliar</td></tr></tbody></table><h3>Capturas y utilidades</h3><table class="k"><thead><tr><th scope="col">Atajo</th><th scope="col">Acción</th></tr></thead><tbody><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd></span></td><td>Capturar una región</td></tr><tr><td><span class="kb"><kbd>Impr Pant</kbd></span></td><td>Copiar la pantalla al portapapeles</td></tr><tr><td><span class="kb"><kbd>Ctrl</kbd> + <kbd>Impr Pant</kbd></span></td><td>Copiarla y guardarla en Screenshots, dentro de tu carpeta de imágenes</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd></span></td><td>Grabar una región sin sonido</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>X</kbd></span></td><td>Reconocer texto y copiarlo</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>T</kbd></span></td><td>Traducir la pantalla</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd></span></td><td>Copiar un color</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>V</kbd></span></td><td>Historial del portapapeles</td></tr></tbody></table><h3>Aplicaciones</h3><table class="k"><thead><tr><th scope="col">Atajo</th><th scope="col">Acción</th></tr></thead><tbody><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Enter</kbd></span></td><td>Terminal</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>E</kbd></span></td><td>Archivos</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>W</kbd></span></td><td>Navegador</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>C</kbd></span></td><td>Editor de código</td></tr><tr><td><span class="kb"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Esc</kbd></span></td><td>Administrador de tareas</td></tr></tbody></table></section>
-<section id="personalizar"><h2>Personalización</h2>
-<h3>Aplicación de ajustes</h3>
-<p><span class="kb"><kbd>Super</kbd> + <kbd>I</kbd></span> abre los ajustes de barra, fondo, interfaz y servicios. El botón «Limpiar GPU» se activa en el apartado Barra. Solo funciona con NVIDIA. Cierra los servidores de IA conocidos que estén usando la tarjeta: llama.cpp, Ollama, vLLM, SGLang, KoboldCpp, ComfyUI y Whisper. Los demás procesos de Python, como un entrenamiento, siguen en marcha.</p>
-<h3>Archivo config.json</h3>
-<p>Los ajustes se guardan en <code>~/.config/illogical-impulse/config.json</code>. Contiene también opciones que la aplicación no muestra.</p>
-<h3>Configuración de Hyprland</h3>
-<p>Escribe tus cambios en <code class="nb">~/.config/hypr/custom/</code>. La instalación no toca esa carpeta si ya existe. En cambio, <code>~/.config/hypr/hyprland/</code> se reemplaza al repetirla.</p>
-<table class="k"><thead><tr><th scope="col">Archivo</th><th scope="col">Para qué sirve</th></tr></thead><tbody>
-<tr><td><code class="nb">general.lua</code></td><td>Monitores, HDR y opciones generales</td></tr>
-<tr><td><code class="nb">keybinds.lua</code></td><td>Tus atajos</td></tr>
-<tr><td><code class="nb">rules.lua</code></td><td>Reglas de ventanas</td></tr>
-<tr><td><code class="nb">variables.lua</code></td><td>Terminal, navegador y otras aplicaciones por defecto</td></tr>
-<tr><td><code class="nb">execs.lua</code></td><td>Programas que arrancan con la sesión</td></tr>
-<tr><td><code class="nb">env.lua</code></td><td>Variables de entorno</td></tr></tbody></table>
-<p>Para fijar la resolución de un monitor, añade a <code class="nb">general.lua</code> una línea como esta, con el nombre que muestra <code class="nb">hyprctl monitors</code>:</p>
-<div class="cmd"><code>hl.monitor({ output = &quot;HDMI-A-1&quot;, mode = &quot;2560x1440@144&quot;, position = &quot;auto&quot;, scale = 1 })</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
-<p class="note">Si vienes de illogical-impulse y ya tenías la carpeta <code class="nb">custom</code>, no recibirás los ajustes de HDR ni los de juegos a 30 FPS. Cópialos de <code class="nb">general.lua</code> y <code class="nb">rules.lua</code>, en <code>/usr/share/hyperland-liminal/dots/.config/hypr/custom/</code>.</p></section>
-<section id="actualizar"><h2>Actualización</h2>
-<p>Ejecuta otra vez el comando de instalación, sin opciones. Descarga la última publicación y conserva los archivos que hayas modificado; si hay una versión nueva de alguno, la guarda al lado con la terminación <code class="nb">.new</code>.</p>
-<div class="cmd"><code>bash -c &quot;$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)&quot;</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
-<h3>Volver a los archivos originales</h3>
-<p>Para sustituir también lo que hayas modificado, repite la instalación de los archivos. Antes se guarda una copia en <code>~/.local/state/hyperland-liminal/backups</code>, y se conservan <code class="nb">~/.config/hypr/custom/</code> y <code class="nb">config.json</code>.</p>
-<div class="cmd"><code class="nb">liminal install</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div></section>
-<section id="desinstalar"><h2>Desinstalación</h2>
-<p>Hazlo desde otro entorno de escritorio o desde una consola de texto, porque el segundo comando puede retirar Hyprland. Primero, los archivos y los ajustes:</p>
-<div class="cmd"><code class="nb">liminal uninstall</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
-<ol><li>Borra los archivos instalados que no has modificado. Los demás se conservan y aparecen en una lista.</li>
-<li>Propone revertir, uno a uno, los cambios en grupos, servicios, fuente y modo oscuro. Responde que no a lo que ya usabas para otras cosas.</li>
-<li>Ofrece recuperar de <code>~/ii-original-dots-backup</code> los archivos que ahora no existen.</li></ol>
-<p>Después, los paquetes, junto con las dependencias que nadie más necesite. Revisa la lista antes de aceptar:</p>
-<div class="cmd"><code>sudo pacman -Rns liminal bibata-modern-classic breeze-plus darkly microtex mpvpaper otf-space-grotesk ttf-google-sans-flex ttf-readex-pro ttf-twemoji wlogout</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
-<p>No se borran las copias de seguridad ni <code>~/.config/illogical-impulse/config.json</code>.</p></section>
-<section id="problemas"><h2>Solución de problemas</h2>
-<h3>Quickshell avisa de que se compiló con otra versión de Qt</h3>
-<p>El mensaje contiene «built against Qt» y aparece cuando Qt se actualiza antes que el paquete de Quickshell. Actualiza el sistema por completo:</p>
-<div class="cmd"><code>sudo pacman -Syu quickshell</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
-<p>Si el aviso sigue, espera a que el repositorio publique el paquete recompilado.</p>
-<h3>No aparece la barra</h3>
-<p>Pulsa <span class="kb"><kbd>Ctrl</kbd> + <kbd>Super</kbd> + <kbd>R</kbd></span> para reiniciar la shell. Si no vuelve, abre una terminal con <span class="kb"><kbd>Super</kbd> + <kbd>Enter</kbd></span> y arráncala a mano para leer el error:</p>
-<div class="cmd"><code class="nb">qs -c ii</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
-<h3>Los colores no cambian con el fondo</h3>
-<p>Abre el panel derecho con <span class="kb"><kbd>Super</kbd> + <kbd>N</kbd></span> y pulsa el botón de recargar, arriba a la derecha.</p>
-<h3>No se ve la VRAM</h3>
-<p>El indicador lee los datos de <code class="nb">nvidia-smi</code>. Ejecútalo en una terminal: si falla, el problema está en el controlador de NVIDIA.</p>
-<h3>Pantalla en negro con vídeo a pantalla completa</h3>
-<p>Comprueba que <code>~/.config/hypr/custom/general.lua</code> contiene <code class="nb">cm_auto_hdr = 0</code>. Si no está, lee la nota del apartado <a href="#personalizar">Personalización</a>.</p>
-<h3>La instalación se detiene</h3>
-<p>El mensaje indica en qué paso. Si falló la descarga o <code class="nb">pacman</code>, corrige el error que aparece y repite el comando de instalación. Si los paquetes ya están instalados, sigue con <code class="nb">liminal install</code>, que se puede repetir las veces que haga falta.</p>
+<div class="doc-top"><div class="wrap"><h1>Guía de Liminal OS</h1><p>Desde la memoria USB hasta tus primeros programas, aunque sea tu primera vez con Linux.</p></div></div>
+<div class="wrap doc"><nav class="toc" aria-label="Apartados de la guía"><ul><li><a href="#antes">Antes de empezar</a></li><li><a href="#descargar">Descargar y comprobar</a></li><li><a href="#usb">Preparar el USB</a></li><li><a href="#arrancar">Arrancar desde el USB</a></li><li><a href="#instalar">Instalar paso a paso</a></li><li><a href="#windows">Instalar junto a Windows</a></li><li><a href="#primeros">Primeros minutos</a></li><li><a href="#programas">Instalar programas</a></li><li><a href="#volver">Volver atrás si algo falla</a></li><li><a href="#copias">Copiar tus archivos</a></li><li><a href="#juegos">Jugar</a></li><li><a href="#problemas">Problemas frecuentes</a></li></ul></nav>
+<div class="art">
+<section id="antes"><h2>Antes de empezar</h2>
+<p>Linux es el núcleo de muchos sistemas operativos. Cada uno se llama distribución, y Liminal OS es una: reemplaza a Windows o se instala a su lado. No hace falta saber usar una terminal.</p>
+<ul><li><strong>Equipo:</strong> un PC de 64&nbsp;bits que arranque en UEFI, con 4&nbsp;GiB de memoria. En modo BIOS el USB arranca, pero no se puede instalar.</li>
+<li><strong>Disco:</strong> 20&nbsp;GiB libres como mínimo. Con 40 o más tendrás sitio para programas y copias.</li>
+<li><strong>Memoria USB:</strong> de 4&nbsp;GiB o más. Se borra entera al prepararla.</li>
+<li><strong>Tus archivos:</strong> guarda una copia en otro disco antes de instalar. Cualquier cambio de particiones puede salir mal.</li></ul>
+<h3>Desactivar Secure Boot</h3>
+<p>Secure Boot es una opción de la placa que solo deja arrancar sistemas firmados, y Liminal OS no lo está. Entra en la configuración de la placa al encender, normalmente con <span class="kb"><kbd>Supr</kbd></span> o <span class="kb"><kbd>F2</kbd></span>, busca «Secure Boot» y desactívalo. El instalador avisa si sigue activado.</p>
+<p class="aviso">Si Windows usa BitLocker o el cifrado del dispositivo, guarda antes la clave de recuperación. Windows puede pedirla después de este cambio.</p></section>
+<section id="descargar"><h2>Descargar y comprobar</h2>
+<div data-descarga="sin-datos"><p>La imagen es un archivo terminado en <code>.iso</code>. Las que se publiquen aparecen en la <a href="/#descarga">sección de descarga</a>.</p></div>
+<div data-descarga="pendiente" hidden><p>La imagen será un archivo terminado en <code>.iso</code>. Todavía no hay ninguna publicada. Cuando la haya, el enlace y su suma SHA-256 estarán en la <a href="/#descarga">sección de descarga</a>.</p></div>
+<div data-descarga="lista" hidden><p><a data-iso="url" href="/#descarga">Descarga la imagen ISO</a> de la versión <span data-iso="version"></span>, de <span data-iso="tamano"></span>. Su suma SHA-256 es esta:</p><div class="cmd"><code data-iso="sha256"></code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15"/></svg><span>Copiar suma</span></button></div></div>
+<p>La suma sirve para saber si el archivo llegó entero. En Windows, abre PowerShell en la carpeta de descargas y escribe:</p>
+<div class="cmd"><code>Get-FileHash liminal-os-*.iso</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15"/></svg><span>Copiar</span></button></div>
+<p>En Linux:</p>
+<div class="cmd"><code>sha256sum liminal-os-*.iso</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15"/></svg><span>Copiar</span></button></div>
+<p>El resultado debe ser idéntico al publicado; da igual que las letras salgan en mayúsculas. Si cambia algo más, borra el archivo y descárgalo otra vez.</p></section>
+<section id="usb"><h2>Preparar el USB</h2>
+<p>No basta con copiar el archivo a la memoria: hay que escribirlo con un programa. Cualquiera de estos sirve:</p>
+<ul><li><a href="https://rufus.ie">Rufus</a>, en Windows. Elige el USB, elige la imagen y pulsa «Empezar». Cuando pregunte cómo escribirla, elige el modo «DD».</li>
+<li><a href="https://github.com/FedoraQt/MediaWriter">Fedora Media Writer</a>, en Windows, macOS y Linux. Elige un archivo propio, la imagen y el USB.</li>
+<li><a href="https://www.ventoy.net">Ventoy</a>, si quieres llevar varias imágenes en la misma memoria.</li></ul>
+<p class="aviso">Comprueba dos veces que has elegido la memoria USB y no otro disco. Todo lo que contenga se pierde.</p></section>
+<section id="arrancar"><h2>Arrancar desde el USB</h2>
+<ol><li>Deja el USB conectado y reinicia el equipo.</li>
+<li>Pulsa varias veces la tecla del menú de arranque de tu placa. Suele ser <span class="kb"><kbd>F8</kbd></span>, <span class="kb"><kbd>F11</kbd></span> o <span class="kb"><kbd>F12</kbd></span>.</li>
+<li>Elige la memoria USB. Si aparece dos veces, usa la que diga «UEFI».</li>
+<li>En el menú de Liminal OS, deja la primera opción. Si la pantalla sale mal, reinicia y elige «gráficos básicos».</li></ol>
+<div class="captura"><picture><source type="image/avif" srcset="/assets/img/menu-usb-820.avif 820w, /assets/img/menu-usb-1280.avif 1280w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><source type="image/webp" srcset="/assets/img/menu-usb-820.webp 820w, /assets/img/menu-usb-1280.webp 1280w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><img src="/assets/img/menu-usb-1280.webp" width="1280" height="800" alt="Menú del USB con dos opciones: Liminal OS y Liminal OS con gráficos básicos" loading="lazy" decoding="async"></picture></div>
+<p>Se abre el escritorio completo con el instalador delante. Todavía no se ha instalado nada: puedes cerrar esa ventana y usar la sesión para comprobar el sonido, el Wi-Fi y la pantalla. Lo que hagas en esta sesión se borra al apagar.</p></section>
+<section id="instalar"><h2>Instalar paso a paso</h2>
+<p>El instalador se abre solo al arrancar desde el USB. Si lo cierras para probar el sistema, lo encontrarás el primero en la barra de programas de abajo. Sus pasos aparecen al pie de la ventana y puedes volver atrás en cualquiera hasta el resumen.</p>
+<h3>Idioma, ubicación y teclado</h3>
+<p>Elige tu idioma y pulsa «Siguiente». En el mapa, comprueba la ciudad, que decide la hora. En el teclado, escribe una «ñ» y una «@» en la línea de prueba para confirmar la distribución.</p>
+<div class="captura"><picture><source type="image/avif" srcset="/assets/img/instalar-bienvenida-820.avif 820w, /assets/img/instalar-bienvenida-1640.avif 1640w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><source type="image/webp" srcset="/assets/img/instalar-bienvenida-820.webp 820w, /assets/img/instalar-bienvenida-1640.webp 1640w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><img src="/assets/img/instalar-bienvenida-1640.webp" width="2204" height="1384" alt="Primera pantalla del instalador, con el idioma Español (Perú) y el aviso de que el equipo está listo" loading="lazy" decoding="async"></picture></div>
+<h3>Menú de arranque</h3>
+<p>Es el programa que pregunta qué sistema abrir al encender. Deja Limine, el recomendado, si no tienes un motivo para cambiarlo.</p>
+<h3>Disco</h3>
+<p>Elige el disco arriba y, después, una de las cuatro formas de instalar:</p>
+<div class="captura"><picture><source type="image/avif" srcset="/assets/img/instalar-modos-820.avif 820w, /assets/img/instalar-modos-1640.avif 1640w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><source type="image/webp" srcset="/assets/img/instalar-modos-820.webp 820w, /assets/img/instalar-modos-1640.webp 1640w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><img src="/assets/img/instalar-modos-1640.webp" width="2204" height="1384" alt="Paso Particiones: cuatro formas de instalar y el contenido del disco" loading="lazy" decoding="async"></picture></div>
+<table><thead><tr><th scope="col">Modo</th><th scope="col">Cuándo elegirlo</th></tr></thead><tbody><tr><td>Instalación paralela</td><td>Quieres conservar lo que hay y elegir sistema al encender</td></tr><tr><td>Reemplazar una partición</td><td>Tienes una partición que ya no necesitas. Se borra</td></tr><tr><td>Borrar el disco</td><td>El disco será solo para Liminal OS. Se borra entero</td></tr><tr><td>Particionado manual</td><td>Sabes qué particiones quieres</td></tr></tbody></table>
+<p>Las barras «Ahora» y «Después» enseñan el resultado. Deja Btrfs como sistema de archivos: es el que permite <a href="#volver">volver atrás</a>. Si marcas «Cifrar el sistema», tendrás que escribir una contraseña cada vez que enciendas; si la pierdes, no se pueden recuperar los datos.</p>
+<h3>Programas</h3>
+<p>El navegador, los archivos y lo básico ya vienen. Marca lo que quieras añadir. Se descarga durante la instalación, así que hace falta internet, y también puedes instalarlo más tarde.</p>
+<div class="captura"><picture><source type="image/avif" srcset="/assets/img/instalar-programas-820.avif 820w, /assets/img/instalar-programas-1640.avif 1640w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><source type="image/webp" srcset="/assets/img/instalar-programas-820.webp 820w, /assets/img/instalar-programas-1640.webp 1640w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><img src="/assets/img/instalar-programas-1640.webp" width="2204" height="1384" alt="Paso Programas, con Oficina marcada y una descarga de unos 620&nbsp;MiB" loading="lazy" decoding="async"></picture></div>
+<h3>Usuario</h3>
+<p>Escribe tu nombre y una contraseña que puedas recordar: la pedirá al entrar y al instalar programas.</p>
+<div class="captura"><picture><source type="image/avif" srcset="/assets/img/instalar-usuario-820.avif 820w, /assets/img/instalar-usuario-1640.avif 1640w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><source type="image/webp" srcset="/assets/img/instalar-usuario-820.webp 820w, /assets/img/instalar-usuario-1640.webp 1640w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><img src="/assets/img/instalar-usuario-1640.webp" width="2204" height="1384" alt="Paso Usuario con los datos de Gonzales Alberto y una contraseña marcada como buena" loading="lazy" decoding="async"></picture></div>
+<h3>Resumen</h3>
+<p>Lee la lista de cambios, sobre todo la del disco. Hasta aquí no se ha tocado nada. Al pulsar «Instalar» se pide una última confirmación.</p>
+<div class="captura"><picture><source type="image/avif" srcset="/assets/img/instalar-resumen-820.avif 820w, /assets/img/instalar-resumen-1640.avif 1640w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><source type="image/webp" srcset="/assets/img/instalar-resumen-820.webp 820w, /assets/img/instalar-resumen-1640.webp 1640w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><img src="/assets/img/instalar-resumen-1640.webp" width="2204" height="1384" alt="Resumen con el disco antes y después, la ubicación y el teclado" loading="lazy" decoding="async"></picture></div>
+<p>Mientras se copia, no apagues el equipo; si es un portátil, déjalo enchufado. Al terminar, deja marcado «Reiniciar ahora», pulsa «Reiniciar» y retira el USB cuando se apague la pantalla.</p></section>
+<section id="windows"><h2>Instalar junto a Windows</h2>
+<p class="aviso">Esta forma de instalar se ha probado con un disco que imita al de Windows, en una máquina virtual. Con un Windows real está pendiente. No sigas sin una copia de tus archivos en otro disco.</p>
+<p>Lo más seguro es crear el hueco desde el propio Windows:</p>
+<ol><li>Abre «Administración de discos», pulsa con el botón derecho en C: y elige «Reducir volumen». Deja al menos 40&nbsp;GiB sin asignar.</li>
+<li>En las opciones de energía, desactiva el inicio rápido.</li>
+<li>Apaga del todo: mantén <span class="kb"><kbd>Mayús</kbd></span> mientras pulsas «Apagar».</li>
+<li>Arranca desde el USB, elige «Instalación paralela» y selecciona el espacio libre.</li></ol>
+<div class="captura"><picture><source type="image/avif" srcset="/assets/img/paralela-900.avif 900w, /assets/img/paralela-1600.avif 1600w, /assets/img/paralela-2204.avif 2204w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><source type="image/webp" srcset="/assets/img/paralela-900.webp 900w, /assets/img/paralela-1600.webp 1600w, /assets/img/paralela-2204.webp 2204w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><img src="/assets/img/paralela-1600.webp" width="2204" height="1384" alt="Instalación paralela: Windows conserva su tamaño y Liminal OS ocupa el espacio libre" loading="lazy" decoding="async"></picture></div>
+<p>El instalador también puede encoger Windows. Si se corta la corriente o falla el disco mientras lo hace, sus archivos pueden dañarse.</p>
+<p>Otra opción es usar un segundo disco para Liminal OS y dejar el de Windows sin tocar. Al terminar, el menú de arranque permite elegir sistema cada vez que enciendes.</p></section>
+<section id="primeros"><h2>Primeros minutos</h2>
+<p>Escribe tu contraseña para entrar. La primera vez se abre una bienvenida para elegir el aspecto y la posición de la barra.</p>
+<div class="captura"><picture><source type="image/avif" srcset="/assets/img/saludo-820.avif 820w, /assets/img/saludo-1640.avif 1640w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><source type="image/webp" srcset="/assets/img/saludo-820.webp 820w, /assets/img/saludo-1640.webp 1640w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><img src="/assets/img/saludo-1640.webp" width="1804" height="1324" alt="Ventana de bienvenida de Liminal OS con el botón Empezar" loading="lazy" decoding="async"></picture></div>
+<ul><li><strong>Conectarte al Wi-Fi:</strong> abre el panel derecho con <span class="kb"><kbd>Super</kbd> + <kbd>N</kbd></span> o pulsando a la derecha de la barra, y elige tu red.</li>
+<li><strong>Abrir un programa:</strong> pulsa <span class="kb"><kbd>Super</kbd></span>, escribe su nombre y pulsa <span class="kb"><kbd>Enter</kbd></span>. Super es la tecla con el logotipo de Windows en la mayoría de los teclados.</li>
+<li><strong>Cambiar el fondo:</strong> <span class="kb"><kbd>Ctrl</kbd> + <kbd>Super</kbd> + <kbd>T</kbd></span>. Los colores cambian con él.</li>
+<li><strong>Configurar el equipo:</strong> <span class="kb"><kbd>Super</kbd> + <kbd>I</kbd></span> abre red, sonido, pantallas, usuarios, impresoras y lo demás.</li></ul>
+<div class="captura"><picture><source type="image/avif" srcset="/assets/img/buscador-820.avif 820w, /assets/img/buscador-1640.avif 1640w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><source type="image/webp" srcset="/assets/img/buscador-820.webp 820w, /assets/img/buscador-1640.webp 1640w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><img src="/assets/img/buscador-1640.webp" width="3200" height="1800" alt="Buscador abierto con Firefox como primer resultado" loading="lazy" decoding="async"></picture></div>
+<h3>Moverte entre ventanas</h3>
+<p>Al abrir una segunda ventana, la primera le hace sitio. Las que no quepan bien se pueden llevar a otro espacio.</p>
+<table><thead><tr><th scope="col">Atajo</th><th scope="col">Acción</th></tr></thead><tbody><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Q</kbd></span></td><td>Cerrar la ventana</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>F</kbd></span></td><td>Pantalla completa</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Alt</kbd> + <kbd>Espacio</kbd></span></td><td>Soltar la ventana para moverla libremente</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>2</kbd></span></td><td>Ir al segundo espacio</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Alt</kbd> + <kbd>2</kbd></span></td><td>Llevar la ventana al segundo espacio</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Tab</kbd></span></td><td>Ver todos los espacios</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd></span></td><td>Capturar una parte de la pantalla</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>L</kbd></span></td><td>Bloquear</td></tr><tr><td><span class="kb"><kbd>Super</kbd> + <kbd>F1</kbd></span></td><td>Ver todos los atajos</td></tr></tbody></table></section>
+<section id="programas"><h2>Instalar programas</h2>
+<p>Abre «Programas» desde el buscador. Explora por categorías o escribe un nombre, entra en la ficha y pulsa «Instalar». Pedirá tu contraseña.</p>
+<div class="captura"><picture><source type="image/avif" srcset="/assets/img/ficha-820.avif 820w, /assets/img/ficha-1640.avif 1640w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><source type="image/webp" srcset="/assets/img/ficha-820.webp 820w, /assets/img/ficha-1640.webp 1640w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><img src="/assets/img/ficha-1640.webp" width="2724" height="1584" alt="Ficha de Inkscape con el tamaño de la descarga, capturas y el botón Instalar" loading="lazy" decoding="async"></picture></div>
+<p>Desde la misma ventana se quitan programas, en «Instalados», y se pone al día todo el sistema, en «Actualizaciones». Puedes cancelar mientras descarga. No apagues el equipo mientras instala.</p>
+<p>Los archivos <code>.exe</code> de Windows no se instalan aquí. Busca si el programa tiene versión para Linux o uno equivalente en Programas.</p></section>
+<section id="volver"><h2>Volver atrás si algo falla</h2>
+<p>Antes de instalar, quitar o actualizar, Programas guarda una copia del sistema. Volver a una copia cambia los programas y los ajustes del sistema; tus archivos personales no se tocan.</p>
+<h3>Si el equipo funciona</h3>
+<p>Abre Programas, entra en «Copias del sistema» y pulsa «Volver» en la que quieras. Se aplica al reiniciar.</p>
+<div class="captura"><picture><source type="image/avif" srcset="/assets/img/copias-820.avif 820w, /assets/img/copias-1640.avif 1640w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><source type="image/webp" srcset="/assets/img/copias-820.webp 820w, /assets/img/copias-1640.webp 1640w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><img src="/assets/img/copias-1640.webp" width="2724" height="1584" alt="Copias del sistema: una antes de instalar VLC y otra antes de instalar Inkscape" loading="lazy" decoding="async"></picture></div>
+<h3>Si el equipo no arranca bien</h3>
+<p>Enciéndelo y, en el menú de arranque, elige «Volver a una copia anterior» y una fecha. El sistema se abre como estaba entonces. Al reiniciar volverá el de siempre, salvo que pulses «Quedarme con esta» en Programas.</p>
+<div class="captura"><picture><source type="image/avif" srcset="/assets/img/menu-copias-820.avif 820w, /assets/img/menu-copias-1280.avif 1280w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><source type="image/webp" srcset="/assets/img/menu-copias-820.webp 820w, /assets/img/menu-copias-1280.webp 1280w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><img src="/assets/img/menu-copias-1280.webp" width="1280" height="800" alt="Menú de arranque con el apartado Volver a una copia anterior desplegado y dos fechas" loading="lazy" decoding="async"></picture></div>
+<p>Se guardan como mucho tres copias de actualizaciones y tres de otros cambios. Las más antiguas se borran solas. Solo hay copias si el sistema se instaló con Btrfs.</p></section>
+<section id="copias"><h2>Copiar tus archivos</h2>
+<p>Las copias del sistema no guardan tus documentos y están en el mismo disco. Para protegerlos necesitas un disco externo:</p>
+<ol><li>Conecta el disco y abre la configuración con <span class="kb"><kbd>Super</kbd> + <kbd>I</kbd></span>.</li>
+<li>Entra en «Copias de seguridad» y pulsa «Elegir un disco».</li>
+<li>Elige cada cuánto se hace la copia: cada hora, día o semana.</li></ol>
+<div class="captura"><picture><source type="image/avif" srcset="/assets/img/respaldo-820.avif 820w, /assets/img/respaldo-1640.avif 1640w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><source type="image/webp" srcset="/assets/img/respaldo-820.webp 820w, /assets/img/respaldo-1640.webp 1640w" sizes="(min-width: 1440px) 975px, (min-width: 1000px) 68vw, 92vw"><img src="/assets/img/respaldo-1640.webp" width="2724" height="1584" alt="Página Copias de seguridad con el botón Elegir un disco" loading="lazy" decoding="async"></picture></div>
+<p>Las copias van cifradas y cada vez se guarda solo lo que cambia. Desde la misma página se recuperan archivos sueltos o todo.</p></section>
+<section id="juegos"><h2>Jugar</h2>
+<p>Abre la configuración con <span class="kb"><kbd>Super</kbd> + <kbd>I</kbd></span> y entra en «Juegos». Desde ahí se instalan Steam y sus herramientas, que incluyen Proton para ejecutar juegos de Windows. Algunos no funcionan en Linux, sobre todo los que usan ciertos sistemas contra trampas.</p>
+<p>Si tienes una NVIDIA, la misma página enseña qué controlador usa. Las GTX 16, RTX 20 y posteriores pueden usar el de NVIDIA; las anteriores se quedan con el libre, más lento.</p>
+<p class="aviso">Las tarjetas NVIDIA y los juegos todavía no se han probado en equipos físicos. Si al poner el controlador la pantalla no arranca, <a href="#volver">vuelve a la copia anterior</a> desde el menú de arranque.</p></section>
+<section id="problemas"><h2>Problemas frecuentes</h2>
+<h3>El USB no aparece en el menú de arranque</h3>
+<p>Prueba otro puerto, mejor uno de la propia placa. Si sigue sin salir, vuelve a escribir la imagen; con Rufus, en modo «DD».</p>
+<h3>El equipo rechaza el USB por seguridad</h3>
+<p>Secure Boot sigue activado. <a href="#antes">Desactívalo en la placa</a>.</p>
+<h3>La pantalla se queda en negro o sale deformada</h3>
+<p>Reinicia y elige «Liminal OS (gráficos básicos)» en el menú del USB.</p>
+<h3>El instalador dice que no se puede instalar en modo BIOS</h3>
+<p>El USB ha arrancado en el modo antiguo. En el menú de la placa elige la entrada que diga «UEFI». Si no hay ninguna, el equipo no sirve para Liminal OS.</p>
+<h3>Al encender se abre Windows directamente</h3>
+<p>En la configuración de la placa, pon Liminal OS primero en el orden de arranque.</p>
+<h3>La barra ha desaparecido</h3>
+<p>Pulsa <span class="kb"><kbd>Super</kbd> + <kbd>J</kbd></span>, que la muestra y la oculta. Si no vuelve, reinicia la interfaz con <span class="kb"><kbd>Ctrl</kbd> + <kbd>Super</kbd> + <kbd>R</kbd></span>.</p>
+<h3>Una descarga o instalación se corta</h3>
+<p>Comprueba la conexión y repite. Si se va la luz a medias, el equipo arranca en la copia hecha justo antes y lo avisa.</p>
 <h3>Pedir ayuda</h3>
-<p>Este comando comprueba programas, grupos, servicios y archivos instalados. Revisa lo que muestra antes de publicarlo.</p>
-<div class="cmd"><code class="nb">liminal doctor</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M15 5.500A1.500 1.500 0 0 0 13.500 4h-8A1.500 1.500 0 0 0 4 5.500v8A1.500 1.500 0 0 0 5.500 15"/></svg><span>Copiar</span></button></div>
-<p>Después abre una incidencia en <a href="https://github.com/neronapier/hyperland-liminal/issues">GitHub</a>. No escribas a end-4 por fallos de este derivado.</p></section>
-</div></div></div>
+<p>Abre una terminal con <span class="kb"><kbd>Super</kbd> + <kbd>Enter</kbd></span>, ejecuta este comando y revisa que el resultado no contenga datos personales:</p>
+<div class="cmd"><code>liminal doctor</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15"/></svg><span>Copiar</span></button></div>
+<p>Después, cuenta el problema en las <a href="https://github.com/neronapier/hyperland-liminal/issues">incidencias de GitHub</a>.</p></section>
+</div></div>
 </main>
-<div class="lit" style="background:var(--light)"><footer class="foot"><div class="wrap">
-<p>Umbra es software libre con licencia GPL-3.0. Deriva de <a href="https://github.com/end-4/dots-hyprland">illogical-impulse, de end-4</a>.</p>
-<ul><li><a class="tap" href="https://github.com/neronapier/hyperland-liminal">Código fuente</a></li><li><a class="tap" href="https://github.com/neronapier/hyperland-liminal/blob/main/LICENSE">Licencia</a></li></ul>
-</div></footer></div>
+<footer class="foot"><div class="wrap">
+<div class="foot__txt"><p>Liminal OS y Umbra son software libre con licencia GPL-3.0. Umbra deriva de <a href="https://github.com/end-4/dots-hyprland">illogical-impulse, de end-4</a>. Los demás programas conservan la licencia de sus autores.</p>
+<p>Liminal OS no forma parte del proyecto Arch Linux ni cuenta con su respaldo. Capturas hechas en una máquina virtual, con datos inventados.</p></div>
+<ul><li><a href="/guia.html">Guía de Liminal OS</a></li><li><a href="/umbra.html">Umbra sobre Arch</a></li><li><a href="https://github.com/neronapier/hyperland-liminal">Código fuente</a></li><li><a href="https://github.com/neronapier/hyperland-liminal/blob/main/licenses/README.md">Licencias de terceros</a></li></ul>
+</div></footer>
 <div id="estado" class="vh" role="status"></div>
 </body>
 </html>

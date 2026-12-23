@@ -1,22 +1,34 @@
-# Umbra
+# Liminal OS
 
-Configuración de escritorio para [Hyprland](https://hyprland.org) en Arch Linux y derivadas, con barra, paneles laterales, buscador, ajustes y pantalla de bloqueo hechos con [Quickshell](https://quickshell.org).
+Un sistema operativo libre para PC, en español y basado en Arch Linux. Trae su propio instalador, un escritorio llamado **Umbra** y copias del sistema a las que se puede volver si un cambio sale mal.
 
-Es una versión modificada de [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland) (illogical-impulse), a partir del commit `21733c3`. La mayor parte del trabajo es del proyecto original; aquí se corrigen algunos fallos, las herramientas pasan a Rust, se simplifica la instalación en Arch y se añade información de la GPU. No es un proyecto oficial de end-4.
+Web: <https://liminal.mi-aula.com> · [Guía de Liminal OS](docs/liminal-os.md) · [Instalar solo Umbra en Arch](#umbra-sobre-arch) · [English](README.en.md)
 
-Umbra es también el escritorio de [Liminal OS](docs/liminal-os.md). Antes se llamaba hyperland-liminal, nombre que conservan el repositorio y algunas carpetas.
+![Escritorio con tres ventanas: un PDF, unas notas y la carpeta Documentos](docs/img/escritorio.jpg)
 
-Web: <https://liminal.mi-aula.com> · [English](README.en.md)
-
-![Escritorio](docs/img/escritorio.jpg)
-
-| Ajustes | Panel lateral |
+| Instalador | Programas |
 |:--|:--|
-| ![Ventana de ajustes](docs/img/ajustes.jpg) | ![Panel lateral](docs/img/lateral.jpg) |
+| ![Instalador con el disco antes y después](docs/img/instalador.webp) | ![Ventana Programas](docs/img/programas.webp) |
 
-## Instalación rápida
+- **Prueba sin instalar.** El USB abre el escritorio completo. Lo que hagas en él no se guarda.
+- **Instalador con vista previa.** Enseña el disco antes y después, y no cambia nada hasta que lo confirmas.
+- **Programas.** Busca, instala, quita y actualiza en una ventana. Antes de cada cambio guarda una copia del sistema, con Btrfs, y se puede volver a ella también desde el menú de arranque.
+- **Umbra.** Barra, paneles, buscador y configuración hechos con [Quickshell](https://quickshell.org) sobre [Hyprland](https://hyprland.org). Los colores salen del fondo de pantalla.
+- **Aplicaciones propias.** Archivos, Imágenes, Calculadora, Cámara, Grabadora de voz y Escáner.
 
-Solo Arch y derivadas, en x86_64. Ejecútalo con tu usuario normal, sin `sudo`:
+## Descarga
+
+**Todavía no hay una imagen ISO publicada.** Cuando la haya estará en la [web](https://liminal.mi-aula.com/#descarga), con su suma SHA-256. Mientras tanto se puede [construir](docs/liminal-os.md#construir-la-imagen).
+
+Pide un equipo x86_64 con UEFI, 4 GiB de memoria, 20 GiB de disco (mejor 40) y Secure Boot desactivado.
+
+Las pruebas se han hecho en máquinas virtuales. Faltan por probar en equipos físicos las tarjetas NVIDIA, los juegos, la suspensión y la instalación junto a un Windows real. [Límites conocidos](docs/liminal-os.md#límites-conocidos).
+
+## Umbra sobre Arch
+
+Si ya usas Arch Linux o una derivada en x86_64, puedes instalar solo el escritorio. Umbra es una versión modificada de [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland) (illogical-impulse), a partir del commit `21733c3`, y no es un proyecto oficial de end-4. La mayor parte del trabajo es del original. Antes se llamaba hyperland-liminal, nombre que conservan el repositorio y algunas carpetas.
+
+Ejecuta esto con tu usuario normal, sin `sudo`:
 
 ```bash
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)"
@@ -30,7 +42,7 @@ Al terminar, cierra la sesión y elige **Hyprland** en la pantalla de acceso. **
 
 Dentro del escritorio, `Super` abre el buscador, `Super+F1` muestra los atajos y `Super+Enter` abre la terminal.
 
-## Opciones
+### Opciones
 
 Son las de `liminal install`. Se añaden al final de la orden, después de `--`:
 
@@ -49,7 +61,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-lim
 
 La lista completa está en [docs/instalacion.md](docs/instalacion.md#opciones).
 
-## Cambios respecto al original
+### Cambios respecto al original
 
 **Código e instalación**
 
@@ -73,19 +85,18 @@ La lista completa está en [docs/instalacion.md](docs/instalacion.md#opciones).
 
 El detalle está en [CHANGELOG.md](CHANGELOG.md).
 
-## Límites
+### Límites de Umbra
 
-- Solo funciona en Arch Linux y derivadas, en x86_64.
 - La instalación completa está probada en una máquina virtual con Arch recién instalado.
 - No instala controladores de GPU ni configura el hardware.
 - La información de la GPU y «Limpiar GPU» solo funcionan con NVIDIA (`nvidia-smi`).
 - Algunas funciones usan servicios de internet. Por ejemplo, la búsqueda por imagen sube el recorte a uguu.se antes de abrir Google Lens. Consulta la [lista de servicios](docs/arquitectura.md#servicios-de-internet).
 
-## Actualizar
+### Actualizar
 
 Vuelve a ejecutar la orden de instalación. Conserva `~/.config/hypr/custom` y tus ajustes de `~/.config/illogical-impulse/config.json`; el resto se sustituye, con copia previa de lo que hayas modificado. Si prefieres que no toque los archivos modificados, usa [`liminal update`](docs/instalacion.md#actualizar).
 
-## Desinstalar
+### Desinstalar
 
 ```bash
 liminal uninstall
@@ -95,7 +106,8 @@ Borra solo los archivos instalados que no has modificado y propone revertir los 
 
 ## Documentación
 
-- [Instalación, actualización y desinstalación](docs/instalacion.md)
+- [Guía de Liminal OS](docs/liminal-os.md)
+- [Umbra sobre Arch: instalación, actualización y desinstalación](docs/instalacion.md)
 - [Atajos de teclado](docs/atajos.md)
 - [Personalización](docs/personalizacion.md)
 - [Solución de problemas](docs/solucion-de-problemas.md)
@@ -107,4 +119,4 @@ Borra solo los archivos instalados que no has modificado y propone revertir los 
 - [end-4/rounded-polygon-qmljs](https://github.com/end-4/rounded-polygon-qmljs): formas de Material Design, Apache-2.0. Se incluye en `dots/.config/quickshell/ii/modules/common/widgets/shapes`.
 - Código portado, bibliotecas de Rust y paquetes de terceros: [licenses/README.md](licenses/README.md).
 
-Umbra se distribuye bajo la [GPL-3.0](LICENSE), igual que el original. **Esta es una versión modificada: los cambios se hicieron el 22 de diciembre de 2026** y se describen en el [CHANGELOG](CHANGELOG.md). Se ofrece sin garantía.
+Liminal OS y Umbra se distribuyen bajo la [GPL-3.0](LICENSE), igual que el original. **Esta es una versión modificada: los cambios se hicieron el 22 de diciembre de 2026** y se describen en el [CHANGELOG](CHANGELOG.md). Se ofrece sin garantía. Liminal OS no forma parte del proyecto Arch Linux ni cuenta con su respaldo.
