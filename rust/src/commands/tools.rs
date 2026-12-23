@@ -196,6 +196,11 @@ fn save(a: Args) -> Res<i32> {
     let mut temp = files::temporary(dir).into_os_string();
     temp.push(format!(".{extension}"));
     let temp = PathBuf::from(temp);
+    // ImageMagick says that the file does not exist when what is missing is permission.
+    fs::File::create(&temp).map_err(|e| match e.kind() {
+        std::io::ErrorKind::PermissionDenied => "no tienes permiso para escribir en esta carpeta".to_owned(),
+        _ => fail(&to, e),
+    })?;
     // All or nothing: the original is not touched until the new one is whole.
     let done = write_image(&file, &temp, turn, a.flag("--mirror"), crop).and_then(|()| {
         if let Ok(m) = fs::metadata(&file) {
@@ -234,6 +239,8 @@ fn write_image(from: &Path, to: &Path, turn: u32, mirror: bool, crop: Option<[u3
     if let Some([x, y, w, h]) = crop {
         c.args(["-crop", &format!("{w}x{h}+{x}+{y}"), "+repage"]);
     }
+    // So that why it fails can be recognised.
+    c.env("LC_ALL", "C.UTF-8");
     c.args(["-quality", "94"]).arg(to).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     let done = run_for(Duration::from_secs(120), &mut c)?;
     if done.status.success() && to.is_file() {
@@ -242,7 +249,6 @@ fn write_image(from: &Path, to: &Path, turn: u32, mirror: bool, crop: Option<[u3
     let why = String::from_utf8_lossy(&done.stderr).to_lowercase();
     Err(match () {
         () if why.contains("no space") => "no queda espacio en el disco".into(),
-        () if why.contains("permission denied") => "no tienes permiso para escribir en esta carpeta".into(),
         () => "no se ha podido guardar la imagen".into(),
     })
 }

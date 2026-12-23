@@ -120,7 +120,7 @@ SettingPage {
         ]
         onPicked: value => {
             if (value.length === 0) port.start();
-            for (const v of value) change.ask(["liminal", "system", "firewall", "allow", v]);
+            else change.ask(["liminal", "system", "firewall", "allow", ...value]);
         }
     }
     SettingDialog {

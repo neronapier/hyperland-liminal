@@ -1,7 +1,10 @@
 //! The firewall (firewalld): on or off, and what is let in from outside. What goes out is never
 //! touched, so nothing done here can leave anybody without a connection.
 use super::admin;
-use crate::{cli::Command, util::*};
+use crate::{
+    cli::{Args, Command},
+    util::*,
+};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path};
 
@@ -21,19 +24,25 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         name: "system firewall allow",
-        args: "<servicio|puerto/protocolo>",
+        args: "<servicio|puerto/protocolo> [otro...]",
         about: "Deja entrar a un servicio de firewalld o por un puerto, como 8080/tcp",
-        run: |a| admin(&["firewall", "allow", &a.rest[0]]).map(|_| 0),
+        run: |a| rules("allow", &a),
         ..Command::BASE
     },
     Command {
         name: "system firewall deny",
-        args: "<servicio|puerto/protocolo>",
+        args: "<servicio|puerto/protocolo> [otro...]",
         about: "Deja de permitir lo que se permitió con «allow»",
-        run: |a| admin(&["firewall", "deny", &a.rest[0]]).map(|_| 0),
+        run: |a| rules("deny", &a),
         ..Command::BASE
     },
 ];
+
+fn rules(verb: &str, a: &Args) -> Res<i32> {
+    let mut args = vec!["firewall", verb];
+    args.extend(a.rest.iter().map(String::as_str));
+    admin(&args).map(|_| 0)
+}
 
 const SERVICE: &str = "org.fedoraproject.FirewallD1";
 const PATH: &str = "/org/fedoraproject/FirewallD1";

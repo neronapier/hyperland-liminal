@@ -61,6 +61,8 @@ pub fn start(qml: &str, target: &str, title: &str, what: &Value) -> Res {
     }
     let mut c = Command::new("qs");
     c.args(["-n", "-p", &path]).env("LIMINAL_OPEN", &what).process_group(0);
+    // Qt refuses images of more than 256 MiB once open, which are 64 megapixels: today's phones make bigger ones.
+    c.env("QT_IMAGEIO_MAXALLOC", "1536");
     let mut child = c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| format!("qs: {e}"))?;
     // Until it answers, another call would open a second program; and if it can't start, someone has to know.
     let start = Instant::now();

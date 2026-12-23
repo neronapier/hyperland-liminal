@@ -25,6 +25,7 @@ ToolWindow {
     readonly property bool narrow: root.width < 620
     property bool details: false
 
+    toastMargin: picture.changed ? 80 : 24 // Above the buttons that save
     title: root.file ? `${root.file.name} - ${Translation.tr("Images")}` : Translation.tr("Images")
     heading: root.file?.name ?? Translation.tr("Images")
     subheading: root.several ? Translation.tr("%1 of %2").arg(root.index + 1).arg(root.files.length) : ""

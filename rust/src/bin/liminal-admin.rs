@@ -27,8 +27,8 @@ fn main() {
         ["clean-packages"] => clean_packages(),
         ["firewall", "on"] => firewall_on(),
         ["firewall", "off"] => firewall(&["--set-default-zone=trusted"]),
-        ["firewall", "allow", what] => firewall_rule("add", what),
-        ["firewall", "deny", what] => firewall_rule("remove", what),
+        ["firewall", "allow", ref what @ ..] => firewall_rules("add", what),
+        ["firewall", "deny", ref what @ ..] => firewall_rules("remove", what),
         ["games", ref what @ ..] => games::run(what),
         ["add-user", account, name, kind @ ("admin" | "standard")] => add_user(account, name, kind == "admin"),
         ["install-packages", ref rest @ ..] => work("install", rest),
@@ -94,17 +94,25 @@ fn firewall(args: &[&str]) -> Result<(), String> {
 }
 
 /// Now and for the next time the computer starts, in the zone in use.
-fn firewall_rule(verb: &str, what: &str) -> Result<(), String> {
-    let kind = if valid_port(what) {
-        "port"
-    } else if valid_service(what) {
-        "service"
-    } else {
-        return Err("eso no es un servicio ni un puerto".into());
+fn firewall_rules(verb: &str, what: &[&str]) -> Result<(), String> {
+    let rule = |w: &&str| {
+        let kind = if valid_port(w) {
+            "port"
+        } else if valid_service(w) {
+            "service"
+        } else {
+            return Err("eso no es un servicio ni un puerto".to_owned());
+        };
+        Ok(format!("--{verb}-{kind}={w}"))
     };
-    let rule = format!("--{verb}-{kind}={what}");
-    firewall(&["--permanent", &rule])?;
-    firewall(&[&rule])
+    // All of them are looked at before changing anything.
+    let rules = what.iter().map(rule).collect::<Result<Vec<_>, _>>()?;
+    if rules.is_empty() {
+        return Err("falta decir qué servicio o puerto".into());
+    }
+    let rules: Vec<&str> = rules.iter().map(String::as_str).collect();
+    firewall(&[&["--permanent"], &rules[..]].concat())?;
+    firewall(&rules)
 }
 
 /// `8080/tcp` or `6881-6889/udp`.

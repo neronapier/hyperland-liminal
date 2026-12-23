@@ -14,6 +14,7 @@ ApplicationWindow {
     property string heading: root.title
     property string subheading
     property bool barShown: true
+    property real toastMargin: 24
     default property alias content: body.data
     property alias actions: actionRow.data
     property alias leading: leadingRow.data
@@ -93,6 +94,6 @@ ApplicationWindow {
     FilesToast {
         id: toastItem
         z: 50
-        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 24 }
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: root.toastMargin }
     }
 }
