@@ -20,6 +20,7 @@ ToolTip {
         hintingPreference: Font.PreferNoHinting // Prevent shaky text
     }
 
+    property int textFormat: Text.PlainText
     delay: 0
     visible: internalVisibleCondition
     
@@ -27,6 +28,7 @@ ToolTip {
         id: contentItem
         font: root.font
         text: root.text
+        textFormat: root.textFormat
         shown: root.internalVisibleCondition
         horizontalPadding: root.horizontalPadding
         verticalPadding: root.verticalPadding

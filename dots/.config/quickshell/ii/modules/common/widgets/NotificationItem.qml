@@ -202,7 +202,7 @@ Item { // Notification item area
                     }
 
                     onLinkActivated: (link) => {
-                        Qt.openUrlExternally(link)
+                        StringUtils.openWebLink(link)
                         GlobalStates.sidebarRightOpen = false
                     }
                     

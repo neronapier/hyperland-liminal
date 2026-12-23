@@ -3,6 +3,7 @@ import QtQuick.Layouts
 
 import qs
 import qs.modules.common
+import qs.modules.common.functions
 import qs.modules.common.widgets
 
 RippleButton {
@@ -22,7 +23,7 @@ RippleButton {
     PointingHandInteraction {}
     onClicked: {
         if (url) {
-            Qt.openUrlExternally(url)
+            StringUtils.openWebLink(url)
             GlobalStates.sidebarLeftOpen = false
         }
     }

@@ -85,6 +85,28 @@ Singleton {
         return Qt.formatDateTime(messageTime, "MMMM dd");
     }
 
+    /**
+     * Any program, and any web page through the browser, can send a notification. Only the markup of the
+     * specification is left, without images from the network: loading them tells when and where they are read.
+     */
+    function safeMarkup(body) {
+        const attribute = (attributes, name) => {
+            const m = attributes.match(new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"']+))`, "i"));
+            return (m?.[1] ?? m?.[2] ?? m?.[3] ?? "").replace(/"/g, "&quot;");
+        };
+        return String(body).replace(/<(?:(\/?)([a-z]+)((?:\s|\/)[^<>]*)?>)?/gi, (all, close, name, attributes) => {
+            if (!name) return "&lt;";
+            const tag = name.toLowerCase();
+            if (["b", "i", "u", "s", "tt", "code", "em", "strong", "p", "br"].includes(tag)) return `<${close}${tag}>`;
+            if (tag === "a") {
+                const link = attribute(attributes ?? "", "href");
+                return close ? "</a>" : /^(https?|mailto):/i.test(link) ? `<a href="${link}">` : "<a>";
+            }
+            const image = tag === "img" && !close ? attribute(attributes ?? "", "src") : "";
+            return /^(file:\/\/)?\/(?!\/)/i.test(image) ? `<img src="${image}">` : "";
+        });
+    }
+
     function processNotificationBody(body, appName) {
         let processedBody = body
         
@@ -104,7 +126,7 @@ Singleton {
             }
         }
 
-        processedBody = processedBody.replace(/<img/gi, '\n\n<img');
+        processedBody = root.safeMarkup(processedBody).replace(/<img/gi, '\n\n<img');
         
         return processedBody
     }

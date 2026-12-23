@@ -35,6 +35,7 @@ FooterRectangle {
             implicitWidth: 81
             horizontalAlignment: Text.AlignHCenter
             color: Looks.colors.subfg
+            textFormat: Text.StyledText
             text: Translation.tr("%1 mins").arg(`<font color="${Looks.colors.fg.toString()}">${TimerService.focusTime / 60}</font>`)
         }
 
