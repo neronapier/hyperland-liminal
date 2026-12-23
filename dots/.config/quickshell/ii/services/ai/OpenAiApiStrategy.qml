@@ -2,6 +2,7 @@ import QtQuick
 
 ApiStrategy {
     property bool isReasoning: false
+    property var toolCall: null // The name comes first, and the arguments afterwards in pieces
     
     function buildEndpoint(model: AiModel): string {
         // console.log("[AI] Endpoint: " + model.endpoint);
@@ -27,6 +28,18 @@ ApiStrategy {
         return model.extraParams ? Object.assign({}, baseData, model.extraParams) : baseData;
     }
 
+    function takeToolCall(message) {
+        const { id, name, args } = toolCall;
+        toolCall = null;
+        let parsed = {};
+        try { parsed = JSON.parse(args || "{}") ?? {}; } catch (e) { console.log("[AI] OpenAI: Arguments of", name, "are not JSON"); }
+        const text = `\n\n[[ Function: ${name}(${JSON.stringify(parsed, null, 2)}) ]]\n`;
+        message.rawContent += text;
+        message.content += text;
+        message.functionName = name;
+        return { name, args: parsed, id };
+    }
+
     function parseResponseLine(line, message) {
         // Remove 'data: ' prefix if present and trim whitespace
         let cleanData = line.trim();
@@ -39,7 +52,7 @@ ApiStrategy {
         // Handle special cases
         if (!cleanData || cleanData.startsWith(":")) return {};
         if (cleanData === "[DONE]") {
-            return { finished: true };
+            return toolCall ? { functionCall: takeToolCall(message), finished: true } : { finished: true };
         }
         
         // Real stuff
@@ -56,8 +69,17 @@ ApiStrategy {
 
             let newContent = "";
 
-            const responseContent = dataJson.choices[0]?.delta?.content || dataJson.message?.content;
-            const responseReasoning = dataJson.choices[0]?.delta?.reasoning || dataJson.choices[0]?.delta?.reasoning_content;
+            const choice = dataJson.choices?.[0];
+            const responseContent = choice?.delta?.content || dataJson.message?.content;
+            const responseReasoning = choice?.delta?.reasoning || choice?.delta?.reasoning_content;
+
+            // Only the first one: a request for permission fits in each answer
+            const part = choice?.delta?.tool_calls?.find(call => (call.index ?? 0) === 0);
+            if (part) {
+                toolCall = toolCall ?? { id: part.id, name: "", args: "" };
+                toolCall.name += part.function?.name ?? "";
+                toolCall.args += part.function?.arguments ?? "";
+            }
 
             if (responseContent && responseContent.length > 0) {
                 if (isReasoning) {
@@ -79,6 +101,8 @@ ApiStrategy {
 
             message.content += newContent;
             message.rawContent += newContent;
+
+            if (toolCall && choice?.finish_reason) return { functionCall: takeToolCall(message) };
 
             // Usage metadata
             if (dataJson.usage) {
@@ -111,6 +135,7 @@ ApiStrategy {
     
     function reset() {
         isReasoning = false;
+        toolCall = null;
     }
 
 }

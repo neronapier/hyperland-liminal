@@ -289,8 +289,11 @@ fn undo() -> Res {
     let done = read_all(&Value::Array(before)).and_then(|b| apply(&b));
     // With no screen left on, Hyprland says yes and does nothing until it reads its files again, which have the ones kept.
     let done = done.or_else(|e| output("hyprctl", &["reload"]).map(drop).ok_or(e));
-    fs::remove_file(&trial).map_err(|e| fail(&trial, e))?;
-    done
+    match fs::remove_file(&trial) {
+        // When the time runs out, the guard and the window undo it at once.
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(fail(&trial, e)),
+        _ => done,
+    }
 }
 
 /// Screens that are not connected now keep their line.

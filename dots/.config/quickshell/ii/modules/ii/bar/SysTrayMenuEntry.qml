@@ -21,8 +21,8 @@ RippleButton {
     signal openSubmenu(handle: QsMenuHandle)
 
     colBackground: menuEntry.isSeparator ? Appearance.m3colors.m3outlineVariant : ColorUtils.transparentize(Appearance.colors.colLayer0)
-    enabled: !menuEntry.isSeparator
-    opacity: 1
+    enabled: !menuEntry.isSeparator && menuEntry.enabled
+    opacity: menuEntry.isSeparator || menuEntry.enabled ? 1 : 0.4
 
     horizontalPadding: 12
     implicitWidth: contentItem.implicitWidth + horizontalPadding * 2

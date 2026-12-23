@@ -14,9 +14,9 @@ AppButton {
     implicitWidth: expandedForm ? 148 : (height - topInset - bottomInset + leftInset + rightInset)
     iconName: "widgets"
 
-    checked: GlobalStates.sidebarLeftOpen
+    checked: GlobalStates.overlayOpen
     onClicked: {
-        GlobalStates.sidebarLeftOpen = !GlobalStates.sidebarLeftOpen
+        GlobalStates.overlayOpen = !GlobalStates.overlayOpen
     }
     onDownChanged: {
         scaleAnim.duration = root.down ? 150 : 200

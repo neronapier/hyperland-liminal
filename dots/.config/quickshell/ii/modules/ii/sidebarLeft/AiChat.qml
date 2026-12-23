@@ -27,13 +27,22 @@ Item {
     }
 
     Keys.onPressed: event => {
-        messageInputField.forceActiveFocus();
+        if (!messageInputField.activeFocus) {
+            messageInputField.forceActiveFocus();
+            // The key that brings the focus is also part of what is being written
+            if (event.text >= " " && event.text !== "\x7f" && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
+                messageInputField.insert(messageInputField.cursorPosition, event.text);
+                event.accepted = true;
+            }
+        }
         if (event.modifiers === Qt.NoModifier) {
+            const top = messageListView.originY - messageListView.topMargin;
+            const end = messageListView.originY + messageListView.contentHeight - messageListView.height;
             if (event.key === Qt.Key_PageUp) {
-                messageListView.contentY = Math.max(0, messageListView.contentY - messageListView.height / 2);
+                messageListView.contentY = Math.max(top, messageListView.contentY - messageListView.height / 2);
                 event.accepted = true;
             } else if (event.key === Qt.Key_PageDown) {
-                messageListView.contentY = Math.min(messageListView.contentHeight - messageListView.height / 2, messageListView.contentY + messageListView.height / 2);
+                messageListView.contentY = Math.max(top, Math.min(end, messageListView.contentY + messageListView.height / 2));
                 event.accepted = true;
             }
         }
@@ -213,7 +222,7 @@ Inline w/ backslash and round brackets \\(e^{i\\pi} + 1 = 0\\)
         }
 
         // Always scroll to bottom when user sends a message
-        messageListView.positionViewAtEnd();
+        messageListView.scrollToEnd();
     }
 
     Process {
@@ -358,6 +367,7 @@ Inline w/ backslash and round brackets \\(e^{i\\pi} + 1 = 0\\)
                 anchors.fill: parent
                 spacing: 10
                 popin: false
+                cacheBuffer: 20000 // A long message that is created again starts small, and the list jumps as it grows
                 topMargin: statusBg.implicitHeight + statusBg.anchors.topMargin * 2
 
                 touchpadScrollFactor: Config.options.interactions.scrolling.touchpadScrollFactor * 1.4

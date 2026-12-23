@@ -238,7 +238,7 @@ end
 
 hl.bind("SUPER + ALT + S",
     hl.dsp.window.move({ workspace = "special:special", follow = false }), { description = "Window: Send to scratchpad" })
-hl.bind("CTRL + SUPER + S", hl.dsp.workspace.toggle_special("special"))
+hl.bind("CTRL + SUPER + S", toggle_scratchpad)
 
 --##! Workspace
 --# Switching
@@ -284,8 +284,8 @@ for i = 1, 4 do
     hl.bind(keycombos[i], hl.dsp.focus({ workspace = prefix[i] .. "1" }))
 end
 --## Special
-hl.bind("SUPER + S", hl.dsp.workspace.toggle_special("special"), { description = "Workspace: Toggle scratchpad" })
-hl.bind("SUPER + mouse:275", hl.dsp.workspace.toggle_special("special"))
+hl.bind("SUPER + S", toggle_scratchpad, { description = "Workspace: Toggle scratchpad" })
+hl.bind("SUPER + mouse:275", toggle_scratchpad)
 for i = 1, 4 do
     local key = { "BracketLeft", "BracketRight", "Up", "Down" }
     local prefix = { "-1", "+1", "r-5", "r+5" }

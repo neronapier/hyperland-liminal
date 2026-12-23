@@ -58,7 +58,7 @@ ButtonMouseArea {
     }
 
     function toggleSpecial() {
-        Hyprland.dispatch(`hl.dsp.workspace.toggle_special("special")`);
+        Hyprland.dispatch("toggle_scratchpad");
     }
 
     onPressed: mouse => {

@@ -321,7 +321,8 @@ ContentPage {
             title: Translation.tr("Number style")
 
             ConfigSelectionArray {
-                currentValue: JSON.stringify(Config.options.bar.workspaces.numberMap)
+                // The initial value, 1 and 2, is also the usual numbers
+                currentValue: JSON.stringify(Config.options.bar.workspaces.numberMap.filter((n, i) => n !== `${i + 1}`))
                 onSelected: newValue => {
                     Config.options.bar.workspaces.numberMap = JSON.parse(newValue)
                 }

@@ -14,6 +14,6 @@ officeSoftware = "liminal launch 'wps' 'onlyoffice-desktopeditors' 'libreoffice'
 textEditor = "liminal launch --default text 'gnome-text-editor' 'kate' 'emacs'"
 volumeMixer = "liminal launch 'liminal settings sound' 'pavucontrol-qt' 'pavucontrol'"
 settingsApp = "liminal launch 'liminal settings' 'systemsettings' 'gnome-control-center' 'better-control'"
-taskManager = "liminal launch 'gnome-system-monitor' 'plasma-systemmonitor --page-name Processes' 'command -v btop && kitty -1 btop'"
+taskManager = "liminal launch 'gnome-system-monitor' 'plasma-systemmonitor --page-id processes.page' 'command -v btop && kitty -1 btop'"
 
 workspaceGroupSize = 10

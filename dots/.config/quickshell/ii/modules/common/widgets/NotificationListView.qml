@@ -10,6 +10,8 @@ StyledListView { // Scrollable window
     property bool popup: false
 
     spacing: 3
+    // The list keeps its current element even out of sight, and there it stayed drawn over the newest one
+    currentIndex: -1
 
     model: ScriptModel {
         values: root.popup ? Notifications.popupAppNameList : Notifications.appNameList

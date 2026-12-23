@@ -109,6 +109,6 @@ Singleton {
                 if (fits(name) || fits(`${name} ${page.name}`) && !fits(page.name))
                     found.push({ score: plain(name).startsWith(words[0]) ? 0.5 : 2, page: page.id, name: name, detail: page.name, icon: page.icon, section: section });
         }
-        return found.sort((a, b) => a.score - b.score).slice(0, 12);
+        return found.map((hit, i) => ({ hit, i })).sort((a, b) => a.hit.score - b.hit.score || a.i - b.i).slice(0, 12).map(e => e.hit);
     }
 }
