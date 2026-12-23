@@ -44,12 +44,49 @@ fn still(d: &Disk) -> Res {
     })
 }
 
+fn busy(e: &str) -> bool {
+    e.contains("in use") || e.contains("busy")
+}
+
+/// The system looks at the partitions for a moment whenever something changes in the disk, and nothing can be done meanwhile.
+fn waiting(what: impl Fn() -> Res) -> Res {
+    for _ in 0..15 {
+        firm("udevadm", &["settle", "--timeout=30"])?;
+        match what() {
+            Err(e) if busy(&e) => std::thread::sleep(std::time::Duration::from_secs(1)),
+            done => return done,
+        }
+    }
+    what()
+}
+
+/// Has the kernel read the table again, which it only does if nobody has any of the partitions open.
+fn reread(disk: &str) -> Res {
+    waiting(|| firm("blockdev", &["--rereadpt", disk]).map(drop))?;
+    firm("udevadm", &["settle", "--timeout=30"]).map(drop)
+}
+
 /// From here on the disk changes.
 pub fn apply(l: &Layout) -> Res {
     let d = &l.disk;
     let script = l.script()?;
     log(&format!("Tabla de {} antes:\n{}\nTabla nueva:\n{script}", d.path, d.layout.text));
     still(d)?;
+    reread(&d.path).map_err(|e| {
+        if !busy(&e) {
+            return e;
+        }
+        t(
+            &format!(
+                "Otro programa está usando {}. No se ha escrito nada. Ciérralo, o reinicia el equipo, y vuelve a intentarlo.",
+                d.path
+            ),
+            &format!(
+                "Another program is using {}. Nothing has been written. Close it, or restart the computer, and try again.",
+                d.path
+            ),
+        )
+    })?;
     check_cancel()?;
     for s in &l.slots {
         if s.shrunk().is_some() {
@@ -77,10 +114,12 @@ pub fn apply(l: &Layout) -> Res {
     }
     let write = |script: &str| {
         let args = ["--lock=yes", "--wipe", "never", "--wipe-partitions", "never", &d.path];
-        Job::new("sfdisk", &args).input(script).firm().run()?;
+        // It refuses, before writing anything, while anyone has a partition open.
+        waiting(|| Job::new("sfdisk", &args).input(script).firm().run().map(drop))?;
         firm("udevadm", &["settle", "--timeout=30"])
     };
-    let result = write(&script).and_then(|_| verify(l));
+    // If someone opened a partition meanwhile, the table is written but the kernel goes on with the old one.
+    let result = write(&script).and_then(|_| verify(l).or_else(|_| reread(&d.path).and_then(|()| verify(l))));
     if let Err(e) = result {
         if !l.fresh {
             // Nothing has been formatted yet: with the old table everything is where it was.
@@ -107,7 +146,11 @@ fn verify(l: &Layout) -> Res {
     for s in &l.slots {
         let row = now.rows.iter().find(|r| r.path == s.path).ok_or_else(|| bad(&s.path))?;
         let size: u64 = cmd("blockdev", &["--getsize64", &s.path])?.trim().parse().unwrap_or(0);
-        if (row.start, row.size, row.field("uuid").to_uppercase()) != (s.start, s.size, s.uuid().to_uppercase()) || size != s.size
+        // In sectors of 512, whatever those of the disk are.
+        let start = fs::read_to_string(format!("/sys/class/block/{}/start", s.path.trim_start_matches("/dev/")));
+        let start = start.ok().and_then(|n| n.trim().parse::<u64>().ok()).map(|n| n * 512);
+        if (row.start, row.size, row.field("uuid").to_uppercase()) != (s.start, s.size, s.uuid().to_uppercase())
+            || (start, size) != (Some(s.start), s.size)
         {
             return Err(bad(&s.path));
         }

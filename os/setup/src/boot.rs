@@ -144,7 +144,7 @@ pub fn kernel(l: &Layout, volumes: &[Volume]) -> Res {
 /// A menu that only says what has happened. Without accents: the letters of the menu are few.
 pub fn notice(look: &str) -> String {
     let look = if look.is_empty() { PLAIN } else { look };
-    let title = t("La instalacion de Liminal OS no termino", "The installation of Liminal OS did not end");
+    let title = t("La instalacion de Liminal OS no termino", "The installation of Liminal OS did not finish");
     let what =
         t("Arranca con el USB de Liminal OS e instalalo otra vez.", "Start from the Liminal OS USB drive and install it again.");
     // There is nothing to start: choosing it shows the menu again.
