@@ -151,6 +151,9 @@ struct Menu {
     ours: bool,
 }
 
+/// Look of Limine's menu when the image has no theme.
+const PLAIN: &str = "interface_branding:\ninterface_help_hidden: yes\ninterface_help_colour: 8f918c\nterm_font_scale: 2x2\nterm_palette: 141413;ffb4ab;b9ccb4;c8c8a9;a2ced9;d3bfe6;a2ced9;c6c7c1\nterm_background: 00141413\nterm_foreground: e4e2dd\n";
+
 /// The place where any firmware looks, even without an entry.
 const FALLBACK: &str = "/EFI/BOOT/BOOTX64.EFI";
 
@@ -189,7 +192,7 @@ impl Menu {
     }
 
     fn limine_conf(&self, look: &str) -> String {
-        let look = if look.is_empty() { "interface_branding:\ninterface_help_hidden: yes\n" } else { look };
+        let look = if look.is_empty() { PLAIN } else { look };
         let mut s = format!(
             "timeout: {}\ndefault_entry: 1\neditor_enabled: no\nterse: yes\n{}\n\n/{NAME}\n    protocol: linux\n    path: boot():/vmlinuz-linux\n    module_path: boot():/initramfs-linux.img\n    cmdline: {}\n",
             self.timeout,
