@@ -49,9 +49,7 @@ fn plymouth(out: &Path) -> Res {
     draw(&out.join("campo-error.png"), 640, 104, "0 0 320 52", &field("#ff9d8f"))?;
     draw(&out.join("punto.png"), 20, 20, "0 0 10 10", r##"<circle cx="5" cy="5" r="4.500" fill="#f1e6e0"/>"##)?;
     let lock = r##"<path fill="none" stroke="#b9b5cf" stroke-width="2" d="M8 11V7.500a4 4 0 0 1 8 0V11"/><rect x="5" y="10.500" width="14" height="10" rx="2.500" fill="#b9b5cf"/>"##;
-    draw(&out.join("candado.png"), 48, 48, "0 0 24 24", lock)?;
-    let caps = r##"<path fill="none" stroke="#ffb98a" stroke-width="2" stroke-linejoin="round" d="M12 4l7 7.500h-3.500V16h-7v-4.500H5zM8.500 20h7"/>"##;
-    draw(&out.join("mayus.png"), 48, 48, "0 0 24 24", caps)
+    draw(&out.join("candado.png"), 48, 48, "0 0 24 24", lock)
 }
 
 /// What the request for the password of the disk says, in each language: `disco` the first time, and `error` when it was not that one.
