@@ -25,7 +25,6 @@ SettingPage {
     /** The result that has already been read. */
     property int seen: 0
     readonly property bool ended: !root.working && root.job !== null && root.job.id !== root.seen
-    readonly property var nvidia: (root.info?.cards ?? []).find(c => c.module === "nvidia") ?? null
 
     readonly property string failure: {
         if (!root.ended || root.job.state !== "failed") return "";
@@ -248,10 +247,18 @@ SettingPage {
             }
             SettingButton {
                 visible: root.info?.steam ?? false
-                enabled: !steam.active
+                enabled: !steam.active && !opening.running
                 buttonText: Translation.tr("Open")
                 // Through its entry, which with two cards chooses the powerful one.
-                onClicked: DesktopEntries.byId("steam")?.execute()
+                onClicked: {
+                    Quickshell.execDetached(["gtk-launch", "steam"]);
+                    opening.start();
+                }
+                // It takes a while to show its window.
+                Timer {
+                    id: opening
+                    interval: 6000
+                }
             }
         }
         Progress { visible: steam.active }
@@ -345,7 +352,7 @@ SettingPage {
     SettingDialog {
         id: removing
         title: Translation.tr("Remove the NVIDIA driver?")
-        description: Translation.tr("The computer will use the free one after restarting. Games will be slower.")
+        description: (root.info?.cards ?? []).some(c => c.kind === "nvidia") ? Translation.tr("The computer will use the free one after restarting. Games will be slower.") : Translation.tr("No card in this computer uses it. It can be installed again from here.")
         acceptText: Translation.tr("Remove")
         danger: true
         onAccepted: {

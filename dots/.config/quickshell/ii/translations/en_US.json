@@ -1651,5 +1651,6 @@
   "Save what you have open first": "Save what you have open first",
   "graphics card driver nvidia amd steam proton gamepad play": "graphics card driver nvidia amd steam proton gamepad play",
   "Nothing has been changed: permission is needed": "Nothing has been changed: permission is needed",
-  "Waiting for another program to finish installing…": "Waiting for another program to finish installing…"
+  "Waiting for another program to finish installing…": "Waiting for another program to finish installing…",
+  "No card in this computer uses it. It can be installed again from here.": "No card in this computer uses it. It can be installed again from here."
 }

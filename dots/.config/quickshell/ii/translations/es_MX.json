@@ -1761,5 +1761,6 @@
   "Save what you have open first": "Guarda antes lo que tengas abierto",
   "graphics card driver nvidia amd steam proton gamepad play": "tarjeta gráfica controlador driver nvidia amd steam proton mando jugar",
   "Nothing has been changed: permission is needed": "No se ha cambiado nada: hace falta dar permiso",
-  "Waiting for another program to finish installing…": "Esperando a que otro programa termine de instalar…"
+  "Waiting for another program to finish installing…": "Esperando a que otro programa termine de instalar…",
+  "No card in this computer uses it. It can be installed again from here.": "Ninguna tarjeta de este equipo lo usa. Se puede volver a instalar desde aquí."
 }
