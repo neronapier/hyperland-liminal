@@ -617,15 +617,15 @@ fn run(scheduled: bool) -> Res<i32> {
         }
         // Whoever logs in without a password has the keyring closed, and nobody wants to be asked out of the blue.
         let why = if !open_keyring() {
-            "The keyring with its password is locked. Open Settings, Backups, and choose “Back up now”."
+            tr("The keyring with its password is locked. Open Settings, Backups, and choose “Back up now”.")
         } else if ready(s["disk"].as_str().unwrap_or_default()).is_err() {
-            "Opening its disk needs your password. Open Settings, Backups, and choose “Back up now”."
+            tr("Opening its disk needs your password. Open Settings, Backups, and choose “Back up now”.")
         } else {
-            ""
+            String::new()
         };
         if !why.is_empty() {
             if ago("reminded") > 86_400 {
-                tell(&tr("It is time to back up"), &tr(why));
+                tell(&tr("It is time to back up"), &why);
                 save_state(&old, json!({"reminded": epoch()}))?;
             }
             return Ok(0);
