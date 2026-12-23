@@ -79,6 +79,11 @@ ApplicationWindow {
     }
 
     SystemCommand { id: find }
+    Process { // Files that the user has changed make it end with an error, but the rest are in place
+        id: interfaceProc
+        command: ["liminal", "update"]
+        onExited: Programs.refresh(false)
+    }
 
     Shortcut { sequences: ["Ctrl+F", "Ctrl+K"]; onActivated: sidebar.focusSearch() }
     Shortcut { sequences: ["Ctrl+PgDown", "Ctrl+Tab"]; onActivated: root.step(1) }
@@ -182,7 +187,16 @@ ApplicationWindow {
                             text: cut && state === "copy" ? Translation.tr("The last change was cut halfway, because the computer went off. It has started from the copy made just before, which is fine. Stay with it to keep using the computer as usual.")
                                 : error ? Translation.tr("The last change of programs was cut halfway. Finish it, or go back to how the system was before.")
                                 : state === "copy" ? Translation.tr("You are using an earlier copy of the system. The usual one comes back when you restart, unless you stay with this one.")
-                                : state === "restored" ? Translation.tr("Restart to finish going back to the earlier copy.") : ""
+                                : state === "restored" ? Translation.tr("Restart to finish going back to the earlier copy.")
+                                : ahead ? Translation.tr("You went back to an earlier copy of the system, and your personal folder keeps a later interface. Put the one of this system so that everything works. What you have modified is kept.") : ""
+                            readonly property bool ahead: Programs.status?.ahead ?? false
+                            SettingButton {
+                                visible: (Programs.status?.ahead ?? false) && Programs.status.elsewhere === "" && !Programs.status.pending
+                                enabled: !interfaceProc.running
+                                buttonText: Translation.tr("Put the one of this system")
+                                primary: true
+                                onClicked: interfaceProc.running = true
+                            }
                             SettingButton {
                                 visible: Programs.status?.pending && Programs.status.elsewhere === ""
                                 buttonText: Translation.tr("Finish it")

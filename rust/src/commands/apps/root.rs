@@ -212,7 +212,7 @@ fn classify(errors: &str) -> &'static str {
         "network"
     } else if has(&["error: 404"]) {
         "stale"
-    } else if has(&["PGP signature", "unknown trust", "required key missing", "keyring"]) {
+    } else if has(&["PGP signature", "unknown trust", "required key missing", "keyring", "corrupted package"]) {
         "signature"
     } else if has(&["failed retrieving", "failed to synchronize", "failed to retrieve"]) {
         "network"
@@ -818,7 +818,7 @@ impl Work {
             write(&Path::new(RUN).join("reboot"), reboot.join(" "))?;
         }
         run_sync();
-        Ok(json!({ "copy": copy, "pacnew": pacnew, "reboot": reboot, "hooks": failed }))
+        Ok(json!({ "copy": copy, "pacnew": pacnew, "reboot": reboot, "session": has("liminal"), "hooks": failed }))
     }
 }
 
