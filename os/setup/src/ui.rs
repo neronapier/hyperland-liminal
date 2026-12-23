@@ -26,7 +26,7 @@ pub fn english() -> bool {
 
 /// The text in the user's language. The log always has the Spanish one.
 pub fn t(es: &str, en: &str) -> String {
-    sys::log(es);
+    sys::note(es);
     if english() { en } else { es }.to_owned()
 }
 

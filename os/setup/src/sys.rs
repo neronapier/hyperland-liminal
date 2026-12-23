@@ -1,5 +1,8 @@
 //! Running programs, always with the log of what was run and never with a password in it.
-use crate::{Res, ui::t};
+use crate::{
+    Res,
+    ui::{say, t},
+};
 use std::{
     fs,
     io::{Read, Write},
@@ -27,7 +30,16 @@ pub fn start_log() -> Res {
     fs::write(LOG, "").map_err(|e| format!("{LOG}: {e}"))
 }
 
+/// For the file, and for whoever opens the details in the window.
 pub fn log(text: &str) {
+    note(text);
+    if LOGGING.load(Relaxed) {
+        text.lines().filter(|l| !l.trim().is_empty()).for_each(|l| say(serde_json::json!({ "log": l })));
+    }
+}
+
+/// Only for the file.
+pub fn note(text: &str) {
     if !LOGGING.load(Relaxed) {
         return;
     }

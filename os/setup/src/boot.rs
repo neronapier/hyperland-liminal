@@ -22,7 +22,7 @@ const WINDOWS: &str = "/EFI/Microsoft/Boot/bootmgfw.efi";
 const NAME: &str = "Liminal OS";
 const HOOKS: &str = "etc/pacman.d/hooks";
 /// Where the look of each menu comes from, if the image has it. `limine.conf` holds only global options.
-const LIMINE_THEME: &str = "usr/share/liminal/boot/limine";
+const LIMINE_THEME: &str = "usr/share/liminal-os/limine";
 const GRUB_THEME: &str = "usr/share/grub/themes/liminal/theme.txt";
 
 /// The boot loaders that the image brings, the default one first.

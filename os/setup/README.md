@@ -16,7 +16,7 @@ Un error es `{"error":"texto para mostrar"}` y código 1. El motor vuelve a comp
 `part_size`, `manual`, `fs`, `bootloader` y `encrypt`. `run` lo exige todo.
 
 `before` y `after` tienen la forma de `parts` de `data` (`path`, `start`, `size`, `fs`, `label`, `os`; los huecos, con `fs` «free»).
-En `after`, además, `mount` («/», «/boot»… o vacío) y `new` (cierto si se crea o se formatea).
+En `after`, además, `mount` («/», «/boot»… o vacío), `new` (cierto si se crea o se formatea) y `encrypt`.
 
 **Idioma.** Los textos para el usuario salen en español o en inglés: `error`, `steps`, `warnings`, `blocked`, `why`, los `text` de `run`
 y el `name` y `about` de `packages`. Lo dice el campo `lang` de las respuestas (`"es"` | `"en"`; si falta, `"es"`) y, en `data` y `cancel`,
@@ -52,10 +52,26 @@ un argumento opcional: `liminal-setup data en`. Un idioma desconocido se trata c
 
 ## Datos (`data`)
 `uefi`, `online`, `ram`, `min` (bytes), `disks` [{`path`,`model`,`serial`,`size`,`removable`,`table`,`blocked`,
-`parts`:[{`path`,`start`,`size`,`fs`,`label`,`os`,`min_size` (0 = no se puede encoger)}] con los huecos como `{"path":"","fs":"free",…}`}],
+`parts`:[{`path`,`start`,`size`,`fs`,`label`,`os`,`min_size` (0 = no se puede encoger, y `why` dice por qué)}] con los huecos como `{"path":"","fs":"free",…}`}],
 `locales` [{`key`,`name`}], `zones` [{`key`,`lat`,`lon`,`country`}] (`country`: código de dos letras de `zone.tab`), `models`, `layouts` [{`key`,`name`,`variants`:[{`key`,`name`}]}],
 `bootloaders` y `filesystems` (listas de claves, `["limine","systemd-boot","grub"]`, solo con lo posible en ese equipo; los nombres y las
 descripciones los pone la ventana), `gpus` [{`name`,`driver`: `nvidia`|`nvidia-legacy`|`amd`|`intel`|`other`}], `packages` [{`key`,`name`,`about`,`size`,`default`}].
 
 ## Sucesos de `run`
-`{"step":1,"of":6,"text":"…"}` · `{"percent":37}` (del total) · `{"log":"…"}` · `{"done":true}` · `{"error":"…","log":"/var/log/liminal-setup.log"}`
+`{"step":1,"of":6,"text":"…"}` · `{"percent":37}` (del total) · `{"log":"…"}` · `{"done":true,"warnings":["…"]}` (lo que no ha salido bien
+sin impedir la instalación, como los programas que no se han podido descargar) · `{"error":"…","log":"/var/log/liminal-setup.log"}`
+
+## Menús de arranque
+El motor escribe las entradas; el aspecto sale de la imagen del sistema, si está:
+
+| Gestor | Aspecto | Dónde queda |
+|---|---|---|
+| Limine | `/usr/share/liminal-os/limine/limine.conf`: solo opciones globales (colores, letra, `wallpaper: boot():/liminal/…`). El resto de los archivos de esa carpeta se copian a `/boot/liminal/` | `/boot/limine.conf`; en una partición EFI compartida, `/boot/EFI/liminal/limine.conf` |
+| GRUB | `/usr/share/grub/themes/liminal/theme.txt` | `/etc/default/grub` y `/boot/grub/grub.cfg` |
+| systemd-boot | no admite temas | `/boot/loader/` |
+
+`timeout`, `default_entry`, `editor_enabled`, `terse` y las entradas son del motor. Si la imagen trae Plymouth, se añade a la imagen de
+arranque (`/etc/mkinitcpio.conf.d/liminal.conf`) y se arranca con `splash`.
+
+Los menús nombran siempre `vmlinuz-linux` e `initramfs-linux.img`, que pacman sustituye al actualizar el núcleo. Unos «hooks» en
+`/etc/pacman.d/hooks` ponen al día el propio gestor. Windows se arranca desde su partición EFI, en la que nunca se escribe.
