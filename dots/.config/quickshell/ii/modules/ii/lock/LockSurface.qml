@@ -96,6 +96,52 @@ MouseArea {
     //     }
     // }
 
+    // An alarm can be stopped without entering the password
+    Rectangle {
+        id: ringing
+        readonly property var alarm: Alarms.ringing[0] ?? null
+        visible: ringing.alarm !== null
+        anchors {
+            horizontalCenter: parent.horizontalCenter
+            bottom: mainIsland.top
+            bottomMargin: 24
+        }
+        implicitWidth: ringingRow.implicitWidth + 32
+        implicitHeight: 64
+        radius: height / 2
+        color: Appearance.m3colors.m3surfaceContainer
+        RowLayout {
+            id: ringingRow
+            anchors.centerIn: parent
+            spacing: 10
+            MaterialSymbol {
+                text: ringing.alarm?.kind === "timer" ? "timer" : "alarm"
+                iconSize: 26
+                color: Appearance.colors.colPrimary
+            }
+            StyledText {
+                Layout.maximumWidth: 320
+                Layout.rightMargin: 10
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+                text: ringing.alarm?.label || (ringing.alarm?.kind === "timer" ? Translation.tr("Timer finished") : Translation.tr("Alarm"))
+                font.pixelSize: Appearance.font.pixelSize.large
+                color: Appearance.colors.colOnSurface
+            }
+            DialogButton {
+                buttonText: Translation.tr("Snooze 10 min")
+                onClicked: Alarms.snooze(ringing.alarm.id)
+            }
+            DialogButton {
+                buttonText: Translation.tr("Stop")
+                colBackground: Appearance.colors.colPrimary
+                colBackgroundHover: Appearance.colors.colPrimaryHover
+                colEnabled: Appearance.colors.colOnPrimary
+                onClicked: Alarms.stop(ringing.alarm.id)
+            }
+        }
+    }
+
     // Main toolbar: password box
     Toolbar {
         id: mainIsland

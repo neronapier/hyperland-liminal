@@ -1,5 +1,5 @@
 //! One module per topic. To add a command, add it to the `COMMANDS` of its module; to add a module,
-//! add it to the two lists below.
+//! add it to the two lists below. `system` has its own list, one table for each page of the settings.
 use crate::cli::Command;
 
 pub mod ai;
@@ -19,6 +19,7 @@ pub mod music;
 pub mod record;
 pub mod session;
 pub mod snip;
+pub mod system;
 pub mod thumbnails;
 pub mod wallpaper;
 
@@ -46,5 +47,5 @@ const TABLES: &[&[Command]] = &[
 ];
 
 pub fn all() -> impl Iterator<Item = &'static Command> {
-    TABLES.iter().copied().flatten()
+    TABLES.iter().chain(system::TABLES).copied().flatten()
 }

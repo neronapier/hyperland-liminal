@@ -1,10 +1,14 @@
 //! What every command shares.
+mod bus;
+mod dates;
 mod hypr;
 mod net;
 mod paths;
 mod process;
 mod settings;
 
+pub use bus::*;
+pub use dates::*;
 pub use hypr::*;
 pub use net::*;
 pub use paths::*;
@@ -26,6 +30,7 @@ pub fn random(n: usize) -> usize {
 pub fn now(fmt: &str) -> String {
     let fmt = std::ffi::CString::new(fmt).expect("formato sin nulos");
     let mut buf = [0u8; 128];
+    let _turn = zone_turn();
     // SAFETY: `t` and `buf` outlive the calls, and strftime is told the size of `buf`.
     let n = unsafe {
         let when = libc::time(std::ptr::null_mut());
@@ -34,6 +39,52 @@ pub fn now(fmt: &str) -> String {
         libc::strftime(buf.as_mut_ptr().cast(), buf.len(), fmt.as_ptr(), &t)
     };
     String::from_utf8_lossy(&buf[..n]).into_owned()
+}
+
+/// What arrives through the standard input, up to 1 MB. Secrets come this way, never as arguments.
+pub fn stdin_text() -> Res<String> {
+    use std::io::Read;
+    let mut text = String::new();
+    std::io::stdin().take(1 << 20).read_to_string(&mut text).map_err(|e| format!("entrada: {e}"))?;
+    Ok(text)
+}
+
+pub fn stdin_json() -> Res<serde_json::Value> {
+    serde_json::from_str(&stdin_text()?).map_err(|e| format!("entrada no válida: {e}"))
+}
+
+/// Prints the answer for the interface.
+pub fn answer(v: &serde_json::Value) -> Res<i32> {
+    println!("{v}");
+    Ok(0)
+}
+
+/// `on` or `off`.
+pub fn on_off(text: &str) -> Res<bool> {
+    match text {
+        "on" => Ok(true),
+        "off" => Ok(false),
+        _ => Err(format!("se esperaba «on» u «off», no «{text}»")),
+    }
+}
+
+/// Text of the system translated to the language of the session, from the files other programs install.
+pub fn translated(domain: &str, text: &str) -> String {
+    unsafe extern "C" {
+        fn dgettext(domain: *const libc::c_char, text: *const libc::c_char) -> *const libc::c_char;
+    }
+    static LOCALE: std::sync::Once = std::sync::Once::new();
+    // SAFETY: called once, and this program has no other thread that reads the locale.
+    LOCALE.call_once(|| unsafe {
+        libc::setlocale(libc::LC_MESSAGES, c"".as_ptr());
+        libc::setlocale(libc::LC_CTYPE, c"C.UTF-8".as_ptr());
+    });
+    let (Ok(d), Ok(t)) = (std::ffi::CString::new(domain), std::ffi::CString::new(text)) else { return text.to_owned() };
+    if text.is_empty() {
+        return String::new();
+    }
+    // SAFETY: both are valid C strings, and the answer is one of them or a constant of the library.
+    unsafe { std::ffi::CStr::from_ptr(dgettext(d.as_ptr(), t.as_ptr())) }.to_string_lossy().into_owned()
 }
 
 #[cfg(test)]
