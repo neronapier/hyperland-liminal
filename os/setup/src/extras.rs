@@ -161,7 +161,11 @@ fn download_and_install(a: &Answers) -> Res {
     let put = pacman(&[&["-Su", "--needed"], &packages[..]].concat());
     Job::new("arch-chroot", &put).on_text(&mut read).firm().run()?;
     // They have already been used, and take as much as the programs.
-    let _ = Job::new("arch-chroot", &pacman(&["-Scc"])).run();
+    for f in fs::read_dir(&cache).into_iter().flatten().flatten() {
+        if f.file_name().to_string_lossy().contains(".pkg.tar.") {
+            let _ = fs::remove_file(f.path());
+        }
+    }
     Ok(())
 }
 
