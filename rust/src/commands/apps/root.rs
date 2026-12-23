@@ -843,6 +843,7 @@ impl Work {
         for args in [["-rqk2"], ["-ruqk0"]] {
             let _ = copies::run("paccache", &args);
         }
+        sweep_downloads();
         let _ = fs::remove_file(Path::new(STATE).join("pending.json"));
         run_sync();
         if !copy.is_empty() {
@@ -895,6 +896,10 @@ pub fn work(a: &Args) -> Res<i32> {
         ours: "",
         percent: -1,
     };
+    // Nobody rotates it. This is about a year of updates.
+    if fs::metadata(LOG).is_ok_and(|m| m.len() > 4 << 20) {
+        let _ = fs::rename(LOG, format!("{LOG}.old"));
+    }
     note(&format!("\n== {} {kind} {what:?}", now("%Y-%m-%d %H:%M:%S")));
     let _ = fs::remove_file(firm_file());
     // While it downloads, the user can still turn it off: that only cancels it.
@@ -995,6 +1000,19 @@ fn holder() -> Option<String> {
         let open = fs::read_dir(p.join("fd")).ok()?.flatten().any(|f| fs::read_link(f.path()).is_ok_and(|l| l == Path::new(LCK)));
         open.then(|| fs::read_to_string(p.join("comm")).unwrap_or_default().trim().to_owned())
     })
+}
+
+/// Folders where pacman was downloading when something stopped it, and an empty one that it leaves each time. Nobody else
+/// removes them.
+fn sweep_downloads() {
+    if Path::new(LCK).exists() {
+        return;
+    }
+    for f in fs::read_dir(CACHE).into_iter().flatten().flatten() {
+        if f.file_name().to_string_lossy().starts_with("download-") && f.file_type().is_ok_and(|t| t.is_dir()) {
+            let _ = fs::remove_dir_all(f.path());
+        }
+    }
 }
 
 fn databases(dir: &Path) -> Vec<PathBuf> {
