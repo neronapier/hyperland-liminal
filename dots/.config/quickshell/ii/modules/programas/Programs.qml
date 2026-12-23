@@ -85,22 +85,22 @@ Singleton {
     }
 
     function install(packages: var, update: bool) {
-        root.start("install", packages, ["install", ...(update ? ["--update"] : []), ...packages]);
+        root.start("install", packages, ["liminal", "apps", "install", ...(update ? ["--update"] : []), ...packages]);
     }
     function remove(packages: var) {
-        root.start("remove", packages, ["remove", ...packages]);
+        root.start("remove", packages, ["liminal", "apps", "remove", ...packages]);
     }
     function update() {
-        root.start("update", [], ["update"]);
+        root.start("update", [], ["liminal", "apps", "update"]);
     }
     function repair() {
-        root.start("repair", [], ["repair"]);
+        root.start("repair", [], ["liminal", "apps", "repair"]);
     }
     function restore(copy: string) {
-        root.start("restore", [copy], ["restore", copy]);
+        root.start("restore", [copy], ["liminal", "apps", "restore", copy]);
     }
     function forget(copy: string) {
-        root.start("forget", [copy], ["forget", copy]);
+        root.start("forget", [copy], ["liminal", "apps", "forget", copy]);
     }
     function cancel() {
         Quickshell.execDetached(["liminal", "apps", "cancel"]);
@@ -116,7 +116,7 @@ Singleton {
         if (root.busy) return;
         root.outcome = null;
         root.job = { kind: kind, packages: packages, stage: "permission", percent: 0, cancellable: false };
-        work.exec(["liminal", "apps", ...args]);
+        work.exec(args);
     }
     /** One that was already going on when the window opened. */
     function follow() {

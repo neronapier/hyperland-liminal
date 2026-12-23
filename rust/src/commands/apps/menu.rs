@@ -14,7 +14,7 @@ const LIMINE: [&str; 4] =
 const ENTRIES: &str = "/boot/loader/entries";
 const LOADER: &str = "/boot/loader/loader.conf";
 /// `/etc/grub.d/42_liminal_copias` makes GRUB's menu read it.
-const GRUB: &str = "/boot/grub/liminal-copias.cfg";
+const GRUB: &str = "liminal-copias.cfg";
 
 /// What the kernel is told now, with the folder of a copy as its system.
 fn options(running: &str, id: &str) -> String {
@@ -47,7 +47,7 @@ fn spanish() -> bool {
 
 /// `rescue`: the copy that starts by itself while the system is being changed. The kernel is not in `/boot` for a good part of an
 /// update, so without this a power cut would leave the computer without starting.
-pub fn write_all(copies: &[Copy], rescue: Option<&str>) -> Res {
+pub fn write_all(copies: &[Copy], rescue: Option<&str>, grub_dir: &Path) -> Res {
     let running = fs::read_to_string("/proc/cmdline").map_err(|e| format!("/proc/cmdline: {e}"))?;
     let es = spanish();
     // Without a kernel in its partition, the menu has nothing to start.
@@ -68,11 +68,16 @@ pub fn write_all(copies: &[Copy], rescue: Option<&str>) -> Res {
             write(Path::new(LOADER), new)?;
         }
     }
-    if Path::new("/boot/grub/grub.cfg").is_file() {
-        write(Path::new(GRUB), grub(&shown, rescue, &running, es)?)?;
+    let config = grub_dir.join("grub.cfg");
+    if config.is_file() {
+        write(&grub_dir.join(GRUB), grub(&shown, rescue, &running, es)?)?;
         // Someone may have installed GRUB before this existed.
-        if !fs::read_to_string("/boot/grub/grub.cfg").is_ok_and(|t| t.contains("liminal-copias.cfg")) {
-            super::copies::run("grub-mkconfig", &["-o", "/boot/grub/grub.cfg"])?;
+        if super::copies::elsewhere().is_none() && !fs::read_to_string(&config).is_ok_and(|t| t.contains(GRUB)) {
+            // Its own texts come out in the language of whoever runs it, and here that is nobody.
+            let locale = fs::read_to_string("/etc/locale.conf").unwrap_or_default();
+            let lang = locale.lines().find_map(|l| l.trim().strip_prefix("LANG=")).unwrap_or("C.UTF-8").trim_matches('"');
+            let lang = format!("LC_ALL={lang}");
+            super::copies::run("env", &[&lang, "grub-mkconfig", "-o", &config.to_string_lossy()])?;
         }
     }
     Ok(())

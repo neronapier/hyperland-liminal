@@ -222,12 +222,23 @@ impl Disk {
 
     fn menu(&self) -> Res {
         let cut = self.cut();
-        menu::write_all(&self.list(), cut.as_ref().and_then(|c| c["copy"].as_str()))
+        menu::write_all(&self.list(), cut.as_ref().and_then(|c| c["copy"].as_str()), &self.grub())
+    }
+
+    /// Where GRUB reads its menu when it starts, which is not always in the system in use.
+    fn grub(&self) -> PathBuf {
+        if separate_boot() { "/boot/grub".into() } else { self.top.join("@/boot/grub") }
     }
 
     /// Before and after changing the system: in between, what starts by itself is the copy.
     pub fn menu_now(&self) -> Res {
         self.menu()?;
+        self.settle()
+    }
+
+    /// The boot loader does not read the journal: it only sees what has been completely written.
+    fn settle(&self) -> Res {
+        run("sync", &["-f", &self.top.to_string_lossy()])?;
         if separate_boot() {
             run("sync", &["-f", "/boot"])?;
         }
@@ -238,11 +249,7 @@ impl Disk {
     pub fn finish(&self) -> Res {
         self.prune(u64::MAX);
         self.menu()?;
-        run("sync", &["-f", "/"])?;
-        if separate_boot() {
-            run("sync", &["-f", "/boot"])?;
-        }
-        Ok(())
+        self.settle()
     }
 
     /// Keeps the kernel of `/boot` next to the copy, if it is the one of its modules. Those of copies with the same kernel are shared.
@@ -423,6 +430,12 @@ impl Disk {
             if separate_boot() && !has_kernel {
                 rebuild(&next)?;
             }
+            // The modules have to be of the version of the loader, which stays as it is in the EFI partition.
+            let (menu, to) = (self.grub(), next.join("boot/grub"));
+            if !separate_boot() && menu.is_dir() {
+                let _ = fs::remove_dir_all(&to);
+                run("cp", &["-a", "--reflink=auto", "-T", &menu.to_string_lossy(), &to.to_string_lossy()])?;
+            }
             step(0.6);
             let mut old = self.describe(&new, "restore", &[])?;
             // `describe` has looked at what is going to be the system; the copy will hold the current one.
@@ -466,9 +479,11 @@ impl Disk {
         step(0.9);
         write(&Path::new(RUN).join("restored"), id)?;
         if broken {
-            // If it is the one in use, it goes away at the next start.
             let _ = fs::remove_file(dir.join("info.json"));
-            self.forget(&new);
+            // If it is the one in use, it is swept away at the next start.
+            if self.current != "/@" {
+                self.forget(&new);
+            }
         }
         self.finish()?;
         Ok(!broken)
