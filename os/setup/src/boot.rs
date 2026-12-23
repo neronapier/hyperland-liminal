@@ -222,9 +222,11 @@ impl Menu {
         } else {
             inside("install", &["-Dm644", SYSTEMD, &format!("/{}", self.at(own))])?;
         }
+        // By itself it lists the Windows of a shared partition, even one that has just been erased.
+        let auto = if self.windows.is_some() { "" } else { "auto-entries no\n" };
         put(
             &self.at("/loader/loader.conf"),
-            &format!("default liminal.conf\ntimeout {}\nconsole-mode keep\neditor no\nauto-firmware no\n", self.timeout),
+            &format!("default liminal.conf\ntimeout {}\nconsole-mode keep\neditor no\nauto-firmware no\n{auto}", self.timeout),
         )?;
         put(
             &self.at("/loader/entries/liminal.conf"),
