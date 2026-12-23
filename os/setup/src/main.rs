@@ -9,6 +9,9 @@
 //! The answers go through stdin because they carry passwords, which any user could read in the arguments.
 mod answers;
 mod boot;
+/// The same cards as in the installed system.
+#[path = "../../../rust/src/cards.rs"]
+mod cards;
 mod data;
 mod disks;
 mod extras;

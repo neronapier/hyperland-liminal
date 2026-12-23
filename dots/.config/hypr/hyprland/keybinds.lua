@@ -126,6 +126,8 @@ local function zoomfunction(value)
 end
 hl.bind("SUPER + Minus", function() zoomfunction(-0.3) end, { repeating = true, description = "Screen: Zoom out" })
 hl.bind("SUPER + Equal", function() zoomfunction(0.3) end, { repeating = true, description = "Screen: Zoom in" })
+-- In many keyboards (Spanish, German…) + has its own key and = needs Shift
+hl.bind("SUPER + plus", function() zoomfunction(0.3) end, { repeating = true })
 
 --# Zoom with keypad
 hl.bind("SUPER + code:82", function() zoomfunction(-0.3) end, { repeating = true })
@@ -346,7 +348,7 @@ hl.bind("SUPER + SHIFT + L", hl.dsp.exec_cmd("systemctl suspend || loginctl susp
     { locked = true, description = "Session: Sleep" }) -- Sleep
 -- hl.bind("switch:on:Lid Switch", hl.dsp.exec_cmd("systemctl suspend || loginctl suspend"), {locked = true} ) -- # [hidden] Suspend when laptop lid is closed, uncomment if for whatever reason it's not the default behavior
 
-hl.bind("CTRL + SHIFT + ALT + SUPER + Delete", hl.dsp.exec_cmd("systemctl poweroff --no-wall || loginctl poweroff"),
+hl.bind("CTRL + SHIFT + ALT + SUPER + Delete", hl.dsp.exec_cmd("liminal apps guard && (systemctl poweroff --no-wall || loginctl poweroff)"),
     { description = "Session: Shut down" }) -- # [hidden] Power off
 
 

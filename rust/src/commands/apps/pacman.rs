@@ -1,0 +1,208 @@
+//! What is asked to pacman without permissions: repositories, installed packages and pending updates.
+//!
+//! pacman is run instead of linking to libalpm: a new version of the library would leave this program unable to start in
+//! the middle of the update that brings it, which is when it is most needed.
+use super::catalog::Entry;
+use crate::util::*;
+use std::{
+    collections::HashMap,
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::{Duration, SystemTime},
+};
+
+pub const SYSTEM: &str = "/var/lib/pacman";
+
+/// Our copy of the repositories. The one of the system only changes together with the packages: otherwise, whatever was
+/// installed afterwards would be a partial upgrade.
+pub fn own_database() -> PathBuf {
+    cache().join("liminal/apps/db")
+}
+
+/// The most recent list of the repositories that there is.
+pub fn database() -> PathBuf {
+    let own = own_database();
+    if own.join("sync/core.db").is_file() { own } else { SYSTEM.into() }
+}
+
+/// Names of packages as Arch allows them. Anything else never reaches the command line of pacman.
+pub fn valid(name: &str) -> bool {
+    let fits = |b: u8| b.is_ascii_alphanumeric() || b"@._+-".contains(&b);
+    (1..=128).contains(&name.len()) && name.bytes().all(fits) && !name.starts_with(['-', '.'])
+}
+
+pub fn ask(db: &Path, args: &[&str]) -> Res<String> {
+    let mut c = Command::new("pacman");
+    c.args(["--color", "never", "--dbpath"]).arg(db).args(args).env("LC_ALL", "C");
+    let done = run_for(Duration::from_secs(60), c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()))?;
+    if done.status.success() {
+        return Ok(String::from_utf8_lossy(&done.stdout).into_owned());
+    }
+    let e = String::from_utf8_lossy(&done.stderr);
+    Err(e.lines().filter(|l| !l.starts_with("warning:")).collect::<Vec<_>>().join("\n"))
+}
+
+/// Records of `pacman -Si` and `-Qi`: `Name : value`, and lines that start with a space continue the previous one.
+fn records(text: &str) -> impl Iterator<Item = HashMap<&str, &str>> {
+    text.split("\n\n").filter(|r| !r.trim().is_empty()).map(|r| {
+        let pair = |l: &'_ str| l.split_once(" : ").map(|(k, _)| k.len());
+        r.lines().filter(|l| !l.starts_with(' ')).filter_map(|l| pair(l).map(|n| (l[..n].trim(), l[n + 3..].trim()))).collect()
+    })
+}
+
+/// `12.34 MiB`
+pub fn bytes(s: &str) -> u64 {
+    let Some((n, unit)) = s.trim().split_once(' ') else { return 0 };
+    let shift = match unit.trim() {
+        "KiB" => 10,
+        "MiB" => 20,
+        "GiB" => 30,
+        "TiB" => 40,
+        _ => 0,
+    };
+    n.parse::<f64>().map_or(0, |n| (n.max(0.0) * (1u64 << shift) as f64) as u64)
+}
+
+pub fn repositories(db: &Path) -> Res<HashMap<String, Entry>> {
+    if files_missing(db) {
+        return Ok(HashMap::new());
+    }
+    let text = ask(db, &["-Si"])?;
+    let mut all = HashMap::new();
+    for r in records(&text) {
+        let get = |k: &str| r.get(k).copied().unwrap_or_default().to_owned();
+        let name = get("Name");
+        let e = Entry {
+            package: name.clone(),
+            name: name.clone(),
+            summary: get("Description"),
+            version: get("Version"),
+            repo: get("Repository"),
+            download: bytes(&get("Download Size")),
+            size: bytes(&get("Installed Size")),
+            ..Default::default()
+        };
+        // The first repository wins, as in pacman.
+        all.entry(name).or_insert(e);
+    }
+    Ok(all)
+}
+
+fn files_missing(db: &Path) -> bool {
+    fs::read_dir(db.join("sync")).map_or(true, |mut d| d.next().is_none())
+}
+
+pub struct Installed {
+    pub name: String,
+    pub version: String,
+    pub summary: String,
+    pub size: u64,
+    pub explicit: bool,
+    pub required: Vec<String>,
+}
+
+pub fn installed() -> Res<Vec<Installed>> {
+    let text = ask(Path::new(SYSTEM), &["-Qi"])?;
+    let one = |r: HashMap<&str, &str>| {
+        let get = |k: &str| r.get(k).copied().unwrap_or_default();
+        Installed {
+            name: get("Name").into(),
+            version: get("Version").into(),
+            summary: get("Description").into(),
+            size: bytes(get("Installed Size")),
+            explicit: get("Install Reason").starts_with("Explicitly"),
+            required: get("Required By").split_whitespace().filter(|w| *w != "None").map(str::to_owned).collect(),
+        }
+    };
+    Ok(records(&text).map(one).collect())
+}
+
+/// Name and version of what is installed, from the names of the folders of its database: a hundredth of a second.
+pub fn versions() -> HashMap<String, String> {
+    let dir = fs::read_dir(Path::new(SYSTEM).join("local")).into_iter().flatten().flatten();
+    let split = |n: String| {
+        let release = n.rfind('-')?;
+        let version = n[..release].rfind('-')?;
+        Some((n[..version].to_owned(), n[version + 1..].to_owned()))
+    };
+    dir.filter_map(|f| split(f.file_name().to_string_lossy().into_owned())).collect()
+}
+
+/// Downloads the lists of the repositories to our copy. It needs no permissions: only this process believes that it is root.
+pub fn refresh() -> Res {
+    let _turn = lock("apps-db").ok_or("ya se están buscando actualizaciones")?;
+    let own = own_database();
+    fs::create_dir_all(own.join("sync")).map_err(|e| fail(&own, e))?;
+    if !own.join("local").exists() {
+        let _ = fs::remove_file(own.join("local"));
+        std::os::unix::fs::symlink(Path::new(SYSTEM).join("local"), own.join("local")).map_err(|e| fail(&own, e))?;
+    }
+    // We have the turn: if it is there, it is from someone who was closed halfway.
+    let _ = fs::remove_file(own.join("db.lck"));
+    let mut c = Command::new("unshare");
+    c.args(["--map-root-user", "pacman", "-Sy", "--noconfirm", "--noprogressbar", "--disable-sandbox", "--color", "never"]);
+    c.args(["--logfile", "/dev/null", "--dbpath"]).arg(&own).env("LC_ALL", "C");
+    let done = run_for(Duration::from_secs(180), c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()))?;
+    if !done.status.success() {
+        return Err(String::from_utf8_lossy(&done.stderr).trim().to_owned());
+    }
+    write(&own.join("checked"), "")
+}
+
+/// Seconds since the last time the repositories were asked.
+pub fn age() -> Option<u64> {
+    let t = fs::metadata(own_database().join("checked")).ok()?.modified().ok()?;
+    SystemTime::now().duration_since(t).ok().map(|d| d.as_secs())
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Target {
+    pub name: String,
+    pub version: String,
+    pub download: u64,
+    pub repo: String,
+}
+
+/// What a transaction would bring. `args`: `-S`, `-Su`, and packages.
+pub fn targets(db: &Path, operation: &str, packages: &[String]) -> Res<Vec<Target>> {
+    let mut args = vec![operation, "--print", "--print-format", "%n\t%v\t%s\t%r", "--"];
+    args.extend(packages.iter().map(String::as_str));
+    if packages.is_empty() {
+        args.pop();
+    }
+    Ok(ask(db, &args)?.lines().filter_map(target).collect())
+}
+
+fn target(line: &str) -> Option<Target> {
+    let mut f = line.split('\t');
+    let mut next = || f.next().map(str::to_owned);
+    Some(Target { name: next()?, version: next()?, download: next()?.parse().ok()?, repo: next()? })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names() {
+        for good in ["vlc", "lib32-mesa", "qt6-5compat", "gtk4", "libstdc++5", "r8168-lts", "7zip", "_x", "java@1"] {
+            assert!(valid(good), "{good}");
+        }
+        for bad in
+            ["", "-Rdd", "--root=/x", ".oculto", "a b", "a/b", "a;b", "a\nb", "ñ", "$(x)", "'", "extra/vlc", &"a".repeat(200)]
+        {
+            assert!(!valid(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn answers_of_pacman() {
+        let t = "Repository      : extra\nName            : a\nDepends On      : x\n                  Name : falso\nInstalled Size  : 1.50 MiB\n\nName            : b\nDescription     : c : d\n\n";
+        let r: Vec<_> = records(t).collect();
+        assert_eq!((r.len(), r[0]["Name"], bytes(r[0]["Installed Size"]), r[1]["Description"]), (2, "a", 3 << 19, "c : d"));
+        assert_eq!((bytes("0.00 B"), bytes("nada"), bytes("2.00 GiB")), (0, 0, 2 << 30));
+        assert_eq!(target("vlc\t3.0-1\t10\textra").unwrap().download, 10);
+        assert_eq!(target(":: Sincronizando"), None);
+    }
+}

@@ -1,7 +1,19 @@
 //! What the settings window has to do as root and no service of the system offers. It runs through
 //! `pkexec`, with one polkit action for each order (packages/liminal/os.liminal.policy). It takes no
 //! paths and no commands: only the values listed here, and it checks them again.
-use std::{fs, io::Read, path::Path, process::Command};
+use std::{
+    fs,
+    io::{Read, Write},
+    os::unix::fs::{OpenOptionsExt, chown},
+    path::Path,
+    process::Command,
+};
+
+#[path = "../cards.rs"]
+#[allow(dead_code, reason = "the names of the cards are only for the interface")]
+mod cards;
+#[path = "../admin/games.rs"]
+mod games;
 
 const AUTOLOGIN: &str = "/etc/sddm.conf.d/autologin.conf";
 const LID: &str = "/etc/systemd/logind.conf.d/60-liminal.conf";
@@ -17,7 +29,14 @@ fn main() {
         ["firewall", "off"] => firewall(&["--set-default-zone=trusted"]),
         ["firewall", "allow", what] => firewall_rule("add", what),
         ["firewall", "deny", what] => firewall_rule("remove", what),
+        ["games", ref what @ ..] => games::run(what),
         ["add-user", account, name, kind @ ("admin" | "standard")] => add_user(account, name, kind == "admin"),
+        ["install-packages", ref rest @ ..] => work("install", rest),
+        ["remove-packages", ref rest @ ..] => work("remove", rest),
+        ["update-system", ref rest @ ..] => work("update", rest),
+        ["repair-system", ref rest @ ..] => work("repair", rest),
+        ["restore-copy", id] => work("restore", &[id]),
+        ["forget-copy", id] => work("forget", &[id]),
         _ => Err("orden no válida".into()),
     };
     if let Err(e) = done {
@@ -139,6 +158,91 @@ fn clean_packages() -> Result<(), String> {
     run("/usr/bin/paccache", &["-r", "-u", "-k", "0"])
 }
 
+/// Folder that `liminal apps` reads (rust/src/commands/apps).
+const RUN: &str = "/run/liminal/apps";
+const UNIT: &str = "liminal-apps.service";
+/// Exit code when there is already another operation.
+const RUNNING: i32 = 3;
+
+/// Starts `liminal root-work` as a service and returns at once. It can't be done here: it takes minutes, and it has to go on if
+/// the window or the session is closed.
+fn work(kind: &str, given: &[&str]) -> Result<(), String> {
+    let (options, what) = order(kind, given)?;
+    let error = |e: std::io::Error| format!("{RUN}: {e}");
+    fs::create_dir_all(RUN).map_err(error)?;
+    let turn = fs::File::create(format!("{RUN}/lock")).map_err(error)?;
+    let state = Command::new("/usr/bin/systemctl").args(["show", "--property=ActiveState", "--value", UNIT]).output();
+    let state = state.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned()).unwrap_or_default();
+    if turn.try_lock().is_err() || !["inactive", "failed"].contains(&state.as_str()) {
+        std::process::exit(RUNNING);
+    }
+    // Only who asks for it can answer its questions or cancel it.
+    let owner = std::env::var("PKEXEC_UID").or_else(|_| std::env::var("SUDO_UID")).ok().and_then(|u| u.parse().ok()).unwrap_or(0);
+    let control = format!("{RUN}/control");
+    let _ = fs::remove_file(&control);
+    run("/usr/bin/mkfifo", &["-m", "600", &control])?;
+    chown(&control, Some(owner), None).map_err(error)?;
+    // A new file, so that whoever is still reading the previous one does not mix them, and only theirs: what others install is
+    // not everybody's business. The names have no quotes to escape.
+    let names: Vec<String> = what.iter().map(|p| format!("\"{p}\"")).collect();
+    let update = options.contains(&"--update");
+    let events = format!("{RUN}/events");
+    let new = format!("{events}.new");
+    let first = format!("{{\"job\":\"{kind}\",\"packages\":[{}],\"update\":{update}}}\n", names.join(","));
+    let _ = fs::remove_file(&new);
+    let file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&new);
+    file.and_then(|mut f| f.write_all(first.as_bytes())).map_err(error)?;
+    chown(&new, Some(owner), None).and_then(|()| fs::rename(&new, &events)).map_err(error)?;
+    // Turning the computer off waits for it to end, and only it decides when to stop pacman.
+    let service = "--quiet --collect --service-type=exec --description=Liminal-OS-packages -p KillMode=mixed -p TimeoutStopSec=1h -p PrivateMounts=yes -p OOMScoreAdjust=-500 --unit";
+    let mut args: Vec<&str> = service.split(' ').collect();
+    args.extend([UNIT, "--", "/usr/bin/liminal", "root-work"]);
+    args.extend(options);
+    args.extend(["--", kind]);
+    args.extend(what);
+    run("/usr/bin/systemd-run", &args)
+}
+
+type Order<'a> = (Vec<&'a str>, Vec<&'a str>);
+
+/// Separates the options from the names, and refuses anything else.
+fn order<'a>(kind: &str, given: &[&'a str]) -> Result<Order<'a>, String> {
+    let split = given.iter().position(|a| *a == "--").unwrap_or(given.iter().take_while(|a| a.starts_with("--")).count());
+    let (options, what) = given.split_at(split);
+    let what: Vec<&str> = what.iter().copied().skip_while(|a| *a == "--").collect();
+    let known: &[&str] = match kind {
+        "install" => &["--update", "--multilib", "--no-copy"],
+        "restore" | "forget" => &[],
+        _ => &["--no-copy"],
+    };
+    if let Some(bad) = options.iter().find(|o| !known.contains(o)) {
+        return Err(format!("opción no válida: {bad:?}"));
+    }
+    let (least, most) = match kind {
+        "install" | "remove" => (1, 200),
+        "restore" | "forget" => (1, 1),
+        _ => (0, 0),
+    };
+    if !(least..=most).contains(&what.len()) {
+        return Err("número de argumentos no válido".into());
+    }
+    let valid = if most == 1 { valid_copy } else { valid_package };
+    if let Some(bad) = what.iter().find(|w| !valid(w)) {
+        return Err(format!("nombre no válido: {bad:?}"));
+    }
+    Ok((options.to_vec(), what))
+}
+
+fn valid_package(name: &str) -> bool {
+    let fits = |b: u8| b.is_ascii_alphanumeric() || b"@._+-".contains(&b);
+    (1..=128).contains(&name.len()) && name.bytes().all(fits) && !name.starts_with(['-', '.'])
+}
+
+/// `20261222-203231`
+fn valid_copy(id: &str) -> bool {
+    id.len() == 15 && id.bytes().enumerate().all(|(i, b)| if i == 8 { b == b'-' } else { b.is_ascii_digit() })
+}
+
 fn run(program: &str, args: &[&str]) -> Result<(), String> {
     let mut c = Command::new(program);
     c.args(args).env_clear().env("PATH", "/usr/bin").env("LC_ALL", "C.UTF-8");
@@ -187,6 +291,30 @@ mod tests {
                 && !valid_service("--panic-on")
                 && !valid_service("")
         );
+    }
+
+    #[test]
+    fn orders_about_packages() {
+        assert_eq!(
+            order("install", &["--update", "--", "vlc", "qt6-5compat"]),
+            Ok((vec!["--update"], vec!["vlc", "qt6-5compat"]))
+        );
+        assert_eq!(order("update", &["--"]), Ok((vec![], vec![])));
+        assert_eq!(order("restore", &["20261222-203231"]).map(|o| o.1.len()), Ok(1));
+        let bad: [(&str, &[&str]); 9] = [
+            ("install", &[]),
+            ("install", &["--root=/x", "vlc"]),
+            ("install", &["vlc", "--overwrite"]),
+            ("install", &["--", "-Rdd"]),
+            ("install", &["a\"b"]),
+            ("remove", &["--update", "vlc"]),
+            ("update", &["vlc"]),
+            ("restore", &["../../etc"]),
+            ("restore", &["20261222-203231", "vlc"]),
+        ];
+        for (kind, given) in bad {
+            assert!(order(kind, given).is_err(), "{kind} {given:?}");
+        }
     }
 
     #[test]

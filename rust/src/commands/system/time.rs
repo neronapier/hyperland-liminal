@@ -247,7 +247,7 @@ fn zones() -> Res<Value> {
 }
 
 /// Name of a country in the language of the session; the one of the zone database if there is no translation.
-fn country(code: &str, fallback: &str) -> String {
+pub(super) fn country(code: &str, fallback: &str) -> String {
     static NAMES: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
     let names = NAMES.get_or_init(|| read_json(Path::new("/usr/share/iso-codes/json/iso_3166-1.json")).unwrap_or_default());
     let entry = items(&names["3166-1"]).find(|c| c["alpha_2"] == code);

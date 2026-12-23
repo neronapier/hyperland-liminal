@@ -1,5 +1,6 @@
 pragma Singleton
 import Quickshell
+import Quickshell.Io
 import qs.services
 import qs.modules.common
 
@@ -20,8 +21,29 @@ Singleton {
         Quickshell.execDetached(["loginctl", "lock-session"]);
     }
 
+    // Closing the windows comes after the check: if programs are being installed, nothing happens except the notice.
+    function unlessInstalling(command, closing) {
+        guardProc.command = ["liminal", "apps", "guard"];
+        guardProc.next = command;
+        guardProc.closing = closing;
+        guardProc.running = true;
+    }
+
+    Process {
+        id: guardProc
+        property string next
+        property bool closing
+        onExited: exitCode => {
+            if (exitCode === 1)
+                return;
+            if (closing)
+                root.closeAllWindows();
+            Quickshell.execDetached(["bash", "-c", next]);
+        }
+    }
+
     function suspend() {
-        Quickshell.execDetached(["bash", "-c", "systemctl suspend || loginctl suspend"]);
+        root.unlessInstalling("systemctl suspend || loginctl suspend", false);
     }
 
     function logout() {
@@ -34,22 +56,19 @@ Singleton {
     }
 
     function hibernate() {
-        Quickshell.execDetached(["bash", "-c", `systemctl hibernate || loginctl hibernate`]);
+        root.unlessInstalling("systemctl hibernate || loginctl hibernate", false);
     }
 
     // Without --no-wall the notice for other terminals is what is seen on screen when the session closes.
     function poweroff() {
-        closeAllWindows();
-        Quickshell.execDetached(["bash", "-c", `systemctl poweroff --no-wall || loginctl poweroff`]);
+        root.unlessInstalling("systemctl poweroff --no-wall || loginctl poweroff", true);
     }
 
     function reboot() {
-        closeAllWindows();
-        Quickshell.execDetached(["bash", "-c", `systemctl reboot --no-wall || loginctl reboot`]);
+        root.unlessInstalling("systemctl reboot --no-wall || loginctl reboot", true);
     }
 
     function rebootToFirmware() {
-        closeAllWindows();
-        Quickshell.execDetached(["bash", "-c", `systemctl reboot --firmware-setup --no-wall || loginctl reboot --firmware-setup`]);
+        root.unlessInstalling("systemctl reboot --firmware-setup --no-wall || loginctl reboot --firmware-setup", true);
     }
 }

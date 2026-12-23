@@ -6,6 +6,7 @@ import qs.modules.common.widgets
 import qs.modules.common.functions
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Wayland
 
 Scope {
@@ -19,6 +20,7 @@ Scope {
             delegate: PanelWindow {
                 id: panelWindow
                 required property var modelData
+                readonly property bool focusedScreen: Quickshell.screens.length === 1 || Hyprland.focusedMonitor?.name === modelData.name
                 screen: modelData
                 
                 anchors {
@@ -30,7 +32,8 @@ Scope {
 
                 color: "transparent"
                 WlrLayershell.namespace: "quickshell:polkit"
-                WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+                // Con «OnDemand», Hyprland no da el teclado la segunda vez que se abre y no se puede escribir la contraseña.
+                WlrLayershell.keyboardFocus: panelWindow.focusedScreen ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
                 WlrLayershell.layer: WlrLayer.Overlay
                 exclusionMode: ExclusionMode.Ignore
 
