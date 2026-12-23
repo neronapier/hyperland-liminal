@@ -48,6 +48,9 @@ Singleton {
         const inputPrompt = PolkitService.flow?.inputPrompt.trim() ?? "";
         const cleanedInputPrompt = inputPrompt.endsWith(":") ? inputPrompt.slice(0, -1) : inputPrompt;
         const usePasswordChars = !PolkitService.flow?.responseVisible ?? true
+        // Who is not an administrator has to know that it is not their own password
+        const who = root.flow?.selectedIdentity;
+        if (usePasswordChars && who && !who.isGroup && who.string !== SystemInfo.username) return Translation.tr("Password of %1").arg(who.displayName || who.string);
         return (cleanedInputPrompt && Translation.tr(cleanedInputPrompt)) || (usePasswordChars ? Translation.tr("Password") : Translation.tr("Input"))
     }
 
