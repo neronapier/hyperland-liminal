@@ -154,6 +154,7 @@ fn state() -> Res<i32> {
         "printer-make-and-model",
         "printer-state",
         "printer-state-reasons",
+        "printer-state-message",
         "printer-is-accepting-jobs",
         "device-uri",
         "marker-names",
@@ -189,7 +190,13 @@ fn own_default() -> Option<String> {
 
 fn printer(p: &ipp::Attributes) -> Value {
     let get = |n| ipp::first(p, n);
-    let reasons: Vec<&String> = ipp::all(p, "printer-state-reasons").iter().filter(|r| *r != "none").collect();
+    let mut reasons: Vec<&str> =
+        ipp::all(p, "printer-state-reasons").iter().map(String::as_str).filter(|r| *r != "none").collect();
+    // One that is turned off keeps "printing" for ever, and CUPS only tells it in the message.
+    let message = get("printer-state-message");
+    if ["may not exist", "is unavailable", "not responding", "unreachable"].iter().any(|m| message.contains(m)) {
+        reasons.push("offline-report");
+    }
     let inks: Vec<Value> = ipp::all(p, "marker-names")
         .iter()
         .zip(ipp::all(p, "marker-levels"))

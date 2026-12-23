@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.services
@@ -39,7 +40,7 @@ SettingPage {
         const known = {
             "media-empty": Translation.tr("No paper"), "media-needed": Translation.tr("No paper"), "media-low": Translation.tr("Little paper left"), "media-jam": Translation.tr("Paper jam"),
             "toner-empty": Translation.tr("No toner"), "toner-low": Translation.tr("Little toner left"), "marker-supply-empty": Translation.tr("No ink"), "marker-supply-low": Translation.tr("Little ink left"),
-            "door-open": Translation.tr("A door is open"), "cover-open": Translation.tr("The cover is open"), "offline": Translation.tr("Not connected"), "connecting-to-device": Translation.tr("Connecting…"),
+            "door-open": Translation.tr("A door is open"), "cover-open": Translation.tr("The cover is open"), "offline": Translation.tr("Turned off or not connected"), "connecting-to-device": Translation.tr("Connecting…"),
             "paused": Translation.tr("Paused"), "output-area-full": Translation.tr("The output tray is full"), "output-tray-missing": Translation.tr("The output tray is missing")
         };
         return known[text.replace(/-(report|warning|error)$/, "")] ?? "";
@@ -97,7 +98,10 @@ SettingPage {
             }
         }
         Repeater {
-            model: root.printers.map(p => p.id)
+            // Only what changes is made again: the rest keeps the focus and the click it was getting.
+            model: ScriptModel {
+                values: root.printers.map(p => p.id)
+            }
             ColumnLayout {
                 id: entry
                 required property string modelData
@@ -137,7 +141,9 @@ SettingPage {
                         Layout.bottomMargin: 10
                         spacing: 18
                         Repeater {
-                            model: entry.printer.inks
+                            model: ScriptModel {
+                                values: entry.printer.inks
+                            }
                             Column {
                                 id: ink
                                 required property var modelData
@@ -213,15 +219,19 @@ SettingPage {
         section: "queue"
         title: Translation.tr("Print queue")
         Repeater {
-            model: root.jobs.map(j => j.id)
+            model: ScriptModel {
+                values: root.jobs.map(j => j.id)
+            }
             SettingRow {
                 id: jobRow
                 required property int modelData
                 readonly property var job: root.jobs.find(j => j.id === modelData) ?? { name: "", when: 0 }
                 icon: job.state === "printing" ? "print" : job.state === "waiting" ? "hourglass_empty" : "pause"
                 title: job.name || Translation.tr("Document")
-                subtitle: [job.state === "printing" ? Translation.tr("Printing") : job.state === "waiting" ? Translation.tr("Waiting") : Translation.tr("Stopped"),
-                    root.printers.find(p => p.id === job.printer)?.name ?? "", Qt.locale().toString(new Date(job.when * 1000), "HH:mm")].filter(t => t).join(" · ")
+                readonly property var printer: root.printers.find(p => p.id === job.printer)
+                readonly property bool unreachable: (printer?.reasons ?? []).some(r => r.startsWith("offline"))
+                subtitle: [job.state === "printing" && !unreachable ? Translation.tr("Printing") : job.state === "waiting" || unreachable ? Translation.tr("Waiting") : Translation.tr("Stopped"),
+                    printer?.name ?? "", Qt.locale().toString(new Date(job.when * 1000), "HH:mm")].filter(t => t).join(" · ")
                 SettingButton {
                     symbol: "close"
                     tip: Translation.tr("Cancel this document")

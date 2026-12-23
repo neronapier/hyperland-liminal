@@ -2107,5 +2107,6 @@
   "Start copying": "Start copying",
   "You need %1, which is not installed.": "You need %1, which is not installed.",
   "MMMM d, yyyy": "MMMM d, yyyy",
-  "The interface of Umbra has changed with the system. Log out and back in to use it. What you have modified is kept.": "The interface of Umbra has changed with the system. Log out and back in to use it. What you have modified is kept."
+  "The interface of Umbra has changed with the system. Log out and back in to use it. What you have modified is kept.": "The interface of Umbra has changed with the system. Log out and back in to use it. What you have modified is kept.",
+  "Turned off or not connected": "Turned off or not connected"
 }

@@ -12,7 +12,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "system firewall",
         about: "Cómo está el cortafuegos, qué deja entrar y qué programas esperan conexiones, en JSON",
-        run: |_| answer(&state()),
+        run: |_| answer(&state()?),
         ..Command::BASE
     },
     Command {
@@ -47,28 +47,27 @@ fn rules(verb: &str, a: &Args) -> Res<i32> {
 const SERVICE: &str = "org.fedoraproject.FirewallD1";
 const PATH: &str = "/org/fedoraproject/FirewallD1";
 
-fn state() -> Value {
+fn state() -> Res<Value> {
     if !Path::new("/usr/bin/firewall-cmd").exists() {
-        return json!({"installed": false, "on": false, "allowed": []});
+        return Ok(json!({"installed": false, "on": false, "allowed": []}));
     }
-    let Ok((zone, services, ports)) = zone() else {
-        return json!({"installed": true, "on": false, "allowed": [], "listening": listening()});
-    };
+    let bus = Bus::system()?;
+    if bus.owner(SERVICE).is_none() {
+        return Ok(json!({"installed": true, "on": false, "allowed": [], "listening": listening()}));
+    }
+    // Not being able to read it is not the same as being off.
+    let (zone, services, ports) = zone(&bus).map_err(|_| "no se ha podido leer el cortafuegos")?;
     let mut allowed: Vec<Value> = services.iter().map(|s| json!({"id": s, "port": false})).collect();
     allowed.extend(ports.iter().map(|p| json!({"id": p, "port": true})));
     // What is let in without having been asked for: finding things in the network.
     allowed.retain(|a| !BASE.iter().any(|b| a["id"] == *b));
-    json!({"installed": true, "on": zone != "trusted", "allowed": allowed, "listening": listening()})
+    Ok(json!({"installed": true, "on": zone != "trusted", "allowed": allowed, "listening": listening()}))
 }
 
 const BASE: [&str; 4] = ["dhcpv6-client", "mdns", "ws-discovery-client", "samba-client"];
 
 /// The zone of the connections without one of their own, its services and its ports.
-fn zone() -> Res<(String, Vec<String>, Vec<String>)> {
-    let bus = Bus::system()?;
-    if bus.owner(SERVICE).is_none() {
-        return Err("el cortafuegos no está en marcha".into());
-    }
+fn zone(bus: &Bus) -> Res<(String, Vec<String>, Vec<String>)> {
     let main = bus.object(SERVICE, PATH);
     let (zone,): (String,) = main.call(SERVICE, "getDefaultZone", ())?;
     // One by one: asking for the whole zone needs a password.
