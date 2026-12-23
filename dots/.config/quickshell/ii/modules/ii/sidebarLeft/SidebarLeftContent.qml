@@ -24,7 +24,7 @@ Item {
     property int tabCount: swipeView.count
 
     function focusActiveItem() {
-        swipeView.currentItem.forceActiveFocus()
+        swipeView.currentItem?.forceActiveFocus()
     }
 
     Keys.onPressed: (event) => {

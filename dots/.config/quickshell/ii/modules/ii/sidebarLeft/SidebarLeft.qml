@@ -84,6 +84,7 @@ Scope { // Scope
             sidebarLoader.active = true; // Load sidebar
             sidebarLoader.item.contentParent.children = [sidebarContent];
         }
+        root.sidebarContent.focusActiveItem(); // Moving it to another window drops its focus
     }
 
     Loader {
@@ -123,6 +124,7 @@ Scope { // Scope
             onVisibleChanged: {
                 if (visible) {
                     GlobalFocusGrab.addDismissable(panelWindow);
+                    root.sidebarContent?.focusActiveItem();
                 } else {
                     GlobalFocusGrab.removeDismissable(panelWindow);
                 }
@@ -186,7 +188,8 @@ Scope { // Scope
 
             visible: GlobalStates.sidebarLeftOpen
             onVisibleChanged: {
-                if (!visible) GlobalStates.sidebarLeftOpen = false;
+                if (visible) root.sidebarContent?.focusActiveItem();
+                else GlobalStates.sidebarLeftOpen = false;
             }
             
             Rectangle {
