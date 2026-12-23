@@ -424,9 +424,18 @@ impl Work {
     fn pacman(&mut self, db: &Path, args: &[&str], packages: &[String], phase: Phase) -> Result<Ran, Failure> {
         let mut c = Command::new("pacman");
         c.args(["--color", "never", "--noprogressbar"]);
-        if db != Path::new(pacman::SYSTEM) {
-            c.arg("--dbpath").arg(db).arg("--config").arg(db.join("pacman.conf"));
+        let own = db != Path::new(pacman::SYSTEM);
+        let mut conf = if own { db.join("pacman.conf") } else { "/etc/pacman.conf".into() };
+        // Not when asking for the lists, which is when it may come back.
+        let text = fs::read_to_string(&conf).unwrap_or_default();
+        if let Some(rest) = pacman::without_ours(&text, db).filter(|_| args != ["-Sy"]) {
+            conf = Path::new(STATE).join("db/without-ours.conf");
+            write(&conf, rest)?;
         }
+        if own {
+            c.arg("--dbpath").arg(db);
+        }
+        c.arg("--config").arg(conf);
         c.args(args);
         if !packages.is_empty() {
             c.arg("--").args(packages);
