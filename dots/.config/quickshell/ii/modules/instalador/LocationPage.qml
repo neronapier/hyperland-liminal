@@ -66,7 +66,7 @@ ColumnLayout {
         Choice {
             Layout.fillWidth: true
             Layout.preferredWidth: 1
-            options: root.zones.filter(z => root.split(z.key) === root.region).map(z => ({ key: z.key, name: z.key.slice(z.key.indexOf("/") + 1).replace(/_/g, " ").replace(/\//g, " / ") })).sort((a, b) => a.name.localeCompare(b.name))
+            options: root.zones.filter(z => root.split(z.key) === root.region).map(z => ({ key: z.key, name: Setup.cityName(z.key) })).sort((a, b) => a.name.localeCompare(b.name))
             value: Setup.zone
             onChosen: key => Setup.zone = key
         }

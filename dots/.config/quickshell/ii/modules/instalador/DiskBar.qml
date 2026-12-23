@@ -46,7 +46,7 @@ ColumnLayout {
         }
         return root.parts.map((p, i) => small.has(i) ? least : p.size * scale);
     }
-    function left(i) {
+    function offset(i) {
         return root.widths.slice(0, i).reduce((a, b) => a + b + root.edge, 0);
     }
 
@@ -74,7 +74,7 @@ ColumnLayout {
                     readonly property bool can: root.pickable !== null && root.pickable(part)
                     readonly property bool on: root.picked !== null && root.picked(part)
                     readonly property real big: Appearance.rounding.verysmall
-                    x: root.left(index)
+                    x: root.offset(index)
                     width: root.widths[index] ?? 0
                     height: bar.height
                     topLeftRadius: index === 0 ? big : 2
@@ -95,7 +95,7 @@ ColumnLayout {
                     StyledToolTip {
                         extraVisibleCondition: false
                         alternativeVisibleCondition: hover.containsMouse && !handle.busy
-                        text: `${Setup.partName(segment.part)} · ${Setup.size(segment.part.size)}`
+                        text: `${Setup.partName(segment.part)} · ${Setup.size(segment.part.size)}` + (root.pickable !== null && !segment.can && segment.part.why && Setup.mode === "parallel" ? `\n${segment.part.why}` : "")
                     }
                 }
             }
@@ -107,7 +107,7 @@ ColumnLayout {
                 readonly property bool busy: drag.pressed
                 property real step: 0
                 visible: at >= 0 && mine >= 0
-                x: at >= 0 ? root.left(at) + (root.widths[at] ?? 0) + root.edge / 2 : 0
+                x: at >= 0 ? root.offset(at) + (root.widths[at] ?? 0) + root.edge / 2 : 0
                 height: bar.height
                 activeFocusOnTab: visible
                 Accessible.role: Accessible.Slider

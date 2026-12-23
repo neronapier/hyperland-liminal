@@ -462,6 +462,18 @@ Singleton {
             root.zone = ({ US: "America/New_York", MX: "America/Mexico_City", AR: "America/Argentina/Buenos_Aires", BR: "America/Sao_Paulo", ES: "Europe/Madrid", AU: "Australia/Sydney", CA: "America/Toronto", RU: "Europe/Moscow", CL: "America/Santiago", EC: "America/Guayaquil", CN: "Asia/Shanghai", PT: "Europe/Lisbon", DE: "Europe/Berlin", NZ: "Pacific/Auckland" })[here] ?? zone.key;
         root.chooseLayout(root.layoutOf(key));
     }
+    /** Cities whose name changes in Spanish; the rest are the same in both. */
+    readonly property var cities: ({
+        "Africa/Algiers": "Argel", "Africa/Cairo": "El Cairo", "Africa/Johannesburg": "Johannesburgo", "Africa/Khartoum": "Jartum", "Africa/Tripoli": "Trípoli", "Africa/Tunis": "Túnez",
+        "America/Bogota": "Bogotá", "America/Asuncion": "Asunción", "America/Belem": "Belém", "America/Cancun": "Cancún", "America/Havana": "La Habana", "America/Mazatlan": "Mazatlán", "America/Merida": "Mérida", "America/Mexico_City": "Ciudad de México", "America/New_York": "Nueva York", "America/Panama": "Panamá", "America/Sao_Paulo": "São Paulo", "America/Argentina/Cordoba": "Argentina / Córdoba", "America/Argentina/Rio_Gallegos": "Argentina / Río Gallegos", "America/Argentina/Tucuman": "Argentina / Tucumán", "America/Bahia_Banderas": "Bahía de Banderas", "America/Ciudad_Juarez": "Ciudad Juárez", "America/Los_Angeles": "Los Ángeles", "America/Curacao": "Curazao", "America/Martinique": "Martinica", "America/Guadeloupe": "Guadalupe",
+        "Asia/Baghdad": "Bagdad", "Asia/Damascus": "Damasco", "Asia/Dhaka": "Daca", "Asia/Dubai": "Dubái", "Asia/Jerusalem": "Jerusalén", "Asia/Kolkata": "Calcuta", "Asia/Muscat": "Mascate", "Asia/Pyongyang": "Pionyang", "Asia/Riyadh": "Riad", "Asia/Seoul": "Seúl", "Asia/Shanghai": "Shanghái", "Asia/Singapore": "Singapur", "Asia/Taipei": "Taipéi", "Asia/Tehran": "Teherán", "Asia/Tokyo": "Tokio", "Asia/Yerevan": "Ereván", "Asia/Kathmandu": "Katmandú",
+        "Atlantic/Canary": "Canarias", "Atlantic/Cape_Verde": "Cabo Verde", "Atlantic/Faroe": "Islas Feroe", "Atlantic/Reykjavik": "Reikiavik", "Atlantic/Stanley": "Puerto Argentino / Stanley",
+        "Europe/Amsterdam": "Ámsterdam", "Europe/Athens": "Atenas", "Europe/Belgrade": "Belgrado", "Europe/Berlin": "Berlín", "Europe/Brussels": "Bruselas", "Europe/Bucharest": "Bucarest", "Europe/Chisinau": "Chisináu", "Europe/Copenhagen": "Copenhague", "Europe/Dublin": "Dublín", "Europe/Istanbul": "Estambul", "Europe/Kyiv": "Kiev", "Europe/Lisbon": "Lisboa", "Europe/Ljubljana": "Liubliana", "Europe/London": "Londres", "Europe/Luxembourg": "Luxemburgo", "Europe/Monaco": "Mónaco", "Europe/Moscow": "Moscú", "Europe/Paris": "París", "Europe/Prague": "Praga", "Europe/Rome": "Roma", "Europe/Sofia": "Sofía", "Europe/Stockholm": "Estocolmo", "Europe/Tallinn": "Tallin", "Europe/Vatican": "Vaticano", "Europe/Vienna": "Viena", "Europe/Vilnius": "Vilna", "Europe/Warsaw": "Varsovia", "Europe/Zurich": "Zúrich",
+        "Indian/Maldives": "Maldivas", "Indian/Mauritius": "Mauricio", "Indian/Reunion": "Reunión", "Pacific/Easter": "Isla de Pascua", "Pacific/Galapagos": "Galápagos",
+    })
+    function cityName(zone) {
+        return (root.lang === "es" ? root.cities[zone] : undefined) ?? zone.slice(zone.indexOf("/") + 1).replace(/_/g, " ").replace(/\//g, " / ");
+    }
     readonly property var zoneInfo: (root.info?.zones ?? []).find(z => z.key === root.zone) ?? null
     function layoutOf(locale) {
         const [language, territory] = locale.split(".")[0].split("_");
@@ -495,9 +507,9 @@ Singleton {
     }
     function applyKeyboard() {
         const safe = s => s.replace(/[^\w-]/g, "");
-        // Without Latin letters neither the user name nor many passwords could be typed.
-        const layout = safe(root.layout) + (root.latin ? "" : ",us");
-        const variant = safe(root.variant) + (root.latin ? "" : ",");
+        // Without Latin letters neither the user name nor many passwords could be typed. As the engine leaves it.
+        const layout = (root.latin ? "" : "us,") + safe(root.layout);
+        const variant = (root.latin ? "" : ",") + safe(root.variant);
         const options = root.latin ? "" : "grp:alt_shift_toggle";
         Quickshell.execDetached(["hyprctl", "eval", `hl.config({ input = { kb_model = "${safe(root.model)}", kb_layout = "${layout}", kb_variant = "${variant}", kb_options = "${options}" } })`]);
     }

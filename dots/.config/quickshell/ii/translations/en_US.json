@@ -819,5 +819,7 @@
   "Install now": "Install now",
   "Go back": "Go back",
   "The changes will be written to %1. Once it starts, they cannot be undone.": "The changes will be written to %1. Once it starts, they cannot be undone.",
-  "What is on the partitions that are deleted or formatted will be erased.": "What is on the partitions that are deleted or formatted will be erased."
+  "What is on the partitions that are deleted or formatted will be erased.": "What is on the partitions that are deleted or formatted will be erased.",
+  "It starts with Latin letters; Alt + Shift switches to this layout and back.": "It starts with Latin letters; Alt + Shift switches to this layout and back.",
+  "To use it as swap it has to be formatted.": "To use it as swap it has to be formatted."
 }

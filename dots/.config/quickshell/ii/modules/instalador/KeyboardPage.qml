@@ -8,18 +8,18 @@ ColumnLayout {
     id: root
 
     readonly property bool canNext: true
-    readonly property string hint: Setup.latin ? "" : Translation.tr("Alt + Shift switches between this layout and Latin letters.")
+    readonly property string hint: Setup.latin ? "" : Translation.tr("It starts with Latin letters; Alt + Shift switches to this layout and back.")
 
     function focusFirst() {
         layouts.focusList();
     }
     Component.onCompleted: Setup.chooseLayout(Setup.layout, Setup.variant)
 
-    spacing: 14
+    spacing: 12
 
     KeyboardView {
         Layout.alignment: Qt.AlignHCenter
-        Layout.preferredWidth: 700
+        Layout.preferredWidth: 680
         keys: Setup.keys
         iso: Setup.model !== "pc104" && Setup.layout !== "us"
     }

@@ -44,6 +44,9 @@ Rectangle {
     }
 
     // As images: Shape takes minutes with outlines this long
+    function hex(c) { // In SVG, alpha goes last
+        return Qt.rgba(c.r, c.g, c.b, 1).toString();
+    }
     component Layer: Image {
         property string path: ""
         property color fill
@@ -51,11 +54,11 @@ Rectangle {
         asynchronous: true
         sourceSize: Qt.size(Math.round(root.width) * Screen.devicePixelRatio, Math.round(root.height) * Screen.devicePixelRatio)
         source: path === "" || root.width === 0 ? "" : "data:image/svg+xml;utf8," + encodeURIComponent(
-            `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 392"><path d="${path}" fill="${fill}" stroke="${Appearance.colors.colLayer1}" stroke-width="0.7" stroke-linejoin="round"/></svg>`)
+            `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 392"><path d="${path}" fill="${root.hex(fill)}" fill-opacity="${fill.a}" stroke="${root.hex(Appearance.colors.colLayer1)}" stroke-width="0.7" stroke-linejoin="round"/></svg>`)
     }
     Layer {
         path: Object.values(root.countries).join("")
-        fill: Appearance.colors.colSurfaceContainerHighest
+        fill: Appearance.colors.colSecondaryContainer
     }
     Layer {
         path: root.countries[root.zone?.country ?? ""] ?? ""
@@ -89,7 +92,7 @@ Rectangle {
             StyledText {
                 id: label
                 anchors.centerIn: parent
-                text: (pin.place?.key ?? "").split("/").pop().replace(/_/g, " ")
+                text: Setup.cityName(pin.place?.key ?? "").split(" / ").pop()
                 font.pixelSize: Appearance.font.pixelSize.smallie
                 color: Appearance.colors.colOnTooltip
             }

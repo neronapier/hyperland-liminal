@@ -38,6 +38,8 @@ SetupDialog {
             return Translation.tr("The boot partition has to be FAT32.");
         if (["/", "/home"].includes(root.mount) && ["fat32", "ntfs", "exfat", "swap", ""].includes(root.finalFs))
             return Translation.tr("Linux cannot use that file system for «%1».").arg(root.mount);
+        if (root.mount === "swap" && root.finalFs !== "swap")
+            return Translation.tr("To use it as swap it has to be formatted.");
         if (root.mount === "/" && !root.format && !root.creating)
             return Translation.tr("The system partition has to be formatted.");
         if (root.encrypted && !Setup.encryptReady)
@@ -52,7 +54,8 @@ SetupDialog {
         { key: "/home", name: "/home", detail: Translation.tr("Your files") },
         { key: "/var", name: "/var" },
         { key: "/opt", name: "/opt" },
-        { key: "/srv", name: "/srv" }
+        { key: "/srv", name: "/srv" },
+        { key: "swap", name: Translation.tr("Swap") }
     ]
 
     function ask(part) {
@@ -74,10 +77,13 @@ SetupDialog {
             root.encrypted = false;
             if (root.part.fs === "free" && root.megas === Math.floor(root.part.size / Setup.mib))
                 sizeField.text = Math.min(1024, root.room);
+        } else if (mount === "swap") {
+            root.fs = "swap";
+            root.encrypted = false;
         } else if (mount !== "" && ["fat32", "swap"].includes(root.fs)) {
             root.fs = "btrfs";
         }
-        if (mount === "/" && !root.creating)
+        if (!root.creating && (mount === "/" || (mount === "swap" && root.part.fs !== "swap")))
             root.format = true;
     }
 
@@ -91,7 +97,7 @@ SetupDialog {
         const label = labelField.text.trim();
         if (root.creating) {
             Setup.encrypt = root.encrypted || root.parts.some(q => q.encrypted && q.start !== p.start);
-            root.saved(p.change, { op: "create", start: p.start, size: root.megas * Setup.mib, fs: root.fs, mount: root.fs === "swap" ? "" : root.mount, label: label, encrypt: root.encrypted });
+            root.saved(p.change, { op: "create", start: p.start, size: root.megas * Setup.mib, fs: root.fs, mount: root.mount, label: label, encrypt: root.encrypted });
         } else if (!root.format && root.mount === "") {
             root.saved(p.change, null);
         } else {
@@ -155,7 +161,6 @@ SetupDialog {
         Name { text: Translation.tr("Mount point:") }
         Choice {
             Layout.fillWidth: true
-            enabled: !(root.creating && root.fs === "swap")
             options: root.mounts
             value: root.mount
             onChosen: key => root.chooseMount(key)
@@ -171,6 +176,8 @@ SetupDialog {
             onChosen: key => {
                 root.fs = key;
                 if (key === "swap")
+                    root.mount = "swap";
+                else if (root.mount === "swap")
                     root.mount = "";
                 if (key === "swap" || key === "fat32")
                     root.encrypted = false;
