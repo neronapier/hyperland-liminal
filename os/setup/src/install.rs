@@ -130,12 +130,21 @@ pub fn run(a: &Answers) -> Res {
     if done.is_ok() || Path::new(ROOT).join("var/log").is_dir() {
         let _ = fs::copy(LOG, format!("{ROOT}/var/log/liminal-setup.log"));
     }
+    // A disk pulled out fails first and disappears a moment later.
+    let gone = done.is_err()
+        && sys::check_cancel().is_ok()
+        && (0..20).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            !Path::new(&a.disk).exists()
+        });
     sys::forget_cancel();
     let closed = close();
     if let Err(e) = done.and(closed) {
-        let gone =
-            || t("El disco se ha desconectado a mitad de la instalación", "The disk was disconnected during the installation");
-        let e = if Path::new(&a.disk).exists() { e } else { gone() };
+        let e = if gone {
+            t("El disco se ha desconectado a mitad de la instalación", "The disk was disconnected during the installation")
+        } else {
+            e
+        };
         say(json!({ "error": e, "log": LOG }));
         drop(lock);
         std::process::exit(1);
