@@ -60,7 +60,8 @@ SettingPage {
             id: month
             Layout.fillWidth: true
             Layout.margins: 12
-            cell: Math.min(58, (width - 8) / 7)
+            cell: Math.min(50, column)
+            column: Math.max(30, Math.floor(width / 7))
             onActivated: day => editor.edit(null)
         }
     }

@@ -146,6 +146,29 @@ fn status() -> Res<i32> {
 }
 
 /// The name that is written on it, or its connector.
+/// "Samsung" out of "Samsung Electric Company", and "Red Hat" out of "Red Hat, Inc.".
+fn brand(make: &str) -> &str {
+    const LEGAL: [&str; 14] = [
+        "Inc",
+        "Electric",
+        "Electronics",
+        "Company",
+        "Co",
+        "Corporation",
+        "Corp",
+        "Ltd",
+        "Display",
+        "Technologies",
+        "Technology",
+        "Computer",
+        "International",
+        "GmbH",
+    ];
+    let make = make.split(',').next().unwrap_or(make).trim();
+    let end = make.split(' ').skip(1).find(|w| LEGAL.contains(&w.trim_end_matches('.')));
+    end.and_then(|w| make.split_once(&format!(" {w}"))).map_or(make, |(name, _)| name)
+}
+
 fn title(m: &Value) -> String {
     let text = |k: &str| m[k].as_str().unwrap_or_default().trim().to_owned();
     let (name, make, model) = (text("name"), text("make"), text("model"));
@@ -153,7 +176,7 @@ fn title(m: &Value) -> String {
         () if name.starts_with("eDP") || name.starts_with("LVDS") || name.starts_with("DSI") => tr("Built-in screen"),
         () if model.is_empty() || model.starts_with("0x") => name,
         () if make.is_empty() || model.starts_with(&make) => model,
-        () => format!("{} {model}", make.split([' ', ',']).next().unwrap_or(&make)),
+        () => format!("{} {model}", brand(&make)),
     }
 }
 
@@ -284,6 +307,12 @@ fn save(v: &Value) -> Res {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn brands() {
+        let of = ["Samsung Electric Company", "Red Hat, Inc.", "Dell Inc.", "LG Electronics", "BNQ", "Lenovo Group Limited"];
+        assert_eq!(of.map(brand), ["Samsung", "Red Hat", "Dell", "LG", "BNQ", "Lenovo Group Limited"]);
+    }
 
     #[test]
     fn scales_give_whole_pixels() {

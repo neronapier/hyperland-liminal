@@ -13,6 +13,8 @@ ColumnLayout {
     property int year: root.selected.getFullYear()
     property int month: root.selected.getMonth()
     property real cell: 40
+    /** Width of each column, if there is room to spread. */
+    property real column: root.cell
     readonly property date first: {
         const d = new Date(root.year, root.month, 1);
         d.setDate(1 - (d.getDay() - DateTime.firstDayOfWeek + 7) % 7);
@@ -112,7 +114,7 @@ ColumnLayout {
             model: 7
             StyledText {
                 required property int index
-                width: root.cell
+                width: root.column
                 height: 26
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
@@ -132,7 +134,7 @@ ColumnLayout {
                 readonly property bool isToday: iso === root.today
                 readonly property bool isSelected: iso === CalendarEvents.iso(root.selected)
                 readonly property int count: CalendarEvents.on(date).length
-                width: root.cell
+                width: root.column
                 height: root.cell - 2
                 focusPolicy: Qt.NoFocus
                 hoverEnabled: true

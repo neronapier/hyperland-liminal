@@ -24,8 +24,13 @@ Popup {
 
     signal accepted()
 
+    // Enter can arrive twice, from the field and from the dialog.
+    property bool sent: false
     function submit() {
-        if (root.showAccept && root.acceptEnabled && !root.busy) root.accepted();
+        if (!root.showAccept || !root.acceptEnabled || root.busy || root.sent) return;
+        root.sent = true;
+        Qt.callLater(() => root.sent = false);
+        root.accepted();
     }
 
     parent: Overlay.overlay
@@ -52,6 +57,9 @@ Popup {
         radius: Appearance.rounding.large
         color: Appearance.m3colors.m3surfaceContainerHigh
     }
+
+    // Without fields, Enter also accepts; what deletes has to be chosen.
+    onAboutToShow: if (!root.danger) root.contentItem.forceActiveFocus()
 
     // A closed drop-down swallows Enter
     readonly property Item focused: contentItem.Window.activeFocusItem
