@@ -634,8 +634,8 @@ impl Layout {
         }
         if self.uses().any(|(_, u)| u.encrypt) {
             v.push(t(
-                "Si olvidas la contraseña del disco, no hay forma de recuperar tus archivos.",
-                "If you forget the password of the disk, there is no way to recover your files.",
+                "Al terminar verás una clave de recuperación del disco. Sin ella ni la contraseña, tus archivos no se pueden recuperar.",
+                "At the end you will see a recovery key for the disk. Without it or the password, your files cannot be recovered.",
             ));
         }
         if let Some((_, root)) = self.at("/").filter(|(_, u)| u.fs != "btrfs") {

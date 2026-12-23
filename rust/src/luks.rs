@@ -16,8 +16,8 @@ use std::{
 
 type Res<T = ()> = Result<T, String>;
 
-/// Same letters and token as `systemd-cryptenroll --recovery-key`: they are in the same place in almost every Latin keyboard, and
-/// systemd accepts the key at startup in capitals or without its dashes.
+/// Same letters and token as `systemd-cryptenroll --recovery-key`: they are in the same place in almost every Latin keyboard.
+/// At startup the key is only accepted as it was shown; here capitals and missing dashes are forgiven.
 const LETTERS: &[u8; 16] = b"cbdefghijklnrtuv";
 const RECOVERY: &str = "systemd-recovery";
 /// One that its owner has not confirmed yet. The next change removes it.

@@ -25,7 +25,7 @@ const HOOKS: &str = "etc/pacman.d/hooks";
 /// Where the look of each menu comes from, if the image has it. `limine.conf` holds only global options.
 const LIMINE_THEME: &str = "usr/share/liminal-os/limine";
 const GRUB_THEME: &str = "usr/share/grub/themes/liminal";
-const SPANISH: &str = "/usr/share/liminal-os/arranque/es.png";
+const SPANISH: &str = "/usr/share/liminal-os/arranque/es";
 /// Changes `Liminal OS Linux` to `Liminal OS`: GRUB adds the word to the name of any distribution.
 const GRUB_TITLE: [&str; 2] = [r#"s/^\( *OS="${GRUB_DISTRIBUTOR}\) Linux"/\1"/"#, "/etc/grub.d/10_linux"];
 
@@ -80,8 +80,8 @@ fn hooks(plymouth: bool, luks: bool) -> String {
     let (p, l) = (if plymouth { " plymouth" } else { "" }, if luks { " sd-encrypt" } else { "" });
     let hooks =
         format!("HOOKS=(base systemd autodetect microcode modconf kms{p} keyboard sd-vconsole block{l} filesystems fsck)\n");
-    // The startup does not know the language. The animation asks for the password in Spanish if it finds this image.
-    let spanish = format!("case $(sed -n 's/^LANG=//p' /etc/locale.conf) in es*) FILES+=({SPANISH}) ;; esac\n");
+    // The startup does not know the language. The animation asks for the password in Spanish if it finds these images.
+    let spanish = format!("case $(sed -n 's/^LANG=//p' /etc/locale.conf) in es*) FILES+=({SPANISH}/*.png) ;; esac\n");
     if plymouth && luks { hooks + &spanish } else { hooks }
 }
 

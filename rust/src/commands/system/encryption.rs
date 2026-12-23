@@ -145,7 +145,7 @@ fn write_key(at: &Path, key: &str, computer: &str) -> Res<String> {
         String::new(),
         key.to_owned(),
         String::new(),
-        tr("If you forget the password of the disk, write this key in its place when the computer starts."),
+        tr("If you forget the password of the disk, write this key in its place, dashes included, when the computer starts."),
         tr("Whoever has it can open the disk: keep it away from the computer."),
         String::new(),
     ];

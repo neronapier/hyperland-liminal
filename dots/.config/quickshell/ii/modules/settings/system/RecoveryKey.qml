@@ -105,7 +105,7 @@ ColumnLayout {
             }
             StyledText {
                 Layout.fillWidth: true
-                text: Translation.tr("Write it down line by line. The dashes can be left out.")
+                text: Translation.tr("Write it down line by line, dashes included.")
                 wrapMode: Text.Wrap
                 font.pixelSize: Appearance.font.pixelSize.smallie
                 color: Appearance.colors.colOnSurfaceVariant

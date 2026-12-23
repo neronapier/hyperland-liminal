@@ -2141,7 +2141,7 @@
   "Hibernation": "Hibernation",
   "I have written it down or saved it": "I have written it down or saved it",
   "If you forget the password of the disk, this key opens it. Without either of them, everything on it is lost. It will not be shown again.": "If you forget the password of the disk, this key opens it. Without either of them, everything on it is lost. It will not be shown again.",
-  "If you forget the password of the disk, write this key in its place when the computer starts.": "If you forget the password of the disk, write this key in its place when the computer starts.",
+  "If you forget the password of the disk, write this key in its place, dashes included, when the computer starts.": "If you forget the password of the disk, write this key in its place, dashes included, when the computer starts.",
   "It is asked every time the computer starts": "It is asked every time the computer starts",
   "It is not the one of your user. The recovery key stays the same.": "It is not the one of your user. The recovery key stays the same.",
   "It needs %1 of the disk, with some space to spare, and there is %2 free": "It needs %1 of the disk, with some space to spare, and there is %2 free",
@@ -2177,7 +2177,7 @@
   "USB drive": "USB drive",
   "What is open does not fit without that space. Close some program and try again.": "What is open does not fit without that space. Close some program and try again.",
   "Whoever has it can open the disk: keep it away from the computer.": "Whoever has it can open the disk: keep it away from the computer.",
-  "Write it down line by line. The dashes can be left out.": "Write it down line by line. The dashes can be left out.",
+  "Write it down line by line, dashes included.": "Write it down line by line, dashes included.",
   "You have gone back to a copy of the system: restart first": "You have gone back to a copy of the system: restart first",
   "battery energy sleep suspend saver hibernate": "battery energy sleep suspend saver hibernate",
   "disk space cache trash clean encryption password recovery key": "disk space cache trash clean encryption password recovery key"

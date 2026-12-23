@@ -49,7 +49,7 @@ El instalador también puede encoger Windows, pero un corte de corriente o un fa
 
 Si marcas «Cifrar el sistema», el disco se abre con tu contraseña o con la **clave de recuperación** que el instalador enseña al terminar, una sola vez. Apúntala o guárdala en una memoria USB, lejos del equipo: quien la tenga puede abrir el disco.
 
-- Al encender, escribe cualquiera de las dos. Los guiones de la clave no hacen falta.
+- Al encender, escribe cualquiera de las dos. La clave se escribe en minúsculas y con sus guiones.
 - **Ajustes → Almacenamiento → Cifrado del disco** cambia la contraseña y crea otra clave, que anula la anterior. Sirve para hacerlo cualquiera de las dos.
 - Lo nuevo se añade y se comprueba antes de quitar lo viejo, así que un corte de luz no deja el disco sin una clave que valga.
 - Sin la contraseña ni la clave, los datos no se pueden recuperar.

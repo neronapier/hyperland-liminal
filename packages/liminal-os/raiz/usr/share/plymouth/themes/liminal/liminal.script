@@ -89,17 +89,10 @@ Plymouth.SetRefreshFunction(refresh);
 asking = 0;
 had = 0;
 
-# El instalador solo mete esta imagen en el arranque si el sistema está en español.
-if (Image("../../../liminal-os/arranque/es.png"))
-  {
-    note_disk = "Contraseña del disco o clave de recuperación";
-    note_wrong = "No es correcta. Prueba otra vez o escribe la clave de recuperación";
-  }
-else
-  {
-    note_disk = "Disk password or recovery key";
-    note_wrong = "That is not right. Try again or type the recovery key";
-  }
+# Estas frases son imágenes porque en el arranque no hay idioma, y Image.Text cambia por un cuadro cada letra con tilde.
+# Las españolas solo están si el sistema está en español: las añade /etc/mkinitcpio.conf.d/liminal.conf.
+words = "../../../liminal-os/arranque/es/";
+if (!Image(words + "disco.png")) words = "en/";
 
 fun ask_setup()
   {
@@ -128,11 +121,17 @@ fun ask_opacity(o)
     for (i = 0; ask.dots[i]; i++) ask.dots[i].SetOpacity(0);
   }
 
-fun ask_note(text)
+fun ask_note(text, name)
   {
     if (ask.text == text) return;
     ask.text = text;
-    local.image = Image.Text(text, 0.78, 0.76, 0.86, 1, "Adwaita Sans " + Math.Int(11 * unit));
+    if (name)
+      {
+        # Dibujadas al triple.
+        local.source = Image(words + name);
+        local.image = source.Scale(Math.Int(source.GetWidth() * unit / 3), Math.Int(source.GetHeight() * unit / 3));
+      }
+    else local.image = Image.Text(text, 0.78, 0.76, 0.86, 1, "Adwaita Sans " + Math.Int(11 * unit));
     ask.note.SetImage(image);
     ask.note.SetPosition(Math.Int(cx - image.GetWidth() / 2), Math.Int(ask.y + 46 * unit), 11);
   }
@@ -155,9 +154,9 @@ fun password(prompt, count)
         global.had = 1;
       }
     # Lo que no es la contraseña del disco (un PIN, una llave…) se escribe tal como lo piden.
-    if (String(prompt).SubString(0, 23) != "Please enter passphrase") ask_note(prompt);
-    else if (had && count == 0) ask_note(note_wrong);
-    else ask_note(note_disk);
+    if (String(prompt).SubString(0, 23) != "Please enter passphrase") ask_note(prompt, 0);
+    else if (had && count == 0) ask_note("error", "error.png");
+    else ask_note("disco", "disco.png");
     if (Plymouth.GetCapslockState()) ask.caps.SetOpacity(1);
     else ask.caps.SetOpacity(0);
 
