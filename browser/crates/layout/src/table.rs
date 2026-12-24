@@ -265,16 +265,9 @@ impl Grid {
         self.tall = vec![None; rows * (cols + 1)];
         let (flat, tall) = (&mut self.flat, &mut self.tall);
         let put = |v: &mut Option<Edge>, new: Option<Edge>| *v = stronger(*v, new);
-        // From the one with the most preference to the one with the least. The inside of a cell with several squares
+        // From the one with the most preference to the one with the least: between two cells, the one above or to the
+        // left. The inside of a cell with several squares
         // has no lines.
-        for c in &self.cells {
-            for x in c.col..c.col + c.cols {
-                put(&mut flat[c.row * cols + x], edge(c.id, TOP));
-            }
-            for y in c.row..c.row + c.rows {
-                put(&mut tall[y * (cols + 1) + c.col], edge(c.id, LEFT));
-            }
-        }
         for c in &self.cells {
             for x in c.col..c.col + c.cols {
                 put(&mut flat[(c.row + c.rows) * cols + x], edge(c.id, BOTTOM));
@@ -284,6 +277,14 @@ impl Grid {
                     &mut tall[y * (cols + 1) + c.col + c.cols],
                     edge(c.id, RIGHT),
                 );
+            }
+        }
+        for c in &self.cells {
+            for x in c.col..c.col + c.cols {
+                put(&mut flat[c.row * cols + x], edge(c.id, TOP));
+            }
+            for y in c.row..c.row + c.rows {
+                put(&mut tall[y * (cols + 1) + c.col], edge(c.id, LEFT));
             }
         }
         let mut inner_flat = vec![false; flat.len()];
@@ -445,7 +446,8 @@ async fn columns<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, g: Rc<Grid>) -> V
         if let Some(f) = o.fixed {
             o.max = f.max(o.min);
         }
-        o.max = o.max.max(o.min);
+        // They are placed in whole pixels, and a word must not lose half of one.
+        (o.min, o.max) = (o.min.ceil(), o.max.max(o.min).ceil());
     }
     wide.sort_by_key(|w| w.0.cols);
     for (k, size, percent) in wide {
@@ -628,18 +630,18 @@ fn share(list: &[Column], room: f32) -> Vec<f32> {
 /// `table-layout: fixed`: only the columns and the first row count.
 fn share_fixed(e: &Flow, g: &Grid, room: f32, gap: f32) -> Vec<f32> {
     let mut out: Vec<Option<f32>> = vec![None; g.columns.len()];
-    let gaps = gap * (out.len() + 1) as f32;
-    let base = room + gaps;
     for (n, k) in g.columns.iter().enumerate() {
         if let Some(k) = k {
             let (fixed, percent) = asked(e, *k, 0.0);
-            out[n] = fixed.or(percent.map(|p| p * base));
+            out[n] = fixed.or(percent.map(|p| p * room));
         }
     }
     for c in g.cells.iter().take_while(|c| c.row == 0) {
         let inner = across(&e.frame(c.id, 0.0).inner());
         let (fixed, percent) = asked(e, c.id, inner);
-        let Some(w) = fixed.or(percent.map(|p| p * base)) else {
+        let own = e.style(c.id).layout.box_sizing == style::BoxSizing::ContentBox;
+        let more = if own { inner } else { 0.0 };
+        let Some(w) = fixed.or(percent.map(|p| p * room + more)) else {
             continue;
         };
         let each = (w - gap * (c.cols - 1) as f32).max(0.0) / c.cols as f32;
@@ -684,7 +686,13 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
         let least = c.call(sizes(e, c.clone(), id)).await.min + across(&i);
         let fixed =
             s.layout.table_layout == TableLayout::Fixed && s.layout.width != style::Size::Auto;
-        if fixed { w } else { w.max(least) }
+        if fixed {
+            // The columns with a width of their own do not give way.
+            let own = share_fixed(e, &g, 0.0, gx).iter().sum::<f32>();
+            w.max(own + gaps + across(&i))
+        } else {
+            w.max(least)
+        }
     };
     let inner = (width - across(&i)).max(0.0);
     let widths =
@@ -788,7 +796,20 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
         }
     }
     heights.iter_mut().for_each(|h| *h = h.ceil());
-    let row_gaps = gy * (rows + usize::from(rows > 0)) as f32;
+    // Those that are taken away leave no trace.
+    let gone: Vec<bool> = g
+        .rows
+        .iter()
+        .map(|r| {
+            let gone = |b: BoxId| e.style(b).text.visibility == style::Visibility::Collapse;
+            gone(r.id) || r.group.is_some_and(|k| gone(g.groups[k].id))
+        })
+        .collect();
+    let shown = gone.iter().filter(|g| !**g).count();
+    for (h, _) in heights.iter_mut().zip(&gone).filter(|(_, g)| **g) {
+        *h = 0.0;
+    }
+    let row_gaps = gy * (shown + usize::from(shown > 0)) as f32;
     let content: f32 = heights.iter().sum::<f32>() + row_gaps;
     let natural = content + down(&i);
     let height = e
@@ -806,10 +827,10 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
             }
         }
         let who: Vec<usize> = (0..rows)
-            .filter(|n| !fixed[*n] && percents[*n].is_none())
+            .filter(|n| !fixed[*n] && percents[*n].is_none() && !gone[*n])
             .collect();
         let who = if who.is_empty() {
-            (0..rows).collect()
+            (0..rows).filter(|n| !gone[*n]).collect()
         } else {
             who
         };
@@ -824,8 +845,8 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
     }
     let mut ys = vec![i[TOP] + gy];
     let mut y = i[TOP] + gy;
-    for h in &heights {
-        y += h + gy;
+    for (h, gone) in heights.iter().zip(&gone) {
+        y += h + if *gone { 0.0 } else { gy };
         ys.push(y);
     }
 

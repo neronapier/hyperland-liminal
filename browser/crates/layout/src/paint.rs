@@ -514,7 +514,12 @@ impl<'a> Painter<'a> {
             && s.text.border_collapse == lb_css::style::BorderCollapse::Separate
             && b.children.is_empty()
             && b.inline.as_ref().is_none_or(|i| !i.has_content);
-        if !hidden {
+        if matches!(
+            b.kind,
+            Kind::Row | Kind::RowGroup | Kind::Column | Kind::ColumnGroup
+        ) {
+            self.behind_cells(&mut out, n, s, &e);
+        } else if !hidden {
             background::shadows(&mut out, s, &e, false);
             if Some(it.id) != l.canvas {
                 self.background(&mut out, n, s, &e);
@@ -552,6 +557,54 @@ impl<'a> Painter<'a> {
         if !out.is_empty() {
             self.set_clip(it.clip);
             self.out.append(&mut out);
+        }
+    }
+
+    /// The background of rows and columns is only seen in their cells, and not in the space between them.
+    fn behind_cells(&self, out: &mut Vec<Item>, n: u32, s: &ComputedStyle, e: &Edged) {
+        if s.background_color().a <= 0.0 && s.background.layers().next().is_none() {
+            return;
+        }
+        let all = &self.l.scene.items;
+        let kind = |i: &Placed| self.l.tree.get(i.id).kind;
+        let is_cell = |i: &&Placed| matches!(i.body, Body::Box) && kind(i) == Kind::Cell;
+        let it = &all[n as usize];
+        let column = matches!(kind(it), Kind::Column | Kind::ColumnGroup);
+        let range = if column {
+            let table = &all[it.parent as usize];
+            n as usize..table.end as usize
+        } else {
+            n as usize..it.end as usize
+        };
+        let gap = &s.text.border_spacing;
+        let joined = s.text.border_collapse == lb_css::style::BorderCollapse::Collapse
+            || (gap.0.is_zero() && gap.1.is_zero());
+        if joined && !column {
+            self.background(out, n, s, e);
+            return;
+        }
+        for c in all[range].iter().filter(is_cell) {
+            // Those of a table inside of a cell are not its own.
+            let row = &all[c.parent as usize];
+            let above = &all[row.parent as usize];
+            let mine = if column {
+                let middle = c.rect.x + 0.5;
+                (row.parent == it.parent || above.parent == it.parent)
+                    && middle >= it.rect.x
+                    && middle < it.rect.right()
+            } else {
+                c.parent == n || row.parent == n
+            };
+            if !mine {
+                continue;
+            }
+            let o = self.offset(c.space);
+            out.push(Item::PushClip {
+                rect: c.rect.moved(o.x, o.y),
+                corners: Corners::default(),
+            });
+            self.background(out, n, s, e);
+            out.push(Item::Pop);
         }
     }
 

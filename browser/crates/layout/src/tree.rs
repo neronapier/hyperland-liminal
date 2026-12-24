@@ -191,6 +191,8 @@ pub struct TreeBuilder<'a> {
     resources: &'a dyn Resources,
     tree: Tree,
     open: Vec<Open>,
+    /// Some spaces after an anonymous table: they count if there is text after them.
+    spaces: bool,
 }
 
 enum Step {
@@ -212,6 +214,7 @@ impl<'a> TreeBuilder<'a> {
                 text_order: HashMap::new(),
             },
             open: vec![],
+            spaces: false,
         };
         b.push_box(None, None, initial.clone(), Kind::Block, None);
         b.open.push(Open {
@@ -233,8 +236,7 @@ impl<'a> TreeBuilder<'a> {
                 Step::Enter(n) => match &document.node(n).data {
                     NodeData::Text(t) => b.text(n, t),
                     NodeData::Element(_) => {
-                        let depth = b.open.len();
-                        if b.enter(n) {
+                        if let Some(depth) = b.enter(n) {
                             steps.push(Step::Leave(n, depth));
                             children(&mut steps, n);
                         }
@@ -375,6 +377,7 @@ impl<'a> TreeBuilder<'a> {
                 _ => !internal,
             };
             if fits {
+                self.spaces = false;
                 return;
             }
             if anonymous
@@ -383,6 +386,14 @@ impl<'a> TreeBuilder<'a> {
                 && !(kind == Kind::Table && child == Some(Kind::Cell))
             {
                 self.close_top();
+                if self.spaces && kind == Kind::Table {
+                    self.spaces = false;
+                    if matches!(child, None | Some(Kind::Inline)) {
+                        let style = self.style_now();
+                        let i = self.container();
+                        self.lines(i).text(None, " ", &style);
+                    }
+                }
                 continue;
             }
             opened = true;
@@ -506,7 +517,10 @@ impl<'a> TreeBuilder<'a> {
             .bytes()
             .all(|b| matches!(b, b' ' | b'\n' | b'\t' | b'\r' | 12));
         match kind {
-            Kind::Table | Kind::RowGroup | Kind::Row if blank => return,
+            Kind::Table | Kind::RowGroup | Kind::Row if blank => {
+                self.spaces = self.open[i].anonymous;
+                return;
+            }
             Kind::ColumnGroup | Kind::Column => return,
             _ => {}
         }
@@ -517,13 +531,13 @@ impl<'a> TreeBuilder<'a> {
         self.lines(i).text(Some(node), text, &style);
     }
 
-    fn enter(&mut self, node: NodeId) -> bool {
+    /// If there is something inside to go through, where it has been opened: the anonymous boxes made for it stay for
+    /// what comes next.
+    fn enter(&mut self, node: NodeId) -> Option<usize> {
         let Some(style) = self.styles.get(node).cloned() else {
-            return false;
+            return None;
         };
-        let Some(e) = self.document.element(node) else {
-            return false;
-        };
+        let e = self.document.element(node)?;
         if e.namespace == Namespace::Html && style.layout.display != Display::None {
             let i = self.container();
             match e.name.as_str() {
@@ -538,21 +552,22 @@ impl<'a> TreeBuilder<'a> {
                         Some(self.parent_box()),
                     );
                     self.lines(i2).line_break(id, style.layout.clear);
-                    return false;
+                    return None;
                 }
                 "wbr" => {
                     self.lines(i).text(None, "\u{200b}", &style);
-                    return false;
+                    return None;
                 }
                 _ => {}
             }
         }
         let inside = match style.layout.display {
-            Display::None => return false,
+            Display::None => return None,
             _ => replaced_kind(self.document, node),
         };
         let has_children = inside.is_none();
         self.open_box(node, None, style, inside);
+        let depth = self.open.len() - 1;
         if e.namespace == Namespace::Html && has_children {
             let label = match e.name.as_str() {
                 "optgroup" => e.attribute("label").unwrap_or_default(),
@@ -565,14 +580,14 @@ impl<'a> TreeBuilder<'a> {
                 self.lines(i).text(None, label, &style);
                 if e.name == "option" {
                     self.close_top();
-                    return false;
+                    return None;
                 }
             }
         }
         if has_children {
             self.generated(node, Pseudo::Before);
         }
-        has_children
+        has_children.then_some(depth)
     }
 
     /// Opens it, unless it is replaced: then it is already finished.
