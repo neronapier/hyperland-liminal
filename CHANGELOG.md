@@ -197,6 +197,8 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - El Wi-Fi usa los canales y la potencia del país de la zona horaria, al instalar y al cambiarla.
 - El cambio a HDR en pantalla completa se elige en Pantallas. Viene apagado, porque algunas pantallas HDMI se quedan en negro.
 - Impresoras antiguas, en Impresoras: se busca su controlador entre los libres, que se instalan al pedirlo.
+- Las actualizaciones de Arch ya no quitan los arreglos que Liminal OS añade a su escritorio y a la pantalla de entrada.
+- Si el servidor de Liminal OS falla o envía algo que no es de fiar, el resto del sistema se actualiza igual, también cuando a la vez falla uno de los servidores de Arch.
 - La imagen llevará, además de su suma, una firma que dice quién la hizo. La guía explica cómo comprobarla.
 - Al instalar solo Umbra sobre Arch no se descarga lo que es de Liminal OS ni los controladores de NVIDIA.
 - **Comprobar este equipo:** página nueva en Configuración, también desde la bienvenida, que mira tarjetas gráficas, red, sonido, cámara, disco y lo demás, prueba a suspender dos veces y a hibernar, y pregunta lo que solo puede ver una persona. Se puede parar y sigue tras un reinicio.
