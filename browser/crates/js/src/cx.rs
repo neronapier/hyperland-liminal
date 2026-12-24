@@ -163,6 +163,8 @@ pub struct Cx {
     pub(crate) hooks: Rc<dyn Hooks>,
     pub(crate) modules: Vec<crate::module::Module>,
     pub(crate) stop: Arc<AtomicBool>,
+    /// Where the last script that took too long was, the innermost call first.
+    pub(crate) stopped_at: Vec<crate::StackFrame>,
     pub(crate) deadline: Option<Instant>,
     pub(crate) memory_limit: usize,
     pub(crate) stack_limit: usize,
@@ -517,6 +519,9 @@ impl Cx {
     fn poll_slow(&mut self) -> JsResult<()> {
         self.heap.fuel = 1024;
         if self.stop.load(Ordering::Relaxed) || self.deadline.is_some_and(|d| Instant::now() >= d) {
+            if let Error::Throw(e) = self.type_error("") {
+                self.stopped_at = self.exception_info(e).stack;
+            }
             return Err(Error::Fatal(Fatal::Interrupted));
         }
         // A native function that creates without end: the collector cannot run inside it.

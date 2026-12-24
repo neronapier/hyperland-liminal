@@ -1146,8 +1146,20 @@ pub fn report(cx: &mut Cx, w: &Rc<World>, e: Error) {
     let v = match e {
         Error::Throw(v) => v,
         Error::Fatal(f) => {
+            let place: String = cx
+                .stopped_at()
+                .iter()
+                .map(|f| {
+                    format!(
+                        "\n    at {} ({}:{}:{})",
+                        f.function, f.file, f.line, f.column
+                    )
+                })
+                .collect();
             let text = match f {
-                Fatal::Interrupted => "Se detuvo un programa de la página: tardaba demasiado.",
+                Fatal::Interrupted => {
+                    &format!("Se detuvo un programa de la página: tardaba demasiado.{place}")
+                }
                 Fatal::OutOfMemory => {
                     w.web.spent.set(true);
                     "La página usó más memoria de la que se le permite y se detuvieron sus programas."
