@@ -1,7 +1,10 @@
+import qs
 import qs.modules.common
 import qs.services
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
+import Quickshell.Hyprland
 
 MouseArea {
     id: root
@@ -10,6 +13,13 @@ MouseArea {
     implicitWidth: rowLayout.implicitWidth + rowLayout.anchors.leftMargin + rowLayout.anchors.rightMargin
     implicitHeight: Appearance.sizes.barHeight
     hoverEnabled: !Config.options.bar.tooltips.clickToShow
+
+    readonly property var bar: root.QsWindow.window
+    readonly property HyprlandMonitor monitor: root.bar ? Hyprland.monitorFor(root.bar.screen) : null
+    readonly property bool covered: GlobalStates.screenLocked
+        || (Config.options.bar.autoHide.enable && !(root.bar?.mustShow ?? true))
+        || (root.monitor?.activeWorkspace?.toplevels.values.some(w => w.wayland?.fullscreen) ?? false)
+    readonly property GpuReading reading: GpuReading { active: root.visible && !root.covered }
 
     RowLayout {
         id: rowLayout
