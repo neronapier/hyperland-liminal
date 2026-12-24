@@ -54,6 +54,9 @@ struct Entry {
     features: Box<[u32]>,
     children: u64,
     uses: Uses,
+    /// How `Frame` was for it.
+    blockify: bool,
+    visited: bool,
     has_pseudos: bool,
     /// In which update it was last seen.
     seen: u32,
@@ -100,6 +103,8 @@ pub(crate) struct Kept {
     root: Option<NodeId>,
     root_font: Option<Root>,
     state: State,
+    /// `:hover`, `:active`, `:focus-within` and `:target-within`: moving something in the page also changes them.
+    chains: [Vec<NodeId>; 4],
     round: u32,
     containers_changed: bool,
     matched: HashMap<MatchedKey, Arc<Matched>>,
@@ -236,7 +241,7 @@ impl Engine {
             if !same_document {
                 m.compare_document();
             }
-            m.compare_state(&self.kept.state, state);
+            m.compare_state(&self.kept.state, state, &self.kept.chains);
             m.finish();
             all = m.steps > m.limit;
         }
@@ -284,6 +289,7 @@ impl Engine {
         self.kept.version = Some(document.version());
         self.kept.root = Some(document.root());
         self.kept.state = state.clone();
+        self.kept.chains = chains(document, state);
         self.kept.containers_changed = false;
         changes
     }
@@ -366,6 +372,13 @@ fn signature(d: &Document, id: NodeId) -> u64 {
         }
     }
     h << 1 | u64::from(empty)
+}
+
+/// Those that are under the pointer, being pressed, with the focus inside and with the target inside.
+fn chains(d: &Document, s: &State) -> [Vec<NodeId>; 4] {
+    [s.hover, s.active, s.focus, s.target].map(|n| {
+        n.filter(|n| d.is_alive(*n)).map_or(vec![], |n| std::iter::once(n).chain(d.ancestors(n)).collect())
+    })
 }
 
 impl<'a> Marker<'a> {
@@ -516,26 +529,15 @@ impl<'a> Marker<'a> {
         keys.into_iter().for_each(|k| self.apply(k, id));
     }
 
-    fn compare_state(&mut self, a: &State, b: &State) {
+    fn compare_state(&mut self, a: &State, b: &State, before: &[Vec<NodeId>; 4]) {
         use PseudoClass::*;
-        if a == b {
-            return;
-        }
         let d = self.document;
-        let chain = |n: Option<NodeId>| -> Vec<NodeId> {
-            n.filter(|n| d.is_alive(*n)).map_or(vec![], |n| std::iter::once(n).chain(d.ancestors(n)).collect())
-        };
         let mut flips: Vec<(NodeId, PseudoClass)> = vec![];
-        for (x, y, s) in [
-            (a.hover, b.hover, Hover),
-            (a.active, b.active, Active),
-            (a.focus, b.focus, FocusWithin),
-            (a.target, b.target, TargetWithin),
-        ] {
+        let now = chains(d, b);
+        for ((x, y), s) in before.iter().zip(&now).zip([Hover, Active, FocusWithin, TargetWithin]) {
             if x != y {
-                let (x, y) = (chain(x), chain(y));
-                let (sx, sy): (HashSet<_>, HashSet<_>) = (x.iter().collect(), y.iter().collect());
-                flips.extend(sx.symmetric_difference(&sy).map(|n| (**n, s)));
+                let (x, y): (HashSet<_>, HashSet<_>) = (x.iter().collect(), y.iter().collect());
+                flips.extend(x.symmetric_difference(&y).map(|n| (**n, s)));
             }
         }
         if a.focus != b.focus || a.focus_visible != b.focus_visible {
@@ -647,12 +649,15 @@ impl<'a> Updater<'a> {
                 names = names_of(&o.features);
             }
             let same_rules = old.as_ref().is_some_and(|o| Arc::ptr_eq(&o.matched, &matched));
-            let compute = all || inherit || !same_rules || old_style.is_none();
             let visited = parent.is_some_and(|p| p.visited) && !is_link(e) || self.state.visited.contains(&id);
+            let blockify = parent.is_some_and(|p| p.blockify);
+            let same_place = old.as_ref().is_some_and(|o| o.blockify == blockify && o.visited == visited);
+            let compute = all || inherit || !same_rules || !same_place || (visited && marked) || old_style.is_none();
+            let match_below = old.is_none() || parent.is_some_and(|p| p.match_again);
             let mut style;
             let mut uses = old.as_ref().map_or(Uses::default(), |o| o.uses);
             let mut damage = None;
-            if compute || (marked && self.state.visited.contains(&id) != old_style.as_ref().is_some_and(|s| s.visited.is_some())) {
+            if compute {
                 changes.computed += 1;
                 (style, uses) = self.style(&work, e, &matched, None, visited, kept, &names);
                 match &old_style {
@@ -726,13 +731,13 @@ impl<'a> Updater<'a> {
                 id,
                 bloom,
                 blockify: match display {
-                    Display::Contents => parent.is_some_and(|p| p.blockify),
+                    Display::Contents => blockify,
                     d => d.is_flex_or_grid(),
                 },
                 visited,
                 inherit_again: inherit_again || (inherit && display == Display::Contents && changed),
                 changed,
-                match_again: false,
+                match_again: match_below,
                 container,
                 style: style.clone(),
             });
@@ -757,6 +762,8 @@ impl<'a> Updater<'a> {
                 features,
                 children,
                 uses,
+                blockify,
+                visited,
                 has_pseudos,
                 seen: self.round,
             });
