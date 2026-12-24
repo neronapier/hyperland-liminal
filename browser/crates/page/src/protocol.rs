@@ -85,6 +85,8 @@ wire! {
         Shown,
         /// What was drawn before is no longer kept: everything has to be drawn again.
         Redraw,
+        /// To say in the console what the memory of its programs goes in.
+        Memory,
         Answer { answer: Answer },
         /// Another document of the same site has changed its `localStorage`.
         StorageChanged { key: Option<String>, old: Option<String>, new: Option<String>, url: String },

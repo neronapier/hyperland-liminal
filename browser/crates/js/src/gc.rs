@@ -31,7 +31,7 @@ pub struct Cycle {
 }
 /// How long the script stops each time, and how much it may allocate until the next one.
 const PIECE: Duration = Duration::from_micros(1500);
-const STEP: usize = MB / 2;
+const STEP: usize = MB / 4;
 
 impl Cx {
     /// Where the collector may run. Only the interpreter calls it.
@@ -52,9 +52,11 @@ impl Cx {
         self.collect();
         if self.heap.bytes > self.memory_limit {
             // The script may let go of something; if it insists, it is over.
-            if self.heap.bytes > self.memory_limit + (self.memory_limit >> 2) {
+            let last = self.memory_limit + (self.memory_limit >> 2);
+            if self.heap.bytes > last {
                 return Err(Error::Fatal(Fatal::OutOfMemory));
             }
+            self.heap.threshold = last;
             return Err(self.range_error("Out of memory"));
         }
         Ok(())

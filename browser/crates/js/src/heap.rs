@@ -74,6 +74,8 @@ pub struct Arena<I, T> {
     marks: Vec<u64>,
     /// Where cells are being taken from, and which are left there.
     now: usize,
+    /// Where to look for the next one.
+    from: usize,
     left: u64,
     /// There is no block after `now` with something and room.
     only_empty: bool,
@@ -96,6 +98,7 @@ impl<I: Id, T: Cell> Arena<I, T> {
             used: vec![],
             marks: vec![],
             now: 0,
+            from: 0,
             left: 0,
             only_empty: true,
             live: 0,
@@ -141,7 +144,7 @@ impl<I: Id, T: Cell> Arena<I, T> {
             to = self.find_block(|u| u != 0 && u != u64::MAX);
             if to.is_none() {
                 self.only_empty = true;
-                self.now = 0;
+                self.from = 0;
             }
         }
         let to = to
@@ -158,18 +161,19 @@ impl<I: Id, T: Cell> Arena<I, T> {
         }
         self.left = !std::mem::replace(&mut self.used[to], u64::MAX);
         self.now = to;
+        self.from = to;
     }
-    /// The first from `now` on, without those that still have dead cells.
+    /// The first from `from` on, without those that still have dead cells.
     fn find_block(&self, fine: impl Fn(u64) -> bool) -> Option<usize> {
         let (dirty, clean) = self.sweeping;
         let look = |from: usize, to: usize| {
             let all = self.used.get(from..to).unwrap_or_default();
             all.iter().position(|&u| fine(u)).map(|i| from + i)
         };
-        if self.now < dirty {
-            look(self.now, dirty).or_else(|| look(clean, self.used.len()))
+        if self.from < dirty {
+            look(self.from, dirty).or_else(|| look(clean, self.used.len()))
         } else {
-            look(self.now.max(clean), self.used.len())
+            look(self.from.max(clean), self.used.len())
         }
     }
     pub fn live(&self) -> usize {
@@ -218,6 +222,7 @@ impl<I: Id, T: Cell> Arena<I, T> {
         self.left = 0;
         self.sweeping = (0, self.used.len());
         self.now = 0;
+        self.from = 0;
         self.only_empty = false;
     }
     /// Every cell that is marked.
@@ -250,6 +255,9 @@ impl<I: Id, T: Cell> Arena<I, T> {
             }
         }
         self.sweeping.0 = to;
+        // There may be new holes.
+        self.only_empty = false;
+        self.from = 0;
         if to < end {
             return false;
         }
