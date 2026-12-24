@@ -3,6 +3,7 @@ pragma Singleton
 import qs.modules.common
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 
 /**
@@ -19,11 +20,31 @@ Singleton {
     }
     onWantedChanged: follower.running = root.wanted
 
+    // Hyprland goes back to what is written when it reads its settings again, and the sensor only speaks when it is moved.
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) {
+            if (["configreloaded", "monitoraddedv2"].includes(event.name) && follower.running) again.restart();
+        }
+    }
+    Timer {
+        id: again
+        interval: 1000
+        onTriggered: {
+            follower.restarting = follower.running;
+            follower.running = false;
+        }
+    }
+
     Process {
         id: follower
+        property bool restarting: false
         command: ["liminal", "system", "displays", "follow"]
         onExited: code => {
-            if (code !== 0 && root.wanted) retry.start();
+            const now = follower.restarting;
+            follower.restarting = false;
+            if (now) root.start();
+            else if (code !== 0 && root.wanted) retry.start();
         }
     }
     Timer {
