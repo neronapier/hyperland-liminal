@@ -20,6 +20,7 @@ pub mod hsts;
 mod http1;
 pub mod integrity;
 pub mod mime;
+pub mod revoked;
 pub mod site;
 pub mod types;
 pub mod url;

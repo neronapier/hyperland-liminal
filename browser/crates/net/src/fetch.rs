@@ -8,9 +8,11 @@ use crate::{
     cors,
     csp::Policies,
     data, date, decode, h2,
-    hsts::Hsts,
+    hsts::{Hsts, Preload},
     http1::{self, Framing},
-    mime, site,
+    mime,
+    revoked::Revoked,
+    site,
     url::Host,
     ws::{self, Socket},
 };
@@ -63,6 +65,8 @@ pub struct Config {
     pub max_loading: usize,
     /// Where packed bodies are opened. `None`, for the tests: here.
     pub unpack: Option<Arc<dyn decode::Unpack>>,
+    /// The folder of the package `liminal-browser-datos`.
+    pub data: Option<PathBuf>,
 }
 
 pub struct Fetcher {
@@ -334,12 +338,19 @@ impl Fetcher {
         Ok(Arc::new(Self {
             pool: Pool::new(
                 roots,
+                config.data.as_ref().map(|d| d.join("revocados")),
                 (config.names.into_iter().map(|(n, a)| (n, vec![a])))
                     .chain(config.addresses)
                     .collect(),
             )?,
             cookies: Mutex::new(Jar::load(&read("cookies"))),
-            hsts: Mutex::new(Hsts::load(&read("hsts"))),
+            hsts: Mutex::new({
+                let list = config.data.as_ref().map(|d| d.join("solo-https"));
+                let list = list.and_then(|p| Preload::read(&fs::read(p).ok()?));
+                let mut h = Hsts::load(&read("hsts"));
+                h.known = list.unwrap_or_default();
+                h
+            }),
             cache: Mutex::new(Cache::new(config.profile.as_ref().map(|p| p.join("cache")))),
             preflights: Mutex::default(),
             unpack: config.unpack,
@@ -355,6 +366,11 @@ impl Fetcher {
                 config.language
             },
         }))
+    }
+
+    /// Up to when it is known which certificates were cancelled, and whether that is too long ago. `None`: not at all.
+    pub fn revoked_until(&self) -> Option<(i64, bool)> {
+        self.pool.revoked().map(Revoked::until)
     }
 
     /// Bytes of answers that have not finished arriving.

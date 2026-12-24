@@ -102,6 +102,7 @@ pub fn run(args: Vec<String>) -> ExitCode {
     }
     let config = Config {
         language: texts::language().into(),
+        data: Some("/usr/share/liminal-browser".into()),
         unpack: Some(unpack::Unpackers::new(process::program())),
         ..Config::default()
     };
