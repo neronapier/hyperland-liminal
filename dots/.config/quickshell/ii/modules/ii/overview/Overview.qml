@@ -2,7 +2,6 @@ import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
-import Qt.labs.synchronizer
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -17,7 +16,7 @@ Scope {
 
     PanelWindow {
         id: panelWindow
-        property string searchingText: ""
+        readonly property string searchingText: searchLoader.item?.searchingText ?? ""
         readonly property HyprlandMonitor monitor: Hyprland.monitorFor(panelWindow.screen)
         property bool monitorIsFocused: (Hyprland.focusedMonitor?.id == monitor?.id)
         visible: GlobalStates.overviewOpen
@@ -42,12 +41,12 @@ Scope {
             target: GlobalStates
             function onOverviewOpenChanged() {
                 if (!GlobalStates.overviewOpen) {
-                    searchWidget.disableExpandAnimation();
+                    searchLoader.item?.disableExpandAnimation();
                     overviewScope.dontAutoCancelSearch = false;
                     GlobalFocusGrab.dismiss();
                 } else {
                     if (!overviewScope.dontAutoCancelSearch) {
-                        searchWidget.cancelSearch();
+                        searchLoader.load().cancelSearch();
                     }
                     GlobalFocusGrab.addDismissable(panelWindow);
                 }
@@ -64,8 +63,8 @@ Scope {
         implicitHeight: columnLayout.implicitHeight
 
         function setSearchingText(text) {
-            searchWidget.setSearchingText(text);
-            searchWidget.focusFirstItem();
+            searchLoader.load().setSearchingText(text);
+            searchLoader.item.focusFirstItem();
         }
 
         Column {
@@ -83,12 +82,16 @@ Scope {
                 }
             }
 
-            SearchWidget {
-                id: searchWidget
+            Loader { // From the first time it opens
+                id: searchLoader
                 anchors.horizontalCenter: parent.horizontalCenter
-                Synchronizer on searchingText {
-                    property alias source: panelWindow.searchingText
+                active: false
+                focus: true
+                function load() {
+                    active = true;
+                    return item;
                 }
+                sourceComponent: SearchWidget {}
             }
 
             Loader {

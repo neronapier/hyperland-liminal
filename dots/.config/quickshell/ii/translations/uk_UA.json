@@ -1053,7 +1053,7 @@
   "Voice, speed and what it reads": "Голос, швидкість і що читати",
   "Adjust": "Налаштувати",
   "Installing… %1 %": "Установлення… %1 %",
-  "Orca says what has the focus and what is written. It is not included: about 30 MB are downloaded.": "Orca повідомляє, що перебуває у фокусі й що ви пишете. Програма не входить до системи: завантажується приблизно 30 МБ.",
+  "Orca says what has the focus and what is written. It is not included: about 16 MB are downloaded.": "Orca повідомляє, що перебуває у фокусі й що ви пишете. Програма не входить до системи: завантажується приблизно 16 МБ.",
   "Sticky keys": "Залипання клавіш",
   "Shift, Ctrl and Alt wait for the next key, without holding them. Twice in a row, they stay until pressed again.": "Shift, Ctrl і Alt чекають на наступну клавішу, їх не треба утримувати. Після подвійного натискання вони лишаються ввімкненими, доки ви не натиснете їх знову.",
   "Left panel": "Ліва бічна панель",
