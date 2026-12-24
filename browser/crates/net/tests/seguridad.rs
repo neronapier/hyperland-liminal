@@ -143,3 +143,26 @@ fn a_boxed_document_is_not_of_the_site_that_wrote_it() {
         .collect();
     assert_eq!(cookies, ["", "estricta=1"]);
 }
+
+/// What others uploaded is served by some sites from their own name with `sandbox`.
+#[test]
+fn a_policy_with_sandbox_takes_the_origin_away() {
+    let s = Server::start(|a| {
+        let p = match a.target.as_str() {
+            "/caja" => "default-src *; sandbox allow-scripts",
+            "/propia" => "sandbox allow-same-origin",
+            _ => "default-src *",
+        };
+        ok(&format!("Content-Security-Policy: {p}"), "x")
+    });
+    let f = fetcher(&[("web.example", &s)]);
+    let of = |p: &str| {
+        let r = run(&f, Request::navigate(u(&format!("http://web.example{p}")))).unwrap();
+        f.client_of(&r.head, None)
+    };
+    f.set_script_cookie(&of("/"), "a=1");
+    assert_eq!(f.script_cookies(&of("/")), "a=1");
+    assert!(of("/caja").origin.is_opaque());
+    assert_eq!(f.script_cookies(&of("/caja")), "");
+    assert!(!of("/propia").origin.is_opaque());
+}

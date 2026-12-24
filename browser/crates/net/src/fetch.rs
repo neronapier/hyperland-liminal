@@ -353,6 +353,9 @@ impl Fetcher {
                 && c.url.origin().is_trustworthy()
                 && c.url.scheme() == "https"
                 && url.scheme() == "http"
+        if !p.sandbox_allows("allow-same-origin") {
+            c.origin = Origin::new_opaque();
+        }
                 && !url.origin().is_trustworthy()
             {
                 // Images are only seen, and are worth a try over TLS; the rest could change the page.
