@@ -365,6 +365,8 @@
   "Launch on startup": "Launch on startup",
   "Add": "Add",
   "Style: general": "Style: general",
+  "Find files in the launcher": "Find files in the launcher",
+  "By their name, in your home folder. Hidden files and those that programs generate are left out": "By their name, in your home folder. Hidden files and those that programs generate are left out",
   "Use Levenshtein distance-based algorithm instead of fuzzy": "Use Levenshtein distance-based algorithm instead of fuzzy",
   "Shell & utilities theming must also be enabled": "Shell & utilities theming must also be enabled",
   "Workspace": "Workspace",

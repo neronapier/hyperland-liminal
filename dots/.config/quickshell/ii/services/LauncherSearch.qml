@@ -17,7 +17,7 @@ Singleton {
     onQueryChanged: {
         root.foundFiles = [];
         root.isProgram = false;
-        filesTimer.restart();
+        programTimer.restart();
         nonAppResultsTimer.restart();
     }
 
@@ -155,6 +155,7 @@ Singleton {
             if (expr.startsWith(Config.options.search.prefix.math)) {
                 expr = expr.slice(Config.options.search.prefix.math.length);
             }
+            root.searchFiles();
             root.mathResult = "";
             // Without a number it is a word, and qalc makes units and constants of its letters
             if (/\d/.test(expr))
@@ -163,19 +164,28 @@ Singleton {
     }
 
     Timer {
-        id: filesTimer
+        id: programTimer
         interval: 150
         onTriggered: {
             const q = root.query.trim();
-            filesProc.running = false;
-            // The ones that start with a symbol ask for something else
-            if (q.length < 3 || !/^[\w\u0080-\uffff]/.test(q)) return;
+            if (q.length < 3 || !root.isPlain(q)) return;
             programProc.running = false;
             programProc.command = ["liminal", "apps", "exists", "--", q.split(/\s/)[0]];
             programProc.running = true;
-            filesProc.command = ["liminal", "files", "find", "--", q];
-            filesProc.running = true;
         }
+    }
+
+    /** The ones that start with a symbol ask for something else. */
+    function isPlain(q) {
+        return /^[\w\u0080-\uffff]/.test(q);
+    }
+
+    /** The names are read on starting to write, and forgotten by the program itself when nobody searches any more. */
+    function searchFiles() {
+        const q = root.query.trim();
+        if (!Config.options.search.files || q.length < 2 || !root.isPlain(q)) return;
+        if (filesProc.running) filesProc.write(JSON.stringify({ q: q, max: 6 }) + "\n");
+        else filesProc.running = true;
     }
 
     Process {
@@ -185,11 +195,13 @@ Singleton {
 
     Process {
         id: filesProc
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    root.foundFiles = JSON.parse(this.text);
-                } catch (e) {} // Stopped halfway: another search has started
+        command: ["liminal", "files", "find"]
+        stdinEnabled: true
+        onStarted: root.searchFiles()
+        stdout: SplitParser {
+            onRead: line => {
+                const r = JSON.parse(line);
+                if (r.q === root.query.trim()) root.foundFiles = r.files;
             }
         }
     }

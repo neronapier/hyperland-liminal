@@ -633,6 +633,8 @@
   "or": "o",
   "Discharging:": "Descargando:",
   "🌿 Long break: %1 minutes": "🌿 Descanso largo: %1 minutos",
+  "Find files in the launcher": "Buscar archivos en el lanzador",
+  "By their name, in your home folder. Hidden files and those that programs generate are left out": "Por su nombre, en tu carpeta personal. Se dejan fuera los ocultos y los que generan los programas",
   "Use Levenshtein distance-based algorithm instead of fuzzy": "Búsqueda que perdona más errores",
   "Auto (System)": "El del sistema",
   "Use system file picker": "Usar selector de archivos del sistema",

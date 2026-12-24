@@ -266,7 +266,7 @@ pub fn read(dir: &Path, mut each: impl FnMut(Entry) -> bool) -> io::Result<()> {
 }
 
 /// Folders that only have noise for whoever looks for a document.
-const NOISE: [&str; 3] = ["node_modules", "__pycache__", ".git"];
+pub const NOISE: [&str; 3] = ["node_modules", "__pycache__", ".git"];
 
 /// Looks for names in a folder and everything inside it, nearest first. Does not follow links to folders.
 pub fn search(root: &Path, words: &[String], hidden: bool, mut each: impl FnMut(Entry) -> bool, going: impl Fn() -> bool) {

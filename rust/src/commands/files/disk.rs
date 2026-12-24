@@ -210,6 +210,17 @@ pub fn mounts() -> Vec<PathBuf> {
     data.split(|&b| b == b'\n').filter_map(mount).collect()
 }
 
+/// Those that are not disks of this computer: reading them could take minutes, or never end.
+pub fn far_mounts() -> std::collections::HashSet<PathBuf> {
+    const FAR: [&[u8]; 9] = [b"nfs", b"nfs4", b"cifs", b"smb3", b"9p", b"ceph", b"afs", b"autofs", b"davfs"];
+    let data = fs::read("/proc/self/mountinfo").unwrap_or_default();
+    let far = |l: &&[u8]| {
+        let kind = l.windows(3).position(|w| w == b" - ").and_then(|at| l[at + 3..].split(|&b| b == b' ').next());
+        kind.is_some_and(|k| k.starts_with(b"fuse") || FAR.contains(&k))
+    };
+    data.split(|&b| b == b'\n').filter(far).filter_map(mount).collect()
+}
+
 /// `36 35 98:0 /raíz /punto\040de\040montaje opciones… - tipo origen opciones`
 fn mount(line: &[u8]) -> Option<PathBuf> {
     line.split(|&b| b == b' ').nth(4).map(|w| OsString::from_vec(unescape(w)).into())
