@@ -76,6 +76,10 @@ fn events() {
     run("api/eventos.html");
 }
 #[test]
+fn keys() {
+    run("api/claves.html");
+}
+#[test]
 fn network() {
     run("api/red.html");
 }

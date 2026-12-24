@@ -774,6 +774,7 @@ dependencies = [
  "lb-layout",
  "lb-net",
  "lb-text",
+ "ring",
 ]
 
 [[package]]

@@ -27,6 +27,7 @@ Se parte de lo peor: la página es hostil, controla su servidor y puede llegar a
 - Una respuesta que la página lee según llega tiene 1 MB de adelanto como mucho: si la página no lee, el principal deja de leer del servidor. Decir que se ha leído de más no abre más hueco. Hasta 200 a la vez por página y 256 MB sin leer.
 - Un `WebSocket` lo abre el proceso principal con las mismas reglas que una petición: `connect-src`, sin cifrar desde una página cifrada no, red local no, y las cookies y el origen del documento que él conoce, no los que diga la página. La respuesta tiene que ser exacta; no sigue redirecciones ni acepta extensiones. Mensajes de hasta 64 MB, con el mismo adelanto que las respuestas, y 128 MB sin enviar.
 - Una ventana que abre una página («Entrar con…») es otra pestaña con su proceso. Lo que se dicen pasa por el principal, que pone el origen de quien habla y solo lo entrega si el destino tiene el origen pedido. Ninguna ve la dirección de la otra si no son del mismo origen, y la abierta no puede llevar a otro sitio ni cerrar a la de otro origen que la abrió. Se cumple `Cross-Origin-Opener-Policy`. Desde un marco encerrado no se abren. Una página solo cierra lo que abrió una página. Cada mensaje, hasta 16 MB; con 64 MB sin leer, se pierden.
+- `crypto.subtle` solo existe en páginas cifradas o de este equipo. Las cuentas las hace `ring`, dentro del proceso de la página. Una clave no extraíble no se le entrega a la página, pero está en su memoria.
 
 **En la red**
 
@@ -59,7 +60,7 @@ Los módulos propios lo tienen prohibido por el compilador. Estas dependencias l
 
 | Dependencia | Dónde | Proceso |
 | --- | --- | --- |
-| `ring` | Cifrado | Principal |
+| `ring` | Cifrado, `crypto.subtle` | Los dos |
 | `zlib-rs` | Cuerpos comprimidos, `DecompressionStream` | Los dos |
 | `brotli-decompressor`, `ruzstd` | Cuerpos comprimidos | Principal |
 | `memchr`, `idna` | Texto y nombres | Los dos |

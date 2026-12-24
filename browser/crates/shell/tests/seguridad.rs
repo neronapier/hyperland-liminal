@@ -841,3 +841,17 @@ fn a_window_only_gets_what_is_for_it() {
     }
     assert!(s.last("/mal").is_none());
 }
+
+/// The page process has very few system calls, and `ring` asks the processor and the system for things.
+#[test]
+fn makes_keys_inside_its_walls() {
+    let s = site(|_| {
+        let script = "const a = {name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256'}, s = crypto.subtle; (async () => { \
+            const k = await s.generateKey(a, false, ['sign', 'verify']), d = new Uint8Array(9); \
+            document.title = 'firma ' + await s.verify(a, k.publicKey, await s.sign(a, k.privateKey, d), d); })()";
+        (String::new(), format!("<script>{script}</script>x"))
+    });
+    let mut w = Window::new("claves", true, (600.0, 400.0));
+    w.app.new_tab(Some(u(&format!("http://{}/", s.at))), true);
+    w.until("la firma", |a| a.tab().unwrap().title == "firma true");
+}

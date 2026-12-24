@@ -42,6 +42,7 @@ pub mod socket;
 pub mod source;
 pub mod stream;
 pub mod style;
+pub mod subtle;
 pub mod window;
 pub mod worker;
 
@@ -482,6 +483,7 @@ fn define(cx: &mut Cx, w: &Rc<World>) -> Result<(), Thrown> {
     let own = cx.eval_script(OWN_MEMBERS, "", 1)?;
     cx.call(own, Value::UNDEFINED, &[worker.into()])?;
     stream::define(cx, w)?;
+    subtle::define(cx, w)?;
     if worker {
         worker::strip(cx)?;
     }
