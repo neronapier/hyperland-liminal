@@ -23,7 +23,11 @@ lb-page.workspace = true
 lb-net.workspace = true
 bytemuck = "1"
 image = { version = "0.25", default-features = false, features = ["png"] }
+libc = "0.2"
 landlock = "0.4.8"
 rustix = { version = "1.1", features = ["event", "fs", "mm", "net", "pipe", "process", "system", "thread"] }
 seccompiler = "0.5"
 serde_json = "1"
+kbvm = { version = "0.2", default-features = false, features = ["compose"] }
+wayland-client = "0.31.15"
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }

@@ -4,6 +4,10 @@ use lb_text::Fonts;
 use std::{path::PathBuf, process::ExitCode};
 
 pub mod capture;
+pub mod child;
+pub mod link;
+pub mod process;
+pub mod sandbox;
 pub mod service;
 pub mod store;
 pub mod texts;
@@ -22,6 +26,11 @@ pub fn address(text: &str) -> Option<Url> {
 }
 
 pub fn run(args: Vec<String>) -> ExitCode {
+    match args.first().map(String::as_str) {
+        Some(child::OPTION) => return child::run(false),
+        Some(child::CHECK) => return child::run(true),
+        _ => {}
+    }
     let mut o = capture::Options::default();
     let (mut target, mut out) = (None, None);
     let mut args = args.into_iter();

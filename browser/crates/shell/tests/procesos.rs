@@ -1,0 +1,103 @@
+//! Pages in their own process, closed.
+use lb_net::Url;
+use lb_page::protocol::{ToPage, ToShell, View};
+use lb_shell::{
+    child,
+    process::{FromPage, Process},
+    service::{Service, own_page},
+};
+use std::{
+    path::Path,
+    process::{Command, Stdio},
+    sync::{Arc, mpsc::Receiver, mpsc::channel},
+    time::Duration,
+};
+
+const PROGRAM: &str = env!("CARGO_BIN_EXE_liminal-browser");
+
+fn start() -> (Process, Receiver<FromPage>) {
+    let service: Arc<Service> = Service::new(lb_net::Config::default()).unwrap();
+    let (tx, rx) = channel();
+    let p = Process::start(Path::new(PROGRAM), service, move |m| {
+        let _ = tx.send(m);
+    });
+    (p.unwrap(), rx)
+}
+
+fn until<T>(rx: &Receiver<FromPage>, mut f: impl FnMut(ToShell) -> Option<T>) -> T {
+    loop {
+        match rx.recv_timeout(Duration::from_secs(20)).expect("la página no contesta") {
+            FromPage::Message(m) => {
+                if let Some(t) = f(m) {
+                    return t;
+                }
+            }
+            FromPage::Gone => panic!("la página se cerró"),
+        }
+    }
+}
+
+fn view(width: f32, height: f32) -> View {
+    View { width, height, scale: 1.0, zoom: 1.0, dark: false, reduced_motion: true, visible: true, focused: true }
+}
+
+#[test]
+fn a_page_process_cannot_reach_anything() {
+    let out = Command::new(PROGRAM)
+        .arg(child::CHECK)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    println!("{said}");
+    assert!(out.status.success(), "{said}");
+    let open: Vec<&str> = said.lines().filter(|l| !l.starts_with("espacios") && !l.ends_with(": no")).collect();
+    assert_eq!(said.lines().count(), 8);
+    assert!(open.is_empty(), "{open:?}");
+}
+
+#[test]
+fn draws_from_its_process() {
+    let (mut p, rx) = start();
+    p.send(ToPage::View { view: view(320.0, 200.0) });
+    let url: Url = "liminal:prueba".parse().unwrap();
+    p.desk.open(1, own_page(url, "<!doctype html><title>Hola</title><p>Hola".into()), None, (0.0, 0.0), false);
+    let mut title = String::new();
+    let (size, damage) = until(&rx, |m| match m {
+        ToShell::Title { title: t } => {
+            title = t;
+            None
+        }
+        ToShell::Frame { width, height, damage } => Some(((width, height), damage)),
+        _ => None,
+    });
+    assert_eq!((title.as_str(), size), ("Hola", (320, 200)));
+    let mut pixels = lb_gfx::Pixmap::default();
+    p.read_frame(size, &damage, &mut pixels).unwrap();
+    assert_eq!(pixels.pixels[320 * 199], 0xffff_ffff);
+    // What a page that has been taken over could say.
+    for bad in [(0, 10), (100_000, 100_000), (4000, 4000)] {
+        assert!(p.read_frame(bad, &damage, &mut pixels).is_err(), "{bad:?}");
+    }
+    p.read_frame(size, &[], &mut pixels).unwrap();
+    for bad in [(-1, (0, (5, 5))), (0, (0, (321, 1))), (i32::MAX, (0, (i32::MAX, 1)))] {
+        assert!(p.read_frame(size, &[bad], &mut pixels).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn one_that_dies_is_noticed_and_does_not_affect_others() {
+    let (p, rx) = start();
+    let (mut other, other_rx) = start();
+    rustix::process::kill_process(
+        rustix::process::Pid::from_raw(p.id() as i32).unwrap(),
+        rustix::process::Signal::SEGV,
+    )
+    .unwrap();
+    assert!(matches!(rx.recv_timeout(Duration::from_secs(10)), Ok(FromPage::Gone)));
+    other.send(ToPage::View { view: view(100.0, 100.0) });
+    other.desk.open(1, own_page("liminal:otra".parse().unwrap(), "<title>Sigue</title><p>.".into()), None, (0.0, 0.0), false);
+    until(&other_rx, |m| (m == ToShell::Title { title: "Sigue".into() }).then_some(()));
+}
