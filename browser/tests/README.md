@@ -118,3 +118,17 @@ cd ../../.. && cargo test -p lb-net --test wpt_url -- --nocapture
 ```
 
 Resultado del 23 de diciembre de 2026: 987 de 987 direcciones, 284 de 284 cambios de sus partes y 87 de 87 nombres con letras de otros alfabetos.
+
+## Bibliotecas conocidas y páginas guardadas
+
+`known_libraries` carga jQuery, lodash, Vue 3 y React 18 y las usa. Se descargan en `tests/externas/bibliotecas`, con los nombres que piden `tests/paginas/bibliotecas/*.html`, y se lanza con:
+
+```sh
+cargo test -p lb-shell --test api known_libraries -- --ignored --nocapture
+```
+
+Para ver páginas de fuera, guardadas en una carpeta (cada una un `.html` o una subcarpeta con su `index.html`):
+
+```sh
+LB_PAGINAS=carpeta LB_FOTOS=salida cargo test --release -p lb-shell --test paginas capture_those -- --ignored --nocapture
+```
