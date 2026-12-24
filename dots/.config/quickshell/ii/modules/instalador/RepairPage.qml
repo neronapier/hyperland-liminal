@@ -11,6 +11,8 @@ ColumnLayout {
     id: root
 
     readonly property bool canNext: Repair.ready && !Repair.looking && !Repair.finding
+    readonly property bool finding: Repair.finding
+    readonly property string lookError: Repair.lookError
     readonly property string hint: Translation.tr("Nothing is changed yet: it is only looked at.")
 
     function goNext() {
@@ -28,17 +30,14 @@ ColumnLayout {
 
     Component.onCompleted: if (Repair.systems.length === 0 || !Repair.report)
         Repair.find()
-    Connections {
-        target: Repair
-        function onFindingChanged() {
-            if (!Repair.finding)
-                Qt.callLater(root.focusFirst);
-        }
-        function onLookErrorChanged() {
-            if (Repair.lookError && secret.visible) {
-                secret.forceActiveFocus(Qt.TabFocusReason);
-                secret.selectAll();
-            }
+    onFindingChanged: {
+        if (!root.finding)
+            Qt.callLater(root.focusFirst);
+    }
+    onLookErrorChanged: {
+        if (root.lookError && secret.visible) {
+            secret.forceActiveFocus(Qt.TabFocusReason);
+            secret.selectAll();
         }
     }
 
