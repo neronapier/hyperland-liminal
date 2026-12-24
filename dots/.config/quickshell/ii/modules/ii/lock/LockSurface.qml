@@ -187,7 +187,6 @@ MouseArea {
 
             // Password
             Accessible.name: placeholderText
-            Accessible.passwordEdit: true
             enabled: !root.context.unlockInProgress
             echoMode: TextInput.Password
             inputMethodHints: Qt.ImhSensitiveData

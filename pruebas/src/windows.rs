@@ -76,21 +76,19 @@ fn programs(s: &Stage, p: &mut Program) -> Res {
 }
 fn installer(s: &Stage, _: &mut Program) -> Res {
     wait(2500);
-    // The button to go on, in the lower right corner; the rest of what each page needs has its answer already.
-    let [x, y, w, h] = s.windows().first().map(|w| w.1).ok_or("la ventana no está")?;
+    // What each page needs has its answer already. The one that installs is further on.
     for n in 0..4 {
         s.listen(&format!("instalador-{n}"))?;
-        s.click(x + w - 100, y + h - 52);
+        s.press(&["Siguiente", "Next"])?;
         wait(1300);
     }
     Ok(())
 }
 fn welcome(s: &Stage, _: &mut Program) -> Res {
     wait(1500);
-    let [x, y, w, h] = s.windows().first().map(|w| w.1).ok_or("la ventana no está")?;
     for n in 0..3 {
         s.listen(&format!("bienvenida-{n}"))?;
-        s.click(x + w - 100, y + h - 42);
+        s.press(&["Empezar", "Get started", "Siguiente", "Next"])?;
         wait(1000);
     }
     Ok(())
@@ -154,8 +152,8 @@ fn judge(s: &Stage, name: &str, walked: Res, p: &mut Program, bad: &mut Vec<Stri
         bad.push(format!("{head}: se ha cerrado"));
     }
     let picture = left(&format!("{}-{name}.png", s.look.name()));
-    let _ = s.picture(&picture);
-    if alive && flat(&picture) {
+    // Without a graphics card, what covers the whole screen takes its time.
+    if !until(10, || s.picture(&picture).is_ok() && !(alive && flat(&picture))) {
         bad.push(format!("{head}: en la pantalla no hay nada"));
     }
     p.close();

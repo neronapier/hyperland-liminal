@@ -35,6 +35,7 @@ Rectangle {
 
         RippleButton {
             id: parentDirButton
+            Accessible.name: Translation.tr("Up one folder")
             downAction: () => root.navigateToDirectory(FileUtils.parentDirectory(root.directory))
             contentItem: MaterialSymbol {
                 text: "drive_folder_upload"

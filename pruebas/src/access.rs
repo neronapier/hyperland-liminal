@@ -24,6 +24,8 @@ const NOT_CONTROLS: &[&str] = &[
     "list",
     "table",
     "scroll pane",
+    // It is moved with what it scrolls: the keyboard never stops on it.
+    "scroll bar",
     "page tab list",
     "tree",
     // A text that can be selected, while it is empty.
@@ -45,6 +47,7 @@ pub struct Item {
     pub inside: String,
     /// Where it is, and how big: left, top, width and height.
     pub place: (i32, i32, i32, i32),
+    node: Option<Node>,
 }
 
 impl Reader {
@@ -66,6 +69,12 @@ impl Reader {
         let answer = self.bus.call_method(Some(n.0.as_str()), &n.1, Some("org.freedesktop.DBus.Properties"), "Get", &body);
         let value = answer.ok().and_then(|a| a.body().deserialize::<OwnedValue>().ok());
         value.and_then(|v| String::try_from(v).ok()).unwrap_or_default()
+    }
+    /// Presses a button the way a screen reader does.
+    pub fn press(&self, i: &Item) -> Option<()> {
+        let n = i.node.as_ref()?;
+        let answer = self.bus.call_method(Some(n.0.as_str()), &n.1, Some("org.a11y.atspi.Action"), "DoAction", &(0i32,)).ok()?;
+        answer.body().deserialize::<bool>().ok().filter(|done| *done).map(|_| ())
     }
     /// Everything that is on the screen now.
     pub fn items(&self) -> Vec<Item> {
@@ -91,7 +100,16 @@ impl Reader {
         let description = self.text(n, "Description");
         let place = self.bus.call_method(Some(n.0.as_str()), &n.1, Some("org.a11y.atspi.Component"), "GetExtents", &(1u32,));
         let place = place.ok().and_then(|a| a.body().deserialize::<((i32, i32, i32, i32),)>().ok()).unwrap_or_default().0;
-        all.push(Item { role, name, description, focusable: has(FOCUSABLE), depth, inside: inside.into(), place });
+        all.push(Item {
+            role,
+            name,
+            description,
+            focusable: has(FOCUSABLE),
+            depth,
+            inside: inside.into(),
+            place,
+            node: Some(n.clone()),
+        });
         for child in self.ask::<Vec<Node>>(n, "GetChildren").unwrap_or_default() {
             self.walk(&child, depth + 1, &here, all);
         }
@@ -106,6 +124,8 @@ pub fn mute(items: &[Item]) -> Vec<String> {
         let near = format!("dentro de «{}», en {:?}", i.inside, i.place);
         if icon.is_match(i.name.trim()) {
             seen.insert(format!("se leería el nombre del icono «{}» ({}) {near}", i.name, i.role));
+        } else if i.role.contains("text") && !i.description.is_empty() {
+            // Of a password Qt only gives the description, and that is what is heard
         } else if (i.focusable || i.role == "heading") && i.name.trim().is_empty() && !NOT_CONTROLS.contains(&i.role.as_str()) {
             seen.insert(format!("un control sin nombre ({}) {near}", i.role));
         }
@@ -127,6 +147,7 @@ mod tests {
             depth,
             inside: "Red".into(),
             place: (0, 0, 40, 40),
+            node: None,
         };
         let all = [
             item("frame", "", true, 0),

@@ -12,6 +12,8 @@ const SQUARE: u32 = 4;
 const OTHER: u8 = 20;
 /// How much of the window may be another one: in one of 1100×750, about the area of an icon.
 const ALLOWED: f64 = 0.0008;
+/// And never fewer squares than these: the caret of a small window, which is there or not, would already be too much.
+const CARET: f64 = 24.0;
 
 struct Shot {
     name: &'static str,
@@ -35,6 +37,11 @@ const SHOTS: &[Shot] = &[
 
 fn small(p: &RgbImage) -> RgbImage {
     imageops::thumbnail(p, p.width() / SQUARE, p.height() / SQUARE)
+}
+
+/// How much of this one may be different.
+fn allowed(p: &RgbImage) -> f64 {
+    ALLOWED.max(CARET / f64::from((p.width() / SQUARE) * (p.height() / SQUARE)).max(1.0))
 }
 
 /// The part that is different, from 0 to 1.
@@ -91,7 +98,7 @@ pub fn check(accept: bool) -> Res<bool> {
                 continue;
             }
             let part = difference(&load(&approved)?, &now);
-            let same = part <= ALLOWED;
+            let same = part <= allowed(&now);
             good &= same;
             println!("{name}: {:.3} % distinto{}", part * 100.0, if same { "" } else { " — ha cambiado" });
         }
@@ -116,6 +123,8 @@ mod tests {
         };
         assert!(difference(&base, &with(2, 20)) <= ALLOWED);
         assert!(difference(&base, &with(90, 36)) > ALLOWED);
+        let calculator = RgbImage::new(360, 580);
+        assert!((14.0 / 13050.0..150.0 / 13050.0).contains(&allowed(&calculator)));
         assert_eq!(difference(&base, &RgbImage::new(10, 10)), 1.0);
     }
 }

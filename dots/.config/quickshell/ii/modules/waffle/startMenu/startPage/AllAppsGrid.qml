@@ -68,6 +68,7 @@ GridLayout {
 
             WButton {
                 id: categoryButton
+                Accessible.name: categoryButtonText.text
                 Layout.fillWidth: true
                 implicitHeight: 32
 

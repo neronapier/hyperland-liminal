@@ -50,6 +50,7 @@ WPanelPageColumn {
 
     component PowerButton: WBorderlessButton {
         id: powerButton
+        Accessible.name: Translation.tr("Power")
         implicitWidth: 40
         implicitHeight: 40
 

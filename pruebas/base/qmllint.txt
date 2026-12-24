@@ -1,0 +1,178 @@
+# Avisos de qmllint que ya había: veces, archivo, clase y texto. Se rehace con «pruebas analisis --aceptar».
+1	modules/archivos/FilesDetails.qml	incompatible-type	Cannot assign binding of type FilesEngine to QObject
+1	modules/archivos/FilesView.qml	incompatible-type	Cannot assign binding of type QObject to QQuickFlickable
+1	modules/archivos/FilesView.qml	missing-property	Member "itemAtIndex" not found on type "QQuickFlickable"
+1	modules/bienvenida/StartPage.qml	Quick.layout-positioning	Detected height on an item that is managed by a layout. This is undefined behavior; use implictHeight or Layout.preferredHeight instead.
+1	modules/bienvenida/StartPage.qml	Quick.layout-positioning	Detected width on an item that is managed by a layout. This is undefined behavior; use implicitWidth or Layout.preferredWidth instead.
+1	modules/common/Config.qml	unresolved-type	Property "adapter" has incomplete type "FileViewAdapter". You may be missing an import.
+1	modules/common/Persistent.qml	unresolved-type	Property "adapter" has incomplete type "FileViewAdapter". You may be missing an import.
+2	modules/common/functions/ColorUtils.qml	missing-property	Member "hsla" not found on type "Qt"
+1	modules/common/functions/ColorUtils.qml	missing-property	Member "hsva" not found on type "Qt"
+4	modules/common/functions/ColorUtils.qml	missing-property	Member "rgba" not found on type "Qt"
+1	modules/common/models/gCloud/GCloudTranslate.qml	incompatible-type	Cannot assign binding of type QVariantMap to QVariantHash
+1	modules/common/models/gCloud/GCloudVision.qml	incompatible-type	Cannot assign binding of type QVariantMap to QVariantHash
+10	modules/common/models/gCloud/GCloudVisionResult.qml	block-scope-var-declaration	var declaration in block scope is hoisted to function scope Replace it with const or let to silence the warning
+2	modules/common/models/quickToggles/BluetoothToggle.qml	unresolved-type	Type "BluetoothAdapter" of property "defaultAdapter" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+1	modules/common/panels/lock/LockScreen.qml	redundant-optional-chaining	Redundant optional chaining for lookup on non-voidable and non-nullable type QuickshellScreenInfo
+1	modules/common/widgets/Box.qml	property-override	Property "spacing" already exists in base type "QQuickBasePositioner", use a different name.
+1	modules/common/widgets/CliphistImage.qml	property-override	Property "scale" already exists in base type "QQuickItem", use a different name.
+1	modules/common/widgets/ClippedProgressBar.qml	Quick.property-changes-parsed	Property "height" is custom-parsed in PropertyChanges. You should phrase this binding as "progressFill.height: parent.height..."
+1	modules/common/widgets/ClippedProgressBar.qml	Quick.property-changes-parsed	Property "width" is custom-parsed in PropertyChanges. You should phrase this binding as "progressFill.width: parent.width"
+1	modules/common/widgets/ClippedProgressBar.qml	Quick.property-changes-parsed	You should remove any bindings on the "target" property and avoid custom-parsed bindings in PropertyChanges.
+2	modules/common/widgets/ConfigSelectionArray.qml	block-scope-var-declaration	var declaration in block scope is hoisted to function scope Replace it with const or let to silence the warning
+1	modules/common/widgets/DragManager.qml	signal-handler-parameters	Signal handler for "onCanceled" has more formal parameters than the signal it handles.
+1	modules/common/widgets/FloatingActionButton.qml	redundant-optional-chaining	Redundant optional chaining for lookup on non-voidable and non-nullable type QString
+1	modules/common/widgets/FocusTrap.qml	missing-property	Member "focusReason" not found on type "QQuickItem"
+5	modules/common/widgets/Graph.qml	block-scope-var-declaration	var declaration in block scope is hoisted to function scope Replace it with const or let to silence the warning
+1	modules/common/widgets/GroupButton.qml	signal-handler-parameters	Signal handler for "onCanceled" has more formal parameters than the signal it handles.
+1	modules/common/widgets/NavigationRailButton.qml	Quick.property-changes-parsed	Property "implicitWidth" is custom-parsed in PropertyChanges. You should phrase this binding as "itemBackground.implicitWidth: root.visualWidth"
+1	modules/common/widgets/NavigationRailButton.qml	Quick.property-changes-parsed	You should remove any bindings on the "target" property and avoid custom-parsed bindings in PropertyChanges.
+3	modules/common/widgets/NotificationActionButton.qml	equality-type-coercion	== and != may perform type coercion, use === or !== to avoid it.
+1	modules/common/widgets/NotificationGroup.qml	missing-enum-entry	"toString" is not an entry of enum "Enum".
+1	modules/common/widgets/NotificationListView.qml	incompatible-type	Cannot assign binding of type QList<QString> to QList<QJSValue>
+1	modules/common/widgets/PointingHandLinkHover.qml	missing-property	Member "hoveredLink" not found on type "QQuickItem"
+1	modules/common/widgets/RippleButton.qml	property-override	Member "implicitHeight" shadows member "implicitHeight" from base type "QQuickItem", use a different name or add a final or override specifier.
+1	modules/common/widgets/RippleButton.qml	property-override	Member "implicitWidth" shadows member "implicitWidth" from base type "QQuickItem", use a different name or add a final or override specifier.
+1	modules/common/widgets/RippleButton.qml	signal-handler-parameters	Signal handler for "onCanceled" has more formal parameters than the signal it handles.
+1	modules/common/widgets/ScrollEdgeFade.qml	missing-property	Member "atXBeginning" not found on type "QQuickItem"
+1	modules/common/widgets/ScrollEdgeFade.qml	missing-property	Member "atXEnd" not found on type "QQuickItem"
+1	modules/common/widgets/SecondaryTabButton.qml	property-override	Member "implicitHeight" shadows member "implicitHeight" from base type "QQuickItem", use a different name or add a final or override specifier.
+1	modules/common/widgets/SecondaryTabButton.qml	property-override	Member "implicitWidth" shadows member "implicitWidth" from base type "QQuickItem", use a different name or add a final or override specifier.
+2	modules/common/widgets/SelectionGroupButton.qml	redundant-optional-chaining	Redundant optional chaining for lookup on non-voidable and non-nullable type QString
+6	modules/common/widgets/SineCookie.qml	block-scope-var-declaration	var declaration in block scope is hoisted to function scope Replace it with const or let to silence the warning
+1	modules/common/widgets/SqueezedAnnotationStyledText.qml	block-scope-var-declaration	var declaration in block scope is hoisted to function scope Replace it with const or let to silence the warning
+1	modules/common/widgets/StateLayer.qml	property-override	Property "state" already exists in base type "QQuickItem", use a different name.
+1	modules/common/widgets/StyledRadioButton.qml	Quick.layout-positioning	Detected height on an item that is managed by a layout. This is undefined behavior; use implictHeight or Layout.preferredHeight instead.
+1	modules/common/widgets/StyledRadioButton.qml	Quick.layout-positioning	Detected width on an item that is managed by a layout. This is undefined behavior; use implicitWidth or Layout.preferredWidth instead.
+5	modules/common/widgets/StyledRectangle.qml	unterminated-case	Non-empty case block potentially falls through to the next case or default statement. Add "// fallthrough" at the end of the block to silence this warning.
+1	modules/common/widgets/StyledSwitch.qml	property-override	Property "scale" already exists in base type "QQuickItem", use a different name.
+1	modules/common/widgets/ToolbarPairedFab.qml	signal-handler-parameters	Signal handler for "onClicked" has more formal parameters than the signal it handles.
+8	modules/common/widgets/WaveVisualizer.qml	block-scope-var-declaration	var declaration in block scope is hoisted to function scope Replace it with const or let to silence the warning
+2	modules/common/widgets/WavyLine.qml	block-scope-var-declaration	var declaration in block scope is hoisted to function scope Replace it with const or let to silence the warning
+1	modules/common/widgets/WindowDialogSlider.qml	redundant-optional-chaining	Redundant optional chaining for lookup on non-voidable and non-nullable type QString
+4	modules/herramientas/CalculatorWindow.qml	incompatible-type	Function without return type annotation returns QVariant
+1	modules/herramientas/CameraWindow.qml	incompatible-type	Cannot assign binding of type QObject to QAudioInput
+3	modules/ii/background/Background.qml	unresolved-type	Type "HyprlandMonitor" of property "monitor" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+1	modules/ii/background/Background.qml	unresolved-type	Type "HyprlandWorkspace" of property "workspacesForMonitor" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+2	modules/ii/bar/ActiveWindow.qml	unresolved-type	Type "HyprlandMonitor" of property "monitor" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+1	modules/ii/bar/Bar.qml	Quick.property-changes-parsed	Property "anchors" is custom-parsed in PropertyChanges. You should phrase this binding as "barContent.anchors: anchors"
+1	modules/ii/bar/Bar.qml	Quick.property-changes-parsed	You should remove any bindings on the "target" property and avoid custom-parsed bindings in PropertyChanges.
+1	modules/ii/bar/BarGroup.qml	Quick.anchor-combinations	Cannot specify left, right, and horizontalCenter anchors at the same time.
+1	modules/ii/bar/BarGroup.qml	Quick.anchor-combinations	Cannot specify top, bottom, and verticalCenter anchors at the same time.
+2	modules/ii/bar/ClockPanel.qml	redundant-optional-chaining	Redundant optional chaining for lookup on non-voidable and non-nullable type QuickshellScreenInfo
+1	modules/ii/bar/Media.qml	Quick.layout-positioning	Detected width on an item that is managed by a layout. This is undefined behavior; use implicitWidth or Layout.preferredWidth instead.
+1	modules/ii/bar/Resources.qml	redundant-optional-chaining	Redundant optional chaining for lookup on non-voidable and non-nullable type QString
+1	modules/ii/bar/Resources.qml	unresolved-type	Type "HyprlandMonitor" of property "monitor" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+1	modules/ii/bar/SysTray.qml	incompatible-type	Cannot assign binding of type QList<QVariant> to QList<QJSValue>
+1	modules/ii/bar/SysTrayItem.qml	incompatible-type	Cannot assign binding of type qs::dbus::dbusmenu::DBusMenuHandle to qs::menu::QsMenuHandle
+1	modules/ii/bar/SysTrayMenu.qml	Quick.anchor-combinations	Cannot specify top, bottom, and verticalCenter anchors at the same time.
+2	modules/ii/bar/UtilButtons.qml	signal-handler-parameters	Signal handler for "onClicked" has more formal parameters than the signal it handles.
+1	modules/ii/bar/Workspaces.qml	missing-type	No type found for property "monitor". This may be due to a missing import statement or incomplete qmltypes files.
+1	modules/ii/bar/Workspaces.qml	property-override	Property "wsId" already exists in base type "WorkspaceItem", use a different name.
+2	modules/ii/bar/Workspaces.qml	unresolved-type	Type "HyprlandMonitor" of property "monitor" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+1	modules/ii/cheatsheet/CheatsheetKeybindsCategory.qml	redundant-optional-chaining	Redundant optional chaining for lookup on non-voidable and non-nullable type QString
+1	modules/ii/dock/DockApps.qml	incompatible-type	Cannot assign binding of type QList<QVariant> to QList<QJSValue>
+8	modules/ii/lock/Lock.qml	block-scope-var-declaration	var declaration in block scope is hoisted to function scope Replace it with const or let to silence the warning
+1	modules/ii/lock/Lock.qml	incompatible-type	Cannot assign binding of type LockContext to LockContext
+1	modules/ii/mediaControls/PlayerControl.qml	incompatible-type	Cannot assign binding of type QList<double> to QList<QVariant>
+1	modules/ii/overlay/OverlayContent.qml	unresolved-type	Type "" of property "flow" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+1	modules/ii/overlay/StyledOverlayWidget.qml	incompatible-type	Cannot assign binding of type OverlayContext to QObject
+1	modules/ii/overlay/resources/Resources.qml	property-override	Property "resources" already exists in base type "QQuickItem", use a different name.
+1	modules/ii/overlay/volumeMixer/VolumeMixer.qml	required	Component is missing required property isSink from VolumeDialogContent
+1	modules/ii/overview/Overview.qml	unresolved-type	Type "HyprlandMonitor" of property "monitor" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+1	modules/ii/overview/OverviewWidget.qml	property-override	Property "scale" already exists in base type "QQuickItem", use a different name.
+12	modules/ii/overview/OverviewWidget.qml	unresolved-type	Type "HyprlandMonitor" of property "monitor" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+1	modules/ii/overview/OverviewWindow.qml	property-override	Property "scale" already exists in base type "QQuickItem", use a different name.
+1	modules/ii/overview/SearchItem.qml	redundant-optional-chaining	Redundant optional chaining for lookup on non-voidable and non-nullable type QString
+1	modules/ii/overview/SearchWidget.qml	Quick.layout-positioning	Detected height on an item that is managed by a layout. This is undefined behavior; use implictHeight or Layout.preferredHeight instead.
+2	modules/ii/polkit/PolkitContent.qml	unresolved-type	Type "" of property "flow" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+2	modules/ii/regionSelector/RegionSelection.qml	incompatible-type	Cannot assign binding of type QList<QVariant> to QList<QJSValue>
+4	modules/ii/regionSelector/RegionSelection.qml	unresolved-type	Type "HyprlandMonitor" of property "hyprlandMonitor" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+1	modules/ii/screenCorners/ScreenCorners.qml	unresolved-type	Type "HyprlandMonitor" of property "monitor" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+1	modules/ii/screenCorners/ScreenCorners.qml	unresolved-type	Type "HyprlandWorkspace" of property "workspacesForMonitor" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+1	modules/ii/screenTranslator/ScreenTextOverlay.qml	block-scope-var-declaration	var declaration in block scope is hoisted to function scope Replace it with const or let to silence the warning
+1	modules/ii/sidebarLeft/ApiInputBoxIndicator.qml	redundant-optional-chaining	Redundant optional chaining for lookup on non-voidable and non-nullable type QString
+1	modules/ii/sidebarLeft/aiChat/AttachedFileIndicator.qml	property-override	Property "scale" already exists in base type "QQuickItem", use a different name.
+1	modules/ii/sidebarLeft/aiChat/MessageCodeBlock.qml	unintentional-empty-block	Unintentional empty block, use ({}) for empty object literal
+1	modules/ii/sidebarLeft/aiChat/MessageTextBlock.qml	unintentional-empty-block	Unintentional empty block, use ({}) for empty object literal
+1	modules/ii/sidebarLeft/aiChat/MessageThinkBlock.qml	unintentional-empty-block	Unintentional empty block, use ({}) for empty object literal
+2	modules/ii/sidebarRight/SidebarRightContent.qml	Quick.attached-property-type	Layout attached property must be attached to an object deriving from Item
+1	modules/ii/sidebarRight/SidebarRightContent.qml	missing-property	Member "forceActiveFocus" not found on type "QObject"
+3	modules/ii/sidebarRight/SidebarRightContent.qml	unresolved-type	Type "BluetoothAdapter" of property "defaultAdapter" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+1	modules/ii/sidebarRight/bluetoothDevices/BluetoothDialog.qml	incompatible-type	Cannot assign binding of type QList<QVariant> to QList<QJSValue>
+2	modules/ii/sidebarRight/bluetoothDevices/BluetoothDialog.qml	unresolved-type	Type "BluetoothAdapter" of property "defaultAdapter" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+1	modules/ii/sidebarRight/calendar/CalendarHeaderButton.qml	property-override	Property "buttonText" already exists in base type "RippleButton", use a different name.
+1	modules/ii/sidebarRight/quickToggles/AndroidQuickPanel.qml	block-scope-var-declaration	var declaration in block scope is hoisted to function scope Replace it with const or let to silence the warning
+2	modules/ii/sidebarRight/quickToggles/classicStyle/BluetoothToggle.qml	unresolved-type	Type "BluetoothAdapter" of property "defaultAdapter" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+1	modules/ii/sidebarRight/todo/TodoItemActionButton.qml	property-override	Property "buttonText" already exists in base type "RippleButton", use a different name.
+1	modules/ii/sidebarRight/volumeMixer/VolumeDialogContent.qml	incompatible-type	Cannot assign binding of type QList<QVariant> to QList<QJSValue>
+1	modules/ii/sidebarRight/wifiNetworks/WifiDialog.qml	incompatible-type	Cannot assign binding of type QList<QVariant> to QList<QJSValue>
+1	modules/ii/sidebarRight/wifiNetworks/WifiNetworkItem.qml	missing-property	Member "trim" not found on type "QJSPrimitiveValue"
+1	modules/ii/verticalBar/VerticalBar.qml	Quick.property-changes-parsed	Property "anchors" is custom-parsed in PropertyChanges. You should phrase this binding as "barContent.anchors: anchors"
+1	modules/ii/verticalBar/VerticalBar.qml	Quick.property-changes-parsed	You should remove any bindings on the "target" property and avoid custom-parsed bindings in PropertyChanges.
+1	modules/ii/wallpaperSelector/WallpaperSelector.qml	unresolved-type	Type "HyprlandMonitor" of property "monitor" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+1	modules/ii/wallpaperSelector/WallpaperSelectorContent.qml	property-override	Property "currentIndex" already exists in base type "QQuickItemView", use a different name.
+1	modules/instalador/DiskBar.qml	property-override	Property "scale" already exists in base type "QQuickItem", use a different name.
+1	modules/instalador/LocationPage.qml	Quick.layout-positioning	Detected width on an item that is managed by a layout. This is undefined behavior; use implicitWidth or Layout.preferredWidth instead.
+1	modules/instalador/ManualPage.qml	Quick.layout-positioning	Detected height on an item that is managed by a layout. This is undefined behavior; use implictHeight or Layout.preferredHeight instead.
+1	modules/programas/InstalledPage.qml	incompatible-type	Cannot assign binding of type Programs to QObject
+1	modules/programas/ListPage.qml	incompatible-type	Cannot assign binding of type Programs to QObject
+1	modules/programas/ProgramPage.qml	incompatible-type	Cannot assign binding of type Programs to QObject
+1	modules/programas/ProgramsSidebar.qml	Quick.layout-positioning	Detected anchors on an item that is managed by a layout. This is undefined behavior; use Layout.alignment instead.
+1	modules/programas/ProgramsSidebar.qml	Quick.layout-positioning	Detected x on an item that is managed by a layout. This is undefined behavior; use Layout.leftMargin or Layout.rightMargin instead.
+1	modules/settings/About.qml	Quick.layout-positioning	Detected height on an item that is managed by a layout. This is undefined behavior; use implictHeight or Layout.preferredHeight instead.
+1	modules/settings/About.qml	Quick.layout-positioning	Detected width on an item that is managed by a layout. This is undefined behavior; use implicitWidth or Layout.preferredWidth instead.
+1	modules/settings/SettingsSidebar.qml	Quick.layout-positioning	Detected anchors on an item that is managed by a layout. This is undefined behavior; use Layout.alignment instead.
+1	modules/settings/SettingsSidebar.qml	Quick.layout-positioning	Detected x on an item that is managed by a layout. This is undefined behavior; use Layout.leftMargin or Layout.rightMargin instead.
+1	modules/settings/system/BluetoothPage.qml	unresolved-type	Type "BluetoothAdapter" of property "defaultAdapter" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+3	modules/settings/system/SoundPage.qml	incompatible-type	Cannot assign binding of type QList<QVariant> to QList<QJSValue>
+1	modules/visor/PictureView.qml	incompatible-type	Cannot assign binding of type QObject to QQuickItem
+1	modules/visor/PictureView.qml	missing-property	Member "frameCount" not found on type "QQuickItem"
+1	modules/waffle/actionCenter/ActionCenterContent.qml	property-override	Property "barAtBottom" already exists in base type "WBarAttachedPanelContent", use a different name.
+1	modules/waffle/actionCenter/bluetooth/BluetoothControl.qml	incompatible-type	Cannot assign binding of type QList<QVariant> to QList<QJSValue>
+12	modules/waffle/actionCenter/bluetooth/BluetoothControl.qml	unresolved-type	Type "BluetoothAdapter" of property "defaultAdapter" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+3	modules/waffle/actionCenter/nightLight/NightLightControl.qml	unresolved-type	Type "BluetoothAdapter" of property "defaultAdapter" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+2	modules/waffle/actionCenter/volumeControl/VolumeControl.qml	incompatible-type	Cannot assign binding of type QList<QVariant> to QList<QJSValue>
+1	modules/waffle/actionCenter/wifi/WifiControl.qml	incompatible-type	Cannot assign binding of type QList<QVariant> to QList<QJSValue>
+1	modules/waffle/bar/BarButton.qml	property-override	Property "altAction" already exists in base type "WButton", use a different name.
+1	modules/waffle/bar/BarButton.qml	property-override	Property "middleClickAction" already exists in base type "WButton", use a different name.
+1	modules/waffle/bar/BarPopup.qml	property-override	Property "grabFocus" already exists in base type "ProxyPopupWindow", use a different name.
+1	modules/waffle/bar/tray/Tray.qml	incompatible-type	Cannot assign binding of type QList<QVariant> to QList<QJSValue>
+2	modules/waffle/bar/tray/TrayButton.qml	incompatible-type	Cannot assign binding of type Edges::Enum to Edges::Flags
+1	modules/waffle/bar/tray/TrayButton.qml	incompatible-type	Cannot assign binding of type int to PopupAdjustment::Flags
+1	modules/waffle/bar/tray/TrayButton.qml	incompatible-type	Cannot assign binding of type qs::dbus::dbusmenu::DBusMenuHandle to qs::menu::QsMenuHandle
+1	modules/waffle/bar/tray/TrayOverflowMenu.qml	incompatible-type	Cannot assign binding of type QList<QVariant> to QList<QJSValue>
+1	modules/waffle/lock/WaffleLock.qml	property-override	Property "colBackground" already exists in base type "WButton", use a different name.
+1	modules/waffle/lock/WaffleLock.qml	property-override	Property "colBackgroundActive" already exists in base type "WButton", use a different name.
+1	modules/waffle/lock/WaffleLock.qml	property-override	Property "colBackgroundHover" already exists in base type "WButton", use a different name.
+1	modules/waffle/looks/AcrylicButton.qml	property-override	Property "border" already exists in base type "WButton", use a different name.
+1	modules/waffle/looks/AcrylicButton.qml	property-override	Property "color" already exists in base type "WButton", use a different name.
+1	modules/waffle/notificationCenter/NotificationCenterContent.qml	property-override	Property "barAtBottom" already exists in base type "WBarAttachedPanelContent", use a different name.
+6	modules/waffle/polkit/WPolkitContent.qml	unresolved-type	Type "" of property "flow" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+1	modules/waffle/screenSnip/WRegionSelectionPanel.qml	unresolved-type	Type "HyprlandMonitor" of property "hyprlandMonitor" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+1	modules/waffle/sessionScreen/PowerButton.qml	property-override	Property "color" already exists in base type "WButton", use a different name.
+1	modules/waffle/startMenu/StartMenuContent.qml	incompatible-type	Cannot assign binding of type StartMenuContext to StartMenuContext
+1	modules/waffle/startMenu/startPage/AppCategoryGrid.qml	syntax.duplicate-ids	Found a duplicated id. id root was first declared at 13:1
+3	modules/waffle/taskView/TaskViewContent.qml	block-scope-var-declaration	var declaration in block scope is hoisted to function scope Replace it with const or let to silence the warning
+1	modules/waffle/taskView/TaskViewWorkspace.qml	Quick.layout-positioning	Detected height on an item that is managed by a layout. This is undefined behavior; use implictHeight or Layout.preferredHeight instead.
+1	modules/waffle/taskView/WaffleTaskView.qml	unresolved-type	Type "HyprlandMonitor" of property "monitor" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+1	programas.qml	property-override	Property "state" already exists in base type "QQuickItem", use a different name.
+1	services/Alarms.qml	incompatible-type	Cannot assign binding of type DateTime to QObject
+3	services/BluetoothStatus.qml	unresolved-type	Type "BluetoothAdapter" of property "defaultAdapter" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+2	services/Booru.qml	block-scope-var-declaration	var declaration in block scope is hoisted to function scope Replace it with const or let to silence the warning
+1	services/FirstRunExperience.qml	missing-property	Member "resolvedUrl" not found on type "Qt"
+1	services/GoogleCloud.qml	block-scope-var-declaration	var declaration in block scope is hoisted to function scope Replace it with const or let to silence the warning
+1	services/GpuUsage.qml	incompatible-type	Cannot assign binding of type QVariantMap to QVariantHash
+4	services/HyprlandData.qml	block-scope-var-declaration	var declaration in block scope is hoisted to function scope Replace it with const or let to silence the warning
+4	services/HyprlandKeybinds.qml	block-scope-var-declaration	var declaration in block scope is hoisted to function scope Replace it with const or let to silence the warning
+1	services/LatexRenderer.qml	prefer-non-var-properties	Prefer more specific type int over var
+2	services/MprisController.qml	missing-property	Member "indexOf" not found on type "UntypedObjectModel"
+1	services/Network.qml	incompatible-type	Cannot assign binding of type QVariantMap to QVariantHash
+1	services/PolkitService.qml	missing-type	Cannot deduce type of alias "flow"
+18	services/PolkitService.qml	unresolved-type	Type "" of property "flow" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+1	services/ResourceUsage.qml	incompatible-type	Cannot assign binding of type QVariantMap to QVariantHash
+1	services/SongRec.qml	block-scope-var-declaration	var declaration in block scope is hoisted to function scope Replace it with const or let to silence the warning
+1	services/Translation.qml	block-scope-var-declaration	var declaration in block scope is hoisted to function scope Replace it with const or let to silence the warning
+1	services/TrayService.qml	block-scope-var-declaration	var declaration in block scope is hoisted to function scope Replace it with const or let to silence the warning
+1	services/Wallpapers.qml	incompatible-type	Cannot assign binding of type QVariantMap to QVariantHash
+1	settings.qml	incompatible-type	Function without return type annotation returns QVariant

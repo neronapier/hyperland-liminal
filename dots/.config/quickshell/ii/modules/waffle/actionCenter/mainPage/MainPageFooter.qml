@@ -17,6 +17,7 @@ FooterRectangle {
         anchors.left: parent.left
         anchors.leftMargin: 12
 
+        Accessible.name: `${Translation.tr("Battery")}: ${Math.round(Battery.percentage * 100) || 0} %`
         contentItem: Row {
             spacing: 4
 
@@ -46,6 +47,7 @@ FooterRectangle {
             Quickshell.execDetached(["liminal", "settings"]);
         }
 
+        Accessible.name: Translation.tr("Settings")
         contentItem: FluentIcon {
             icon: "settings"
         }

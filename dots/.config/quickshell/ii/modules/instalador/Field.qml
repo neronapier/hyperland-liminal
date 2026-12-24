@@ -8,6 +8,7 @@ import qs.modules.common.widgets
 /** Text field. With `secret`, a button shows what has been typed. */
 TextField {
     id: root
+    Accessible.name: root.placeholderText
 
     property bool secret: false
     property bool shown: false

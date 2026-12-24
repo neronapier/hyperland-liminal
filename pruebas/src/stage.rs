@@ -205,12 +205,20 @@ impl Stage {
         }
         all
     }
-    pub fn click(&self, x: i64, y: i64) {
-        self.sway(&["seat", "-", "cursor", "set", &x.to_string(), &y.to_string()]);
-        wait(120);
-        self.sway(&["seat", "-", "cursor", "press", "button1"]);
-        wait(60);
-        self.sway(&["seat", "-", "cursor", "release", "button1"]);
+    /// Presses the button with one of those names and waits for the page to change. Without a graphics card there is no mouse
+    /// either, so it goes the way of the screen readers.
+    pub fn press(&self, names: &[&str]) -> Res {
+        let reader = access::Reader::new(self)?;
+        let texts = |all: &[access::Item]| all.iter().map(|i| i.name.clone()).collect::<Vec<_>>();
+        let before = reader.items();
+        let button = before.iter().find(|i| i.focusable && names.contains(&i.name.as_str()));
+        let button = button.ok_or_else(|| format!("no está el botón {names:?}"))?;
+        reader.press(button).ok_or_else(|| format!("«{}» no se puede pulsar", button.name))?;
+        if until(6, || texts(&reader.items()) != texts(&before)) {
+            Ok(())
+        } else {
+            Err(format!("«{}» no hace nada", button.name))
+        }
     }
     pub fn picture(&self, to: &Path) -> Res {
         self.output("grim", &[&to.to_string_lossy()]).map(|_| ()).ok_or_else(|| "grim no ha podido hacer la captura".into())

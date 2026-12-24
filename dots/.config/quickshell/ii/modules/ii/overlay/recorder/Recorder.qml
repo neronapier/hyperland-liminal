@@ -64,6 +64,7 @@ StyledOverlayWidget {
             }
 
             RippleButton {
+                Accessible.name: Translation.tr("Open recordings folder")
                 Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
                 Layout.fillWidth: false
                 buttonRadius: height / 2

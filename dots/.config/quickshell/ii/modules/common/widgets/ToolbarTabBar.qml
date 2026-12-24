@@ -93,6 +93,7 @@ Item {
         id: tabBar
         Accessible.ignored: true
         z: -1
+        visible: false
         focusPolicy: Qt.NoFocus
         background: null
         Repeater {

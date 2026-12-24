@@ -91,6 +91,7 @@ Scope { // Scope
                     VerticalButtonGroup {
                         OskControlButton { // Pin button
                             toggled: root.pinned
+                            Accessible.name: Translation.tr("Pin")
                             downAction: () => root.pinned = !root.pinned
                             contentItem: MaterialSymbol {
                                 text: "keep"
@@ -100,6 +101,7 @@ Scope { // Scope
                             }
                         }
                         OskControlButton {
+                            Accessible.name: Translation.tr("Close")
                             onClicked: () => {
                                 oskRoot.hide()
                             }
