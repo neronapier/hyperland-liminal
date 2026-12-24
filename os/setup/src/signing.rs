@@ -91,7 +91,8 @@ pub fn signed() -> bool {
 }
 
 /// After repairing the system mounted in `ROOT`, with its boot partition in its place: signs again its kernels, its menu and its
-/// boot loader, and puts back what is missing. Nothing happens if it does not sign them.
+/// boot loader, and puts this one back if it is missing. With systemd-boot, the copy of `EFI/BOOT` is only signed if it is
+/// there: `bootctl install` goes before. Nothing happens if the system does not sign its startup.
 #[allow(dead_code, reason = "for repairing an installed system")]
 pub fn again() -> Res {
     if signed() { order("again") } else { Ok(()) }
