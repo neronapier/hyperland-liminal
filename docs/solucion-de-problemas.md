@@ -110,6 +110,29 @@ La instalación solo incluye los datos en inglés. Añade los de español:
 sudo pacman -S tesseract-data-spa
 ```
 
+## Liminal OS no arranca con Secure Boot
+
+La placa dice «Access Denied», «Security Violation» o «Invalid signature», o vuelve a sus ajustes:
+
+1. Entra en los ajustes de la placa (`Supr`, `F2` o `F10` al encender) y desactiva **Secure Boot**. No hace falta borrar las claves.
+2. Arranca Liminal OS y abre **Configuración › Firmware › Arranque seguro**.
+3. Pulsa «Firmar otra vez» si aparece, y vuelve a activar Secure Boot en la placa.
+
+Otros casos:
+
+- **«Blake2b hash … does not match»** (Limine) o **«bad signature»** (GRUB): un núcleo o su imagen ha cambiado sin firmarse. Desactivar Secure Boot no basta, porque lo comprueba el propio menú. Elige «Volver a una copia anterior» u otro núcleo, y pulsa «Firmar otra vez». Desde una copia, vuelve a ella en Programas. Si no has sido tú, puede que alguien haya tenido el equipo.
+- **No hay imagen al encender** después de guardar las claves: restablece los ajustes de la placa, con su opción de fábrica o quitándole la pila, y deja Secure Boot desactivado.
+- **La placa no guarda las claves**: tiene que estar en modo de configuración («Setup Mode»). Algunas piden además una contraseña de administrador o elegir «Custom» en lugar de «Standard».
+- **Actualizar la placa borra las claves** en algunos modelos: desactiva Secure Boot, repite los pasos de la página y actívalo.
+- **El USB de instalación no arranca**: no está firmado. Desactiva Secure Boot mientras lo usas.
+
+Desde una terminal:
+
+```bash
+bootctl status                 # «Secure Boot: enabled (user)»
+liminal system secure-boot     # lo que sabe Liminal OS
+```
+
 ## Recuperar la configuración anterior
 
 La copia de la primera instalación está en `~/ii-original-dots-backup`, y las posteriores, en `~/.local/state/hyperland-liminal/backups`. No las hay si usaste `--skip-backup`. Al desinstalar, `liminal uninstall` ofrece recuperar la primera.

@@ -98,7 +98,7 @@ SettingGroup {
         error: root.broken
         icon: "gpp_maybe"
         text: root.broken ? Translation.tr("Part of the startup is not signed and the computer might not start. Sign it before restarting.")
-            : root.active && (root.info?.changed ?? 0) > 0 ? Translation.tr("Something of the startup changed while the computer was off, so it has not been signed. If it was not you, someone may have had the computer.") : ""
+            : root.active && (root.info?.changed ?? 0) > 0 ? Translation.tr("Something of the startup changed while the computer was off. If it was not you, someone may have had the computer. “Sign again” makes it from the installed system.") : ""
         SettingButton {
             enabled: visible && !root.working
             primary: true

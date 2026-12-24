@@ -2492,7 +2492,7 @@
   "The board is waiting for new keys": "The board is waiting for new keys",
   "The board starts any system, also one that someone has changed": "The board starts any system, also one that someone has changed",
   "Part of the startup is not signed and the computer might not start. Sign it before restarting.": "Part of the startup is not signed and the computer might not start. Sign it before restarting.",
-  "Something of the startup changed while the computer was off, so it has not been signed. If it was not you, someone may have had the computer.": "Something of the startup changed while the computer was off, so it has not been signed. If it was not you, someone may have had the computer.",
+  "Something of the startup changed while the computer was off. If it was not you, someone may have had the computer. “Sign again” makes it from the installed system.": "Something of the startup changed while the computer was off. If it was not you, someone may have had the computer. “Sign again” makes it from the installed system.",
   "Signing…": "Signing…",
   "Sign again": "Sign again",
   "Create the keys and sign the startup": "Create the keys and sign the startup",

@@ -9,7 +9,7 @@ Todavía no hay una imagen publicada. Cuando la haya estará en la [web](https:/
 - Un equipo de 64 bits que arranque en **UEFI**. En modo BIOS el USB arranca, pero no se puede instalar.
 - 4 GiB de memoria y un disco con al menos 20 GiB libres; mejor 40 o más.
 - Una memoria USB de 4 GiB. Se borra entera.
-- **Secure Boot desactivado** en la placa: no es compatible, porque Liminal OS no está firmado.
+- **Secure Boot desactivado** en la placa para instalar, porque la imagen no está firmada. Una vez instalado se puede [activar](#arranque-seguro).
 
 ## Preparar el USB
 
@@ -72,9 +72,48 @@ Guarda en el disco lo que hay abierto y apaga el equipo. Viene desactivado: se a
 
 No hace falta tocar el gestor de arranque: systemd anota en una variable de UEFI dónde está la memoria guardada, y la borra al usarla o en el siguiente arranque normal.
 
+## Arranque seguro
+
+Con Secure Boot, la placa solo arranca lo que está firmado. En **Configuración › Firmware › Arranque seguro** se activa con claves propias de tu equipo, paso a paso:
+
+1. **Crear las claves y firmar el arranque.** Instala `sbctl` si falta. El equipo sigue arrancando igual con Secure Boot desactivado.
+2. **Dejar que la placa acepte claves nuevas.** En sus ajustes, la opción suele llamarse «Setup Mode», «Clear Secure Boot keys» o «Delete all keys». Haz antes una foto de esa pantalla.
+3. **Guardar las claves en la placa.** También se guardan las de Microsoft, porque algunas tarjetas gráficas y placas no dan imagen sin ellas, y las del fabricante si la placa las declara.
+4. **Reiniciar.** Si sigue desactivado, actívalo en los ajustes de la placa.
+
+Después no hay que hacer nada: cada cambio de núcleo, de menú, de gestor de arranque o de copia del sistema se firma solo, también el núcleo LTS. Si algo no queda firmado, se avisa antes de reiniciar y la misma página lo firma otra vez. Las claves nuevas dejan vacía la lista de programas prohibidos (dbx); la página de Firmware ofrece la actual.
+
+Para desactivarlo, apaga antes Secure Boot en la placa y pulsa después «Dejar de firmar».
+
+### Qué protege
+
+| Situación | ¿Protege? |
+|:--|:--|
+| Alguien cambia el núcleo, su imagen de inicio o el menú en la partición de arranque | Sí: no arranca |
+| Alguien arranca tu equipo con un USB sin firmar | Sí, si los ajustes de la placa tienen contraseña |
+| Alguien arranca con un USB firmado por Microsoft, como el de otras distribuciones | No: sus claves siguen en la placa |
+| Alguien saca el disco **sin cifrar** | No: puede leerlo, cambiar el sistema y copiar las claves |
+| Un programa con permisos de administrador | No: puede firmar lo que quiera |
+| Alguien repone un arranque antiguo que tú firmaste | No |
+
+Sin [disco cifrado](#disco-cifrado) sirve de poco contra quien tenga el equipo en sus manos. Con el disco cifrado, evita que cambien el programa que te pide la contraseña.
+
+Cómo queda cubierto cada archivo:
+
+- **Limine**: el menú lleva la suma de cada núcleo e imagen; la suma del menú va dentro de Limine, que es lo firmado. Con Secure Boot, Limine no arranca sin ella y no deja editar el menú.
+- **systemd-boot**: núcleo, imagen y opciones van juntos en un solo archivo firmado por entrada. Ocupan el doble en la partición de arranque; si no caben todas, las copias más antiguas no salen en el menú, pero se puede volver a ellas desde Programas.
+- **GRUB**: el menú, el tema y los módulos van dentro del archivo firmado, y cada núcleo e imagen llevan al lado una firma que GRUB comprueba. El menú no se puede editar. Windows no se abre desde él: usa el menú de arranque de la placa.
+
+Los módulos que se compilan en tu equipo, como los de NVIDIA, no necesitan firma: el núcleo de Arch no la exige aunque Secure Boot esté activado. Por lo mismo, hibernar sigue funcionando.
+
+### Por qué claves propias
+
+La otra vía es `shim`, un cargador firmado por Microsoft que acepta después claves añadidas a mano (MOK). El de otra distribución solo confía en las claves de esa distribución: usarlo sería presentarse con su nombre y depender de sus revocaciones. Uno propio pasa por una [revisión pública](https://github.com/rhboot/shim-review) que pide una entidad legal, un certificado de validación extendida, compilaciones reproducibles y responsables de seguridad. Liminal OS no lo tiene, y por eso la imagen de instalación no está firmada.
+
 ## Límites conocidos
 
-- Sin Secure Boot, y sin instalación en modo BIOS.
+- La imagen no arranca con Secure Boot, y no hay instalación en modo BIOS.
+- El arranque seguro del sistema instalado está sin probar en placas físicas: cada una guarda las claves a su manera.
 - Probado en máquinas virtuales. Faltan por probar en equipos físicos las tarjetas NVIDIA, los juegos, la suspensión, la hibernación, el Wi-Fi, el Bluetooth, las impresoras, los escáneres y la actualización del firmware de una placa.
 - En una máquina virtual de QEMU con placa `q35`, hibernar necesita `-action watchdog=none`: si no, su temporizador la reinicia pocos segundos después de volver.
 - Las NVIDIA GTX 750, 900 y 1000 necesitan la serie 580 del controlador, que Arch ya no tiene. Está preparada en el repositorio de Liminal OS, que aún no está publicado: hasta entonces usan el controlador libre, más lento, y el instalador y Configuración › Juegos lo dicen. Las anteriores solo tienen el libre.

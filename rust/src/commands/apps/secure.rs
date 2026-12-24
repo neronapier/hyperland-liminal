@@ -1064,7 +1064,14 @@ fn again() -> Res {
     if changed.as_object().is_some_and(|all| all.keys().any(usual)) || !kernel::whole() {
         kernel::remake()?;
     }
-    seal()
+    seal()?;
+    // What goes on as someone left it is still told, and is still not signed.
+    if let Some(Value::Object(mut all)) = read_json(Path::new(CHANGED)) {
+        all.retain(|path, hash| b2(Path::new(path)).is_ok_and(|now| *hash == now));
+        write(Path::new(CHANGED), Value::from(all).to_string())?;
+        publish(None);
+    }
+    Ok(())
 }
 
 /// Gives the firmware the keys of this computer and those of Microsoft, without which some graphics cards show nothing.
