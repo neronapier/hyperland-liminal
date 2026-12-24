@@ -11,6 +11,10 @@ use lb_page::{
     wire::Blob,
 };
 use lb_shell::{child, link, sandbox};
+use rustix::{
+    cmsg_space,
+    net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg},
+};
 use std::{
     fs::File,
     io::{self, BufRead, BufReader, Read, Write},
@@ -448,6 +452,32 @@ fn hostile() -> ExitCode {
                 let _ = t.socket.write_all(&(400u32 << 20).to_le_bytes());
                 let _ = t.socket.write_all(&[7; 1 << 20]);
             }
+            "/encoge" => {
+                // It says that it has drawn, and takes the memory away.
+                let _ = rustix::fs::ftruncate(io::stdout(), 0);
+                t.send(&ToShell::Frame {
+                    width: 100,
+                    height: 100,
+                    damage: vec![(0, (0, (100, 100)))],
+                });
+            }
+            "/regala" => {
+                // Open files that nobody asked for, for the main process to run out of them.
+                for _ in 0..2000 {
+                    let mut room = [std::mem::MaybeUninit::uninit(); cmsg_space!(ScmRights(3))];
+                    let mut with = SendAncillaryBuffer::new(&mut room);
+                    let (a, b, c) = (io::stdin(), io::stdout(), io::stderr());
+                    let fds = [a.as_fd(), b.as_fd(), c.as_fd()];
+                    with.push(SendAncillaryMessage::ScmRights(&fds));
+                    let title = "regalo".into();
+                    let body = link::packed(t.slot, &ToShell::Title { title });
+                    let mut m = vec![];
+                    let _ = link::write_encoded(&mut m, &body);
+                    let part = [io::IoSlice::new(&m)];
+                    let _ = sendmsg(&t.socket, &part, &mut with, SendFlags::NOSIGNAL);
+                }
+                t.say("FIN");
+            }
             "/miente" => {
                 for (width, height) in [(1 << 14, 1 << 14), (100, 100), (u32::MAX, 1)] {
                     let damage = vec![(0, (0, (width as i32, height as i32)))];
@@ -589,7 +619,7 @@ fn main() -> ExitCode {
     assert_eq!(tab.guest_processes().len(), 1);
 
     // What is not the protocol closes the page, and only that one.
-    for path in ["basura", "miente", "enorme", "inunda"] {
+    for path in ["basura", "miente", "encoge", "enorme", "inunda", "regala"] {
         let mut w = window(path);
         open(&mut w, "nada");
         w.until("la primera", |a| a.tab().unwrap().process().is_some());
@@ -600,8 +630,14 @@ fn main() -> ExitCode {
         }
         let crashed = w.app.tab().unwrap().crashed;
         println!("{path}: se cerró: {crashed}");
-        assert_eq!(crashed, path != "inunda", "{path}");
+        assert_eq!(crashed, !matches!(path, "inunda" | "regala"), "{path}");
         assert!(!w.app.tabs[0].crashed, "{path}");
+        if path == "regala" {
+            wait(&mut w, "FIN");
+            let open = std::fs::read_dir("/proc/self/fd").unwrap().count();
+            println!("archivos abiertos del principal: {open}");
+            assert!(open < 200, "{open}");
+        }
     }
     let status = std::fs::read_to_string("/proc/self/status").unwrap();
     let peak = status.lines().find(|l| l.starts_with("VmHWM")).unwrap();
