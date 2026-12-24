@@ -1,0 +1,12 @@
+<!DOCTYPE html><meta charset="utf-8">
+<style>
+body { margin: 0; font: 16px/20px sans-serif }
+div { width: 60px; height: 40px; margin: 10px; background: #264 }
+.none { mask: linear-gradient(#000, #000) 0 0 / 30px 20px no-repeat; }
+.whole { mask: linear-gradient(#000, #000); mask-clip: no-clip; outline: 4px solid #a30 }
+.color { background: image(#07c) }
+.mixed { background: cross-fade(image(#f00) 50%, image(#00f) 50%) }
+.edge { overflow: clip; overflow-clip-margin: 5px }
+.edge i { display: block; width: 100px; height: 100px; background: #b80 }
+</style>
+<div class=none></div><div class=whole></div><div class=color></div><div class=mixed></div><div class=edge><i></i></div>

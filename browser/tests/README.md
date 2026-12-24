@@ -69,11 +69,11 @@ cargo run --release -p lb-layout --example reftests -- tests/externas/wpt --fall
 cargo test -p lb-layout --test reftests   # Las propias, en crates/layout/tests/pages: van siempre
 ```
 
-Resultado del 24 de diciembre de 2026: **11477 de 15023 (76,4 %)**; CSS2, 5433 de 5942. `css-flexbox` 92,3 %, `CSS2` 91,4 %, `css-lists` 88,5 %, `css-transforms` 86,9 %, `css-backgrounds` 84,5 %, `css-grid` 84,4 %, `css-position` 80,8 %, `css-sizing` 78,1 %, `css-align` 69,7 %, `css-tables` 69,0 %, `svg` 66,4 %, `css-ui` 65,8 %, `css-text` 64,4 %, `css-pseudo` 64,0 %, `css-masking` 63,9 %, `css-images` 62,9 %, `css-display` 61,8 %, `css-text-decor` 61,4 %, `compositing` 59,6 %, `css-multicol` 58,6 %, `css-content` 55,2 %, `css-overflow` 51,5 %, `filter-effects` 45,2 %, `css-borders` 35,1 %, `css-inline` 20,8 %, `css-box` 5,1 %, `css-gaps` 4,3 %.
+Resultado del 24 de diciembre de 2026: **11760 de 15023 (78,3 %)**; CSS2, 5438 de 5942. `css-flexbox` 92,3 %, `CSS2` 91,5 %, `css-lists` 90,4 %, `css-transforms` 87,4 %, `css-images` 87,2 %, `css-grid` 85,5 %, `css-backgrounds` 84,7 %, `css-ui` 82,9 %, `css-position` 80,8 %, `css-sizing` 79,6 %, `css-masking` 71,3 %, `css-content` 70,7 %, `css-tables` 69,8 %, `css-align` 69,7 %, `svg` 66,4 %, `css-text` 65,2 %, `css-pseudo` 64,0 %, `css-text-decor` 63,7 %, `css-display` 61,8 %, `filter-effects` 60,5 %, `compositing` 59,6 %, `css-multicol` 58,6 %, `css-overflow` 54,1 %, `css-borders` 35,9 %, `css-inline` 20,8 %, `css-box` 5,1 %, `css-gaps` 4,3 %.
 
-Con `LETRA_FIJA=carpeta:Familia` el corredor usa esa familia como `monospace`. Varias pruebas la necesitan de ancho fijo de verdad: con JetBrains Mono, `css-text` da 68,1 % y `css-overflow` 54,1 %, y `css-text-decor` baja a 44,4 % porque su letra cambia dónde quedan las marcas de énfasis.
+Con `LETRA_FIJA=carpeta:Familia` el corredor usa esa familia como `monospace`. Varias pruebas la necesitan de ancho fijo de verdad: con JetBrains Mono, `css-text` da 68,9 % y `css-overflow` 56,7 %.
 
-`--cambios` comprueba que recomponer solo lo que cambia da lo mismo que componer la página entera: 4507 de 4507 en las diez carpetas de composición.
+`--cambios` comprueba que recomponer y repintar solo lo que cambia da lo mismo que dibujar la página entera: 4022 de 4022 en diez carpetas (filtros, máscaras, `svg`, mezclas, fondos, desbordes, transformaciones, tablas, flex y posición).
 
 Fuera, sin contar: 2999 con JavaScript, 1045 grid-lanes, 619 escritura vertical, 58 impresión, 32 flex-wrap: balance, 32 sin referencia o ilegible, 1 MathML. Lo que no se admite todavía cuenta como fallo, y en algunas carpetas es casi todo: `line-clamp` nuevo en `css-overflow`, `margin-trim` en `css-box`, `text-box-trim` e `initial-letter` en `css-inline`, líneas entre huecos en `css-gaps`.
 
