@@ -4,6 +4,8 @@ mod accounts;
 mod cards;
 mod cli;
 mod commands;
+#[allow(dead_code, reason = "shared with the installer")]
+mod country;
 mod graphics;
 #[allow(dead_code, reason = "part of it is only for liminal-admin")]
 mod hibernation;

@@ -1,322 +1,120 @@
 import QtQuick
 import QtQuick.Layouts
-import Qt5Compat.GraphicalEffects
 import Quickshell
-import Quickshell.Io
-import qs.services
+import Quickshell.Widgets
 import qs.modules.common
 import qs.modules.common.widgets
-import qs.modules.common.functions
+import qs.modules.settings.system
+import qs.services
 
-ContentPage {
+SettingPage {
     id: root
-    forceWidth: true
+    title: Translation.tr("Appearance")
 
-    component SmallLightDarkPreferenceButton: RippleButton {
-        id: smallLightDarkPreferenceButton
-        Accessible.name: smallLightDarkPreferenceButton.dark ? Translation.tr("Dark") : Translation.tr("Light")
-        Accessible.role: Accessible.RadioButton
-        required property bool dark
-        property color colText: toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer2
-        padding: 5
+    component Mode: SettingButton {
+        property bool dark: false
         Layout.fillWidth: true
-        toggled: Appearance.m3colors.darkmode === dark
-        colBackground: Appearance.colors.colLayer2
-        onClicked: {
-            Quickshell.execDetached(["liminal", "wallpaper", "--mode", dark ? "dark" : "light", "--noswitch"]);
-        }
-        contentItem: Item {
-            anchors.centerIn: parent
-            ColumnLayout {
-                anchors.centerIn: parent
-                spacing: 0
-                MaterialSymbol {
-                    Layout.alignment: Qt.AlignHCenter
-                    iconSize: 30
-                    text: dark ? "dark_mode" : "light_mode"
-                    color: smallLightDarkPreferenceButton.colText
-                }
-                StyledText {
-                    Layout.alignment: Qt.AlignHCenter
-                    text: dark ? Translation.tr("Dark") : Translation.tr("Light")
-                    font.pixelSize: Appearance.font.pixelSize.smaller
-                    color: smallLightDarkPreferenceButton.colText
-                }
-            }
-        }
+        Layout.preferredWidth: 1
+        implicitHeight: 48
+        buttonRadius: Appearance.rounding.small
+        primary: Appearance.m3colors.darkmode === dark
+        symbol: dark ? "dark_mode" : "light_mode"
+        buttonText: dark ? Translation.tr("Dark") : Translation.tr("Light")
+        Accessible.role: Accessible.RadioButton
+        Accessible.checkable: true
+        Accessible.checked: primary
+        onClicked: Quickshell.execDetached(["liminal", "wallpaper", "--mode", dark ? "dark" : "light", "--noswitch"])
     }
 
-    // Wallpaper selection
-    ContentSection {
-        icon: "format_paint"
-        title: Translation.tr("Wallpaper & Colors")
-        Layout.fillWidth: true
-
+    SettingGroup {
+        section: "wallpaper"
+        ClippingRectangle {
+            Layout.fillWidth: true
+            implicitHeight: 210
+            radius: Appearance.rounding.small
+            color: Appearance.colors.colSurfaceContainerLow
+            StyledImage {
+                readonly property string path: Config.options.background.wallpaperPath
+                anchors.fill: parent
+                fillMode: Image.PreserveAspectCrop
+                cache: false
+                // Of a video, one of its pictures
+                source: /\.(jpe?g|png|webp|avif|bmp|gif|svg|jxl|tiff?)$/i.test(path) ? path : Config.options.background.thumbnailPath
+            }
+        }
         RowLayout {
             Layout.fillWidth: true
-
-            Item {
-                implicitWidth: 340
-                implicitHeight: 200
-                
-                StyledImage {
-                    id: wallpaperPreview
-                    anchors.fill: parent
-                    fillMode: Image.PreserveAspectCrop
-                    source: Config.options.background.wallpaperPath
-                    cache: false
-                    layer.enabled: true
-                    layer.effect: OpacityMask {
-                        maskSource: Rectangle {
-                            width: 360
-                            height: 200
-                            radius: Appearance.rounding.normal
-                        }
-                    }
-                }
-            }
-
-            ColumnLayout {
-                RippleButtonWithIcon {
-                    Layout.fillWidth: true
-                    materialIcon: "wallpaper"
-                    StyledToolTip {
-                        text: Translation.tr("Pick wallpaper image on your system")
-                    }
-                    onClicked: {
-                        Quickshell.execDetached(["liminal", "wallpaper"]);
-                    }
-                    mainContentComponent: Component {
-                        RowLayout {
-                            spacing: 10
-                            StyledText {
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                text: Translation.tr("Choose file")
-                                color: Appearance.colors.colOnSecondaryContainer
-                            }
-                            RowLayout {
-                                visible: root.width >= 600
-                                spacing: 3
-                                KeyboardKey {
-                                    key: "Ctrl"
-                                }
-                                KeyboardKey {
-                                    key: Config.options.cheatsheet.superKey ?? "󰖳"
-                                }
-                                StyledText {
-                                    Layout.alignment: Qt.AlignVCenter
-                                    text: "+"
-                                }
-                                KeyboardKey {
-                                    key: "T"
-                                }
-                            }
-                        }
-                    }
-                }
-                RowLayout {
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    uniformCellSizes: true
-
-                    SmallLightDarkPreferenceButton {
-                        Layout.fillHeight: true
-                        dark: false
-                    }
-                    SmallLightDarkPreferenceButton {
-                        Layout.fillHeight: true
-                        dark: true
-                    }
-                }
+            Layout.topMargin: 4
+            Layout.bottomMargin: 4
+            spacing: 4
+            Mode {}
+            Mode { dark: true }
+        }
+        SettingRow {
+            icon: "wallpaper"
+            title: Translation.tr("Wallpaper")
+            subtitle: Translation.tr("Also with Ctrl + Super + T")
+            SettingButton {
+                buttonText: Translation.tr("Change…")
+                Accessible.name: Translation.tr("Change wallpaper")
+                onClicked: Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("shell.qml"), "ipc", "call", "wallpaperSelector", "toggle"])
             }
         }
+    }
 
-        ConfigSelectionArray {
-            currentValue: Config.options.appearance.palette.type
-            onSelected: newValue => {
-                Config.options.appearance.palette.type = newValue;
-                Quickshell.execDetached(["liminal", "wallpaper", "--noswitch"]);
-            }
+    SettingGroup {
+        section: "colors"
+        title: Translation.tr("Colors")
+        SettingChoice {
+            icon: "palette"
+            title: Translation.tr("Color style")
+            subtitle: Translation.tr("How the colors are taken from the wallpaper")
+            value: Config.options.appearance.palette.type
             options: [
-                {
-                    "value": "auto",
-                    "displayName": Translation.tr("Auto")
-                },
-                {
-                    "value": "scheme-content",
-                    "displayName": Translation.tr("Content")
-                },
-                {
-                    "value": "scheme-expressive",
-                    "displayName": Translation.tr("Expressive")
-                },
-                {
-                    "value": "scheme-fidelity",
-                    "displayName": Translation.tr("Fidelity")
-                },
-                {
-                    "value": "scheme-fruit-salad",
-                    "displayName": Translation.tr("Fruit Salad")
-                },
-                {
-                    "value": "scheme-monochrome",
-                    "displayName": Translation.tr("Monochrome")
-                },
-                {
-                    "value": "scheme-neutral",
-                    "displayName": Translation.tr("Neutral")
-                },
-                {
-                    "value": "scheme-rainbow",
-                    "displayName": Translation.tr("Rainbow")
-                },
-                {
-                    "value": "scheme-tonal-spot",
-                    "displayName": Translation.tr("Tonal Spot")
-                }
+                { value: "auto", name: Translation.tr("Automatic") },
+                { value: "scheme-tonal-spot", name: Translation.tr("Tonal Spot") },
+                { value: "scheme-neutral", name: Translation.tr("Neutral") },
+                { value: "scheme-monochrome", name: Translation.tr("Monochrome") },
+                { value: "scheme-content", name: Translation.tr("Content") },
+                { value: "scheme-fidelity", name: Translation.tr("Fidelity") },
+                { value: "scheme-expressive", name: Translation.tr("Expressive") },
+                { value: "scheme-rainbow", name: Translation.tr("Rainbow") },
+                { value: "scheme-fruit-salad", name: Translation.tr("Fruit Salad") }
             ]
-        }
-
-        ConfigSwitch {
-            buttonIcon: "ev_shadow"
-            text: Translation.tr("Transparency")
-            checked: Config.options.appearance.transparency.enable
-            onCheckedChanged: {
-                Config.options.appearance.transparency.enable = checked;
+            onPicked: value => {
+                Config.options.appearance.palette.type = value;
+                recolor.restart();
             }
-        }
-    }
-
-    ContentSection {
-        icon: "screenshot_monitor"
-        title: Translation.tr("Bar & screen")
-
-        ConfigRow {
-            ContentSubsection {
-                title: Translation.tr("Bar position")
-                ConfigSelectionArray {
-                    currentValue: (Config.options.bar.bottom ? 1 : 0) | (Config.options.bar.vertical ? 2 : 0)
-                    onSelected: newValue => {
-                        Config.options.bar.bottom = (newValue & 1) !== 0;
-                        Config.options.bar.vertical = (newValue & 2) !== 0;
-                    }
-                    options: [
-                        {
-                            displayName: Translation.tr("Top"),
-                            icon: "arrow_upward",
-                            value: 0 // bottom: false, vertical: false
-                        },
-                        {
-                            displayName: Translation.tr("Left"),
-                            icon: "arrow_back",
-                            value: 2 // bottom: false, vertical: true
-                        },
-                        {
-                            displayName: Translation.tr("Bottom"),
-                            icon: "arrow_downward",
-                            value: 1 // bottom: true, vertical: false
-                        },
-                        {
-                            displayName: Translation.tr("Right"),
-                            icon: "arrow_forward",
-                            value: 3 // bottom: true, vertical: true
-                        }
-                    ]
-                }
-            }
-            ContentSubsection {
-                title: Translation.tr("Bar style")
-
-                ConfigSelectionArray {
-                    currentValue: Config.options.bar.cornerStyle
-                    onSelected: newValue => {
-                        Config.options.bar.cornerStyle = newValue; // Update local copy
-                    }
-                    options: [
-                        {
-                            displayName: Translation.tr("Hug"),
-                            icon: "line_curve",
-                            value: 0
-                        },
-                        {
-                            displayName: Translation.tr("Float"),
-                            icon: "page_header",
-                            value: 1
-                        },
-                        {
-                            displayName: Translation.tr("Rect"),
-                            icon: "toolbar",
-                            value: 2
-                        }
-                    ]
-                }
-            }
-        }
-
-        ConfigRow {
-            ContentSubsection {
-                title: Translation.tr("Screen round corner")
-
-                ConfigSelectionArray {
-                    currentValue: Config.options.appearance.fakeScreenRounding
-                    onSelected: newValue => {
-                        Config.options.appearance.fakeScreenRounding = newValue;
-                    }
-                    options: [
-                        {
-                            displayName: Translation.tr("No"),
-                            icon: "close",
-                            value: 0
-                        },
-                        {
-                            displayName: Translation.tr("Yes"),
-                            icon: "check",
-                            value: 1
-                        },
-                        {
-                            displayName: Translation.tr("When not fullscreen"),
-                            icon: "fullscreen_exit",
-                            value: 2
-                        }
-                    ]
-                }
-            }
-            
-        }
-    }
-
-    NoticeBox {
-        Layout.fillWidth: true
-        text: Translation.tr("There are more options in the file %1").arg(Directories.shellConfigPath)
-
-        Item {
-            Layout.fillWidth: true
-        }
-        RippleButtonWithIcon {
-            id: copyPathButton
-            property bool justCopied: false
-            Layout.fillWidth: false
-            buttonRadius: Appearance.rounding.small
-            materialIcon: justCopied ? "check" : "content_copy"
-            mainText: justCopied ? Translation.tr("Path copied") : Translation.tr("Copy path")
-            onClicked: {
-                copyPathButton.justCopied = true
-                Quickshell.clipboardText = FileUtils.trimFileProtocol(`${Directories.config}/illogical-impulse/config.json`);
-                revertTextTimer.restart();
-            }
-            colContent: Appearance.colors.colOnPrimaryContainer
-            colBackground: ColorUtils.transparentize(Appearance.colors.colPrimaryContainer)
-            colBackgroundHover: Appearance.colors.colPrimaryContainerHover
-            colRipple: Appearance.colors.colPrimaryContainerActive
-
+            // Once the choice is in the file, which is where it is read from
             Timer {
-                id: revertTextTimer
-                interval: 1500
-                onTriggered: {
-                    copyPathButton.justCopied = false
-                }
+                id: recolor
+                interval: 200
+                onTriggered: Quickshell.execDetached(["liminal", "wallpaper", "--noswitch"])
             }
+        }
+        SettingSwitch {
+            icon: "ev_shadow"
+            title: Translation.tr("Transparency")
+            subtitle: Translation.tr("The wallpaper can be guessed behind the bar and the panels")
+            checked: Config.options.appearance.transparency.enable
+            onChanged: on => Config.options.appearance.transparency.enable = on
+        }
+    }
+
+    SettingGroup {
+        section: "screen"
+        title: Translation.tr("Screen")
+        SettingChoice {
+            icon: "rounded_corner"
+            title: Translation.tr("Round the corners of the screen")
+            choiceWidth: 270
+            value: Config.options.appearance.fakeScreenRounding
+            options: [
+                { value: 0, name: Translation.tr("Never") },
+                { value: 1, name: Translation.tr("Always") },
+                { value: 2, name: Translation.tr("When not fullscreen") }
+            ]
+            onPicked: value => Config.options.appearance.fakeScreenRounding = value
         }
     }
 }

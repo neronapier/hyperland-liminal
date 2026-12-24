@@ -36,6 +36,7 @@ SettingRow {
 
     StyledSwitch {
         id: control
+        opacity: root.enabled ? 1 : 0.5
         checked: root.shown
         activeFocusOnTab: true
         Accessible.name: root.title

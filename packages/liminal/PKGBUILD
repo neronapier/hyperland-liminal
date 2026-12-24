@@ -105,6 +105,10 @@ package() {
   ln -s /usr/share/fontconfig/conf.default/60-liminal-nerd-font.conf "$pkgdir/etc/fonts/conf.d/"
   install -Dm644 "$_repo/packages/liminal/liminal-copies.service" -t "$pkgdir/usr/lib/systemd/system/"
   install -Dm644 "$_repo/packages/liminal/hibernate.conf" "$pkgdir/usr/lib/systemd/system/systemd-hibernate.service.d/liminal.conf"
+  local s
+  for s in suspend-then-hibernate hybrid-sleep; do
+    install -Dm644 "$_repo/packages/liminal/sleep.conf" "$pkgdir/usr/lib/systemd/system/systemd-$s.service.d/liminal.conf"
+  done
   install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
   ln -s ../liminal-copies.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
   install -Dm644 "$_repo/packages/liminal/liminal-graphics.service" -t "$pkgdir/usr/lib/systemd/system/"

@@ -163,4 +163,6 @@ cargo run -- uso 240      # cuatro horas de uso, con la memoria anotada cada tre
 
 Las tres últimas cambian ajustes y abren programas: solo funcionan en un contenedor o una máquina virtual de Arch, con los paquetes que instala el trabajo `interfaz` de `.github/workflows/ci.yml`. Si un aviso o una captura cambia a propósito, `--aceptar` guarda lo nuevo. Con poca memoria, `UMBRA_A_LA_VEZ=1`; en un equipo lento, `UMBRA_ESPERA=2`.
 
+`liminal system check` comprueba el equipo y guarda lo que encuentra en `~/.local/state/liminal/check.json`, para seguir tras suspender o reiniciar. `LIMINAL_CHECK_FACTS=archivo.json` sustituye lo que ve por lo que diga ese archivo, con las claves de `facts` (`graphics`, `wifi`, `sound`…) y además `live`, `virtual`, `errors` y `after`: así se prueban fallos y equipos que no se tienen.
+
 `LIMINAL_SHARE` cambia la carpeta `/usr/share/hyperland-liminal`, y `LIMINAL_GEMINI_URL`, el servidor de Gemini, para hacer pruebas.

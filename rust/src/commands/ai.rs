@@ -191,14 +191,14 @@ fn translate(a: Args) -> Res<i32> {
     }
     let result = translate_to(locale, &pick(a.arg(1), "GEMINI_MODEL", MODEL));
     match &result {
-        Ok(file) => say("Translation complete", &format!("Enjoy! In case you wanna refine it, the file is in {file}")),
-        Err(e) => say("Translation failed", e),
+        Ok(file) => say(&tr("Translation complete"), &tr("Its texts can be corrected in %1").replace("%1", file)),
+        Err(e) => say(&tr("The translation did not work"), &capital(e)),
     }
     result.map(|_| 0)
 }
 
 fn say(title: &str, body: &str) {
-    quiet("notify-send", &["-a", "Shell", "--", title, body]);
+    quiet("notify-send", &["-a", "Umbra", "--", title, body]);
 }
 
 /// Only the texts that were asked for, and with the same gaps to fill (`%1`). The rest stay in the original language.
@@ -218,10 +218,7 @@ fn translate_to(locale: &str, model: &str) -> Res<String> {
          (e.g. \"discharging\" refers to the battery status).\n```\n{}\n```\n",
         content.trim_end()
     );
-    say(
-        "Translation started",
-        "Will take 2 minutes, and you'll be notified when it's done, so feel free to do something else in the meantime.",
-    );
+    say(&tr("Translation in progress"), &tr("It takes about two minutes. Another notification will tell when it is done."));
     let body = json!({
         "contents": [{ "parts": [{ "text": prompt }] }],
         "generationConfig": { "temperature": 0, "responseMimeType": "application/json" }

@@ -24,6 +24,8 @@ const ENABLED: &str = "etc/systemd/system/swap.target.wants/var-lib-liminal-swap
 /// left to prepare the image, and the kernel gives up hibernating. It is sorted after the general settings.
 pub const ZRAM: &str = "etc/systemd/zram-generator.conf.d/60-liminal-hibernacion.conf";
 pub const ZRAM_SIZE: &str = "[zram0]\nzram-size = min(ram / 2, 8192)\n";
+/// How long a suspended computer waits before hibernating, for `systemd-sleep`. Without the file, it does not.
+pub const AFTER: &str = "/etc/systemd/sleep.conf.d/60-liminal.conf";
 /// Held by whoever is changing this.
 pub const LOCK: &str = "/run/liminal/hibernation.lock";
 /// What has to be left free: a disk without room stops the updates, and Btrfs works badly.
@@ -154,6 +156,19 @@ pub fn configured(root: &Path) -> bool {
     root.join(ENABLED).is_symlink()
 }
 
+/// Minutes suspended before hibernating.
+pub fn after() -> Option<u32> {
+    minutes(&fs::read_to_string(AFTER).unwrap_or_default())
+}
+
+fn minutes(text: &str) -> Option<u32> {
+    text.lines().find_map(|l| l.trim().strip_prefix("HibernateDelaySec=")?.strip_suffix("min")?.parse().ok())
+}
+
+pub fn after_text(minutes: u32) -> String {
+    format!("[Sleep]\nHibernateDelaySec={minutes}min\n")
+}
+
 /// Removes the settings that only make sense while it is on.
 pub fn sweep_settings(system: &Path) {
     if !configured(system) {
@@ -211,6 +226,12 @@ mod tests {
         sweep_settings(&root);
         assert!(!files.iter().any(|f| f.exists()));
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn time_before_hibernating() {
+        assert_eq!(minutes(&after_text(120)), Some(120));
+        assert_eq!((minutes(""), minutes("[Sleep]\n#HibernateDelaySec=2h\n")), (None, None));
     }
 
     #[test]

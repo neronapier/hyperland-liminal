@@ -94,7 +94,8 @@ for i in 1 2 3; do
 done
 usb1=$base/usb1 usb2=$base/usb2
 pacman -R --noconfirm ensayo-liminal liminal-keyring >/dev/null 2>&1 || true
-rm -f /etc/pacman.d/liminal-mirrorlist
+rm -f /etc/pacman.d/liminal-mirrorlist /var/lib/pacman/sync/liminal.db*
+sed -i '/^\[liminal\]$/,/^$/d' /etc/pacman.conf # Lo añade liminal-keyring al instalarse
 gpg --homedir /etc/pacman.d/gnupg --with-colons --list-keys '=Liminal OS (paquetes)' 2>/dev/null | awk -F: '$1 == "pub" {k = 1} $1 == "fpr" && k {print $10; k = 0}' |
   while read -r old; do pacman-key --delete "$old" >/dev/null 2>&1; done || true
 printf '%s\n' '[options]' 'Architecture = auto' 'SigLevel = Required DatabaseOptional' 'LocalFileSigLevel = Optional' \
@@ -198,6 +199,7 @@ must "pasada la fecha antigua (62 meses) todo sigue" update
 [[ $(installed) == 5-1 ]]
 old_client
 cannot "un equipo que no se actualizó en todo ese tiempo la rechaza" update; said expired
+rm -f /var/lib/pacman/sync/liminal.db* # Con una lista rechazada, pacman no instala nada
 must "se arregla instalando a mano el liminal-keyring nuevo" pacman -U --noconfirm "$repo"/packages/dist/liminal-keyring-*.pkg.tar.zst
 must "y vuelve a actualizarse" update
 

@@ -109,7 +109,9 @@ SettingPage {
 3. **Una línea en `SettingsIndex.qml`**, en «Sistema»: `id` (el de `liminal settings <id>`), icono de Material Symbols, nombre, archivo, `words` (otras palabras con las que se busca) y `entries` (cada ajuste y el `section` de su grupo).
 4. **Los textos** en `translations/es_MX.json` y `en_US.json`.
 
-Las piezas están en esa misma carpeta: `SettingRow`, `SettingSwitch`, `SettingChoice` (lista corta), `SettingPicker` (lista larga con buscador), `SettingRadio`, `SettingSlider`, `SettingField`, `SettingButton`, `SettingDialog` y `SettingNotice`. Ya resuelven el teclado, el foco, los colores y los errores.
+Las piezas están en esa misma carpeta: `SettingRow`, `SettingSwitch`, `SettingChoice` (lista corta), `SettingPicker` (lista larga con buscador), `SettingRadio`, `SettingSlider`, `SettingText` (algo que se escribe y se guarda al momento), `SettingField`, `SettingButton`, `SettingDialog`, `FontPicker` y `SettingNotice`. Ya resuelven el teclado, el foco, los colores y los errores. Si un grupo se oculta, el que lo hace aparecer lleva su `section` en `leadsTo`: el buscador conduce a él mientras tanto.
+
+Las páginas de «Personalización» están en `modules/settings/`, usan las mismas piezas y guardan en `Config.options`. Lo que casi nadie necesita va en «Avanzado». Una prueba comprueba que el buscador encuentra cada opción.
 
 **Permisos.** Primero, el servicio del sistema que ya lo haga por D-Bus (`util/bus.rs`): pide permiso él mismo. Si no hay ninguno, una orden nueva y cerrada en `rust/src/bin/liminal-admin.rs`, que valida lo que recibe, y su acción en `packages/liminal/os.liminal.policy`. Nunca `sudo`, ni una orden que ejecute lo que le digan. Si se niega el permiso, `liminal` sale con el código 126 y la página lo dice sin tratarlo como un fallo.
 

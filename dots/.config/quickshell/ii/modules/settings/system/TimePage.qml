@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import Quickshell
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.common.functions
 import qs.services
 
 SettingPage {
@@ -33,6 +34,8 @@ SettingPage {
     function setTwelveHours(on: bool) {
         Config.options.time.format = on ? "h:mm ap" : "hh:mm";
         Quickshell.execDetached(["gsettings", "set", "org.gnome.desktop.interface", "clock-format", on ? "12h" : "24h"]);
+        // Hyprlock, for those who lock with it, has its own
+        Quickshell.execDetached(["sed", "-i", on ? "s/\\$TIME\\b/$TIME12/" : "s/\\$TIME12\\b/$TIME/", `${FileUtils.trimFileProtocol(Directories.config)}/hypr/hyprlock.conf`]);
     }
 
     Component.onCompleted: refresh()

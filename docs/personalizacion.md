@@ -161,14 +161,14 @@ También se cargan `~/.config/hypr/monitors.lua` y `workspaces.lua`, si existen.
 
 | Ajuste | Finalidad |
 |:--|:--|
-| `cm_auto_hdr = 0` | Evitar que la salida cambie a HDR al pasar a pantalla completa |
-| `send_content_type = false` | Evitar que el monitor cambie de modo de imagen al reproducir vídeo |
 | `render_unfocused` para `steam_app*` y `gamescope` | Que los juegos sigan dibujando en espacios de trabajo ocultos |
 | `render_unfocused_fps = 30` | Limitar a 30 FPS esas ventanas ocultas |
 | `not_shown_fifo_lock = 1` | Respetar `render_unfocused` en ventanas que no se ven |
 
 Además, `hyprland/games.lua` reconoce los juegos por su ventana o por la variable `SteamGameId`: les quita animaciones, sombras y desenfoque, impide que se apague la pantalla mientras están a pantalla completa y los registra en GameMode.
 
-Los juegos ocultos seguirán usando la GPU. Si usas HDR automático, cambia `cm_auto_hdr`.
+Los juegos ocultos seguirán usando la GPU.
+
+La salida no cambia a HDR al pasar a pantalla completa (`cm_auto_hdr = 0`, en `hyprland/general.lua`), porque algunas pantallas HDMI se quedan en negro. Se enciende en Configuración › Pantallas, si la pantalla admite HDR. Tampoco se avisa al monitor de que hay un vídeo (`send_content_type = false`), para que no cambie su modo de imagen.
 
 **Si ya tenías `~/.config/hypr/custom`, la instalación no copia estos ajustes.** Cópialos a mano desde `/usr/share/hyperland-liminal/dots/.config/hypr/custom/` si los quieres.
