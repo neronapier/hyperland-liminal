@@ -225,3 +225,4 @@ el disco es de solo lectura = the disk is read-only
 el informe está vacío = the report is empty
 ya hay demasiados informes en esa carpeta = there are already too many reports in that folder
 %1: %2 = %1: %2
+has arrancado con otro núcleo: para hibernar, reinicia con el de siempre = you have started with another kernel: to hibernate, restart with the usual one

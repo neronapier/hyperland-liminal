@@ -188,7 +188,7 @@ fn unsafe_now() -> Option<&'static str> {
         return Some("copy");
     }
     if !hibernation::same_kernel() {
-        return Some("restart");
+        return Some(if crate::commands::apps::other_kernel() { "other" } else { "restart" });
     }
     (!hibernation::zram_leaves_room()).then_some("pending")
 }
@@ -202,6 +202,7 @@ pub fn go(safe: bool, check: bool) -> Res<i32> {
     let why = match unsafe_now() {
         Some("copy") => "esta es una copia del sistema, o acabas de volver a una: reinicia antes de hibernar",
         Some("pending") => "falta reiniciar el equipo para terminar de activar la hibernación",
+        Some("other") => "has arrancado con otro núcleo: para hibernar, reinicia con el de siempre",
         Some(_) => "el núcleo del sistema se ha actualizado: reinicia antes de hibernar",
         None if safe => return Ok(0),
         None if can(&Bus::system()?.object("org.freedesktop.login1", "/org/freedesktop/login1")) => "",

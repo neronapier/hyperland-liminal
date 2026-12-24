@@ -423,7 +423,7 @@ impl Menu {
         put(
             "etc/default/grub",
             &format!(
-                "# Tras cambiar algo: grub-mkconfig -o /boot/grub/grub.cfg\nGRUB_DEFAULT=0\nGRUB_TIMEOUT={}\nGRUB_TIMEOUT_STYLE=menu\nGRUB_DISTRIBUTOR=\"{NAME}\"\nGRUB_CMDLINE_LINUX_DEFAULT=\"{}\"\nGRUB_CMDLINE_LINUX=\"{}\"\nGRUB_PRELOAD_MODULES=\"part_gpt part_msdos\"\nGRUB_TERMINAL_INPUT=console\nGRUB_TERMINAL_OUTPUT=gfxterm\nGRUB_GFXMODE=auto\nGRUB_GFXPAYLOAD_LINUX=keep\nGRUB_DISABLE_RECOVERY=true\nGRUB_DISABLE_BOOTNEXT=true\nGRUB_DISABLE_OS_PROBER=true\n{theme}",
+                "# Tras cambiar algo: grub-mkconfig -o /boot/grub/grub.cfg\nGRUB_DEFAULT=0\nGRUB_TIMEOUT={}\nGRUB_TIMEOUT_STYLE=menu\nGRUB_DISTRIBUTOR=\"{NAME}\"\nGRUB_CMDLINE_LINUX_DEFAULT=\"{}\"\nGRUB_CMDLINE_LINUX=\"{}\"\nGRUB_PRELOAD_MODULES=\"part_gpt part_msdos\"\nGRUB_TERMINAL_INPUT=console\nGRUB_TERMINAL_OUTPUT=gfxterm\nGRUB_GFXMODE=auto\nGRUB_GFXPAYLOAD_LINUX=keep\nGRUB_DISABLE_RECOVERY=true\nGRUB_DISABLE_BOOTNEXT=true\nGRUB_DISABLE_OS_PROBER=true\nGRUB_TOP_LEVEL=/boot/vmlinuz-linux\n{theme}",
                 self.timeout,
                 rest.join(" "),
                 luks.join(" ")

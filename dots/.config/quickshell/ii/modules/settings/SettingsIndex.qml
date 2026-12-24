@@ -69,7 +69,7 @@ Singleton {
                     words: Translation.tr("vision large see"),
                     entries: [[Translation.tr("Text size"), "vision"], [Translation.tr("High contrast"), "vision"], [Translation.tr("Magnifier"), "vision"], [Translation.tr("Reduce motion"), "motion"]] },
                 { id: "device", icon: "computer", name: Translation.tr("About this computer"), file: "system/DevicePage.qml",
-                    words: Translation.tr("version hardware processor memory report bug crash log help"), entries: [[Translation.tr("Computer name"), "device"], [Translation.tr("Error report"), "report"], [Translation.tr("Copy the summary"), "report"]] }
+                    words: Translation.tr("version hardware processor memory report bug crash log help"), entries: [[Translation.tr("Computer name"), "device"], [Translation.tr("Long-term support kernel (LTS)"), "kernel"], [Translation.tr("Error report"), "report"], [Translation.tr("Copy the summary"), "report"]] }
             ]
         },
         {

@@ -20,6 +20,7 @@ mod games;
 mod health;
 pub use games::steam_language;
 mod input;
+mod kernel;
 mod locale;
 mod network;
 pub mod power;
@@ -54,6 +55,7 @@ pub const TABLES: &[&[cli::Command]] = &[
     scanner::COMMANDS,
     games::COMMANDS,
     about::COMMANDS,
+    kernel::COMMANDS,
     report::COMMANDS,
 ];
 
