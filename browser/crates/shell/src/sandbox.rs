@@ -20,7 +20,7 @@ use std::{collections::BTreeMap, error::Error};
 
 const FONTS: &[&str] = &["/usr/share/fonts", "/usr/local/share/fonts"];
 /// Memory of a page. If it asks for more, that page closes and not the whole system.
-const MEMORY: u64 = 4 << 30;
+const MEMORY: u64 = 1 << 30;
 
 /// Which walls are up. Without the last two nothing is opened.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]

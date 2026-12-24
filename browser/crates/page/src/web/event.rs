@@ -946,6 +946,9 @@ fn call_listeners(cx: &mut Cx, w: &Rc<World>, place: Place, ev: Object, capture:
 
 /// Calls a function of the page: what it throws is told to the page, and afterwards its promises move on.
 pub fn call(cx: &mut Cx, w: &Rc<World>, f: Value, this: Value, args: &[Value]) -> Option<Value> {
+    if w.web.spent.get() {
+        return None;
+    }
     let depth = w.web.depth.get();
     if depth > MAX_DEPTH {
         w.state.borrow().console(3, "Demasiados avisos de eventos unos dentro de otros.");

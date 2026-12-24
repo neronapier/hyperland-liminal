@@ -101,3 +101,35 @@ fn one_that_dies_is_noticed_and_does_not_affect_others() {
     other.desk.open(1, own_page("liminal:otra".parse().unwrap(), "<title>Sigue</title><p>.".into()), None, (0.0, 0.0), false);
     until(&other_rx, |m| (m == ToShell::Title { title: "Sigue".into() }).then_some(()));
 }
+
+/// What scripts cannot count, such as the nodes themselves, is counted by the system: at worst, that page dies.
+#[test]
+fn a_page_that_grows_without_end_is_stopped() {
+    let (mut p, rx) = start();
+    let (mut other, other_rx) = start();
+    p.send(ToPage::View { view: view(320.0, 200.0) });
+    let code = "<p>a<script>for (;;) document.body.append(document.body.cloneNode(true))</script>";
+    let mut page = own_page("http://ejemplo.test/".parse().unwrap(), code.into());
+    page.head.headers.remove("content-security-policy");
+    p.desk.open(1, page, None, (0.0, 0.0), true);
+    let mut most = 0;
+    let start = std::time::Instant::now();
+    let end = loop {
+        if let Ok(s) = std::fs::read_to_string(format!("/proc/{}/status", p.id())) {
+            let k = s.lines().find_map(|l| l.strip_prefix("VmRSS:")?.trim().strip_suffix(" kB")?.parse::<u64>().ok());
+            most = most.max(k.unwrap_or(0) >> 10);
+        }
+        assert!(start.elapsed() < Duration::from_secs(60), "ni termina ni muere");
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(FromPage::Gone) => break "murió".to_string(),
+            Ok(FromPage::Message(ToShell::Console { text, .. })) if text.contains("etuvi") => break text,
+            Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(e) => panic!("{e}"),
+        }
+    };
+    println!("{end}; llegó a {most} MB");
+    assert!(most < 1200, "{most} MB");
+    other.send(ToPage::View { view: view(100.0, 100.0) });
+    other.desk.open(1, own_page("liminal:otra".parse().unwrap(), "<title>Sigue</title><p>.".into()), None, (0.0, 0.0), false);
+    until(&other_rx, |m| (m == ToShell::Title { title: "Sigue".into() }).then_some(()));
+}

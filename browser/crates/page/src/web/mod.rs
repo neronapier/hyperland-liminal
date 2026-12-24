@@ -426,7 +426,7 @@ impl Run<'_> {
     }
 
     pub fn run_script(&mut self, code: &str, name: &str) {
-        let Some(cx) = &mut self.cx else { return };
+        let Some(cx) = self.cx.as_mut().filter(|_| !self.w.web.spent.get()) else { return };
         let depth = self.w.web.depth.get();
         self.w.web.depth.set(depth + 1);
         let r = cx.eval_script(code, name, 1);
@@ -438,7 +438,7 @@ impl Run<'_> {
     }
 
     pub fn run_module(&mut self, node: NodeId, code: &str, name: &str, external: bool) {
-        if let Some(cx) = &mut self.cx {
+        if let Some(cx) = self.cx.as_mut().filter(|_| !self.w.web.spent.get()) {
             modules::start(cx, &self.w, node, code, name, external);
         }
     }
