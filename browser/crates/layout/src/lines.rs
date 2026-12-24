@@ -269,8 +269,14 @@ impl<'a> Breaker<'a> {
                         byte: from,
                     };
                     if !empty && from == range.start && last_at != from && self.break_at(from) {
-                        last = Some((line.pieces.len(), here, solid));
-                        last_at = from;
+                        // In the middle of a word, the hyphen goes with the text of before.
+                        let extra = self
+                            .last_text(&line)
+                            .map_or(0.0, |(_, t)| self.hyphen(t, from));
+                        if extra == 0.0 || last.is_none() || solid + extra <= room + 0.01 {
+                            last = Some((line.pieces.len(), here, solid + extra));
+                            last_at = from;
+                        }
                     }
                     if *tab {
                         let w = self.tab(&self.style(t).text.tab_size, used);
@@ -459,10 +465,34 @@ impl<'a> Breaker<'a> {
             p.width = shaped.advance_to(range.end - unit.start)
                 - shaped.advance_to(range.start - unit.start)
                 + extra;
+        } else if let Unit::Text { range, .. } = &self.units.list[end.unit]
+            && range.start == end.byte
+            && let Some((n, t)) = self.last_text(&line)
+        {
+            let extra = self.hyphen(t, end.byte);
+            let p = &mut line.pieces[n];
+            if extra > 0.0
+                && let PieceKind::Text { hyphen, .. } = &mut p.kind
+            {
+                *hyphen = true;
+                p.width += extra;
+            }
         }
         line.end = end;
         line.width = width - indent;
         line
+    }
+
+    /// The text that a line ends with, without looking at where its inlines end.
+    fn last_text(&self, line: &Line) -> Option<(usize, &'a TextItem)> {
+        for (n, p) in line.pieces.iter().enumerate().rev() {
+            match (&p.kind, self.item(&self.units.list[p.unit])) {
+                (PieceKind::Text { .. }, Item::Text(t)) => return Some((n, t)),
+                (PieceKind::Item, Item::Open { .. } | Item::Close { .. } | Item::Moved { .. }) => {}
+                _ => return None,
+            }
+        }
+        None
     }
 
     /// What the hyphen takes, if the break that ends there shows it.

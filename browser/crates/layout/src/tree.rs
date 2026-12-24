@@ -9,11 +9,12 @@ use lb_css::{
     ComputedStyle, Length, Piece, Pseudo, Styles,
     style::{
         BoxSizing, Content, ContentItem, Direction, Display, Float, Hyphens, Image, LengthOrAuto,
-        ListPosition, Overflow, Position, Size, TextOverflow, TextWrapMode, WhiteSpaceCollapse,
+        LineBreak, ListPosition, Overflow, Position, Size, TextCase, TextOverflow, TextWrapMode,
+        WhiteSpaceCollapse,
     },
 };
 use lb_dom::{Document, Namespace, NodeData, NodeId};
-use lb_text::Language;
+use lb_text::{Language, Speech};
 use std::{collections::HashMap, sync::Arc};
 
 /// In the order of the document, that is the one in which things are painted when nothing else decides.
@@ -673,12 +674,25 @@ impl<'a> TreeBuilder<'a> {
         if style.text.hyphens != Hyphens::Auto {
             return None;
         }
+        Language::from_tag(self.tag(node)?)
+    }
+
+    fn tag(&self, node: Option<NodeId>) -> Option<&str> {
         let d = self.document;
-        let tag = d.ancestors(node?).take(2000).find_map(|n| {
+        d.ancestors(node?).take(2000).find_map(|n| {
             let e = d.element(n)?;
             e.attribute("lang").or_else(|| e.attribute("xml:lang"))
-        });
-        Language::from_tag(tag?)
+        })
+    }
+
+    /// What a text is written in, if it changes something of it.
+    fn speech(&self, node: Option<NodeId>, text: &str, style: &ComputedStyle) -> Speech {
+        let far = |c: char| c >= '\u{2e80}';
+        let matters = style.text.transform.case != TextCase::None
+            || style.text.line_break == LineBreak::Loose
+            || text.contains(far);
+        let tag = matters.then(|| self.tag(node)).flatten();
+        tag.map_or(Speech::Other, Speech::from_tag)
     }
 
     /// Text in the current lines, with its first letter apart if somebody wants it.
@@ -704,6 +718,7 @@ impl<'a> TreeBuilder<'a> {
         }
         let i = self.container();
         let language = self.language(node, style);
+        let speech = self.speech(node, text, style);
         let around = self.parent_box();
         // Inside of `display: contents` its letters can be of another size, and that has to be seen in its line.
         let apart = self
@@ -721,9 +736,9 @@ impl<'a> TreeBuilder<'a> {
         if let Some((id, s)) = &apart {
             l.open(*id, s, true);
         }
-        (l.before, l.language) = (from, language);
+        (l.before, l.language, l.speech) = (from, language, speech);
         l.text(node, &text[from..], style);
-        (l.before, l.language) = (0, None);
+        (l.before, l.language, l.speech) = (0, None, Speech::Other);
         if let Some((id, s)) = &apart {
             l.close(*id, s, true);
         }
