@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="es"><meta charset="utf-8"><title>Entrenamiento</title>
+<!-- Enseña al compilador qué partes del navegador pesan. Véase packages/liminal-browser/PKGBUILD. -->
+<style>
+  /* The clean system where the package is made has no fonts. */
+  @font-face { font-family: Entreno; src: url(../../fonts/NotoSans-Regular.ttf) }
+  @font-face { font-family: Entreno; font-weight: bold; src: url(../../fonts/NotoSans-Bold.ttf) }
+  :root { --ink: #223; --gap: 12px }
+  body { font: 16px/1.5 Entreno, sans-serif; color: var(--ink); margin: 0 auto; max-width: 70rem }
+  header { position: sticky; top: 0; display: flex; gap: var(--gap); padding: var(--gap); background: linear-gradient(#fff, #eef) }
+  #list { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: var(--gap); padding: 0; list-style: none }
+  #list li { border: 1px solid #ccd; border-radius: 8px; padding: 8px; box-shadow: 0 2px 6px #0002 }
+  #list li.on > span { font-weight: bold; color: #06c } #list li:nth-child(3n) b::before { content: "+" }
+  article h2 { font-size: 1.4em; border-bottom: 2px solid } article p em { color: #a30 } article a:hover { color: red }
+  aside { float: right; width: 30%; margin-left: 1rem; opacity: .9 } table { border-collapse: collapse } td { border: 1px solid; padding: 2px 6px }
+  @media (max-width: 600px) { aside { float: none; width: auto } }
+</style>
+<header><strong>Entrenamiento</strong><nav><a href="#a">Uno</a> <a href="#b">Dos</a></nav><input value="texto"><button>Botón</button></header>
+<main id="main"></main><aside><table id="t"></table></aside><article id="art"></article>
+<script src="programa.js"></script>
+<script>
+  const main = document.getElementById("main"), said = [];
+  for (let turn = 0; turn < 3; turn++) for (const [name, f] of Object.entries(training.all)) said.push(name + " " + f());
+  main.innerHTML = training.html();
+  document.getElementById("art").append(...[...main.children].slice(1));
+  const t = document.getElementById("t");
+  for (let i = 0; i < 40; i++) { const r = t.insertRow(); for (let j = 0; j < 5; j++) r.insertCell().textContent = i * j; }
+  let clicks = 0;
+  main.addEventListener("click", e => { clicks++; e.target.closest("li")?.classList.toggle("on"); });
+  let turns = 0;
+  function turn() {
+    const list = document.querySelectorAll("#list li");
+    for (let i = turns; i < list.length; i += 9) { const li = list[i]; li.querySelector("span").click(); li.style.setProperty("--n", i); li.dataset.turn = turns; if (li.offsetHeight % 2) li.setAttribute("title", li.textContent.trim()); }
+    list[turns].before(list[list.length - 1]);
+    turns++;
+  }
+  // Before the page has loaded, so that nobody closes it halfway; what comes after, as far as it gets.
+  while (turns < 20) turn();
+  training.later().then(n => console.log("Hecho: " + said.join(", ") + ", later " + n + ", clics " + clicks));
+  const frame = () => { turn(); if (turns < 40) requestAnimationFrame(frame); };
+  requestAnimationFrame(frame);
+</script>

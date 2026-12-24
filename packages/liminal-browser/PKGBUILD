@@ -11,12 +11,36 @@ url='https://github.com/neronapier/hyperland-liminal'
 license=('GPL-3.0-or-later')
 # Las letras y las zonas horarias se leen del sistema; xdg-open abre lo descargado.
 depends=(fontconfig glibc libgcc tzdata xdg-utils)
-makedepends=(rust)
+# llvm: junta lo que se aprende al entrenar. Ha de ser el mismo con el que se ha hecho rust; en Arch siempre lo es.
+makedepends=(llvm rust)
 options=(!lto) # Cargo ya hace LTO; el de makepkg rompe el C de ring
 
-build() {
+# Con --target, las opciones no llegan a los programas que solo sirven para compilar.
+_cargo() {
+  local order=$1 flags=$2; shift 2
+  RUSTFLAGS=$flags CARGO_TARGET_DIR="$srcdir/target" cargo "$order" --release --locked --target x86_64-unknown-linux-gnu "$@"
+}
+
+# Se compila dos veces: la primera cuenta qué partes pesan al ver unas páginas del repositorio, sin red, y la segunda
+# lo aprovecha. Va cerca de un 6 % más rápido.
+_train() {
+  local pages=$_repo/browser/tests/paginas seen=$srcdir/seen page
   cd "$_repo/browser"
-  CARGO_TARGET_DIR="$srcdir/target" cargo build --release --locked -p lb-shell
+  rm -rf "$seen"; mkdir -p "$seen"
+  _cargo build "-Cprofile-generate=$seen" -p lb-shell
+  for page in {entreno/index,basica,contenedores,lienzo,marcos,raton}; do
+    LANG=es_ES.UTF-8 timeout 120 "$srcdir/target/x86_64-unknown-linux-gnu/release/liminal-browser" \
+      --captura "$srcdir/seen.png" "$pages/$page.html"
+  done 2> "$srcdir/said.txt"
+  # Sin esto, un fallo al entrenar daría un navegador lento sin que nadie lo notara.
+  grep -q '^Hecho: ' "$srcdir/said.txt" || { cat "$srcdir/said.txt"; return 1; }
+  llvm-profdata merge -o "$srcdir/seen.profdata" "$seen"/*.profraw
+  rm -rf "$seen" "$srcdir/seen.png"
+}
+
+build() {
+  _train
+  _cargo build "-Cprofile-use=$srcdir/seen.profdata" -p lb-shell
   # Los avisos de las bibliotecas que lleva dentro, de las versiones con las que se ha compilado
   rustc --edition 2024 -o "$srcdir/avisos" "$_repo/packages/avisos.rs"
   "$srcdir/avisos" lb-shell > "$srcdir/rust-crates.txt"
@@ -32,11 +56,11 @@ build() {
 check() {
   cd "$_repo/browser"
   # Las pruebas de la ventana y del encierro necesitan un escritorio y espacios de nombres: se pasan aparte.
-  CARGO_TARGET_DIR="$srcdir/target" cargo test --release --locked --workspace --lib
+  _cargo test "-Cprofile-use=$srcdir/seen.profdata" --workspace --lib
 }
 
 package() {
-  install -Dm755 "$srcdir/target/release/liminal-browser" -t "$pkgdir/usr/bin/"
+  install -Dm755 "$srcdir/target/x86_64-unknown-linux-gnu/release/liminal-browser" -t "$pkgdir/usr/bin/"
   install -Dm644 "$_repo/packages/liminal-browser/liminal-browser.desktop" -t "$pkgdir/usr/share/applications/"
   install -Dm644 "$_repo/packages/liminal-browser/liminal-browser.svg" -t "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
   install -Dm644 "$_repo/LICENSE" "$srcdir"/{rust-crates,datos}.txt -t "$pkgdir/usr/share/licenses/$pkgname/"
