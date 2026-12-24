@@ -1,1 +1,367 @@
-//! See `browser/README.md` for what this crate does and what it offers to the others.
+//! From a document and its styles to boxes, and from boxes to a `DisplayList`.
+//!
+//! ```text
+//! let layout = Layout::new(&Input { document, styles, fonts, resources, viewport });
+//! let list = layout.display_list(&scroll);          // Only what the window shows.
+//! renderer.draw(&list, &mut pixmap, scale, None);
+//! ```
+//! All points and rectangles are CSS pixels. Those that say *page* count from the top left of the document; those that
+//! say *view*, from that of the window, with the scroll already applied.
+use lb_css::{Styles, Url};
+use lb_dom::{Document, NodeId};
+use lb_gfx::{Color, DisplayList, Image, Point, Rect};
+use lb_text::Fonts;
+use std::{collections::HashMap, sync::Arc};
+
+mod background;
+mod block;
+mod columns;
+mod flex;
+mod floats;
+mod flow;
+mod font;
+mod forms;
+mod fragment;
+mod grid;
+mod inline;
+mod lines;
+mod paint;
+mod place;
+mod position;
+mod query;
+mod replaced;
+mod sizes;
+mod svg;
+mod table;
+mod task;
+mod tree;
+pub use font::RealMetrics;
+pub use svg::svg_picture;
+
+use paint::{Decoration, Painter};
+use place::Scene;
+use tree::{BoxId, Kind, Tree, TreeBuilder};
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Size {
+    pub width: f32,
+    pub height: f32,
+}
+
+#[derive(Clone, Debug)]
+pub enum Content {
+    Pixels(Arc<Image>),
+    /// It is drawn from (0, 0) to this size, and stretched from there to wherever it goes, always sharp.
+    Drawing(Arc<DisplayList>, Size),
+}
+
+/// An image that has arrived, with its natural size in CSS pixels. An SVG may not have one, or only its proportion.
+#[derive(Clone, Debug)]
+pub struct Picture {
+    pub content: Content,
+    pub width: Option<f32>,
+    pub height: Option<f32>,
+    /// Width divided by height.
+    pub ratio: Option<f32>,
+}
+
+impl Picture {
+    /// `density` is the one of `srcset`, 1 if it says nothing. For an SVG, `svg_picture`.
+    pub fn pixels(image: Arc<Image>, density: f32) -> Self {
+        let d = if density > 0.0 { density } else { 1.0 };
+        let (w, h) = (image.width as f32 / d, image.height as f32 / d);
+        Self {
+            content: Content::Pixels(image),
+            width: Some(w),
+            height: Some(h),
+            ratio: (w > 0.0 && h > 0.0).then_some(w / h),
+        }
+    }
+}
+
+/// What the page knows and the document does not say. All of it is optional: what is missing is drawn as not loaded.
+pub trait Resources {
+    /// That of an `<img>`, `<input type=image>`, `<video poster>` or `<canvas>`.
+    fn picture(&self, node: NodeId) -> Option<Picture> {
+        let _ = node;
+        None
+    }
+    /// That of a `url()` in a style, as it is in the computed style: with the address of its sheet if it is relative.
+    fn picture_at(&self, url: &Url) -> Option<Picture> {
+        let _ = url;
+        None
+    }
+    /// What is written now in an `<input>` or a `<textarea>`, if it is not that of its attribute or content.
+    fn value(&self, node: NodeId) -> Option<String> {
+        let _ = node;
+        None
+    }
+    /// Whether a box or a radio button is marked now, or an `<option>` chosen, if it is not what its attribute says.
+    fn checked(&self, node: NodeId) -> Option<bool> {
+        let _ = node;
+        None
+    }
+}
+
+/// No images and no changes in the forms.
+impl Resources for () {}
+
+pub struct Input<'a> {
+    pub document: &'a Document,
+    /// Up to date with the document.
+    pub styles: &'a Styles,
+    pub fonts: &'a Fonts,
+    pub resources: &'a dyn Resources,
+    pub viewport: Size,
+}
+
+/// How far each thing is scrolled. Layout does not depend on it: scrolling only asks for another `display_list`.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Scroll {
+    pub page: Point,
+    pub nodes: HashMap<NodeId, Point>,
+}
+
+/// What is drawn over the page and does not change where anything is.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Marks {
+    pub selection: Option<(TextPosition, TextPosition)>,
+    /// Behind the selected text. `None` is the usual blue.
+    pub selection_color: Option<Color>,
+    /// Only while it has to be seen: whoever makes it blink takes it away and puts it back.
+    pub caret: Option<TextPosition>,
+}
+
+/// Between two letters: `offset` counts bytes in the text of `node`, that is a text node or a form field (then, in its
+/// value).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct TextPosition {
+    pub node: NodeId,
+    pub offset: usize,
+}
+
+/// What is under a point.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Hit {
+    /// The deepest element.
+    pub element: NodeId,
+    /// The text, if the point is over letters.
+    pub text: Option<NodeId>,
+}
+
+pub enum Move {
+    Up,
+    Down,
+    LineStart,
+    LineEnd,
+}
+
+/// The usual blue behind selected text.
+pub(crate) const SELECTION: Color = Color {
+    r: 0.6,
+    g: 0.78,
+    b: 1.0,
+    a: 1.0,
+};
+
+/// The boxes of a page. It keeps nothing of `Input`, and can be sent to another thread.
+#[derive(Default)]
+pub struct Layout {
+    pub(crate) tree: Tree,
+    pub(crate) scene: Scene,
+    pub(crate) viewport: Size,
+    pub(crate) pictures: HashMap<BoxId, Picture>,
+    urls: HashMap<Url, Picture>,
+    /// `clip-path` and `mask` that are an element of the page, from the corner of their box.
+    pub(crate) cuts: HashMap<BoxId, (Arc<lb_gfx::Path>, bool)>,
+    pub(crate) masks: HashMap<(BoxId, usize), Vec<lb_gfx::Item>>,
+    pub(crate) fields: HashMap<BoxId, forms::Field>,
+    /// The lines that each box puts to its text: its own and those of the boxes around it.
+    pub(crate) decorations: HashMap<BoxId, Vec<Arc<Decoration>>>,
+    /// The box that gives its background to the whole page.
+    pub(crate) canvas: Option<BoxId>,
+    /// Lines between columns, from the corner of their box.
+    pub(crate) rules: HashMap<BoxId, Vec<Rect>>,
+}
+
+impl Layout {
+    pub fn new(input: &Input) -> Self {
+        let tree = TreeBuilder::build(input.document, input.styles, input.resources);
+        let mut out = Self {
+            viewport: input.viewport,
+            ..Self::default()
+        };
+        {
+            let flow = flow::Flow::new(input, &tree);
+            let space = flow::Space::new(input.viewport.width, Some(input.viewport.height));
+            let root = task::run(|c| {
+                let flow = &flow;
+                async move { flow.layout(c, BoxId::ROOT, space).await }
+            });
+            if let Some(root) = root {
+                out.scene = Scene::new(&flow, root.frag);
+            }
+            out.collect(&flow);
+            out.rules = flow.rules.take();
+        }
+        out.tree = tree;
+        out
+    }
+
+    /// What painting needs and is not in the boxes.
+    fn collect(&mut self, e: &flow::Flow) {
+        for (n, b) in e.tree.boxes.iter().enumerate() {
+            let id = BoxId(n as u32);
+            if let Kind::Replaced(kind) = b.kind {
+                if let Some(p) = replaced::picture(e, id) {
+                    self.pictures.insert(id, p);
+                }
+                if let (tree::Replaced::Svg, Some(node)) = (kind, b.node)
+                    && let Some(n) = self.scene.of_box.get(&id).and_then(|l| l.first())
+                {
+                    let r = self.scene.content(&self.scene.items[*n as usize]);
+                    let size = Size {
+                        width: r.width,
+                        height: r.height,
+                    };
+                    if size.width > 0.0 && size.height > 0.0 {
+                        let p = svg::inline_picture(
+                            e.document,
+                            e.styles,
+                            e.fonts,
+                            e.resources,
+                            node,
+                            size,
+                        );
+                        self.pictures.insert(id, p);
+                    }
+                }
+                if let Some(f) = forms::field(e, id, kind) {
+                    self.fields.insert(id, f);
+                }
+            }
+            if let Some(f) = forms::option(e, id) {
+                self.fields.insert(id, f);
+            }
+            self.references(e, id);
+            let images = b.style.background.images.iter();
+            let images = images.chain(&b.style.effects.mask.images);
+            for i in images.chain([&b.style.border.image.source]) {
+                if let lb_css::style::Image::Url(u) = i
+                    && !self.urls.contains_key(u)
+                    && let Some(p) = e.resources.picture_at(u)
+                {
+                    self.urls.insert(u.clone(), p);
+                }
+            }
+            let line = b.style.content.decoration.line;
+            // Not into what is placed apart, nor into something that is a single piece.
+            let goes_in = b.is_in_flow()
+                && !(b.style.layout.display.is_inline() && b.kind != Kind::Inline)
+                && b.pseudo != Some(lb_css::Pseudo::Marker);
+            let mut all = b
+                .parent
+                .filter(|_| goes_in)
+                .and_then(|p| self.decorations.get(&p).cloned())
+                .unwrap_or_default();
+            if (b.node.is_some() || b.pseudo.is_some())
+                && (line.underline || line.overline || line.line_through)
+            {
+                let font = e.font(&b.style);
+                all.push(Arc::new(Decoration::new(id, &b.style, font.metrics())));
+            }
+            if !all.is_empty() {
+                self.decorations.insert(id, all);
+            }
+        }
+        // The background of `<html>`, or that of `<body>` if it has none.
+        let has = |b: &BoxId| {
+            let s = &e.get(*b).style;
+            s.background_color().a > 0.0 || s.background.layers().next().is_some()
+        };
+        let html = e.get(BoxId::ROOT).children.first().copied();
+        self.canvas = html.filter(has).or_else(|| {
+            let body = e.get(html?).children.iter().find(|b| {
+                e.get(**b)
+                    .node
+                    .and_then(|n| e.document.element(n))
+                    .is_some_and(|e| e.name == "body")
+            });
+            body.copied().filter(has)
+        });
+    }
+
+    fn references(&mut self, e: &flow::Flow, id: BoxId) {
+        let effects = &e.style(id).effects;
+        let name = |u: &Url| u.text.trim().strip_prefix('#').map(str::to_owned);
+        let cut = match &effects.clip_path {
+            lb_css::style::ClipPath::Url(u) => name(u),
+            _ => None,
+        };
+        let masks = &effects.mask.images;
+        let has_mask = masks
+            .iter()
+            .any(|i| matches!(i, lb_css::style::Image::Url(_)));
+        if cut.is_none() && !has_mask {
+            return;
+        }
+        let Some(n) = self.scene.of_box.get(&id).and_then(|l| l.first()) else {
+            return;
+        };
+        let r = self.scene.items[*n as usize].rect;
+        if let Some((p, rule)) = cut.and_then(|c| svg::clip_of_box(e, &c, r.moved(-r.x, -r.y))) {
+            self.cuts.insert(id, (Arc::new(p), rule));
+        }
+        for (n, i) in masks.iter().enumerate().take(background::MOST_MASKS) {
+            if let lb_css::style::Image::Url(u) = i
+                && let Some(items) =
+                    name(u).and_then(|m| svg::mask_of_box(e, &m, r.moved(-r.x, -r.y)))
+            {
+                self.masks.insert((id, n), items);
+            }
+        }
+    }
+
+    pub(crate) fn find(&self, i: &lb_css::style::Image) -> Option<Picture> {
+        match i {
+            lb_css::style::Image::Url(u) => self.urls.get(u).cloned(),
+            _ => None,
+        }
+    }
+
+    /// What the window shows, in *view* coordinates. It does not paint what is outside of it.
+    pub fn display_list(&self, scroll: &Scroll) -> DisplayList {
+        let mut p = Painter::new(self, scroll, None);
+        p.run();
+        DisplayList { items: p.out }
+    }
+
+    /// The same, with the selection behind its text and the caret.
+    pub fn display_list_with(&self, scroll: &Scroll, marks: &Marks) -> DisplayList {
+        let mut p = Painter::new(self, scroll, Some(marks));
+        p.run();
+        if let Some(at) = marks.caret {
+            p.caret(at);
+        }
+        DisplayList { items: p.out }
+    }
+
+    /// Of the whole page: never less than the window.
+    pub fn page_size(&self) -> Size {
+        self.scene.page
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Metrics {
+    /// Border box, in *page* coordinates and without any scroll applied.
+    pub border: Rect,
+    /// Top, right, bottom and left.
+    pub border_widths: [f32; 4],
+    /// Inside the borders and without scrollbars.
+    pub client: Size,
+    /// What there is to scroll, never less than `client`.
+    pub scroll: Size,
+    /// `offsetParent`.
+    pub offset_parent: Option<NodeId>,
+}

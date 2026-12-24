@@ -34,6 +34,7 @@ Cada uno solo conoce a los de su derecha.
 ## Reglas
 
 - **Una página es de un desconocido.** Ninguna entrada puede cerrar el programa, colgarlo ni agotar la memoria: sin `unwrap` sobre datos ajenos, sin recursión que dependa de la página, con límites de tamaño y profundidad.
+- **Todo en Rust:** el motor, la ventana y su interfaz (sin QML, GTK ni Qt), y también las bibliotecas: ninguna escrita en C o C++ ni enlazada del sistema, salvo la libc. Única excepción, `ring`, el cifrado que usa `rustls`: lleva C y ensamblador, y las alternativas solo en Rust no están auditadas igual.
 - `unsafe` está prohibido. Si un módulo lo necesita, lo permite en un solo archivo y explica por qué es correcto.
 - Se siguen las normas (WHATWG, W3C, ECMA-262) y se mide con sus pruebas públicas: html5lib-tests, web-platform-tests y test262. No se guardan en el repositorio; `tests/README.md` dice cómo descargarlas.
 - Los porcentajes que se publiquen salen de esas pruebas, con lo que se ha excluido.
