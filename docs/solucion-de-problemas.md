@@ -147,6 +147,14 @@ sudo arch-chroot /mnt liminal root-secure seal
 sudo umount -R /mnt
 ```
 
+## Volver al diálogo de abrir y guardar de KDE
+
+Pon esta línea en la sección `[preferred]` de `~/.config/xdg-desktop-portal/hyprland-portals.conf`, en lugar de la que empieza igual, y vuelve a iniciar sesión:
+
+```ini
+org.freedesktop.impl.portal.FileChooser = kde
+```
+
 ## Recuperar la configuración anterior
 
 La copia de la primera instalación está en `~/ii-original-dots-backup`, y las posteriores, en `~/.local/state/hyperland-liminal/backups`. No las hay si usaste `--skip-backup`. Al desinstalar, `liminal uninstall` ofrece recuperar la primera.

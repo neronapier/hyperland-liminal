@@ -211,6 +211,8 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - El resultado de esa comprobación se lee antes de guardarlo, no lleva datos personales y no se envía a ningún sitio.
 - El informe de errores oculta también los números de serie de discos NVMe y los nombres de carpetas personales que aparecen en los servicios.
 - El traductor de pantalla funciona sin clave ni cuenta de Google Cloud. La imagen se lee en tu equipo y no sale de él; solo se envía el texto, al mismo servicio que el traductor del panel, y la primera vez lo explica y pide permiso. Lee inglés de fábrica y otros 24 idiomas se instalan desde ahí.
+- Abrir y guardar en Firefox y en la mayoría de los programas usa una ventana propia, con vista previa, recientes, búsqueda y todo el teclado. El programa solo recibe lo que eliges. Si esa ventana fallara, sale la de KDE.
+- En Archivos, el tabulador llega también a la lista, el lector de pantalla dice cada archivo y al abrir una ruta la lista baja hasta él.
 
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 

@@ -25,6 +25,9 @@ FocusScope {
     // The frame of the keyboard is only seen while it is used
     property bool byKeyboard: false
 
+    // What is said when there is nothing, if it is not simply that the folder is empty: { title, text }
+    property var nothing: null
+
     signal activate(var rows, bool newTab)
     signal menu(var rows, real x, real y)
     signal renameTo(var row, string name)
@@ -77,6 +80,9 @@ FocusScope {
             lookTimer.start();
         }
         function onReveal(index) {
+            // The rows have just arrived: until then it is as tall as it was
+            if (root.grid) (root.view as GridView)?.forceLayout();
+            else (root.view as ListView)?.forceLayout();
             root.showIndex(index);
             root.shown = index;
             shownTimer.restart();
@@ -636,6 +642,33 @@ FocusScope {
         else if (event.modifiers & Qt.ControlModifier) root.tab.current = i;
         else root.tab.selectOnly(i);
         root.showIndex(i);
+        root.tell();
+    }
+
+    // The files are drawn, not focused one by one: the screen reader only knows what is said here
+    Accessible.role: Accessible.List
+    Accessible.name: tab?.title ?? ""
+    Accessible.focusable: true
+
+    function tell() {
+        const r = root.tab.row(root.tab.current);
+        if (!r) return;
+        const kind = r.d ? Translation.tr("Folder") : FilesEngine.typeName(r.m);
+        const off = root.tab.selection.has(r.i) ? "" : Translation.tr("Not selected");
+        root.Accessible.announce([r.n, kind, off].filter(t => t !== "").join(", "), Accessible.Assertive);
+    }
+    onActiveFocusChanged: if (activeFocus) Qt.callLater(root.tell)
+
+    activeFocusOnTab: true
+    // Whoever gets here with Tab lets go of the key here: it has to be seen where they are
+    Keys.onReleased: event => {
+        event.accepted = false;
+        if (event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab) return;
+        root.byKeyboard = true;
+        if (root.tab.current < 0 && root.count > 0) {
+            root.tab.current = 0;
+            root.tell();
+        }
     }
 
     Keys.onPressed: event => {
@@ -653,7 +686,10 @@ FocusScope {
         case Qt.Key_PageDown: if (event.modifiers & Qt.ControlModifier) break; root.move(now + page, event); return;
         case Qt.Key_PageUp: if (event.modifiers & Qt.ControlModifier) break; root.move(now - page, event); return;
         case Qt.Key_Space:
-            if (event.modifiers & Qt.ControlModifier && now >= 0) root.tab.toggle(now);
+            if (event.modifiers & Qt.ControlModifier && now >= 0) {
+                root.tab.toggle(now);
+                root.tell();
+            }
             else FilesEngine.set("preview", !FilesEngine.settings.preview);
             return;
         }
@@ -694,6 +730,7 @@ FocusScope {
                     color: Appearance.colors.colOnLayer1
                     text: root.lost ? Translation.tr("Not connected") : root.tab.error !== "" ? Translation.tr("This folder can't be opened")
                         : root.tab.filter !== "" ? Translation.tr("Nothing matches “%1”").arg(root.tab.filter)
+                        : root.nothing ? root.nothing.title
                         : root.tab.isTrash ? Translation.tr("The trash is empty")
                         : root.tab.isRecent ? Translation.tr("No recent files") : Translation.tr("This folder is empty")
                 }
@@ -706,6 +743,7 @@ FocusScope {
                     text: {
                         if (root.tab.error !== "") return root.tab.error.charAt(0).toUpperCase() + root.tab.error.slice(1) + ".";
                         if (root.tab.filter !== "") return root.tab.deep ? "" : Translation.tr("Try searching in the subfolders too");
+                        if (root.nothing) return root.nothing.text;
                         if (root.tab.isTrash) return Translation.tr("What you delete stays here until you empty it");
                         if (root.tab.isRecent) return Translation.tr("The files you open will appear here");
                         if (root.tab.total > 0) return Translation.tr("It only has hidden files. Press Ctrl+H to see them");

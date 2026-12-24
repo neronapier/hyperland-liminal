@@ -14,6 +14,8 @@ hl.env("QS_DISABLE_CRASH_HANDLER", "1")
 hl.env("QT_QPA_PLATFORM", "wayland;xcb")
 hl.env("QT_QPA_PLATFORMTHEME", "kde")
 hl.env("XDG_MENU_PREFIX", "plasma-")
+-- Without this, Qt programs draw the dialog of KDE themselves instead of asking for ours (`liminal files portal`)
+hl.env("PLASMA_INTEGRATION_USE_PORTAL", "1")
 
 -- Video decoding with NVIDIA, only when it is the one that draws the screen and its driver is working. Any other card is
 -- recognized without help, and with two cards this would leave the other one without video.

@@ -45,7 +45,7 @@ El paquete `liminal` instala el programa en `/usr/bin/liminal` y una copia de `d
 | `kde` | Llevar los colores a KDE, Qt, Kate y Konsole |
 | `image` | Encontrar regiones en una captura, zonas despejadas del fondo y el color del texto |
 | `thumbnails` | Miniaturas de los selectores de archivos y fondos |
-| `files` | Motor de Archivos, el administrador de archivos: listar, copiar, mover, papelera, comprimidos y discos. `files open` abre la ventana (`archivos.qml`) y `files service` atiende «Mostrar en la carpeta» |
+| `files` | Motor de Archivos, el administrador de archivos: listar, copiar, mover, papelera, comprimidos y discos. `files open` abre la ventana (`archivos.qml`) y `files service` atiende «Mostrar en la carpeta». `files portal` es el diálogo de abrir y guardar de los demás programas (`org.freedesktop.impl.portal.FileChooser`): D-Bus lo arranca cuando hace falta, enseña `elegir.qml` y termina al minuto de no usarse. Si esa ventana no arranca, pasa la petición al de KDE o al de GTK |
 | `apps` | [Programas](#programas-y-copias-del-sistema): buscar, instalar, quitar, actualizar y volver a una copia. `apps open` abre la ventana (`programas.qml`) |
 | `view`, `calculator`, `camera`, `recorder` | Abrir Imágenes, la Calculadora, la Cámara y la Grabadora, y lo que estas necesitan de disco |
 | `system` | Lo que consultan y cambian las páginas de «Sistema» de los [ajustes](#la-ventana-de-ajustes). Responde en JSON |
@@ -190,12 +190,12 @@ Las que `liminal` usa directamente, según `rust/Cargo.toml`:
 |:--|:--|
 | `material-colors` | Espacios de color de Material Design y parte del cuantizador |
 | `image` | Leer y escribir imágenes |
-| `serde_json` | JSON |
+| `serde_json`, `serde` | JSON y las opciones que llegan por D-Bus |
 | `ureq` | Peticiones HTTP. El cifrado es `rustls`, enlazado dentro: con el OpenSSL del sistema, una actualización a medias podría impedir que `liminal` arranque |
 | `roxmltree`, `flate2` | Leer el catálogo de programas (AppStream), que viene comprimido |
 | `ring`, `base64` | Comprobar sumas y firmas; imágenes dentro de JSON |
 | `dbus` | Hablar con los servicios del sistema desde los ajustes: cuentas, red, hora, energía |
-| `zbus`, `wl-clipboard-rs` | Archivos: discos (UDisks2) y listas de archivos en el portapapeles |
+| `zbus`, `wl-clipboard-rs` | Archivos: discos (UDisks2), el diálogo de abrir y guardar, y listas de archivos en el portapapeles |
 | `sha1`, `sha2`, `md-5` | Sumas de archivos y nombres de las miniaturas |
 | `regex`, `libc` | Expresiones regulares y llamadas al sistema |
 
