@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const FRAME: Duration = Duration::from_millis(16);
+pub(crate) const FRAME: Duration = Duration::from_millis(16);
 const BLINK: Duration = Duration::from_millis(530);
 /// If nobody writes, the caret stops blinking: a window that is only open must not spend anything.
 const BLINKS: Duration = Duration::from_secs(10);
@@ -127,6 +127,12 @@ impl Page {
             if let Some((t, _)) = &s.refresh {
                 at(*t);
             }
+            if can_draw
+                && s.view.visible
+                && let Some(t) = s.motions.next
+            {
+                at(t);
+            }
             if can_draw && s.view.visible && (s.glide.is_some() || f.web.wants_frame()) {
                 at(now + FRAME);
             }
@@ -188,6 +194,7 @@ impl Page {
                 if let Some(node) = moved {
                     r.scrolled(node);
                 }
+                r.motions(now);
                 r.frame_callbacks();
                 r.layout_changed();
             }
@@ -246,6 +253,23 @@ impl Drop for Page {
 }
 
 impl Run<'_> {
+    /// Animations and transitions, and what is told about them.
+    fn motions(&mut self, now: Instant) {
+        let told = {
+            let mut s = self.w.state.borrow_mut();
+            s.motion_step(now);
+            std::mem::take(&mut s.motions.told)
+        };
+        for t in told {
+            let detail = Detail::Motion {
+                name: t.name,
+                seconds: t.seconds,
+                pseudo: t.pseudo,
+            };
+            self.fire(Target::Node(t.node), Event::bubbling(t.event).with(detail));
+        }
+    }
+
     fn receive(&mut self, message: ToPage) {
         match message {
             ToPage::Open { .. } | ToPage::Shown | ToPage::Answer { .. } => {}

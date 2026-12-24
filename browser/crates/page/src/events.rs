@@ -66,6 +66,12 @@ pub enum Detail {
         new: Option<String>,
         url: String,
     },
+    /// Of an animation or a transition.
+    Motion {
+        name: String,
+        seconds: f32,
+        pseudo: Option<lb_css::Pseudo>,
+    },
     Error {
         message: String,
         file: String,

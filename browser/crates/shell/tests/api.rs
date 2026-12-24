@@ -64,6 +64,10 @@ fn workers() {
     run("api/obreros.html");
 }
 #[test]
+fn motion() {
+    run("api/movimiento.html");
+}
+#[test]
 fn trusted_scripts() {
     run("api/confianza.html");
 }

@@ -1,0 +1,30 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Movimiento</title><script src="prueba.js"></script>
+<style>
+  @keyframes baja { from { transform: translateY(-100px); opacity: 0 } to { transform: none; opacity: 1 } }
+  #aviso { height: 20px; transform: translateY(-100px); animation: baja .15s linear forwards }
+  #gira { width: 10px; animation: baja .1s infinite }
+  #quieta { animation: baja .1s forwards paused; opacity: .5 }
+  #panel { width: 100px; opacity: 1; transition: width .15s linear, opacity .1s .05s }
+  #panel.cierra { width: 200px; opacity: 0 }
+  #sin { width: 10px }
+</style>
+<body><div id="aviso"></div><div id="gira"></div><div id="quieta"></div><div id="panel"></div><div id="sin"></div>
+<script>
+const suceso = (n, s) => new Promise(r => n.addEventListener(s, r, {once: true}));
+const de = (n, p) => getComputedStyle(n)[p];
+const [fin, vuelta] = [suceso(aviso, 'animationend'), suceso(gira, 'animationiteration')];
+prueba('empieza por donde dice', () => { igual(de(aviso, 'opacity') < 1, true); igual(aviso.getBoundingClientRect().y < 0, true); });
+prueba('una animación termina, se queda y avisa', async () => {
+  const e = await fin; igual([e instanceof AnimationEvent, e.animationName, e.pseudoElement, e.bubbles], [true, 'baja', '', true]);
+  igual(Math.round(e.elapsedTime * 100), 15); igual(de(aviso, 'opacity'), '1'); igual(aviso.getBoundingClientRect().y >= 0, true);
+});
+prueba('la que no acaba da vueltas', async () => { const e = await vuelta; igual(e.type, 'animationiteration'); });
+prueba('en pausa no avanza', () => igual(de(quieta, 'opacity'), '0'));
+prueba('una transición va poco a poco y avisa de cada propiedad', async () => {
+  igual(panel.offsetWidth, 100); panel.className = 'cierra';
+  igual(de(panel, 'opacity'), '1'); igual(panel.offsetWidth < 200, true);
+  const [a, b] = [await suceso(panel, 'transitionend'), await suceso(panel, 'transitionend')];
+  igual([a.propertyName, b.propertyName].sort(), ['opacity', 'width']); igual([panel.offsetWidth, de(panel, 'opacity')], [200, '0']);
+});
+prueba('sin transición, al momento', () => { sin.style.width = '30px'; igual(sin.offsetWidth, 30); });
+</script></body></html>

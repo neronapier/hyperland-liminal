@@ -1099,7 +1099,7 @@ impl<'a> Updater<'a> {
             if let Some(o) = old.take_if(|e| e.parent != parent_id || e.host != host) {
                 kept.words.forget(o.features);
             }
-            let old_style = styles.get(id).cloned();
+            let old_style = styles.own(id).cloned();
             let marked = marks.get(n).is_some_and(|m| *m & MARKED != 0);
             let again = all
                 || marked
@@ -1150,7 +1150,12 @@ impl<'a> Updater<'a> {
                 match &old_style {
                     Some(o) if Arc::ptr_eq(o, &style) => {}
                     Some(o) if **o == *style => style = o.clone(),
-                    Some(o) => damage = Some(damage_between(o, &style)),
+                    Some(o) => {
+                        damage = Some(damage_between(o, &style));
+                        if style.has_transitions() {
+                            changes.before.push((id, None, o.clone()));
+                        }
+                    }
                     None => damage = Some(Damage::Boxes),
                 }
                 let before = has_pseudos;
@@ -1171,6 +1176,11 @@ impl<'a> Updater<'a> {
                             _ => Some(Damage::Boxes),
                         };
                         damage = damage.max(change);
+                        if let (Some(a), Some(b)) = (was.filter(shown), now.filter(shown))
+                            && b.has_transitions()
+                        {
+                            changes.before.push((id, Some(*p), a.clone()));
+                        }
                         match now {
                             Some(s) => styles.pseudos.insert((id, *p), s.clone()),
                             None => styles.pseudos.remove(&(id, *p)),

@@ -2,7 +2,7 @@
 use crate::cascade::{Shared, frame};
 use crate::context::Context;
 use crate::declaration::{Property, parts_of};
-use crate::engine::{Engine, Pseudo};
+use crate::engine::{Engine, Moving, Pseudo};
 use crate::properties::Id;
 use crate::sheet::Keyframes;
 use crate::style::*;
@@ -146,6 +146,13 @@ fn nth_easing(list: &[Easing], n: usize) -> Easing {
 }
 
 impl ComputedStyle {
+    pub(crate) fn has_transitions(&self) -> bool {
+        let m = &self.motion;
+        (0..m.transition_durations.len().max(m.transition_delays.len())).any(|n| {
+            nth(&m.transition_durations, n).max(0.0) + nth(&m.transition_delays, n) > 0.0
+        })
+    }
+
     /// The transitions that start when an element that was like this becomes like `after`.
     pub fn transitions_to(&self, after: &Self) -> Vec<Transition> {
         let m = &after.motion;
@@ -304,6 +311,16 @@ fn mix(id: Id, a: &ComputedStyle, b: &ComputedStyle, t: f32, out: &mut ComputedS
 }
 
 impl Engine {
+    /// If some sheet says how the animation with this name goes.
+    pub fn has_keyframes(&self, name: &Atom) -> bool {
+        self.kept.keyframes(name).is_some()
+    }
+
+    /// What `Styles::get` answers from now on for some elements.
+    pub fn set_moving(&mut self, moving: Moving) {
+        self.styles.moving = moving;
+    }
+
     /// The style of an element with its animations at some moment. `elapsed` gives the seconds since each one of its
     /// list started, without the time paused, or `None` if it does not run. `None` if it is as without them.
     ///
@@ -318,13 +335,13 @@ impl Engine {
     ) -> Option<Arc<ComputedStyle>> {
         let styles = self.styles();
         let base = match pseudo {
-            Some(p) => styles.pseudo(element, p)?,
-            None => styles.get(element)?,
+            Some(p) => styles.own_pseudo(element, p)?,
+            None => styles.own(element)?,
         };
         let parent = if pseudo.is_some() {
-            styles.get(element)
+            styles.own(element)
         } else {
-            parent.and_then(|p| styles.get(p))
+            parent.and_then(|p| styles.own(p))
         };
         let mut out = None;
         for (n, name) in base.motion.names.iter().enumerate() {

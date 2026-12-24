@@ -144,6 +144,8 @@ pub struct Changes {
     pub elements: Vec<(NodeId, Damage)>,
     /// Elements whose style was computed again, changed or not.
     pub computed: usize,
+    /// How those with transitions were before changing.
+    pub before: Vec<(NodeId, Option<Pseudo>, Arc<ComputedStyle>)>,
 }
 
 /// What a `::before`, `::after` or `::marker` draws, with the counters and quotes already as text.
@@ -160,7 +162,12 @@ pub struct Styles {
     pub(crate) elements: Table<(NodeId, Arc<ComputedStyle>)>,
     pub(crate) pseudos: QuickMap<(NodeId, Pseudo), Arc<ComputedStyle>>,
     pub(crate) generated: QuickMap<(NodeId, Pseudo), Vec<Piece>>,
+    /// Those that an animation or a transition has now in another way.
+    pub(crate) moving: Moving,
 }
+
+/// By element, or by its pseudo-element.
+pub type Moving = HashMap<(NodeId, Option<Pseudo>), Arc<ComputedStyle>>;
 
 impl OfNode for (NodeId, Arc<ComputedStyle>) {
     fn node(&self) -> NodeId {
@@ -170,7 +177,20 @@ impl OfNode for (NodeId, Arc<ComputedStyle>) {
 
 impl Styles {
     pub fn get(&self, element: NodeId) -> Option<&Arc<ComputedStyle>> {
+        let own = self.own(element)?;
+        Some(self.moving.get(&(element, None)).unwrap_or(own))
+    }
+    /// The one that the sheets give it, without animations or transitions.
+    pub fn own(&self, element: NodeId) -> Option<&Arc<ComputedStyle>> {
         self.elements.get(element).map(|e| &e.1)
+    }
+    pub fn own_pseudo(&self, element: NodeId, pseudo: Pseudo) -> Option<&Arc<ComputedStyle>> {
+        self.pseudos
+            .get(&(element, pseudo))
+            .filter(|s| generates(pseudo, s))
+    }
+    pub fn moving(&self) -> &Moving {
+        &self.moving
     }
     /// `None` if it generates nothing: there is no rule for it, or its `content` or `display` is `none`. A list item
     /// always has a `Marker`.
@@ -180,7 +200,8 @@ impl Styles {
     }
     /// The one that `getComputedStyle` sees: also if it generates nothing.
     pub fn pseudo_style(&self, element: NodeId, pseudo: Pseudo) -> Option<&Arc<ComputedStyle>> {
-        self.pseudos.get(&(element, pseudo))
+        let own = self.pseudos.get(&(element, pseudo))?;
+        Some(self.moving.get(&(element, Some(pseudo))).unwrap_or(own))
     }
     /// Of `Before`, `After` and `Marker`.
     pub fn generated(&self, element: NodeId, pseudo: Pseudo) -> &[Piece] {

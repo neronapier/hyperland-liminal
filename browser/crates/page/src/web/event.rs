@@ -781,6 +781,34 @@ pub fn create(cx: &mut Cx, w: &Rc<World>, event: &Event) -> JsResult<Object> {
             ]);
             "StorageEvent"
         }
+        Detail::Motion {
+            name,
+            seconds,
+            pseudo,
+        } => {
+            let animation = event.name.starts_with("animation");
+            let place = match pseudo {
+                Some(lb_css::Pseudo::Before) => "::before",
+                Some(lb_css::Pseudo::After) => "::after",
+                _ => "",
+            };
+            let (n, p) = (cx.string(name).into(), cx.string(place).into());
+            let key = if animation {
+                "animationName"
+            } else {
+                "propertyName"
+            };
+            f.extend([
+                (key, n),
+                ("elapsedTime", num(*seconds)),
+                ("pseudoElement", p),
+            ]);
+            if animation {
+                "AnimationEvent"
+            } else {
+                "TransitionEvent"
+            }
+        }
         Detail::Error {
             message,
             file,

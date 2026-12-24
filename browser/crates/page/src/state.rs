@@ -248,6 +248,7 @@ pub struct State {
     laid: u64,
     /// Something that layout depends on and is not in the document has changed.
     pub stale_layout: bool,
+    pub motions: crate::motion::Motions,
     /// Which layout this is: one more each time it is made again.
     pub layout_turn: u64,
     pub stale_style: bool,
@@ -352,6 +353,7 @@ impl State {
             layout: Layout::default(),
             laid: u64::MAX,
             stale_layout: true,
+            motions: Default::default(),
             layout_turn: 0,
             stale_style: true,
             stale_paint: true,
@@ -1101,6 +1103,7 @@ impl State {
 
     fn update_styles(&mut self) {
         let changes = self.engine.update(&self.doc, &self.style_state);
+        self.styles_changed(&changes);
         if self.laid != self.doc.version() || !changes.elements.is_empty() {
             self.stale_layout = true;
             self.laid = self.doc.version();
@@ -1204,6 +1207,13 @@ impl State {
 
     /// Draws what has changed. `None` if everything is as it was.
     pub fn paint(&mut self) -> Option<Vec<PixelRect>> {
+        let start = Instant::now();
+        let d = self.paint_now();
+        self.motions.cost = start.elapsed();
+        d
+    }
+
+    fn paint_now(&mut self) -> Option<Vec<PixelRect>> {
         self.relayout();
         let scale = self.view.scale * self.view.zoom;
         let (w, h) = (
