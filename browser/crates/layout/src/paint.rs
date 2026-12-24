@@ -1070,7 +1070,7 @@ impl Decoration {
             thickness,
             underline,
             over: -m.ascent,
-            strike: m.strike,
+            strike: -m.strike,
         }
     }
 }
