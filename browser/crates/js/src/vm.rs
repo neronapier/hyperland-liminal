@@ -88,7 +88,8 @@ impl Cx {
         self.root(r);
         Ok(r)
     }
-    fn stack_top(&self) -> usize {
+    /// The registers of the functions that are running end here.
+    pub(crate) fn stack_top(&self) -> usize {
         self.frames
             .last()
             .map_or(0, |f| f.base as usize + f.code.regs as usize)

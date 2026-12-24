@@ -140,11 +140,8 @@ impl Cx {
     }
     fn trace_roots(&mut self) {
         let mut t = std::mem::take(&mut self.cycle.t);
-        let top = self
-            .frames
-            .last()
-            .map_or(0, |f| f.base as usize + f.code.regs as usize);
-        t.values(&self.stack[..top.min(self.stack.len())]);
+        let top = self.stack_top().min(self.stack.len());
+        t.values(&self.stack[..top]);
         self.frames.iter().for_each(|f| f.trace(&mut t));
         t.values(&self.tmp);
         t.values(&self.kept);
@@ -291,6 +288,9 @@ impl Cx {
                 r.last_match = None;
             }
         }
+        // What finished calls have left above the top would be found again when the stack grows.
+        let top = self.stack_top().min(self.stack.len());
+        self.stack[top..].fill(Value::UNDEFINED);
         self.heap.end_mark(t.programs);
         self.tmp.shrink_to(1 << 12);
         self.cycle.phase = Phase::Codes(0);
