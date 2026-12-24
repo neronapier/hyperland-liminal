@@ -1,11 +1,13 @@
 //! Images, gradients, shapes, filters and transformations.
 
+use crate::calc::Kind;
 use crate::color::{Color, Interpolation, Space};
 use crate::context::Context;
 use crate::css::{Css, LENGTH, LENGTH_PERCENT, POSITIVE, POSITIVE_PERCENT, Writer, between};
+use crate::kinds::Transforms;
 use crate::parser::Parser;
 use crate::style::*;
-use crate::values::{Length, Position2};
+use crate::values::{Length, Position2, Repr};
 use std::sync::Arc;
 
 impl Css for Image {
@@ -39,11 +41,22 @@ impl Css for Image {
                     color: s.color.as_ref().map(|c| c.compute(cx)),
                     at: s.at.as_ref().map(|l| l.compute(cx)),
                 });
+                let stops: Vec<_> = stops.collect();
+                // What a mix gives is not an old color, although it is made of them.
+                let modern = |s: &GradientStop| {
+                    s.color
+                        .as_ref()
+                        .is_some_and(|c| !c.absolute(&crate::color::Absolute::BLACK, false).legacy)
+                };
+                let mut space = g.space;
+                if space.implicit && stops.iter().any(modern) {
+                    space.space = Space::Oklab;
+                }
                 Self::Gradient(Arc::new(Gradient {
                     kind,
                     repeating: g.repeating,
-                    stops: stops.collect(),
-                    space: g.space,
+                    stops,
+                    space,
                 }))
             }
             Self::Set(options) => {
@@ -60,7 +73,22 @@ impl Css for Image {
                         best = Some(o);
                     }
                 }
-                best.map_or(Self::None, |b| b.0.compute(cx))
+                match best {
+                    None => Self::None,
+                    Some((i, 1.0)) => i.compute(cx),
+                    // How many of its points go in each pixel says how large it is.
+                    Some((i, x)) => Self::Set([(i.compute(cx), *x)].into()),
+                }
+            }
+            Self::Fade(all) => {
+                let said: f32 = all.iter().filter_map(|i| i.1).sum();
+                let quiet = all.iter().filter(|i| i.1.is_none()).count().max(1) as f32;
+                let rest = (1.0 - said).max(0.0) / quiet;
+                // More than everything does not fit.
+                let most = said.max(1.0);
+                let each =
+                    |i: &(Image, Option<f32>)| (i.0.compute(cx), Some(i.1.unwrap_or(rest) / most));
+                Self::Fade(all.iter().map(each).collect())
             }
         }
     }
@@ -80,12 +108,51 @@ impl Css for Image {
                 });
                 w.text(")");
             }
+            Self::Fade(all) => {
+                w.text("cross-fade(");
+                w.list(all, ", ", |w, (i, much)| {
+                    if let Some(p) = much {
+                        w.number(p * 100.0);
+                        w.text("% ");
+                    }
+                    match i {
+                        Self::Gradient(g) if g.kind == GradientKind::LinearTo(0, 0) => {
+                            if let Some(c) = g.stops.first().and_then(|s| s.color.as_ref()) {
+                                c.write(w);
+                            }
+                        }
+                        i => i.write(w),
+                    }
+                });
+                w.text(")");
+            }
         }
     }
 }
 
 impl Gradient {
+    /// `image(red)`: from a color to the same one, towards nowhere.
+    fn plain(color: Color) -> Arc<Self> {
+        let stop = GradientStop {
+            color: Some(color),
+            at: None,
+        };
+        Arc::new(Self {
+            kind: GradientKind::LinearTo(0, 0),
+            repeating: false,
+            stops: vec![stop.clone(), stop],
+            space: Interpolation::default(),
+        })
+    }
+
     fn write(&self, w: &mut Writer) {
+        if self.kind == GradientKind::LinearTo(0, 0)
+            && let Some(GradientStop { color: Some(c), .. }) = self.stops.first()
+        {
+            w.text("image(");
+            c.write(w);
+            return w.text(")");
+        }
         if self.repeating {
             w.text("repeating-");
         }
@@ -115,14 +182,14 @@ impl Gradient {
                 start = w.out.len();
                 if (*x, *y) != (0, 1) {
                     w.text("to");
-                    w.text(match y {
-                        -1 => " top",
-                        1 => " bottom",
-                        _ => "",
-                    });
                     w.text(match x {
                         -1 => " left",
                         1 => " right",
+                        _ => "",
+                    });
+                    w.text(match y {
+                        -1 => " top",
+                        1 => " bottom",
                         _ => "",
                     });
                 }
@@ -208,6 +275,13 @@ impl Gradient {
 }
 
 impl Parser<'_> {
+    /// `-webkit-perspective` and `-webkit-transform` took it without unit.
+    pub fn old_perspective(&mut self) -> Option<Length> {
+        let literal = matches!(self.peek()?, crate::tokens::Token::Number(..));
+        let v = (literal && self.options.prefixed).then(|| self.number(0.0))??;
+        Some(Length::px(v))
+    }
+
     /// Also `none`.
     pub fn image_or_none(&mut self) -> Option<Image> {
         if self.ident("none") {
@@ -227,6 +301,15 @@ impl Parser<'_> {
             if matches!(&*name, "image-set" | "-webkit-image-set") {
                 return inner.image_set();
             }
+            if matches!(&*name, "cross-fade" | "-webkit-cross-fade") {
+                return inner.cross_fade();
+            }
+            if name == "image" {
+                let color = inner.color()?;
+                return inner
+                    .at_end()
+                    .then(|| Image::Gradient(Gradient::plain(color)));
+            }
             let old = name.starts_with("-webkit-");
             if old {
                 name = name["-webkit-".len()..].to_owned();
@@ -245,6 +328,39 @@ impl Parser<'_> {
                 .at_end()
                 .then(|| Image::Gradient(Arc::new(Gradient { repeating, ..g })))
         })
+    }
+
+    fn cross_fade(mut self) -> Option<Image> {
+        const DEEPEST: usize = 8;
+        fn depth(i: &Image) -> usize {
+            match i {
+                Image::Fade(all) => 1 + all.iter().map(|i| depth(&i.0)).max().unwrap_or(0),
+                Image::Set(all) => all.iter().map(|i| depth(&i.0)).max().unwrap_or(0),
+                _ => 0,
+            }
+        }
+        let all = self.list(|p| {
+            let mut much = p.percentage(0.0, 1.0);
+            let color = |p: &mut Self| p.color().map(|c| Image::Gradient(Gradient::plain(c)));
+            let image = p.image().or_else(|| color(p));
+            if much.is_none() {
+                much = p.percentage(0.0, 1.0);
+            }
+            let fine = image
+                .as_ref()
+                .map_or(much.is_some(), |i| depth(i) < DEEPEST);
+            fine.then_some((image, much))
+        })?;
+        let all: Vec<_> = match &all[..] {
+            // The old way: two images, and how much of the second one.
+            [(Some(a), None), (Some(b), None), (None, much)] => {
+                vec![(a.clone(), None), (b.clone(), *much)]
+            }
+            _ => (all.into_iter())
+                .map(|(i, much)| Some((i?, much)))
+                .collect::<Option<_>>()?,
+        };
+        self.at_end().then(|| Image::Fade(all.into()))
     }
 
     fn image_set(mut self) -> Option<Image> {
@@ -299,10 +415,15 @@ impl Parser<'_> {
         let mut stops: Vec<GradientStop> = vec![];
         let at = |p: &mut Self| {
             if cone {
-                if let Some(a) = p.angle(true) {
-                    return Some(Length::percent(a / 360.0));
+                if let Some(p) = p.percentage(f32::MIN, f32::MAX) {
+                    return Some(Length::percent(p));
                 }
-                return p.percentage(f32::MIN, f32::MAX).map(Length::percent);
+                if let Some(a) = p.angle(true) {
+                    return Some(Length(Repr::Degrees(a)));
+                }
+                // Both in the same sum.
+                let node = crate::calc::parse(p, Kind::Degrees, Some(Kind::Degrees))?;
+                return (!node.has_units()).then(|| Length::declared(node, false));
             }
             p.length(LENGTH_PERCENT)
         };
@@ -657,8 +778,10 @@ impl Css for BasicShape {
                 let some = *a != ShapeRadius::ClosestSide || *b != ShapeRadius::ClosestSide;
                 if some {
                     a.write(w);
-                    w.text(" ");
-                    b.write(w);
+                    if a != b {
+                        w.text(" ");
+                        b.write(w);
+                    }
                 }
                 at(w, p, some);
             }
@@ -917,7 +1040,10 @@ impl Parser<'_> {
                 }
                 "circle" => BasicShape::Circle(radius(p).unwrap_or_default(), at(p)?),
                 "ellipse" => match radius(p) {
-                    Some(a) => BasicShape::Ellipse(a, radius(p)?, at(p)?),
+                    Some(a) => {
+                        let b = radius(p).unwrap_or_else(|| a.clone());
+                        BasicShape::Ellipse(a, b, at(p)?)
+                    }
                     None => BasicShape::Ellipse(Default::default(), Default::default(), at(p)?),
                 },
                 "polygon" => {
@@ -929,7 +1055,11 @@ impl Parser<'_> {
                 }
                 "path" => {
                     let r = rule(p);
-                    BasicShape::Path(r, p.string()?.into())
+                    let d = p.string()?;
+                    if d.trim().is_empty() {
+                        return None;
+                    }
+                    BasicShape::Path(r, d.into())
                 }
                 _ => return None,
             };
@@ -1182,12 +1312,61 @@ impl Css for TransformOp {
         }
     }
     fn write(&self, w: &mut Writer) {
+        self.write_as("", w);
+    }
+    fn lerp(&self, to: &Self, t: f32) -> Option<Self> {
+        Some(match (self, to) {
+            (Self::Translate(a, b, c), Self::Translate(x, y, z)) => {
+                Self::Translate(a.lerp(x, t)?, b.lerp(y, t)?, c.lerp(z, t)?)
+            }
+            (Self::Scale(a, b, c), Self::Scale(x, y, z)) => {
+                Self::Scale(between(*a, *x, t), between(*b, *y, t), between(*c, *z, t))
+            }
+            (Self::Rotate(a, x), Self::Rotate(b, y)) if a == b => {
+                Self::Rotate(*a, between(*x, *y, t))
+            }
+            (Self::Skew(a, b), Self::Skew(x, y)) => {
+                Self::Skew(between(*a, *x, t), between(*b, *y, t))
+            }
+            (a, b) if a == b => a.clone(),
+            _ => return None,
+        })
+    }
+}
+
+impl TransformOp {
+    /// With the function it was written with, or `""` for the one that says it best.
+    pub(crate) fn write_as(&self, name: &str, w: &mut Writer) {
+        let one = |w: &mut Writer, v: &dyn Fn(&mut Writer)| {
+            w.text(name);
+            w.text("(");
+            v(w);
+            w.text(")");
+        };
+        let degrees = |v: f32| {
+            move |w: &mut Writer| {
+                w.number(v);
+                w.text("deg");
+            }
+        };
+        match (self, name) {
+            (Self::Translate(x, _, _), "translateX") => return one(w, &|w| x.write(w)),
+            (Self::Translate(_, y, _), "translateY") => return one(w, &|w| y.write(w)),
+            (Self::Translate(_, _, z), "translateZ") => return one(w, &|w| z.write(w)),
+            (Self::Scale(x, _, _), "scalex") => return one(w, &|w| w.number(*x)),
+            (Self::Scale(_, y, _), "scaley") => return one(w, &|w| w.number(*y)),
+            (Self::Scale(_, _, z), "scalez") => return one(w, &|w| w.number(*z)),
+            (Self::Rotate(_, a), "rotateX" | "rotateY" | "rotateZ") => return one(w, &degrees(*a)),
+            (Self::Skew(x, _), "skewx") => return one(w, &degrees(*x)),
+            (Self::Skew(_, y), "skewy") => return one(w, &degrees(*y)),
+            _ => {}
+        }
         match self {
             Self::Translate(x, y, z) => {
-                let flat = z.is_zero();
+                let flat = name != "translate3d" && z.is_zero();
                 w.text(if flat { "translate(" } else { "translate3d(" });
                 x.write(w);
-                if !flat || !y.is_zero() {
+                if !flat || *y != Length::ZERO {
                     w.text(", ");
                     y.write(w);
                 }
@@ -1197,7 +1376,7 @@ impl Css for TransformOp {
                 }
             }
             Self::Scale(x, y, z) => {
-                let flat = *z == 1.0;
+                let flat = name != "scale3d" && *z == 1.0;
                 w.text(if flat { "scale(" } else { "scale3d(" });
                 w.number(*x);
                 if !flat || x != y {
@@ -1210,7 +1389,7 @@ impl Css for TransformOp {
                 }
             }
             Self::Rotate(axis, a) => {
-                if *axis == [0.0, 0.0, 1.0] {
+                if name != "rotate3d" && *axis == [0.0, 0.0, 1.0] {
                     w.text("rotate(");
                 } else {
                     w.text("rotate3d(");
@@ -1250,35 +1429,34 @@ impl Css for TransformOp {
         }
         w.text(")");
     }
-    fn lerp(&self, to: &Self, t: f32) -> Option<Self> {
-        Some(match (self, to) {
-            (Self::Translate(a, b, c), Self::Translate(x, y, z)) => {
-                Self::Translate(a.lerp(x, t)?, b.lerp(y, t)?, c.lerp(z, t)?)
-            }
-            (Self::Scale(a, b, c), Self::Scale(x, y, z)) => {
-                Self::Scale(between(*a, *x, t), between(*b, *y, t), between(*c, *z, t))
-            }
-            (Self::Rotate(a, x), Self::Rotate(b, y)) if a == b => {
-                Self::Rotate(*a, between(*x, *y, t))
-            }
-            (Self::Skew(a, b), Self::Skew(x, y)) => {
-                Self::Skew(between(*a, *x, t), between(*b, *y, t))
-            }
-            (a, b) if a == b => a.clone(),
-            _ => return None,
-        })
-    }
 }
 
-pub(crate) fn transform(p: &mut Parser) -> Option<Vec<TransformOp>> {
+pub(crate) fn transform(p: &mut Parser) -> Option<Transforms> {
     if p.ident("none") {
-        Some(vec![])
-    } else {
-        p.many(transform_function)
+        return Some(Transforms::default());
     }
+    let (ops, names) = p.many(transform_function)?.into_iter().unzip();
+    Some(Transforms(ops, names))
 }
 
-fn transform_function(p: &mut Parser) -> Option<TransformOp> {
+fn transform_function(p: &mut Parser) -> Option<(TransformOp, &'static str)> {
+    /// With the case browsers write them.
+    const NAMES: &[&str] = &[
+        "translateX",
+        "translateY",
+        "translateZ",
+        "translate3d",
+        "scalex",
+        "scaley",
+        "scalez",
+        "scale3d",
+        "rotateX",
+        "rotateY",
+        "rotateZ",
+        "rotate3d",
+        "skewx",
+        "skewy",
+    ];
     use TransformOp::*;
     const ZERO: Length = Length::ZERO;
     let (name, mut inner) = p.any_function()?;
@@ -1349,10 +1527,12 @@ fn transform_function(p: &mut Parser) -> Option<TransformOp> {
         "skewx" => Skew(angle(p)?, 0.0),
         "skewy" => Skew(0.0, angle(p)?),
         "perspective" if p.ident("none") => Perspective(None),
-        "perspective" => Perspective(Some(p.length(POSITIVE)?)),
+        "perspective" => Perspective(Some(p.length(POSITIVE).or_else(|| p.old_perspective())?)),
         _ => return None,
     };
-    p.at_end().then_some(op)
+    let written = NAMES.iter().find(|n| n.eq_ignore_ascii_case(name));
+    p.at_end()
+        .then_some((op, written.copied().unwrap_or_default()))
 }
 
 /// By columns, as in `matrix3d()`.

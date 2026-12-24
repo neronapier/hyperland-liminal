@@ -95,7 +95,7 @@ Rectangle {
             MaterialSymbol {
                 visible: crumb.index > 0
                 anchors.verticalCenter: parent.verticalCenter
-                text: "chevron_right"
+                text: Translation.rightToLeft ? "chevron_left" : "chevron_right"
                 iconSize: 18
                 color: Appearance.colors.colSubtext
             }
@@ -238,6 +238,7 @@ Rectangle {
                 model: root.failed === "" ? suggestions.items : []
                 RippleButton {
                     id: suggestion
+                    Accessible.name: modelData
                     required property string modelData
                     required property int index
                     width: parent.width

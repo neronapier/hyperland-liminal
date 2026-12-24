@@ -27,6 +27,7 @@ Slider {
         XL = 72
     }
 
+    LayoutMirroring.enabled: false // The track is drawn from the left
     property var configuration: StyledSlider.Configuration.S
 
     property real handleDefaultWidth: 3

@@ -77,6 +77,7 @@ BodyRectangle {
 
     component DayButton: WButton {
         id: dayButton
+        Accessible.name: Qt.locale().toString(dayButton.model.date, "d MMMM yyyy")
         required property var model
         checked: model.today
         enabled: hovered || checked || model.month === calendarView.focusedMonth
@@ -105,6 +106,7 @@ BodyRectangle {
         WBorderlessButton {
             Layout.fillWidth: true
             implicitHeight: 34
+            Accessible.name: Qt.locale().toString(calendarView.focusedDate, "MMMM yyyy")
             contentItem: Item {
                 WText {
                     anchors.fill: parent
@@ -125,6 +127,7 @@ BodyRectangle {
 
     component ScrollMonthButton: WBorderlessButton {
         id: scrollMonthButton
+        Accessible.name: scrollMonthButton.scrollDown ? Translation.tr("Next month") : Translation.tr("Previous month")
         required property bool scrollDown
         Layout.alignment: Qt.AlignVCenter
 

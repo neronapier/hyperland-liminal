@@ -113,6 +113,7 @@ Item {
         colForeground: Looks.darkColors.fg
 
         focusOutline: false
+        Accessible.name: Translation.tr("Cancel")
 
         contentItem: WText {
             text: Translation.tr("Cancel")

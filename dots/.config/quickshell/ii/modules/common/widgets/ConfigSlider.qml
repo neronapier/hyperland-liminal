@@ -38,6 +38,7 @@ RowLayout {
     
     StyledSlider {
         id: slider
+        Accessible.name: root.text
         configuration: StyledSlider.Configuration.XS
         usePercentTooltip: root.usePercentTooltip
         value: root.value

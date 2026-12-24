@@ -7,6 +7,7 @@ mod kernel;
 pub mod menu;
 mod pacman;
 mod root;
+pub mod secure;
 
 pub use kernel::LENT;
 
@@ -230,6 +231,13 @@ pub const COMMANDS: &[Command] = &[
         args: "<packages|begin|end|modules|graphics|prove|menu|loader> [de] [a]",
         about: "Conserva el núcleo anterior mientras cambia (lo hacen pacman y un servicio)",
         run: |a| kernel::command(&a),
+        ..Command::BASE
+    },
+    Command {
+        name: "root-secure",
+        args: "<seal|prepare|enroll|off> [archivo...]",
+        about: "Firma el arranque con las claves de este equipo (lo hacen pacman, mkinitcpio y liminal-admin)",
+        run: |a| secure::command(&a.rest[0], &a.rest[1..]),
         ..Command::BASE
     },
     Command {
@@ -683,67 +691,63 @@ pub fn safe() -> bool {
     }
     let (title, text) = if firmware {
         (
-            &*tr("Firmware is being updated"),
-            &*tr("Turning off or suspending now could leave a device useless. Try again when it ends."),
+            tr("Firmware is being updated"),
+            tr("Turning off or suspending now could leave a device useless. Try again when it ends."),
         )
-    } else if spanish() {
-        ("Se están instalando programas", "Apagar o suspender ahora podría dejar el sistema a medias. Inténtalo cuando termine.")
     } else {
         (
-            "Programs are being installed",
-            "Turning off or suspending now could leave the system half changed. Try again when it ends.",
+            tr("Programs are being installed"),
+            tr("Turning off or suspending now could leave the system half changed. Try again when it ends."),
         )
     };
-    detach("notify-send", &["-u", "critical", "-i", "umbra", "-a", "Umbra", title, text]);
+    detach("notify-send", &["-u", "critical", "-i", "umbra", "-a", "Umbra", &title, &text]);
     false
 }
 
-fn spanish() -> bool {
-    language().starts_with("es")
+/// Whether the computer is going to start again. If not, it says so once: whoever insists, turns it off.
+pub fn startable() -> bool {
+    let Some(problem) = secure::problem() else { return true };
+    let told = runtime_file("arranque-avisado");
+    let recent = fs::metadata(&told).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e.as_secs() < 120));
+    if recent {
+        return true;
+    }
+    let _ = write(&told, "");
+    let title = tr("Do not restart yet");
+    let text = tr(
+        "Part of the startup is not signed and the computer might not start. Go to Settings › Firmware › Secure Boot and press “Sign again”. To turn it off all the same, ask for it again.",
+    );
+    eprintln!("{problem}");
+    detach("notify-send", &["-u", "critical", "-i", "umbra", "-a", "Umbra", &title, &text]);
+    false
 }
 
 /// At the start of the session and after looking for updates. It waits for the answer to the notification.
 fn notice() -> Res<i32> {
     const WEEK: Duration = Duration::from_secs(7 * 86400);
     flatpak::renew();
-    let es = spanish();
-    let say = |s: &str, e: &str| if es { s.to_owned() } else { e.to_owned() };
     let known: Value =
         fs::read(Path::new(RUN).join("copies.json")).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
     let cut = !root::busy() && (known["cut"].is_object() || root::pending().is_some());
     let copy = copies::elsewhere() == Some("copy");
     let stamp = cache().join("liminal/apps/noticed");
     let (page, urgency, title, text) = if copy && cut {
-        let text = say(
-            "El equipo se apagó mientras se cambiaban programas. Ha arrancado con la copia de justo antes, que está bien.",
+        let text = tr(
             "The computer went off while programs were being changed. It has started from the copy made just before, which is fine.",
         );
-        ("copies", "critical", say("El último cambio se cortó", "The last change was cut"), text)
+        ("copies", "critical", tr("The last change was cut"), text)
     } else if cut {
         // Without Btrfs there are no copies, and nowhere to go back to.
         let before = root::pending().or_else(|| known.get("cut").cloned()).unwrap_or_default()["copy"].clone();
         let text = if known["copies"].as_array().is_some_and(|all| all.iter().any(|c| c["id"].is_string() && c["id"] == before)) {
-            say("Termínalo o vuelve a como estaba antes.", "Finish it, or go back to how it was before.")
+            tr("Finish it, or go back to how it was before.")
         } else {
-            say("Ábrelo para terminarlo.", "Open it to finish it.")
+            tr("Open it to finish it.")
         };
-        (
-            "copies",
-            "critical",
-            say("El último cambio de programas quedó a medias", "The last change of programs was cut halfway"),
-            text,
-        )
+        ("copies", "critical", tr("The last change of programs was cut halfway"), text)
     } else if copy {
-        let text = say(
-            "Al reiniciar se usará el de siempre, salvo que te quedes con esta copia.",
-            "The usual one comes back when you restart, unless you stay with this copy.",
-        );
-        (
-            "copies",
-            "normal",
-            say("Estás usando una copia anterior del sistema", "You are using an earlier copy of the system"),
-            text,
-        )
+        let text = tr("The usual one comes back when you restart, unless you stay with this copy.");
+        ("copies", "normal", tr("You are using an earlier copy of the system"), text)
     } else {
         let recent = fs::metadata(&stamp).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e < WEEK));
         if recent || pacman::age().is_none() {
@@ -755,18 +759,18 @@ fn notice() -> Res<i32> {
         }
         write(&stamp, "")?;
         let title = match n {
-            1 => say("Hay 1 actualización", "There is 1 update"),
-            _ => say(&format!("Hay {n} actualizaciones"), &format!("There are {n} updates")),
+            1 => tr("There is 1 update"),
+            _ => tr("There are %1 updates").replace("%1", &n.to_string()),
         };
         let text = match n {
-            1 => say("Puedes instalarla cuando te venga bien.", "You can install it when it suits you."),
-            _ => say("Puedes instalarlas cuando te venga bien.", "You can install them when it suits you."),
+            1 => tr("You can install it when it suits you."),
+            _ => tr("You can install them when it suits you."),
         };
         ("updates", "normal", title, text)
     };
     let mut c = process::Command::new("notify-send");
-    let open = format!("--action=open={}", say("Abrir", "Open"));
-    c.args(["-u", urgency, "-i", "liminal-programas", "-a", &say("Programas", "Programs"), &open]);
+    let open = format!("--action=open={}", tr("Open"));
+    c.args(["-u", urgency, "-i", "liminal-programas", "-a", &tr("Programs"), &open]);
     if page == "copies" {
         // It speaks of this start: after another one it would be a lie.
         c.arg("--hint=boolean:x-liminal-now:true");

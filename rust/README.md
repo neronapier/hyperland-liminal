@@ -150,4 +150,17 @@ cargo test
 ```
 
 Lo mismo se ejecuta en GitHub con cada cambio. Una de las pruebas recorre `dots/` y falla si la interfaz o un atajo llama a una orden u opción que no existe.
+
+La interfaz tiene las suyas en `pruebas/`:
+
+```bash
+cargo run -- textos       # textos sin traducir
+cargo run -- analisis     # qmllint, contra base/qmllint.txt
+cargo run -- ventanas     # abre todo en claro, oscuro, español e inglés; mira también lo que oiría un lector de pantalla
+cargo run -- imagenes     # compara unas pantallas con imagenes/
+cargo run -- uso 240      # cuatro horas de uso, con la memoria anotada cada tres minutos
+```
+
+Las tres últimas cambian ajustes y abren programas: solo funcionan en un contenedor o una máquina virtual de Arch, con los paquetes que instala el trabajo `interfaz` de `.github/workflows/ci.yml`. Si un aviso o una captura cambia a propósito, `--aceptar` guarda lo nuevo. Con poca memoria, `UMBRA_A_LA_VEZ=1`; en un equipo lento, `UMBRA_ESPERA=2`.
+
 `LIMINAL_SHARE` cambia la carpeta `/usr/share/hyperland-liminal`, y `LIMINAL_GEMINI_URL`, el servidor de Gemini, para hacer pruebas.

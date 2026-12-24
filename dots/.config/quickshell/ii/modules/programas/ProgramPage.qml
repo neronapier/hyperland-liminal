@@ -97,7 +97,7 @@ StyledFlickable {
         SettingButton {
             id: back
             Layout.leftMargin: -8
-            symbol: "arrow_back"
+            symbol: Translation.rightToLeft ? "arrow_forward" : "arrow_back"
             tip: Translation.tr("Back")
             onClicked: root.back()
         }
@@ -170,6 +170,11 @@ StyledFlickable {
                     symbol: root.working ? "" : "download"
                     buttonText: root.working ? Translation.tr("Installing…") : Translation.tr("Install")
                     enabled: !Programs.busy
+                    // Its own card is read-only: the keyboard never gets to it
+                    Accessible.description: !root.flathub ? "" : [
+                        root.info.verified === undefined ? "" : root.info.verified ? Translation.tr("Published by its author") : Translation.tr("Author not verified"),
+                        root.extra === null ? "" : `${Translation.tr("What it can access")}: ${root.permissions.map(p => p.title).join(", ") || Translation.tr("Nothing else of yours")}`
+                    ].filter(t => t.length > 0).join(". ")
                     onClicked: {
                         installButton.reached = installButton.visualFocus;
                         root.forceActiveFocus(); // The button is turned off, and the keyboard would jump to the next thing
@@ -322,7 +327,14 @@ StyledFlickable {
             Keys.onReturnPressed: viewer.show(gallery.currentIndex)
             Keys.onEnterPressed: viewer.show(gallery.currentIndex)
             Keys.onSpacePressed: viewer.show(gallery.currentIndex)
-            Accessible.name: Translation.tr("Screenshots")
+            Accessible.role: Accessible.Button
+            Accessible.name: `${Translation.tr("Screenshots")} ${gallery.currentIndex + 1}/${gallery.count}`
+            // Orca says nothing when the keyboard gets to a list like this one
+            function say() {
+                if (gallery.activeFocus) gallery.Accessible.announce(gallery.Accessible.name, Accessible.Assertive);
+            }
+            onActiveFocusChanged: gallery.say()
+            onCurrentIndexChanged: Qt.callLater(gallery.say)
             delegate: Rectangle {
                 id: shot
                 required property var modelData
@@ -435,8 +447,8 @@ StyledFlickable {
         }
         contentItem: FocusScope {
             focus: true
-            Keys.onLeftPressed: viewer.step(-1)
-            Keys.onRightPressed: viewer.step(1)
+            Keys.onLeftPressed: viewer.step(Translation.rightToLeft ? 1 : -1)
+            Keys.onRightPressed: viewer.step(Translation.rightToLeft ? -1 : 1)
             MouseArea {
                 anchors.fill: parent
                 onClicked: viewer.close()
@@ -453,14 +465,14 @@ StyledFlickable {
             ViewerButton {
                 visible: viewer.index > 0
                 anchors { left: parent.left; verticalCenter: parent.verticalCenter }
-                symbol: "chevron_left"
+                symbol: Translation.rightToLeft ? "chevron_right" : "chevron_left"
                 tip: Translation.tr("Previous")
                 onClicked: viewer.step(-1)
             }
             ViewerButton {
                 visible: viewer.index < root.shots.length - 1
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                symbol: "chevron_right"
+                symbol: Translation.rightToLeft ? "chevron_left" : "chevron_right"
                 tip: Translation.tr("Next")
                 onClicked: viewer.step(1)
             }

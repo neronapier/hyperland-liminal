@@ -240,3 +240,53 @@ fn time() {
     ];
     all(v.iter().map(|s| (s.to_string(), LIMIT)).collect());
 }
+
+/// What a native function does at once has to look at the clock and at the memory as well.
+#[test]
+fn natives_that_never_end() {
+    let v = [
+        "Reflect.ownKeys(new Uint8Array(2e8))",
+        "for (const k in new Uint8Array(2e8));",
+        "new RegExp('(?:[^a]|b)*'.repeat(200) + 'c').test('b'.repeat(1e5))",
+        "new RegExp('\\\\p{L}'.repeat(1e6), 'u').test('a')",
+        "JSON.parse('['.repeat(3e7))",
+        "let m = new Map; for (let i = 0; ; i++) m.set(i, i)",
+        "let a = []; a[0] = a; for (;;) a = a.concat(a, [1])",
+        "new Array(5e8).concat(new Array(5e8)).length; for (;;);",
+        "let s = 'a'.repeat(1e6); for (;;) encodeURIComponent(s)",
+        "new Function('a,'.repeat(1e5) + 'b', '')",
+    ];
+    let bad = &["RangeError", "OutOfMemory", "Interrupted", "SyntaxError"];
+    all(v.iter().map(|s| (s.to_string(), &bad[..])).collect());
+}
+/// Everyday operations whose cost must not grow with the square of the size.
+#[test]
+fn nothing_is_quadratic() {
+    let v = [
+        "let a = Array(1e5).fill(1); while (a.length) a.shift();",
+        "let a = Array(1e5).fill(1); for (let i = 0; i < 1e5; i++) a.push(a.shift());",
+        "let a = Array(1e5).fill(1); for (let i = 0; i < 1e5; i++) a.slice(0, 1);",
+        "let m = new Map; for (let i = 0; i < 1e5; i++) m.set(i, i);
+         for (let i = 0; i < 1e5; i++) m.delete(m.keys().next().value);",
+        "let s = new Set; for (let i = 0; i < 1e5; i++) { s.add(i); s.clear(); }",
+        "'a'.repeat(1e6).indexOf('a'.repeat(5e5) + 'b')",
+        "JSON.parse('['.repeat(1e5) + ']'.repeat(1e5))",
+    ];
+    all(v.iter().map(|s| (s.to_string(), &["ok"][..])).collect());
+}
+/// Found with random code: the error arrives from a function that is inside of other things.
+#[test]
+fn errors_from_deep_inside() {
+    for code in [
+        "{ function f(",
+        "{ function f() { { ) } }",
+        "do function f() { (",
+        "if (1) function f(a, a b",
+        "{ { class { f() { { ] } } } }",
+        "label: { async function* f() { `t${",
+    ] {
+        assert_eq!(run(code), "SyntaxError", "{code}");
+        let made = format!("Function({code:?})");
+        assert_eq!(run(&made), "SyntaxError", "{code}");
+    }
+}

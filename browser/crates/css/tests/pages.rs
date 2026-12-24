@@ -260,7 +260,11 @@ fn change_at_random(shadows: bool) {
         .a::before { content: counter(q); counter-increment: q } .c::after { content: 'x' } .b { counter-reset: q 5 }
         input:disabled { width: 1px } .c { display: contents } .n { display: none } i:nth-child(2 of .a) { order: 7 } li.a { list-style: upper-roman }
         a:visited { color: green } a:visited .b { background: red } :where(.a .b, .c) > b { left: 8px } b:only-child { order: 9 } * + b { flex-grow: 2 }
-        fieldset:disabled .a { top: 7px } :lang(es) .b { bottom: 4px } p:dir(rtl) .a { left: 5px }";
+        fieldset:disabled .a { top: 7px } :lang(es) .b { bottom: 4px } p:dir(rtl) .a { left: 5px }
+        bdi:dir(rtl) { top: 6px } b::after { content: attr(title) open-quote } :placeholder-shown { left: 6px }
+        fieldset:has(:dir(rtl)) { opacity: .7 } div:has(.a > .b + i) { top: 2px } b:has(.a:last-child) { top: 3px }
+        i:has(~ .c .a) { top: 4px } p:has(:is(.a .b)) { right: 4px } ul:has(:empty) { right: 6px } li:not(:has(.a)) { right: 3px }
+        a:has(+ b:has(i)) { right: 8px } a:has(:checked, :focus) p { right: 9px }";
     const MORE: &str = "::part(k) { top: 8px } .a::part(k):hover { width: 8px } .b::part(k)::before { content: 'k' }
         div { container-type: inline-size } @container (width > 150px) { .a { left: 7px } i { width: 10cqw } }
         @scope (.a) to (.b) { p, i { bottom: 8px } } p:has(slot) { top: 6px } .c { all: revert } @layer z { .b { z-index: 3 !important } }";
@@ -268,7 +272,8 @@ fn change_at_random(shadows: bool) {
         ::slotted(p)::before { content: 's' } .a .b { width: 6px } i:first-child { order: 1 } i + b { order: 2 } :host > .c { color: red }
         slot { display: block } slot[name=s]::slotted(*) { height: 3px } .n { display: none } b { --v: 1px; width: inherit }";
     let tags = [
-        "p", "i", "b", "div", "ul", "li", "a", "input", "table", "td", "fieldset",
+        "p", "i", "b", "div", "ul", "li", "a", "input", "table", "td", "fieldset", "legend", "bdi",
+        "textarea",
     ];
     let classes = ["a", "b", "c", "a b", "b c", "n", "", "a c"];
     let inside = Arc::new(Stylesheet::parse(INSIDE, Origin::Author));
@@ -287,7 +292,7 @@ fn change_at_random(shadows: bool) {
         for step in 0..60 {
             for _ in 0..=dice.roll(3) {
                 let at = nodes[dice.roll(nodes.len())];
-                match dice.roll(if shadows { 16 } else { 12 }) {
+                match dice.roll(if shadows { 17 } else { 13 }) {
                     0..=3 => {
                         let new = p.document.create(NodeData::Element(lb_dom::Element {
                             namespace: lb_dom::Namespace::Html,
@@ -322,12 +327,18 @@ fn change_at_random(shadows: bool) {
                         let v = dice.roll(2) == 0;
                         p.state.checked.insert(at, v);
                     }
-                    12 => {
+                    8 => {
+                        let text = ["x", "א", ""][dice.roll(3)];
+                        let new = p.document.create(NodeData::Text(text.into()));
+                        let first = p.document.first_child(at);
+                        p.document.insert_before(at, new, first);
+                    }
+                    13 => {
                         let size = (100.0 * dice.roll(3) as f32, 50.0);
                         p.containers.insert(at, size);
                         p.engine.set_container_sizes(p.containers.clone());
                     }
-                    13 if p.shadows.len() < 4 && p.document.shadow(at).is_none() => {
+                    14 if p.shadows.len() < 4 && p.document.shadow(at).is_none() => {
                         let Some(shadow) = p.document.attach_shadow(at, lb_dom::ShadowMode::Open)
                         else {
                             continue;
@@ -347,8 +358,9 @@ fn change_at_random(shadows: bool) {
                         p.engine.set_shadow_sheets(at, vec![inside.clone()]);
                     }
                     _ => {
-                        let (name, value) = match dice.roll(if shadows { 12 } else { 9 }) {
-                            9 => ("part", ["k", "k l"][dice.roll(2)]),
+                        let (name, value) = match dice.roll(if shadows { 13 } else { 10 }) {
+                            9 => ("placeholder", ""),
+                            12 => ("part", ["k", "k l"][dice.roll(2)]),
                             10 => ("slot", "s"),
                             11 => ("name", "s"),
                             0 => ("title", ["x", "y"][dice.roll(2)]),

@@ -75,7 +75,10 @@ FilesDialog {
                 root.error = Translation.tr("The user or the password is not correct");
                 passwordField.text = "";
             }
+            const before = root.step;
             root.need = r;
+            // It is another question in the same window: the screen reader does not notice by itself
+            if (root.step !== before) Qt.callLater(() => no.Accessible.announce([root.title, root.text].filter(t => t.length > 0).join("\n"), Accessible.Assertive));
         } else {
             root.error = r.error ? r.error.charAt(0).toUpperCase() + r.error.slice(1) + "." : "";
         }
@@ -163,6 +166,7 @@ FilesDialog {
         enabled: !root.working
         Layout.fillWidth: true
         Accessible.name: Translation.tr("Password")
+        Accessible.description: reveal.toggled ? "" : Translation.tr("Password") // Qt gives no name to those of passwords
         rightPadding: 44
         echoMode: reveal.toggled ? TextInput.Normal : TextInput.Password
         invalid: root.asksWho && root.error !== ""
@@ -213,6 +217,7 @@ FilesDialog {
             focusPolicy: Qt.StrongFocus
             focusGap: 0
             Accessible.name: modelData.name
+            Accessible.description: modelData.about ?? ""
             Keys.onDownPressed: shares.itemAtIndex(index + 1)?.forceActiveFocus(Qt.TabFocusReason)
             Keys.onUpPressed: shares.itemAtIndex(index - 1)?.forceActiveFocus(Qt.TabFocusReason)
             Keys.onReturnPressed: clicked()
@@ -262,6 +267,8 @@ FilesDialog {
         implicitHeight: printColumn.implicitHeight + 24
         radius: Appearance.rounding.small
         color: Appearance.m3colors.m3surfaceContainerHighest
+        border.width: serverPrint.activeFocus ? 2 : 0
+        border.color: Appearance.colors.colPrimary
         ColumnLayout {
             id: printColumn
             anchors {
@@ -272,16 +279,19 @@ FilesDialog {
             }
             spacing: 4
             StyledText {
+                id: printTitle
                 Layout.fillWidth: true
                 font.pixelSize: Appearance.font.pixelSize.smallie
                 color: Appearance.colors.colOnSurfaceVariant
                 text: root.step === "changed" ? Translation.tr("Fingerprint it shows now") : Translation.tr("Fingerprint (%1)").arg(root.need.type ?? "")
             }
             TextEdit { // To be able to copy it
+                id: serverPrint
                 Layout.fillWidth: true
                 readOnly: true
                 selectByMouse: true
-                activeFocusOnTab: false
+                activeFocusOnTab: true
+                Accessible.name: printTitle.text
                 wrapMode: TextEdit.WrapAnywhere
                 text: root.need.fingerprint ?? ""
                 color: Appearance.colors.colOnSurface
@@ -305,6 +315,7 @@ FilesDialog {
 
     StyledText {
         visible: root.error !== ""
+        onTextChanged: if (text !== "") Accessible.announce(text, Accessible.Assertive)
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         textFormat: Text.PlainText

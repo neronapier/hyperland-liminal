@@ -22,7 +22,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
-      - run: sudo apt-get install -y --no-install-recommends libdbus-1-dev libcrypt-dev
+      # Sin cryptsetup y bsdtar, las pruebas del cifrado y de los comprimidos se saltan sin avisar
+      - run: sudo apt-get install -y --no-install-recommends libdbus-1-dev libcrypt-dev shared-mime-info cryptsetup-bin libarchive-tools
+      - run: sudo ln -sf /usr/sbin/cryptsetup /usr/bin/cryptsetup # Donde lo tiene Arch
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
@@ -35,10 +37,71 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
-      - run: sudo apt-get install -y --no-install-recommends libxkbcommon-dev xkb-data
+      - run: sudo apt-get install -y --no-install-recommends libxkbcommon-dev xkb-data cryptsetup-bin
+      - run: sudo ln -sf /usr/sbin/cryptsetup /usr/bin/cryptsetup # Donde lo tiene Arch
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+  navegador:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      # Sin esto, compilar ocupa unos 7 GB de los 14 que garantiza GitHub; así, 3
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    defaults:
+      run:
+        working-directory: browser
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      # Varias pruebas miden texto: sin ninguna letra instalada, todo mide cero
+      - run: sudo apt-get install -y --no-install-recommends fonts-dejavu-core
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+  interfaz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    container: archlinux:latest
+    env:
+      # Los paquetes de ese día: con otros cambian los avisos de qmllint y las letras de las capturas. Al subirla hay que
+      # repetir «pruebas analisis --aceptar» y «pruebas imagenes --aceptar». La revisión de los lunes usa los del momento.
+      ARCH_DEL_DIA: 2026/12/23
+    defaults:
+      run:
+        shell: bash
+        working-directory: pruebas
+    steps:
+      - name: Paquetes
+        working-directory: /
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != schedule ]; then
+            echo "Server=https://archive.archlinux.org/repos/$ARCH_DEL_DIA/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+          fi
+          pacman -Syyuu --noconfirm --needed base-devel git rust quickshell hyprland sway grim at-spi2-core dbus mesa \
+            qt6-5compat qt6-imageformats qt6-multimedia qt6-multimedia-ffmpeg qt6-positioning qt6-svg qt6-translations \
+            qt6-wayland kirigami syntax-highlighting ttf-material-symbols-variable adwaita-fonts xkeyboard-config \
+            procps-ng libqalculate imagemagick cliphist networkmanager libnotify libxkbcommon
+          # Con privilegios de archivo, sway no arranca en un contenedor
+          setcap -r /usr/bin/sway || true
+      - uses: actions/checkout@v4
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --locked && install -m755 target/debug/liminal /usr/local/bin/
+        working-directory: rust
+      - run: cargo run --locked -- textos
+      - run: cargo run --locked -- analisis
+        if: github.event_name != 'schedule'
+      - run: cargo run --locked -- ventanas
+      - run: cargo run --locked -- imagenes
+        if: github.event_name != 'schedule'
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: interfaz
+          path: pruebas/salida
   scripts:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -54,3 +117,5 @@ jobs:
       - run: cargo install cargo-audit --locked
       - run: cargo audit
       - run: cargo audit --file ../os/setup/Cargo.lock
+      - run: cargo audit --file ../browser/Cargo.lock
+      - run: cargo audit --file ../pruebas/Cargo.lock

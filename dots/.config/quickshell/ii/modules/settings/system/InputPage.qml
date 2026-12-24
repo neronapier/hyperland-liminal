@@ -126,6 +126,7 @@ SettingPage {
             title: Translation.tr("Try the keyboard here")
             below: SettingField {
                 placeholder: "áéíóú ñ ¿? @ # € { }"
+                input.Accessible.name: Translation.tr("Try the keyboard here")
             }
         }
     }

@@ -38,7 +38,7 @@ SettingPage {
     /** Why it can't be turned on, or why it can't be used right now. */
     function hibernationText(h: var): string {
         switch (h.why) {
-        case "kernel": return Translation.tr("This computer does not allow it. With Secure Boot on, it is never possible.");
+        case "kernel": return Translation.tr("The kernel of this computer does not allow it");
         case "firmware": return Translation.tr("It needs a computer that starts with UEFI");
         case "filesystem": return Translation.tr("The disk of the system uses a format in which the memory can't be saved");
         case "copy": return Translation.tr("You have gone back to a copy of the system: restart first");

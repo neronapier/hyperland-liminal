@@ -9,6 +9,7 @@ RippleButton {
     property string materialIcon
     property bool materialIconFill: true
     property string mainText: "Button text"
+    Accessible.name: buttonWithIconRoot.mainText || buttonWithIconRoot.tipText
     property color colContent: Appearance.colors.colOnSecondaryContainer
     property Component mainContentComponent: Component {
         StyledText {

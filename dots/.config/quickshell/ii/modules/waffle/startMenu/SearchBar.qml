@@ -74,6 +74,7 @@ FooterRectangle {
 
             WTextInput {
                 id: searchInput
+                Accessible.name: Translation.tr("Search for apps")
                 focus: true
                 Layout.fillWidth: true
 

@@ -65,6 +65,7 @@ FilesDialog {
         section.property: "modelData.best"
         delegate: RippleButton {
             id: program
+            Accessible.name: modelData.name
             required property var modelData
             width: ListView.view.width
             implicitHeight: 44

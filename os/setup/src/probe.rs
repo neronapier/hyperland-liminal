@@ -155,7 +155,9 @@ fn only_system(boot: &Path) -> Option<String> {
     if !names("").iter().all(known) || !names("EFI").iter().all(ours) || !names("EFI/Linux").is_empty() {
         return None;
     }
-    let mut menus = vec!["limine.conf".to_owned(), "grub/grub.cfg".to_owned()];
+    // With its own Secure Boot keys, the menu of Limine is next to it.
+    let menus = ["limine.conf", "EFI/BOOT/limine.conf", "EFI/liminal/limine.conf", "grub/grub.cfg"];
+    let mut menus = menus.map(str::to_owned).to_vec();
     menus.extend(names("loader/entries").into_iter().map(|n| format!("loader/entries/{n}")));
     let text: String = menus.iter().filter_map(|m| fs::read_to_string(boot.join(m)).ok()).collect::<Vec<_>>().join("\n");
     let mut roots = text.split_whitespace().filter_map(|w| {
@@ -331,6 +333,9 @@ mod tests {
         assert_eq!(only_system(&d).as_deref(), Some("2b37-a"));
         let entry = d.join("loader/entries/a.conf");
         fs::write(&entry, "options rd.luks.name=2b37-a=liminal-root root=/dev/mapper/liminal-root rw\n").unwrap();
+        assert_eq!(only_system(&d).as_deref(), Some("2b37-a"));
+        fs::write(&entry, "efi /EFI/liminal/a.efi\n# root=UUID=2b37-a rw\n").unwrap();
+        fs::rename(d.join("limine.conf"), d.join("EFI/liminal/limine.conf")).unwrap();
         assert_eq!(only_system(&d).as_deref(), Some("2b37-a"));
         fs::write(&entry, "options root=UUID=other rw\n").unwrap();
         assert_eq!(only_system(&d), None);

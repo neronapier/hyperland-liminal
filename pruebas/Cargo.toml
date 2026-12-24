@@ -1,0 +1,18 @@
+[package]
+name = "pruebas"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Pruebas de la interfaz de Umbra: análisis, textos, carga de las ventanas, imágenes y uso continuado"
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+libc = "0.2"
+regex = "1"
+serde = "1"
+serde_json = "1"
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+
+[profile.dev]
+opt-level = 1

@@ -35,11 +35,25 @@ Singleton {
         if (configLang !== "auto")
             return configLang;
 
-        // Exact locale, else another variant of the same language (es_ES, es_PE... -> es_MX)
         const name = Qt.locale().name;
+        return root.variantOf(name) ?? name;
+    }
+    /** Spanish and English come with the interface; the rest is automatic and no native speaker has gone over it. */
+    readonly property bool automatic: !["es", "en"].includes(root.languageCode.split("_")[0]) && Object.keys(root.translations).length > 0
+
+    /** Hebrew. The windows of the programs are mirrored with it; the panels are not. */
+    readonly property bool rightToLeft: Qt.locale(root.languageCode).textDirection === Qt.RightToLeft
+
+    /** The texts that serve a locale: its own, else another variant of the same language (es_ES, es_PE... -> es_MX). */
+    function variantOf(name) {
         if (root.availableLanguages.includes(name)) return name;
         const lang = name.split("_")[0] + "_";
-        return root.availableLanguages.find(l => l.startsWith(lang)) ?? name;
+        return root.availableLanguages.find(l => l.startsWith(lang));
+    }
+    /** "Deutsch": each language in its own words, for those who cannot read the current one. */
+    function nameOf(code) {
+        const name = Qt.locale(code).nativeLanguageName || code;
+        return name.charAt(0).toUpperCase() + name.slice(1);
     }
 
     TranslationScanner {

@@ -219,6 +219,8 @@ SettingGroup {
             color: Appearance.colors.colOnSurface
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
+            // With the finger on the reader, nobody goes looking for it with the keyboard
+            onTextChanged: if (touch.visible && text.length > 0) Accessible.announce(text, Accessible.Assertive)
             text: {
                 const swipe = root.info?.swipe ?? false;
                 switch (touch.event) {

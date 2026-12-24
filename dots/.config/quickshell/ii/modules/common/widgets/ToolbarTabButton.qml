@@ -8,6 +8,9 @@ import QtQuick.Layouts
 
 RippleButton {
     id: root
+    Accessible.role: Accessible.PageTab
+    Accessible.selectable: true
+    Accessible.selected: root.current
     required property string materialSymbol
     required property bool current
     horizontalPadding: 10

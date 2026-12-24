@@ -1,9 +1,26 @@
 //! Errors are written in Spanish where they happen, and here they are put in the language of the interface,
-//! right before the user sees them. Who does not read Spanish gets them in English.
+//! right before the user sees them. English has them all; the other languages, the
+//! most frequent ones, and the rest in English.
 use super::settings::language;
 
 /// `español = English`, with %1 for what changes. The most precise that fits wins.
-const ENGLISH: &str = include_str!("errors_en.txt");
+const ENGLISH: &str = include_str!("errors/en.txt");
+
+/// The same for other languages, each line with the Spanish of one of `ENGLISH`.
+const OTHERS: [(&str, &str); 12] = [
+    ("de", include_str!("errors/de.txt")),
+    ("fr", include_str!("errors/fr.txt")),
+    ("he", include_str!("errors/he.txt")),
+    ("id", include_str!("errors/id.txt")),
+    ("it", include_str!("errors/it.txt")),
+    ("ja", include_str!("errors/ja.txt")),
+    ("pt", include_str!("errors/pt.txt")),
+    ("ru", include_str!("errors/ru.txt")),
+    ("tr", include_str!("errors/tr.txt")),
+    ("uk", include_str!("errors/uk.txt")),
+    ("vi", include_str!("errors/vi.txt")),
+    ("zh", include_str!("errors/zh.txt")),
+];
 
 /// What the system answers, which comes in English and with a number.
 const SYSTEM: [(&str, &str); 8] = [
@@ -19,8 +36,11 @@ const SYSTEM: [(&str, &str); 8] = [
 
 /// The error as the user should read it.
 pub fn readable(error: &str) -> String {
-    let error = plain(error);
-    if language().starts_with("es") { error } else { english(&error) }
+    let (error, language) = (plain(error), language());
+    match language.split('_').next() {
+        Some("es") => error,
+        code => translate(&error, OTHERS.iter().find(|(l, _)| Some(*l) == code).map_or("", |(_, words)| words)),
+    }
 }
 
 /// `/a/b: No such file or directory (os error 2)` → `/a/b: no existe`.
@@ -30,15 +50,18 @@ fn plain(error: &str) -> String {
     format!("{}{words}", &error[..start])
 }
 
-fn english(error: &str) -> String {
-    let fits = ENGLISH.lines().filter_map(|line| {
-        let (spanish, words) = line.split_once(" = ")?;
-        Some((spanish, words, fit(spanish, error)?))
-    });
+/// In the language of `others`, and in English if it is not there.
+fn translate(error: &str, others: &str) -> String {
+    let fits = ENGLISH
+        .lines()
+        .filter_map(|l| l.split_once(" = "))
+        .filter_map(|(spanish, words)| Some((spanish, words, fit(spanish, error)?)));
     let Some((spanish, words, parts)) = fits.max_by_key(|(spanish, ..)| spanish.len()) else { return error.to_owned() };
+    let words = others.lines().filter_map(|l| l.split_once(" = ")).find(|l| l.0 == spanish).map_or(words, |l| l.1);
     parts.iter().enumerate().fold(words.to_owned(), |text, (i, part)| {
         // «Where: what went wrong»: what went wrong may be one of these too.
-        let part = if spanish == "%1: %2" && i == 1 { english(part) } else { (*part).to_owned() };
+        let last = spanish.ends_with(&format!(": %{}", i + 1)) && part.len() < error.len();
+        let part = if last { translate(part, others) } else { (*part).to_owned() };
         text.replace(&format!("%{}", i + 1), &part)
     })
 }
@@ -61,12 +84,32 @@ fn fit<'a>(shape: &str, text: &'a str) -> Option<Vec<&'a str>> {
 mod tests {
     use super::*;
 
+    fn english(error: &str) -> String {
+        translate(error, "")
+    }
+
     #[test]
     fn every_line_is_complete() {
-        for line in ENGLISH.lines() {
-            let (spanish, words) = line.split_once(" = ").unwrap_or_else(|| panic!("{line}"));
-            assert!(!words.is_empty() && spanish.matches('%').count() == words.matches('%').count(), "{line}");
+        for (lang, table) in [("en", ENGLISH)].into_iter().chain(OTHERS) {
+            for line in table.lines() {
+                let (spanish, words) = line.split_once(" = ").unwrap_or_else(|| panic!("{lang}: {line}"));
+                let marks = |t: &str| (1..=9).map(|n| t.matches(&format!("%{n}")).count()).collect::<Vec<_>>();
+                assert!(!words.is_empty() && marks(spanish) == marks(words), "{lang}: {line}");
+                let known = ENGLISH.lines().any(|l| l.split_once(" = ").is_some_and(|l| l.0 == spanish));
+                assert!(known, "{lang}: «{spanish}» ya no está en errors/en.txt");
+            }
         }
+    }
+
+    #[test]
+    fn errors_in_other_languages() {
+        let de = OTHERS[0].1;
+        assert_eq!(
+            translate("no se pudo crear «a»: no tienes permiso", de),
+            "„a“ konnte nicht erstellt werden: du hast keine Berechtigung"
+        );
+        assert_eq!(translate("falta la clave de Gemini", de), "the Gemini key is missing");
+        assert_eq!(translate("Something else", de), "Something else");
     }
 
     #[test]

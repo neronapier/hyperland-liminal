@@ -11,6 +11,13 @@ Item {
     property string text: ""
     property bool extraVisibleCondition: true
     property bool alternativeVisibleCondition: false
+
+    readonly property Binding naming: Binding {
+        target: root.parent
+        property: "tipText"
+        value: root.text
+        when: !!root.parent && "tipText" in root.parent
+    }
     property real horizontalPadding: 10
     property real verticalPadding: 5
     property real horizontalMargin: horizontalPadding

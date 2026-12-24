@@ -9,6 +9,7 @@ import qs.modules.common.functions
  */
 Slider {
     id: root
+    LayoutMirroring.enabled: false // The track is drawn from the left
     implicitHeight: 24
     focusPolicy: Qt.TabFocus
     Accessible.name: Translation.tr("Size of the icons")

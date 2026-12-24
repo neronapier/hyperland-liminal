@@ -10,6 +10,8 @@ import qs.services
 /** Window of a small program: its title, its own buttons and the one that closes it. */
 ApplicationWindow {
     id: root
+    LayoutMirroring.enabled: Translation.rightToLeft
+    LayoutMirroring.childrenInherit: true
     property var place: ({})
     property string heading: root.title
     property string subheading
@@ -66,6 +68,7 @@ ApplicationWindow {
                     font.variableAxes: Appearance.font.variableAxes.title
                     color: Appearance.colors.colOnLayer0
                     Accessible.role: Accessible.Heading
+                    Accessible.name: text
                 }
                 StyledText {
                     Layout.fillWidth: true

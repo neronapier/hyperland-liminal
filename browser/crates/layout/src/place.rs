@@ -8,7 +8,10 @@ use crate::{
 };
 use lb_css::{
     ComputedStyle, Length,
-    style::{Backface, Overflow, Position, TransformOp, TransformStyle},
+    style::{
+        Backface, BackgroundBox, Overflow, OverflowClipMargin, Position, TransformOp,
+        TransformStyle,
+    },
 };
 use lb_gfx::{Corners, Point, Rect, Transform};
 use std::collections::HashMap;
@@ -113,7 +116,31 @@ pub fn radii(s: &ComputedStyle, r: Rect) -> Corners {
         one(&c.bottom_right),
         one(&c.bottom_left),
     ]);
-    if all.is_square() { all } else { all.fit(r) }
+    if !all.is_square() {
+        return all.fit(r);
+    }
+    if is_native(s) {
+        return Corners([(4.0, 4.0); 4]).fit(r);
+    }
+    all
+}
+
+/// A control that the page has not touched. The rest are square, as pages count on when they give them a border.
+fn is_native(s: &ComputedStyle) -> bool {
+    use lb_css::style::{Appearance, BorderStyle};
+    /// `ButtonBorder`, light and dark.
+    const USUAL: [u8; 2] = [0x76, 0x85];
+    if s.layout.appearance == Appearance::None {
+        return false;
+    }
+    let b = &s.border;
+    let c = s.border_colors();
+    (b.width.array().iter()).all(|w| (w.resolve(0.0) - 1.0).abs() < 0.01)
+        && (b.style.array().iter()).all(|s| **s == BorderStyle::Solid)
+        && c.array().iter().all(|c| {
+            let byte = |v: f32| (v * 255.0).round() as u8;
+            c.a == 1.0 && USUAL.contains(&byte(c.r)) && c.r == c.g && c.g == c.b
+        })
 }
 
 pub fn shrunk(r: Rect, by: &Edges) -> Rect {
@@ -259,6 +286,35 @@ fn clips(tree: &Tree, id: BoxId) -> bool {
             || l.overflow_x == Overflow::Clip
             || l.overflow_y == Overflow::Clip
             || l.contain.paint)
+}
+
+/// How far inside of its edge a box cuts what sticks out of it.
+fn clip_edges(b: &LayoutBox, f: &Fragment) -> Edges {
+    let l = &b.style.layout;
+    let m = &l.overflow_clip_margin;
+    if scrolls(b) || *m == OverflowClipMargin::default() {
+        return f.border;
+    }
+    let away = m.away.resolve(0.0);
+    [0, 1, 2, 3].map(|i| match m.area {
+        BackgroundBox::BorderBox => -away,
+        BackgroundBox::ContentBox => f.border[i] + f.padding[i] - away,
+        _ => f.border[i] - away,
+    })
+}
+
+/// The corners of what is cut there. Outwards, those that are almost square stay that way.
+fn rounder(c: Corners, by: Edges) -> Corners {
+    let mut out = c.inset(by);
+    let sides = [(3, 0), (1, 0), (1, 2), (3, 2)];
+    for ((o, c), (x, y)) in out.0.iter_mut().zip(c.0).zip(sides) {
+        for (o, r, by) in [(&mut o.0, c.0, by[x]), (&mut o.1, c.1, by[y])] {
+            if by < 0.0 && r > 0.0 && r < -by {
+                *o = r - by * (1.0 - (1.0 + r / by).powi(3));
+            }
+        }
+    }
+    out
 }
 
 /// How far shadows, outlines and letters go outside of a box.
@@ -444,8 +500,9 @@ impl Scene {
         }
         if matches!(f.body, Body::Box) && clips(e.tree, f.id) {
             let l = &s.layout;
-            let mut port = shrunk(rect, &f.border);
-            let corners = radii(s, rect).inset(f.border);
+            let by = clip_edges(b, f);
+            let mut port = shrunk(rect, &by);
+            let corners = rounder(radii(s, rect), by);
             // Only in one of the directions.
             if l.overflow_x == Overflow::Visible && !l.contain.paint {
                 (port.x, port.width) = (port.x - 1e6, 2e6);
@@ -524,8 +581,16 @@ impl Scene {
         let (id, layer, ink, parent, rect) = (it.id, it.layer, it.ink, it.parent, it.rect);
         let is_box = matches!(it.body, Body::Box);
         let (clipped, space) = (it.inner_clip != it.clip, it.space);
+        let port = self.clips[it.inner_clip as usize].rect;
         let padding = it.padding;
-        let mut out = if clipped { rect } else { all };
+        let mut out = if !clipped {
+            all
+        } else if self.scrollers.contains_key(&id) {
+            rect
+        } else {
+            // It can cut further out than its edge.
+            rect.union(&all.intersect(&port))
+        };
         if is_box && let Some(sc) = self.scrollers.get_mut(&id) {
             let p = sc.port;
             sc.content = Size {

@@ -11,6 +11,8 @@ Text {
     textFormat: Text.PlainText
     renderType: Text.NativeRendering
     verticalAlignment: Text.AlignVCenter
+    // By default each text goes to the side of its own language, away from its icon if it is not that of the window.
+    horizontalAlignment: Text.AlignLeft
     property bool shouldUseNumberFont: /^\d+$/.test(root.text)
     property var defaultFont: shouldUseNumberFont ? Appearance.font.family.numbers : Appearance.font.family.main
     

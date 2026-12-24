@@ -40,4 +40,18 @@ prueba('cambia de sitio y de tamaño', async () => {
   igual((await responde(m, 1)).eco, 1); const ancho = new Promise(r => addEventListener('message', e => e.data.ancho && r(e.data.ancho))); m.style.width = '123px'; igual(await ancho, 123);
 });
 prueba('dentro de sí misma', async () => { const m = document.createElement('iframe'); m.src = location.href; document.body.append(m); await espera(80); igual(m.contentWindow, null); m.remove(); });
+prueba('un marco que se va lo hace en su nombre', async () => {
+  const va = (url, datos) => new Promise(r => {
+    const m = document.createElement('iframe'); m.src = alli + 'salta.html?' + encodeURIComponent(JSON.stringify({url, datos}));
+    addEventListener('message', function f(e) { if (e.source === m.contentWindow) { removeEventListener('message', f); m.remove(); r(e.data); } }); document.body.append(m);
+  });
+  igual(await va(aqui + 'eco.html'), 'eco ', 'dirección'); igual(await va(aqui + 'eco.html', true), 'eco ', 'formulario');
+});
+prueba('javascript: también obedece a la política', async () => { igual((await pon({src: 'politica.html'})).d, {colado: 'nada'}); });
+prueba('la hoja de otro origen no se lee', async () => {
+  const pide = href => new Promise((bien, mal) => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; l.onload = () => bien(l); l.onerror = mal; document.head.append(l); });
+  const mia = await pide('../basica.css'), suya = await pide(alli + '../basica.css');
+  igual(mia.sheet.cssRules.length > 0, true); lanza('SecurityError', () => suya.sheet.cssRules); lanza('SecurityError', () => suya.sheet.insertRule('p{}', 0));
+  mia.remove(); suya.remove();
+});
 </script></html>

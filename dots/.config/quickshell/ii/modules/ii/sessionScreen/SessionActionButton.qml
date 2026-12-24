@@ -7,7 +7,6 @@ RippleButton {
     id: button
 
     property string buttonIcon
-    property string buttonText
     property real size: 120
 
     showFocus: false

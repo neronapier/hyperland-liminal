@@ -1,0 +1,6 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="script-src 'nonce-a'"><title>Con política</title>
+<body><a id="a" href="javascript:window.colado = 'dirección'">x</a><p id="b" onclick="window.colado = 'atributo'">x</p>
+<script nonce="a">
+document.getElementById('a').click(); document.getElementById('b').click(); location.href = "javascript:window.colado = 'location'";
+setTimeout(() => parent.postMessage({colado: window.colado || 'nada'}, '*'), 30);
+</script></html>

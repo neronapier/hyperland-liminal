@@ -863,6 +863,15 @@ pub fn beacon(c: &mut Call) -> JsResult<bool> {
         return Ok(false);
     };
     let mut headers = Headers::default();
+    // What a form could not send needs the permission of the other site.
+    let simple = kind.as_deref().is_none_or(|k| {
+        lb_net::mime::Mime::parse(k).is_some_and(|m| {
+            matches!(
+                m.essence.as_str(),
+                "application/x-www-form-urlencoded" | "multipart/form-data" | "text/plain"
+            )
+        })
+    });
     if let Some(k) = kind {
         headers.set("content-type", k);
     }
@@ -870,7 +879,7 @@ pub fn beacon(c: &mut Call) -> JsResult<bool> {
         method: "POST".into(),
         body: Wire(body.unwrap_or_default()),
         headers,
-        mode: Mode::NoCors,
+        mode: if simple { Mode::NoCors } else { Mode::Cors },
         credentials: Credentials::Include,
         ..s.request(u, Destination::Empty, None)
     };

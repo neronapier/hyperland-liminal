@@ -394,35 +394,43 @@ impl<'a> Breaker<'a> {
         line
     }
 
-    /// The narrowest room in which a paragraph takes as many lines as in all of it: they end up alike.
-    fn balanced(&self, from: Cursor, room: f32, indent: impl Fn(bool) -> f32) -> (usize, f32) {
+    /// The narrowest room in which a paragraph takes as many lines as in all of it: they end up alike. `rooms` is
+    /// what there is for each line, as there can be floats beside.
+    fn balanced(&self, from: Cursor, rooms: &[f32], indent: impl Fn(bool) -> f32) -> (usize, f32) {
+        let room = rooms.iter().copied().fold(0.0, f32::max);
         let list = &self.units.list;
         // How many lines, if nothing sticks out more than that.
         let count = |room: f32, most: f32| {
             let (mut at, mut n, mut wide) = (from, 0, 0.0f32);
+            // If no word is cut only because it does not fit.
+            let mut whole = true;
             while at.unit < list.len() && n <= MOST_BALANCED {
                 let indent = indent(n == 0);
+                let room = rooms.get(n).map_or(room, |r| r.min(room));
                 let l = self.next(at, room, indent, &mut |_, _| room);
                 wide = wide.max(l.width + indent);
-                if l.end <= at || wide > room.max(most) + 0.01 {
+                if l.end <= at || l.width + indent > room.max(most) + 0.01 {
                     return None;
                 }
                 n += 1;
                 at = l.end;
+                if at.byte > 0 && !l.forced {
+                    whole &= self.break_at(at.byte);
+                }
                 if l.forced {
                     break;
                 }
             }
-            Some((n, wide))
+            Some((n, wide, whole))
         };
-        let Some((lines @ 2..=MOST_BALANCED, wide)) = count(room, f32::INFINITY) else {
+        let Some((lines @ 2..=MOST_BALANCED, wide, whole)) = count(room, f32::INFINITY) else {
             return (1, room);
         };
         let most = if wide > room + 0.01 { wide } else { 0.0 };
         let (mut low, mut high) = (0.0, room);
         while high - low > 0.5 {
             let half = (low + high) / 2.0;
-            if count(half, most).is_some_and(|c| c.0 == lines) {
+            if count(half, most).is_some_and(|c| c.0 == lines && (c.2 || !whole)) {
                 high = half;
             } else {
                 low = half;
@@ -753,17 +761,20 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, l: Lines) -> LinesOut {
         });
         if balance && new_line {
             narrow = f32::INFINITY;
-            let tall = usual * MOST_BALANCED as f32;
-            let free = l.floats.borrow().free(l.at.y + y, tall, left, right);
+            let rooms: Vec<f32> = (0..=MOST_BALANCED)
+                .map(|n| {
+                    let y = l.at.y + y + usual * n as f32;
+                    let free = l.floats.borrow().free(y, usual, left, right);
+                    free.1 - free.0
+                })
+                .collect();
             let hanging = style.text.indent.hanging;
             let rest = if hanging { all_indent } else { 0.0 };
-            if free == (left, right) {
-                let of = |first| if first { indent } else { rest };
-                let (n, room) = breaker.balanced(at, l.width, of);
-                let left = clamp.map_or(usize::MAX, |c| c.most.saturating_sub(c.lines.get()));
-                if n <= left {
-                    narrow = room;
-                }
+            let of = |first| if first { indent } else { rest };
+            let (n, room) = breaker.balanced(at, &rooms, of);
+            let left = clamp.map_or(usize::MAX, |c| c.most.saturating_sub(c.lines.get()));
+            if n <= left {
+                narrow = room;
             }
         }
         let mut height = usual;

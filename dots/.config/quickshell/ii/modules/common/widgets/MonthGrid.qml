@@ -37,7 +37,8 @@ ColumnLayout {
     // Whoever has not chosen another day stays on the current one, at midnight or with another time zone.
     property bool followsToday: true
     function followToday() {
-        if (!root.followsToday) return;
+        // Also at the start, while the first bindings that look at `selected` are being worked out
+        if (!root.followsToday || CalendarEvents.iso(root.selected) === root.today) return;
         const seen = root.year === root.selected.getFullYear() && root.month === root.selected.getMonth();
         root.selected = new Date();
         if (!seen) return;
@@ -63,6 +64,7 @@ ColumnLayout {
         root.pick(new Date(s.getFullYear(), s.getMonth(), s.getDate() + days));
     }
 
+    readonly property bool mirrored: LayoutMirroring.enabled // In the windows with Hebrew, not in the panels
     spacing: 4
 
     RowLayout {
@@ -100,12 +102,12 @@ ColumnLayout {
             StyledToolTip { text: Translation.tr("Today") }
         }
         Arrow {
-            symbol: "chevron_left"
+            symbol: root.mirrored ? "chevron_right" : "chevron_left"
             Accessible.name: Translation.tr("Previous month")
             onClicked: root.move(-1)
         }
         Arrow {
-            symbol: "chevron_right"
+            symbol: root.mirrored ? "chevron_left" : "chevron_right"
             Accessible.name: Translation.tr("Next month")
             onClicked: root.move(1)
         }
@@ -119,7 +121,7 @@ ColumnLayout {
         Accessible.role: Accessible.Table
         Accessible.name: Translation.tr("Calendar")
         Keys.onPressed: event => {
-            const days = { [Qt.Key_Left]: -1, [Qt.Key_Right]: 1, [Qt.Key_Up]: -7, [Qt.Key_Down]: 7 }[event.key];
+            const days = { [Qt.Key_Left]: root.mirrored ? 1 : -1, [Qt.Key_Right]: root.mirrored ? -1 : 1, [Qt.Key_Up]: -7, [Qt.Key_Down]: 7 }[event.key];
             if (days) root.shift(days);
             else if (event.key === Qt.Key_PageUp) root.move(-1);
             else if (event.key === Qt.Key_PageDown) root.move(1);

@@ -318,7 +318,14 @@ impl Call<'_> {
             scripting: s.scripting,
             ..Options::default()
         };
-        parse_fragment(&mut s.doc, context, html, &o)
+        let f = parse_fragment(&mut s.doc, context, html, &o);
+        // The parser only takes care of those of HTML, and one in an SVG would run too.
+        let all = s.doc.subtree(f).filter(|n| tag(&s.doc, *n) == "script");
+        let scripts: Vec<NodeId> = all.collect();
+        scripts
+            .into_iter()
+            .for_each(|n| s.doc.set_script_started(n, true));
+        f
     }
 
     fn set_html(&mut self, n: NodeId) -> JsResult<()> {

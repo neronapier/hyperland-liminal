@@ -39,7 +39,7 @@ fn each_page_looks_like_its_reference() {
         .filter_map(|n| n.strip_suffix("-ref.html").map(str::to_owned))
         .collect();
     names.sort();
-    assert!(names.len() >= 21, "only {}", names.len());
+    assert!(names.len() >= 24, "only {}", names.len());
     let mut wrong = vec![];
     for n in &names {
         let draw = |file: String| {

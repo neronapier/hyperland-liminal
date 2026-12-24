@@ -107,6 +107,8 @@ wire! {
         pub cache: CacheMode,
         pub referrer: Option<ReferrerPolicy>,
         pub nonce: String,
+        /// For what an `<iframe>` will show: the document that sends it there, if it is not the one it is in.
+        pub by: Option<u64>,
     }
 }
 
@@ -143,7 +145,8 @@ wire! {
         Fetch { id: u64, document: u64, fetch: Fetch },
         Cancel { id: u64 },
         /// `replace`: without leaving the current one in the history.
-        Navigate { url: Url, method: String, body: Blob, kind: String, replace: bool, new_tab: bool, user: bool },
+        /// `document` is the one that asks for it, that may be inside of the one that goes away.
+        Navigate { document: u64, url: Url, method: String, body: Blob, kind: String, replace: bool, new_tab: bool, user: bool },
         Reload,
         /// Steps in the history, forward or back.
         Go { steps: i32 },

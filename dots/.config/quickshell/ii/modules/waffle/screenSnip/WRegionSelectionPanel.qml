@@ -224,10 +224,12 @@ PanelWindow {
             }
             WToolbarIconTabButton {
                 icon.name: "camera"
+                Accessible.name: Translation.tr("Image")
                 icon.color: Looks.colors.fg
             }
             WToolbarIconTabButton {
                 icon.name: "video"
+                Accessible.name: Translation.tr("Video")
                 icon.color: Looks.colors.fg
             }
             onCurrentIndexChanged: {

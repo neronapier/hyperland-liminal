@@ -19,6 +19,13 @@ ComboBox {
     implicitHeight: 40
     Layout.fillWidth: true
 
+    /** What it is about; the screen reader says it after the chosen value, which Qt does not give it */
+    property string description: ""
+    Accessible.description: [root.displayText, root.description].filter(t => t.length > 0).join(". ")
+    onHighlightedIndexChanged: {
+        if (root.popup.visible && root.highlightedIndex >= 0) root.Accessible.announce(root.textAt(root.highlightedIndex));
+    }
+
     FocusOutline {
         gap: 0
         radius: root.buttonRadius
@@ -40,7 +47,7 @@ ComboBox {
     }
 
     indicator: MaterialSymbol {
-        x: root.width - width - 16
+        x: root.mirrored ? 16 : root.width - width - 16
         y: root.height / 2 - height / 2
         text: "keyboard_arrow_down"
         iconSize: Appearance.font.pixelSize.larger
@@ -94,17 +101,18 @@ ComboBox {
         id: itemDelegate
         width: ListView.view ? ListView.view.width : root.width
         implicitHeight: 40
+        highlighted: root.highlightedIndex === itemDelegate.index
 
         required property var model
         required property int index
         property color color: {
             if (root.currentIndex === itemDelegate.index) {
                 if (itemDelegate.down) return Appearance.colors.colSecondaryContainerActive;
-                if (itemDelegate.hovered) return Appearance.colors.colSecondaryContainerHover;
+                if (itemDelegate.hovered || itemDelegate.highlighted) return Appearance.colors.colSecondaryContainerHover;
                 return Appearance.colors.colSecondaryContainer;
             } else {
                 if (itemDelegate.down) return Appearance.colors.colLayer3Active;
-                if (itemDelegate.hovered) return Appearance.colors.colLayer3Hover;
+                if (itemDelegate.hovered || itemDelegate.highlighted) return Appearance.colors.colLayer3Hover;
                 return ColorUtils.transparentize(Appearance.colors.colLayer3);
             }
         }

@@ -61,6 +61,8 @@ El proceso principal tiene la ventana, la red, las cookies y lo guardado. Cada p
 
 Un `<iframe>` va en el proceso de la página que lo contiene, con su propio documento y su propio motor de JavaScript: los dos solo se hablan con `postMessage`, también si son del mismo origen. Si es de otro sitio, se pide sin cookies y no tiene almacenamiento, así que en ese proceso no hay nada del usuario que sea de ese sitio.
 
+Qué protege todo esto, qué no y por qué no debe usarse aún con contraseñas: [SEGURIDAD.md](SEGURIDAD.md).
+
 ## Qué falta en `lb-page` y `lb-shell`
 
 WebGL y WebGPU, audio y vídeo, `Worker` y `ServiceWorker`, `WebSocket`, IndexedDB, imágenes AVIF, tocar desde un programa el documento de un marco, `Temporal`, extensiones, gestor de contraseñas e impresión.

@@ -77,7 +77,7 @@ impl Cx {
                 ("hasOwnProperty", 1, |cx, a| {
                     let k = cx.to_key(a.get(0))?;
                     let o = cx.to_object(a.this)?;
-                    Ok(cx.get_own_property(o, k)?.is_some().into())
+                    cx.has_own(o, k).map(Value::from)
                 }),
                 ("__lookupGetter__", 1, |cx, a| lookup_legacy(cx, a, false)),
                 ("__lookupSetter__", 1, |cx, a| lookup_legacy(cx, a, true)),
@@ -305,6 +305,16 @@ fn object(cx: &mut Cx, a: &Args) -> JsResult {
     }
     cx.to_object(a.get(0)).map(Into::into)
 }
+impl Cx {
+    pub(crate) fn keys_array(&mut self, keys: Vec<PropKey>) -> JsResult {
+        let mut out = Vec::with_capacity(keys.len());
+        for k in keys {
+            self.poll()?;
+            out.push(self.key_value(k));
+        }
+        Ok(self.new_array(out).into())
+    }
+}
 fn assign(cx: &mut Cx, a: &Args) -> JsResult {
     let to = cx.to_object(a.get(0))?;
     cx.root(to);
@@ -315,10 +325,7 @@ fn assign(cx: &mut Cx, a: &Args) -> JsResult {
         let from = cx.to_object(v)?;
         cx.root(from);
         for k in cx.own_keys(from)? {
-            if cx
-                .get_own_property(from, k)?
-                .is_some_and(|d| d.enumerable == Some(true))
-            {
+            if cx.is_enumerable(from, k)? {
                 let n = cx.tmp.len();
                 let v = cx.get(from, k)?;
                 cx.set(to, k, v)?;
@@ -340,6 +347,7 @@ fn get_own_descriptors(cx: &mut Cx, a: &Args) -> JsResult {
     let o = cx.to_object(a.get(0))?;
     let r = cx.new_object();
     for k in cx.own_keys(o)? {
+        cx.poll()?;
         if let Some(d) = cx.get_own_property(o, k)? {
             let d = cx.from_descriptor(&d);
             cx.create_data(r, k, d)?;
@@ -351,6 +359,7 @@ fn keys_of(cx: &mut Cx, v: Value, symbols: bool) -> JsResult {
     let o = cx.to_object(v)?;
     let mut out = vec![];
     for k in cx.own_keys(o)? {
+        cx.poll()?;
         if matches!(k, PropKey::Sym(_)) == symbols {
             out.push(cx.key_value(k));
         }
@@ -366,7 +375,7 @@ fn get_own_symbols(cx: &mut Cx, a: &Args) -> JsResult {
 fn has_own(cx: &mut Cx, a: &Args) -> JsResult {
     let o = cx.to_object(a.get(0))?;
     let k = cx.to_key(a.get(1))?;
-    Ok(cx.get_own_property(o, k)?.is_some().into())
+    cx.has_own(o, k).map(Value::from)
 }
 fn prevent_extensions(cx: &mut Cx, a: &Args) -> JsResult {
     if let Some(o) = a.get(0).as_object()
@@ -382,6 +391,7 @@ fn set_integrity(cx: &mut Cx, v: Value, frozen: bool) -> JsResult {
         return Err(cx.type_error("Cannot prevent extensions"));
     }
     for k in cx.own_keys(o)? {
+        cx.poll()?;
         let mut d = PropDesc {
             configurable: Some(false),
             ..Default::default()
@@ -406,6 +416,7 @@ fn test_integrity(cx: &mut Cx, v: Value, frozen: bool) -> JsResult {
         return Ok(Value::FALSE);
     }
     for k in cx.own_keys(o)? {
+        cx.poll()?;
         if let Some(d) = cx.get_own_property(o, k)?
             && (d.configurable == Some(true) || frozen && d.is_data() && d.writable == Some(true))
         {
@@ -433,6 +444,7 @@ fn define_all(cx: &mut Cx, o: Object, props: Value) -> JsResult {
     cx.root(p);
     let mut all = vec![];
     for k in cx.own_keys(p)? {
+        cx.poll()?;
         if cx
             .get_own_property(p, k)?
             .is_some_and(|d| d.enumerable == Some(true))
@@ -480,6 +492,7 @@ fn own_enumerable(cx: &mut Cx, v: Value, item: IterItem) -> JsResult {
     cx.root(o);
     let mut out = vec![];
     for k in cx.own_keys(o)? {
+        cx.poll()?;
         if matches!(k, PropKey::Sym(_)) {
             continue;
         }
@@ -877,6 +890,9 @@ fn encode(cx: &mut Cx, a: &Args, keep: &[u8]) -> JsResult {
         for b in c.encode_utf8(&mut [0; 4]).bytes() {
             out.extend([b'%', hex(b >> 4), hex(b & 15)]);
         }
+        if out.len() > cx.max_string() {
+            return Err(cx.range_error("Invalid string length"));
+        }
     }
     Ok(cx.text_value(Text::L(out.into())))
 }
@@ -946,6 +962,9 @@ fn escape(cx: &mut Cx, a: &Args) -> JsResult {
             }
             0..=255 => out.extend([b'%', hex(c as u8 >> 4), hex(c as u8 & 15)]),
             _ => out.extend(format!("%u{c:04X}").bytes()),
+        }
+        if out.len() > cx.max_string() {
+            return Err(cx.range_error("Invalid string length"));
         }
     }
     Ok(cx.text_value(Text::L(out.into())))

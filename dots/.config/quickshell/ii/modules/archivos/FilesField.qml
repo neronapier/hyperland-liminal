@@ -15,6 +15,7 @@ TextField {
     topPadding: 0
     bottomPadding: 0
     verticalAlignment: TextInput.AlignVCenter
+    horizontalAlignment: TextInput.AlignLeft
     color: Appearance.colors.colOnLayer2
     placeholderTextColor: Appearance.colors.colSubtext
     selectedTextColor: Appearance.colors.colOnPrimary

@@ -61,6 +61,8 @@ Rectangle {
             }
             BodyRectangle {
                 id: dialogBody
+                Accessible.role: Accessible.Dialog
+                Accessible.name: Translation.tr("Authentication")
                 implicitHeight: bodyContent.implicitHeight + 48
                 implicitWidth: 434
                 color: Looks.colors.bg1Base
@@ -112,6 +114,8 @@ Rectangle {
                         enabled: PolkitService.interactionAvailable
                         placeholderText: PolkitService.cleanPrompt
                         echoMode: root.usePasswordChars ? TextInput.Password : TextInput.Normal
+                        // What it is asked for goes here: Orca does not always say the dialog
+                        Accessible.description: [inputField.placeholderText, PolkitService.cleanMessage].join("\n")
                         onAccepted: PolkitService.submit(inputField.text)
 
                         Keys.onPressed: event => { // Esc to close

@@ -3,7 +3,7 @@ use crate::{
     Blocked, CacheMode, Cancel, Client, Credentials, Destination, Error, Head, Headers, Mode,
     Origin, Redirect, ReferrerPolicy, Request, Response, Result, Security, Tainting, Url,
     cache::{self, Cache, Entry},
-    conn::{self, Connection, Key, Limits, Permit, Pool, Turn, lock},
+    conn::{self, Connection, Key, Limits, Permit, Pool, Space, Turn, lock},
     cookies::{self, Context, Jar},
     cors,
     csp::Policies,
@@ -22,7 +22,10 @@ use std::{
     net::SocketAddr,
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -30,6 +33,8 @@ const MAX_REDIRECTS: usize = 20;
 const IDLE: Duration = Duration::from_secs(45);
 /// For what a page loads. A download can take as long as it needs, while something keeps coming.
 const TOTAL: Duration = Duration::from_secs(300);
+/// A few kilobytes can unpack into a hundred megabytes, and a page can ask for many.
+const MAX_LOADING: usize = 768 << 20;
 
 /// Only the browser: neither the system, nor the computer, nor its owner.
 pub const USER_AGENT: &str = concat!(
@@ -48,6 +53,8 @@ pub struct Config {
     pub roots: Option<RootCertStore>,
     /// Names with a fixed address, for the tests.
     pub names: HashMap<String, SocketAddr>,
+    /// Bytes that can be arriving at the same time, among all pages. 0: the usual ones.
+    pub max_loading: usize,
 }
 
 pub struct Fetcher {
@@ -58,6 +65,33 @@ pub struct Fetcher {
     preflights: Mutex<HashMap<String, i64>>,
     profile: Option<PathBuf>,
     language: String,
+    arriving: AtomicUsize,
+    max_loading: usize,
+}
+
+/// The room that what is arriving takes, until it is given to whoever asked.
+struct Room<'a> {
+    fetcher: &'a Fetcher,
+    taken: usize,
+}
+
+impl Room<'_> {
+    fn take(&mut self, n: usize) -> Result<()> {
+        self.taken += n;
+        let all = self.fetcher.arriving.fetch_add(n, Ordering::Relaxed) + n;
+        if all > self.fetcher.max_loading {
+            return Err(Error::TooBig);
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Room<'_> {
+    fn drop(&mut self) {
+        self.fetcher
+            .arriving
+            .fetch_sub(self.taken, Ordering::Relaxed);
+    }
 }
 
 /// An answer whose body is still arriving.
@@ -103,11 +137,24 @@ impl Opened {
             Body::Memory(data, 0) => data,
             Body::Memory(data, at) => Arc::new(data[at..].to_vec()),
             Body::Stream(ref mut s) => {
-                s.take(self.max as u64 + 1)
-                    .read_to_end(&mut out)
-                    .map_err(|e| conn::unwrap(&e))?;
-                if out.len() > self.max {
-                    return Err(Error::TooBig);
+                let fetcher = self.fetcher.clone();
+                let mut room = Room {
+                    fetcher: &fetcher,
+                    taken: 0,
+                };
+                let mut piece = vec![0; 64 << 10];
+                loop {
+                    let n = match s.read(&mut piece) {
+                        Ok(0) => break,
+                        Ok(n) => n,
+                        Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                        Err(e) => return Err(conn::unwrap(&e)),
+                    };
+                    room.take(n)?;
+                    if out.len() + n > self.max {
+                        return Err(Error::TooBig);
+                    }
+                    out.extend_from_slice(&piece[..n]);
                 }
                 Arc::new(out)
             }
@@ -218,12 +265,22 @@ impl Fetcher {
             cache: Mutex::new(Cache::new(config.profile.as_ref().map(|p| p.join("cache")))),
             preflights: Mutex::default(),
             profile: config.profile,
+            arriving: AtomicUsize::new(0),
+            max_loading: match config.max_loading {
+                0 => MAX_LOADING,
+                n => n,
+            },
             language: if config.language.is_empty() {
                 "en".into()
             } else {
                 config.language
             },
         }))
+    }
+
+    /// Bytes of answers that have not finished arriving.
+    pub fn loading(&self) -> usize {
+        self.arriving.load(Ordering::Relaxed)
     }
 
     /// Writes what has changed. Whoever has the program calls it now and then, and when closing.
@@ -296,6 +353,9 @@ impl Fetcher {
         if let Some(parent) = parent {
             c.top = parent.top.clone();
         }
+        if !p.sandbox_allows("allow-same-origin") {
+            c.origin = Origin::new_opaque();
+        }
         c.policies = Arc::new(p);
         c
     }
@@ -350,8 +410,8 @@ impl Fetcher {
                 *url = to_https(url);
             }
             if r.destination != Destination::Document
-                && c.url.origin().is_trustworthy()
-                && c.url.scheme() == "https"
+                // One of `data:` is as safe as the page it is in.
+                && (c.url.scheme() == "https" || c.top.scheme() == "https")
                 && url.scheme() == "http"
                 && !url.origin().is_trustworthy()
             {
@@ -403,7 +463,11 @@ impl Fetcher {
             if c.url.scheme() != "file" || !(navigates || inside == Some(true)) {
                 return Err(Error::Blocked(Blocked::FileAccess));
             }
-            if r.mode == Mode::Cors && r.destination == Destination::Empty {
+            // It can use them, but not read them: what is beside a downloaded page is not of who wrote it.
+            let reads = r.destination == Destination::Empty
+                || (r.mode == Mode::Cors
+                    && matches!(r.destination, Destination::Image | Destination::Media));
+            if reads {
                 return Err(Error::Blocked(Blocked::FileAccess));
             }
         }
@@ -435,7 +499,11 @@ impl Fetcher {
         if let Some(m) = mime::from_extension(&real) {
             headers.set("Content-Type", m);
         }
-        Ok(self.local(r, url.clone(), headers, body))
+        let mut out = self.local(r, url.clone(), headers, body);
+        if r.client.is_some() && r.mode == Mode::NoCors {
+            out.head.tainting = Tainting::Opaque;
+        }
+        Ok(out)
     }
 
     fn open_with(self: &Arc<Self>, mut r: Request, limits: &Limits) -> Result<Opened> {
@@ -447,6 +515,15 @@ impl Fetcher {
                 && crate::types::is_header_value(v)
                 && !cors::is_forbidden_header(n, v)
         });
+        // What asks may be a process that someone has taken over: what its API would not let through is stopped here too.
+        if !crate::types::is_token(&r.method) || cors::is_forbidden_method(&r.method) {
+            return Err(Error::Protocol);
+        }
+        if matches!(r.mode, Mode::NoCors | Mode::Navigate)
+            && (!cors::is_simple_method(&r.method) || !cors::unsafe_names(&r.headers).is_empty())
+        {
+            return Err(Error::Blocked(Blocked::Cors));
+        }
         loop {
             limits.cancel.check()?;
             self.police(&r, &mut url, hops > 0)?;
@@ -505,6 +582,8 @@ impl Fetcher {
                     Redirect::Manual => {
                         let mut head = head;
                         head.tainting = Tainting::OpaqueRedirect;
+                        // Where it goes can carry a key.
+                        head.headers = Headers::default();
                         return Ok(Opened {
                             head,
                             body: Body::Memory(Arc::default(), 0),
@@ -721,10 +800,11 @@ impl Fetcher {
         let first_party = credentials && cookies::is_first_party(url, top);
         let context = Context {
             http: true,
+            // One in a sandbox keeps its address, but it does not speak for it.
             same_site: r
                 .client
                 .as_ref()
-                .is_none_or(|c| site::is_same_site(&c.url, url)),
+                .is_none_or(|c| !c.origin.is_opaque() && site::is_same_site(&c.url, url)),
             safe_navigation: r.destination == Destination::Document && get,
         };
         if first_party {
@@ -845,6 +925,34 @@ impl Fetcher {
         })
     }
 
+    /// How close to this computer a request can get. `None`: as much as it takes.
+    fn reach(&self, r: &Request, method: &str, url: &Url) -> Result<Option<Space>> {
+        let Some(c) = &r.client else {
+            return Ok(None);
+        };
+        // What is not known yet, such as a page that came from the cache, is taken for the farthest.
+        let from = match c.url.scheme() {
+            "http" | "https" => {
+                let same = url.hostname() == c.url.hostname();
+                let far = if same { Space::Local } else { Space::Public };
+                self.pool.space(&c.url.hostname()).unwrap_or(far)
+            }
+            // Almost always it was downloaded.
+            "file" => Space::Public,
+            _ => self.pool.space(&c.top.hostname()).unwrap_or(Space::Public),
+        };
+        let to = self.pool.space(&url.hostname());
+        // A link to the router can be followed, but nothing can be sent to it, nor can a name that was outside move.
+        let link = r.destination == Destination::Document && matches!(method, "GET" | "HEAD");
+        if link {
+            return Ok(to);
+        }
+        if to.is_some_and(|to| to < from) {
+            return Err(Error::Blocked(Blocked::LocalNetwork));
+        }
+        Ok(Some(from))
+    }
+
     /// Asks and reads up to the body.
     fn exchange(
         &self,
@@ -864,6 +972,7 @@ impl Fetcher {
                 .as_ref()
                 .map_or_else(|| site::of(url), |c| site::of(&c.top)),
         };
+        let from = self.reach(r, method, url)?;
         let mut fresh = false;
         loop {
             let (permit, mut c) = match self.pool.take(&key, limits, fresh)? {
@@ -879,7 +988,7 @@ impl Fetcher {
                     (permit, c)
                 }
                 Turn::Own(permit, None) => {
-                    let c = self.pool.open(&key, limits)?;
+                    let c = self.pool.open(&key, limits, from)?;
                     if c.h2 {
                         let c = h2::Connection::start(c)?;
                         permit.share(c.clone());

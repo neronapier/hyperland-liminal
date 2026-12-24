@@ -500,6 +500,19 @@ impl World {
 
 impl Run<'_> {
     pub fn run_url_script(&mut self, code: &str) {
+        {
+            let s = self.w.state.borrow();
+            if !s
+                .policies
+                .allows_inline(lb_net::csp::Inline::ScriptAttribute, "", code)
+            {
+                s.console(
+                    3,
+                    "La política de seguridad de la página no permite `javascript:`.",
+                );
+                return;
+            }
+        }
         self.run_script(code, "javascript:");
     }
 

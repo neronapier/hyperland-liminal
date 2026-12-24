@@ -115,6 +115,8 @@ struct Axis {
     gap: u32,
     /// Start, from its content, and size of each one. Nothing while they are not known.
     tracks: Vec<(u32, u32)>,
+    /// How far the baseline that is shared in each row is from its start, for those that have one.
+    above: Vec<Option<u32>>,
 }
 
 impl Axis {
@@ -298,6 +300,34 @@ fn lend(
         }
     }
     out
+}
+
+/// An item that aligns by its baseline, in a subgrid too: how far it is from the start of its row.
+struct Base {
+    row: i32,
+    up: f32,
+    /// What it asks for, in the list. It grows with how far down its row makes it go.
+    wish: usize,
+    least: bool,
+}
+
+/// The highest above the baseline of each row, once what goes down with it is asked for.
+fn share(asks: &mut [Wish], bases: &[Base]) -> HashMap<i32, f32> {
+    let mut above: HashMap<i32, f32> = HashMap::new();
+    for b in bases {
+        let v = above.entry(b.row).or_default();
+        *v = v.max(b.up);
+    }
+    for b in bases {
+        let more = above[&b.row] - b.up;
+        let w = &mut asks[b.wish];
+        w.min += more;
+        w.max += more;
+        if b.least {
+            w.least += more;
+        }
+    }
+    above
 }
 
 /// What the items of a subgrid ask of the tracks of the grid outside.
@@ -1432,7 +1462,7 @@ async fn ready<'a>(
     })
 }
 
-/// What the items ask of the rows, and the highest above the baseline of each row, for those that align with it.
+/// What the items ask of the rows, and those that align with the baseline of their row.
 /// `deep`: also those of the subgrids.
 async fn row_wishes<'a>(
     e: &'a Flow<'a>,
@@ -1441,12 +1471,11 @@ async fn row_wishes<'a>(
     g: Rc<Ready>,
     rows: Rc<Vec<Track>>,
     deep: bool,
-) -> (Vec<Wish>, HashMap<i32, f32>) {
+) -> (Vec<Wish>, Vec<Base>) {
     let s = e.style(id);
     let p = &g.plan;
     let mut asks = vec![];
-    let mut above: HashMap<i32, f32> = HashMap::new();
-    let mut natural: Vec<Option<Out>> = vec![];
+    let mut bases = vec![];
     for k in &p.items {
         let w = g.across(k).1;
         let span = &rows[k.row as usize..(k.row + k.rows) as usize];
@@ -1459,7 +1488,6 @@ async fn row_wishes<'a>(
             lend(e, s, p, k, true, w, g.gx, Some(placed))
         });
         if is.1 {
-            natural.push(None);
             if !deep {
                 continue;
             }
@@ -1476,14 +1504,16 @@ async fn row_wishes<'a>(
             let all = c
                 .call(row_wishes(e, c.clone(), k.id, inside, rows, true))
                 .await;
-            lift(
-                all.0,
-                k.row,
-                k.rows,
-                around(e, s, k, false, w, None, g.gy),
-                false,
-                &mut asks,
-            );
+            let sides = around(e, s, k, false, w, None, g.gy);
+            // Two more go before, for its edges, or only one.
+            let first = asks.len() + if k.rows == 1 { 1 } else { 2 };
+            lift(all.0, k.row, k.rows, sides, false, &mut asks);
+            bases.extend(all.1.into_iter().map(|b| Base {
+                row: b.row + k.row,
+                up: b.up + if b.row == 0 { sides.0 } else { sides.2 / 2.0 },
+                wish: b.wish + first,
+                least: b.least,
+            }));
             continue;
         }
         // With fixed rows, its percentages are already known.
@@ -1504,25 +1534,19 @@ async fn row_wishes<'a>(
             },
         );
         let o = c.call(e.layout(c.clone(), k.id, l.space)).await;
-        if l.align.at == Align::Baseline {
-            let m = e.frame(k.id, w).margin;
-            let up = m[TOP] + o.first_baseline.unwrap_or(o.size.height);
-            let v = above.entry(k.row).or_default();
-            *v = v.max(up);
-        }
-        natural.push(Some(o));
-    }
-    for (k, o) in p.items.iter().zip(&natural) {
-        let Some(o) = o else { continue };
-        let w = g.across(k).1;
         let m = e.frame(k.id, w).margin;
-        let mut h = o.size.height + down(&m);
-        if in_area(e, s, k.id, w, None).align.at == Align::Baseline {
-            let up = m[TOP] + o.first_baseline.unwrap_or(o.size.height);
-            h += above.get(&k.row).copied().unwrap_or(up) - up;
-        }
+        let h = o.size.height + down(&m);
         let bx = e.get(k.id);
-        let least = if scrolls(bx) && bx.style.layout.height == style::Size::Auto {
+        let small = scrolls(bx) && bx.style.layout.height == style::Size::Auto;
+        if l.align.at == Align::Baseline {
+            bases.push(Base {
+                row: k.row,
+                up: m[TOP] + o.first_baseline.unwrap_or(o.size.height),
+                wish: asks.len(),
+                least: !small,
+            });
+        }
+        let least = if small {
             down(&m) + down(&e.frame(k.id, w).inner())
         } else {
             h
@@ -1535,7 +1559,7 @@ async fn row_wishes<'a>(
             max: h,
         });
     }
-    (asks, above)
+    (asks, bases)
 }
 
 pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) -> Out {
@@ -1569,7 +1593,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
         known,
         &|t| p.items.iter().any(|i| i.row <= t && i.row + i.rows > t),
     );
-    let (mut asks, above) = c
+    let (mut asks, bases) = c
         .call(row_wishes(
             e,
             c.clone(),
@@ -1579,6 +1603,13 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
             lent.rows.is_none(),
         ))
         .await;
+    let mut above = share(&mut asks, &bases);
+    if let Some(l) = &lent.rows {
+        let known = (0..).zip(&l.above);
+        above = known
+            .filter_map(|(n, v)| Some((n, f32::from_bits((*v)?))))
+            .collect();
+    }
     let stretch = is_stretch(s.flex.align_content.at);
     let mut again = asks.clone();
     let whole = |t: &[Track], gy: f32| {
@@ -1653,11 +1684,20 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
         let lend = |column: bool, gap: f32, at: &[f32], tracks: &[Track]| {
             lend(e, s, p, k, column, w, gap, Some(Placed { at, tracks }))
         };
+        let rows_of = || {
+            let mut l = lend(false, gy, &ys, &rows);
+            let (start, _, more) = around(e, s, k, false, w, Some(h), gy);
+            let shift = |n: i32| if n == 0 { start } else { more / 2.0 };
+            l.above = (0..k.rows)
+                .map(|n| above.get(&(k.row + n)).map(|v| (v - shift(n)).to_bits()))
+                .collect();
+            l
+        };
         l.space.lent = e.lend(
             k.id,
             Lent {
                 columns: is.0.then(|| lend(true, g.gx, xs, columns)),
-                rows: is.1.then(|| lend(false, gy, &ys, &rows)),
+                rows: is.1.then(rows_of),
             },
         );
         let o = c.call(e.layout(c.clone(), k.id, l.space)).await;

@@ -13,7 +13,8 @@ impl ComputedStyle {
         self.property_with_size(name, (0.0, 0.0))
     }
 
-    /// `size` is the one of the border box: `transform` comes out as a matrix.
+    /// `size` is the one of the border box: `transform` comes out as a matrix, and the origins in pixels if it is
+    /// not nothing.
     pub fn property_with_size(&self, name: &str, size: (f32, f32)) -> Option<String> {
         let (longhand, shorthand) = lookup(name);
         if let Some(p) = longhand {
@@ -63,6 +64,25 @@ impl ComputedStyle {
                         crate::images::multiply(&m, &op.matrix(size.0, size.1))
                     });
                 write_matrix(&m, &mut w);
+            }
+            Id::PerspectiveOrigin | Id::TransformOrigin if size != (0.0, 0.0) => {
+                let e = &self.effects;
+                let (x, y, z) = if id == Id::TransformOrigin {
+                    (
+                        &e.transform_origin.0,
+                        &e.transform_origin.1,
+                        Some(&e.transform_origin.2),
+                    )
+                } else {
+                    (&e.perspective_origin.x, &e.perspective_origin.y, None)
+                };
+                w.px(x.resolve(size.0));
+                w.text(" ");
+                w.px(y.resolve(size.1));
+                if let Some(z) = z.filter(|z| !z.is_zero()) {
+                    w.text(" ");
+                    w.px(z.resolve(0.0));
+                }
             }
             Id::LineHeight if let LineHeight::Number(n) = self.font.line_height => {
                 w.px(n * self.font.size)

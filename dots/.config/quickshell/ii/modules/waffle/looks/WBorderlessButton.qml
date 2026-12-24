@@ -7,6 +7,8 @@ import qs.modules.waffle.looks
 
 Button {
     id: root
+    property string tipText // The tooltip writes it
+    Accessible.name: root.text || root.tipText
 
     Keys.onReturnPressed: event => { if (!event.isAutoRepeat) root.click(); }
     Keys.onEnterPressed: event => { if (!event.isAutoRepeat) root.click(); }

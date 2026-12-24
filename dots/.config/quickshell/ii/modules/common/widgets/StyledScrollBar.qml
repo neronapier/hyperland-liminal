@@ -5,6 +5,7 @@ import qs.modules.common.functions
 
 ScrollBar {
     id: root
+    Accessible.ignored: true // The keyboard moves the page without it
 
     policy: ScrollBar.AsNeeded
     topPadding: Appearance.rounding.normal

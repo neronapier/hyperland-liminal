@@ -36,9 +36,10 @@ ColumnLayout {
     TextField {
         id: input
         Layout.fillWidth: true
+        horizontalAlignment: TextInput.AlignLeft
         implicitHeight: 40
-        leftPadding: 14
-        rightPadding: root.secret ? 46 : 14
+        leftPadding: root.secret && Translation.rightToLeft ? 46 : 14
+        rightPadding: root.secret && !Translation.rightToLeft ? 46 : 14
         echoMode: root.secret && !root.revealed ? TextInput.Password : TextInput.Normal
         inputMethodHints: root.secret ? Qt.ImhSensitiveData | Qt.ImhNoPredictiveText : Qt.ImhNone
         color: Appearance.colors.colOnSurface
@@ -52,8 +53,9 @@ ColumnLayout {
             pixelSize: Appearance.font.pixelSize.small
             variableAxes: Appearance.font.variableAxes.main
         }
-        Accessible.name: root.label
-        Accessible.description: root.problem
+        Accessible.name: root.label || root.placeholder
+        // Qt gives no name to those of passwords
+        Accessible.description: [root.secret && !root.revealed ? root.label : "", root.problem].filter(t => t.length > 0).join(". ")
         onAccepted: root.accepted()
         background: Rectangle {
             radius: Appearance.rounding.small

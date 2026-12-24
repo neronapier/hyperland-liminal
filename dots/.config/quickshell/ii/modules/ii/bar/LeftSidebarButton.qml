@@ -6,6 +6,7 @@ import qs.modules.common.widgets
 
 RippleButton {
     id: root
+    Accessible.name: Translation.tr("Left panel")
 
     property bool showPing: false
 

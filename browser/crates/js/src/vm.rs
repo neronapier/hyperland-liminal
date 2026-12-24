@@ -7,7 +7,8 @@ use crate::convert::{Hint, f64_to_i32};
 use crate::cx::*;
 use crate::heap::*;
 use crate::kinds::*;
-use crate::object::Loc;
+use crate::object::{ABSENT, Loc, Memo};
+use crate::small::Slots;
 use crate::value::*;
 use std::cell::Cell;
 use std::cmp::Ordering;
@@ -187,6 +188,8 @@ impl Cx {
         self.tmp.push(args.new_target);
         self.tmp.extend_from_slice(args.slice());
         let here = std::mem::replace(&mut self.realm, realm);
+        self.work(args.this);
+        self.work(args.get(0));
         let r = f(self, args);
         self.realm = here;
         self.tmp.truncate(n);
@@ -391,12 +394,23 @@ impl Cx {
     fn create_this(&mut self, f: Object, new_target: Value) -> JsResult {
         let nt = new_target.as_object().unwrap_or(f);
         let proto = self.proto_from(nt, Intr::ObjectProto)?;
-        let shape = self.heap.root_shape(Some(proto));
+        let now = self.heap.collections;
+        let born = self.frames.last().and_then(|f| f.code.born.get());
+        let shape = match born {
+            Some((p, s, at)) if p == proto && at == now => s,
+            _ => {
+                let s = self.heap.root_shape(Some(proto));
+                if let Some(f) = self.frames.last() {
+                    f.code.born.set(Some((proto, s, now)));
+                }
+                s
+            }
+        };
         let o = self.alloc_obj(shape, Kind::Ordinary, 0);
         let room = self.frames.last().map_or(0, |f| f.code.made.get()) as usize;
         if room > 0 {
-            self.heap.bytes += room * 8;
-            self.om(o).slots.reserve_exact(room);
+            self.om(o).slots.make_room(room);
+            self.heap.bytes += self.o(o).slots.outside() * 8;
         }
         self.root(o);
         if self.has_fields(f) {
@@ -406,6 +420,84 @@ impl Cx {
     }
     fn has_fields(&self, f: Object) -> bool {
         matches!(self.kind(f), Kind::Closure(c) if c.fields.is_some())
+    }
+    /// The usual case of some native functions, with the arguments still in the stack.
+    #[inline]
+    fn quick(&mut self, q: Quick, at: usize, n: usize) -> Option<Value> {
+        let this = self.stack[at + 1];
+        let a = if n > 0 {
+            self.stack[at + 2]
+        } else {
+            Value::UNDEFINED
+        };
+        match q {
+            Quick::CharCodeAt | Quick::CharAt => {
+                let s = this.as_string()?;
+                let i = a.as_int()? as u32;
+                let c = &self.heap.strs[s];
+                if i >= c.len {
+                    return None;
+                }
+                let StrData::Flat(t) = &c.data else {
+                    return None;
+                };
+                let u = t.at(i as usize);
+                if q == Quick::CharCodeAt {
+                    return Some(Value::int(u as i32));
+                }
+                Some(Heap::char_str(u8::try_from(u).ok()?).into())
+            }
+            Quick::FromCharCode => {
+                let u = u8::try_from(a.as_int()?).ok()?;
+                (n == 1).then(|| Heap::char_str(u).into())
+            }
+            Quick::Push => {
+                let o = this.as_object().filter(|_| n == 1)?;
+                let c = &self.heap.objs[o];
+                let Kind::Array(len) = c.kind else {
+                    return None;
+                };
+                if c.flags & (EXOTIC | EXTENSIBLE | LENGTH_RO) != EXTENSIBLE
+                    || !matches!(&c.elems, Elems::Dense(d) if d.len() == len as usize)
+                    || len >= 1 << 31
+                    || !self.plain_protos(o)
+                {
+                    return None;
+                }
+                self.push_raw(o, a);
+                Some(Value::from(len + 1))
+            }
+            Quick::Floor => match a.as_int() {
+                Some(_) => Some(a),
+                None => a.as_number().map(|f| Value::number(f.floor())),
+            },
+            Quick::Abs => match a.as_int() {
+                Some(i) => i.checked_abs().map(Value::int),
+                None => a.as_number().map(|f| Value::number(f.abs())),
+            },
+            Quick::Max | Quick::Min => {
+                let (x, y) = (a.as_int()?, self.stack[at + 3].as_int()?);
+                (n == 2).then(|| Value::int(if q == Quick::Max { x.max(y) } else { x.min(y) }))
+            }
+            Quick::IsArray => {
+                let o = a.as_object()?;
+                match self.kind(o) {
+                    Kind::Proxy(_) => None,
+                    k => Some(Value::bool(matches!(k, Kind::Array(_)))),
+                }
+            }
+            Quick::HasOwn => {
+                let (o, s) = (this.as_object()?, a.as_string()?);
+                let k = self.heap.strs[s]
+                    .atom
+                    .filter(|_| !self.has_flag(o, EXOTIC))?;
+                match self.key_of_str(k) {
+                    PropKey::Str(k) => Some(Value::bool(self.find(o, PropKey::Str(k)).is_some())),
+                    _ => None,
+                }
+            }
+            Quick::No => None,
+        }
     }
     /// The prototype for an object made by the constructor `nt`, or the default of its realm.
     pub(crate) fn proto_from(&mut self, nt: Object, default: Intr) -> JsResult<Object> {
@@ -479,8 +571,9 @@ impl Cx {
         };
         let o = self.alloc_obj(shape, Kind::Closure(Box::new(c)), flags);
         self.heap.bytes += 24;
-        let mut slots = Vec::with_capacity(3);
-        slots.extend([Value::int(len as i32), name.into()]);
+        let mut slots = Slots::new();
+        slots.push(Value::int(len as i32));
+        slots.push(name.into());
         if plain || generator {
             slots.push(Value::LAZY);
         }
@@ -543,6 +636,7 @@ impl Cx {
     fn exec(&mut self, tmp: usize) -> JsResult<Flow> {
         let mut pc;
         let mut base;
+        let mut env;
 
         macro_rules! r {
             ($x:expr) => {
@@ -618,6 +712,7 @@ impl Cx {
             let ops = code.ops.as_slice();
             pc = f.pc.wrapping_add(1) as usize;
             base = f.base as usize;
+            env = f.env;
             // The last frame has gone: the one that called goes on, with the result.
             macro_rules! give {
                 ($to:expr, $v:expr) => {{
@@ -879,6 +974,48 @@ impl Cx {
                             jump!(to);
                         }
                     }
+                    Op::JumpIs { a, k, to } => {
+                        let x = r!(a);
+                        let k = code.consts[k as usize];
+                        if x == k || (x.is_string() || x.is_double()) && self.strict_equals(x, k) {
+                            jump!(to);
+                        }
+                    }
+                    Op::JumpIsNot { a, k, to } => {
+                        let x = r!(a);
+                        let k = code.consts[k as usize];
+                        if x != k && !((x.is_string() || x.is_double()) && self.strict_equals(x, k))
+                        {
+                            jump!(to);
+                        }
+                    }
+                    Op::JumpNull { a, to } => {
+                        let x = r!(a);
+                        if x.is_nullish()
+                            || x.as_object().is_some_and(|o| self.has_flag(o, HTMLDDA))
+                        {
+                            jump!(to);
+                        }
+                    }
+                    Op::JumpNotNull { a, to } => {
+                        let x = r!(a);
+                        if !(x.is_nullish()
+                            || x.as_object().is_some_and(|o| self.has_flag(o, HTMLDDA)))
+                        {
+                            jump!(to);
+                        }
+                    }
+                    Op::Switch { a, table } => {
+                        let mut x = r!(a);
+                        if let Some(s) = x.as_string() {
+                            x = self.heap.atomize(s).into();
+                        } else if x.is_double() {
+                            x = Value::number(x.as_number().unwrap_or(f64::NAN) + 0.0);
+                        }
+                        if let Some(&to) = code.tables[table as usize].get(&x) {
+                            pc = to as usize;
+                        }
+                    }
                     Op::JumpIf { a, i, to } => {
                         if r!(a) == Value::int(i as i32) {
                             jump!(to);
@@ -973,8 +1110,19 @@ impl Cx {
                             },
                         };
                     }
+                    Op::GetEnvInit { to, up, at } => {
+                        let mut e = env;
+                        for _ in 0..up {
+                            e = e.and_then(|e| self.heap.envs[e].parent);
+                        }
+                        if let Some(e) = e {
+                            let v = self.heap.envs[e].vals[at as usize];
+                            r!(to) = v;
+                            pc += !v.is_hole() as usize;
+                        }
+                    }
                     Op::GetEnv { to, up, at } => {
-                        let mut e = self.frames.last().and_then(|f| f.env);
+                        let mut e = env;
                         for _ in 0..up {
                             e = e.and_then(|e| self.heap.envs[e].parent);
                         }
@@ -984,7 +1132,7 @@ impl Cx {
                     }
                     Op::SetEnv { v, up, at } | Op::InitEnv { v, up, at } => {
                         let v = r!(v);
-                        let mut e = self.frames.last().and_then(|f| f.env);
+                        let mut e = env;
                         for _ in 0..up {
                             e = e.and_then(|e| self.heap.envs[e].parent);
                         }
@@ -997,8 +1145,11 @@ impl Cx {
                             return Err(self.not_initialised(code.consts[k as usize]));
                         }
                     }
-                    Op::Call { f, n, to } => {
+                    Op::Call { plain, f, n, to } => {
                         let at = base + f as usize;
+                        if plain {
+                            self.stack[at + 1] = Value::UNDEFINED;
+                        }
                         let x = self.stack[at];
                         self.tmp.truncate(tmp);
                         self.safe_point()?;
@@ -1009,6 +1160,35 @@ impl Cx {
                             Kind::Closure(c) if !c.func.is_async => {
                                 let top = self.frames.len() - 1;
                                 self.frames[top].pc = self.pc;
+                                let (first, argc) = (at + 1, n as usize);
+                                if let Some(code) = c.func.code.get()
+                                    && code.easy
+                                    && first + code.regs as usize + argc + 8 <= self.stack.len()
+                                    && top + 1 < MAX_FRAMES
+                                {
+                                    let vars = code.vars as usize;
+                                    if argc + 1 < vars {
+                                        self.stack[first + 1 + argc..first + vars]
+                                            .fill(Value::UNDEFINED);
+                                    }
+                                    self.realm = c.realm;
+                                    // `extend` writes it in its place; `push` makes it apart and copies it.
+                                    let frame = Frame {
+                                        code: code.clone(),
+                                        pc: u32::MAX,
+                                        base: first as u32,
+                                        env: c.env,
+                                        callee: Some(o),
+                                        new_target: Value::UNDEFINED,
+                                        to,
+                                        entry: false,
+                                        realm: c.realm,
+                                        coroutine: None,
+                                        args: None,
+                                    };
+                                    self.frames.extend(std::iter::once(frame));
+                                    continue 'frame;
+                                }
                                 self.enter_closure(
                                     o,
                                     at + 1,
@@ -1020,7 +1200,13 @@ impl Cx {
                                 continue 'frame;
                             }
                             Kind::Native(nf) => {
-                                let (nf, realm) = (nf.f, nf.realm);
+                                let (nf, realm, q) = (nf.f, nf.realm, nf.quick);
+                                if q != Quick::No
+                                    && let Some(v) = self.quick(q, at, n as usize)
+                                {
+                                    r!(to) = v;
+                                    continue;
+                                }
                                 if self.heap.objs[o].flags & FORWARD != 0
                                     && let Some((o, argc)) = self.forward(at, n as usize)?
                                 {
@@ -1080,22 +1266,24 @@ impl Cx {
                     }
                     Op::Return { a } => {
                         let mut v = r!(a);
-                        let Some(f) = self.frames.pop() else {
+                        let Some(f) = self.frames.last() else {
                             return Ok(Flow::Return(v));
                         };
-                        if !v.is_object() && !f.new_target.is_undefined() && !code.derived {
+                        let (entry, to, new) = (f.entry, f.to, !f.new_target.is_undefined());
+                        self.frames.truncate(self.frames.len() - 1);
+                        if new && !v.is_object() && !code.derived {
                             v = self.stack[base];
                             if let Some(o) = v.as_object() {
                                 code.made.set(self.heap.objs[o].slots.len().min(64) as u16);
                             }
                         }
-                        if f.entry {
+                        if entry {
                             return Ok(Flow::Return(v));
                         }
-                        give!(f.to, v);
+                        give!(to, v);
                     }
                     _ => match self.step_slow(op, &code, base, tmp)? {
-                        Next::On => {}
+                        Next::On => env = self.frames.last().and_then(|f| f.env),
                         Next::Jump(to) => jump!(to),
                         Next::Flow(f) => return Ok(f),
                         Next::Give(to, v) => give!(to, v),
@@ -1352,12 +1540,10 @@ impl Cx {
             Op::GetImport { to, i } => r!(to) = self.get_import(code.module, i)?,
             Op::PushEnv { info } => {
                 let info = code.infos[info as usize].clone();
-                let vals = info
-                    .names
-                    .iter()
-                    .map(|n| first_value(n.1))
-                    .collect::<Vec<_>>();
-                self.heap.bytes += 64 + vals.len() * 8;
+                let mut vals = Slots::new();
+                vals.make_room(info.names.len());
+                info.names.iter().for_each(|n| vals.push(first_value(n.1)));
+                self.heap.bytes += 72 + vals.outside() * 8;
                 let f = self.frames.len() - 1;
                 let parent = self.frames[f].env;
                 let e = self.heap.envs.alloc(Env {
@@ -1384,7 +1570,7 @@ impl Cx {
                         obj: e.obj,
                         live: true,
                     };
-                    self.heap.bytes += 64 + copy.vals.len() * 8;
+                    self.heap.bytes += 72 + copy.vals.outside() * 8;
                     self.frames[f].env = Some(self.heap.envs.alloc(copy));
                 }
             }
@@ -1394,7 +1580,7 @@ impl Cx {
                 let parent = self.frames[f].env;
                 let e = Env {
                     parent,
-                    vals: vec![],
+                    vals: Slots::new(),
                     info: None,
                     obj: Some(o),
                     live: true,
@@ -1447,9 +1633,14 @@ impl Cx {
                 };
             }
 
-            Op::NewObject { to } => {
+            Op::NewObject { to, room } => {
                 let shape = self.r().shapes[0];
-                r!(to) = self.alloc_obj(shape, Kind::Ordinary, 0).into();
+                let o = self.alloc_obj(shape, Kind::Ordinary, 0);
+                if room > 0 {
+                    self.om(o).slots.make_room(room as usize);
+                    self.heap.bytes += self.o(o).slots.outside() * 8;
+                }
+                r!(to) = o.into();
             }
             Op::NewArray { to, cap } => {
                 let shape = self.r().shapes[1];
@@ -1457,7 +1648,7 @@ impl Cx {
                 if cap > 0 {
                     let cap = cap.min(1 << 16) as usize;
                     self.heap.bytes += cap * 8;
-                    self.om(o).elems = Elems::Dense(Vec::with_capacity(cap));
+                    self.om(o).elems = Elems::Dense(Vec::with_capacity(cap).into());
                 }
                 r!(to) = o.into();
             }
@@ -1609,7 +1800,7 @@ impl Cx {
                 let args = args.unwrap_or_default();
                 let o = self.alloc_obj(shape, Kind::Array(args.len() as u32), 0);
                 self.heap.bytes += args.len() * 8;
-                self.om(o).elems = Elems::Dense(args);
+                self.om(o).elems = Elems::Dense(args.into());
                 r!(to) = o.into();
             }
             Op::CtorReturn { a, this } => {
@@ -1803,9 +1994,19 @@ impl Cx {
     }
     #[inline(always)]
     fn get_cached(&self, x: Value, ic: &Cell<Ic>) -> Option<Value> {
-        let o = x.as_object()?;
-        let c = &self.heap.objs[o];
         let i = ic.get();
+        let Some(o) = x.as_object() else {
+            // `next` says that it was looked for in a string: a method of `String.prototype`.
+            return if x.is_string() && i.next.is_some() && i.epoch == self.heap.epoch {
+                self.heap.objs[i.holder?]
+                    .slots
+                    .get(i.slot as usize)
+                    .copied()
+            } else {
+                None
+            };
+        };
+        let c = &self.heap.objs[o];
         if i.shape != Some(c.shape) {
             return None;
         }
@@ -1835,7 +2036,9 @@ impl Cx {
                 None => false,
             },
             Some(next) => {
-                if i.epoch != self.heap.epoch || c.flags & (IS_PROTO | EXTENSIBLE) != EXTENSIBLE {
+                if i.epoch != self.heap.epoch
+                    || c.flags & (IS_PROTO | EXTENSIBLE | EXOTIC) != EXTENSIBLE
+                {
                     return false;
                 }
                 c.shape = next;
@@ -1874,9 +2077,29 @@ impl Cx {
                 return Ok(v);
             }
         }
+        if x.is_object()
+            && !self.has_flag(o, EXOTIC)
+            && let Some(v) = self.remembered(o, key)
+        {
+            // Also here, or the place would come this way every time.
+            let m = &self.memo[Memo::at(self.o(o).shape, key)];
+            if m.slot != ABSENT {
+                ic.set(Ic {
+                    key,
+                    shape: m.shape,
+                    holder: m.holder,
+                    next: None,
+                    slot: m.slot,
+                    epoch: m.epoch,
+                });
+            }
+            return Ok(v);
+        }
         let numeric = matches!(self.kind(o), Kind::Typed(_)) && self.typed_key(key).is_some();
         let mut cur = o;
-        while self.cacheable(cur) && !numeric {
+        // `String.prototype` is itself a string, empty: only its `length` and its indices are special.
+        let text = x.is_string() && matches!(key, PropKey::Str(k) if k != atom::length);
+        while (self.cacheable(cur) || text && cur == o) && !numeric {
             if let Some((l, a)) = self.find(cur, key) {
                 let v = self.load(cur, l);
                 // What has a getter is never remembered, so that nobody has to ask.
@@ -1890,8 +2113,11 @@ impl Cx {
                     i.holder = (cur != o || !x.is_object()).then_some(cur);
                     i.slot = slot;
                     i.epoch = self.heap.epoch;
-                    i.next = None;
+                    i.next = x.is_string().then_some(shape);
                     ic.set(i);
+                    if x.is_object() && !self.has_flag(o, EXOTIC) {
+                        self.remember(o, key, cur, slot);
+                    }
                 }
                 let Some(p) = v.as_pair() else { return Ok(v) };
                 let g = self.heap.pairs[p].0;
@@ -1903,7 +2129,7 @@ impl Cx {
             }
             match self.proto_of(cur) {
                 Some(p) => cur = p,
-                None => return Ok(Value::UNDEFINED),
+                None => break,
             }
         }
         self.get_from(o, key, x)
@@ -2599,7 +2825,7 @@ impl Cx {
         };
         let o = self.alloc_obj(s, Kind::Closure(Box::new(c)), CALLABLE | CONSTRUCTOR);
         self.root(o);
-        self.om(o).slots = vec![Value::int(len as i32), name.into(), proto.into()];
+        self.om(o).slots = [Value::int(len as i32), name.into(), proto.into()][..].into();
         self.put_raw(proto, PropKey::Str(atom::constructor), o.into(), WC);
         Ok((o, proto))
     }
@@ -2777,7 +3003,7 @@ impl Cx {
         let o = self.new_kind(Some(proto), Kind::Arguments(map), flags);
         let n = args.len();
         self.heap.bytes += n * 8;
-        self.om(o).elems = Elems::Dense(args);
+        self.om(o).elems = Elems::Dense(args.into());
         self.add_prop(o, PropKey::Str(atom::length), Value::from(n), WC);
         if mapped {
             self.add_prop(o, PropKey::Str(atom::callee), callee.into(), WC);
@@ -2843,12 +3069,11 @@ impl Cx {
             }
         }
         for k in self.own_keys(from)? {
+            self.poll()?;
             if skip.contains(&k) {
                 continue;
             }
-            if let Some(d) = self.get_own_property(from, k)?
-                && d.enumerable == Some(true)
-            {
+            if self.is_enumerable(from, k)? {
                 let v = self.get(from, k)?;
                 self.create_data(to, k, v)?;
             }

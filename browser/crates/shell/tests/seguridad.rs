@@ -1,0 +1,487 @@
+//! What a page, or whoever has taken over its process, cannot get from the main one.
+#[allow(dead_code)]
+mod comun;
+use comun::Window;
+use lb_net::{Destination, Request, Url};
+use lb_page::{
+    protocol::{Answer, Fetch, Mods, Question, ToPage, ToShell},
+    wire::Blob,
+};
+use lb_shell::service::{Desk, Service};
+use std::{
+    collections::HashMap,
+    io::{BufRead, BufReader, Read, Write},
+    net::{SocketAddr, TcpListener},
+    sync::{
+        Arc, Mutex,
+        mpsc::{Receiver, channel},
+    },
+    time::Duration,
+};
+
+/// Answers `body(path)` and remembers the requests, each one as it came.
+struct Site {
+    at: SocketAddr,
+    asked: Arc<Mutex<Vec<String>>>,
+}
+
+fn site(body: impl Fn(&str) -> (String, String) + Send + Sync + 'static) -> Site {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = l.local_addr().unwrap();
+    let asked = Arc::new(Mutex::new(vec![]));
+    let (log, body) = (asked.clone(), Arc::new(body));
+    std::thread::spawn(move || {
+        for c in l.incoming().flatten() {
+            let (log, body) = (log.clone(), body.clone());
+            std::thread::spawn(move || {
+                let mut out = c.try_clone().unwrap();
+                let mut r = BufReader::new(c);
+                loop {
+                    let mut text = String::new();
+                    while !text.ends_with("\r\n\r\n") {
+                        if r.read_line(&mut text).unwrap_or(0) == 0 {
+                            return;
+                        }
+                    }
+                    let n = text
+                        .to_lowercase()
+                        .split("content-length: ")
+                        .nth(1)
+                        .and_then(|t| t.lines().next()?.parse().ok())
+                        .unwrap_or(0);
+                    let mut data = vec![0; n];
+                    r.read_exact(&mut data).unwrap();
+                    log.lock().unwrap().push(text.clone());
+                    let (headers, b) = body(text.split(' ').nth(1).unwrap_or("/"));
+                    let head = format!(
+                        "HTTP/1.1 200 X\r\nContent-Type: text/html\r\n{headers}Content-Length: {}\r\n\r\n",
+                        b.len()
+                    );
+                    let _ = out.write_all(&[head.as_bytes(), b.as_bytes()].concat());
+                }
+            });
+        }
+    });
+    Site { at, asked }
+}
+
+impl Site {
+    /// The last request for `path`.
+    fn last(&self, path: &str) -> Option<String> {
+        let all = self.asked.lock().unwrap();
+        all.iter()
+            .rev()
+            .find(|a| a.split(' ').nth(1) == Some(path))
+            .cloned()
+    }
+}
+
+fn header(request: &str, name: &str) -> Option<String> {
+    request.lines().find_map(|l| {
+        let (n, v) = l.split_once(": ")?;
+        n.eq_ignore_ascii_case(name).then(|| v.to_string())
+    })
+}
+
+/// A page process that says what it wants, without being one.
+struct Taken {
+    desk: Desk,
+    rx: Receiver<ToPage>,
+}
+
+impl Taken {
+    fn new(s: &Site, names: &[&str]) -> Self {
+        let names: Vec<_> = names.iter().map(|n| (*n, s.at)).collect();
+        Self::with(&names)
+    }
+
+    fn with(names: &[(&str, SocketAddr)]) -> Self {
+        let names: HashMap<_, _> = names.iter().map(|n| (n.0.to_string(), n.1)).collect();
+        let config = lb_net::Config {
+            names,
+            ..Default::default()
+        };
+        Self::on(Service::new(config).unwrap())
+    }
+
+    fn on(service: Arc<Service>) -> Self {
+        let (tx, rx) = channel();
+        let tx = Mutex::new(tx);
+        let desk = Desk::new(
+            service,
+            Arc::new(move |m| {
+                let _ = tx.lock().unwrap().send(m);
+            }),
+        );
+        Self { desk, rx }
+    }
+
+    fn open(&mut self, service: &Arc<Service>, id: u64, url: &str) {
+        let r = service
+            .fetcher
+            .fetch(Request::navigate(u(url)), &Default::default())
+            .unwrap();
+        self.desk.open(id, r, None, (0.0, 0.0), true);
+        assert!(matches!(self.next(), ToPage::Open { .. }));
+    }
+
+    fn next(&self) -> ToPage {
+        self.rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("sin respuesta")
+    }
+
+    /// Asks for a frame of the document 1 and waits for it.
+    fn frame(&mut self, id: u64, f: Fetch) -> bool {
+        let _ = self.desk.handle(ToShell::Fetch {
+            id,
+            document: 1,
+            fetch: f,
+        });
+        matches!(self.next(), ToPage::Reply { result: Ok(_), .. })
+    }
+}
+
+fn u(s: &str) -> Url {
+    s.parse().unwrap()
+}
+
+fn wants(url: &str, destination: Destination) -> Fetch {
+    let r = Request::get(u(url));
+    Fetch {
+        url: r.url,
+        method: "GET".into(),
+        headers: r.headers,
+        body: Blob::default(),
+        destination,
+        mode: r.mode,
+        credentials: lb_net::Credentials::Include,
+        redirect: r.redirect,
+        cache: r.cache,
+        referrer: None,
+        nonce: String::new(),
+        by: None,
+    }
+}
+
+const COOKIES: &str =
+    "Set-Cookie: estricta=1; SameSite=Strict\r\nSet-Cookie: laxa=1; SameSite=Lax\r\n";
+
+#[test]
+fn a_frame_of_another_site_does_not_speak_for_the_page() {
+    let s = site(|p| {
+        let h = if p == "/" { COOKIES } else { "" };
+        (h.into(), "x".into())
+    });
+    let mut t = Taken::new(&s, &["banco.example", "malo.example"]);
+    let service = t.desk.service().clone();
+    t.open(&service, 1, "http://banco.example/");
+    assert!(t.frame(10, wants("http://malo.example/anuncio", Destination::Frame)));
+    assert_eq!(header(&s.last("/anuncio").unwrap(), "cookie"), None);
+    let send = |by| Fetch {
+        method: "POST".into(),
+        body: Blob(Arc::new(b"a=1".to_vec())),
+        by,
+        ..wants("http://banco.example/transfiere", Destination::Frame)
+    };
+    // The page itself, and then the advertisement that is inside.
+    assert!(t.frame(11, send(None)));
+    let own = s.last("/transfiere").unwrap();
+    assert_eq!(
+        header(&own, "cookie").as_deref(),
+        Some("estricta=1; laxa=1")
+    );
+    assert!(t.frame(12, send(Some(10))));
+    let other = s.last("/transfiere").unwrap();
+    assert_eq!(header(&other, "cookie"), None);
+    assert_eq!(
+        header(&other, "origin").as_deref(),
+        Some("http://malo.example")
+    );
+    // One that does not exist cannot ask for anything.
+    assert!(!t.frame(13, send(Some(99))));
+}
+
+/// With the mouse, in the window: a form of an advertisement whose `target` is the whole tab.
+#[test]
+fn a_form_of_a_frame_sends_the_tab_in_its_own_name() {
+    let inner = Arc::new(Mutex::new(String::new()));
+    let kept = inner.clone();
+    let s = site(move |p| match p {
+        "/" => (
+            COOKIES.into(),
+            format!(
+                "<title>Banco</title><body style=margin:0><iframe src='{}' style='border:0;width:400px;height:300px'></iframe>",
+                kept.lock().unwrap()
+            ),
+        ),
+        "/anuncio" => (
+            String::new(),
+            format!(
+                "<body style=margin:0><form method=post action='{}' target=_top><button style='width:400px;height:300px'>Premio</button></form>",
+                kept.lock()
+                    .unwrap()
+                    .replace("localhost", "127.0.0.1")
+                    .replace("anuncio", "transfiere")
+            ),
+        ),
+        _ => (String::new(), "<title>Hecho</title>x".into()),
+    });
+    let port = s.at.port();
+    *inner.lock().unwrap() = format!("http://localhost:{port}/anuncio");
+    let mut w = Window::new("marco-manda", true, (1000.0, 700.0));
+    w.app
+        .new_tab(Some(u(&format!("http://127.0.0.1:{port}/"))), true);
+    w.until("el banco", |a| a.tab().unwrap().title == "Banco");
+    w.loaded();
+    w.pump(Duration::from_millis(300));
+    let r = w.app.page_rect();
+    w.app
+        .pointer_move(r.x + 150.0, r.y + 100.0, Mods::default());
+    w.pump(Duration::from_millis(100));
+    for down in [true, false] {
+        w.app.pointer_button(0, down, Mods::default());
+        w.pump(Duration::from_millis(50));
+    }
+    w.until("llegar", |a| a.tab().unwrap().title == "Hecho");
+    let r = s.last("/transfiere").unwrap();
+    assert!(r.starts_with("POST"), "{r}");
+    assert_eq!(header(&r, "cookie"), None, "{r}");
+    assert_eq!(
+        header(&r, "origin"),
+        Some(format!("http://localhost:{port}"))
+    );
+}
+
+#[test]
+fn a_policy_with_sandbox_also_stops_the_scripts() {
+    let s = site(|p| {
+        let h = match p {
+            "/caja" => "Content-Security-Policy: sandbox\r\n",
+            _ => "",
+        };
+        (h.into(), "x".into())
+    });
+    let mut t = Taken::new(&s, &["web.example"]);
+    let service = t.desk.service().clone();
+    for (path, runs) in [("/", true), ("/caja", false)] {
+        let r = Request::navigate(u(&format!("http://web.example{path}")));
+        let r = service.fetcher.fetch(r, &Default::default()).unwrap();
+        t.desk.open(1, r, None, (0.0, 0.0), true);
+        match t.next() {
+            ToPage::Open { scripts, .. } => assert_eq!(scripts, runs, "{path}"),
+            _ => panic!("no abre"),
+        }
+    }
+}
+
+/// A server that accepts and never answers.
+fn silent() -> (SocketAddr, TcpListener) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    (l.local_addr().unwrap(), l)
+}
+
+#[test]
+fn a_page_cannot_ask_without_end() {
+    let s = site(|_| (String::new(), "x".into()));
+    let (at, _alive) = silent();
+    let mut t = Taken::with(&[("web.example", s.at), ("mudo.example", at)]);
+    let service = t.desk.service().clone();
+    t.open(&service, 1, "http://web.example/");
+    let ask = |id| ToShell::Fetch {
+        id,
+        document: 1,
+        fetch: wants("http://mudo.example/", Destination::Image),
+    };
+    // With the same number, they were not counted.
+    for _ in 0..5 {
+        let _ = t.desk.handle(ask(7));
+    }
+    for _ in 0..4 {
+        assert!(matches!(
+            t.next(),
+            ToPage::Reply {
+                id: 7,
+                result: Err(_)
+            }
+        ));
+    }
+    // Nor those that a script waits for.
+    let _ = t.desk.handle(ToShell::Cancel { id: 7 });
+    let stop = || ToShell::Ask {
+        question: Question::Fetch {
+            document: 1,
+            fetch: wants("http://web.example/dos", Destination::Empty),
+        },
+    };
+    for id in 100..140 {
+        let _ = t.desk.handle(ask(id));
+    }
+    for _ in 0..10 {
+        let _ = t.desk.handle(stop());
+    }
+    t.desk.cancel_all();
+    let mut answers = 0;
+    while let Ok(m) = t.rx.recv_timeout(Duration::from_secs(2)) {
+        answers += usize::from(matches!(m, ToPage::Answer { .. }));
+    }
+    assert_eq!(answers, 1);
+}
+
+#[test]
+fn a_page_that_waits_does_not_leave_the_others_without_network() {
+    let s = site(|_| (String::new(), "x".into()));
+    let (at, _alive) = silent();
+    let names: Vec<(String, SocketAddr)> = (0..60)
+        .map(|i| (format!("mudo{i}.example"), at))
+        .chain([("web.example".into(), s.at)])
+        .collect();
+    let names: Vec<(&str, SocketAddr)> = names.iter().map(|n| (n.0.as_str(), n.1)).collect();
+    let mut a = Taken::with(&names);
+    let service = a.desk.service().clone();
+    a.open(&service, 1, "http://web.example/");
+    for i in 0..60 {
+        let _ = a.desk.handle(ToShell::Fetch {
+            id: 100 + i,
+            document: 1,
+            fetch: wants(&format!("http://mudo{i}.example/"), Destination::Image),
+        });
+    }
+    let mut b = Taken::on(service.clone());
+    b.open(&service, 1, "http://web.example/");
+    let start = std::time::Instant::now();
+    assert!(b.frame(10, wants("http://web.example/b", Destination::Frame)));
+    assert!(start.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn what_is_stored_has_an_end() {
+    let s = site(|_| (String::new(), "x".into()));
+    let mut t = Taken::new(&s, &["web.example"]);
+    let service = t.desk.service().clone();
+    t.open(&service, 1, "http://web.example/");
+    for i in 0..50_100 {
+        let _ = t.desk.handle(ToShell::Store {
+            document: 1,
+            key: Some(i.to_string()),
+            value: Some(String::new()),
+        });
+    }
+    let _ = t.desk.handle(ToShell::Ask {
+        question: Question::Storage { document: 1 },
+    });
+    match t.next() {
+        ToPage::Answer {
+            answer: Answer::Items { items },
+        } => assert_eq!(items.len(), 50_000),
+        _ => panic!("no contesta"),
+    }
+}
+
+#[test]
+fn a_touch_opens_one_tab() {
+    let s = site(|p| {
+        match p {
+        "/" => (
+            String::new(),
+            "<title>Avisos</title><body style=height:500px onclick=\"for (let i = 0; i < 8; i++) window.open('/otra' + i)\">x".into(),
+        ),
+        _ => (String::new(), "<title>Otra</title>x".into()),
+    }
+    });
+    let mut w = Window::new("un-toque", true, (1000.0, 700.0));
+    w.app.new_tab(Some(u(&format!("http://{}/", s.at))), true);
+    w.until("la página", |a| a.tab().unwrap().title == "Avisos");
+    w.loaded();
+    let r = w.app.page_rect();
+    for n in 2..4 {
+        w.app.show_tab(0);
+        w.press(r.x + 200.0, r.y + 200.0, 0);
+        for _ in 0..20 {
+            w.pump(Duration::from_millis(20));
+        }
+        assert_eq!(w.app.tabs.len(), n);
+    }
+}
+
+#[test]
+fn a_page_does_not_fill_the_disk_with_files() {
+    let s = site(|p| {
+        match p {
+        "/" => (
+            String::new(),
+            "<title>Llena</title><script>let n = 0; setInterval(() => { if (n++ < 60) location.href = '/a' + n }, 25)</script>x".into(),
+        ),
+        _ => (
+            "Content-Disposition: attachment; filename=a.bin\r\n".into(),
+            "x".into(),
+        ),
+    }
+    });
+    let mut w = Window::new("sin-pedir", true, (1000.0, 700.0));
+    w.app.new_tab(Some(u(&format!("http://{}/", s.at))), true);
+    w.until("la página", |a| a.tab().unwrap().title == "Llena");
+    let end = std::time::Instant::now() + Duration::from_secs(4);
+    while std::time::Instant::now() < end {
+        w.pump(Duration::from_millis(20));
+    }
+    let n = w.app.downloads.len();
+    assert!((1..=10).contains(&n), "{n}");
+}
+
+#[test]
+fn the_clipboard_is_given_only_after_asking_for_it() {
+    use lb_page::protocol::Input;
+    let service = Service::new(Default::default()).unwrap();
+    let program = std::path::Path::new(env!("CARGO_BIN_EXE_liminal-browser"));
+    let mut p = lb_shell::process::Process::start(program, service, |_| {}).unwrap();
+    let key = |key: &str, ctrl| ToPage::Input {
+        input: Input::Key {
+            down: true,
+            key: key.into(),
+            code: String::new(),
+            text: String::new(),
+            repeat: false,
+            mods: Mods {
+                ctrl,
+                ..Mods::default()
+            },
+        },
+    };
+    p.send(ToPage::Input {
+        input: Input::Down {
+            x: 1.0,
+            y: 1.0,
+            button: 0,
+            clicks: 1,
+            mods: Mods::default(),
+        },
+    });
+    p.send(key("v", false));
+    assert!(p.is_active() && !p.may_paste());
+    p.send(key("v", true));
+    p.send(key("a", false));
+    assert!(p.may_paste() && !p.may_paste());
+}
+
+#[test]
+fn a_very_long_name_does_not_hide_whose_it_is() {
+    let bar = |name: &str| {
+        let part = "a".repeat(60);
+        let mut w = Window::new(&format!("nombre-{name}"), true, (900.0, 600.0));
+        w.app.new_tab(
+            Some(u(&format!(
+                "http://banco.example.{part}.{part}.{part}.{name}.localhost:1/"
+            ))),
+            true,
+        );
+        w.loaded();
+        w.app.pointer_move(500.0, 400.0, Mods::default());
+        w.app.forget_drawing();
+        w.app.draw();
+        let p = w.app.pixels();
+        let (from, to) = (50 * p.width as usize, 78 * p.width as usize);
+        p.pixels[from..to].to_vec()
+    };
+    assert!(bar("uno") != bar("dos"), "no se ve de quién es la página");
+}

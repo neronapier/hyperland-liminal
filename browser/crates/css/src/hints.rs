@@ -241,7 +241,8 @@ fn color(text: &str) -> Option<String> {
 fn html(d: &Document, id: NodeId, e: &Element, out: &mut String) {
     // Most elements have nothing of this, and there are many.
     let tag = e.name.as_str();
-    let cell = matches!(tag, "td" | "th");
+    // These ones, for what their table says.
+    let cell = matches!(tag, "td" | "th" | "thead" | "tbody" | "tfoot" | "colgroup");
     if e.attributes.is_empty() && !cell && tag != "li" {
         return;
     }
@@ -338,6 +339,13 @@ fn html(d: &Document, id: NodeId, e: &Element, out: &mut String) {
                 "center" => put("margin-inline", "auto"),
                 _ => {}
             }
+            if get("rules").is_some() {
+                put("border-collapse", "collapse");
+                put("border-style", "hidden");
+            }
+            if get("frame").is_some() {
+                put("border-width", "1px");
+            }
             if let Some(b) = get("border") {
                 let v = integer(b).unwrap_or(1).max(0);
                 put("border-width", &format!("{v}px"));
@@ -360,8 +368,17 @@ fn html(d: &Document, id: NodeId, e: &Element, out: &mut String) {
                 Some("box" | "border") => put("border-style", "outset"),
                 _ => {}
             }
-            if get("rules").is_some() {
-                put("border-collapse", "collapse");
+        }
+        "thead" | "tbody" | "tfoot" | "colgroup" => {
+            let table = d.parent(id).and_then(|p| d.element(p));
+            let groups = table
+                .filter(|t| t.name == "table")
+                .and_then(|t| t.attribute("rules"))
+                .is_some_and(|r| r.eq_ignore_ascii_case("groups"));
+            if groups && tag == "colgroup" {
+                put("border-inline", "1px solid");
+            } else if groups {
+                put("border-block", "1px solid");
             }
         }
         "td" | "th" => {

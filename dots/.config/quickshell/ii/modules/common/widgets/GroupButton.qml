@@ -13,6 +13,11 @@ Button {
     id: root
     property bool toggled
     property string buttonText
+
+    property string tipText // The tooltip writes it: it is the name of the ones that only have an icon
+    Accessible.name: root.buttonText || root.text || root.tipText
+    Accessible.checkable: root.checkable || root.toggled
+    Accessible.checked: root.checked || root.toggled
     property real buttonRadius: Appearance?.rounding?.small ?? 8
     property real buttonRadiusPressed: Appearance?.rounding?.small ?? 6
     property var downAction // When left clicking (down)

@@ -81,7 +81,7 @@ pub const GROUPS: [Group; 6] = [
 
 impl Group {
     pub fn json(&self) -> Value {
-        let pick = |p: (&'static str, &'static str)| if ui::english() { p.1 } else { p.0 };
+        let pick = |p: (&'static str, &'static str)| if ui::english() { ui::spoken(p.1) } else { p.0.to_owned() };
         let (download, size) = (self.download << 20, self.size << 20);
         json!({ "key": self.key, "name": pick(self.name), "about": pick(self.about), "download": download, "size": size, "default": false })
     }

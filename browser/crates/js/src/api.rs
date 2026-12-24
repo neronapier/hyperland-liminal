@@ -76,6 +76,8 @@ pub struct MemoryUsage {
     pub strings: usize,
     pub shapes: usize,
     pub collections: u32,
+    /// The longest time that the collector has stopped everything.
+    pub longest_pause: std::time::Duration,
 }
 
 impl Engine {
@@ -97,7 +99,6 @@ impl Engine {
                 modules: vec![],
                 stop: Arc::default(),
                 deadline: None,
-                polls: 0,
                 memory_limit: config.memory_limit,
                 stack_limit: config.stack_limit,
                 stack_base: stack_here(),
@@ -106,7 +107,9 @@ impl Engine {
                 syntax_at: None,
                 joining: vec![],
                 sources: 0,
+                zones: Default::default(),
                 gc_epoch: 0,
+                memo: vec![crate::object::Memo::NONE; crate::object::Memo::COUNT],
                 async_order: 0,
                 time_zone: None,
                 locale: config.locale,
@@ -159,6 +162,7 @@ impl Engine {
             strings: h.strs.live(),
             shapes: h.shapes.live(),
             collections: h.collections,
+            longest_pause: h.longest_pause,
         }
     }
 }
@@ -458,6 +462,7 @@ impl Cx {
         let name = self.heap.intern(spec.name);
         let native = Native {
             f,
+            quick: Quick::No,
             rust: None,
             captures: vec![],
             realm: self.realm,
@@ -1032,4 +1037,10 @@ pub struct DynamicImport {
     pub referrer: String,
     pub request: ModuleRequest,
     pub promise: Global,
+}
+
+/// Reads the time zone of the system. For a process that is going to lose access to files: without it, every date
+/// would be in UTC. The other zones are read from `/usr/share/zoneinfo` when a page names them.
+pub fn load_time_zone() {
+    crate::builtins::date::TimeZone::system();
 }

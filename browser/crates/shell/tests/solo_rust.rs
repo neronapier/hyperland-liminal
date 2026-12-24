@@ -60,7 +60,16 @@ fn no_engine_or_library_of_others() {
         assert!(!FOREIGN.contains(&n), "{n} es parte del motor de otro");
     }
     // Whoever is compiled with something other than Rust says so with `links` or needs `cc`.
-    let all = run(&["metadata", "--offline", "--format-version", "1"]);
+    // What only other systems use has not been downloaded in a clean computer.
+    let linux = format!("{}-unknown-linux-gnu", std::env::consts::ARCH);
+    let all = run(&[
+        "metadata",
+        "--offline",
+        "--format-version",
+        "1",
+        "--filter-platform",
+        &linux,
+    ]);
     for l in all.split("\"links\":\"").skip(1) {
         let name = l.split('"').next().unwrap_or_default();
         assert!(name.starts_with("ring_core"), "se enlaza {name}");

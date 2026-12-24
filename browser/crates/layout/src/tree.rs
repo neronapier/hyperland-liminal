@@ -3,12 +3,13 @@
 use crate::{
     Resources, forms,
     inline::{Builder, Inline, inherit},
+    replaced,
 };
 use lb_css::{
     ComputedStyle, Piece, Pseudo, Styles,
     style::{
-        Display, Float, Hyphens, Image, ListPosition, Overflow, Position, TextOverflow,
-        TextWrapMode, WhiteSpaceCollapse,
+        Content, ContentItem, Display, Float, Hyphens, Image, ListPosition, Overflow, Position,
+        TextOverflow, TextWrapMode, WhiteSpaceCollapse,
     },
 };
 use lb_dom::{Document, Namespace, NodeData, NodeId};
@@ -544,6 +545,11 @@ impl<'a> TreeBuilder<'a> {
         }
         let around = &self.tree.get(target).style;
         let mut style = around.anonymous(Display::Block);
+        // Only the first line of the container is indented.
+        let after = (self.tree.get(target).children.iter()).any(|c| self.tree.get(*c).is_in_flow());
+        if after && !items && !style.text.indent.each_line {
+            Arc::make_mut(&mut style.text).indent = Default::default();
+        }
         // It does not inherit, but it is there where the lines of its container are cut.
         if around.layout.text_overflow != TextOverflow::Clip
             && around.layout.overflow_x != Overflow::Visible
@@ -740,16 +746,35 @@ impl<'a> TreeBuilder<'a> {
             }
             _ => "",
         };
+        let instead = match &style.content.content {
+            Content::Items(items, _) if style.layout.display != Display::Contents => {
+                match &items[..] {
+                    [ContentItem::Image(i)] => replaced::instead(self.resources, i, &style),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
         let inside = match style.layout.display {
             Display::None => return None,
+            _ if instead.is_some() => Some(Replaced::Generated),
             _ => match e.name.as_str() {
-                "object" if self.resources.picture(node).is_some() => Some(Replaced::Image),
+                "object" | "embed" if self.resources.picture(node).is_some() => {
+                    Some(Replaced::Image)
+                }
                 "img" if !alt.is_empty() && self.resources.picture(node).is_none() => None,
                 _ => replaced_kind(self.document, node),
             },
         };
         let has_children = inside.is_none();
+        let n = self.tree.boxes.len();
         self.open_box(node, None, style, inside);
+        if instead.is_some()
+            && let Some(b) = (self.tree.boxes[n..].iter_mut())
+                .find(|b| b.kind == Kind::Replaced(Replaced::Generated))
+        {
+            b.image = instead;
+        }
         let depth = self.open.len() - 1;
         if e.namespace == Namespace::Html && has_children {
             let label = match e.name.as_str() {
@@ -828,6 +853,8 @@ impl<'a> TreeBuilder<'a> {
         if kind == Kind::Inline {
             let i = self.container();
             self.lines(i).open(id, &style, true);
+            let mark = display.is_list_item() && replaced.is_none();
+            let around = style.clone();
             self.open[i].inlines.push(id);
             let target = self.open[i].target;
             self.open.push(Open {
@@ -838,6 +865,9 @@ impl<'a> TreeBuilder<'a> {
                 lines: None,
                 inlines: vec![],
             });
+            if mark {
+                self.marker(node, pseudo, id, &around);
+            }
             return;
         }
         self.attach(id);
@@ -859,8 +889,8 @@ impl<'a> TreeBuilder<'a> {
             lines: None,
             inlines: vec![],
         });
-        if display.is_list_item() && pseudo.is_none() {
-            self.marker(node, id, &style);
+        if display.is_list_item() {
+            self.marker(node, pseudo, id, &style);
         }
         if pseudo.is_none()
             && matches!(kind, Kind::Block | Kind::Cell | Kind::Caption)
@@ -881,6 +911,14 @@ impl<'a> TreeBuilder<'a> {
             Overflow::Hidden
         };
         (l.overflow_x, l.overflow_y) = (overflow, overflow);
+        let d = self.document;
+        if !area
+            && (kind == Replaced::Select
+                || !self.resources.editing(node)
+                || forms::value(d, self.resources, node).is_empty())
+        {
+            l.text_overflow = style.layout.text_overflow.clone();
+        }
         if !area {
             let t = Arc::make_mut(&mut s.text);
             (t.white_space, t.wrap) = (WhiteSpaceCollapse::Preserve, TextWrapMode::NoWrap);
@@ -945,21 +983,36 @@ impl<'a> TreeBuilder<'a> {
         self.close_to(depth);
     }
 
-    fn marker(&mut self, node: NodeId, item: BoxId, style: &ComputedStyle) {
-        let pieces = self.styles.generated(node, Pseudo::Marker);
-        let Some(s) = self.styles.pseudo(node, Pseudo::Marker).cloned() else {
-            return;
+    fn marker(
+        &mut self,
+        node: NodeId,
+        of: Option<Pseudo>,
+        item: BoxId,
+        style: &Arc<ComputedStyle>,
+    ) {
+        let which = match of {
+            None => Pseudo::Marker,
+            Some(Pseudo::Before) => Pseudo::BeforeMarker,
+            Some(Pseudo::After) => Pseudo::AfterMarker,
+            Some(_) => return,
+        };
+        let pieces = self.styles.generated(node, which);
+        let s = match (of, self.styles.pseudo(node, which)) {
+            (None, None) => return,
+            (_, Some(s)) => s.clone(),
+            (Some(_), None) => Arc::new(style.anonymous(Display::Inline)),
         };
         if pieces.is_empty() {
             return;
         }
-        if style.text.list_position == ListPosition::Inside {
+        let inside = self.tree.get(item).kind == Kind::Inline;
+        if inside || style.text.list_position == ListPosition::Inside {
             let depth = self.open.len();
             let mut inline = (*s).clone();
             Arc::make_mut(&mut inline.text).white_space = WhiteSpaceCollapse::Preserve;
             Arc::make_mut(&mut inline.layout).display = Display::Inline;
-            self.open_box(node, Some(Pseudo::Marker), Arc::new(inline), None);
-            self.pieces(node, Pseudo::Marker);
+            self.open_box(node, Some(which), Arc::new(inline), None);
+            self.pieces(node, which);
             self.close_to(depth);
             return;
         }
@@ -971,7 +1024,7 @@ impl<'a> TreeBuilder<'a> {
         let block = Arc::new(block);
         let id = self.push_box(
             Some(node),
-            Some(Pseudo::Marker),
+            Some(which),
             block.clone(),
             Kind::Block,
             Some(item),
@@ -986,7 +1039,7 @@ impl<'a> TreeBuilder<'a> {
             lines: None,
             inlines: vec![],
         });
-        self.pieces(node, Pseudo::Marker);
+        self.pieces(node, which);
         self.close_to(depth);
     }
 
@@ -1011,7 +1064,7 @@ impl<'a> TreeBuilder<'a> {
                 Piece::Text(t) => {
                     self.make_room(None);
                     let style = self.style_now();
-                    if pseudo == Pseudo::Marker {
+                    if is_marker(pseudo) {
                         let i = self.container();
                         self.lines(i).text(None, t, &style);
                     } else {
@@ -1034,6 +1087,13 @@ impl<'a> TreeBuilder<'a> {
             }
         }
     }
+}
+
+pub fn is_marker(p: Pseudo) -> bool {
+    matches!(
+        p,
+        Pseudo::Marker | Pseudo::BeforeMarker | Pseudo::AfterMarker
+    )
 }
 
 /// The first letter with the punctuation around it, that goes with it. `None` if it does not start with one.

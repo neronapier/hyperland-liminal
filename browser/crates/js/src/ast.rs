@@ -1,5 +1,5 @@
 //! The syntax tree. Nodes live in one vector and name each other by index: freeing a tree never recurses.
-use crate::analyze::Scope;
+use crate::analyze::{Scope, Var};
 use crate::heap::{FxMap, Tracer};
 use crate::value::Str;
 use std::cell::Cell;
@@ -141,7 +141,7 @@ pub enum Node {
     BigInt(Str),
     Regex(Str, Str),
     /// Cooked (absent when the escape is wrong) and raw texts.
-    Template(Vec<(Option<Str>, Str)>, Vec<N>),
+    Template(Box<(Vec<(Option<Str>, Str)>, Vec<N>)>),
     Tagged(N, N),
     Ident(Str),
     PrivateName(Str),
@@ -347,7 +347,9 @@ impl Ast {
     /// About how many bytes it takes, with its source.
     pub fn size(&self) -> usize {
         let nodes = self.nodes.capacity() * (std::mem::size_of::<Node>() + 4);
-        let rest = self.funcs.len() * std::mem::size_of::<Func>() + self.scopes.len() * 240;
+        let rest = self.funcs.len() * std::mem::size_of::<Func>()
+            + self.scopes.len() * (std::mem::size_of::<Scope>() + 2 * std::mem::size_of::<Var>());
         1024 + nodes + rest + self.strings.len() * 4 + self.source.text.len()
     }
 }
+const _: () = assert!(std::mem::size_of::<Node>() <= 32);

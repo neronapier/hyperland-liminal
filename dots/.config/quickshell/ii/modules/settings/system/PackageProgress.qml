@@ -69,6 +69,8 @@ ColumnLayout {
         text: root.job.failure
         SettingButton {
             visible: root.job.stale && !root.job.removing
+            // Hidden it would keep the keyboard, and Space would install again.
+            enabled: visible
             primary: true
             buttonText: Translation.tr("Update and install")
             onClicked: root.job.install(root.job.packages, true)

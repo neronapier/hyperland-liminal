@@ -54,8 +54,6 @@ BarButton {
 
     contentItem: Item {
         id: contentItem
-        anchors.centerIn: root.background
-
         implicitHeight: iconWidget.implicitHeight
         implicitWidth: iconWidget.implicitWidth
 

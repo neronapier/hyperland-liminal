@@ -16,6 +16,7 @@ use std::{collections::HashMap, sync::Arc};
 mod background;
 mod block;
 mod columns;
+mod filters;
 mod flex;
 mod floats;
 mod flow;
@@ -26,6 +27,7 @@ mod grid;
 mod inline;
 mod lines;
 mod paint;
+mod parts;
 mod place;
 mod position;
 mod query;
@@ -64,6 +66,8 @@ pub struct Picture {
     pub height: Option<f32>,
     /// Width divided by height.
     pub ratio: Option<f32>,
+    /// How the file said that it had to be turned, as Exif counts it. It is already turned: 1 is as it was.
+    pub turn: u8,
 }
 
 impl Picture {
@@ -76,6 +80,67 @@ impl Picture {
             width: Some(w),
             height: Some(h),
             ratio: (w > 0.0 && h > 0.0).then_some(w / h),
+            turn: 1,
+        }
+    }
+
+    /// The `Orientation` of its Exif, from 1 to 8, that has already been applied to its pixels.
+    pub fn turned(mut self, exif: u8) -> Self {
+        self.turn = exif;
+        self
+    }
+
+    /// For `image-orientation: none`: as it was in the file.
+    pub(crate) fn unturned(self) -> Self {
+        let Content::Pixels(image) = &self.content else {
+            return self;
+        };
+        if !(2..=8).contains(&self.turn) {
+            return self;
+        }
+        let across = self.turn >= 5;
+        let (w, h) = (image.width as usize, image.height as usize);
+        let (a, b) = if across { (h, w) } else { (w, h) };
+        let mut pixels = Vec::with_capacity(a * b * 4);
+        for v in 0..b {
+            for u in 0..a {
+                let (x, y) = match self.turn {
+                    2 => (w - 1 - u, v),
+                    3 => (w - 1 - u, h - 1 - v),
+                    4 => (u, h - 1 - v),
+                    5 => (v, u),
+                    6 => (w - 1 - v, u),
+                    7 => (w - 1 - v, h - 1 - u),
+                    _ => (v, h - 1 - u),
+                };
+                let at = (y * w + x) * 4;
+                pixels.extend_from_slice(image.pixels.get(at..at + 4).unwrap_or(&[0; 4]));
+            }
+        }
+        let image = Image {
+            width: a as u32,
+            height: b as u32,
+            pixels,
+        };
+        self.with_size_of_stored(Content::Pixels(Arc::new(image)))
+    }
+
+    /// Only its size, that is what layout wants.
+    pub(crate) fn size_as_stored(self) -> Self {
+        let content = self.content.clone();
+        self.with_size_of_stored(content)
+    }
+
+    fn with_size_of_stored(self, content: Content) -> Self {
+        if self.turn < 5 {
+            return Self { content, ..self };
+        }
+        Self {
+            content,
+            width: self.height,
+            height: self.width,
+            ratio: self.ratio.map(|r| 1.0 / r),
+            turn: self.turn,
         }
     }
 }
@@ -96,6 +161,11 @@ pub trait Resources {
     fn value(&self, node: NodeId) -> Option<String> {
         let _ = node;
         None
+    }
+    /// If it is being written in: then nothing of what it has is changed for an ellipsis. Say that it is not to have
+    /// it.
+    fn editing(&self, _node: NodeId) -> bool {
+        true
     }
     /// Whether a box or a radio button is marked now, or an `<option>` chosen, if it is not what its attribute says.
     fn checked(&self, node: NodeId) -> Option<bool> {
@@ -165,6 +235,11 @@ pub(crate) const SELECTION: Color = Color {
     a: 1.0,
 };
 
+/// In one element.
+const MOST_GRAPHS: usize = 8;
+/// From this one on they are those of `backdrop-filter`.
+pub(crate) const BEHIND: usize = 1000;
+
 /// The boxes of a page. It keeps nothing of `Input`, and can be sent to another thread.
 #[derive(Default)]
 pub struct Layout {
@@ -173,14 +248,22 @@ pub struct Layout {
     pub(crate) viewport: Size,
     pub(crate) pictures: HashMap<BoxId, Picture>,
     urls: HashMap<Url, Picture>,
+    /// Those that some style wants without being turned.
+    stored: HashMap<Url, Picture>,
     /// `clip-path` and `mask` that are an element of the page, from the corner of their box.
     pub(crate) cuts: HashMap<BoxId, (Arc<lb_gfx::Path>, bool)>,
     pub(crate) masks: HashMap<(BoxId, usize), Vec<lb_gfx::Item>>,
+    /// The same with `filter`.
+    pub(crate) graphs: HashMap<(BoxId, usize), lb_gfx::Graph>,
+    /// Something has a `backdrop-filter`.
+    pub(crate) see_through: bool,
     pub(crate) fields: HashMap<BoxId, forms::Field>,
     /// The lines that each box puts to its text: its own and those of the boxes around it.
     pub(crate) decorations: HashMap<BoxId, Vec<Arc<Decoration>>>,
     /// It is only a piece of a drawing: there is nothing behind.
     pub(crate) is_part: bool,
+    /// The pieces of page inside of each drawing.
+    parts: HashMap<BoxId, Vec<parts::Part>>,
     /// The box that gives its background to the whole page.
     pub(crate) canvas: Option<BoxId>,
     /// Lines between columns, from the corner of their box.
@@ -255,7 +338,7 @@ impl Layout {
         for (n, b) in e.tree.boxes.iter().enumerate() {
             let id = BoxId(n as u32);
             if let Kind::Replaced(kind) = b.kind {
-                if let Some(p) = replaced::picture(e, id) {
+                if let Some(p) = replaced::picture(e, id, false) {
                     self.pictures.insert(id, p);
                 }
                 if let (tree::Replaced::Svg, Some(node)) = (kind, b.node)
@@ -267,7 +350,10 @@ impl Layout {
                         height: r.height,
                     };
                     if size.width > 0.0 && size.height > 0.0 {
-                        let p = svg::inline_picture(e, node, size);
+                        let (p, parts) = svg::inline_picture(e, node, size);
+                        if !parts.is_empty() {
+                            self.parts.insert(id, parts);
+                        }
                         self.pictures.insert(id, p);
                     }
                 }
@@ -281,19 +367,30 @@ impl Layout {
             self.references(e, id);
             let images = b.style.background.images.iter();
             let images = images.chain(&b.style.effects.mask.images);
-            for i in images.chain([&b.style.border.image.source]) {
-                if let lb_css::style::Image::Url(u) = i
-                    && !self.urls.contains_key(u)
-                    && let Some(p) = e.resources.picture_at(u)
-                {
-                    self.urls.insert(u.clone(), p);
-                }
+            let edges = [
+                &b.style.border.image.source,
+                &b.style.effects.mask.border.source,
+            ];
+            for i in images.chain(edges) {
+                i.urls(&mut |u| {
+                    if !self.urls.contains_key(u)
+                        && let Some(p) = e.resources.picture_at(u)
+                    {
+                        self.urls.insert(u.clone(), p);
+                    }
+                    if b.style.text.image_orientation == lb_css::style::ImageOrientation::None
+                        && !self.stored.contains_key(u)
+                        && let Some(p) = self.urls.get(u).filter(|p| p.turn > 1)
+                    {
+                        self.stored.insert(u.clone(), p.clone().unturned());
+                    }
+                });
             }
             let line = b.style.content.decoration.line;
             // Not into what is placed apart, nor into something that is a single piece.
             let goes_in = b.is_in_flow()
                 && !(b.style.layout.display.is_inline() && b.kind != Kind::Inline)
-                && b.pseudo != Some(lb_css::Pseudo::Marker);
+                && !b.pseudo.is_some_and(tree::is_marker);
             let mut all = b
                 .parent
                 .filter(|_| goes_in)
@@ -331,6 +428,7 @@ impl Layout {
 
     fn references(&mut self, e: &flow::Flow, id: BoxId) {
         let effects = &e.style(id).effects;
+        self.see_through |= !effects.backdrop_filter.is_empty();
         let name = |u: &Url| u.text.trim().strip_prefix('#').map(str::to_owned);
         let cut = match &effects.clip_path {
             lb_css::style::ClipPath::Url(u) => name(u),
@@ -340,7 +438,9 @@ impl Layout {
         let has_mask = masks
             .iter()
             .any(|i| matches!(i, lb_css::style::Image::Url(_)));
-        if cut.is_none() && !has_mask {
+        let has_graph = (effects.filter.iter().chain(&effects.backdrop_filter))
+            .any(|f| matches!(f, lb_css::style::Filter::Url(_)));
+        if cut.is_none() && !has_mask && !has_graph {
             return;
         }
         let Some(n) = self.scene.of_box.get(&id).and_then(|l| l.first()) else {
@@ -349,6 +449,16 @@ impl Layout {
         let r = self.scene.items[*n as usize].rect;
         if let Some((p, rule)) = cut.and_then(|c| svg::clip_of_box(e, &c, r.moved(-r.x, -r.y))) {
             self.cuts.insert(id, (Arc::new(p), rule));
+        }
+        let behind = (effects.backdrop_filter.iter().enumerate()).map(|(n, f)| (n + BEHIND, f));
+        let own = effects.filter.iter().enumerate().take(MOST_GRAPHS);
+        for (n, f) in own.chain(behind.take(MOST_GRAPHS)) {
+            if let lb_css::style::Filter::Url(u) = f
+                && let Some(g) =
+                    name(u).and_then(|f| svg::filter_of_box(e, &f, r.moved(-r.x, -r.y)))
+            {
+                self.graphs.insert((id, n), g);
+            }
         }
         for (n, i) in masks.iter().enumerate().take(background::MOST_MASKS) {
             if let lb_css::style::Image::Url(u) = i
@@ -360,9 +470,16 @@ impl Layout {
         }
     }
 
-    pub(crate) fn find(&self, i: &lb_css::style::Image) -> Option<Picture> {
+    pub(crate) fn find(
+        &self,
+        s: &lb_css::ComputedStyle,
+        i: &lb_css::style::Image,
+    ) -> Option<Picture> {
+        let stored = s.text.image_orientation == lb_css::style::ImageOrientation::None;
         match i {
-            lb_css::style::Image::Url(u) => self.urls.get(u).cloned(),
+            lb_css::style::Image::Url(u) => (self.stored.get(u).filter(|_| stored))
+                .or_else(|| self.urls.get(u))
+                .cloned(),
             _ => None,
         }
     }

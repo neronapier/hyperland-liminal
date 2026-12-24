@@ -262,6 +262,8 @@ const ERRORS: &[Error] = {
         Error::Blocked(Blocked::Scheme),
         Error::Blocked(Blocked::BadPort),
         Error::Blocked(Blocked::FileAccess),
+        Error::Blocked(Blocked::Framing),
+        Error::Blocked(Blocked::LocalNetwork),
         Error::FileNotFound,
         Error::FileDenied,
         Error::NotCached,

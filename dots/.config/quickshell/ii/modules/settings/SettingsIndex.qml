@@ -50,8 +50,8 @@ Singleton {
                     words: Translation.tr("graphics card driver nvidia amd steam proton gamepad play"),
                     entries: [[Translation.tr("Graphics card"), "card"], [Translation.tr("NVIDIA driver"), "card"], ["Steam", "play"], [Translation.tr("Controllers"), "controllers"], [Translation.tr("Less delay in full screen"), "delay"]] },
                 { id: "firmware", icon: "memory", name: Translation.tr("Firmware"), file: "system/FirmwarePage.qml",
-                    words: Translation.tr("bios uefi board update motherboard disk dock accessory fwupd lvfs"),
-                    entries: [[Translation.tr("Update the BIOS"), "devices"], [Translation.tr("Send how the updates went"), "privacy"]] },
+                    words: Translation.tr("bios uefi board update motherboard disk dock accessory fwupd lvfs secure boot keys signature"),
+                    entries: [[Translation.tr("Update the BIOS"), "devices"], [Translation.tr("Secure Boot"), "secure-boot"], [Translation.tr("Send how the updates went"), "privacy"]] },
                 { id: "storage", icon: "hard_drive", name: Translation.tr("Storage"), file: "system/StoragePage.qml",
                     words: Translation.tr("disk space cache trash clean encryption password recovery key health smart temperature failing"), entries: [[Translation.tr("Free up space"), "clean"], [Translation.tr("Disks"), "disks"], [Translation.tr("Disk health"), "health"], [Translation.tr("Disk encryption"), "encryption"], [Translation.tr("Recovery key"), "encryption"]] },
                 { id: "backup", icon: "settings_backup_restore", name: Translation.tr("Backups"), file: "system/BackupPage.qml",
@@ -67,7 +67,8 @@ Singleton {
                     entries: [[Translation.tr("Let a program in"), "allowed"]] },
                 { id: "accessibility", icon: "accessibility_new", name: Translation.tr("Accessibility"), file: "system/AccessibilityPage.qml",
                     words: Translation.tr("vision large see"),
-                    entries: [[Translation.tr("Text size"), "vision"], [Translation.tr("High contrast"), "vision"], [Translation.tr("Magnifier"), "vision"], [Translation.tr("Reduce motion"), "motion"]] },
+                    entries: [[Translation.tr("Text size"), "vision"], [Translation.tr("High contrast"), "vision"], [Translation.tr("Magnifier"), "vision"], [Translation.tr("Color filter"), "vision"],
+                        [Translation.tr("Screen reader"), "reader"], [Translation.tr("Sticky keys"), "keys"], [Translation.tr("Reduce motion"), "motion"]] },
                 { id: "device", icon: "computer", name: Translation.tr("About this computer"), file: "system/DevicePage.qml",
                     words: Translation.tr("version hardware processor memory report bug crash log help"), entries: [[Translation.tr("Computer name"), "device"], [Translation.tr("Long-term support kernel (LTS)"), "kernel"], [Translation.tr("Error report"), "report"], [Translation.tr("Copy the summary"), "report"]] }
             ]

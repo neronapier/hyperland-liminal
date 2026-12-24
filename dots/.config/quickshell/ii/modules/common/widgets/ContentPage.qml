@@ -49,6 +49,7 @@ StyledFlickable {
             color: Appearance.colors.colOnLayer1
             elide: Text.ElideRight
             Accessible.role: Accessible.Heading
+            Accessible.name: text
         }
     }
 

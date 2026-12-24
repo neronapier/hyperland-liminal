@@ -4,6 +4,7 @@ import qs.modules.common.widgets
 /** `checked` is how it is; what the user wants shows at once and `changed` asks for it. */
 SettingRow {
     id: root
+    Accessible.ignored: true // Its control says it all
     property bool checked: false
     property bool busy: false
     property var wanted: undefined
@@ -14,6 +15,9 @@ SettingRow {
     tappable: true
     onClicked: root.toggle()
 
+    function takeFocus() {
+        control.forceActiveFocus(Qt.TabFocusReason);
+    }
     function toggle() {
         if (!root.enabled || root.busy) return;
         root.wanted = !root.shown;
@@ -35,6 +39,7 @@ SettingRow {
         checked: root.shown
         activeFocusOnTab: true
         Accessible.name: root.title
+        Accessible.description: root.subtitle
         Keys.onReturnPressed: root.toggle()
         Keys.onEnterPressed: root.toggle()
         onClicked: {

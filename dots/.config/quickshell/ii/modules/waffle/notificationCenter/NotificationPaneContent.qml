@@ -37,6 +37,8 @@ FooterRectangle {
 
             SmallBorderedIconButton {
                 icon.name: "alert-snooze"
+                Accessible.name: Translation.tr("Do not disturb")
+                Accessible.checkable: true
                 checked: Notifications.silent
                 onClicked: {
                     Notifications.silent = !Notifications.silent;

@@ -136,6 +136,7 @@ MouseArea {
                 visible: headerMouseArea.containsMouse
                 Layout.rightMargin: 3
                 icon.name: "dismiss"
+                Accessible.name: Translation.tr("Clear all")
                 onClicked: {
                     root.dismissAll();
                 }

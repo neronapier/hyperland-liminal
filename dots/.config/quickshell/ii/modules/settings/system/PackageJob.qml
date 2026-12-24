@@ -58,7 +58,8 @@ Process {
             elsewhere: Translation.tr("Restart first: an earlier copy of the system is in use."),
             copy: Translation.tr("The copy to go back could not be made, so nothing has changed."),
             interrupted: Translation.tr("It was cut halfway. Open Programs to finish it."),
-            boot: Translation.tr("The new kernel cannot start. Go back to the earlier copy before turning the computer off.")
+            boot: Translation.tr("The new kernel cannot start. Go back to the earlier copy before turning the computer off."),
+            unsigned: Translation.tr("It has been installed, but part of the startup is not signed. Before restarting, go to Settings › Firmware › Secure Boot and press “Sign again”.")
         };
         const numbers = text.match(/\d+/g) ?? [];
         if (code === "space" && numbers.length === 2)

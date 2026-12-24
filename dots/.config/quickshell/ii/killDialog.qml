@@ -151,6 +151,7 @@ ApplicationWindow {
                     implicitWidth: 35
                     implicitHeight: 35
                     onClicked: root.close()
+                    Accessible.name: Translation.tr("Close")
                     contentItem: MaterialSymbol {
                         anchors.centerIn: parent
                         horizontalAlignment: Text.AlignHCenter

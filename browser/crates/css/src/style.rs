@@ -271,6 +271,7 @@ keywords! {
     BorderCollapse { Separate = "separate", Collapse = "collapse" }
     CaptionSide { Top = "top", Bottom = "bottom" }
     EmptyCells { Show = "show", Hide = "hide" }
+    ImageOrientation { FromImage = "from-image", None = "none" }
     ImageRendering {
         Auto = "auto", Smooth = "smooth", HighQuality = "high-quality" | "optimizequality",
         CrispEdges = "crisp-edges" | "-webkit-optimize-contrast" | "optimizespeed", Pixelated = "pixelated",
@@ -333,6 +334,7 @@ pub struct Text {
     pub orphans: u32,
     pub widows: u32,
     pub image_rendering: ImageRendering,
+    pub image_orientation: ImageOrientation,
     /// Thumb and track; `None` is `auto`.
     pub scrollbar_color: Option<Arc<(Color, Color)>>,
 }
@@ -385,6 +387,7 @@ impl Default for Text {
             orphans: 2,
             widows: 2,
             image_rendering: Default::default(),
+            image_orientation: Default::default(),
             scrollbar_color: None,
         }
     }
@@ -509,6 +512,8 @@ pub struct Layout {
     pub aspect_ratio: AspectRatio,
     /// `visible` next to something else is already `auto`.
     pub overflow_x: Overflow,
+    /// How far from which box `overflow: clip` cuts.
+    pub overflow_clip_margin: OverflowClipMargin,
     pub overflow_y: Overflow,
     pub overflow_anchor: OverflowAnchor,
     pub overscroll_x: Overscroll,
@@ -1055,6 +1060,8 @@ keywords! {
         Saturation = "saturation", Color = "color", Luminosity = "luminosity", PlusLighter = "plus-lighter",
         PlusDarker = "plus-darker",
     }
+    MaskType { Luminance = "luminance", Alpha = "alpha" }
+    MaskBorderMode { Alpha = "alpha", Luminance = "luminance" }
     MaskMode { MatchSource = "match-source", Alpha = "alpha", Luminance = "luminance" }
     MaskComposite {
         Add = "add" | "source-over", Subtract = "subtract" | "source-out", Intersect = "intersect" | "source-in",
@@ -1188,8 +1195,22 @@ pub enum Image {
     None,
     Url(Url),
     Gradient(Arc<Gradient>),
-    /// `image-set()`, only in the declaration: computing picks one for the scale of the screen.
+    /// `image-set()`. Computed there is only one, that of the scale of the screen, and only if it is not 1.
     Set(Arc<[(Image, f32)]>),
+    /// `cross-fade()`: how much there is of each one. `None`, only in the declaration, is what the rest leave.
+    Fade(Arc<[(Image, Option<f32>)]>),
+}
+
+impl Image {
+    /// The addresses in it. A `cross-fade()` can only be a few levels deep.
+    pub fn urls(&self, f: &mut dyn FnMut(&Url)) {
+        match self {
+            Self::Url(u) => f(u),
+            Self::Fade(all) => all.iter().for_each(|i| i.0.urls(f)),
+            Self::Set(all) => all.iter().for_each(|i| i.0.urls(f)),
+            _ => {}
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -1259,6 +1280,8 @@ pub struct Effects {
     pub clip: Clip,
     /// As the background, without color.
     pub mask: Mask,
+    /// Of a `<mask>`: what of it counts.
+    pub mask_type: MaskType,
     pub blend: BlendMode,
     pub isolation: Isolation,
     pub will_change: Vec<Atom>,
@@ -1285,6 +1308,7 @@ impl Default for Effects {
             clip_path: Default::default(),
             clip: Default::default(),
             mask: Default::default(),
+            mask_type: Default::default(),
             blend: Default::default(),
             isolation: Default::default(),
             will_change: vec![],
@@ -1333,6 +1357,22 @@ pub enum Filter {
     Url(Url),
 }
 
+/// `area` can only be one of the three first boxes.
+#[derive(Clone, PartialEq, Debug)]
+pub struct OverflowClipMargin {
+    pub area: BackgroundBox,
+    pub away: Length,
+}
+
+impl Default for OverflowClipMargin {
+    fn default() -> Self {
+        Self {
+            area: BackgroundBox::PaddingBox,
+            away: Length::ZERO,
+        }
+    }
+}
+
 /// `clip: rect(…)`: how far each side is from the top left corner of the box, and `auto` is where it was.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Clip(pub Option<Sides<LengthOrAuto>>);
@@ -1375,6 +1415,9 @@ pub struct Mask {
     pub clip: Vec<BackgroundBox>,
     pub mode: Vec<MaskMode>,
     pub composite: Vec<MaskComposite>,
+    /// `mask-border`, that is one more.
+    pub border: BorderImage,
+    pub border_mode: MaskBorderMode,
 }
 
 impl Default for Mask {
@@ -1389,6 +1432,12 @@ impl Default for Mask {
             clip: vec![BackgroundBox::BorderBox],
             mode: vec![Default::default()],
             composite: vec![Default::default()],
+            border: BorderImage {
+                slice: Sides::all(NumberOrLength::Number(0.0)),
+                width: Sides::all(None),
+                ..Default::default()
+            },
+            border_mode: Default::default(),
         }
     }
 }
@@ -1858,13 +1907,12 @@ impl ComputedStyle {
 impl ComputedStyle {
     pub(crate) fn visit_images(&self, f: &mut dyn FnMut(&Url)) {
         let mut image = |i: &Image| {
-            if let Image::Url(u) = i {
-                f(u);
-            }
+            i.urls(f);
         };
         self.background.images.iter().for_each(&mut image);
         image(&self.border.image.source);
         self.effects.mask.images.iter().for_each(&mut image);
+        image(&self.effects.mask.border.source);
         if self.layout.display.is_list_item() {
             image(&self.text.list_image);
         }

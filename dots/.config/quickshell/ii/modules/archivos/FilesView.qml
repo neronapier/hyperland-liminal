@@ -13,6 +13,9 @@ import qs.modules.common.functions
  */
 FocusScope {
     id: root
+    // What is under the mouse is worked out from the left
+    LayoutMirroring.enabled: false
+    LayoutMirroring.childrenInherit: true
     required property FilesTab tab
     readonly property bool grid: FilesEngine.settings.view === "grid"
     readonly property Flickable view: grid ? gridLoader.item : listLoader.item

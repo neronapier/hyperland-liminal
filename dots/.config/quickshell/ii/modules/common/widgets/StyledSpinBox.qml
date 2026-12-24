@@ -35,6 +35,7 @@ SpinBox {
 
         StyledTextInput {
             id: labelText
+            Accessible.name: root.Accessible.name
             anchors.centerIn: parent
             text: root.beyond && root.value > root.lastNumber ? root.beyond : root.value // displayText would make the numbers weird like 1,000 instead of 1000
             color: Appearance.colors.colOnLayer2

@@ -53,6 +53,8 @@ Item {
         NotificationStatusButton {
             Layout.fillWidth: false
             buttonIcon: "notifications_paused"
+            Accessible.name: Translation.tr("Do not disturb")
+            Accessible.checkable: true
             toggled: Notifications.silent
             onClicked: () => {
                 Notifications.silent = !Notifications.silent;
@@ -66,6 +68,7 @@ Item {
         NotificationStatusButton {
             Layout.fillWidth: false
             buttonIcon: "delete_sweep"
+            Accessible.name: Translation.tr("Clear all")
             onClicked: () => {
                 Notifications.discardAllNotifications()
             }

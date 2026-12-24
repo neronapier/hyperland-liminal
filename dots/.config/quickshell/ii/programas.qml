@@ -20,6 +20,8 @@ import qs.modules.settings.system
 
 ApplicationWindow {
     id: root
+    LayoutMirroring.enabled: Translation.rightToLeft
+    LayoutMirroring.childrenInherit: true
     property real contentPadding: 8
     /** explore, installed, updates, copies or category/<name>. */
     property string page: "explore"

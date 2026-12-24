@@ -4,7 +4,6 @@ import QtQuick
 
 GroupButton {
     id: button
-    property string buttonText
 
     horizontalPadding: 8
     verticalPadding: 6

@@ -5,6 +5,9 @@ import qs.modules.common.functions
 import qs.modules.common.widgets
 
 StyledText {
+    id: root
+    Accessible.role: Accessible.Heading
+    Accessible.name: root.text
     text: "Dialog Title"
     color: Appearance.colors.colOnSurface
     wrapMode: Text.Wrap

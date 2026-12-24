@@ -18,9 +18,9 @@ Singleton {
     readonly property real mib: 1048576
     readonly property real gib: 1073741824
 
-    // Of the window: only Spanish and English are complete, and half a translation is worse than English.
+    // Of what only exists in two: the pictures, the startup menu and the names of the cities.
     readonly property string lang: Translation.languageCode.startsWith("es") ? "es" : "en"
-    readonly property var numbers: Qt.locale(root.lang === "es" ? "es_ES" : "en_US")
+    readonly property var numbers: Qt.locale(root.lang === "es" ? "es_ES" : Translation.languageCode)
 
     // ---- What can be chosen
     property var info: null
@@ -163,7 +163,7 @@ Singleton {
 
     function diskAnswers() {
         return {
-            lang: root.lang,
+            lang: Translation.languageCode,
             disk: root.disk?.path ?? "",
             serial: root.disk?.serial ?? "",
             id: root.disk?.id ?? "",
@@ -248,9 +248,10 @@ Singleton {
 
     function load() {
         root.loading = true;
-        infoCall.ask(["data", root.lang], "");
+        infoCall.ask(["data", Translation.languageCode], "");
     }
-    onLangChanged: if (root.info)
+    readonly property string spoken: Translation.languageCode
+    onSpokenChanged: if (root.info)
         root.load()
 
     Call {
@@ -398,7 +399,7 @@ Singleton {
     }
     function cancelInstall() {
         root.cancelling = true;
-        cancelCall.ask(["cancel", root.lang], "");
+        cancelCall.ask(["cancel", Translation.languageCode], "");
     }
     Call {
         id: cancelCall
@@ -466,7 +467,7 @@ Singleton {
                 root.retry = !root.finished && root.mode === "erase";
                 if (!root.finished && !root.installError) {
                     root.installError = Translation.tr("The installer stopped before finishing.");
-                    cancelCall.ask(["cancel", root.lang], ""); // It may have left something open; then it looks at the disks
+                    cancelCall.ask(["cancel", Translation.languageCode], ""); // It may have left something open; then it looks at the disks
                 } else if (!root.finished) // The disk may be another one now, and what was chosen no longer makes sense
                     root.load();
                 if (root.finished)
@@ -513,7 +514,7 @@ Singleton {
         root.locale = key;
         root.formats = key;
         lastLocale.setText(key);
-        Config.options.language.ui = key.startsWith("es") ? "es_MX" : "en_US";
+        Config.options.language.ui = Translation.variantOf(key.split(/[.@]/)[0]) ?? "en_US";
         const here = root.country(key);
         const zone = (root.info?.zones ?? []).find(z => z.country === here);
         if (zone && root.zoneInfo?.country !== here)

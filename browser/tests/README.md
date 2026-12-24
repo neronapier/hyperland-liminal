@@ -51,12 +51,13 @@ git -C wpt-css checkout b9c850702a053dab89273929bccb65037bc7d3ba
 cd ../..
 cargo test --release -p lb-css --test wpt -- --nocapture   # Escribe el porcentaje de cada zona
 cargo run --release -p lb-css --example rapidez            # 10 000 elementos y 5000 reglas
+cargo run --release -p lb-css --example rapidez -- pagina.html   # Una página guardada, con sus hojas al lado
 LIMINAL_SEEDS=4000 cargo test --release -p lb-css --test pages little   # Actualizar por partes da lo mismo que de cero
 ```
 
-Resultado del 23 de diciembre de 2026: **11443 de 14677 (77,97 %)**. `css-align` 83,93 %, `css-animations` 52,54 %, `css-backgrounds` 82,74 %, `css-box` 91,09 %, `css-cascade` 97,12 %, `css-color` 95,24 %, `css-conditional` 95,86 %, `css-content` 79,31 %, `css-display` 70,11 %, `css-easing` 71,79 %, `css-flexbox` 85,11 %, `css-fonts` 69,74 %, `css-grid` 74,62 %, `css-images` 69,01 %, `css-lists` 87,35 %, `css-logical` 93,89 %, `css-masking` 69,53 %, `css-overflow` 61,65 %, `css-position` 87,50 %, `css-properties-values-api` 72,73 %, `css-pseudo` 87,80 %, `css-sizing` 69,97 %, `css-syntax` 100,00 %, `css-text` 66,84 %, `css-transforms` 67,48 %, `css-transitions` 93,85 %, `css-ui` 84,92 %, `css-values` 58,29 %, `css-variables` 58,33 %, `filter-effects` 83,96 %, `selectors` 82,90 %.
+Resultado del 24 de diciembre de 2026: **11933 de 14605 (81,70 %)**. `css-align` 83,93 %, `css-animations` 52,54 %, `css-backgrounds` 90,51 %, `css-box` 91,09 %, `css-cascade` 97,12 %, `css-color` 95,24 %, `css-conditional` 95,86 %, `css-content` 86,21 %, `css-display` 70,11 %, `css-easing` 71,79 %, `css-flexbox` 85,11 %, `css-fonts` 69,74 %, `css-grid` 74,69 %, `css-images` 84,71 %, `css-lists` 88,93 %, `css-logical` 93,89 %, `css-masking` 84,62 %, `css-overflow` 76,42 %, `css-position` 87,50 %, `css-properties-values-api` 78,79 %, `css-pseudo` 87,80 %, `css-sizing` 69,97 %, `css-syntax` 100,00 %, `css-text` 66,84 %, `css-transforms` 93,20 %, `css-transitions` 93,85 %, `css-ui` 84,92 %, `css-values` 70,97 %, `css-variables` 100,00 %, `filter-effects` 84,24 %, `selectors` 82,90 %.
 
-Fuera quedan: 317 llamadas cuyos valores calcula JavaScript al momento; los casos escritos con código suelto (`test(() => …)`); los que se comparan por imagen; y los de `@keyframes` y `@counter-style` por capas, que se ven en lo pintado y tienen aquí su propia prueba. Lo que no se admite todavía cuenta como fallo: unos 1350 de los que faltan son de propuestas recientes (`random()`, `calc-size()`, `animation-range`, `grid-lanes`, `text-autospace`…).
+Fuera quedan 389 llamadas: las que calculan sus valores con JavaScript al momento y las 72 de tres páginas de `css-values` que definen su propia `test_computed_value`, con otros argumentos. También quedan fuera los casos escritos con código suelto (`test(() => …)`); los que se comparan por imagen; y los de `@keyframes` y `@counter-style` por capas, que se ven en lo pintado y tienen aquí su propia prueba. Lo que no se admite todavía cuenta como fallo: buena parte de los que faltan son de propuestas recientes (`random()`, `calc-size()`, `animation-range`, `grid-lanes`, `text-autospace`…).
 
 ## Composición y dibujo: reftests de web-platform-tests
 
@@ -68,11 +69,11 @@ cargo run --release -p lb-layout --example reftests -- tests/externas/wpt --fall
 cargo test -p lb-layout --test reftests   # Las propias, en crates/layout/tests/pages: van siempre
 ```
 
-Resultado del 24 de diciembre de 2026: **11477 de 15023 (76,4 %)**; CSS2, 5433 de 5942. `css-flexbox` 92,3 %, `CSS2` 91,4 %, `css-lists` 88,5 %, `css-transforms` 86,9 %, `css-backgrounds` 84,5 %, `css-grid` 84,4 %, `css-position` 80,8 %, `css-sizing` 78,1 %, `css-align` 69,7 %, `css-tables` 69,0 %, `svg` 66,4 %, `css-ui` 65,8 %, `css-text` 64,4 %, `css-pseudo` 64,0 %, `css-masking` 63,9 %, `css-images` 62,9 %, `css-display` 61,8 %, `css-text-decor` 61,4 %, `compositing` 59,6 %, `css-multicol` 58,6 %, `css-content` 55,2 %, `css-overflow` 51,5 %, `filter-effects` 45,2 %, `css-borders` 35,1 %, `css-inline` 20,8 %, `css-box` 5,1 %, `css-gaps` 4,3 %.
+Resultado del 24 de diciembre de 2026: **11760 de 15023 (78,3 %)**; CSS2, 5438 de 5942. `css-flexbox` 92,3 %, `CSS2` 91,5 %, `css-lists` 90,4 %, `css-transforms` 87,4 %, `css-images` 87,2 %, `css-grid` 85,5 %, `css-backgrounds` 84,7 %, `css-ui` 82,9 %, `css-position` 80,8 %, `css-sizing` 79,6 %, `css-masking` 71,3 %, `css-content` 70,7 %, `css-tables` 69,8 %, `css-align` 69,7 %, `svg` 66,4 %, `css-text` 65,2 %, `css-pseudo` 64,0 %, `css-text-decor` 63,7 %, `css-display` 61,8 %, `filter-effects` 60,5 %, `compositing` 59,6 %, `css-multicol` 58,6 %, `css-overflow` 54,1 %, `css-borders` 35,9 %, `css-inline` 20,8 %, `css-box` 5,1 %, `css-gaps` 4,3 %.
 
-Con `LETRA_FIJA=carpeta:Familia` el corredor usa esa familia como `monospace`. Varias pruebas la necesitan de ancho fijo de verdad: con JetBrains Mono, `css-text` da 68,1 % y `css-overflow` 54,1 %, y `css-text-decor` baja a 44,4 % porque su letra cambia dónde quedan las marcas de énfasis.
+Con `LETRA_FIJA=carpeta:Familia` el corredor usa esa familia como `monospace`. Varias pruebas la necesitan de ancho fijo de verdad: con JetBrains Mono, `css-text` da 68,9 % y `css-overflow` 56,7 %.
 
-`--cambios` comprueba que recomponer solo lo que cambia da lo mismo que componer la página entera: 4507 de 4507 en las diez carpetas de composición.
+`--cambios` comprueba que recomponer y repintar solo lo que cambia da lo mismo que dibujar la página entera: 4022 de 4022 en diez carpetas (filtros, máscaras, `svg`, mezclas, fondos, desbordes, transformaciones, tablas, flex y posición).
 
 Fuera, sin contar: 2999 con JavaScript, 1045 grid-lanes, 619 escritura vertical, 58 impresión, 32 flex-wrap: balance, 32 sin referencia o ilegible, 1 MathML. Lo que no se admite todavía cuenta como fallo, y en algunas carpetas es casi todo: `line-clamp` nuevo en `css-overflow`, `margin-trim` en `css-box`, `text-box-trim` e `initial-letter` en `css-inline`, líneas entre huecos en `css-gaps`.
 
@@ -99,17 +100,18 @@ Resultado del 2026-12-24, sin caídas ni pruebas que pasen del tiempo:
 | Carpeta | Pasan | Total | % |
 |---|---|---|---|
 | `annexB` | 1071 | 1074 | 99,72 |
-| `built-ins` | 19005 | 24008 | 79,16 |
+| `built-ins` | 23687 | 24008 | 98,66 |
 | `harness` | 119 | 119 | 100,00 |
 | `language` | 23814 | 23987 | 99,28 |
-| `staging` | 1463 | 1487 | 98,39 |
-| **Todo lo anterior** | **45472** | **50675** | **89,73** |
-| `intl402`, aparte | 963 | 3436 | 28,03 |
+| `staging` | 1467 | 1487 | 98,66 |
+| **Todo lo anterior** | **50158** | **50675** | **98,98** |
+| `intl402`, aparte | 1900 | 3436 | 55,30 |
 
-`Temporal` no está hecho y suma 4630 de esos fallos (2071 en `intl402`). Tampoco están: `Atomics.waitAsync` y los
-agentes de prueba, `ShadowRealm`, las propiedades de Unicode 17 y las de cadenas en expresiones regulares,
-`import defer`, los módulos de fuente y de bytes, los decoradores y las llamadas de cola. `Intl` solo sabe inglés y
-español, con calendario gregoriano, y no tiene `DisplayNames` ni `DurationFormat`.
+`Temporal` pasa entero en `built-ins`; de los calendarios solo tiene los que siguen los meses del gregoriano (ISO,
+gregoriano, japonés, budista y de la República de China), y los demás son casi todo lo que falla en `intl402`.
+No están: `Atomics.waitAsync` y los agentes de prueba, `ShadowRealm`, las letras nuevas de Unicode 17, `import defer`,
+los módulos de fuente y de bytes, los decoradores y las llamadas de cola. `Intl` solo sabe inglés y español, con
+calendario gregoriano, y no tiene `DisplayNames` ni `DurationFormat`.
 
 ## URL: web-platform-tests
 
