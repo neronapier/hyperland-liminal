@@ -670,11 +670,15 @@ pub async fn sizes<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, tall: Option<f3
                 room
             });
             // The spaces that are kept count, also at the end.
-            let kept = l.pieces.iter().rev().find_map(|p| match b.item(&units.list[p.unit]) {
-                Item::Text(t) => Some(!collapses(&t.style)),
-                Item::Atomic { .. } => Some(false),
-                _ => None,
-            });
+            let kept = l
+                .pieces
+                .iter()
+                .rev()
+                .find_map(|p| match b.item(&units.list[p.unit]) {
+                    Item::Text(t) => Some(!collapses(&t.style)),
+                    Item::Atomic { .. } => Some(false),
+                    _ => None,
+                });
             let all = || l.pieces.iter().map(|p| p.width).sum::<f32>();
             let width = if !narrowest && kept == Some(true) {
                 l.width.max(all())
@@ -1017,12 +1021,16 @@ impl Maker<'_, '_> {
         let mut pending: Vec<(BoxId, usize)> = vec![];
         // Before a forced break the spaces that are kept only hang if they do not fit.
         let whole: f32 = line.pieces.iter().map(|p| p.width).sum();
-        let kept = line.pieces.iter().rev().find_map(|p| match &self.units.list[p.unit] {
-            Unit::Text { item, .. } => Some(!collapses(&self.inline.text_item(*item)?.style)),
-            Unit::Item(n, _) => {
-                matches!(self.inline.items[*n], Item::Atomic { .. }).then_some(false)
-            }
-        });
+        let kept = line
+            .pieces
+            .iter()
+            .rev()
+            .find_map(|p| match &self.units.list[p.unit] {
+                Unit::Text { item, .. } => Some(!collapses(&self.inline.text_item(*item)?.style)),
+                Unit::Item(n, _) => {
+                    matches!(self.inline.items[*n], Item::Atomic { .. }).then_some(false)
+                }
+            });
         let solid = if last && kept == Some(true) && indent + whole <= room + 0.01 {
             whole
         } else {

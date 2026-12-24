@@ -69,6 +69,8 @@ pub struct Layer {
     pub z: i32,
     /// With an order of its own inside.
     pub context: bool,
+    /// The box that says where it goes among the others.
+    of: BoxId,
     /// Already sorted. Only in contexts.
     pub children: Vec<u32>,
 }
@@ -430,12 +432,20 @@ impl Scene {
         let around = (matches!(f.body, Body::Box) && !s.layout.display.is_inline())
             .then(|| crate::block::cut_inlines(e, f.id).find(|b| e.style(*b).is_positioned()))
             .flatten();
+        // The joined lines of a table are seen over its cells, also over those that are layers.
+        let part = |l: &&Layer| {
+            l.item > parent && matches!(e.get(l.of).kind, Kind::Cell | Kind::Row | Kind::RowGroup)
+        };
+        let under = matches!(f.body, Body::Collapsed(_))
+            .then(|| self.layers.iter().rev().find(part).map(|l| l.of))
+            .flatten();
         let layer = own
             && n > 0
             && (around.is_some()
                 || s.is_positioned()
                 || s.effects.backface == Backface::Hidden
-                || (s.is_stacking_context(in_flex) && (boxed || s.effects.opacity < 1.0)));
+                || (s.is_stacking_context(in_flex) && (boxed || s.effects.opacity < 1.0)))
+            || under.is_some();
         if own && s.layout.position == Position::Fixed && b.fixed_in == BoxId::ROOT {
             (space, clip) = (0, 0);
         }
@@ -542,13 +552,18 @@ impl Scene {
             }
             self.layers.push(Layer {
                 item: n,
-                z: around
-                    .filter(|_| !s.is_positioned())
-                    .map_or(s, |b| e.style(b))
-                    .layout
-                    .z_index
-                    .unwrap_or(0),
-                context: n == 0 || s.is_stacking_context(in_flex),
+                of: under.unwrap_or(f.id),
+                z: if under.is_some() {
+                    0
+                } else {
+                    around
+                        .filter(|_| !s.is_positioned())
+                        .map_or(s, |b| e.style(b))
+                        .layout
+                        .z_index
+                        .unwrap_or(0)
+                },
+                context: n == 0 || own && s.is_stacking_context(in_flex),
                 children: vec![],
             });
         }
@@ -663,7 +678,7 @@ impl Scene {
             of[n] = context.get(&BoxId(n as u32)).copied().unwrap_or(up);
         }
         for n in 1..self.layers.len() {
-            let id = self.items[self.layers[n].item as usize].id;
+            let id = self.layers[n].of;
             let up = e.get(id).parent.map_or(0, |p| of[p.index()]);
             self.layers[up as usize].children.push(n as u32);
         }
@@ -671,7 +686,7 @@ impl Scene {
         let keys: Vec<(i32, u32, u32)> = self
             .layers
             .iter()
-            .map(|l| (l.z, rank[self.items[l.item as usize].id.index()], l.item))
+            .map(|l| (l.z, rank[l.of.index()], l.item))
             .collect();
         for l in &mut self.layers {
             l.children.sort_by_key(|c| keys[*c as usize]);
