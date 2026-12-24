@@ -831,7 +831,7 @@ impl App {
             Event::Page { tab, process, what } => {
                 let Some(i) = self.find(tab) else { return };
                 if self.tabs[i].guests.has(process) {
-                    return self.from_room(i, process, what);
+                    return self.said_by_room(i, process, what);
                 }
                 if self.tabs[i].process_id != process {
                     return;

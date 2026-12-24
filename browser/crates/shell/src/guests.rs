@@ -798,7 +798,7 @@ impl App {
     }
 
     /// Whether `what` came from a process of frames of this tab.
-    pub(crate) fn from_room(&mut self, i: usize, number: u64, what: FromPage) {
+    pub(crate) fn said_by_room(&mut self, i: usize, number: u64, what: FromPage) {
         match what {
             FromPage::Guest(slot, m) => self.guest_message(i, (number, slot), m),
             // It has no page of its own: whoever speaks is not ours.

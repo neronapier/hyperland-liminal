@@ -674,7 +674,16 @@ pub fn classes(t: &mut Table) {
         get "self" { c.me }
         get "frames" { c.me }
         get "parent" { if far::is_closed(c).is_some() { return Ok(c.me.into()); } let x = c.peer()?; if x.as_ref().is_some_and(|w| w.within.borrow().is_some()) { return far::frame(c, crate::protocol::PARENT); } let to = x.and_then(|w| w.outer()); peer(c.cx, &c.w.clone(), to)? }
-        get "top" { if far::is_closed(c).is_some() { return Ok(c.me.into()); } if let Some(v) = far::around(c, true)? { return Ok(v); } let to = c.peer()?.map(|w| w.outermost()); peer(c.cx, &c.w.clone(), to)? }
+        get "top" {
+            if far::is_closed(c).is_some() {
+                return Ok(c.me.into());
+            }
+            if let Some(v) = far::around(c, true)? {
+                return Ok(v);
+            }
+            let to = c.peer()?.map(|w| w.outermost());
+            peer(c.cx, &c.w.clone(), to)?
+        }
         rw "location" { far::place(c)? } { far::go(c)?; }
         get "length" { c.peer()?.map_or(0, |w| w.frame_count()) }
         fun "postMessage" 1 { if !far::post(c)? && let Some(w) = c.peer()? { send_message(c, w)?; } }
