@@ -734,6 +734,10 @@ impl App {
             ToShell::Progress { value } => {
                 if tab.load.is_none() && value.is_finite() {
                     tab.progress = value.clamp(0.1, 1.0);
+                    if shown && value >= 1.0 {
+                        // Nothing moves any more: what is under the mouse may be something else.
+                        self.point_again();
+                    }
                 }
             }
             ToShell::Cursor { cursor } => {
