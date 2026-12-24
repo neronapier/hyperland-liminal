@@ -1076,6 +1076,8 @@ impl Run<'_> {
         let Some(url) = s.resolve(attribute(&s.doc, l, "href").unwrap_or_default()) else {
             return;
         };
+        // Out of this process nobody knows what a `blob:` is.
+        let url = crate::web::blobs::whole(&s, &url).unwrap_or(url);
         if let Some(name) = attribute(&s.doc, l, "download") {
             s.host.send(ToShell::Download {
                 url,
@@ -1128,6 +1130,7 @@ impl Run<'_> {
         }
         let user = self.w.user_active();
         let s = self.w.state.borrow();
+        let url = crate::web::blobs::whole(&s, &url).unwrap_or(url);
         s.host.send(ToShell::Navigate {
             document: s.id,
             url,

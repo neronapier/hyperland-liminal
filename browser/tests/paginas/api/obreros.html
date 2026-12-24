@@ -1,0 +1,34 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Obreros</title><script src="prueba.js"></script>
+<script>
+const oye = (w, m) => new Promise((si, no) => { w.onmessage = e => si(e.data); w.onerror = e => { e.preventDefault(); no(new Error(e.message)); }; if (m !== undefined) w.postMessage(m); });
+prueba('ida y vuelta', async () => {
+  const w = new Worker('obrero.js', {name: 'uno'}), d = {n: new Uint8Array([1, 2, 3]), mapa: new Map([['a', 'ñ']]), fecha: new Date(5), vista: new Float32Array([1.5, 2])}; d.yo = d;
+  const r = await oye(w, d); igual([r.suma, r.mapa, r.fecha, r.mismo], [6, 'ñ', 5, true]); igual(r.vista instanceof Float32Array && [...r.vista], [1.5, 2]);
+  igual(await oye(w, 'quien'), {nombre: 'uno', datos: {n: 3}, ventana: 'undefined', documento: 'undefined', caja: 'undefined', propio: true, clase: '[object DedicatedWorkerGlobalScope]', donde: 'obrero.js'});
+  let m = ''; try { await oye(w, 'falla'); } catch (e) { m = e.message; } igual(m, 'Uncaught ReferenceError: nada is not defined');
+  igual(await oye(w, 'cierra'), 'adios');
+});
+prueba('de un blob, y de un módulo', async () => {
+  const u = URL.createObjectURL(new Blob(['postMessage(self.origin + " " + [1,2].map(x => x * 2))'], {type: 'text/javascript'})); igual(u.startsWith('blob:' + origin + '/'), true);
+  igual(await oye(new Worker(u)), origin + ' 2,4'); igual(await oye(new Worker('obrero-modulo.js', {type: 'module'})), 'modulo 6 obrero-modulo.js');
+  URL.revokeObjectURL(u); let m; try { await oye(new Worker(u)); } catch (e) { m = e.message; } igual(m, 'Failed to load the script of the worker.');
+});
+prueba('lo que no se puede', async () => {
+  lanza('SecurityError', () => new Worker('https://otro.test/x.js')); lanza('DataCloneError', () => new Worker('obrero.js').postMessage(() => 1));
+  const w = new Worker('obrero.js'); w.terminate(); let oido = false; w.onmessage = () => oido = true; w.postMessage('quien'); await espera(150); igual(oido, false);
+  const v = [...Array(12)].map(() => new Worker('obrero.js')), malos = []; v.forEach(w => w.onerror = e => malos.push(e.message)); await espera(100); igual(malos.length > 0 && malos[0], 'There are too many workers.'); v.forEach(w => w.terminate());
+});
+prueba('direcciones de blob', async () => {
+  const b = new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="7" height="3"/>'], {type: 'image/svg+xml'}), u = URL.createObjectURL(b);
+  igual(await (await fetch(u)).text(), await b.text()); const i = new Image(); i.src = u; await i.decode(); igual([i.naturalWidth, i.naturalHeight], [7, 3]);
+  const x = new XMLHttpRequest(); x.open('GET', u, false); x.send(); igual(x.responseText.length, b.size);
+});
+prueba('elementos que se amplían', () => {
+  let visto = 0; class Foto extends HTMLImageElement { connectedCallback() { visto++; } } customElements.define('foto-propia', Foto, {extends: 'img'});
+  document.body.insertAdjacentHTML('beforeend', '<img is="foto-propia" id="f">'); igual(f instanceof Foto, true); igual(visto, 1); igual(new Foto().localName, 'img'); lanza('TypeError', () => new HTMLImageElement());
+});
+prueba('medir', () => {
+  performance.mark('a'); performance.mark('b', {startTime: 1e6}); const m = performance.measure('ab', 'a', 'b'); igual(m.duration > 9e5, true); igual(performance.getEntriesByName('a').length, 1); performance.clearMarks('a'); igual(performance.getEntriesByType('mark').length, 1);
+  const n = performance.getEntriesByType('navigation')[0]; igual([n.type, n.domContentLoadedEventStart > 0, n.name === location.href], ['navigate', true, true]); lanza('SyntaxError', () => performance.measure('x', 'nadie'));
+});
+</script></html>

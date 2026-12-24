@@ -68,6 +68,9 @@ pub enum Destination {
     Frame,
     Style,
     Script,
+    /// One that another script brings, and not the HTML. `'strict-dynamic'` trusts it as much as the one that asks.
+    AddedScript,
+    Worker,
     Image,
     Font,
     Media,

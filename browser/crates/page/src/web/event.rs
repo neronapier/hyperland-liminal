@@ -1194,6 +1194,9 @@ pub fn report(cx: &mut Cx, w: &Rc<World>, e: Error) {
         format!(" ({file}:{line}:{column})")
     };
     w.state.borrow().console(3, &format!("{info}{place}"));
+    let first = info.to_string();
+    let first = first.lines().next().unwrap_or_default();
+    super::worker::uncaught(w, &format!("Uncaught {first}"));
 }
 
 /// `AbortSignal` and others that keep a node or an error as their reason.

@@ -21,6 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub mod blobs;
 pub mod canvas;
 pub mod change;
 pub mod core;
@@ -33,10 +34,12 @@ pub mod modules;
 pub mod net;
 pub mod node;
 pub mod observer;
+pub mod packed;
 pub mod range;
 pub mod stream;
 pub mod style;
 pub mod window;
+pub mod worker;
 
 /// A script that does not end is stopped: the page would never answer again.
 pub const TIME_LIMIT: Duration = Duration::from_secs(10);
@@ -60,12 +63,15 @@ type Measured = ((u64, Point, f32, usize), usize);
 
 /// What the page keeps apart from its document.
 pub struct Web {
+    pub worker: worker::Own,
     pub pointer: RefCell<Pointer>,
     pub popup: RefCell<Option<Popup>>,
     /// Scripts made by script with `async = false`.
     pub in_order: RefCell<HashSet<NodeId>>,
     pub classes: RefCell<HashMap<&'static str, ClassId>>,
     pub born: Instant,
+    /// When the document was read, when it said so, when it finished saying so, and when all was loaded.
+    pub steps: Cell<[f64; 4]>,
     /// How many functions of the page are running, one inside another.
     pub depth: Cell<u32>,
     /// It has gone over its memory.
@@ -128,6 +134,8 @@ pub struct Web {
 impl Default for Web {
     fn default() -> Self {
         Self {
+            steps: Cell::default(),
+            worker: worker::Own::default(),
             born: Instant::now(),
             pointer: RefCell::default(),
             popup: RefCell::default(),
@@ -212,6 +220,11 @@ impl Web {
     /// After what is being done now, but before any timer.
     pub fn later(&self, f: impl FnOnce(&mut Cx, &Rc<World>) + 'static) {
         self.tasks.borrow_mut().push_back(Box::new(f));
+    }
+    pub fn step(&self, which: usize) {
+        let mut all = self.steps.get();
+        all[which] = self.now();
+        self.steps.set(all);
     }
     pub fn hears(&self, name: &str) {
         if !self.is_heard(name) {
@@ -380,7 +393,7 @@ pub fn tell_rejected(cx: &mut Cx, w: &Rc<World>) {
 
 /// What `Window` has belongs to the window itself and not to its prototype: whoever looks for `setTimeout` with
 /// `getOwnPropertyDescriptor` has to find it, or believes that it is missing. Some can be replaced by assigning to them.
-const OWN_MEMBERS: &str = r#"(() => {
+const OWN_MEMBERS: &str = r#"(worker => {
     const from = Window.prototype, fixed = new Set(["window", "document", "location", "top"]);
     const replaced = new Set(("self parent frames length origin screen performance visualViewport event innerWidth " +
         "innerHeight outerWidth outerHeight devicePixelRatio scrollX scrollY pageXOffset pageYOffset screenX screenY " +
@@ -391,16 +404,17 @@ const OWN_MEMBERS: &str = r#"(() => {
         if (replaced.has(k)) d.set = { set(value) {
             Object.defineProperty(globalThis, k, { value, writable: true, enumerable: true, configurable: true });
         } }.set;
-        if (fixed.has(k)) d.configurable = false;
+        if (fixed.has(k) && !worker) d.configurable = false;
         Object.defineProperty(globalThis, k, d);
         delete from[k];
     }
-})()"#;
+})"#;
 
 fn define(cx: &mut Cx, w: &Rc<World>) -> Result<(), Thrown> {
     let mut t = core::Table { cx, w };
     event::classes(&mut t);
     window::classes(&mut t);
+    worker::classes(&mut t);
     lists::classes(&mut t);
     style::classes(&mut t);
     measure::classes(&mut t);
@@ -436,7 +450,12 @@ fn define(cx: &mut Cx, w: &Rc<World>) -> Result<(), Thrown> {
     let console = core::make(cx, w, "Console", core::Data::Plain)?;
     cx.define_value(global, "console", console);
     style::namespace(cx);
-    cx.eval_script(OWN_MEMBERS, "", 1)?;
+    let worker = w.web.worker.number.get().is_some();
+    let own = cx.eval_script(OWN_MEMBERS, "", 1)?;
+    cx.call(own, Value::UNDEFINED, &[worker.into()])?;
+    if worker {
+        worker::strip(cx)?;
+    }
     Ok(())
 }
 
@@ -473,6 +492,10 @@ impl World {
 
     /// Everything the scripts had is freed: the engine and what the page kept of it.
     pub fn stop_scripts(&self) {
+        blobs::forget(self);
+        for w in self.workers.take(true) {
+            w.leave();
+        }
         self.web.forget();
         let engine = self.js.borrow_mut().take();
         drop(engine);

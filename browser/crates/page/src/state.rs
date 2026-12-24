@@ -203,7 +203,11 @@ pub fn next_number() -> u64 {
     NEXT.get()
 }
 
+pub type Reply = Result<(Head, crate::wire::Blob), lb_net::Error>;
+
 pub struct State {
+    /// Answers that did not have to go out to look for.
+    pub ready: Vec<(u64, Reply)>,
     pub host: Rc<dyn Host>,
     /// Its number, to tell its messages from those of the one before.
     pub id: u64,
@@ -315,6 +319,7 @@ impl State {
         }
         let fonts = fonts.for_page();
         let mut s = Self {
+            ready: vec![],
             host,
             id,
             url: head.url.clone(),
@@ -428,12 +433,31 @@ impl State {
         }
         let id = next_number();
         self.pending.insert(id, purpose);
+        if let Some(r) = self.of_this_process(&fetch) {
+            self.ready.push((id, r));
+            return Some(id);
+        }
         self.host.send(ToShell::Fetch {
             id,
             document: self.id,
             fetch,
         });
         Some(id)
+    }
+
+    /// The answer to what is asked of a `blob:`, that nobody else knows.
+    pub fn of_this_process(&self, f: &Fetch) -> Option<Reply> {
+        if f.url.scheme() != "blob" {
+            return None;
+        }
+        let allowed =
+            self.policies
+                .allows_request(f.destination, &f.url, self.rights(), &f.nonce, false);
+        Some(if !allowed {
+            Err(lb_net::Error::Blocked(lb_net::Blocked::Csp))
+        } else {
+            crate::web::blobs::find(self, &f.url).ok_or(lb_net::Error::InvalidUrl)
+        })
     }
 
     /// What an element loads: with `crossorigin`, asking for permission to read it.

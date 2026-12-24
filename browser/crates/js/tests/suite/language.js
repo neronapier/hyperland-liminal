@@ -8,6 +8,7 @@ t('reduce',()=>[1,2,3].reduce((a,b)=>a+b),6);
 t('flat',()=>[1,[2,[3,[4]]]].flat(Infinity),[1,2,3,4]);
 t('from',()=>Array.from({length:3},(_, i)=>i*i),[0,1,4]);
 t('spread',()=>[...'aé😀'],['a','é','😀']);
+t('spreadholes',()=>[[...Array(2)].map(()=>1),[...[,1]].length,Math.max(...Array(1))],[[1,1],2,NaN]);
 t('keys',()=>Object.keys({b:1,a:2,1:3}),['1','b','a']);
 t('entries',()=>Object.entries({a:1,b:2}),[['a',1],['b',2]]);
 t('fromEntries',()=>Object.fromEntries(new Map([['a',1]])),{a:1});

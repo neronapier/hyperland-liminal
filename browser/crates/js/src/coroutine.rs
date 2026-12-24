@@ -606,7 +606,7 @@ impl Cx {
     fn plain_items(&mut self, v: Value) -> Option<Vec<Value>> {
         let o = v.as_object()?;
         let ObjCell {
-            kind: Kind::Array(_),
+            kind: Kind::Array(n),
             elems: Elems::Dense(d),
             flags,
             ..
@@ -614,7 +614,8 @@ impl Cx {
         else {
             return None;
         };
-        if flags & EXOTIC != 0 || d.iter().any(|v| v.is_hole()) {
+        // With holes at the end, as in `Array(3)`, it is longer than what it keeps.
+        if flags & EXOTIC != 0 || d.len() != *n as usize || d.iter().any(|v| v.is_hole()) {
             return None;
         }
         let p = self.proto_of(o)?;

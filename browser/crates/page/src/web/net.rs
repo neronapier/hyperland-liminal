@@ -94,7 +94,7 @@ pub fn net_mut(cx: &mut Cx, o: impl Into<Value>) -> Option<&mut Net> {
         _ => None,
     }
 }
-fn net(cx: &Cx, v: impl Into<Value>) -> Option<&Net> {
+pub fn net(cx: &Cx, v: impl Into<Value>) -> Option<&Net> {
     match &cx.host::<Obj>(v)?.data {
         Data::Net(n) => Some(n),
         _ => None,
@@ -966,14 +966,14 @@ fn xhr_send(c: &mut Call) -> JsResult<()> {
     };
     let me = c.me;
     if blocking {
-        let (host, document) = {
+        let (host, document, here) = {
             let s = c.s();
-            (s.host.clone(), s.id)
+            (s.host.clone(), s.id, s.of_this_process(&f))
         };
-        let r = match host.ask(Question::Fetch { document, fetch: f }) {
+        let r = here.unwrap_or_else(|| match host.ask(Question::Fetch { document, fetch: f }) {
             Answer::Fetched { result } => result,
             _ => Err(lb_net::Error::Offline),
-        };
+        });
         c.cx.restart_time(super::TIME_LIMIT);
         let bad = r.is_err();
         let w = c.w.clone();
@@ -1117,10 +1117,10 @@ pub fn classes(t: &mut Table) {
         stat "createObjectURL" 1 {
             let v = c.arg(0);
             let Some(Net::Blob { bytes, kind }) = net(c.cx, v) else { return Err(c.cx.type_error("parameter 1 is not of type 'Blob'")) };
-            // The whole contents go in the address: there is nobody outside of this process who could look for it.
-            format!("data:{};base64,{}", if kind.is_empty() { "application/octet-stream" } else { kind }, super::window::base64(bytes))
+            let (bytes, kind) = (bytes.clone(), kind.clone());
+            match super::blobs::make(&c.w, bytes, kind) { Some(u) => u, None => return c.fail("OperationError", "There are no random numbers.") }
         }
-        stat "revokeObjectURL" 1 { }
+        stat "revokeObjectURL" 1 { let u = c.str(0)?; super::blobs::revoke(&c.w, &u); }
     });
     class!(t, "URLSearchParams", "", |c| {
         new 0 {

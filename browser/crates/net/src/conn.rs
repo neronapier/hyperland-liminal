@@ -260,6 +260,9 @@ struct Slots {
     busy: usize,
 }
 
+/// The addresses of a name, and when they were found.
+type Found = (Instant, Vec<IpAddr>);
+
 pub struct Pool {
     slots: Mutex<HashMap<Key, Slots>>,
     freed: Condvar,
@@ -267,7 +270,7 @@ pub struct Pool {
     /// For the tests: names that do not exist outside.
     names: HashMap<String, SocketAddr>,
     /// What the servers of names said, for a while. Each site has its own: how long one takes would tell what others visit.
-    found: Mutex<HashMap<(String, String), (Instant, Vec<IpAddr>)>>,
+    found: Mutex<HashMap<(String, String), Found>>,
     /// Where each name was found the last time.
     spaces: Mutex<HashMap<String, Space>>,
 }

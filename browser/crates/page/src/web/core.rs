@@ -355,6 +355,14 @@ impl Table<'_> {
             Some(p) => spec.inherits(p),
             None => spec,
         };
+        // Any of them can be extended, as in `class extends HTMLButtonElement`.
+        let extends =
+            name != "HTMLElement" && name.starts_with("HTML") && name.ends_with("Element");
+        let spec = if extends {
+            spec.constructor(0, |cx, a| run(cx, a, super::node::custom_element))
+        } else {
+            spec
+        };
         let id = self.cx.define_class(spec);
         self.w.web.classes.borrow_mut().insert(name, id);
         self.cx.install_class(id);

@@ -137,9 +137,10 @@ fn knows_the_time_here_and_elsewhere() {
     page.head
         .headers
         .set("content-type", "text/html; charset=utf-8");
-    p.desk.open(1, page, None, (0.0, 0.0), false);
+    p.desk.open(1, page, None, (0.0, 0.0), true);
     let title = until(&rx, |m| match m {
         ToShell::Title { title } => title.contains('|').then_some(title),
+        ToShell::Console { text, .. } => panic!("{text}"),
         _ => None,
     });
     println!("{title}");

@@ -22,6 +22,7 @@ pub struct World {
     pub loader: RefCell<crate::load::Loader>,
     pub activated: Cell<Option<Instant>>,
     pub frames: crate::frames::Frames,
+    pub workers: web::worker::Workers,
     /// It is in a sandbox that does not let it take the whole window somewhere else.
     pub boxed: Cell<bool>,
     /// If it is inside another: which one, and the element it is in.
@@ -45,6 +46,7 @@ impl World {
         Rc::new(Self {
             up,
             frames: Default::default(),
+            workers: Default::default(),
             boxed: Cell::default(),
             state: RefCell::new(state),
             js: RefCell::new(None),

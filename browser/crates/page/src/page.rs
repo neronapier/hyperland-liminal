@@ -130,6 +130,9 @@ impl Page {
             if can_draw && s.view.visible && (s.glide.is_some() || f.web.wants_frame()) {
                 at(now + FRAME);
             }
+            if !s.ready.is_empty() {
+                at(now);
+            }
             if s.has_caret() {
                 blinks = true;
             }
@@ -171,6 +174,10 @@ impl Page {
     /// What a document has to do now. Those inside go before the one they are in.
     fn step(w: &Rc<World>, now: Instant, can_draw: bool) {
         w.run(|r| {
+            let ready = std::mem::take(&mut r.w.state.borrow_mut().ready);
+            for (id, result) in ready {
+                r.arrived_reply(id, result);
+            }
             r.advance();
             r.timers(now);
             if let Some(u) = r.refresh_due() {
@@ -188,6 +195,8 @@ impl Page {
                 r.fire(Target::Node(n), Event::plain("load"));
             }
         });
+        // After its last messages.
+        w.workers.take(false).iter().for_each(|c| c.leave());
         w.collect();
     }
 

@@ -221,7 +221,7 @@ macro_rules! plain {
 }
 
 plain! {
-    Destination { Empty, Document, Frame, Style, Script, Image, Font, Media }
+    Destination { Empty, Document, Frame, Style, Script, AddedScript, Worker, Image, Font, Media }
     Mode { Navigate, SameOrigin, NoCors, Cors }
     Credentials { Omit, SameOrigin, Include }
     Redirect { Follow, Error, Manual }
