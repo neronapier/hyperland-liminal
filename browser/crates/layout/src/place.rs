@@ -373,9 +373,14 @@ impl Scene {
             .parent
             .is_some_and(|p| matches!(e.get(p).kind, Kind::Flex | Kind::Grid));
         let boxed = !matches!(f.body, Body::Inline { .. });
+        // A block is painted with the positioned inline that it cuts.
+        let around = (matches!(f.body, Body::Box) && !s.layout.display.is_inline())
+            .then(|| crate::block::cut_inlines(e, f.id).find(|b| e.style(*b).is_positioned()))
+            .flatten();
         let layer = own
             && n > 0
-            && (s.is_positioned()
+            && (around.is_some()
+                || s.is_positioned()
                 || (s.is_stacking_context(in_flex) && (boxed || s.effects.opacity < 1.0)));
         if own && s.layout.position == Position::Fixed && b.fixed_in == BoxId::ROOT {
             (space, clip) = (0, 0);
@@ -396,7 +401,6 @@ impl Scene {
             });
             space = self.spaces.len() as u32 - 1;
         }
-        let outside = (space, clip);
         if own && boxed && s.is_transformed() {
             self.spaces.push(Space {
                 parent: space,
@@ -448,7 +452,12 @@ impl Scene {
             }
             self.layers.push(Layer {
                 item: n,
-                z: s.layout.z_index.unwrap_or(0),
+                z: around
+                    .filter(|_| !s.is_positioned())
+                    .map_or(s, |b| e.style(b))
+                    .layout
+                    .z_index
+                    .unwrap_or(0),
                 context: n == 0 || s.is_stacking_context(in_flex),
                 children: vec![],
             });
@@ -457,7 +466,6 @@ impl Scene {
             self.of_box.entry(f.id).or_default().push(n);
         }
         let ink = ink(s, rect, &f.body);
-        let _ = outside;
         self.items.push(Placed {
             id: f.id,
             body: f.body,

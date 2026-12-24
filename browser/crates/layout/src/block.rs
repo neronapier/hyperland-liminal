@@ -76,6 +76,26 @@ pub fn relative(e: &Flow, id: BoxId, base: f32, base_height: Option<f32>) -> Poi
     Point { x, y }
 }
 
+/// The same for a block, that also moves with the inlines that it cuts in two.
+fn relative_block(e: &Flow, id: BoxId, base: f32, base_height: Option<f32>) -> Point {
+    let mut all = relative(e, id, base, base_height);
+    for b in cut_inlines(e, id) {
+        let r = relative(e, b, base, base_height);
+        all.x += r.x;
+        all.y += r.y;
+    }
+    all
+}
+
+/// The inlines that a block has around it in its container.
+pub fn cut_inlines<'a>(e: &'a Flow, id: BoxId) -> impl Iterator<Item = BoxId> + 'a {
+    let up = move |b: BoxId| {
+        let p = e.get(b).parent?;
+        (e.get(p).kind == Kind::Inline).then_some(p)
+    };
+    std::iter::successors(up(id), move |b| up(*b))
+}
+
 /// The margin above a box together with those of its first children, and if all of it, also below, is the same margin.
 pub async fn leading<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, base: f32) -> (Strut, bool) {
     if let Some((b, s, t)) = e.struts.borrow().get(&id)
@@ -259,7 +279,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
             }
             let to_left = wants_left(e, child, id);
             let p = floats.borrow_mut().place(size, top, left, right, to_left);
-            let r = relative(e, child, inner, inner_height);
+            let r = relative_block(e, child, inner, inner_height);
             let p = Point {
                 x: p.x - at.x + cf.margin[LEFT] + r.x,
                 y: p.y - at.y + cf.margin[TOP] + r.y,
@@ -338,7 +358,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
             };
             (c.call(layout(e, c.clone(), block)).await, dx)
         };
-        let r = relative(e, child, inner, inner_height);
+        let r = relative_block(e, child, inner, inner_height);
         let p = Point {
             x: dx + r.x,
             y: top + r.y,

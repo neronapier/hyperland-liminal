@@ -121,7 +121,7 @@ impl Cache {
         }
         let mask = self
             .scaler(face, size)?
-            .mask(face, id, step as f32 / 4.0 + 0.125);
+            .mask(face, id, step as f32 / 4.0);
         self.glyph_bytes += mask.bytes();
         let value = Arc::new(mask);
         let kept = Kept {
@@ -549,11 +549,14 @@ impl<'a> Preparation<'a> {
                 if !visible(p) {
                     continue;
                 }
-                let step = ((p.x - p.x.floor()) * 4.0) as u8;
+                // To the closest quarter.
+                let quarters = (p.x * 4.0).round();
+                let left = (quarters / 4.0).floor();
+                let step = (quarters - left * 4.0) as u8;
                 let Some(m) = self.cache.mask(face, size * zoom, g.id, step.min(3)) else {
                     continue;
                 };
-                let (x, y) = (p.x.floor() as i32 + m.left, p.y.round() as i32 + m.top);
+                let (x, y) = (left as i32 + m.left, p.y.round() as i32 + m.top);
                 if m.width > 0 {
                     bounds = bounds.union(&PixelRect::new(x, y, m.width, m.height));
                     placed.push((x, y, m));

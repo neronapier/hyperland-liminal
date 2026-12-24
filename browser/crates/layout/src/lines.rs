@@ -139,6 +139,8 @@ impl<'a> Breaker<'a> {
         let mut solid = indent;
         // The last place where it could have been cut: how many pieces, where, and how wide.
         let mut last: Option<(usize, Cursor, f32)> = None;
+        // Its byte: what opens there goes to the next line with what is inside.
+        let mut last_at = usize::MAX;
         let mut empty = true;
         let mut u = start.unit;
         let mut byte = start.byte;
@@ -149,8 +151,9 @@ impl<'a> Breaker<'a> {
                     let here = Cursor { unit: u, byte: 0 };
                     match &self.inline.items[*n] {
                         Item::Open { id, edge, at } => {
-                            if !empty && self.break_at(*at) {
+                            if !empty && last_at != *at && self.break_at(*at) {
                                 last = Some((line.pieces.len(), here, solid));
+                                last_at = *at;
                             }
                             let w = if *edge { self.edge(*id, true) } else { 0.0 };
                             used += w;
@@ -167,8 +170,9 @@ impl<'a> Breaker<'a> {
                             let w = if *edge { self.edge(*id, false) } else { 0.0 };
                             used += w;
                             if w != 0.0 {
-                                solid = used;
-                                if used > room + 0.01
+                                // The spaces before it are also at the end if nothing comes after.
+                                solid += w;
+                                if solid > room + 0.01
                                     && let Some(l) = last
                                 {
                                     return self.cut(line, l, indent);
@@ -182,8 +186,9 @@ impl<'a> Breaker<'a> {
                         }
                         Item::Atomic { id, at } => {
                             let w = (self.sizes)(*id);
-                            if !empty && self.break_at(*at) {
+                            if !empty && last_at != *at && self.break_at(*at) {
                                 last = Some((line.pieces.len(), here, solid));
+                                last_at = *at;
                             }
                             if used + w > room + 0.01
                                 && let Some(l) = last
@@ -240,8 +245,9 @@ impl<'a> Breaker<'a> {
                         unit: u,
                         byte: from,
                     };
-                    if !empty && from == range.start && self.break_at(from) {
+                    if !empty && from == range.start && last_at != from && self.break_at(from) {
                         last = Some((line.pieces.len(), here, solid));
+                        last_at = from;
                     }
                     if *tab {
                         let w = self.tab(&t.style, used);
@@ -1215,7 +1221,6 @@ impl Maker<'_, '_> {
             match (&mut p.kind, &self.units.list[p.unit]) {
                 (PieceKind::Item, Unit::Item(n, _)) => match &self.inline.items[*n] {
                     Item::Atomic { .. } => break,
-                    Item::Open { .. } | Item::Close { .. } if p.width != 0.0 => break,
                     _ => {}
                 },
                 (

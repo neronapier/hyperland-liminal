@@ -305,6 +305,8 @@ impl<'a> TreeBuilder<'a> {
 
     /// Closes the anonymous table boxes that do not admit this child, and opens those it needs.
     fn make_room(&mut self, child: Option<Kind>) {
+        // What is opened here is not closed again here, or it would never end.
+        let mut opened = false;
         loop {
             let i = self.container();
             let (kind, anonymous) = (
@@ -342,12 +344,14 @@ impl<'a> TreeBuilder<'a> {
                 return;
             }
             if anonymous
+                && !opened
                 && i + 1 == self.open.len()
                 && !(kind == Kind::Table && child == Some(Kind::Cell))
             {
                 self.close_top();
                 continue;
             }
+            opened = true;
             let (kind, display) = match kind {
                 Kind::Table | Kind::RowGroup => (Kind::Row, Display::TableRow),
                 Kind::Row => (Kind::Cell, Display::TableCell),
