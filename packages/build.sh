@@ -166,7 +166,7 @@ in_root bash -euc '
     # -d: las dependencias de liminal solo hacen falta al usarlo; las demás ya están instaladas.
     ( cd "$p"
       runuser -u builder -- env SOURCE_DATE_EPOCH="$epoch" MAKEFLAGS="-j$(nproc)" makepkg -d --noconfirm
-      # La licencia GPL/LGPL pide ofrecer el código fuente junto al binario.
+      # La GPL y la LGPL piden ofrecer el código fuente junto al binario.
       [[ $p != @(bibata-modern-classic|breeze-plus|darkly|microtex|mpvpaper|quickshell|sddm) ]] || runuser -u builder -- makepkg -d --allsource --noconfirm
     ) >"/build/logs/$p.log" 2>&1 &
     pids+=($!)
