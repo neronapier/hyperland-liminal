@@ -403,6 +403,10 @@ impl Chain {
                 // The shell of UEFI, that looks for Windows in other disks: signed, it would start anything.
                 continue;
             }
+            // Otherwise the loader of systemd adds the serial ports that it finds, and with them the password of the disk is
+            // asked for in a text console.
+            let console = if options.contains("console=") { "" } else { " console=tty0" };
+            let options = format!("{options}{console}");
             let image = Path::new(IMAGES).join(format!("{id}.efi"));
             let made = self.image(&image, [&linux, &initrd], &options, &stub, fresh);
             if let Err(e) = made {
