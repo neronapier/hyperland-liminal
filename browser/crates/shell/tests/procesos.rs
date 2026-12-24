@@ -196,6 +196,52 @@ fn one_that_dies_is_noticed_and_does_not_affect_others() {
     });
 }
 
+/// The allocator keeps what is freed between things in use, until the process, closed as it is, gives it back.
+#[test]
+fn what_a_page_frees_goes_back_to_the_system() {
+    let (mut p, rx) = start();
+    p.send(ToPage::View {
+        view: view(320.0, 200.0),
+    });
+    let resident = |p: &Process| -> usize {
+        let s = std::fs::read_to_string(format!("/proc/{}/statm", p.id())).unwrap();
+        s.split(' ').nth(1).unwrap().parse::<usize>().unwrap() / 256
+    };
+    // One of each hundred texts stays, and with it the memory around. What comes after makes the collector run.
+    let html = "<!doctype html><script>
+        let a = Array.from({ length: 3e5 }, (_, i) => String(i).padEnd(120, 'x'));
+        a = a.filter((_, i) => i % 100 == 0);
+        setTimeout(() => {
+            for (let i = 0, t; i < 8e5; i++) t = { i };
+            document.title = 'suelta';
+            setTimeout(() => document.title = 'sigue ' + a.length, 13000);
+        }, 100);
+    </script>";
+    let mut page = own_page("https://ejemplo.test/".parse().unwrap(), html.into());
+    page.head.headers = lb_net::Headers::default();
+    page.head
+        .headers
+        .set("content-type", "text/html; charset=utf-8");
+    p.desk.open(1, page, None, (0.0, 0.0), true);
+    let title = |p: &mut Process, what: &str| {
+        until(&rx, |m| match m {
+            ToShell::Frame { .. } => {
+                p.send(ToPage::Shown);
+                None
+            }
+            ToShell::Title { title } => title.starts_with(what).then_some(title),
+            ToShell::Console { text, .. } => panic!("{text}"),
+            _ => None,
+        })
+    };
+    title(&mut p, "suelta");
+    let before = resident(&p);
+    assert_eq!(title(&mut p, "sigue"), "sigue 3000");
+    let after = resident(&p);
+    println!("{before} MB, {after} MB");
+    assert!(after + 30 < before, "{before} MB, {after} MB");
+}
+
 /// What scripts cannot count, such as the nodes themselves, is counted by the system: at worst, that page dies.
 #[test]
 fn a_page_that_grows_without_end_is_stopped() {

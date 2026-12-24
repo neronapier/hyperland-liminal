@@ -37,6 +37,12 @@ impl Window {
     pub fn new(name: &str, dark: bool, size: (f32, f32)) -> Self {
         let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
         let _ = std::fs::remove_dir_all(&folder);
+        Self::again(folder, dark, size)
+    }
+
+    /// With the profile that another one left.
+    #[allow(dead_code)]
+    pub fn again(folder: PathBuf, dark: bool, size: (f32, f32)) -> Self {
         let (tx, events) = channel();
         let tx = std::sync::Mutex::new(tx);
         let config = lb_net::Config {

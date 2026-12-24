@@ -12,6 +12,7 @@ use crate::{
     http1::{self, Framing},
     mime, site,
     url::Host,
+    ws::{self, Socket},
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use rustls::RootCertStore;
@@ -31,6 +32,8 @@ use std::{
 
 const MAX_REDIRECTS: usize = 20;
 const IDLE: Duration = Duration::from_secs(45);
+/// The same, for what a program reads as it arrives: there, silence is not a failure.
+const PATIENT: Duration = Duration::from_secs(300);
 /// For what a page loads. A download can take as long as it needs, while something keeps coming.
 const TOTAL: Duration = Duration::from_secs(300);
 /// A few kilobytes can unpack into a hundred megabytes, and a page can ask for many.
@@ -50,6 +53,8 @@ pub struct Config {
     pub roots: Option<RootCertStore>,
     /// Names with a fixed address, for the tests.
     pub names: HashMap<String, SocketAddr>,
+    /// The same, for those with several. They are tried in this order.
+    pub addresses: HashMap<String, Vec<SocketAddr>>,
     /// Bytes that can be arriving at the same time, among all pages. 0: the usual ones.
     pub max_loading: usize,
 }
@@ -88,6 +93,32 @@ impl Drop for Room<'_> {
         self.fetcher
             .arriving
             .fetch_sub(self.taken, Ordering::Relaxed);
+    }
+}
+
+/// The same room, for what arrives without being an answer.
+pub struct Held {
+    fetcher: Arc<Fetcher>,
+    taken: usize,
+}
+
+impl Held {
+    pub fn new(fetcher: Arc<Fetcher>) -> Self {
+        Self { fetcher, taken: 0 }
+    }
+    /// What it has now. `false`: it does not fit.
+    pub fn set(&mut self, n: usize) -> bool {
+        let all = &self.fetcher.arriving;
+        let before = all.fetch_add(n, Ordering::Relaxed);
+        all.fetch_sub(self.taken, Ordering::Relaxed);
+        let old = std::mem::replace(&mut self.taken, n);
+        before - old + n <= self.fetcher.max_loading
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.set(0);
     }
 }
 
@@ -166,6 +197,44 @@ impl Opened {
             head: self.head,
             body: if hide { Arc::default() } else { body },
         })
+    }
+
+    /// Whether whoever asked may see it before it is whole. What is hidden from them needs to be looked at first.
+    pub fn can_flow(&self) -> bool {
+        matches!(self.head.tainting, Tainting::Basic | Tainting::Cors)
+    }
+
+    /// Gives it as it arrives, for as long as `give` lets it. It is also kept, if it is not too big for that.
+    pub fn flow(mut self, mut give: impl FnMut(Vec<u8>) -> Result<()>) -> Result<()> {
+        let fetcher = self.fetcher.clone();
+        let mut room = Room {
+            fetcher: &fetcher,
+            taken: 0,
+        };
+        let mut copy = self.store.is_some().then(Vec::new);
+        let mut piece = vec![0; 64 << 10];
+        loop {
+            let n = match self.read(&mut piece) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(conn::unwrap(&e)),
+            };
+            if let Some(c) = &mut copy {
+                if c.len() + n > cache::MAX_ENTRY || room.take(n).is_err() {
+                    copy = None;
+                } else {
+                    c.extend_from_slice(&piece[..n]);
+                }
+            }
+            give(piece[..n].to_vec())?;
+        }
+        if let (Some(s), Some(c)) = (self.store, copy)
+            && let Some(e) = Entry::new(&s.raw, c.into(), &s.request, s.requested, date::now())
+        {
+            lock(&self.fetcher.cache).put(&s.key, e);
+        }
+        Ok(())
     }
 
     pub fn error(e: &io::Error) -> Error {
@@ -256,7 +325,12 @@ impl Fetcher {
                 .unwrap_or_default()
         };
         Ok(Arc::new(Self {
-            pool: Pool::new(roots, config.names)?,
+            pool: Pool::new(
+                roots,
+                (config.names.into_iter().map(|(n, a)| (n, vec![a])))
+                    .chain(config.addresses)
+                    .collect(),
+            )?,
             cookies: Mutex::new(Jar::load(&read("cookies"))),
             hsts: Mutex::new(Hsts::load(&read("hsts"))),
             cache: Mutex::new(Cache::new(config.profile.as_ref().map(|p| p.join("cache")))),
@@ -368,12 +442,19 @@ impl Fetcher {
 
     /// Without waiting for the body: for what may end up in a file.
     pub fn open(self: &Arc<Self>, request: Request, cancel: &Cancel) -> Result<Opened> {
+        self.open_for(request, cancel, IDLE)
+    }
+    /// For `Opened::flow`.
+    pub fn open_flow(self: &Arc<Self>, request: Request, cancel: &Cancel) -> Result<Opened> {
+        self.open_for(request, cancel, PATIENT)
+    }
+    fn open_for(self: &Arc<Self>, r: Request, cancel: &Cancel, idle: Duration) -> Result<Opened> {
         let limits = Limits {
             cancel: cancel.clone(),
-            idle: IDLE,
+            idle,
             deadline: None,
         };
-        self.open_with(request, &limits)
+        self.open_with(r, &limits)
     }
 
     fn local(self: &Arc<Self>, r: &Request, url: Url, headers: Headers, body: Vec<u8>) -> Opened {
@@ -397,7 +478,7 @@ impl Fetcher {
     }
 
     /// What has to be changed in an address, or why it cannot be asked for.
-    fn police(&self, r: &Request, url: &mut Url, redirected: bool) -> Result<()> {
+    fn police(&self, r: &Request, url: &mut Url, redirected: bool, socket: bool) -> Result<()> {
         let blocked = |b| Err(Error::Blocked(b));
         if let Some(c) = &r.client {
             if c.policies.upgrades_insecure()
@@ -419,9 +500,14 @@ impl Fetcher {
                     return blocked(Blocked::MixedContent);
                 }
             }
+            // The policy of a page says `wss:`, not `https:`.
+            let mut seen = url.clone();
+            if socket {
+                seen.set_protocol(if url.scheme() == "https" { "wss" } else { "ws" });
+            }
             if !c
                 .policies
-                .allows_request(r.destination, url, &c.url, &r.nonce, redirected)
+                .allows_request(r.destination, &seen, &c.url, &r.nonce, redirected)
             {
                 return blocked(Blocked::Csp);
             }
@@ -523,7 +609,7 @@ impl Fetcher {
         }
         loop {
             limits.cancel.check()?;
-            self.police(&r, &mut url, hops > 0)?;
+            self.police(&r, &mut url, hops > 0, false)?;
             match url.scheme() {
                 "data" if hops == 0 && r.mode != Mode::SameOrigin => {
                     // Opening one in a tab would show someone else's page without saying whose it is.
@@ -788,23 +874,9 @@ impl Fetcher {
         if !r.body.is_empty() || matches!(r.method.as_str(), "POST" | "PUT" | "PATCH") {
             h.set("Content-Length", r.body.len().to_string());
         }
-        let top = r.client.as_ref().map_or(url, |c| {
-            if r.destination == Destination::Document {
-                url
-            } else {
-                &c.top
-            }
-        });
+        let top = top_of(r, url);
         let first_party = credentials && cookies::is_first_party(url, top);
-        let context = Context {
-            http: true,
-            // One in a sandbox keeps its address, but it does not speak for it.
-            same_site: r
-                .client
-                .as_ref()
-                .is_none_or(|c| !c.origin.is_opaque() && site::is_same_site(&c.url, url)),
-            safe_navigation: r.destination == Destination::Document && get,
-        };
+        let context = context(r, url);
         if first_party {
             let text = lock(&self.cookies).get(url, context);
             if !text.is_empty() {
@@ -855,12 +927,7 @@ impl Fetcher {
         let requested = date::now();
         let x = self.exchange(r, url, &r.method, &h, &r.body, limits)?;
         if first_party {
-            let mut jar = lock(&self.cookies);
-            for c in x.headers.all("set-cookie") {
-                // The bytes of a cookie are UTF-8 for almost everybody.
-                let bytes: Vec<u8> = c.chars().map(|c| c as u8).collect();
-                jar.set(url, &String::from_utf8_lossy(&bytes), context);
-            }
+            self.keep_cookies(url, &x.headers, context);
         }
         if url.scheme() == "https"
             && let Some(s) = x.headers.get("strict-transport-security")
@@ -895,6 +962,106 @@ impl Fetcher {
             raw: head.clone(),
         });
         Ok((head, Body::Stream(x.body), store))
+    }
+
+    fn keep_cookies(&self, url: &Url, headers: &Headers, context: Context) {
+        let mut jar = lock(&self.cookies);
+        for c in headers.all("set-cookie") {
+            // The bytes of a cookie are UTF-8 for almost everybody.
+            let bytes: Vec<u8> = c.chars().map(|c| c as u8).collect();
+            jar.set(url, &String::from_utf8_lossy(&bytes), context);
+        }
+    }
+
+    /// Opens a WebSocket for a page, with the same rules as any other request of its own. `url` is `ws:` or `wss:`.
+    pub fn socket(
+        self: &Arc<Self>,
+        client: Arc<Client>,
+        mut url: Url,
+        credentials: bool,
+        protocols: &[String],
+        cancel: &Cancel,
+    ) -> Result<Socket> {
+        match url.scheme() {
+            "wss" => url.set_protocol("https"),
+            "ws" => url.set_protocol("http"),
+            _ => return Err(Error::Blocked(Blocked::Scheme)),
+        }
+        let repeated = |(i, p): (usize, &String)| protocols[..i].contains(p);
+        if !protocols.iter().all(|p| crate::types::is_token(p))
+            || protocols.iter().enumerate().any(repeated)
+        {
+            return Err(Error::Protocol);
+        }
+        let mut r = Request::resource(url.clone(), Destination::Empty, client.clone());
+        // Neither the name nor the key written in an address go to the server.
+        r.referrer = Some(ReferrerPolicy::NoReferrer);
+        self.police(&r, &mut url, false, true)?;
+        let limits = Limits {
+            cancel: cancel.clone(),
+            idle: IDLE,
+            deadline: Some(Instant::now() + IDLE),
+        };
+        let key = ws::new_key()?;
+        let mut h = self.common(&r, &url);
+        h.remove("accept");
+        for (n, v) in [
+            ("Origin", cors::origin_text(&client.origin)),
+            ("Connection", "Upgrade".into()),
+            ("Upgrade", "websocket".into()),
+            ("Cache-Control", "no-cache".into()),
+            ("Sec-WebSocket-Version", "13".into()),
+            ("Sec-WebSocket-Key", key.clone()),
+        ] {
+            h.set(n, v);
+        }
+        if h.get("sec-fetch-mode").is_some() {
+            h.set("Sec-Fetch-Mode", "websocket");
+        }
+        if !protocols.is_empty() {
+            h.set("Sec-WebSocket-Protocol", protocols.join(", "));
+        }
+        let first_party = credentials && cookies::is_first_party(&url, &client.top);
+        let context = context(&r, &url);
+        if first_party {
+            let text = lock(&self.cookies).get(&url, context);
+            if !text.is_empty() {
+                h.set("Cookie", text);
+            }
+        }
+        let place = Key {
+            tls: url.scheme() == "https",
+            host: url.hostname(),
+            port: url.port_or_default().ok_or(Error::InvalidUrl)?,
+            partition: site::of(&client.top),
+        };
+        // `POST`: it is not a link that can be followed.
+        let from = self.reach(&r, "POST", &url)?.unwrap_or(Space::Public);
+        let mut c = self.pool.open_alone(&place, &limits, from)?;
+        let head = http1::write_request(c.stream.get_mut(), "GET", &url.request_target(), &h, &[])
+            .and_then(|()| http1::read_head(&mut c.stream))
+            .map_err(|e| conn::unwrap(&e))?
+            .ok_or(Error::ConnectionLost)?;
+        if first_party {
+            self.keep_cookies(&url, &head.headers, context);
+        }
+        if url.scheme() == "https"
+            && let Some(s) = head.headers.get("strict-transport-security")
+        {
+            lock(&self.hsts).note(&url, s);
+        }
+        let protocol = head.headers.joined("sec-websocket-protocol");
+        let good = head.status == 101
+            && head.headers.has_token("connection", "upgrade")
+            && (head.headers.get("upgrade")).is_some_and(|u| u.eq_ignore_ascii_case("websocket"))
+            && head.headers.joined("sec-websocket-accept") == Some(ws::accept(&key))
+            // None was offered.
+            && head.headers.joined("sec-websocket-extensions").is_none_or(|e| e.is_empty())
+            && protocol.as_ref().is_none_or(|p| protocols.contains(p));
+        if !good {
+            return Err(Error::Protocol);
+        }
+        Socket::new(protocol.unwrap_or_default(), c)
     }
 
     fn multiplexed(
@@ -1039,6 +1206,26 @@ impl Fetcher {
                 security,
             });
         }
+    }
+}
+
+fn top_of<'a>(r: &'a Request, url: &'a Url) -> &'a Url {
+    match &r.client {
+        Some(c) if r.destination != Destination::Document => &c.top,
+        _ => url,
+    }
+}
+
+fn context(r: &Request, url: &Url) -> Context {
+    Context {
+        http: true,
+        // One in a sandbox keeps its address, but it does not speak for it.
+        same_site: r
+            .client
+            .as_ref()
+            .is_none_or(|c| !c.origin.is_opaque() && site::is_same_site(&c.url, url)),
+        safe_navigation: r.destination == Destination::Document
+            && matches!(r.method.as_str(), "GET" | "HEAD"),
     }
 }
 

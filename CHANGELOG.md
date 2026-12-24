@@ -181,6 +181,12 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - Móviles por USB en Archivos: ver, copiar en los dos sentidos y expulsar.
 - El lanzador encuentra archivos por su nombre, sin distinguir tildes ni mayúsculas. Ctrl+Intro abre su carpeta. Se desactiva en Configuración, Servicios.
 - Liminal Browser, un navegador con motor propio, está en desarrollo. No viene instalado: Firefox sigue siendo el navegador. Es un paquete aparte, `liminal-browser`, de unos 20 MB: aparecerá en Programas cuando se publique el repositorio de Liminal. Todavía no es para contraseñas.
+- Liminal Browser vuelve a abrir las pestañas que tenías, en el mismo punto, aunque se haya cerrado de golpe.
+- En Liminal Browser funcionan las webs que envían datos poco a poco o en directo, como chats y avisos.
+- En Liminal Browser puedes adjuntar archivos: se eligen en la ventana del sistema, y la web solo recibe los que eliges.
+- En Liminal Browser funcionan los botones «Entrar con…» que abren otra web y vuelven solos.
+- Liminal Browser cifra, firma y guarda datos para las webs que lo piden (Web Crypto e IndexedDB), con un límite de espacio por web.
+- Liminal Browser gasta menos memoria en las webs con muchos programas y ya no se para un instante mientras la limpia.
 - Los otros doce idiomas están completos: interfaz, instalador, pantalla de entrada, nombres de los programas y errores habituales. Son traducciones automáticas sin revisar por hablantes nativos, y Configuración lo dice. En hebreo, las ventanas se leen de derecha a izquierda.
 - Arranque seguro (Secure Boot) en el sistema instalado, en Configuración › Firmware: se crean claves propias del equipo, se guardan en la placa junto a las de Microsoft y cada actualización se firma sola. Funciona con Limine, systemd-boot y GRUB.
 - Si parte del arranque queda sin firmar, se avisa antes de reiniciar, y se arregla con «Firmar otra vez».
