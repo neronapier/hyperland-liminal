@@ -169,16 +169,26 @@ hl.layer_rule({ match = { namespace = "quickshell:wTaskView" }, no_anim = true})
 -- Launchers need to be FAST
 hl.layer_rule({ match = { namespace = "gtk4-layer-shell" }, no_anim = true})
 
--- Hyprland does not notice that a window has opened under a pointer that stays still: the first click went to what was there before.
--- Moving it to where it already is makes it look again. Not if it is outside: the focus would leave the new window.
-hl.on("window.open", function(window)
+-- Hyprland does not notice that something has opened under a pointer that stays still: the first click went to what was there before.
+-- Moving it to where it already is makes it look again. Not if it is outside: the focus would leave what has just opened.
+local function look_again(place)
     hl.timer(function()
-        local cursor = hl.get_cursor_pos()
-        local at, size = window and window.mapped and window.at, window and window.size
-        if not cursor or not at or not size then return end
-        local x, y = cursor.x - at.x, cursor.y - at.y
-        if x >= 0 and y >= 0 and x < size.x and y < size.y then
+        local cursor, x, y, w, h = hl.get_cursor_pos(), place()
+        if not cursor or not x then return end
+        if cursor.x >= x and cursor.y >= y and cursor.x < x + w and cursor.y < y + h then
             hl.dispatch(hl.dsp.cursor.move({ x = cursor.x, y = cursor.y }))
         end
     end, { timeout = 30, type = "oneshot" })
+end
+hl.on("window.open", function(window)
+    look_again(function()
+        if window and window.mapped then return window.at.x, window.at.y, window.size.x, window.size.y end
+    end)
+end)
+-- Of the panels, only those that also take the keyboard: a notice must not change who has it.
+hl.on("layer.opened", function(layer)
+    if not layer or layer.keyboard_interactivity == 0 then return end
+    look_again(function()
+        if layer.mapped then return layer.x, layer.y, layer.w, layer.h end
+    end)
 end)

@@ -32,6 +32,12 @@ Scope {
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
             color: "transparent"
 
+            readonly property bool closing: content.closing
+            function reopen() {
+                content.open();
+                focusGrab.active = true; // A click outside turns it off
+            }
+
             anchors {
                 bottom: Config.options.waffles.bar.bottom
                 top: !Config.options.waffles.bar.bottom
@@ -52,7 +58,7 @@ Scope {
                 target: GlobalStates
                 function onSearchOpenChanged() {
                     if (GlobalStates.searchOpen)
-                        content.open();
+                        panelWindow.reopen();
                     else
                         content.close();
                 }
@@ -72,6 +78,11 @@ Scope {
         }
     }
 
+    // Closed with Escape or a click outside it counts as open until it has gone: asked for meanwhile, it comes back
+    function toggleOpen() {
+        if (GlobalStates.searchOpen && panelLoader.item?.closing) panelLoader.item.reopen();
+        else GlobalStates.searchOpen = !GlobalStates.searchOpen;
+    }
     function toggleClipboard() {
         if (LauncherSearch.query.startsWith(Config.options.search.prefix.clipboard) || !GlobalStates.searchOpen) {
             GlobalStates.searchOpen = !GlobalStates.searchOpen;
@@ -89,7 +100,7 @@ Scope {
         target: "search"
 
         function toggle() {
-            GlobalStates.searchOpen = !GlobalStates.searchOpen;
+            root.toggleOpen();
         }
         function close() {
             GlobalStates.searchOpen = false;
@@ -114,7 +125,7 @@ Scope {
         description: "Toggles search on press"
 
         onPressed: {
-            GlobalStates.searchOpen = !GlobalStates.searchOpen;
+            root.toggleOpen();
         }
     }
     GlobalShortcut {
@@ -130,7 +141,7 @@ Scope {
                 GlobalStates.superReleaseMightTrigger = true;
                 return;
             }
-            GlobalStates.searchOpen = !GlobalStates.searchOpen;
+            root.toggleOpen();
         }
     }
     GlobalShortcut {

@@ -29,6 +29,12 @@ Scope {
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
             color: "transparent"
 
+            readonly property bool closing: content.closing
+            function reopen() {
+                content.open();
+                focusGrab.active = true; // A click outside turns it off
+            }
+
             anchors {
                 bottom: true
                 top: true
@@ -48,7 +54,7 @@ Scope {
             Connections {
                 target: GlobalStates
                 function onSidebarRightOpenChanged() {
-                    if (GlobalStates.sidebarRightOpen) content.open();
+                    if (GlobalStates.sidebarRightOpen) panelWindow.reopen();
                     else content.close();
                 }
             }
@@ -65,8 +71,10 @@ Scope {
         }
     }
 
+    // Closed with Escape or a click outside it counts as open until it has gone: asked for meanwhile, it comes back
     function toggleOpen() {
-        GlobalStates.sidebarRightOpen = !GlobalStates.sidebarRightOpen;
+        if (GlobalStates.sidebarRightOpen && panelLoader.item?.closing) panelLoader.item.reopen();
+        else GlobalStates.sidebarRightOpen = !GlobalStates.sidebarRightOpen;
     }
 
     IpcHandler {
