@@ -484,8 +484,27 @@ fn blame(r: &Request, e: String) -> String {
                 "The disk cannot read or write some of its parts: it is failing. Copy your files to another disk as soon as you can, from Files, and do not repair it until they are safe.",
             )
         }
+        // What does not fit in `/boot` has already been said in another way.
+        Some(_) if e.contains("space left") || e.contains("os error 28") => {
+            log(&e);
+            t(
+                "El disco está lleno y no queda sitio para terminar la reparación. Borra algo desde Archivos y repítela.",
+                "The disk is full and there is no room left to finish the repair. Delete something from Files and repeat it.",
+            )
+        }
         Some(_) => e,
     }
+}
+
+/// The packages that pacman keeps after installing them: it downloads them again if they are needed.
+fn forget_downloads() {
+    for f in fs::read_dir(at("var/cache/pacman/pkg")).into_iter().flatten().flatten().map(|f| f.path()) {
+        if f.is_file() && f.to_string_lossy().contains(".pkg.tar") {
+            let _ = fs::remove_file(f);
+        }
+    }
+    // Btrfs does not give the room back until it writes it down.
+    let _ = cmd("sync", &["-f", ROOT]);
 }
 
 /// A copy of the system to go back to.
@@ -604,6 +623,9 @@ fn steps(r: &Request) -> Res {
     step(10.0 * whole);
     enter(&o)?;
     let before = check::look(&o);
+    if before.full {
+        forget_downloads();
+    }
     mend_table(&o, &before)?;
     (o.table, o.adopted) = (table(&text("etc/fstab")), false);
     mend_packages(&before)?;

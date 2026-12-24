@@ -71,6 +71,7 @@ pub struct Report {
     /// Lines of fstab whose disk is not there, by what they say.
     pub absent: Vec<String>,
     pub damaged: Damaged,
+    pub full: bool,
     /// The copy from before a change that was cut.
     cut: Option<String>,
 }
@@ -113,11 +114,17 @@ impl Report {
         if !self.absent.is_empty() {
             s.push(t("No esperar al encender a los discos que faltan", "Not wait at startup for the disks that are missing"));
         }
+        if self.full {
+            s.push(t(
+                "Vaciar las descargas de programas ya instalados, para hacer sitio",
+                "Empty the downloads of programs already installed, to make room",
+            ));
+        }
         if !self.damaged.is_empty() {
             let names = self.names();
             s.push(t(
-                &format!("Recuperar los archivos que faltan de: {names}"),
-                &format!("Recover the missing files of: {names}"),
+                &format!("Recuperar los archivos perdidos o dañados de: {names}"),
+                &format!("Recover the missing or damaged files of: {names}"),
             ));
         }
         s.push(t(
@@ -181,8 +188,8 @@ pub fn no_boot(o: &Open) -> String {
         );
     }
     t(
-        "El disco ya no tiene partición de arranque. La reparación no crea ni formatea particiones, así que no puede seguir: copia tus archivos a otro disco, desde Archivos, e instala Liminal OS otra vez.",
-        "The disk no longer has a boot partition. The repair neither creates nor formats partitions, so it cannot go on: copy your files to another disk, from Files, and install Liminal OS again.",
+        "El disco ya no tiene una partición de arranque que se pueda usar. La reparación no crea ni formatea particiones, así que no puede seguir: copia tus archivos a otro disco, desde Archivos, e instala Liminal OS otra vez.",
+        "The disk no longer has a boot partition that can be used. The repair neither creates nor formats partitions, so it cannot go on: copy your files to another disk, from Files, and install Liminal OS again.",
     )
 }
 
@@ -590,18 +597,8 @@ fn sealed(app: &str) -> bool {
 pub fn look(o: &Open) -> Report {
     let loader = loader();
     let menu_good = options(o, &loader).is_some();
-    let mut r = Report { problems: vec![], loader, menu_good, absent: vec![], damaged: Damaged::new(), cut: None };
+    let mut r = Report { problems: vec![], loader, menu_good, absent: vec![], damaged: Damaged::new(), full: false, cut: None };
     let disk = &o.disk().path;
-    if failing(disk) {
-        r.add(
-            "failing",
-            Level::Danger,
-            t(
-                "El disco está fallando. Copia antes tus archivos a otro disco, desde Archivos: repararlo puede ser lo último que haga.",
-                "The disk is failing. Copy your files to another disk first, from Files: repairing it may be the last thing it does.",
-            ),
-        );
-    }
     if hibernated(&o.id) {
         r.add(
             "hibernated",
@@ -699,8 +696,8 @@ pub fn look(o: &Open) -> Report {
             "files",
             Level::Fault,
             t(
-                &format!("Faltan archivos de programas del sistema: {names}."),
-                &format!("Files of system programs are missing: {names}."),
+                &format!("Hay archivos de programas del sistema que faltan o están dañados: {names}."),
+                &format!("Files of system programs are missing or damaged: {names}."),
             ),
         );
     }
@@ -717,6 +714,7 @@ pub fn look(o: &Open) -> Report {
         );
     }
     if probe::free_space(Path::new(ROOT)) < 256 * MIB {
+        r.full = true;
         r.add(
             "full",
             Level::Note,
@@ -735,6 +733,18 @@ pub fn look(o: &Open) -> Report {
                 "Secure Boot is on and this system is not signed: turn it off in the settings of the board.",
             ),
         );
+    }
+    // Reading all that is what shows it. It is the first thing to know.
+    if failing(disk) {
+        r.add(
+            "failing",
+            Level::Danger,
+            t(
+                "El disco está fallando. Copia antes tus archivos a otro disco, desde Archivos: repararlo puede ser lo último que haga.",
+                "The disk is failing. Copy your files to another disk first, from Files: repairing it may be the last thing it does.",
+            ),
+        );
+        r.problems.rotate_right(1);
     }
     r
 }

@@ -11,7 +11,7 @@ ColumnLayout {
     id: root
 
     readonly property bool canNext: Repair.ready && !Repair.looking && !Repair.finding
-    readonly property string hint: Repair.looking ? Translation.tr("Opening the system and looking at what is wrong…") : Translation.tr("Nothing is changed yet: it is only looked at.")
+    readonly property string hint: Translation.tr("Nothing is changed yet: it is only looked at.")
 
     function goNext() {
         Repair.look();
@@ -103,7 +103,12 @@ ColumnLayout {
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: `${name.text}. ${detail.text}`
                     checked: on
-                    onClicked: Repair.choose(modelData.root)
+                    onClicked: {
+                        Repair.choose(modelData.root);
+                        // With the arrows, the focus stays in the list.
+                        if (modelData.locked && focusReason === Qt.MouseFocusReason)
+                            Qt.callLater(() => secret.forceActiveFocus(Qt.TabFocusReason));
+                    }
                     onActiveFocusChanged: if (activeFocus) {
                         if (y < flick.contentY)
                             flick.contentY = y;
@@ -216,6 +221,19 @@ ColumnLayout {
             wrapMode: Text.Wrap
             font.pixelSize: Appearance.font.pixelSize.smallie
             color: Appearance.colors.colOnSurfaceVariant
+        }
+    }
+    RowLayout {
+        Layout.topMargin: 16
+        visible: Repair.looking
+        spacing: 10
+        MaterialLoadingIndicator {
+            loading: visible
+            implicitSize: 26
+        }
+        StyledText {
+            text: Translation.tr("Opening the system and looking at what is wrong…")
+            color: Appearance.colors.colOnSurface
         }
     }
     Hint {
