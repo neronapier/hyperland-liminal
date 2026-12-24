@@ -40,6 +40,28 @@ pub struct Process {
     touched: Option<Instant>,
 }
 
+/// What a page process may write in the terminal in its whole life.
+const MAX_SAID: usize = 256 << 10;
+
+/// Repeats what a page process says when it fails. It does not have the terminal itself: from it, one could read what the
+/// person writes, and what it writes there can be orders for it.
+fn repeat(mut from: impl io::Read, mut to: impl io::Write) {
+    let (mut left, mut piece) = (MAX_SAID, [0; 4096]);
+    while let Ok(n) = from.read(&mut piece) {
+        if n == 0 {
+            break;
+        }
+        // Afterwards it is still read, so that the page does not wait.
+        let n = n.min(left);
+        left -= n;
+        let clean: String = String::from_utf8_lossy(&piece[..n])
+            .chars()
+            .map(|c| if c.is_control() && c != '\n' { '?' } else { c })
+            .collect();
+        let _ = to.write_all(clean.as_bytes());
+    }
+}
+
 pub fn program() -> PathBuf {
     // The same program that is running, even if it has just been updated.
     Path::new("/proc/self/exe").into()
@@ -60,7 +82,7 @@ impl Process {
             .env_clear()
             .stdin(Stdio::from(std::os::fd::OwnedFd::from(theirs)))
             .stdout(Stdio::from(frames.try_clone()?))
-            .stderr(Stdio::inherit());
+            .stderr(Stdio::piped());
         // Nothing of the person: not even the name of the user, that is in almost all the others.
         command.env(
             "LANG",
@@ -70,7 +92,13 @@ impl Process {
                 "en"
             },
         );
-        let child = command.spawn()?;
+        let mut child = command.spawn()?;
+        if let Some(said) = child.stderr.take() {
+            std::thread::Builder::new()
+                .name("avisos".into())
+                .stack_size(256 << 10)
+                .spawn(move || repeat(said, io::stderr()))?;
+        }
         let mut reader = socket.try_clone()?;
         std::thread::Builder::new()
             .name("de-pagina".into())
@@ -200,5 +228,25 @@ impl Drop for Process {
         let _ = self.socket.shutdown(Shutdown::Both);
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_page_says_cannot_give_orders_to_the_terminal() {
+        let said = |b: &[u8]| {
+            let mut out = vec![];
+            repeat(b, &mut out);
+            String::from_utf8(out).unwrap()
+        };
+        assert_eq!(said("falló aquí\n".as_bytes()), "falló aquí\n");
+        assert_eq!(
+            said("\x1b]52;c;eA==\x07\r\u{9b}2J".as_bytes()),
+            "?]52;c;eA==???2J"
+        );
+        assert_eq!(said(&vec![b'a'; 1 << 20]).len(), MAX_SAID);
     }
 }
