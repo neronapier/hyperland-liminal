@@ -144,6 +144,21 @@ mod tests {
         Ok(())
     }
 
+    /// Without it, the first file that uses Material sometimes gives its style to all the others.
+    #[test]
+    fn controls_come_first() -> Res {
+        let first = Regex::new(r"(?m)^import (\S+)").map_err(|e| e.to_string())?;
+        for file in files(&shell(), ".qml") {
+            let text = read(&file)?;
+            if !text.contains("QT_QUICK_CONTROLS_STYLE=") {
+                continue;
+            }
+            let found = first.captures_iter(&text).map(|c| c[1].to_string()).find(|i| i != "QtQuick");
+            assert_eq!(found.as_deref(), Some("QtQuick.Controls"), "{}", file.display());
+        }
+        Ok(())
+    }
+
     #[test]
     fn it_reads_a_combination() {
         assert_eq!(look("ii-claro-es_MX-1366x768").map(|l| l.name()).as_deref(), Some("ii-claro-es-1366"));

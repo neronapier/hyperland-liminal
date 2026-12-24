@@ -7,11 +7,12 @@ import QtQuick.Controls
  */
 SwipeView {
     id: root
+    readonly property ListView pages: contentItem as ListView
 
     Binding {
-        target: root.contentItem
+        target: root.pages
         property: "highlightRangeMode"
         value: ListView.ApplyRange
-        when: root.mirrored && !root.contentItem.dragging && !root.contentItem.flicking
+        when: root.mirrored && !root.pages?.moving
     }
 }

@@ -7,6 +7,7 @@
 // Archivos, the file manager. It is opened with `liminal files open`: a second call opens another window
 // of this same program instead of starting it again.
 import QtQuick
+import QtQuick.Controls // Before any other, or Qt may start with the Material style
 import Quickshell
 import Quickshell.Io
 import qs.services

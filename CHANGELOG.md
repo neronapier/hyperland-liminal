@@ -222,6 +222,7 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - Al reparar un sistema firmado desde el USB, los núcleos rehechos se firman, y una placa que guarda solo parte de las claves ya no se da por buena.
 - Con GRUB y el disco cifrado, tardar más de minuto y medio en escribir la contraseña ya no deja el arranque en modo de emergencia.
 - Con «Bloquear con Hyprlock», Super+L ya no abre dos Hyprlock ni deja uno abierto después de desbloquear, y su fecha pone el día delante del mes.
+- La barra, el buscador y otras ventanas ya no se abren de vez en cuando con campos más altos y la etiqueta encima: Qt elegía otro estilo según qué archivo cargaba primero.
 - En Liminal Browser se puede escribir con formato en editores de correo, foros y notas: negrita, listas, enlaces, deshacer y pegar sin restos de otra web.
 - Liminal Browser tiene controles propios para fechas, horas, colores y deslizadores, con ratón y con teclado.
 - Las animaciones que las webs hacen con programas se ven en Liminal Browser.

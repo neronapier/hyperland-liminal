@@ -6,6 +6,7 @@
 // Remove two slashes below and adjust the value to change the UI scale
 ////@ pragma Env QT_SCALE_FACTOR=1
 
+import QtQuick.Controls // Before any other, or Qt may start with the Material style
 import "modules/common"
 import "services"
 import "panelFamilies" // Quickshell only finds the modules of the files that are imported from here

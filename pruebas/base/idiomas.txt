@@ -1,0 +1,15 @@
+# Textos que no caben o quedan encima de otro y se dan por buenos. Se rehace con «pruebas idiomas --aceptar».
+ii-claro-de-1366	escritorio	cortado	Darmstadtium
+ii-claro-de-1366	escritorio	cortado	Mendelevium
+ii-claro-de-1366	escritorio	cortado	Roentgenium
+ii-claro-de-1366	escritorio	cortado	Rutherfordium
+ii-claro-de-1366	escritorio	se sale	Übersetzung kommt hier hin...
+ii-oscuro-he-1366	escritorio	cortado	פראסאודימיום
+waffle-claro-he-1366	escritorio	cortado	פראסאודימיום
+waffle-claro-he-1366	escritorio	se sale	⁦25⁩ דק׳
+waffle-oscuro-de-1366	escritorio	cortado	Bildschirmausschnitt
+waffle-oscuro-de-1366	escritorio	cortado	Darmstadtium
+waffle-oscuro-de-1366	escritorio	cortado	Mendelevium
+waffle-oscuro-de-1366	escritorio	cortado	Roentgenium
+waffle-oscuro-de-1366	escritorio	cortado	Rutherfordium
+waffle-oscuro-de-1366	escritorio	se sale	25 min
