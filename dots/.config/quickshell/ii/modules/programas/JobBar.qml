@@ -71,6 +71,8 @@ Rectangle {
         const bootSpace = Number(String(o.error).match(/^\/boot: (\d+)$/)?.[1] ?? 0);
         if (o.ofFlathub && o.code === "network") return Translation.tr("The connection was lost or Flathub does not answer. Nothing has changed.");
         if (o.ofFlathub && o.code === "missing") return Translation.tr("It is no longer in Flathub.");
+        if (o.ofFlathub && o.code === "interrupted") return Translation.tr("It was cut halfway. Try again.");
+        if (o.ofFlathub && ["flatpak", "signature"].includes(o.code)) return Translation.tr("Flathub sent something that could not be installed. Nothing has changed.");
         return ({
             running: Translation.tr("There is another operation in progress. Try again when it ends."),
             denied: Translation.tr("Permission could not be asked for."),
@@ -93,7 +95,7 @@ Rectangle {
         })[o.code] ?? String(o.error).split("\n")[0];
     }
     // The answer of pacman, when there is no better explanation
-    readonly property string log: root.failed && ["conflict", "dependencies", "files", "pacman", "signature"].includes(root.outcome.code) ? String(root.outcome.error) : ""
+    readonly property string log: root.failed && ["conflict", "dependencies", "files", "pacman", "flatpak", "signature"].includes(root.outcome.code) ? String(root.outcome.error) : ""
     property bool logShown: false
     onOutcomeChanged: logShown = false
 
@@ -165,7 +167,7 @@ Rectangle {
                 onClicked: root.updateAndInstallAsked(root.outcome.packages)
             }
             BarButton {
-                visible: root.failed && root.outcome.code === "interrupted"
+                visible: root.failed && root.outcome.code === "interrupted" && !root.outcome.ofFlathub
                 buttonText: Translation.tr("Finish it")
                 onClicked: Programs.repair()
             }

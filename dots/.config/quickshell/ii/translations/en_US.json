@@ -1648,6 +1648,8 @@
   "Downloading and installing…": "Downloading and installing…",
   "The programs from Flathub could not be updated. You can try again later.": "The programs from Flathub could not be updated. You can try again later.",
   "The connection was lost or Flathub does not answer. Nothing has changed.": "The connection was lost or Flathub does not answer. Nothing has changed.",
+  "It was cut halfway. Try again.": "It was cut halfway. Try again.",
+  "Flathub sent something that could not be installed. Nothing has changed.": "Flathub sent something that could not be installed. Nothing has changed.",
   "It is no longer in Flathub.": "It is no longer in Flathub.",
   "Downloading the list…": "Downloading the list…",
   "Search in Flathub too": "Search in Flathub too",

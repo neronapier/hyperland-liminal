@@ -364,7 +364,7 @@ impl From<String> for Failure {
 
 fn classify(error: &str) -> &'static str {
     let has = |all: &[&str]| all.iter().any(|t| error.contains(t));
-    if has(&["No space left", "min-free-space", "Disk quota", "not enough disk space"]) {
+    if has(&["No space left", "min-free-space", "Disk quota", "not enough disk space", "free space, but only"]) {
         "space"
     } else if has(&["GPG", "signature"]) {
         "signature"
@@ -441,6 +441,28 @@ impl Reading {
     }
 }
 
+/// The languages of the user, for the texts of the programs. English always comes.
+fn languages() {
+    let known = ask(15, &["config", "--user", "--get", "extra-languages"]).unwrap_or_default();
+    if let Some(all) = more_languages(&known, &language()) {
+        // Without this the programs work, in English.
+        let _ = ask(15, &["config", "--user", "--set", "extra-languages", &all]);
+    }
+}
+
+/// `known` with the language of `locale`, if it lacks it.
+fn more_languages(known: &str, locale: &str) -> Option<String> {
+    let known = known.trim();
+    let ours = locale.split(['.', '@', '_']).next().filter(|l| matches!(l.len(), 2 | 3) && *l != "en")?;
+    // `*unset*` is how it says that there are none.
+    let mut all: Vec<&str> = known.split(';').filter(|l| !l.is_empty() && !l.contains('*')).collect();
+    if all.contains(&ours) {
+        return None;
+    }
+    all.push(ours);
+    Some(all.join(";"))
+}
+
 struct Work {
     events: fs::File,
     said: f64,
@@ -456,7 +478,7 @@ impl Work {
         let (ours, theirs) = super::root::terminal()?;
         let copy = |t: &std::os::fd::OwnedFd| t.try_clone().map(Stdio::from).map_err(|e| e.to_string());
         let mut c = Command::new("flatpak");
-        // The language is also the one of the texts that it downloads; `LANGUAGE` only changes the one that it speaks here.
+        // To understand it. It also takes from here the languages that it downloads, so ours is asked for in `languages`.
         c.args(args).env_remove("LC_ALL").env("LANGUAGE", "en").env("TERM", "xterm");
         c.stdin(copy(&theirs)?).stdout(copy(&theirs)?).stderr(copy(&theirs)?);
         let mut child = c.spawn().map_err(|e| format!("flatpak: {e}"))?;
@@ -505,6 +527,7 @@ impl Work {
     }
 
     fn act(&mut self, kind: &str, ids: &[String]) -> Result<(), Failure> {
+        languages();
         let place = |id: &String| installed().iter().any(|p| p.id == *id && p.system);
         match kind {
             "install" => {
@@ -552,10 +575,10 @@ pub fn work(kind: &str, ids: &[String]) -> Res<i32> {
     }
     // What was shared and nobody uses any more, also what had arrived when it was stopped.
     let _ = ask(300, &["uninstall", "--user", "-y", "--noninteractive", "--unused"]);
-    if done.is_err() {
-        let repo = folder().join("repo");
-        leftovers(&repo.join("tmp"));
-        unused_refs(&repo.join("refs/remotes").join(REPO), &repo.join("refs/heads/deploy"));
+    // Also after ending well: an earlier one may have been cut, as when the power goes out.
+    let repo = folder().join("repo");
+    leftovers(&repo.join("tmp"));
+    if unused_refs(&repo.join("refs/remotes").join(REPO), &repo.join("refs/heads/deploy")) || done.is_err() {
         // What had arrived of a part that did not finish. Flatpak would keep it until something else is removed.
         quiet_for(Duration::from_secs(300), "ostree", &["prune", "--refs-only", "--repo", &repo.to_string_lossy()]);
     }
@@ -581,15 +604,17 @@ fn leftovers(dir: &Path) {
 }
 
 /// What was downloaded whole but did not get to be installed. For flatpak it is in use, and it would never delete it.
-fn unused_refs(from: &Path, installed: &Path) {
+fn unused_refs(from: &Path, installed: &Path) -> bool {
+    let mut some = false;
     for e in fs::read_dir(from).into_iter().flatten().flatten() {
         let (path, same) = (e.path(), installed.join(e.file_name()));
         if path.is_dir() {
-            unused_refs(&path, &same);
+            some |= unused_refs(&path, &same);
         } else if !same.exists() {
-            let _ = fs::remove_file(path);
+            some |= fs::remove_file(path).is_ok();
         }
     }
+    some
 }
 
 #[cfg(test)]
@@ -604,6 +629,15 @@ mod tests {
         let left = pending(list, have, &["org.a.B"]);
         assert!(left.len() == 1 && left[0].id == "org.a.B" && left[0].program && left[0].download == 1_400_000);
         assert!(pending("", have, &[]).is_empty());
+    }
+
+    #[test]
+    fn languages_of_the_texts() {
+        assert_eq!(more_languages("*unset*\n", "es_PE.UTF-8").as_deref(), Some("es"));
+        assert_eq!(more_languages("fr;de\n", "es_ES").as_deref(), Some("fr;de;es"));
+        for (known, locale) in [("es", "es_PE.UTF-8"), ("*unset*", "en_US.UTF-8"), ("*unset*", "C.UTF-8"), ("", "")] {
+            assert_eq!(more_languages(known, locale), None, "{known} {locale}");
+        }
     }
 
     #[test]
@@ -629,6 +663,7 @@ mod tests {
         );
         assert_eq!((r.percent().round(), classify(&r.errors[0])), (100.0, "network"));
         assert_eq!(classify("min-free-space-size 500MB would be exceeded"), "space");
+        assert_eq!(classify("Delta requires 1.1 GB free space, but only 688.9 MB available"), "space");
     }
 
     #[test]

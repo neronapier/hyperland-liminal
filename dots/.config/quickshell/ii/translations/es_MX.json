@@ -1911,6 +1911,8 @@
   "Downloading and installing…": "Descargando e instalando…",
   "The programs from Flathub could not be updated. You can try again later.": "Los programas de Flathub no se han podido actualizar. Puedes volver a intentarlo más tarde.",
   "The connection was lost or Flathub does not answer. Nothing has changed.": "Se ha perdido la conexión o Flathub no responde. No ha cambiado nada.",
+  "It was cut halfway. Try again.": "Se ha cortado a medias. Vuelve a intentarlo.",
+  "Flathub sent something that could not be installed. Nothing has changed.": "Lo que ha enviado Flathub no se ha podido instalar. No ha cambiado nada.",
   "It is no longer in Flathub.": "Ya no está en Flathub.",
   "Downloading the list…": "Descargando la lista…",
   "Search in Flathub too": "Buscar también en Flathub",
