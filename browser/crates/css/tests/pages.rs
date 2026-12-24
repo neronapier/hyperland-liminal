@@ -684,10 +684,15 @@ fn parts_of_shadow_trees() {
 fn names_obey_the_layers() {
     let p = Page::new("<!DOCTYPE html><style>@layer a, b; @layer b { @property --x { syntax: '<length>'; inherits: false; initial-value: 2px }
         @counter-style k { system: cyclic; symbols: 'B' } } @layer a { @property --x { syntax: '<length>'; inherits: false; initial-value: 1px }
-        @counter-style k { system: cyclic; symbols: 'A' } } p { width: var(--x) } li { list-style: k }</style><p>x</p><li>y</li>");
+        @counter-style k { system: cyclic; symbols: 'A' } } p { width: var(--x) } li { list-style: k; left: 0; animation: f 1s linear } @keyframes f { to { left: 10px } } @layer b { @keyframes f { to { left: 99px } } }</style><p>x</p><li>y</li>");
     p.is("p", "width", "2px");
     let pieces = p.engine.styles().generated(p.find("li"), Pseudo::Marker);
     assert!(matches!(&pieces[0], lb_css::Piece::Text(t) if t.starts_with('B')));
+    let s = p
+        .engine
+        .animated(p.find("li"), None, None, &|_| Some(0.5))
+        .expect("an animation");
+    assert_eq!(s.property("left").as_deref(), Some("5px"));
 }
 
 #[test]

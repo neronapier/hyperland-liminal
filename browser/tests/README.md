@@ -45,7 +45,7 @@ Aquí no hay JavaScript que ejecute las pruebas, así que se leen sus tablas de 
 ```bash
 cd browser/tests/externas
 git clone --filter=blob:none --no-checkout https://github.com/web-platform-tests/wpt wpt-css
-git -C wpt-css sparse-checkout set css
+git -C wpt-css sparse-checkout set css/{css-align,css-animations,css-backgrounds,css-box,css-cascade,css-color,css-conditional,css-content,css-display,css-easing,css-flexbox,css-fonts,css-grid,css-images,css-lists,css-logical,css-masking,css-nesting,css-overflow,css-position,css-properties-values-api,css-pseudo,css-sizing,css-syntax,css-text,css-transforms,css-transitions,css-ui,css-values,css-variables,cssom,filter-effects,mediaqueries,selectors,support}
 git -C wpt-css checkout b9c850702a053dab89273929bccb65037bc7d3ba
 
 cd ../..
