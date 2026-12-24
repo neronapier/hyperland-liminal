@@ -14,3 +14,7 @@ lb-dom.workspace = true
 lb-css.workspace = true
 lb-gfx.workspace = true
 lb-text.workspace = true
+
+[dev-dependencies]
+lb-html.workspace = true
+png = "0.18"

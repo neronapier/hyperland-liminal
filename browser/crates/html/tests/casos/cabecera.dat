@@ -1,0 +1,44 @@
+#data
+<!doctype HTML PUBLIC "a" 'b'><!--c--><title>&lt;b></title>&copy;
+#errors
+#document
+| <!DOCTYPE html "a" "b">
+| <!-- c -->
+| <html>
+|   <head>
+|     <title>
+|       "<b>"
+|   <body>
+|     "©"
+
+#data
+<noscript><p>x</noscript>
+#errors
+#script-on
+#document
+| <html>
+|   <head>
+|     <noscript>
+|       "<p>x"
+|   <body>
+
+#data
+<noscript><p>x</noscript>
+#errors
+#script-off
+#document
+| <html>
+|   <head>
+|     <noscript>
+|   <body>
+|     <p>
+|       "x"
+
+#data
+<frameset><frame></frameset>x
+#errors
+#document
+| <html>
+|   <head>
+|   <frameset>
+|     <frame>

@@ -11,3 +11,6 @@ workspace = true
 
 [dependencies]
 lb-dom.workspace = true
+# Both only in Rust. The first has the tables of the Encoding standard; the second looks for bytes with SIMD.
+encoding_rs = "0.8.44"
+memchr = "2"
