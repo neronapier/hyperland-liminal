@@ -203,7 +203,7 @@ pub fn loader(a: &Answers, l: &Layout, volumes: &[Volume], disks: &[Disk]) -> Re
         language: a.locale.clone(),
         options: options(volumes, plymouth)?,
         // Without another system there is nothing to choose, but the menu is still needed when something goes wrong.
-        timeout: if windows.is_some() { 5 } else { 2 },
+        timeout: if windows.is_some() { 3 } else { 2 },
         windows,
         esp: used.mount.trim_start_matches('/').to_owned(),
         ours,
@@ -526,7 +526,7 @@ mod tests {
         let mut m = Menu {
             language: "es_PE.UTF-8".into(),
             options: "root=UUID=x rw".into(),
-            timeout: 5,
+            timeout: 3,
             windows: Some(Windows { path: "/dev/a1".into(), partition: "p-1".into(), files: "F".into() }),
             esp: "boot".into(),
             esp_path: "/dev/b1".into(),

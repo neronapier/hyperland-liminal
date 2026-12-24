@@ -243,4 +243,6 @@ este equipo no tiene una tarjeta Wi-Fi que pueda compartir internet = this compu
 internet entra por la única tarjeta Wi-Fi: para compartirlo, conecta un cable = the internet comes in through the only Wi-Fi card: to share it, plug in a cable
 no se han podido dar direcciones a los demás aparatos = the other devices could not be given addresses
 la tarjeta Wi-Fi no ha podido crear la red = the Wi-Fi card could not create the network
+la batería de este equipo no admite un límite de carga = the battery of this computer does not support a charge limit
+la batería no ha aceptado el cambio = the battery did not accept the change
 %1: %2 = %1: %2
