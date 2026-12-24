@@ -77,5 +77,6 @@ WebGL y WebGPU, audio y vídeo, `ServiceWorker` y `SharedWorker`, IndexedDB, im�
 - Las animaciones y transiciones de las hojas se ven y avisan con sus sucesos. Lo que cuelga de un elemento animado no hereda sus valores intermedios. Si dibujar la página cuesta mucho, van a menos fotogramas.
 - Solo se copia y se pega texto. Lo que una web abre en otra pestaña con `blob:` (algunos PDF y vistas previas) no se ve; guardarlo sí funciona.
 - Al abrir vuelven las pestañas que había. Las cookies de sesión y `sessionStorage` no se guardan, así que algunas webs piden entrar otra vez.
+- Las ventanas de `window.open` son pestañas. Quien abre y quien es abierto se hablan con `postMessage`, `closed`, `close()` y `location`; `popup.document` no existe, aunque sean del mismo origen, y si la página que abrió cambia de documento dejan de conocerse. `sessionStorage` no pasa a la ventana nueva.
 - No se puede enviar un `ReadableStream` como cuerpo de una petición, ni pasarlo a un `Worker`. `XMLHttpRequest` entrega la respuesta entera al final.
 - Un cambio de la zona horaria del sistema lo ven las páginas que se abren después, no las que ya estaban abiertas.

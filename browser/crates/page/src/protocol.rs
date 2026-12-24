@@ -84,6 +84,11 @@ wire! {
     pub enum ToPage {
         /// A new document. `state` and `scroll` are those it had, when coming back to it.
         Open { document: u64, head: Head, body: Blob, state: Option<String>, scroll: (f32, f32), scripts: bool },
+        /// The document that comes next was opened by another window, that is still there.
+        Opened,
+        /// Another window says something to a document of this process. `peer` is its number: 0 is the one that opened it.
+        Posted { document: u64, peer: u64, origin: String, data: Blob },
+        WindowGone { document: u64, peer: u64 },
         /// To what `Fetch` asked for.
         Reply { id: u64, result: Result<(Head, Blob), Error> },
         /// The beginning of an answer that comes in pieces.
@@ -182,6 +187,14 @@ wire! {
         Say { id: u64, text: bool, data: Blob },
         /// Says goodbye.
         Hang { id: u64, code: Option<u16>, reason: String },
+        /// To a window that this document has opened, or to the one that opened it (0). It only arrives if its document is of the
+        /// origin `target`, or that is `*`.
+        Post { document: u64, peer: u64, target: String, data: Blob },
+        /// Takes it to another place. Without `url`, it loads again.
+        Steer { document: u64, peer: u64, url: Option<Url> },
+        Raise { document: u64, peer: u64 },
+        /// Closes it. Without `peer`, its own.
+        Shut { document: u64, peer: Option<u64> },
         /// `replace`: without leaving the current one in the history.
         /// `document` is the one that asks for it, that may be inside of the one that goes away.
         Navigate { document: u64, url: Url, method: String, body: Blob, kind: String, replace: bool, new_tab: bool, user: bool },
@@ -240,6 +253,10 @@ wire! {
         Prompt { text: String, value: String },
         /// `XMLHttpRequest` without `async`.
         Fetch { document: u64, fetch: Fetch },
+        /// A window that this document will know by `number`.
+        OpenWindow { document: u64, number: u64, url: Url },
+        /// The address of a window, if it is of the same origin.
+        Where { document: u64, peer: u64 },
     }
 }
 

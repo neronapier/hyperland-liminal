@@ -66,6 +66,10 @@ impl Host for Inside {
             | ToShell::Socket { .. }
             | ToShell::Say { .. }
             | ToShell::Hang { .. }
+            | ToShell::Post { .. }
+            | ToShell::Steer { .. }
+            | ToShell::Raise { .. }
+            | ToShell::Shut { .. }
             | ToShell::Cancel { .. }
             | ToShell::PickFiles { .. }
             | ToShell::Policy { .. }
@@ -116,9 +120,11 @@ impl Host for Inside {
 
     fn ask(&self, question: Question) -> Answer {
         match question {
-            Question::Cookies { .. } | Question::Storage { .. } | Question::Fetch { .. } => {
-                self.up.ask(question)
-            }
+            Question::Cookies { .. }
+            | Question::Storage { .. }
+            | Question::Fetch { .. }
+            | Question::OpenWindow { .. }
+            | Question::Where { .. } => self.up.ask(question),
             Question::Confirm { .. } => Answer::Yes { yes: false },
             _ => Answer::Text { text: None },
         }
@@ -749,6 +755,8 @@ pub fn owner(w: &Rc<World>, message: &ToPage) -> Rc<World> {
             | ToPage::Message { .. }
             | ToPage::Sent { .. }
             | ToPage::Closed { .. }
+            | ToPage::Posted { .. }
+            | ToPage::WindowGone { .. }
             | ToPage::Files { .. }
     );
     if !for_one {
@@ -763,6 +771,10 @@ pub fn owner(w: &Rc<World>, message: &ToPage) -> Rc<World> {
         | ToPage::Message { id, .. }
         | ToPage::Sent { id, .. }
         | ToPage::Closed { id, .. } => x.web.sockets.borrow().contains_key(id),
+        ToPage::Posted { document, .. } | ToPage::WindowGone { document, .. } => {
+            // A worker says that it is the document it is of.
+            x.state.borrow().id == *document && x.web.worker.number.get().is_none()
+        }
         ToPage::Files { id, .. } => x.web.files.waits_for(*id),
         _ => false,
     };

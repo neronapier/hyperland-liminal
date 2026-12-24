@@ -28,6 +28,7 @@ pub mod core;
 pub mod document;
 pub mod elements;
 pub mod event;
+pub mod far;
 pub mod feed;
 pub mod lists;
 pub mod measure;
@@ -130,6 +131,7 @@ pub struct Web {
     pub images: RefCell<Vec<(String, Global)>>,
     pub tickets: RefCell<HashMap<u64, (u64, Done)>>,
     pub feeds: RefCell<HashMap<u64, feed::Feed>>,
+    pub windows: far::Windows,
     pub sockets: RefCell<HashMap<u64, Global>>,
     /// What gives the functions of `streams.js`.
     pub streams: RefCell<Option<Global>>,
@@ -192,6 +194,7 @@ impl Default for Web {
             images: RefCell::default(),
             tickets: RefCell::default(),
             feeds: RefCell::default(),
+            windows: Default::default(),
             sockets: RefCell::default(),
             streams: RefCell::default(),
             signals: RefCell::default(),
@@ -277,6 +280,7 @@ impl Web {
             canvases,
             words,
             made,
+            windows,
             sockets,
             streams,
             wrappers,
@@ -303,6 +307,7 @@ impl Web {
         *made.borrow_mut() = None;
         *streams.borrow_mut() = None;
         sockets.borrow_mut().clear();
+        windows.forget();
         feed::forget(self);
         *history.borrow_mut() = None;
         wrappers.borrow_mut().clear();
@@ -431,6 +436,7 @@ fn define(cx: &mut Cx, w: &Rc<World>) -> Result<(), Thrown> {
     let mut t = core::Table { cx, w };
     event::classes(&mut t);
     window::classes(&mut t);
+    far::classes(&mut t);
     worker::classes(&mut t);
     lists::classes(&mut t);
     style::classes(&mut t);
@@ -450,7 +456,10 @@ fn define(cx: &mut Cx, w: &Rc<World>) -> Result<(), Thrown> {
         .map(|c| (*c.0, *c.1))
         .collect();
     for (name, id) in all {
-        if !matches!(name, "WindowProperties" | "Console" | "Clipboard") {
+        if !matches!(
+            name,
+            "WindowProperties" | "Console" | "Clipboard" | "FarLocation"
+        ) {
             cx.install_class(id);
         }
     }

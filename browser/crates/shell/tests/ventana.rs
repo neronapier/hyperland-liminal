@@ -300,3 +300,28 @@ fn folder_of(name: &str) -> std::path::PathBuf {
         .join(name)
         .join("perfil/sesion.json")
 }
+
+/// «Entrar con…»: a window of another origin, that talks with the one that opened it and closes by itself.
+#[test]
+fn signs_in_with_another_site() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
+    let at = servir::serve(folder.canonicalize().unwrap(), 0);
+    let mut w = Window::new("entrar", false, (1000.0, 700.0));
+    let url = format!("http://{at}/paginas/api/entrar.html");
+    w.app.new_tab(None, true);
+    w.app.new_tab(Some(url.parse().unwrap()), true);
+    w.loaded();
+    w.app.new_tab(None, false);
+    let r = w.app.page_rect();
+    w.press(r.x + 200.0, r.y + 200.0, 0);
+    w.until("la otra web", |a| a.tab().unwrap().title == "Otra web");
+    assert_eq!(w.app.tabs.len(), 4);
+    w.until("volver", |a| {
+        let t = &a.tabs[1].title;
+        t.starts_with("BIEN") || t.starts_with("MAL")
+    });
+    assert_eq!(w.app.tabs[1].title, "BIEN 9");
+    // It has closed, and what is seen is who asked for it.
+    assert_eq!((w.app.tabs.len(), w.app.active), (3, 1));
+    assert_eq!(w.url(), url);
+}

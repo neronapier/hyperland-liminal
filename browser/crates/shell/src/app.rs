@@ -12,6 +12,7 @@ use crate::{
     texts::{T, t, with},
     theme::{Theme, Watcher},
     ui::Ui,
+    windows::{Alone, Bond},
 };
 use lb_gfx::{Image, PixelRect, Pixmap};
 use lb_net::{
@@ -147,7 +148,7 @@ pub struct Tab {
     process: Option<Process>,
     /// To tell the messages of the process from those of the one before.
     process_id: u64,
-    site: String,
+    pub(crate) site: String,
     pub entries: Vec<Entry>,
     pub at: usize,
     load: Option<Load>,
@@ -158,6 +159,9 @@ pub struct Tab {
     pub crashed: bool,
     /// It was open the last time, and nobody has looked at it yet.
     pub asleep: bool,
+    /// A page opened it, so a page can close it.
+    pub(crate) by_page: bool,
+    pub(crate) alone: Alone,
     pub zoom: f32,
     pub hover: String,
     pub dialog: Option<Dialog>,
@@ -203,7 +207,10 @@ impl Tab {
     pub fn process(&self) -> Option<&Process> {
         self.process.as_ref()
     }
-    fn send(&mut self, m: ToPage) {
+    pub(crate) fn process_mut(&mut self) -> Option<&mut Process> {
+        self.process.as_mut()
+    }
+    pub(crate) fn send(&mut self, m: ToPage) {
         if let Some(p) = &mut self.process {
             p.send(m);
         }
@@ -246,6 +253,7 @@ pub struct App {
     pub(crate) page_damage: Vec<PixelRect>,
     save_at: Option<Instant>,
     picking: Option<Picking>,
+    pub(crate) bonds: Vec<Bond>,
 }
 
 impl App {
@@ -273,6 +281,7 @@ impl App {
             page_damage: vec![],
             save_at: None,
             picking: None,
+            bonds: vec![],
         }
     }
 
@@ -314,7 +323,7 @@ impl App {
         self.tabs.get(self.active)
     }
 
-    fn find(&self, id: u64) -> Option<usize> {
+    pub(crate) fn find(&self, id: u64) -> Option<usize> {
         self.tabs.iter().position(|t| t.id == id)
     }
 
@@ -348,7 +357,7 @@ impl App {
         (t.entries, t.at, t.asleep) = (entries, at, true);
     }
 
-    fn empty_tab(&mut self, show: bool) -> usize {
+    pub(crate) fn empty_tab(&mut self, show: bool) -> usize {
         let id = self.number();
         let after = (self.active + 1).min(self.tabs.len());
         self.tabs.insert(
@@ -367,6 +376,8 @@ impl App {
                 security: None,
                 crashed: false,
                 asleep: false,
+                by_page: false,
+                alone: Alone::No,
                 zoom: 1.0,
                 hover: String::new(),
                 dialog: None,
@@ -412,7 +423,9 @@ impl App {
         if i >= self.tabs.len() {
             return;
         }
+        let opener = self.opener_of(self.tabs[i].id).filter(|_| i == self.active);
         let tab = self.tabs.remove(i);
+        self.untie(|b| b.opener == tab.id || b.child == tab.id);
         if let Some(l) = &tab.load {
             l.cancel.cancel();
         }
@@ -425,7 +438,9 @@ impl App {
             self.effects.push(Effect::Quit);
             return;
         }
-        let next = if i < self.active {
+        let next = if let Some(o) = opener.and_then(|o| self.find(o)) {
+            o
+        } else if i < self.active {
             self.active - 1
         } else {
             self.active.min(self.tabs.len() - 1)
@@ -729,11 +744,15 @@ impl App {
         self.changed();
         let mut response = response;
         response.head.url = url;
+        self.before_document(i, &response.head, failed || own);
         // A process does not see two sites, not even one after the other.
         if self.tabs[i].process.is_none() || self.tabs[i].crashed || self.tabs[i].site != site {
             self.start(i, site);
         }
         self.send_view(i);
+        if self.opener_of(self.tabs[i].id).is_some() {
+            self.tabs[i].send(ToPage::Opened);
+        }
         let tab = &mut self.tabs[i];
         if let Some(p) = &mut tab.process {
             p.desk
@@ -841,6 +860,8 @@ impl App {
     }
 
     fn gone(&mut self, i: usize) {
+        let id = self.tabs[i].id;
+        self.untie(|b| b.opener == id);
         let t = &mut self.tabs[i];
         if let Some(mut p) = t.process.take() {
             eprintln!(
@@ -855,7 +876,7 @@ impl App {
         self.damage_page();
     }
 
-    fn message(&mut self, i: usize, m: ToShell) {
+    pub(crate) fn message(&mut self, i: usize, m: ToShell) {
         let Some(p) = &mut self.tabs[i].process else {
             return;
         };
@@ -875,6 +896,9 @@ impl App {
                 return;
             }
             Err(m) => m,
+        };
+        let Err(m) = self.between_windows(i, m) else {
+            return;
         };
         let shown = i == self.active;
         let tab = &mut self.tabs[i];

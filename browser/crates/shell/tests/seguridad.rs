@@ -713,3 +713,131 @@ fn a_socket_is_of_the_document_that_the_main_process_knows() {
     let r = asked.lock().unwrap().last().unwrap().clone();
     assert_eq!(header(&r, "cookie").as_deref(), Some("estricta=1; laxa=1"));
 }
+
+/// Two tabs that know each other and what a taken process would say from each one.
+#[test]
+fn a_window_only_gets_what_is_for_it() {
+    let s = site(|p| {
+        let header = match p {
+            "/sola" => "Cross-Origin-Opener-Policy: same-origin\r\n",
+            "/caja" => "Content-Security-Policy: sandbox allow-scripts allow-popups\r\n",
+            _ => "",
+        };
+        let body = match p {
+            "/" | "/caja" => {
+                "<title>Una</title><body style=height:500px onclick=\"p = window.open('about:blank'); document.title = String(p)\">x"
+            }
+            _ => "<title>Otra</title>x",
+        };
+        (header.into(), body.into())
+    });
+    let mut w = Window::new("para-ella", true, (1000.0, 700.0));
+    let one = format!("http://{}", s.at);
+    let two = format!("http://localhost:{}", s.at.port());
+    let r = w.app.page_rect();
+    // In a sandbox, not even the window.
+    w.app.new_tab(Some(u(&format!("{one}/caja"))), true);
+    w.until("la caja", |a| a.tab().unwrap().title == "Una");
+    w.loaded();
+    w.press(r.x + 200.0, r.y + 200.0, 0);
+    w.until("que diga que no", |a| a.tab().unwrap().title == "null");
+    assert_eq!(w.app.tabs.len(), 1);
+
+    let say = |w: &mut Window, tab: usize, m: ToShell| w.app.pretend(tab, m);
+    for (path, together) in [("/otra", true), ("/sola", false)] {
+        w.app.new_tab(Some(u(&format!("{one}/"))), true);
+        w.until("la página", |a| a.tab().unwrap().title == "Una");
+        w.loaded();
+        let (a, opener) = (w.app.active, w.app.tab().unwrap().id);
+        w.press(r.x + 200.0, r.y + 200.0, 0);
+        w.until("la ventana", |x| x.tab().unwrap().id != opener);
+        w.loaded();
+        let b = w.app.active;
+        let number = w.app.links()[0];
+        let document = |w: &Window, i: usize| {
+            let p = w.app.tabs[i].process().unwrap();
+            p.desk.document().unwrap()
+        };
+        let from = document(&w, a);
+        let steer = |peer, url: &str| ToShell::Steer {
+            document: from,
+            peer,
+            url: Some(u(url)),
+        };
+        // Neither a number that is not its own nor another kind of address.
+        say(&mut w, a, steer(number + 1, &format!("{two}/mal")));
+        say(&mut w, a, steer(number, "file:///etc/passwd"));
+        say(&mut w, a, steer(number, "liminal:historial"));
+        assert_eq!(w.app.tabs[b].url().unwrap().to_string(), "about:blank");
+        assert!(!w.app.tabs[b].is_loading());
+        say(&mut w, a, steer(number, &format!("{two}{path}")));
+        w.until("la otra", |a| a.tab().unwrap().title == "Otra");
+        w.loaded();
+        assert_eq!(w.app.links().len(), usize::from(together), "{path}");
+        let to = document(&w, b);
+        let titles = |w: &mut Window| {
+            for _ in 0..10 {
+                w.pump(Duration::from_millis(20));
+            }
+            (
+                w.app.tabs[a].url().unwrap().to_string(),
+                w.app.tabs[b].url().unwrap().to_string(),
+            )
+        };
+        let before = titles(&mut w);
+        // Another site does not take the first one anywhere, nor closes it, nor speaks as if it were a frame of it.
+        for m in [
+            ToShell::Steer {
+                document: to,
+                peer: 0,
+                url: Some(u(&format!("{two}/mal"))),
+            },
+            ToShell::Shut {
+                document: to,
+                peer: Some(0),
+            },
+            ToShell::Shut {
+                document: from,
+                peer: None,
+            },
+            ToShell::Steer {
+                document: from,
+                peer: number,
+                url: Some(u(&format!("{two}/mal"))),
+            },
+        ] {
+            say(&mut w, b, m);
+        }
+        // Nor does the first one close itself: a person opened it.
+        say(
+            &mut w,
+            a,
+            ToShell::Shut {
+                document: from,
+                peer: None,
+            },
+        );
+        assert_eq!(titles(&mut w), before);
+        // What is not understood is not a message.
+        let post = ToShell::Post {
+            document: from,
+            peer: number,
+            target: "*".into(),
+            data: Blob(vec![9; 40].into()),
+        };
+        say(&mut w, a, post);
+        titles(&mut w);
+        assert!(!w.app.tabs[b].crashed);
+        say(
+            &mut w,
+            b,
+            ToShell::Shut {
+                document: to,
+                peer: None,
+            },
+        );
+        assert!(w.app.links().is_empty());
+        assert_eq!(w.app.active, if together { a } else { w.app.active });
+    }
+    assert!(s.last("/mal").is_none());
+}

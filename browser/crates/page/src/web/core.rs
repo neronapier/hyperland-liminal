@@ -34,6 +34,8 @@ pub enum Data {
     Window,
     /// The window of another document: only messages go there.
     Peer(std::rc::Weak<World>),
+    /// One of another process, by its number.
+    Far(u64),
     /// `getContext("2d")`.
     Canvas(Rc<std::cell::RefCell<super::canvas::Context>>),
     /// `CanvasGradient` and `CanvasPattern`.
@@ -102,6 +104,7 @@ impl HostData for Obj {
             | Data::Ink(_)
             | Data::Path(_)
             | Data::Peer(_)
+            | Data::Far(_)
             | Data::Net(_)
             | Data::Clip(_) => {}
         }

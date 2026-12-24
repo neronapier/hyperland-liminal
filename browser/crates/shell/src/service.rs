@@ -317,6 +317,10 @@ impl Desk {
         self.document.as_ref().map(|d| &d.1.origin)
     }
 
+    pub fn document(&self) -> Option<u64> {
+        self.document.as_ref().map(|d| d.0)
+    }
+
     pub fn client(&self) -> Option<&Client> {
         self.document.as_ref().map(|d| &d.1)
     }

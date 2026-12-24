@@ -24,6 +24,7 @@ pub mod texts;
 pub mod theme;
 pub mod ui;
 pub mod wayland;
+pub mod windows;
 
 use texts::{T, t};
 

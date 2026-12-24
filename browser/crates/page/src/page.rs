@@ -29,6 +29,8 @@ pub struct Page {
     blink: Instant,
     caret_on: bool,
     touched: Instant,
+    /// Another window opened this one, and the document has not come yet.
+    opened: bool,
 }
 
 impl Page {
@@ -42,6 +44,7 @@ impl Page {
             blink: now,
             caret_on: true,
             touched: now,
+            opened: false,
         }
     }
 
@@ -57,6 +60,7 @@ impl Page {
     }
 
     pub fn receive(&mut self, message: ToPage) {
+        self.opened |= message == ToPage::Opened;
         if let ToPage::Open {
             document,
             head,
@@ -81,6 +85,7 @@ impl Page {
             };
             s.restore = Some(s.scroll.page).filter(|p| *p != Point::default());
             let w = World::new(s);
+            (w.web.windows.opened).set(std::mem::take(&mut self.opened));
             if scripts {
                 w.start_scripts(state);
             }
@@ -273,7 +278,22 @@ impl Run<'_> {
 
     fn receive(&mut self, message: ToPage) {
         match message {
-            ToPage::Open { .. } | ToPage::Shown | ToPage::Answer { .. } => {}
+            ToPage::Open { .. } | ToPage::Opened | ToPage::Shown | ToPage::Answer { .. } => {}
+            ToPage::Posted {
+                document,
+                peer,
+                origin,
+                data,
+            } => {
+                if self.w.state.borrow().id == document {
+                    self.posted(peer, &origin, &data.0);
+                }
+            }
+            ToPage::WindowGone { document, peer } => {
+                if self.w.state.borrow().id == document {
+                    self.window_gone(peer);
+                }
+            }
             ToPage::Reply { id, result } => {
                 self.arrived_reply(id, result);
                 self.advance();
