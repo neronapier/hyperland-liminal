@@ -232,7 +232,7 @@ impl<'a> Painter<'a> {
             || !e.backdrop_filter.is_empty()
             || e.blend != lb_css::style::BlendMode::Normal
             || e.isolation == lb_css::style::Isolation::Isolate;
-        if e.opacity <= 0.0 && !self.hitting {
+        if (e.opacity <= 0.0 && !self.hitting) || scene.turned.contains(&layer.item) {
             return;
         }
         if transformed.is_some() || clip_path.is_some() || grouped {

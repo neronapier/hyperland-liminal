@@ -200,10 +200,27 @@ pub fn test_fonts() -> Fonts {
 impl Page {
     pub fn open(path: &Path, root: &Path, viewport: Size, fonts: &Fonts) -> Option<Self> {
         let bytes = std::fs::read(path).ok()?;
-        let xml = path.extension().is_some_and(|e| e == "xht" || e == "xhtml");
-        let text;
+        let is = |ends: &[&str]| {
+            path.extension()
+                .is_some_and(|e| ends.iter().any(|x| e == *x))
+        };
+        let drawing = is(&["svg"]);
+        let xml = drawing || is(&["xht", "xhtml"]);
         let document = if xml {
-            text = html_of(String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}'));
+            let mut text = html_of(String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}'));
+            if drawing {
+                // Its links would take the HTML parser out of the drawing.
+                while let (Some(a), Some(b)) = (text.find("<metadata"), text.find("</metadata>"))
+                    && a < b
+                {
+                    text.replace_range(a..b + 11, "");
+                }
+                // A drawing by itself fills the window.
+                text = format!(
+                    "<!DOCTYPE html><style>body{{margin:0;overflow:hidden}}body>svg{{display:block}}\
+                     body>svg:not([width]){{width:100vw}}body>svg:not([height]){{height:100vh}}</style>{text}"
+                );
+            }
             let mut d = lb_html::parse_str(&text, &lb_html::Options::default());
             d.quirks = lb_dom::QuirksMode::NoQuirks;
             d

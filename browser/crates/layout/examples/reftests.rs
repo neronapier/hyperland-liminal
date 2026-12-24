@@ -73,7 +73,8 @@ fn tags<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
 fn read(root: &Path, path: &Path) -> Option<Test> {
     let text = String::from_utf8_lossy(&std::fs::read(path).ok()?).into_owned();
     let mut references = vec![];
-    for t in tags(&text, "<link") {
+    let links = ["<link", "<h:link", "<html:link", "<xhtml:link"];
+    for t in links.iter().flat_map(|l| tags(&text, l)) {
         let equal = match attribute(t, "rel") {
             Some("match") => true,
             Some("mismatch") => false,
@@ -118,6 +119,10 @@ fn read(root: &Path, path: &Path) -> Option<Test> {
         Some("escritura vertical")
     } else if any(&["@page", "class=\"print\""]) {
         Some("impresión")
+    } else if path.components().any(|c| c.as_os_str() == "grid-lanes") {
+        Some("grid-lanes")
+    } else if path.components().any(|c| c.as_os_str() == "balance") {
+        Some("flex-wrap: balance")
     } else if any(&["<math"]) {
         Some("MathML")
     } else {
@@ -256,7 +261,7 @@ fn main() {
                 }
             } else if p
                 .extension()
-                .is_some_and(|e| e == "html" || e == "htm" || e == "xht")
+                .is_some_and(|e| e == "html" || e == "htm" || e == "xht" || e == "svg")
             {
                 files.push(p);
             }

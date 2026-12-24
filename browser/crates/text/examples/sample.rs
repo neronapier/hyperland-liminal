@@ -154,6 +154,7 @@ fn main() {
         Paint::Radial {
             center: at(435.0, 55.0),
             radius: (55.0, 55.0),
+            from: None,
             stops: stops.clone(),
             repeat: false,
         },

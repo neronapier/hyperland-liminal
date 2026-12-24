@@ -636,7 +636,8 @@ pub fn gradient(g: &Gradient, r: Rect, s: &ComputedStyle) -> Paint {
             Paint::Radial {
                 center: c,
                 radius: (radius.0 * k, radius.1 * k),
-                stops,
+                from: None,
+            stops,
                 repeat: g.repeating,
             }
         }

@@ -216,6 +216,8 @@ pub enum Paint {
     Radial {
         center: Point,
         radius: (f32, f32),
+        /// The circle where it starts, if it is not the point in the centre.
+        from: Option<(Point, f32)>,
         stops: Vec<Stop>,
         repeat: bool,
     },

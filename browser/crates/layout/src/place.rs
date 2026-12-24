@@ -8,7 +8,7 @@ use crate::{
 };
 use lb_css::{
     ComputedStyle, Length,
-    style::{Float, Overflow, Position, TransformOp},
+    style::{Backface, Float, Overflow, Position, TransformOp, TransformStyle},
 };
 use lb_gfx::{Corners, Point, Rect, Transform};
 use std::collections::HashMap;
@@ -90,6 +90,10 @@ pub struct Scene {
     pub scrollers: HashMap<BoxId, Scroller>,
     /// The first one of each box, and how many more there are.
     pub of_box: HashMap<BoxId, Vec<u32>>,
+    /// The whole matrix of what shares its depth with what is inside (`preserve-3d`), by box.
+    deep: HashMap<BoxId, Matrix>,
+    /// The layers with their back to who looks, and with `backface-visibility: hidden`.
+    pub turned: std::collections::HashSet<u32>,
     pub page: Size,
 }
 
@@ -119,20 +123,47 @@ pub fn shrunk(r: Rect, by: &Edges) -> Rect {
     r
 }
 
+pub type Matrix = [[f32; 4]; 4];
+
+fn multiply(a: &Matrix, b: &Matrix) -> Matrix {
+    let mut o = [[0.0f32; 4]; 4];
+    for (i, row) in o.iter_mut().enumerate() {
+        for (j, v) in row.iter_mut().enumerate() {
+            *v = (0..4).map(|k| a[i][k] * b[k][j]).sum();
+        }
+    }
+    o
+}
+
 /// The matrix of a box that goes at `r`, already around its origin.
 pub fn matrix(s: &ComputedStyle, r: Rect) -> Transform {
+    flat(&matrix3d(s, r))
+}
+
+/// What is in the plane of the screen: enough without real perspective.
+fn flat(m: &Matrix) -> Transform {
+    let w = if m[3][3] != 0.0 { m[3][3] } else { 1.0 };
+    Transform([
+        m[0][0] / w,
+        m[1][0] / w,
+        m[0][1] / w,
+        m[1][1] / w,
+        m[0][3] / w,
+        m[1][3] / w,
+    ])
+}
+
+/// Whether it is its back that is seen.
+fn from_behind(m: &Matrix) -> bool {
+    // The third component of what is perpendicular to it, in the inverse.
+    m[0][0] * m[1][1] - m[0][1] * m[1][0] < 0.0
+}
+
+fn matrix3d(s: &ComputedStyle, r: Rect) -> Matrix {
     let e = &s.effects;
     let mut m = [[0.0f32; 4]; 4];
     (0..4).for_each(|i| m[i][i] = 1.0);
-    let mul = |a: &[[f32; 4]; 4], b: &[[f32; 4]; 4]| {
-        let mut o = [[0.0f32; 4]; 4];
-        for (i, row) in o.iter_mut().enumerate() {
-            for (j, v) in row.iter_mut().enumerate() {
-                *v = (0..4).map(|k| a[i][k] * b[k][j]).sum();
-            }
-        }
-        o
-    };
+    let mul = multiply;
     let id = m;
     let translate = |x: f32, y: f32, z: f32| {
         let mut t = id;
@@ -216,19 +247,11 @@ pub fn matrix(s: &ComputedStyle, r: Rect) -> Transform {
         r.x + e.transform_origin.0.resolve(r.width),
         r.y + e.transform_origin.1.resolve(r.height),
     );
-    // What is in the plane of the screen: enough without real perspective.
-    let w = if m[3][3] != 0.0 { m[3][3] } else { 1.0 };
-    let flat = Transform([
-        m[0][0] / w,
-        m[1][0] / w,
-        m[0][1] / w,
-        m[1][1] / w,
-        m[0][3] / w,
-        m[1][3] / w,
-    ]);
-    Transform::translate(ox, oy)
-        .over(&flat)
-        .over(&Transform::translate(-ox, -oy))
+    let oz = e.transform_origin.2.resolve(0.0);
+    mul(
+        &mul(&translate(ox, oy, oz), &m),
+        &translate(-ox, -oy, -oz),
+    )
 }
 
 fn clips(tree: &Tree, id: BoxId) -> bool {
@@ -352,6 +375,7 @@ impl Scene {
             && n > 0
             && (around.is_some()
                 || s.is_positioned()
+                || s.effects.backface == Backface::Hidden
                 || (s.is_stacking_context(in_flex) && (boxed || s.effects.opacity < 1.0)));
         if own && s.layout.position == Position::Fixed && b.fixed_in == BoxId::ROOT {
             (space, clip) = (0, 0);
@@ -372,12 +396,28 @@ impl Scene {
             });
             space = self.spaces.len() as u32 - 1;
         }
-        if own && boxed && s.is_transformed() {
-            self.spaces.push(Space {
-                parent: space,
-                kind: Moves::Transform(matrix(s, rect)),
-            });
-            space = self.spaces.len() as u32 - 1;
+        let moved = own && boxed && s.is_transformed();
+        let around3d = b.parent.and_then(|p| self.deep.get(&p)).copied();
+        if own && boxed && (moved || around3d.is_some()) {
+            let mine = matrix3d(s, rect);
+            let whole = around3d.map_or(mine, |a| multiply(&a, &mine));
+            if s.effects.backface == Backface::Hidden && from_behind(&whole) {
+                self.turned.insert(n);
+            }
+            if s.effects.transform_style == TransformStyle::Preserve3d && !clips(e.tree, f.id) {
+                self.deep.insert(f.id, whole);
+            }
+            if moved {
+                // Flattened at the end, and not each one by itself.
+                let t = around3d
+                    .and_then(|a| Some(flat(&a).invert()?.over(&flat(&whole))))
+                    .unwrap_or_else(|| flat(&mine));
+                self.spaces.push(Space {
+                    parent: space,
+                    kind: Moves::Transform(t),
+                });
+                space = self.spaces.len() as u32 - 1;
+            }
         }
         let (mut inner_space, mut inner_clip) = (space, clip);
         // `clip` cuts also the box itself.
