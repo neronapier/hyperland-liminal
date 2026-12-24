@@ -75,4 +75,5 @@ WebGL y WebGPU, audio y vídeo, `ServiceWorker` y `SharedWorker`, `WebSocket`, I
 
 - Un `Worker` se ejecuta por turnos en el hilo de su página: no la acelera, y si tarda mucho la detiene. Hay ocho por documento como mucho.
 - Las animaciones y transiciones de las hojas se ven y avisan con sus sucesos. Lo que cuelga de un elemento animado no hereda sus valores intermedios. Si dibujar la página cuesta mucho, van a menos fotogramas.
+- Solo se copia y se pega texto. Lo que una web abre en otra pestaña con `blob:` (algunos PDF y vistas previas) no se ve; guardarlo sí funciona.
 - Un cambio de la zona horaria del sistema lo ven las páginas que se abren después, no las que ya estaban abiertas.

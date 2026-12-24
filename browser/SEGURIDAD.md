@@ -20,7 +20,7 @@ Se parte de lo peor: la página es hostil, controla su servidor y puede llegar a
 - Las respuestas de otro sitio que no son imagen, estilo, guion ni fuente no llegan al proceso de la página.
 
 - Un `Worker` va en el proceso de su página y pide en nombre del documento que lo creó: con su origen, su política de contenido (`worker-src`) y sus topes. No puede ser de otro origen. Uno hecho con `data:` tiene un origen propio, sin cookies ni almacén.
-- Una dirección `blob:` solo vale en el proceso y el origen que la hicieron. Para bajarla o abrirla, viaja su contenido, no la dirección.
+- Una dirección `blob:` solo vale en el proceso y el origen que la hicieron. Para guardarla en un archivo viaja su contenido, y la pide el navegador, no la página. No se puede abrir en una pestaña, como tampoco `data:`: enseñaría una página sin decir de quién es.
 - `'strict-dynamic'` deja pasar solo los programas que añade otro ya permitido, no los que vienen escritos en la página.
 
 **En la red**
