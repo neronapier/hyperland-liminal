@@ -749,6 +749,7 @@ dependencies = [
  "psl",
  "rcgen",
  "ring",
+ "rustix",
  "rustls",
  "rustls-native-certs",
  "ruzstd",

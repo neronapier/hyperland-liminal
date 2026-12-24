@@ -50,6 +50,8 @@ pub struct Config {
     pub roots: Option<RootCertStore>,
     /// Names with a fixed address, for the tests.
     pub names: HashMap<String, SocketAddr>,
+    /// The same, for those with several. They are tried in this order.
+    pub addresses: HashMap<String, Vec<SocketAddr>>,
     /// Bytes that can be arriving at the same time, among all pages. 0: the usual ones.
     pub max_loading: usize,
 }
@@ -256,7 +258,12 @@ impl Fetcher {
                 .unwrap_or_default()
         };
         Ok(Arc::new(Self {
-            pool: Pool::new(roots, config.names)?,
+            pool: Pool::new(
+                roots,
+                (config.names.into_iter().map(|(n, a)| (n, vec![a])))
+                    .chain(config.addresses)
+                    .collect(),
+            )?,
             cookies: Mutex::new(Jar::load(&read("cookies"))),
             hsts: Mutex::new(Hsts::load(&read("hsts"))),
             cache: Mutex::new(Cache::new(config.profile.as_ref().map(|p| p.join("cache")))),
