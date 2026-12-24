@@ -7,7 +7,10 @@ junto con las de Arch y desde la misma ventana de Programas. Mientras no haya cl
 | Pieza | Qué hace |
 |---|---|
 | `packages/liminal-keyring/` | Paquete con la clave **pública** y la dirección del servidor |
-| `packages/build.sh --repo <huella>` | Firma cada paquete y la lista, y comprueba el resultado solo con la clave pública |
+| `packages/clave.sh` | Crea la clave, la guarda en dos memorias USB y la cambia o renueva |
+| `packages/build.sh --repo <principal> <subclave>` | Firma cada paquete y la lista, y comprueba el resultado solo con la clave pública |
+| `packages/build.sh --iso <principal> <subclave> <imagen.iso>` | Firma la imagen, fuera de la máquina que la construyó |
+| `packages/ensayo-firma.sh` | Ensaya todo esto con claves de usar y tirar, en una máquina virtual |
 | `os/build.sh` | Mete `liminal-keyring` en la imagen si está entre los paquetes |
 | `os/setup` (`own_repository`) | Añade `[liminal]` al final de `/etc/pacman.conf`, con `SigLevel = Required` |
 
@@ -26,70 +29,121 @@ admite. Son unos 350 MB: no van en la imagen.
 
 ## Crear la clave, una sola vez
 
-Quien tenga esta clave puede instalar lo que quiera en todos los equipos. Se crea en un equipo de confianza, con contraseña, y
-no se guarda nunca en el repositorio, en el servidor ni en un servicio de compilación.
+Quien tenga esta clave puede instalar lo que quiera en todos los equipos con Liminal OS. Por eso son tres, y solo una vive en tu
+ordenador:
 
-1. La clave principal, que solo sirve para certificar, y dos subclaves: una para firmar cada día y otra de reserva, que solo se
-   guarda en las copias. Los equipos conocen las dos desde el principio, y así se puede cambiar de una a otra en cualquier momento:
+| Clave | Para qué | Dónde está | Dura |
+|---|---|---|---|
+| Principal | Autorizar y anular las otras dos | Solo en las dos memorias USB | 5 años |
+| De cada día | Firmar los paquetes y la imagen | En tu ordenador, y en las memorias | 2 años |
+| De reserva | Sustituir a la de cada día si te la roban | Solo en las dos memorias USB | 5 años |
 
-   ```bash
-   gpg --quick-generate-key "Liminal OS (paquetes)" ed25519 cert 5y
-   gpg --list-keys --with-colons "Liminal OS (paquetes)" | awk -F: '/^fpr/ {print $10; exit}'   # la huella
-   gpg --quick-add-key <huella> ed25519 sign 2y   # la de cada día
-   gpg --quick-add-key <huella> ed25519 sign 5y   # la de reserva
-   ```
+Los equipos conocen las tres desde el principio. Así se puede pasar a la de reserva cualquier día sin que nadie tenga que hacer nada.
 
-   Con varias, gpg firma con la más nueva: para elegir otra se pone su huella acabada en `!` en `--local-user` y en `--key`.
+**Prepara** dos memorias USB vacías que no vayas a usar para nada más, papel y bolígrafo, y dos contraseñas de cuatro palabras al azar o más:
 
-2. Copia de seguridad en dos memorias USB guardadas en sitios distintos. El certificado de revocación permite anular la clave
-   aunque se pierda:
+- la **de las memorias**, que casi nunca usarás. Va en el papel;
+- la **de cada día**, que escribirás al firmar.
 
-   ```bash
-   gpg --armor --export-secret-keys <huella> > liminal-secreta.asc
-   cp ~/.gnupg/openpgp-revocs.d/<huella>.rev liminal-revocacion.rev
-   ```
+**Hazlo así:**
 
-3. Quitar la clave principal del equipo de trabajo, donde solo hace falta la subclave:
+1. Conecta las dos memorias y ábrelas en Archivos, para que el sistema las monte. En la barra de direcciones verás la carpeta de cada una,
+   algo como `/run/media/<usuario>/<memoria>`.
+2. En la carpeta del repositorio, con tu usuario normal:
 
    ```bash
-   gpg --armor --export-secret-subkeys <huella> > subclave.asc
-   gpg --delete-secret-keys <huella>
-   gpg --import subclave.asc && shred -u subclave.asc liminal-secreta.asc
+   packages/clave.sh crear /run/media/<usuario>/<memoria 1> /run/media/<usuario>/<memoria 2>
    ```
 
-   `gpg -K` debe mostrar `sec#`: la principal ya no está.
-
-4. La parte pública, y el servidor, en el paquete:
+   Pide las dos contraseñas y tarda unos segundos. La clave se crea en la memoria del ordenador, nunca en su disco. Antes de terminar
+   comprueba que cada copia se lee bien y firma.
+3. Expulsa las memorias y guárdalas en **dos edificios distintos**. El papel, en un tercer sitio: junto a una memoria, no protege nada.
+4. Escribe la dirección del servidor y confirma en git los cuatro archivos públicos:
 
    ```bash
-   cd packages/liminal-keyring
-   gpg --export <huella> > liminal.gpg
-   echo "<huella>:4:" > liminal-trusted
-   : > liminal-revoked
-   echo 'Server = https://<servidor>/$repo/$arch' > liminal-mirrorlist
+   echo 'Server = https://<servidor>/$repo/$arch' > packages/liminal-keyring/liminal-mirrorlist
+   git add packages/liminal-keyring
+   git commit -m "Clave pública y servidor de los paquetes"
    ```
 
-   Estos cuatro archivos sí se confirman en git.
+**Qué queda en cada sitio:**
+
+| Sitio | Qué hay |
+|---|---|
+| Cada memoria USB, carpeta `liminal-clave` | `principal.asc` (la clave entera, cifrada), `revocacion.rev`, la parte pública y un `LEEME.txt` que lo explica |
+| Papel | La contraseña de las memorias |
+| Tu ordenador (`~/.gnupg`) | Solo la de cada día, cifrada con su contraseña |
+| Git | Solo la parte pública |
+
+Nada de las memorias se copia al ordenador, a la nube, a git ni al servidor. `packages/clave.sh ver` enseña cuándo caduca cada una y las órdenes
+para firmar, ya escritas; también falla si en el ordenador hay algo más que la de cada día.
+
+**Una vez al año**, conecta cada memoria y comprueba que se abre. Las memorias USB guardadas durante años pueden perder datos.
 
 ## Publicar una versión
 
 ```bash
-packages/build.sh                       # compila todo en packages/dist/
-packages/build.sh --repo <huella>       # deja el repositorio en packages/dist/repo/x86_64/
+packages/build.sh                                  # compila todo en packages/dist/
+packages/clave.sh ver                              # da la orden siguiente con las dos huellas
+packages/build.sh --repo <principal> <subclave>    # deja el repositorio en packages/dist/repo/
 ```
 
-Se sube la carpeta entera a `https://<servidor>/liminal/x86_64/`: primero los paquetes con sus `.sig` y al final los `liminal.db*`
-y `liminal.files*`, para que nadie vea una lista con paquetes que aún no están. Cada cambio necesita subir `pkgver` o `pkgrel`:
-pacman no vuelve a bajar una versión que ya tiene.
+`--repo` se niega a firmar si la subclave está anulada, ha caducado o no la conocen los equipos, y si en el ordenador están también la principal
+o la de reserva.
 
-## Renovar o anular la clave
+Se sube a `https://<servidor>/liminal/`: `fuentes/`, que es el código que piden las licencias, y `x86_64/`. De esta, primero los paquetes con sus
+`.sig` y al final los `liminal.db*` y `liminal.files*`, para que nadie vea una lista con paquetes que aún no están. Cada cambio necesita subir
+`pkgver` o `pkgrel`: pacman no vuelve a bajar una versión que ya tiene.
 
-- **Va a caducar**: con la principal, `gpg --quick-set-expire <huella> 5y` y `gpg --quick-set-expire <huella> 2y '*'`. Se vuelve
-  a exportar `liminal.gpg`, se sube `pkgver` de `liminal-keyring` y se publica **antes** de que caduque. Un equipo que se
-  actualice después pedirá confirmar una firma que no conoce.
-- **Se ha perdido la subclave o alguien la tiene**: se revoca con la principal (`gpg --edit-key <huella>`, `key 1`, `revkey`), se
-  añade otra de reserva y se publica `liminal-keyring` firmado con la de reserva **que los equipos ya conocen**. Firmado con una
-  recién creada, los equipos rechazan la lista entera, `liminal-keyring` incluido, y dejan de recibir versiones propias sin
-  avisar: solo se arregla a mano en cada uno.
-- **Se ha perdido la principal**: se crea una clave nueva, se publica `liminal-keyring` con las dos firmado todavía con la
-  antigua y, en la versión siguiente, la huella antigua pasa a `liminal-revoked`.
+## Si algo va mal
+
+En todos los casos, después se confirma `packages/liminal-keyring` en git, se compila y se publica: `packages/build.sh`,
+`packages/build.sh --repo …` y subir. Los guiones ya cambian la versión de `liminal-keyring`.
+
+| Qué ha pasado | Qué haces |
+|---|---|
+| Te roban el ordenador, entra un virus o crees que alguien tiene la de cada día | `packages/clave.sh cambiar <usb 1> <usb 2>`, **hoy mismo**, desde un ordenador limpio |
+| Según `clave.sh ver`, a la de cada día le quedan menos de seis meses | `packages/clave.sh renovar <usb 1> <usb 2>` y publicar **antes** de la fecha antigua |
+| Se te pasó la fecha de la de cada día | `packages/clave.sh cambiar <usb 1> <usb 2>`: los equipos ya conocen la de reserva y siguen actualizándose solos |
+| Ordenador nuevo | `packages/clave.sh diaria <usb>` |
+| Olvidas la contraseña de cada día | Borra esa subclave con `gpg --delete-secret-keys <principal>` y `packages/clave.sh diaria <usb>` |
+| Pierdes una memoria | Copia la carpeta `liminal-clave` de la otra a una nueva. Si pudo encontrarla alguien, y la contraseña estaba con ella, es el caso siguiente |
+| Alguien tiene una memoria y su contraseña | Esa clave ya no sirve: hay que [empezar con otra](#empezar-con-otra-clave) |
+| Pierdes las dos memorias o la contraseña del papel | Lo mismo, con calma: la de cada día sigue valiendo hasta que caduque |
+
+**Lo que un cambio no arregla.** Mientras un equipo no se actualice, sigue aceptando lo que firme el ladrón. Para aprovecharlo necesita además
+entrar en tu servidor: si pudo hacerlo, cambia también esas contraseñas.
+
+**Un equipo que lleva años apagado** puede no reconocer la clave renovada. pacman dice entonces que la firma ha caducado o que su confianza es
+desconocida. Se arregla en ese equipo instalando a mano el `liminal-keyring` más reciente, descargado del servidor con el navegador:
+
+```bash
+sudo pacman -U ~/Descargas/liminal-keyring-*-any.pkg.tar.zst
+```
+
+### Empezar con otra clave
+
+No hay orden para esto, porque pide decidir con calma. En resumen:
+
+1. Si alguien puede usar la clave, para el servidor: mientras no haya lista que descargar, nadie puede repartir nada.
+2. Guarda `liminal.gpg` y mueve los archivos públicos fuera de `packages/liminal-keyring/`; crea la clave nueva con otras dos memorias
+   y desde otra cuenta de usuario del ordenador: `clave.sh` se niega si en la tuya sigue la antigua.
+3. Si la antigua no la tiene nadie más, publica una última versión firmada con ella cuyo `liminal-keyring` traiga las dos claves
+   (`cat antigua.gpg nueva.gpg > liminal.gpg`, y las dos huellas en `liminal-trusted`). En la siguiente, ya firmada con la nueva, la huella antigua pasa
+   a `liminal-revoked`.
+4. Si la tiene alguien, los equipos no pueden fiarse de nada que firme: cada persona tendrá que instalar a mano el `liminal-keyring` nuevo. Avisa en
+   la web y en GitHub, con la huella nueva.
+
+`revocacion.rev` sirve para anular la clave entera cuando ya no se puede abrir. gpg no lo acepta tal cual: hay que quitar los dos puntos que lleva
+delante de `-----BEGIN`.
+
+## Ensayarlo
+
+En una máquina virtual con Arch o Liminal OS que se pueda tirar, con `base-devel`:
+
+```bash
+sudo packages/ensayo-firma.sh --maquina-de-pruebas
+```
+
+Hace con claves de usar y tirar todo lo de esta página, con dos memorias USB simuladas y el pacman del sistema: crear, firmar, un byte cambiado,
+la imagen, un robo, un ordenador nuevo y la caducidad, adelantando el reloj. Repítelo si cambias `clave.sh`, `build.sh` o `liminal-keyring`.

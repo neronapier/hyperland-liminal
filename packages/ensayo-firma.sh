@@ -57,7 +57,7 @@ make_package() {
   as_user env -C "$1" PKGDEST="$repo/packages/dist" makepkg -df --noconfirm >"$base/salida" 2>&1 || { tail -20 "$base/salida"; die "makepkg $name"; }
 }
 # version <n>: una versión nueva del paquete de prueba.
-version() { sed -i "s/^pkgver=.*/pkgver=$1/" "$home/ensayo-liminal/PKGBUILD"; make_package "$home/ensayo-liminal"; }
+version() { sed -i "s/^pkgver=.*/pkgver=$1/" "$repo/packages/ensayo-liminal/PKGBUILD"; make_package "$repo/packages/ensayo-liminal"; }
 publish() { rm -rf "$server"; mkdir -p "$server"; cp -r "$repo/packages/dist/repo/." "$server/"; chmod -R a+rX "$server"; }
 sign_and_publish() { unlock "$1"; must "build.sh --repo firma y comprueba" build --repo "$main" "$sub"; publish; }
 
@@ -79,14 +79,14 @@ home=$(getent passwd "$user" | cut -d: -f6)
 install -d -m 700 -o "$user" "$home/.gnupg"
 echo allow-preset-passphrase > "$home/.gnupg/gpg-agent.conf"
 repo=$home/liminal
-mkdir -p "$repo/packages/dist" "$home/ensayo-liminal"
+mkdir -p "$repo"/packages/{dist,ensayo-liminal}
 cp -r "$src"/{build.sh,clave.sh,liminal-keyring} "$repo/packages/"
 rm -f "$repo"/packages/liminal-keyring/{liminal.gpg,liminal-trusted,liminal-revoked,*.pkg.tar.zst}
 # shellcheck disable=SC2016 # lo sustituye pacman
 echo 'Server = file:///srv/$repo/$arch' > "$repo/packages/liminal-keyring/liminal-mirrorlist"
 # shellcheck disable=SC2016 # lo sustituye makepkg
 printf '%s\n' 'pkgname=ensayo-liminal' 'pkgver=1' 'pkgrel=1' 'pkgdesc="Paquete de prueba"' 'arch=(any)' 'license=(GPL-3.0-or-later)' \
-  'package() { install -d "$pkgdir/usr/share/ensayo-liminal"; echo "$pkgver" > "$pkgdir/usr/share/ensayo-liminal/version"; }' > "$home/ensayo-liminal/PKGBUILD"
+  'package() { install -d "$pkgdir/usr/share/ensayo-liminal"; echo "$pkgver" > "$pkgdir/usr/share/ensayo-liminal/version"; }' > "$repo/packages/ensayo-liminal/PKGBUILD"
 chown -R "$user:" "$home"
 for i in 1 2 3; do
   truncate -s 40M "$base/usb$i.img"; mkfs.vfat "$base/usb$i.img" >/dev/null
