@@ -7,11 +7,12 @@ use crate::{
 use lb_css::{
     ComputedStyle, Piece, Pseudo, Styles,
     style::{
-        Display, Float, Image, ListPosition, Overflow, Position, TextOverflow, TextWrapMode,
-        WhiteSpaceCollapse,
+        Display, Float, Hyphens, Image, ListPosition, Overflow, Position, TextOverflow,
+        TextWrapMode, WhiteSpaceCollapse,
     },
 };
 use lb_dom::{Document, Namespace, NodeData, NodeId};
+use lb_text::Language;
 use std::{collections::HashMap, sync::Arc};
 
 /// In the order of the document, that is the one in which things are painted when nothing else decides.
@@ -604,6 +605,19 @@ impl<'a> TreeBuilder<'a> {
         self.write(Some(node), text, &style);
     }
 
+    /// Of the text of a node, if its words can be cut by themselves.
+    fn language(&self, node: Option<NodeId>, style: &ComputedStyle) -> Option<Language> {
+        if style.text.hyphens != Hyphens::Auto {
+            return None;
+        }
+        let d = self.document;
+        let tag = d.ancestors(node?).find_map(|n| {
+            let e = d.element(n)?;
+            e.attribute("lang").or_else(|| e.attribute("xml:lang"))
+        });
+        Language::from_tag(tag?)
+    }
+
     /// Text in the current lines, with its first letter apart if somebody wants it.
     fn write(&mut self, node: Option<NodeId>, text: &str, style: &Arc<ComputedStyle>) {
         let mut from = 0;
@@ -626,10 +640,11 @@ impl<'a> TreeBuilder<'a> {
             from = range.end;
         }
         let i = self.container();
+        let language = self.language(node, style);
         let l = self.lines(i);
-        l.before = from;
+        (l.before, l.language) = (from, language);
         l.text(node, &text[from..], style);
-        l.before = 0;
+        (l.before, l.language) = (0, None);
     }
 
     /// If what is written now is in the first line of what was open at that depth: not in a float or in something

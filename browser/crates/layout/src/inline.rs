@@ -6,12 +6,12 @@ use crate::{
 use lb_css::{
     ComputedStyle,
     style::{
-        Clear, Direction, LineBreak, OverflowWrap, TextCase, TextWrapMode, UnicodeBidi,
+        Clear, Direction, Hyphens, LineBreak, OverflowWrap, TextCase, TextWrapMode, UnicodeBidi,
         WhiteSpaceCollapse, WordBreak,
     },
 };
 use lb_dom::NodeId;
-use lb_text::{Break, BreakRules, Shaped};
+use lb_text::{Break, BreakRules, Language, Shaped};
 use std::{
     collections::HashMap,
     ops::Range,
@@ -58,6 +58,8 @@ pub struct TextItem {
     pub parent: Option<BoxId>,
     /// Pairs of a byte of the text and one of the node, wherever the distance between them changes.
     pub map: Vec<(u32, u32)>,
+    /// Where its words can be cut by themselves.
+    pub language: Option<Language>,
     /// How long what is written is, without what is added to make room for the caret.
     pub limit: usize,
 }
@@ -169,6 +171,8 @@ pub struct Builder {
     pub masked: bool,
     /// What there is in the node before the text that is given.
     pub before: usize,
+    /// With `hyphens: auto`, the one of the text that is given.
+    pub language: Option<Language>,
 }
 
 fn is_rtl_char(c: char) -> bool {
@@ -196,6 +200,7 @@ impl Builder {
             needs_bidi: rtl,
             masked: false,
             before: 0,
+            language: None,
         }
     }
 
@@ -423,6 +428,7 @@ impl Builder {
             style: style.clone(),
             parent: self.open.last().copied(),
             map,
+            language: self.language,
             limit: usize::MAX,
         }));
     }
@@ -447,6 +453,7 @@ impl Builder {
                 style: style.clone(),
                 parent: None,
                 map: vec![(at as u32, 0)],
+                language: None,
                 limit: 0,
             })),
         }
@@ -611,7 +618,12 @@ impl Inline {
 
     fn breaks(&self) -> Vec<Break> {
         let plain = |i: &Item| match i {
-            Item::Text(t) => wraps(&t.style) && rules(&t.style) == BreakRules::Normal,
+            Item::Text(t) => {
+                wraps(&t.style)
+                    && rules(&t.style) == BreakRules::Normal
+                    && t.language.is_none()
+                    && t.style.text.hyphens != Hyphens::None
+            }
             _ => true,
         };
         let mut all = lb_text::breaks(&self.text, BreakRules::Normal);
@@ -631,12 +643,28 @@ impl Inline {
                 let mine = lb_text::breaks(&self.text[t.range.clone()], rules(&t.style));
                 all.extend(mine.iter().filter(|b| !b.forced).map(|b| Break {
                     at: b.at + first,
-                    forced: false,
+                    ..*b
                 }));
                 all.extend(edge.filter(|b| !b.forced));
             }
+            if t.style.text.hyphens == Hyphens::None {
+                all.retain(|b| b.forced || !b.hyphen || !inside(b));
+            }
+            if let Some(l) = t.language.filter(|_| wraps(&t.style)) {
+                for (from, word) in lb_text::words(&self.text[t.range.clone()]) {
+                    // A word that has its own ones knows better.
+                    if word.contains('\u{ad}') || !word.chars().all(char::is_alphabetic) {
+                        continue;
+                    }
+                    all.extend(lb_text::hyphens(word, l).into_iter().map(|b| Break {
+                        at: t.range.start + from + b,
+                        forced: false,
+                        hyphen: true,
+                    }));
+                }
+            }
         }
-        all.sort_by_key(|b| (b.at, !b.forced));
+        all.sort_by_key(|b| (b.at, !b.forced, b.hyphen));
         all.dedup_by_key(|b| b.at);
         all
     }

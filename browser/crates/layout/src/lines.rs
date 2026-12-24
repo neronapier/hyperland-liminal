@@ -17,7 +17,7 @@ use lb_css::{
     },
 };
 use lb_gfx::Point;
-use lb_text::Shaped;
+use lb_text::{Break, Shaped};
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,
@@ -83,6 +83,10 @@ struct Breaker<'a> {
     /// Only to know how narrow it can be.
     narrowest: bool,
     first: Option<&'a FirstLine>,
+}
+
+fn hyphen_of(s: &ComputedStyle) -> &str {
+    s.text.hyphenate_character.as_deref().unwrap_or("‐")
 }
 
 /// They are not drawn at the end of a line, and do not take up room.
@@ -307,7 +311,12 @@ impl<'a> Breaker<'a> {
                                 width: w,
                                 gone: false,
                             });
-                            if !forced && let Some(b) = self.last_break(t, from, range.end) {
+                            if !forced
+                                && let Some(b) = self.last_break(t, from, range.end, &|b| {
+                                    used + self.bare(t, range, shaped, from, b) + self.hyphen(t, b)
+                                        <= room + 0.01
+                                })
+                            {
                                 let to = Cursor { unit: u, byte: b };
                                 let bare = self.bare(t, range, shaped, from, b);
                                 let bare = bare + self.hyphen(t, b);
@@ -408,21 +417,31 @@ impl<'a> Breaker<'a> {
 
     /// What the hyphen takes, if the break that ends there shows it.
     fn hyphen(&self, t: &TextItem, end: usize) -> f32 {
-        if self.inline.text[..end].ends_with('\u{ad}') {
-            self.e.font(self.style(t)).width("‐")
+        let all = &self.units.breaks;
+        let here = all.binary_search_by_key(&end, |b| b.at);
+        if here.is_ok_and(|i| all[i].hyphen) {
+            self.e.font(self.style(t)).width(hyphen_of(&t.style))
         } else {
             0.0
         }
     }
 
     /// The last place inside of a text where the line can end.
-    fn last_break(&self, t: &TextItem, from: usize, end: usize) -> Option<usize> {
+    fn last_break(
+        &self,
+        t: &TextItem,
+        from: usize,
+        end: usize,
+        fits: &dyn Fn(usize) -> bool,
+    ) -> Option<usize> {
         if self.narrowest || !wraps(&t.style) {
             return None;
         }
         let all = &self.units.breaks;
-        let b = all[..all.partition_point(|b| b.at < end)].last()?;
-        (b.at > from).then_some(b.at)
+        let before = all[..all.partition_point(|b| b.at < end)].iter().rev();
+        // A hyphen can be what does not fit.
+        let mut mine = before.take_while(|b| b.at > from);
+        mine.find(|b| !b.hyphen || fits(b.at)).map(|b| b.at)
     }
 
     fn tab(&self, s: &ComputedStyle, used: f32) -> f32 {
@@ -482,9 +501,12 @@ impl<'a> Breaker<'a> {
         }
         let inside = &inside[..stop.unwrap_or(inside.len())];
         let fit = inside.partition_point(|b| self.bare(t, unit, s, from, b.at) <= room + 0.01);
-        if fit > 0 {
+        let shown = |b: &&Break| {
+            !b.hyphen || self.bare(t, unit, s, from, b.at) + self.hyphen(t, b.at) <= room + 0.01
+        };
+        if let Some(b) = inside[..fit].iter().rev().find(shown) {
             return Fill::Until {
-                end: inside[fit - 1].at,
+                end: b.at,
                 forced: false,
             };
         }
@@ -1252,7 +1274,7 @@ impl Maker<'_, '_> {
                         range: r.clone(),
                         rtl: level % 2 == 1,
                         stretch,
-                        tail: hyphen.then(|| font.shape("‐", false)),
+                        tail: hyphen.then(|| font.shape(hyphen_of(&t.style), false)),
                         baseline: m.ascent,
                     };
                     let size = Size {

@@ -8,6 +8,7 @@
 //! ```
 mod breaks;
 mod face;
+mod hyphens;
 mod shape;
 mod system;
 mod woff;
@@ -16,6 +17,7 @@ pub use breaks::{
     Break, BreakRules, breaks, can_break_between, joins_first_letter, levels, reorder, words,
 };
 pub use face::{Face, Metrics};
+pub use hyphens::{Language, hyphens};
 pub use shape::{Run, Shaped, ShapedGlyph};
 pub use unicode_segmentation;
 pub use woff::unwrap_font;
