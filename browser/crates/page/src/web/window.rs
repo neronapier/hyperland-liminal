@@ -5,6 +5,7 @@ use super::{
         Call, Data, Js, Obj, Table, class, dom_error, exception, make, members, node_of, option,
     },
     event::{self, abort_error},
+    far,
     node::{handlers, wrap},
 };
 use crate::{
@@ -501,30 +502,37 @@ pub fn window_of(c: &mut Call, n: lb_dom::NodeId) -> JsResult<Value> {
     peer(c.cx, &c.w.clone(), to)
 }
 
-/// Each document has an engine of its own, so what is sent is copied from one to the other.
-fn send_message(c: &mut Call, to: Rc<World>) -> JsResult<()> {
-    let v = c.arg(0);
-    let sent = super::packed::pack(c.cx, &c.w.clone(), v)?;
+/// The origin that has to be on the other side: `*` is any. `None`: it is not one.
+pub fn target(c: &mut Call) -> JsResult<Option<String>> {
     let options = c.arg(1);
     let target = match options.as_object() {
         Some(o) => c.cx.get_str(o, "targetOrigin")?,
         None => options,
     };
-    let target = if target.is_undefined() {
-        "/".to_string()
-    } else {
-        c.cx.to_rust_string(target)?
+    if target.is_undefined() {
+        return Ok(Some(c.s().origin_text()));
+    }
+    let t = c.cx.to_rust_string(target)?;
+    Ok(match t.as_str() {
+        "*" => Some(t),
+        "/" => Some(c.s().origin_text()),
+        t => t
+            .parse::<lb_net::Url>()
+            .ok()
+            .map(|u| u.origin().to_string()),
+    })
+}
+
+/// Each document has an engine of its own, so what is sent is copied from one to the other.
+fn send_message(c: &mut Call, to: Rc<World>) -> JsResult<()> {
+    let v = c.arg(0);
+    let sent = super::packed::pack(c.cx, &c.w.clone(), v)?;
+    let Some(target) = target(c)? else {
+        return c.fail("SyntaxError", "The target origin is not valid.");
     };
     let own = c.s().origin_text();
     let there = to.state.borrow().origin_text();
-    let right = match target.as_str() {
-        "*" => true,
-        "/" => own == there && own != "null",
-        t => match t.parse::<lb_net::Url>() {
-            Ok(u) => u.origin().to_string() == there && there != "null",
-            Err(_) => return c.fail("SyntaxError", "The target origin is not valid."),
-        },
-    };
+    let right = target == "*" || target == there && there != "null";
     if !right {
         return Ok(());
     }
@@ -548,7 +556,7 @@ fn send_message(c: &mut Call, to: Rc<World>) -> JsResult<()> {
     Ok(())
 }
 
-fn message(
+pub fn message(
     cx: &mut Cx,
     w: &Rc<World>,
     data: Value,
@@ -574,8 +582,8 @@ pub fn show(cx: &mut Cx, v: Value) -> String {
             None => cx.describe(v),
         };
     };
-    if cx.class_name(o) == "Error" || cx.class_name(o) == "DOMException" {
-        return cx.exception_info(v).to_string();
+    if cx.class_name(o) == "Error" || super::core::is_exception(cx, v) {
+        return super::core::exception_info(cx, v).to_string();
     }
     if let Some(n) = node_of(cx, v)
         && let Some(w) = super::core::world(cx)
@@ -631,7 +639,7 @@ fn say(c: &mut Call, level: u8) {
     c.s().console(level, &parts.join(" "));
 }
 
-fn ask(c: &mut Call, q: Question) -> Answer {
+pub fn ask(c: &mut Call, q: Question) -> Answer {
     let host = c.s().host.clone();
     let a = host.ask(q);
     // The time that the person took does not count for the script.
@@ -666,17 +674,18 @@ pub fn classes(t: &mut Table) {
         exotic(NamedElements)
     });
     class!(t, "WindowProxy", "", |c| {
-        get "closed" { c.peer()?.is_none() }
+        get "closed" { match far::is_closed(c) { Some(is) => is, None => c.peer()?.is_none() } }
         get "window" { c.me }
         get "self" { c.me }
         get "frames" { c.me }
-        get "parent" { let to = c.peer()?.and_then(|w| w.outer()); peer(c.cx, &c.w.clone(), to)? }
-        get "top" { let to = c.peer()?.map(|w| outermost(&w)); peer(c.cx, &c.w.clone(), to)? }
+        get "parent" { if far::is_closed(c).is_some() { return Ok(c.me.into()); } let to = c.peer()?.and_then(|w| w.outer()); peer(c.cx, &c.w.clone(), to)? }
+        get "top" { if far::is_closed(c).is_some() { return Ok(c.me.into()); } let to = c.peer()?.map(|w| outermost(&w)); peer(c.cx, &c.w.clone(), to)? }
+        rw "location" { far::place(c)? } { far::go(c)?; }
         get "length" { c.peer()?.map_or(0, |w| w.frame_count()) }
-        fun "postMessage" 1 { if let Some(w) = c.peer()? { send_message(c, w)?; } }
-        fun "focus" 0 { }
+        fun "postMessage" 1 { if !far::post(c)? && let Some(w) = c.peer()? { send_message(c, w)?; } }
+        fun "focus" 0 { far::act(c, false); }
         fun "blur" 0 { }
-        fun "close" 0 { }
+        fun "close" 0 { far::act(c, true); }
     });
     class!(t, "Window", "EventTarget", |c| {
         get "window" { c.cx.global() }
@@ -684,7 +693,7 @@ pub fn classes(t: &mut Table) {
         get "frames" { c.cx.global() }
         get "parent" { let to = c.w.outer().unwrap_or_else(|| c.w.clone()); peer(c.cx, &c.w.clone(), Some(to))? }
         get "top" { let to = outermost(&c.w); peer(c.cx, &c.w.clone(), Some(to))? }
-        get "opener" { None::<bool> }
+        rw "opener" { far::opener(c)? } { let v = c.arg(0); far::set_opener(c, v)?; }
         get "frameElement" { None::<bool> }
         get "length" { c.w.frame_count() }
         get "closed" { false }
@@ -757,13 +766,8 @@ pub fn classes(t: &mut Table) {
             let (text, value) = (c.opt_str(0)?.unwrap_or_default(), c.opt_str(1)?.unwrap_or_default());
             match ask(c, Question::Prompt { text, value }) { Answer::Text { text } => text, _ => None }
         }
-        fun "open" 0 {
-            let t = c.opt_str(0)?.unwrap_or_default();
-            let u = c.s().resolve(&t);
-            if let Some(u) = u.filter(|_| !t.is_empty() && c.w.user_active()) { c.page().navigate(u, true, false); }
-            None::<bool>
-        }
-        fun "close" 0 { }
+        fun "open" 0 { far::open(c)? }
+        fun "close" 0 { if c.w.outer().is_none() { far::close(c, None); } }
         fun "stop" 0 { }
         fun "print" 0 { }
         fun "focus" 0 { }
@@ -870,7 +874,21 @@ pub fn classes(t: &mut Table) {
         get "availTop" { 0 }
         get "colorDepth" { 24 }
         get "pixelDepth" { 24 }
-        get "orientation" { let o = c.cx.new_object(); let t = c.cx.string("landscape-primary"); c.cx.set_str(o, "type", t)?; c.cx.set_str(o, "angle", 0)?; o }
+        get "orientation" {
+            let old = c.field("orientation")?;
+            if old.is_undefined() {
+                let o = c.make("ScreenOrientation", Data::Plain)?;
+                c.set_field("orientation", o)?;
+                o.into()
+            } else { old }
+        }
+    });
+    class!(t, "ScreenOrientation", "EventTarget", |c| {
+        get "type" { "landscape-primary" }
+        get "angle" { 0 }
+        fun "lock" 1 { refused(c, "NotSupportedError", "The screen cannot be turned")? }
+        fun "unlock" 0 { }
+        on "change";
     });
     class!(t, "VisualViewport", "EventTarget", |c| {
         get "width" { c.s().viewport().width }
@@ -1344,12 +1362,7 @@ fn define(c: &mut Call) -> JsResult<()> {
     };
     let proto = c.cx.get_str(f, "prototype")?;
     let mut calls = vec![];
-    for k in [
-        "connectedCallback",
-        "disconnectedCallback",
-        "attributeChangedCallback",
-        "adoptedCallback",
-    ] {
+    for k in change::CALLS {
         let v = option(c.cx, proto, k)?;
         calls.push(c.cx.global_handle(v));
     }
@@ -1358,6 +1371,15 @@ fn define(c: &mut Call) -> JsResult<()> {
     if list.is_object() {
         for v in c.cx.list_from(list)? {
             observed.push(c.cx.to_rust_string(v)?);
+        }
+    }
+    let v = c.cx.get_str(f, "formAssociated")?;
+    let control = c.cx.truthy(v);
+    let list = c.cx.get_str(f, "disabledFeatures")?;
+    let mut without = vec![];
+    if list.is_object() {
+        for v in c.cx.list_from(list)? {
+            without.push(c.cx.to_rust_string(v)?);
         }
     }
     let Ok(calls) = calls.try_into() else {
@@ -1372,6 +1394,9 @@ fn define(c: &mut Call) -> JsResult<()> {
             observed,
             calls,
             extends,
+            control,
+            internals: !without.iter().any(|f| f == "internals"),
+            shadow: !without.iter().any(|f| f == "shadow"),
         },
     );
     c.w.web.looked.set(0);

@@ -4,6 +4,7 @@ use crate::{
     disks::{self, Disk},
     extras,
     layout::Layout,
+    signing,
     ui::t,
 };
 use serde::Deserialize;
@@ -82,6 +83,9 @@ pub struct Answers {
     pub fs: String,
     #[serde(default = "limine")]
     pub bootloader: String,
+    /// Keys of this computer for Secure Boot, with the board waiting for them.
+    #[serde(default)]
+    pub secure: bool,
     /// Password of the disk; empty for no encryption.
     #[serde(default)]
     pub encrypt: String,
@@ -119,6 +123,7 @@ pub struct Answers {
     pub packages: Vec<String>,
     /// Language of the texts for the user.
     #[serde(default)]
+    #[allow(dead_code, reason = "it is read before the rest, for the errors of the rest")]
     pub lang: String,
 }
 
@@ -262,6 +267,9 @@ impl Answers {
         let layout = Layout::build(self, self.pick(&all)?)?;
         if layout.slots.iter().any(|s| s.shrunk().is_some()) {
             can_shrink(&layout.disk.path)?;
+        }
+        if self.secure {
+            signing::check(&layout)?;
         }
         Ok((layout, all))
     }

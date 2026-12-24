@@ -1,5 +1,5 @@
 //! What the window offers.
-use crate::{Res, boot, cards, disks, extras, sys::ask, ui};
+use crate::{Res, boot, cards, disks, extras, signing, sys::ask, ui};
 use serde_json::{Value, json};
 use std::{collections::HashMap, fs, path::Path};
 
@@ -281,10 +281,34 @@ pub fn uefi() -> bool {
     Path::new("/sys/firmware/efi/efivars").is_dir()
 }
 
-/// Whether the firmware only starts signed systems: four bytes of attributes and the value.
-pub fn secure_boot() -> bool {
-    let file = "/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c";
-    fs::read(file).is_ok_and(|b| b.get(4) == Some(&1))
+/// How the firmware is with signatures.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Firmware {
+    /// It does not know what Secure Boot is.
+    None,
+    Off,
+    /// Off, and waiting for new keys.
+    Setup,
+    /// It only starts signed systems.
+    On,
+}
+
+pub fn firmware() -> Firmware {
+    // Four bytes of attributes and the value.
+    let flag = |name: &str| {
+        let file = format!("/sys/firmware/efi/efivars/{name}-8be4df61-93ca-11d2-aa0d-00e098032b8c");
+        fs::read(file).ok().and_then(|b| b.get(4).map(|v| *v == 1))
+    };
+    firmware_of(flag("SecureBoot"), flag("SetupMode"))
+}
+
+fn firmware_of(on: Option<bool>, setup: Option<bool>) -> Firmware {
+    match (on, setup) {
+        (None, _) => Firmware::None,
+        (Some(true), _) => Firmware::On,
+        (_, Some(true)) => Firmware::Setup,
+        _ => Firmware::Off,
+    }
 }
 
 pub fn on_battery() -> bool {
@@ -362,7 +386,13 @@ pub fn data() -> Res<Value> {
     });
     Ok(json!({
         "uefi": uefi(),
-        "secureBoot": secure_boot(),
+        "secureBoot": match firmware() {
+            Firmware::None => "none",
+            Firmware::Off => "off",
+            Firmware::Setup => "setup",
+            Firmware::On => "on",
+        },
+        "canSign": signing::possible(),
         "online": online,
         "ram": ram(),
         "min": disks::MIN,
@@ -398,6 +428,14 @@ mod tests {
         ] {
             assert_eq!(console_in(map, x, v), c);
         }
+    }
+
+    #[test]
+    fn signatures() {
+        assert_eq!(firmware_of(None, None), Firmware::None);
+        assert_eq!(firmware_of(Some(false), Some(true)), Firmware::Setup);
+        assert_eq!(firmware_of(Some(false), None), Firmware::Off);
+        assert_eq!(firmware_of(Some(true), Some(true)), Firmware::On);
     }
 
     #[test]

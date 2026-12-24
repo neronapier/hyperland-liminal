@@ -129,6 +129,9 @@ struct Window {
     source: Option<WlDataSource>,
     /// What the input method has said and still has not been confirmed.
     written: String,
+    /// What it has for now, and what has been told of it.
+    half: String,
+    half_told: bool,
     writing: Option<PixelRect>,
     typing_here: bool,
 
@@ -178,8 +181,10 @@ pub fn run(service: Arc<Service>, target: Option<String>, tells: bool) -> Result
         tells,
     });
     app.follow_theme();
+    let had = app.restore(target.is_none());
     match &target {
         Some(text) => app.open_text(text, true),
+        None if had => {}
         None => {
             app.new_tab(None, true);
         }
@@ -258,7 +263,7 @@ pub fn run(service: Arc<Service>, target: Option<String>, tells: bool) -> Result
             w.dirty = true;
         }
     }
-    w.app.save();
+    w.app.close();
     Ok(())
 }
 
@@ -314,6 +319,8 @@ impl Window {
             offer: None,
             source: None,
             written: String::new(),
+            half: String::new(),
+            half_told: false,
             writing: None,
             typing_here: false,
             memory: File::from(memfd_create(NAME, MemfdFlags::CLOEXEC)?),
@@ -397,6 +404,17 @@ impl Window {
                 Effect::Clipboard(text) => self.copy(text),
                 Effect::Paste => self.paste(),
                 Effect::OpenFolder(f) => downloads::open_folder(&f),
+                Effect::Pick(n, wanted) => {
+                    let post = self.post.clone();
+                    // The person takes as long as they want.
+                    spawn("elegir", move || {
+                        let r = crate::picker::ask(&wanted);
+                        if let Err(e) = &r {
+                            eprintln!("liminal-browser: {e}");
+                        }
+                        post(Event::Picked(n, r));
+                    });
+                }
             }
         }
     }
@@ -895,10 +913,18 @@ dispatch! {
                 }
             }
             zwp_text_input_v3::Event::CommitString { text } => w.written = text.unwrap_or_default(),
+            zwp_text_input_v3::Event::PreeditString { text, .. } => w.half = text.unwrap_or_default(),
             zwp_text_input_v3::Event::Done { .. } => {
                 let text = std::mem::take(&mut w.written);
+                let half = std::mem::take(&mut w.half);
                 if !text.is_empty() {
-                    w.app.commit(&text);
+                    w.app.compose(&text, true);
+                    w.half_told = false;
+                    w.dirty = true;
+                }
+                if !half.is_empty() || w.half_told {
+                    w.app.compose(&half, false);
+                    w.half_told = !half.is_empty();
                     w.dirty = true;
                 }
             }

@@ -2,17 +2,13 @@
 use crate::{
     Error, Headers, Result, Security,
     conn::{self, Limits, Stream, lock},
+    duplex::Duplex,
     hpack,
 };
-use rustls::ClientConnection;
 use std::{
     collections::HashMap,
-    io::{self, Read, Write},
-    net::{Shutdown, TcpStream},
-    sync::{
-        Arc, Condvar, Mutex, PoisonError,
-        atomic::{AtomicBool, Ordering},
-    },
+    io::{self, Read},
+    sync::{Arc, Condvar, Mutex, PoisonError},
     thread,
     time::{Duration, Instant},
 };
@@ -23,8 +19,6 @@ const STREAM_WINDOW: u32 = 1 << 20;
 const CONNECTION_WINDOW: u32 = 8 << 20;
 const MAX_FRAME: usize = 16 * 1024;
 const MAX_HEADERS: usize = 256 * 1024;
-/// Answers to pings and settings that nobody reads: someone is trying to fill the memory.
-const MAX_PENDING: usize = 4 << 20;
 const TICK: Duration = Duration::from_millis(100);
 
 const DATA: u8 = 0;
@@ -58,14 +52,9 @@ struct State {
 }
 
 struct Shared {
-    tls: Mutex<ClientConnection>,
-    socket: TcpStream,
-    /// Whoever has it, writes; the others leave theirs in `pending`.
-    writing: Mutex<()>,
-    pending: Mutex<Vec<u8>>,
+    wire: Duplex,
     state: Mutex<State>,
     changed: Condvar,
-    dead: AtomicBool,
 }
 
 /// When the last one goes, the connection is closed.
@@ -77,7 +66,7 @@ pub struct Connection {
 
 impl Drop for Connection {
     fn drop(&mut self) {
-        let _ = self.shared.socket.shutdown(Shutdown::Both);
+        self.shared.wire.close();
     }
 }
 
@@ -96,69 +85,15 @@ fn window(stream: u32, n: usize) -> Vec<u8> {
 
 impl Shared {
     fn fail(&self, e: Error) {
-        self.dead.store(true, Ordering::Relaxed);
         lock(&self.state).closed.get_or_insert(e);
         self.changed.notify_all();
-        let _ = self.socket.shutdown(Shutdown::Both);
+        self.wire.close();
     }
 
     fn send(&self, bytes: &[u8]) {
-        {
-            let mut p = lock(&self.pending);
-            p.extend_from_slice(bytes);
-            if p.len() > MAX_PENDING {
-                drop(p);
-                return self.fail(Error::Protocol);
-            }
+        if let Err(e) = self.wire.send(bytes) {
+            self.fail(e);
         }
-        // Looked at again after letting go: someone may have left something just before.
-        while !lock(&self.pending).is_empty() {
-            let Ok(turn) = self.writing.try_lock() else {
-                return;
-            };
-            let plain = std::mem::take(&mut *lock(&self.pending));
-            let mut sealed = vec![];
-            {
-                let mut tls = lock(&self.tls);
-                // Piece by piece: `rustls` keeps a limited amount before it is taken away.
-                for part in plain.chunks(MAX_FRAME) {
-                    if tls.writer().write_all(part).is_err() {
-                        break;
-                    }
-                    while tls.wants_write() {
-                        if tls.write_tls(&mut sealed).is_err() {
-                            break;
-                        }
-                    }
-                }
-                while tls.wants_write() && tls.write_tls(&mut sealed).is_ok() {}
-            }
-            let r = self.write_all(&sealed);
-            drop(turn);
-            if let Err(e) = r {
-                return self.fail(conn::unwrap(&e));
-            }
-        }
-    }
-
-    fn write_all(&self, mut data: &[u8]) -> io::Result<()> {
-        let start = Instant::now();
-        while !data.is_empty() {
-            match (&self.socket).write(data) {
-                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
-                Ok(n) => data = &data[n..],
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        io::ErrorKind::WouldBlock
-                            | io::ErrorKind::TimedOut
-                            | io::ErrorKind::Interrupted
-                    ) && start.elapsed() < Duration::from_secs(30)
-                        && !self.dead.load(Ordering::Relaxed) => {}
-                Err(e) => return Err(e),
-            }
-        }
-        Ok(())
     }
 
     /// Until the connection closes. It sleeps while nothing comes.
@@ -183,26 +118,8 @@ impl Shared {
             if bad {
                 return Error::Protocol;
             }
-            let n = match (&self.socket).read(&mut raw) {
-                Ok(0) => return Error::ConnectionLost,
-                Ok(n) => n,
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(e) => return conn::unwrap(&e),
-            };
-            let mut tls = lock(&self.tls);
-            let mut left = &raw[..n];
-            while !left.is_empty() {
-                if tls.read_tls(&mut left).is_err() {
-                    return Error::Tls;
-                }
-                let Ok(state) = tls.process_new_packets() else {
-                    return Error::Tls;
-                };
-                let old = buffer.len();
-                buffer.resize(old + state.plaintext_bytes_to_read(), 0);
-                if tls.reader().read_exact(&mut buffer[old..]).is_err() {
-                    return Error::Tls;
-                }
+            if let Err(e) = self.wire.read(&mut raw, &mut buffer) {
+                return e;
             }
         }
     }
@@ -327,7 +244,7 @@ impl Shared {
             PING if flags & 1 == 0 && body.len() == 8 => self.send(&frame(PING, 1, 0, body)),
             GOAWAY => {
                 let last = number(body)?;
-                self.dead.store(true, Ordering::Relaxed);
+                self.wire.retire();
                 for (id, a) in &mut lock(&self.state).answers {
                     if *id > last {
                         a.failed.get_or_insert(Error::ConnectionLost);
@@ -411,19 +328,13 @@ fn next_frame(b: &[u8]) -> Option<(u8, u8, u32, &[u8])> {
 
 impl Connection {
     pub fn start(c: conn::Connection) -> Result<Arc<Self>> {
-        let early = c.stream.buffer().to_vec();
-        let Stream::Tls(tls) = c.stream.into_inner() else {
+        if !matches!(c.stream.get_ref(), Stream::Tls(_)) {
             return Err(Error::Protocol);
-        };
-        let (tls, tcp) = tls.into_parts();
-        let io = |e: io::Error| conn::unwrap(&e);
-        // The thread that reads does not wake up until there is something to read.
-        tcp.socket.set_read_timeout(None).map_err(io)?;
+        }
+        let security = c.security.clone();
+        let (wire, early) = Duplex::new(c)?;
         let shared = Arc::new(Shared {
-            tls: Mutex::new(tls),
-            socket: tcp.socket,
-            writing: Mutex::default(),
-            pending: Mutex::default(),
+            wire,
             state: Mutex::new(State {
                 answers: HashMap::new(),
                 next: 1,
@@ -434,7 +345,6 @@ impl Connection {
                 closed: None,
             }),
             changed: Condvar::new(),
-            dead: AtomicBool::new(false),
         });
         let mut hello = PREFACE.to_vec();
         let mut settings = vec![];
@@ -455,13 +365,13 @@ impl Connection {
             .map_err(|_| Error::Offline)?;
         Ok(Arc::new(Self {
             shared,
-            security: c.security,
+            security,
             used: Mutex::new(Instant::now()),
         }))
     }
 
     pub fn is_open(&self) -> bool {
-        !self.shared.dead.load(Ordering::Relaxed)
+        self.shared.wire.is_open()
     }
 
     pub fn is_idle(&self) -> bool {
@@ -524,7 +434,7 @@ impl Connection {
             });
         }
         // Left there without letting go of the state: the numbers have to go out in order.
-        lock(&shared.pending).extend(out);
+        shared.wire.leave(&out);
         drop(s);
         shared.send(&[]);
         let mut incoming = Incoming {

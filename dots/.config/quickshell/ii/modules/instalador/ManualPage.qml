@@ -10,7 +10,7 @@ ColumnLayout {
     id: root
 
     readonly property bool canNext: Setup.manual.length > 0 && !Setup.planning && Setup.planned !== null
-    readonly property string hint: !visible || Setup.planning ? "" : root.missing !== "" ? root.missing : Setup.planError || (Setup.planned?.warnings ?? [])[Setup.info?.secureBoot ? 1 : 0] || ""
+    readonly property string hint: !visible || Setup.planning ? "" : root.missing !== "" ? root.missing : Setup.planError || (Setup.planned?.warnings ?? [])[Setup.info?.secureBoot === "on" ? 1 : 0] || ""
     readonly property string hintKind: root.missing !== "" ? "info" : "warn"
     readonly property string missing: {
         const mounts = Setup.manual.map(o => o.mount ?? "");

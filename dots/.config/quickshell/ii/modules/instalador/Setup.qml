@@ -42,6 +42,8 @@ Singleton {
     property real partSize: 0
     property var manual: []
     property string fs: "btrfs"
+    /** Keys of this computer for Secure Boot. Only if the person asks: it writes in the board. */
+    property bool secure: false
     property bool encrypt: false
     property string encryptPassword: ""
     property string encryptRepeat: ""
@@ -174,6 +176,7 @@ Singleton {
             manual: root.mode === "manual" ? root.manual : [],
             fs: root.fs,
             bootloader: root.bootloader,
+            secure: root.secure,
             encrypt: root.encrypt && root.encryptReady ? root.encryptPassword : ""
         };
     }
@@ -198,54 +201,6 @@ Singleton {
     }
 
     // ---- The engine
-    component Call: Process {
-        id: call
-        property string input: ""
-        property bool answered: true
-        property var next: null // Only the last request counts
-        signal done(var result)
-
-        function ask(args, input) {
-            if (call.running || !call.answered) {
-                call.next = [args, input];
-                return;
-            }
-            call.command = ["sudo", "-n", "liminal-setup", ...args];
-            call.input = input;
-            call.answered = false;
-            call.stdinEnabled = input !== "";
-            call.running = true;
-        }
-        function finish(text) {
-            if (call.answered)
-                return;
-            call.answered = true;
-            if (call.next) {
-                const [args, input] = call.next;
-                call.next = null;
-                call.ask(args, input);
-                return;
-            }
-            let result;
-            try {
-                result = JSON.parse(text);
-            } catch (e) {
-                result = { error: Translation.tr("The installer engine did not answer. Try again, or restart from the USB drive.") };
-            }
-            call.done(result);
-        }
-        onStarted: {
-            if (!call.stdinEnabled)
-                return;
-            call.write(call.input);
-            call.input = "";
-            call.stdinEnabled = false; // Closes it, so that the engine stops reading
-        }
-        onRunningChanged: if (!call.running) // It may not even have started
-            Qt.callLater(() => { if (!call.running) call.finish(call.stdout.text); })
-        stdout: StdioCollector {}
-    }
-
     function load() {
         root.loading = true;
         infoCall.ask(["data", Translation.languageCode], "");
@@ -254,7 +209,7 @@ Singleton {
     onSpokenChanged: if (root.info)
         root.load()
 
-    Call {
+    EngineCall {
         id: infoCall
         onDone: result => {
             root.loading = false;
@@ -271,6 +226,7 @@ Singleton {
             const full = root.planFull;
             root.retry = false;
             root.info = result;
+            root.secure = root.secure && result.canSign;
             if (first) {
                 root.nvidia = root.online && result.gpus.some(g => g.offer);
                 root.packages = result.packages.filter(p => p.default).map(p => p.key);
@@ -326,7 +282,7 @@ Singleton {
         interval: 60
         onTriggered: planCall.ask(["plan"], JSON.stringify(root.planFull ? root.answers() : root.diskAnswers()))
     }
-    Call {
+    EngineCall {
         id: planCall
         onDone: result => {
             if (planTimer.running) // Something has changed since
@@ -362,6 +318,7 @@ Singleton {
     property string installError: ""
     property var warnings: [] // what went wrong without stopping the installation
     property string logPath: ""
+    property bool signed: false // the board has kept the keys
     /** Of the encrypted disk. It is only here until the person has kept it. */
     property string recovery: ""
     property int step: 0
@@ -381,19 +338,29 @@ Singleton {
     property bool tried: false
 
     function install() {
-        root.installing = true;
         root.tried = true;
+        root.start(["run"], root.answers());
+    }
+    /** Not an installation but a repair, that is followed in the same way. */
+    property bool repairing: false
+    /** The steps that have already begun, by their text. */
+    property var steps: []
+    function start(args, request) {
+        root.installing = true;
+        root.steps = [];
         root.cancelling = false;
         root.finished = false;
         root.installError = "";
         root.warnings = [];
         root.recovery = "";
+        root.signed = false;
         root.step = 0;
         root.percent = 0;
         root.stepCount = 0;
         root.log.clear();
         root.stepText = Translation.tr("Getting ready…");
-        runCall.input = JSON.stringify(root.answers());
+        runCall.command = ["sudo", "-n", "liminal-setup", ...args];
+        runCall.input = JSON.stringify(request);
         runCall.stdinEnabled = true;
         runCall.running = true;
     }
@@ -401,7 +368,7 @@ Singleton {
         root.cancelling = true;
         cancelCall.ask(["cancel", Translation.languageCode], "");
     }
-    Call {
+    EngineCall {
         id: cancelCall
         onDone: result => {
             if (result.error && root.installing) {
@@ -424,6 +391,7 @@ Singleton {
             root.step = e.step;
             root.stepCount = e.of;
             root.stepText = e.text;
+            root.steps = [...root.steps, e.text];
             root.logged(`— ${e.text}`);
         }
         if (e.percent !== undefined)
@@ -439,13 +407,13 @@ Singleton {
             root.recovery = e.recovery;
         if (e.done) {
             root.warnings = (e.warnings ?? []).map(root.sentence);
+            root.signed = e.signed ?? false;
             root.finished = true;
         }
     }
     Process {
         id: runCall
         property string input: ""
-        command: ["sudo", "-n", "liminal-setup", "run"]
         onStarted: {
             write(input);
             input = "";
@@ -464,9 +432,9 @@ Singleton {
             Qt.callLater(() => {
                 root.installing = false;
                 root.cancelling = false;
-                root.retry = !root.finished && root.mode === "erase";
+                root.retry = !root.finished && !root.repairing && root.mode === "erase";
                 if (!root.finished && !root.installError) {
-                    root.installError = Translation.tr("The installer stopped before finishing.");
+                    root.installError = root.repairing ? Translation.tr("The repair stopped before finishing.") : Translation.tr("The installer stopped before finishing.");
                     cancelCall.ask(["cancel", Translation.languageCode], ""); // It may have left something open; then it looks at the disks
                 } else if (!root.finished) // The disk may be another one now, and what was chosen no longer makes sense
                     root.load();
@@ -568,7 +536,7 @@ Singleton {
         interval: 40
         onTriggered: keysCall.ask(["keys", root.layout, ...(root.variant ? [root.variant] : [])], "")
     }
-    Call {
+    EngineCall {
         id: keysCall
         onDone: result => {
             if (!result.error)

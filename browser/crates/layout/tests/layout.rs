@@ -405,3 +405,18 @@ fn a_page_inside_of_a_drawing_can_be_pressed_and_selected() {
     let marked = l.selection(&still, from.expect("from"), to);
     assert_eq!(marked, vec![r(30.0, 30.0, 80.0, 40.0)]);
 }
+
+/// A side menu that waits out of the window is not a reason to move the page sideways, moved with `transform` or not.
+#[test]
+fn what_is_fixed_does_not_widen_the_page() {
+    for style in ["left: 1000px", "right: 0; transform: translateX(300px)"] {
+        let p = page(
+            "fijo",
+            &format!(
+                "<body><div style='position: fixed; top: 0; width: 200px; height: 9000px; {style}'><p>a</p></div>"
+            ),
+        );
+        let size = p.layout().page_size();
+        assert_eq!((size.width, size.height), (800.0, 600.0), "{style}");
+    }
+}

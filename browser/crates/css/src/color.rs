@@ -84,6 +84,12 @@ impl Color {
         self.absolute(&current, false).to_rgba()
     }
 
+    /// The one of a page that is seen in dark and does not say any.
+    pub(crate) fn text_of_dark() -> Self {
+        let n = system_index("canvastext").unwrap_or(0);
+        Self(Repr::Absolute(system_color(n, true)))
+    }
+
     /// `dark` only matters for what has not been computed.
     pub(crate) fn absolute(&self, current: &Absolute, dark: bool) -> Absolute {
         match &self.0 {

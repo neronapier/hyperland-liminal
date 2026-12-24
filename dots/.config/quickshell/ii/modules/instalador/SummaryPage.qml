@@ -173,7 +173,7 @@ ColumnLayout {
                 Section {
                     icon: "power_settings_new"
                     title: Translation.tr("Startup")
-                    lines: [({ limine: "Limine", grub: "GRUB" })[Setup.bootloader] ?? Setup.bootloader, ...(Setup.encrypt ? [Translation.tr("The disk is encrypted, and its password will be asked at startup.")] : [])]
+                    lines: [({ limine: "Limine", grub: "GRUB" })[Setup.bootloader] ?? Setup.bootloader, ...(Setup.secure ? [Translation.tr("Secure Boot with keys of this computer.")] : []), ...(Setup.encrypt ? [Translation.tr("The disk is encrypted, and its password will be asked at startup.")] : [])]
                 }
                 Section {
                     icon: "apps"

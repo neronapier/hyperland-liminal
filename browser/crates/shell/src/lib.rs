@@ -5,6 +5,7 @@ use std::{path::PathBuf, process::ExitCode};
 
 pub mod address;
 pub mod app;
+pub mod bases;
 pub mod capture;
 pub mod child;
 pub mod downloads;
@@ -13,15 +14,19 @@ pub mod keyboard;
 pub mod line;
 pub mod link;
 pub mod pages;
+pub mod picker;
 pub mod process;
 pub mod profile;
 pub mod sandbox;
 pub mod service;
+pub mod session;
 pub mod store;
 pub mod texts;
 pub mod theme;
+pub mod trim;
 pub mod ui;
 pub mod wayland;
+pub mod windows;
 
 use texts::{T, t};
 

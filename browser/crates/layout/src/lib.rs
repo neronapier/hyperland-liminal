@@ -16,6 +16,7 @@ use std::{collections::HashMap, sync::Arc};
 mod background;
 mod block;
 mod columns;
+pub mod dates;
 mod filters;
 mod flex;
 mod floats;
@@ -44,6 +45,7 @@ pub use svg::{path_data, svg_picture};
 use paint::{Decoration, Painter};
 use place::Scene;
 use tree::{BoxId, Kind, Tree, TreeBuilder};
+pub use tree::{editing_host, says_editable};
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Size {

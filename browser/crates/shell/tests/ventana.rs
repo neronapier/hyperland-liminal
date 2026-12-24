@@ -182,3 +182,158 @@ fn what_a_page_makes_can_be_saved() {
         std::fs::read(&file).is_ok_and(|b| b == b"hola")
     });
 }
+
+#[test]
+fn what_was_open_comes_back() {
+    use lb_net::Url;
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = l.local_addr().unwrap();
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+    let log = asked.clone();
+    std::thread::spawn(move || {
+        use std::io::{BufRead, BufReader, Write};
+        for mut c in l.incoming().flatten() {
+            let mut lines = BufReader::new(c.try_clone().unwrap()).lines();
+            let first = lines.next().unwrap().unwrap_or_default();
+            while lines.next().is_some_and(|l| l.is_ok_and(|l| !l.is_empty())) {}
+            let path = first.split(' ').nth(1).unwrap_or_default().to_string();
+            let _ = write!(
+                c,
+                "HTTP/1.1 200 X\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n\
+                <title>{path}</title><p style=height:3000px>a<script>if ({}) {{ history.pushState({{n: 7}}, '', '/estado'); }} \
+                document.title += ' ' + JSON.stringify(history.state)</script>",
+                path == "/dos",
+            );
+            if path != "/favicon.ico" {
+                log.lock().unwrap().push(path);
+            }
+        }
+    });
+    let page = |p: &str| -> Url { format!("http://{at}{p}").parse().unwrap() };
+    let size = (900.0, 600.0);
+    let mut w = Window::new("sesion", false, size);
+    assert!(!w.app.restore(true));
+    w.app.new_tab(Some(page("/uno")), true);
+    w.loaded();
+    w.app.new_tab(Some(page("/dos")), true);
+    w.until("la entrada", |a| a.tab().unwrap().entries.len() == 2);
+    w.loaded();
+    w.key("End", NONE);
+    w.until("bajar", |a| a.tab().unwrap().scroll().1 > 2000.0);
+    let quiet = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    w.until("que pare", |_| std::time::Instant::now() > quiet);
+    let down = w.app.tab().unwrap().scroll().1;
+    w.app.new_tab(
+        Some(format!("http://quien:clave@{at}/tres").parse().unwrap()),
+        false,
+    );
+    w.until("la otra", |a| {
+        !a.tabs[2].is_loading() && a.tabs[2].title.starts_with("/tres")
+    });
+    // Nobody has said goodbye: as if the power had gone.
+    w.until("guardar", |a| {
+        a.tick();
+        std::fs::read_to_string(folder_of("sesion"))
+            .is_ok_and(|t| t.contains("/tres") && t.contains("/estado"))
+    });
+    let text = std::fs::read_to_string(folder_of("sesion")).unwrap();
+    assert!(!text.contains("clave"), "{text}");
+    let folder = w.folder.clone();
+    drop(w);
+    asked.lock().unwrap().clear();
+
+    let mut w = Window::again(folder.clone(), false, size);
+    assert!(w.app.restore(true));
+    w.loaded();
+    let names = |w: &Window| {
+        w.app
+            .tabs
+            .iter()
+            .map(|t| t.title.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!((w.app.active, names(&w)[0].as_str()), (1, "/uno null"));
+    // Only the one that is seen, where it was and with what it had kept.
+    assert_eq!(*asked.lock().unwrap(), ["/estado"]);
+    w.until("volver al sitio", |a| a.tab().unwrap().scroll().1 == down);
+    assert_eq!(names(&w)[1], r#"/estado {"n":7}"#);
+    assert!(w.app.can_go(-1));
+    w.photo("sesion");
+    w.app.show_tab(2);
+    w.loaded();
+    assert_eq!(*asked.lock().unwrap(), ["/estado", "/tres"]);
+    w.app.close_tab(2);
+    w.app.close();
+    drop(w);
+
+    asked.lock().unwrap().clear();
+    // With an address to open, nothing of the old is asked for.
+    let mut w = Window::again(folder.clone(), false, size);
+    assert!(w.app.restore(false));
+    let i = w.app.new_tab(Some(pages::HOME.parse().unwrap()), true);
+    w.loaded();
+    assert!(i == 2 && w.app.tabs[..2].iter().all(|t| t.asleep));
+    assert!(asked.lock().unwrap().is_empty());
+    w.app.close_tab(i);
+    w.app.close();
+    drop(w);
+    asked.lock().unwrap().clear();
+
+    // Three times that it does not last: something of there closes it.
+    for n in 0..3 {
+        let mut w = Window::again(folder.clone(), false, size);
+        assert!(w.app.restore(true));
+        assert_eq!(w.app.tabs.len(), if n == 2 { 3 } else { 2 });
+        if n == 2 {
+            w.loaded();
+            assert!(w.app.tab().unwrap().url().unwrap().scheme() == "liminal");
+            assert!(w.app.tabs[..2].iter().all(|t| t.asleep));
+            let before = asked.lock().unwrap().len();
+            w.pump(std::time::Duration::from_millis(300));
+            assert_eq!(asked.lock().unwrap().len(), before);
+            w.app.close();
+        }
+    }
+    // What the file says is not believed either.
+    for bad in [
+        "",
+        "[]",
+        r#"{"pestanas":[{"entradas":[{"url":"javascript:1"},{"url":"data:,x"},{"url":3}]},{},7]}"#,
+        r#"{"activa":99,"pestanas":[{"en":99,"zoom":1e300,"entradas":[{"url":"liminal:nueva","x":1e300}]}]}"#,
+    ] {
+        std::fs::write(folder_of("sesion"), bad).unwrap();
+        let mut w = Window::again(folder.clone(), false, size);
+        assert_eq!(w.app.restore(true), bad.contains("nueva"), "{bad}");
+    }
+}
+
+fn folder_of(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(name)
+        .join("perfil/sesion.json")
+}
+
+/// «Entrar con…»: a window of another origin, that talks with the one that opened it and closes by itself.
+#[test]
+fn signs_in_with_another_site() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
+    let at = servir::serve(folder.canonicalize().unwrap(), 0);
+    let mut w = Window::new("entrar", false, (1000.0, 700.0));
+    let url = format!("http://{at}/paginas/api/entrar.html");
+    w.app.new_tab(None, true);
+    w.app.new_tab(Some(url.parse().unwrap()), true);
+    w.loaded();
+    w.app.new_tab(None, false);
+    let r = w.app.page_rect();
+    w.press(r.x + 200.0, r.y + 200.0, 0);
+    w.until("la otra web", |a| a.tab().unwrap().title == "Otra web");
+    assert_eq!(w.app.tabs.len(), 4);
+    w.until("volver", |a| {
+        let t = &a.tabs[1].title;
+        t.starts_with("BIEN") || t.starts_with("MAL")
+    });
+    assert_eq!(w.app.tabs[1].title, "BIEN 9");
+    // It has closed, and what is seen is who asked for it.
+    assert_eq!((w.app.tabs.len(), w.app.active), (3, 1));
+    assert_eq!(w.url(), url);
+}

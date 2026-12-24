@@ -563,8 +563,31 @@ impl Run<'_> {
             }
             Purpose::Script { node } => self.script_arrived(node, good),
             Purpose::Frame { node, key } => self.w.frame_arrived(id, node, &key, result),
+            Purpose::Preload { node } => {
+                let ok = good.is_some_and(|(h, _)| {
+                    h.ok() || h.tainting == lb_net::Tainting::Opaque || h.url.scheme() != "http"
+                });
+                self.link_told(node, ok);
+            }
             Purpose::Icon => self.w.state.borrow_mut().icon_arrived(good),
             Purpose::Script2 { ticket } => self.ticket_arrived(ticket, result),
+        }
+    }
+
+    fn link_told(&mut self, n: NodeId, ok: bool) {
+        self.fire(
+            Target::Node(n),
+            Event::plain(if ok { "load" } else { "error" }),
+        );
+    }
+
+    /// The `<link>` whose sheet was already here.
+    pub fn tell_links(&mut self) {
+        let ready = std::mem::take(&mut self.w.state.borrow_mut().links_ready);
+        for (n, ok) in ready {
+            if self.w.state.borrow().doc.is_alive(n) {
+                self.link_told(n, ok);
+            }
         }
     }
 

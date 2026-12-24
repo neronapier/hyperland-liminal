@@ -58,9 +58,52 @@ fn engines_and_collected_code_are_freed() {
         }
         engine.collect_garbage();
     };
-    turn(3000);
-    let before = resident();
-    turn(30_000);
-    let grown = resident().saturating_sub(before);
-    assert!(grown < 16 << 20, "{grown} bytes after 30 000 evaluations");
+    // The memory of the process goes up in steps until it settles, and where depends on the C library. A leak never settles.
+    let sizes: Vec<usize> = (0..7)
+        .map(|_| {
+            turn(30_000);
+            resident()
+        })
+        .collect();
+    let settled = sizes[1..4].iter().max();
+    let grown = sizes[4..]
+        .iter()
+        .min()
+        .zip(settled)
+        .map(|(end, start)| end.saturating_sub(*start));
+    assert!(
+        grown.is_some_and(|g| g < 8 << 20),
+        "it goes on growing: {sizes:?}"
+    );
+}
+
+/// What a finished call leaves in the registers above the top of the stack must not be found by a later collection,
+/// when another function has its registers there.
+#[test]
+fn old_registers_are_not_alive() {
+    let mut engine = Engine::new(Config::default());
+    let realm = engine.new_realm();
+    let n = engine.enter(realm, |cx| {
+        let g = cx.global();
+        cx.define_function(g, "soon", 0, |cx, _| {
+            cx.collect_soon();
+            Ok(Value::UNDEFINED)
+        });
+        // `low` collects with a short stack what `fill` has left above; `high` has registers there and does not write
+        // most of them.
+        let wide: String = (0..60).map(|i| format!("s('a{i}', n), ")).collect();
+        let code = format!(
+            "function s(a, n) {{ return (a + '-' + n + '-long enough').toUpperCase(); }}
+             function fill(n) {{ return [{wide} 0].length; }}
+             function spin() {{ for (let i = 0; i < 50; i++) ; }}
+             function low() {{ soon(); spin(); }}
+             function high(n) {{ if (n < 0) return [{wide} 0]; soon(); for (let i = 0; i < 50; i++) ; return 1; }}
+             let t = 0;
+             for (let n = 0; n < 200; n++) {{ fill(n); low(); t += high(n); }}
+             t"
+        );
+        let v = cx.eval_script(&code, "t", 1);
+        v.ok().and_then(|v| v.as_number())
+    });
+    assert_eq!(n, Some(200.0));
 }

@@ -47,6 +47,10 @@ pub enum Purpose {
     Script {
         node: NodeId,
     },
+    /// `<link rel=preload>` that is not a sheet: it only stays in the cache, and whoever listens finds out.
+    Preload {
+        node: NodeId,
+    },
     /// That of the tab. Nothing waits for it.
     Icon,
     /// What an `<iframe>` shows.
@@ -110,6 +114,8 @@ pub struct Field {
     pub redo: Vec<(String, usize)>,
     /// Value when it was entered, to know whether there has to be a `change`.
     pub before: String,
+    /// The last one to write was the person: only then does its length matter.
+    pub written: bool,
 }
 
 /// What layout asks for.
@@ -122,6 +128,9 @@ pub struct Shown {
     pub drawn: HashMap<NodeId, Picture>,
     pub fields: HashMap<NodeId, Field>,
     pub checked: HashMap<NodeId, bool>,
+    pub files: HashMap<NodeId, crate::files::Chosen>,
+    /// The dates that are being written.
+    pub parts: HashMap<NodeId, crate::parts::Parts>,
     pub base: Option<Url>,
     pub focus: Option<NodeId>,
 }
@@ -161,6 +170,18 @@ impl Resources for Shown {
         self.images.get(&self.css_key(url)?)?.ready().cloned()
     }
     fn value(&self, node: NodeId) -> Option<String> {
+        if let Some((_, f)) = self.files.get(&node) {
+            return Some(match &f[..] {
+                [one] => one.name.clone(),
+                all if crate::web::window::language() == "es" => {
+                    format!("{} archivos", all.len())
+                }
+                all => format!("{} files", all.len()),
+            });
+        }
+        if let Some(p) = self.parts.get(&node) {
+            return Some(p.text());
+        }
         self.fields
             .get(&node)
             .filter(|f| f.dirty)
@@ -228,10 +249,15 @@ pub struct State {
 
     pub engine: Engine,
     pub style_state: lb_css::State,
+    pub said: HashMap<NodeId, crate::forms::Said>,
     pub sheets: Vec<Sheet>,
     /// Those whose shadow tree has sheets of its own.
     shadow_hosts: HashSet<NodeId>,
     pub(crate) sheet_files: HashMap<String, Slot<Arc<Stylesheet>>>,
+    /// The address of each `<link rel=preload>`, that is asked for once.
+    preloads: HashMap<NodeId, String>,
+    /// The `<link>` that have what they asked for because it was here already, and if it is any good.
+    pub(crate) links_ready: Vec<(NodeId, bool)>,
     pub(crate) sheets_changed: bool,
     /// Sheets with a `media` attribute: the one that arrived, the attribute and the result, always the same one so
     /// that the rules are not made again.
@@ -259,6 +285,9 @@ pub struct State {
     pub glide: Option<Glide>,
     pub selection: Option<(TextPosition, TextPosition)>,
     pub caret_on: bool,
+    pub editing: crate::edit::Editing,
+    /// The caret has moved: what is around has to scroll until it is seen.
+    pub follow_caret: bool,
     pub found: Vec<(TextPosition, TextPosition)>,
 
     pub pending: HashMap<u64, Purpose>,
@@ -342,11 +371,14 @@ impl State {
             sheets: vec![],
             shadow_hosts: HashSet::new(),
             sheet_files: HashMap::new(),
+            preloads: HashMap::new(),
+            links_ready: vec![],
             sheets_changed: true,
             limited: vec![],
             made_sheets: vec![],
             adopted: vec![],
             shown: Shown::default(),
+            said: HashMap::new(),
             faces: HashSet::new(),
             seen_meta: HashSet::new(),
             synced: u64::MAX,
@@ -362,6 +394,8 @@ impl State {
             glide: None,
             selection: None,
             caret_on: true,
+            editing: Default::default(),
+            follow_caret: false,
             found: vec![],
             pending: HashMap::new(),
             born: Instant::now(),
@@ -436,6 +470,13 @@ impl State {
     }
 
     pub fn fetch(&mut self, fetch: Fetch, purpose: Purpose) -> Option<u64> {
+        self.ask(fetch, purpose, false)
+    }
+    /// Its answer comes in pieces.
+    pub fn fetch_flow(&mut self, fetch: Fetch, purpose: Purpose) -> Option<u64> {
+        self.ask(fetch, purpose, true)
+    }
+    fn ask(&mut self, fetch: Fetch, purpose: Purpose, flows: bool) -> Option<u64> {
         if self.pending.len() >= MAX_REQUESTS {
             return None;
         }
@@ -445,10 +486,19 @@ impl State {
             self.ready.push((id, r));
             return Some(id);
         }
-        self.host.send(ToShell::Fetch {
-            id,
-            document: self.id,
-            fetch,
+        let document = self.id;
+        self.host.send(if flows {
+            ToShell::Flow {
+                id,
+                document,
+                fetch,
+            }
+        } else {
+            ToShell::Fetch {
+                id,
+                document,
+                fetch,
+            }
         });
         Some(id)
     }
@@ -568,7 +618,12 @@ impl State {
     }
 
     pub fn sheets_loading(&self) -> bool {
-        self.sheet_files.values().any(Slot::is_loading)
+        (self.sheet_files.iter())
+            .filter(|(_, s)| s.is_loading())
+            // Nothing waits for one that is only being brought forward.
+            .any(|(k, _)| {
+                !self.preloads.values().any(|p| p == k) || !self.links_to_sheet(k).is_empty()
+            })
     }
 
     pub fn is_loading(&self) -> bool {
@@ -636,6 +691,8 @@ impl State {
                     let has = |w: &str| rel.split_ascii_whitespace().any(|r| r == w);
                     if has("stylesheet") && !has("alternate") {
                         sheets.extend(self.sync_link(n).map(|s| Sheet { host, ..s }));
+                    } else if has("preload") {
+                        self.sync_preload(n);
                     } else if has("icon") && host.is_none() {
                         icon = attribute(&self.doc, n, "href")
                             .and_then(|h| self.resolve(h))
@@ -670,8 +727,17 @@ impl State {
                 _ => {}
             }
         }
-        if marks(&sheets) != before {
+        let now = marks(&sheets);
+        if now != before {
             self.sheets_changed = true;
+            for s in &sheets {
+                let slot = s.key.as_ref().and_then(|k| self.sheet_files.get(k));
+                if let Some(slot) = slot.filter(|s| !s.is_loading())
+                    && !before.contains(&(s.node, s.mark))
+                {
+                    self.links_ready.push((s.node, slot.ready().is_some()));
+                }
+            }
         }
         self.sheets = sheets;
         let title = title
@@ -807,6 +873,53 @@ impl State {
         })
     }
 
+    /// Pages use it to load a sheet without stopping: in its `load` it becomes one.
+    fn sync_preload(&mut self, n: NodeId) {
+        let kind = match attribute(&self.doc, n, "as").map(str::to_ascii_lowercase) {
+            Some(k) if k == "style" => Destination::Style,
+            Some(k) if k == "script" => Destination::Script,
+            Some(k) if k == "image" => Destination::Image,
+            Some(k) if k == "font" => Destination::Font,
+            Some(k) if k == "fetch" => Destination::Empty,
+            _ => return,
+        };
+        let href = attribute(&self.doc, n, "href").filter(|h| !h.trim().is_empty());
+        let Some(url) = href.and_then(|h| self.resolve(h)) else {
+            return;
+        };
+        let env = self.engine.environment();
+        let media = attribute(&self.doc, n, "media");
+        // Only for the cache it is not worth it: it will be asked for when it is needed.
+        let heard = has_attribute(&self.doc, n, "onload") || kind == Destination::Style;
+        if !heard
+            || self.preloads.len() > MAX_IMPORTS
+            || media.is_some_and(|m| !MediaList::parse(m).matches(env))
+        {
+            return;
+        }
+        let key = url.without_fragment().to_string();
+        if self.preloads.insert(n, key.clone()).as_ref() == Some(&key) {
+            return;
+        }
+        if kind == Destination::Style {
+            match self.sheet_files.get(&key) {
+                Some(s) if !s.is_loading() => {
+                    self.links_ready.push((n, s.ready().is_some()));
+                }
+                Some(_) => {}
+                None => self.load_sheet(&url, Some(n)),
+            }
+            return;
+        }
+        let mut f = self.request(url, kind, Some(n));
+        if kind == Destination::Font || has_attribute(&self.doc, n, "crossorigin") {
+            f.mode = lb_net::Mode::Cors;
+        }
+        if self.fetch(f, Purpose::Preload { node: n }).is_none() {
+            self.links_ready.push((n, false));
+        }
+    }
+
     fn load_sheet(&mut self, url: &Url, node: Option<NodeId>) {
         let key = url.without_fragment().to_string();
         if self.sheet_files.contains_key(&key) || self.sheet_files.len() > MAX_IMPORTS {
@@ -822,34 +935,15 @@ impl State {
     pub fn sync_image(&mut self, n: NodeId) {
         let env = self.engine.environment();
         let get = |x: NodeId, a: &str| attribute(&self.doc, x, a);
-        let mut chosen = None;
-        if let Some(p) = self
-            .doc
-            .parent(n)
-            .filter(|p| tag(&self.doc, *p) == "picture")
-        {
-            for s in self.doc.children(p).take_while(|c| *c != n) {
-                if tag(&self.doc, s) != "source" {
-                    continue;
-                }
-                let kind = get(s, "type").unwrap_or("image/png");
-                let known = ["png", "jpeg", "gif", "webp", "svg+xml", "bmp", "x-icon"]
-                    .iter()
-                    .any(|k| kind.strip_prefix("image/") == Some(k));
-                let media = get(s, "media").is_none_or(|m| MediaList::parse(m).matches(env));
-                if known && media {
-                    chosen = images::choose(
-                        get(s, "srcset").unwrap_or_default(),
-                        get(s, "sizes"),
-                        None,
-                        env,
-                    );
-                }
-                if chosen.is_some() {
-                    break;
-                }
-            }
-        }
+        let source = lb_css::picture_source(&self.doc, n, env);
+        let chosen = source.and_then(|s| {
+            images::choose(
+                get(s, "srcset").unwrap_or_default(),
+                get(s, "sizes"),
+                None,
+                env,
+            )
+        });
         let chosen = chosen.or_else(|| {
             images::choose(
                 get(n, "srcset").unwrap_or_default(),
@@ -1102,7 +1196,18 @@ impl State {
     }
 
     fn update_styles(&mut self) {
+        if self.engine.looks_at_validity() {
+            self.sync_validity();
+        }
+        self.stale_style = false;
+        let known = self.engine.looks_at_validity();
         let changes = self.engine.update(&self.doc, &self.style_state);
+        if !known && self.engine.looks_at_validity() && self.sync_validity() {
+            // The sheets that ask for it have just arrived.
+            self.styles_changed(&changes);
+            self.stale_layout = true;
+            return self.update_styles();
+        }
         self.styles_changed(&changes);
         if self.laid != self.doc.version() || !changes.elements.is_empty() {
             self.stale_layout = true;
@@ -1261,7 +1366,7 @@ impl State {
 
     fn make_list(&self) -> DisplayList {
         let marks = Marks {
-            selection: self.selection.filter(|(a, b)| a != b),
+            selection: self.shown_selection().filter(|(a, b)| a != b),
             // The text keeps its color, so what is behind has to go well with light and with dark.
             selection_color: Some(lb_gfx::Color {
                 a: 0.45,
@@ -1270,6 +1375,20 @@ impl State {
             caret: self.caret(),
         };
         let mut list = self.layout.display_list_with(&self.scroll, &marks);
+        if let Some((at, long)) = self.editing.composing {
+            let end = TextPosition {
+                offset: at.offset + long,
+                ..at
+            };
+            let color = self.ink_of(at.node);
+            for r in self.layout.selection(&self.scroll, at, end) {
+                list.items.push(lb_gfx::Item::Fill {
+                    rect: lb_gfx::Rect::new(r.x, r.bottom() - 2.0, r.width, 1.0),
+                    corners: Default::default(),
+                    paint: lb_gfx::Paint::Solid(color),
+                });
+            }
+        }
         self.draw_bars(&mut list);
         if let Some(o) = &self.overlay {
             list.items.extend(o.items.iter().cloned());
@@ -1284,6 +1403,13 @@ impl State {
 
     fn caret_place(&self) -> Option<TextPosition> {
         let (_, at) = self.selection?;
+        if self.view.focused
+            && let Some(f) = self.style_state.focus
+            && !self.shown.fields.contains_key(&at.node)
+            && self.host_of(at.node) == Some(f)
+        {
+            return Some(self.shown_place(at, false));
+        }
         (self.view.focused
             && self.shown.fields.contains_key(&at.node)
             && self.style_state.focus == Some(at.node)
@@ -1294,7 +1420,82 @@ impl State {
         self.caret_place().is_some()
     }
     fn caret(&self) -> Option<TextPosition> {
-        self.caret_place().filter(|_| self.caret_on)
+        // With something selected, it is not known at which of the ends to write.
+        let range = self.selection.is_some_and(|(a, b)| a != b);
+        self.caret_place().filter(|_| self.caret_on && !range)
+    }
+
+    fn ink_of(&self, n: NodeId) -> lb_gfx::Color {
+        let of = self.doc.element(n).map(|_| n).or(self.doc.parent(n));
+        let c = of.and_then(|n| self.engine.styles().get(n));
+        c.map_or(crate::draw::rgb(0), |s| {
+            let c = s.color(&s.text.color);
+            lb_gfx::Color {
+                r: c.r,
+                g: c.g,
+                b: c.b,
+                a: c.a,
+            }
+        })
+    }
+
+    /// Whatever is around the caret scrolls until it is seen.
+    pub fn show_caret(&mut self) {
+        if !std::mem::take(&mut self.follow_caret) {
+            return;
+        }
+        self.relayout();
+        let Some(at) = self.caret_place() else { return };
+        let around: Vec<NodeId> = std::iter::once(at.node)
+            .chain(self.doc.ancestors(at.node))
+            .collect();
+        for n in around {
+            let most = self.max_scroll_of(Some(n));
+            if most.x <= 0.0 && most.y <= 0.0 {
+                continue;
+            }
+            let (Some(r), Some(all), Some(m)) = (
+                self.layout.caret(&self.scroll, at),
+                self.layout.bounding_rect(&self.scroll, n),
+                self.layout.metrics(n),
+            ) else {
+                continue;
+            };
+            // What is written in a field is cut by its padding too.
+            let field = crate::forms::is_text_field(&self.doc, n);
+            let pad = self.engine.styles().get(n).filter(|_| field).map(|s| {
+                let p = &s.layout.padding;
+                [&p.top, &p.right, &p.bottom, &p.left].map(|l| l.resolve(all.width))
+            });
+            let pad = pad.unwrap_or_default();
+            let (left, top) = (
+                all.x + m.border_widths[3] + pad[3],
+                all.y + m.border_widths[0] + pad[0],
+            );
+            let (wide, tall) = (
+                m.client.width - pad[1] - pad[3],
+                m.client.height - pad[0] - pad[2],
+            );
+            let by = |a: f32, b: f32, from: f32, to: f32| {
+                if a < from {
+                    a - from
+                } else {
+                    (b - to).max(0.0)
+                }
+            };
+            let old = self.scroll_of(Some(n));
+            let to = lb_gfx::Point {
+                x: old.x + by(r.x, r.right() + 2.0, left, left + wide),
+                y: old.y + by(r.y, r.bottom(), top, top + tall),
+            };
+            if to != old {
+                self.scroll_to(Some(n), to);
+                self.relayout();
+            }
+        }
+        if let Some(r) = self.layout.caret(&self.scroll, at) {
+            self.show_rect(r);
+        }
     }
 
     /// For the input method, that puts its window next to it.
@@ -1317,7 +1518,17 @@ impl State {
         });
     }
 
+    /// Those that wait for an address, also only to have it ready.
     pub fn links_to(&self, key: &str) -> Vec<NodeId> {
+        let mut out = self.links_to_sheet(key);
+        let early = self.preloads.iter().filter(|p| p.1 == key);
+        out.extend(early.map(|p| *p.0).filter(|n| self.doc.is_alive(*n)));
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    fn links_to_sheet(&self, key: &str) -> Vec<NodeId> {
         self.sheets
             .iter()
             .filter(|s| s.key.as_deref() == Some(key))
@@ -1333,8 +1544,9 @@ impl State {
             .flatten()
             .collect();
         out.extend(self.selection.iter().flat_map(|(a, b)| [a.node, b.node]));
+        out.extend(self.editing.held());
         out.extend(self.pending.values().filter_map(|p| match p {
-            Purpose::Script { node } => Some(*node),
+            Purpose::Script { node } | Purpose::Preload { node } => Some(*node),
             _ => None,
         }));
         out
@@ -1346,17 +1558,22 @@ impl State {
         self.shown.of_node.retain(|n, _| d.is_alive(*n));
         self.shown.drawn.retain(|n, _| d.is_alive(*n));
         self.shown.fields.retain(|n, _| d.is_alive(*n));
+        self.shown.files.retain(|n, _| d.is_alive(*n));
+        self.shown.parts.retain(|n, _| d.is_alive(*n));
         self.shown.checked.retain(|n, _| d.is_alive(*n));
         self.scroll.nodes.retain(|n, _| d.is_alive(*n));
         self.seen_meta.retain(|n| d.is_alive(*n));
         let st = &mut self.style_state;
         st.checked.retain(|n, _| d.is_alive(*n));
         st.empty_field.retain(|n, _| d.is_alive(*n));
+        st.custom.retain(|n, _| d.is_alive(*n));
+        self.said.retain(|n, _| d.is_alive(*n));
         for set in [
             &mut st.visited,
             &mut st.indeterminate,
             &mut st.invalid,
             &mut st.user_touched,
+            &mut st.associated,
         ] {
             set.retain(|n| d.is_alive(*n));
         }

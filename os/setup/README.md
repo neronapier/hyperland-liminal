@@ -8,7 +8,10 @@ La ventana habla con el motor así, siempre como root (`sudo -n liminal-setup �
 | `data [idioma]` | – | un objeto JSON con todo lo que se puede elegir |
 | `plan` | respuestas | `{before:[…], after:[…], steps:["…"], warnings:["…"]}`; no cambia nada |
 | `run` | respuestas | una línea JSON por suceso |
-| `cancel [idioma]` | – | pide parar a un `run` en marcha; deja los discos desmontados |
+| `cancel [idioma]` | – | pide parar a un `run` en marcha, también al de `repair`; deja los discos desmontados |
+| `repair find [idioma]` | – | `{systems:[…]}`: los sistemas instalados y los discos cifrados donde puede haber uno |
+| `repair look` | petición | qué le pasa a uno y qué se haría; monta todo en solo lectura |
+| `repair run` | petición | lo repara, con los mismos sucesos que `run` |
 
 `id` cambia si otro disco toma ese nombre o si cambian sus particiones: hay que devolverlo tal cual. Un disco sin tabla de particiones pero
 con algo dentro trae una parte cuyo `path` es el del propio disco; solo está vacío si es un hueco.
@@ -46,6 +49,7 @@ errores raros, sale en inglés. Al cambiar uno de esos textos ingleses hay que c
   ],
   "fs": "btrfs",         // btrfs | ext4 | xfs | f2fs, para la raíz
   "bootloader": "limine",// limine | systemd-boot | grub
+  "secure": false,       // claves propias de Secure Boot: solo si «data» dice canSign
   "encrypt": "",         // contraseña del disco; vacía = sin cifrar
   "locale": "es_PE.UTF-8", "formats": "es_PE.UTF-8",
   "model": "pc105", "layout": "latam", "variant": "",
@@ -60,7 +64,7 @@ errores raros, sale en inglés. Al cambiar uno de esos textos ingleses hay que c
 ```
 
 ## Datos (`data`)
-`uefi`, `secureBoot` (activado: `plan` lo avisa, porque Liminal OS no está firmado), `online`, `ram`, `min` (bytes), `disks` [{`path`,`id`,`model`,`serial`,`size`,`removable`,`table`,`blocked`,
+`uefi`, `secureBoot` (`none`, `off`, `setup`: la placa espera claves nuevas, u `on`: `plan` lo avisa el primero), `canSign` (se puede pedir `secure`: placa en `setup` y `sbctl` en la imagen), `online`, `ram`, `min` (bytes), `disks` [{`path`,`id`,`model`,`serial`,`size`,`removable`,`table`,`blocked`,
 `parts`:[{`path`,`start`,`size`,`fs`,`label`,`os`,`min_size` (0 = no se puede encoger, y `why` dice por qué)}] con los huecos como `{"path":"","fs":"free",…}`}],
 `locales` [{`key`,`name`}], `zones` [{`key`,`lat`,`lon`,`country`}] (`country`: código de dos letras de `zone.tab`), `models`, `layouts` [{`key`,`name`,`variants`:[{`key`,`name`}]}],
 `bootloaders` y `filesystems` (listas de claves, `["limine","systemd-boot","grub"]`, solo con lo posible en ese equipo; los nombres y las
@@ -70,12 +74,31 @@ instalar su controlador de NVIDIA; el 580, de las GTX 750, 900 y 1000, solo est�
 `taken` (nombres que no puede tener el usuario nuevo: los de los usuarios y grupos del sistema).
 
 ## Sucesos de `run`
-`{"step":1,"of":6,"text":"…"}` · `{"percent":37}` (del total) · `{"log":"…"}` · `{"done":true,"warnings":["…"]}` (lo que no ha salido bien
+`{"step":1,"of":6,"text":"…"}` · `{"percent":37}` (del total) · `{"log":"…"}` · `{"done":true,"signed":false,"warnings":["…"]}` (`signed`: la placa ha guardado las claves del equipo; `warnings`: lo que no ha salido bien
 sin impedir la instalación, como los programas que no se han podido descargar) · `{"error":"…","log":"/var/log/liminal-setup.log"}`
 
 Si se ha cifrado, justo antes de `done` llega `{"recovery":"…"}`: la clave de recuperación, en grupos separados por guiones. Solo sale por
 ahí, nunca en `log` ni en el registro, y no se puede volver a pedir. La ventana la enseña una vez y la olvida. Si no se ha podido crear, no llega
 y lo dice un aviso de `warnings`.
+
+## Reparar (`repair`)
+Vuelve a dejar en condiciones de arrancar un sistema ya instalado. Nunca formatea, no toca las particiones ni monta `/home`.
+
+Petición de `look` y de `run`: `{"lang":"es","root":"/dev/vda2","id":"…","password":"","copy":""}`. `root` e `id` son los de `find`; si el
+disco ha cambiado, se niega. `password` es la contraseña del disco o su clave de recuperación, con guiones o sin ellos. `copy`, solo en `run`,
+es la copia a la que volver.
+
+- `systems`: [{`root`,`id`,`size`,`disk`,`model`,`removable`,`locked` (cifrado: no se sabe qué hay dentro),`name`,`computer`,`last` (segundos desde
+  1970; 0 = no se sabe),`busy` (abierto en otro programa),`broken` (no se puede leer),`unfinished` (la instalación no terminó)}]
+- `look`: `computer`, `loader`, `signed` (usa Secure Boot), `problems` [{`key`,`level`: `fault` (impide arrancar) | `note` | `danger` (hay que
+  confirmarlo),`text`}], `steps` (qué se hará), `copies` [{`id`,`time`,`reason`,`packages`}], `suggested` (copia aconsejable o vacío) y
+  `possible` (falso si no hay partición de arranque donde escribir).
+
+`run` rehace siempre todo, aunque `look` no haya visto nada: `fstab` si falta o nombra discos que no están (guarda antes `fstab.antes-de-reparar`), los
+archivos perdidos de los programas principales (de la caché de pacman o de internet), el núcleo, la imagen de inicio con los controladores de
+este equipo, el gestor, su menú si no lleva a este sistema, las firmas y la entrada de la placa. Al final vuelve a mirarlo y falla si queda
+algo mal. Cada archivo se escribe aparte y sustituye entero al anterior: si se corta, basta con repetirlo. Si en `/boot` no cabe todo,
+quita los núcleos de las copias más antiguas, que siguen sirviendo. Un sistema hibernado pierde lo que tenía abierto, y `look` lo avisa.
 
 ## Teclas (`keys <distribución> [variante]`)
 Lo que escribe cada tecla, para dibujar el teclado: `{"AE01":["1","!","|","¡"],…}` (sola, con Mayús, con AltGr y con las dos).
@@ -108,6 +131,13 @@ sistemas arrancan como siempre.
 Al volver a instalar, `/etc/liminal-setup.pendiente` hace que la raíz a medias salga como «Liminal OS (sin terminar)»; al reemplazarla se reutiliza
 la partición de arranque que se creó justo delante. `EFI/liminal/pendiente`, en una compartida, dice que los archivos con nuestros nombres son
 de ese intento y no de otro Linux.
+
+### Arranque seguro (`signing.rs`)
+
+Con `secure`, y ya con el sistema completo y arrancable, `liminal root-secure prepare` crea las claves y firma dentro del sistema nuevo, y
+`liminal root-secure enroll` las guarda en la placa, lo último. Un corte o un fallo dejan un equipo que arranca con Secure Boot desactivado, y un
+aviso en `warnings`. Las claves nunca pasan por el USB ni por el registro. Quien repare un sistema montado llama a `signing::again`: no hace
+nada si ese sistema no firma su arranque.
 
 ### Probar el reinicio en QEMU
 
