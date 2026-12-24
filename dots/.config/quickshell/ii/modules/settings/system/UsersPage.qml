@@ -106,6 +106,8 @@ SettingPage {
         user: root.me
     }
 
+    FingerprintGroup {}
+
     SettingGroup {
         section: "others"
         title: Translation.tr("Other users")

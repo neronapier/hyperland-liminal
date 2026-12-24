@@ -14,6 +14,7 @@ mod bluetooth;
 mod calendar;
 mod displays;
 mod encryption;
+mod fingerprint;
 mod firewall;
 pub mod firmware;
 mod games;
@@ -43,6 +44,7 @@ pub const TABLES: &[&[cli::Command]] = &[
     input::COMMANDS,
     power::COMMANDS,
     users::COMMANDS,
+    fingerprint::COMMANDS,
     locale::COMMANDS,
     apps::COMMANDS,
     storage::COMMANDS,

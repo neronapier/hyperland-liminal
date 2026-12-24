@@ -40,7 +40,7 @@ Singleton {
                     words: Translation.tr("events agenda appointments birthday ics"), entries: [[Translation.tr("Import a calendar"), "file"], [Translation.tr("Export the calendar"), "file"]] },
                 { id: "users", icon: "group", name: Translation.tr("Users"), file: "system/UsersPage.qml",
                     words: Translation.tr("account photo picture administrator login"),
-                    entries: [[Translation.tr("Password"), "me"], [Translation.tr("Enter without a password"), "me"], [Translation.tr("Add a user"), "others"]] },
+                    entries: [[Translation.tr("Password"), "me"], [Translation.tr("Enter without a password"), "me"], [Translation.tr("Fingerprint"), "fingerprint"], [Translation.tr("Add a user"), "others"]] },
                 { id: "language", icon: "language", name: Translation.tr("Language and region"), file: "system/LanguagePage.qml",
                     words: Translation.tr("translation country currency locale"), entries: [[Translation.tr("Language"), "language"], [Translation.tr("Formats"), "language"]] },
                 { id: "apps", icon: "apps", name: Translation.tr("Applications"), file: "system/AppsPage.qml",
