@@ -268,7 +268,11 @@ impl Cx {
             // `new` on a base constructor creates the object now.
             let n = self.frames.len();
             match self.create_this(o, new_target) {
-                Ok(v) => self.stack[at] = v,
+                Ok(v) => {
+                    self.stack[at] = v;
+                    // The initializers have left here the place of the caller.
+                    self.frames[n - 1].pc = u32::MAX;
+                }
                 Err(e) => {
                     self.frames.truncate(n - 1);
                     return Err(e);
