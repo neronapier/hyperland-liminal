@@ -2,10 +2,14 @@
 //! Also the previous kernel, with the usual system.
 use super::{
     copies::{Copy, FOLDER, KERNEL, KERNELS, mount_of, separate_boot},
-    kernel,
+    kernel, secure,
 };
 use crate::util::*;
-use std::{fs, io::Write, path::Path};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
 
 const BEGIN: &str = "# liminal: copias";
 const END: &str = "# liminal: fin de las copias";
@@ -27,7 +31,8 @@ const GRUB_CONFIG: [&str; 2] = ["/boot/grub/grub.cfg", "/boot/grub/liminal-copia
 
 /// Whether there is some menu that is known here.
 pub fn any() -> bool {
-    LIMINE.iter().chain(&GRUB_CONFIG).any(|f| Path::new(f).is_file()) || Path::new(ENTRIES).join("liminal.conf").is_file()
+    let plain = LIMINE.iter().chain(&GRUB_CONFIG).any(|f| Path::new(f).is_file());
+    plain || Path::new(ENTRIES).join("liminal.conf").is_file() || secure::active()
 }
 
 /// Replaces a file that is read when the computer starts: whole, or as it was.
@@ -182,15 +187,19 @@ pub fn write_all(copies: &[Copy], rescue: Option<&str>, grub_dir: &Path, system:
     let kept = kernel::previous();
     let previous = kept.as_ref().map(|p| Entry::previous(p, es));
     let rescue = rescue.map(|i| &shown[i]).or(previous.as_ref().filter(|_| kept.as_ref().is_some_and(|p| p.changing)));
-    for f in LIMINE.iter().map(Path::new).filter(|f| f.is_file()) {
+    // What the boot loader reads is made from these when it has to be signed.
+    let signed = secure::source("limine");
+    let menus = signed.map_or_else(|| LIMINE.iter().map(PathBuf::from).collect(), |f| vec![f]);
+    for f in menus.iter().filter(|f| f.is_file()) {
         let old = fs::read_to_string(f).map_err(|e| fail(f, e))?;
         let new = limine(&old, &shown, &extras, previous.as_ref(), rescue, es);
         if new != old {
             put(f, &new)?;
         }
     }
-    if Path::new(ENTRIES).join("liminal.conf").is_file() {
-        systemd(&shown, &extras, previous.as_ref(), rescue)?;
+    let entries = secure::source("systemd-boot").unwrap_or_else(|| ENTRIES.into());
+    if entries.join("liminal.conf").is_file() {
+        systemd(&entries, &shown, &extras, previous.as_ref(), rescue)?;
     }
     let config = grub_dir.join("grub.cfg");
     if config.is_file() {
@@ -203,7 +212,7 @@ pub fn write_all(copies: &[Copy], rescue: Option<&str>, grub_dir: &Path, system:
             remake_grub(&config)?;
         }
     }
-    Ok(())
+    secure::seal()
 }
 
 /// Without this, GRUB puts first, and starts by itself, the one with the longest name: `vmlinuz-linux-lts`.
@@ -296,17 +305,20 @@ fn limine(old: &str, copies: &[Entry], extras: &[Entry], previous: Option<&Entry
     s + END + "\n"
 }
 
-fn systemd(copies: &[Entry], extras: &[Entry], previous: Option<&Entry>, rescue: Option<&Entry>) -> Res {
+fn systemd(dir: &Path, copies: &[Entry], extras: &[Entry], previous: Option<&Entry>, rescue: Option<&Entry>) -> Res {
     let own = previous.map(|e| ("80".to_owned(), e));
     let extras = extras.iter().map(|e| ("70".to_owned(), e));
     let all: Vec<_> = extras.chain(own).chain(copies.iter().enumerate().map(|(i, e)| (format!("90-{i}"), e))).collect();
     for (key, e) in &all {
         let [kernel, image] = e.paths();
         let text = format!("title {}\nsort-key {key}\nlinux {kernel}\ninitrd {image}\noptions {}\n", e.title, e.options);
-        let file = Path::new(ENTRIES).join(format!("{}.conf", e.id));
+        let file = dir.join(format!("{}.conf", e.id));
         if !fs::read_to_string(&file).is_ok_and(|old| old == text) {
             put(&file, &text)?;
         }
+    }
+    if dir != Path::new(ENTRIES) {
+        secure::seal_entries()?;
     }
     let old = fs::read_to_string(LOADER).unwrap_or_default();
     let new = prefer(&old, "default", rescue.map(|e| format!("{}.conf", e.id)).as_deref(), ' ');
@@ -314,7 +326,7 @@ fn systemd(copies: &[Entry], extras: &[Entry], previous: Option<&Entry>, rescue:
         put(Path::new(LOADER), &new)?;
     }
     // Once the menu does not choose them.
-    for f in fs::read_dir(ENTRIES).into_iter().flatten().flatten() {
+    for f in fs::read_dir(dir).into_iter().flatten().flatten() {
         let n = f.file_name().to_string_lossy().into_owned();
         let ours = ["liminal-copia-", "liminal-nucleo-", "liminal-anterior."].iter().any(|p| n.starts_with(p));
         if ours && !all.iter().any(|(_, e)| n.strip_suffix(".conf") == Some(&e.id)) {
