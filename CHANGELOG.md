@@ -225,6 +225,8 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - Liminal Browser tiene controles propios para fechas, horas, colores y deslizadores, con ratón y con teclado.
 - Las animaciones que las webs hacen con programas se ven en Liminal Browser.
 - Más webs se ven completas en Liminal Browser: hojas de estilo adelantadas, iconos guardados aparte, foros Discourse y tablas con cabeceras fijas.
+- «Reparar un sistema», en el USB de instalación: si tu Liminal OS no arranca, dice qué le pasa y lo arregla con unos clics, también con el disco cifrado, después de cambiar la placa o volviendo a una copia anterior. No formatea nada ni toca tus archivos.
+- Si una instalación o una reparación falla, el registro se guarda en una memoria USB con un botón, sin tu nombre, contraseñas ni direcciones. Antes se perdía al apagar el equipo.
 
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 
