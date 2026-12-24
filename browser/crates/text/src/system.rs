@@ -623,7 +623,11 @@ fn read_preferences(xml: &str, out: &mut HashMap<String, Vec<String>>) {
             let text = text.to_lowercase();
             if within("prefer") || within("edit") {
                 list.push(text);
-            } else if top == "family" || within("test") {
+            } else if inside.ends_with(&["alias", "family"]) {
+                name = text;
+            } else if within("test") {
+                // With several, or if it asks for the opposite, it is not a mere substitution.
+                skip |= !name.is_empty();
                 name = text;
             }
         }
@@ -649,7 +653,8 @@ fn read_preferences(xml: &str, out: &mut HashMap<String, Vec<String>>) {
             let word = tag.split_whitespace().next().unwrap_or_default();
             // Conditions on something other than the family are for special cases.
             let other = |k: &str| tag.contains("name=") && !tag.contains(&format!("name=\"{k}\""));
-            if (word == "test" || word == "edit") && other("family")
+            if (word == "test" || word == "edit")
+                && (other("family") || tag.contains("not_eq") || tag.contains("append"))
                 || word == "match" && tag.contains("target=\"font\"")
             {
                 skip = true;
@@ -809,14 +814,18 @@ mod tests {
             <match target="pattern"><test name="family"><string>system-ui</string></test>
               <edit name="family" mode="prepend"><string>Tres</string></edit></match>
             <match target="font"><test name="family"><string>uno</string></test>
-              <edit name="rgba" mode="assign"><const>none</const></edit></match></fontconfig>"#,
+              <edit name="rgba" mode="assign"><const>none</const></edit></match>
+            <alias><family>dos</family><default><family>serif</family></default><prefer><family>x</family></prefer></alias>
+            <match><test compare="not_eq" name="family"><string>serif</string></test>
+              <edit name="family" mode="append_last"><string>y</string></edit></match></fontconfig>"#,
             &mut p,
         );
         assert_eq!(p["serif"], ["uno", "dos"]);
         assert_eq!(p["system-ui"], ["tres"]);
-        assert_eq!(p.len(), 2);
+        assert_eq!(p["dos"], ["x"]);
+        assert_eq!(p.len(), 3);
         read_preferences("<alias><family>a</family", &mut p);
         read_preferences("</alias></x><<>>", &mut p);
-        assert_eq!(p.len(), 2);
+        assert_eq!(p.len(), 3);
     }
 }

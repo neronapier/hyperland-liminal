@@ -221,12 +221,7 @@ impl Selection {
                     unicode_script::Script::Common | unicode_script::Script::Inherited
                 );
                 let end = i + g.len();
-                let face = match pieces.last() {
-                    // A space or a sign stays with the font it is next to, if it has it.
-                    Some(l) if common && c == ' ' && l.1.has(' ') => Some(l.1.clone()),
-                    _ => self.face_for(g),
-                };
-                let Some(face) = face else {
+                let Some(face) = self.face_for(g) else {
                     match pieces.last_mut() {
                         Some(l) => l.0.end = end,
                         None => waiting = end,
