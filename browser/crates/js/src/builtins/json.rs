@@ -6,9 +6,17 @@ use crate::text::{Builder, Text, push_code_point};
 impl Cx {
     pub(crate) fn init_json(&mut self) {
         let j = self.namespace("JSON");
-        self.methods(j, &[("parse", 2, parse), ("stringify", 3, stringify), ("rawJSON", 1, raw), ("isRawJSON", 1, |cx, a| {
-            Ok(matches!(cx.kind_of(a.get(0)), Kind::RawJson).into())
-        })]);
+        self.methods(
+            j,
+            &[
+                ("parse", 2, parse),
+                ("stringify", 3, stringify),
+                ("rawJSON", 1, raw),
+                ("isRawJSON", 1, |cx, a| {
+                    Ok(matches!(cx.kind_of(a.get(0)), Kind::RawJson).into())
+                }),
+            ],
+        );
     }
     /// `JSON.parse` for the host. Fails with a `SyntaxError`.
     pub fn parse_json(&mut self, text: &str) -> JsResult {
@@ -17,10 +25,7 @@ impl Cx {
     /// `JSON.stringify` for the host; nothing if the value has no JSON, as a function.
     pub fn stringify_json(&mut self, v: Value) -> JsResult<Option<String>> {
         let r = write_json(self, v, Value::UNDEFINED, Value::UNDEFINED)?;
-        Ok(match r.as_string() {
-            Some(s) => Some(self.text(s).to_string()),
-            None => None,
-        })
+        Ok(r.as_string().map(|s| self.text(s).to_string()))
     }
     fn parse_json_text(&mut self, t: &Text, spans: bool) -> JsResult<(Value, Span)> {
         let ascii;
@@ -28,11 +33,23 @@ impl Cx {
         match t {
             Text::L(s) => {
                 ascii = s.clone();
-                Parser { t: &ascii[..], i: 0, spans, stack: vec![] }.run(self)
+                Parser {
+                    t: &ascii[..],
+                    i: 0,
+                    spans,
+                    stack: vec![],
+                }
+                .run(self)
             }
             Text::U(s) => {
                 units = s.clone();
-                Parser { t: &units[..], i: 0, spans, stack: vec![] }.run(self)
+                Parser {
+                    t: &units[..],
+                    i: 0,
+                    spans,
+                    stack: vec![],
+                }
+                .run(self)
             }
         }
     }
@@ -105,27 +122,41 @@ impl<T: Unit> Parser<'_, T> {
                 0x7B => {
                     self.i += 1;
                     let o = cx.new_object();
-                    self.stack.push(Open { o, is_array: false, key: PropKey::Index(0), span });
+                    self.stack.push(Open {
+                        o,
+                        is_array: false,
+                        key: PropKey::Index(0),
+                        span,
+                    });
                     self.space();
                     if self.peek() != 0x7D {
                         self.key(cx)?;
                         continue;
                     }
                     self.i += 1;
-                    let Some(open) = self.stack.pop() else { return self.fail(cx) };
+                    let Some(open) = self.stack.pop() else {
+                        return self.fail(cx);
+                    };
                     span = open.span;
                     open.o.into()
                 }
                 0x5B => {
                     self.i += 1;
                     let o = cx.new_array(vec![]);
-                    self.stack.push(Open { o, is_array: true, key: PropKey::Index(0), span });
+                    self.stack.push(Open {
+                        o,
+                        is_array: true,
+                        key: PropKey::Index(0),
+                        span,
+                    });
                     self.space();
                     if self.peek() != 0x5D {
                         continue;
                     }
                     self.i += 1;
-                    let Some(open) = self.stack.pop() else { return self.fail(cx) };
+                    let Some(open) = self.stack.pop() else {
+                        return self.fail(cx);
+                    };
                     span = open.span;
                     open.o.into()
                 }
@@ -185,7 +216,9 @@ impl<T: Unit> Parser<'_, T> {
                     _ => return self.fail(cx),
                 }
                 self.i += 1;
-                let Some(open) = self.stack.pop() else { return self.fail(cx) };
+                let Some(open) = self.stack.pop() else {
+                    return self.fail(cx);
+                };
                 v = open.o.into();
                 span = open.span;
                 span.value = v;
@@ -269,12 +302,17 @@ impl<T: Unit> Parser<'_, T> {
         let text = &self.t[start..self.i];
         if simple {
             let neg = text[0].into() == 0x2D;
-            let n = text[neg as usize..].iter().fold(0i32, |n, &c| n * 10 + (c.into() as i32 - 48));
+            let n = text[neg as usize..]
+                .iter()
+                .fold(0i32, |n, &c| n * 10 + (c.into() as i32 - 48));
             if n != 0 || !neg {
                 return Ok(Value::int(if neg { -n } else { n }));
             }
         }
-        let s: String = text.iter().filter_map(|&c| char::from_u32(c.into())).collect();
+        let s: String = text
+            .iter()
+            .filter_map(|&c| char::from_u32(c.into()))
+            .collect();
         Ok(Value::number(s.parse().unwrap_or(f64::NAN)))
     }
     fn string(&mut self, cx: &mut Cx) -> JsResult<Text> {
@@ -300,7 +338,10 @@ impl<T: Unit> Parser<'_, T> {
                 }
             }
         }
-        let mut out: Vec<u16> = self.t[start..self.i].iter().map(|&c| c.into() as u16).collect();
+        let mut out: Vec<u16> = self.t[start..self.i]
+            .iter()
+            .map(|&c| c.into() as u16)
+            .collect();
         loop {
             let c = self.peek();
             match c {
@@ -321,7 +362,9 @@ impl<T: Unit> Parser<'_, T> {
                             let mut v = 0;
                             for _ in 0..4 {
                                 self.i += 1;
-                                let Some(d) = char::from_u32(self.peek()).and_then(|c| c.to_digit(16)) else {
+                                let Some(d) =
+                                    char::from_u32(self.peek()).and_then(|c| c.to_digit(16))
+                                else {
                                     return self.fail(cx);
                                 };
                                 v = v * 16 + d;
@@ -356,7 +399,14 @@ fn parse(cx: &mut Cx, a: &Args) -> JsResult {
     cx.put_raw(root, key, v, WEC);
     revive_at(cx, root, key, f, Some(&span), &t)
 }
-fn revive_at(cx: &mut Cx, holder: Object, key: PropKey, f: Value, span: Option<&Span>, t: &Text) -> JsResult {
+fn revive_at(
+    cx: &mut Cx,
+    holder: Object,
+    key: PropKey,
+    f: Value,
+    span: Option<&Span>,
+    t: &Text,
+) -> JsResult {
     cx.check_stack()?;
     cx.poll()?;
     let v = cx.get(holder, key)?;
@@ -371,7 +421,9 @@ fn revive_at(cx: &mut Cx, holder: Object, key: PropKey, f: Value, span: Option<&
             let mut keys = vec![];
             for k in cx.own_keys(o)? {
                 if !matches!(k, PropKey::Sym(_))
-                    && cx.get_own_property(o, k)?.is_some_and(|d| d.enumerable == Some(true))
+                    && cx
+                        .get_own_property(o, k)?
+                        .is_some_and(|d| d.enumerable == Some(true))
                 {
                     keys.push(k);
                 }
@@ -480,7 +532,13 @@ impl Writer {
         }
     }
     /// False if the value has no JSON.
-    fn value(&mut self, cx: &mut Cx, holder: Option<Object>, key: PropKey, mut v: Value) -> JsResult<bool> {
+    fn value(
+        &mut self,
+        cx: &mut Cx,
+        holder: Option<Object>,
+        key: PropKey,
+        mut v: Value,
+    ) -> JsResult<bool> {
         if self.out.len() > cx.max_string() {
             return Err(cx.range_error("Invalid string length"));
         }
@@ -529,7 +587,11 @@ impl Writer {
         } else if let Some(i) = v.as_int() {
             self.ascii(i.to_string().as_bytes());
         } else if let Some(f) = v.as_number() {
-            let s = if f.is_finite() { crate::convert::number_to_string(f) } else { "null".into() };
+            let s = if f.is_finite() {
+                crate::convert::number_to_string(f)
+            } else {
+                "null".into()
+            };
             self.ascii(s.as_bytes());
         } else if let Some(b) = v.as_bool() {
             self.ascii(if b { b"true" } else { b"false" });
@@ -630,7 +692,13 @@ impl Writer {
         Ok(())
     }
     fn new() -> Writer {
-        Writer { out: Builder::default(), gap: "".into(), replacer: Value::UNDEFINED, only: None, stack: vec![] }
+        Writer {
+            out: Builder::default(),
+            gap: "".into(),
+            replacer: Value::UNDEFINED,
+            only: None,
+            stack: vec![],
+        }
     }
 }
 fn write_json(cx: &mut Cx, v: Value, replacer: Value, space: Value) -> JsResult {

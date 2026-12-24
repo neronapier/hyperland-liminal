@@ -16,7 +16,14 @@ pub(crate) struct Options {
 }
 impl Options {
     fn usual(loc: Loc) -> Options {
-        Options { loc, search: false, sensitivity: "variant", no_punctuation: false, numeric: false, case_first: "false" }
+        Options {
+            loc,
+            search: false,
+            sensitivity: "variant",
+            no_punctuation: false,
+            numeric: false,
+            case_first: "false",
+        }
     }
 }
 /// Spaces and punctuation go before digits, and those before letters.
@@ -79,7 +86,11 @@ fn compare(a: &Text, b: &Text, o: &Options) -> Ordering {
         out
     };
     // Where each mark is matters as much as which one it is.
-    let marks = |v: &[char]| -> Vec<char> { v.iter().map(|&c| if is_combining_mark(c) { c } else { '\0' }).collect() };
+    let marks = |v: &[char]| -> Vec<char> {
+        v.iter()
+            .map(|&c| if is_combining_mark(c) { c } else { '\0' })
+            .collect()
+    };
     let upper = o.case_first == "upper";
     let case = |v: &[char]| -> Vec<bool> { v.iter().map(|c| c.is_uppercase() != upper).collect() };
     let mut r = base(&a).cmp(&base(&b));
@@ -115,26 +126,40 @@ fn read(cx: &mut Cx, locales: Value, options: Value) -> JsResult<Options> {
         Some("false") => Some(false),
         _ => None,
     };
-    let asked_first = c.loc.word("kf").and_then(|w| ["upper", "lower", "false"].into_iter().find(|x| *x == w));
+    let asked_first = c
+        .loc
+        .word("kf")
+        .and_then(|w| ["upper", "lower", "false"].into_iter().find(|x| *x == w));
     c.numeric = numeric.or(asked).unwrap_or(false);
     c.case_first = first.or(asked_first).unwrap_or("false");
-    let kn = asked.filter(|a| numeric.is_none_or(|n| n == *a)).map(|a| if a { "" } else { "false" });
+    let kn = asked
+        .filter(|a| numeric.is_none_or(|n| n == *a))
+        .map(|a| if a { "" } else { "false" });
     let kf = asked_first.filter(|a| first.is_none_or(|f| f == *a));
-    c.loc.keep(&[("kn", kn.unwrap_or("-")), ("kf", kf.unwrap_or("-"))]);
+    c.loc
+        .keep(&[("kn", kn.unwrap_or("-")), ("kf", kf.unwrap_or("-"))]);
     c.sensitivity = cx.choose(o, "sensitivity", &["variant", "base", "accent", "case"])?;
     c.no_punctuation = cx.option_bool(o, "ignorePunctuation")?.unwrap_or(false);
     Ok(c)
 }
 pub(super) fn init(cx: &mut Cx, intl: Object) {
-    cx.intl_class(intl, "Collator", 0, |cx, a| {
-        let made = cx.create(a, Intr::CollatorProto, Kind::Ordinary)?;
-        let c = read(cx, a.get(0), a.get(1))?;
-        cx.intl_fill(made, What::Collator(Box::new(c)));
-        Ok(made.into())
-    }, Intr::CollatorProto);
+    cx.intl_class(
+        intl,
+        "Collator",
+        0,
+        |cx, a| {
+            let made = cx.create(a, Intr::CollatorProto, Kind::Ordinary)?;
+            let c = read(cx, a.get(0), a.get(1))?;
+            cx.intl_fill(made, What::Collator(Box::new(c)));
+            Ok(made.into())
+        },
+        Intr::CollatorProto,
+    );
     let p = cx.intr(Intr::CollatorProto);
-    cx.accessor(p, "compare", |cx, a| {
-        match (a.this.as_object(), cx.intl_data(a.this)) {
+    cx.accessor(
+        p,
+        "compare",
+        |cx, a| match (a.this.as_object(), cx.intl_data(a.this)) {
             (Some(o), Some(What::Collator(_))) => Ok(cx.intl_bound(o, 2, |cx, a| {
                 let x = cx.to_text(a.get(0))?;
                 let y = cx.to_text(a.get(1))?;
@@ -146,8 +171,9 @@ pub(super) fn init(cx: &mut Cx, intl: Object) {
                 }))
             })),
             _ => Err(cx.wrong_this(a, "Intl.Collator")),
-        }
-    }, None);
+        },
+        None,
+    );
     cx.method(p, "resolvedOptions", 0, |cx, a| {
         let c = match cx.intl_data(a.this) {
             Some(What::Collator(c)) => (**c).clone(),
@@ -155,7 +181,10 @@ pub(super) fn init(cx: &mut Cx, intl: Object) {
         };
         let v = [
             ("locale", cx.str_value(&c.loc.tag)),
-            ("usage", cx.str_value(if c.search { "search" } else { "sort" })),
+            (
+                "usage",
+                cx.str_value(if c.search { "search" } else { "sort" }),
+            ),
             ("sensitivity", cx.str_value(c.sensitivity)),
             ("ignorePunctuation", c.no_punctuation.into()),
             ("collation", cx.str_value("default")),

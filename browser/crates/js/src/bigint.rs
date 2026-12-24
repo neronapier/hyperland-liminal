@@ -8,7 +8,7 @@ pub struct BigInt {
 }
 
 /// Past this many bits operations fail with a RangeError: a page must not freeze the browser with one product.
-pub const MAX_BITS: usize = 1 << 24;
+pub const MAX_BITS: usize = 1 << 22;
 
 fn trim(v: &mut Vec<u64>) {
     while v.last() == Some(&0) {
@@ -225,7 +225,7 @@ impl BigInt {
             let cut = bits - 64;
             let mut top = shr_mag(&self.mag, cut)[0];
             let lost = self.mag[..cut / 64].iter().any(|&x| x != 0)
-                || cut % 64 != 0 && self.mag[cut / 64] << (64 - cut % 64) != 0;
+                || !cut.is_multiple_of(64) && self.mag[cut / 64] << (64 - cut % 64) != 0;
             // The lowest bit is far below the rounding point: it only breaks ties.
             top |= lost as u64;
             top as f64 * 2f64.powi(cut as i32)
@@ -407,7 +407,7 @@ impl BigInt {
         let k = n.mag[0] as usize;
         let r = BigInt::new(self.neg, shr_mag(&self.mag, k));
         let lost = self.mag[..k / 64].iter().any(|&x| x != 0)
-            || k % 64 != 0 && self.mag[k / 64] << (64 - k % 64) != 0;
+            || !k.is_multiple_of(64) && self.mag[k / 64] << (64 - k % 64) != 0;
         Some(if self.neg && lost { r.add(&floor) } else { r })
     }
     /// Two's complement in `n` limbs.
@@ -460,11 +460,11 @@ impl BigInt {
         let n = bits.div_ceil(64);
         let mut v = self.twos(n.max(self.mag.len()));
         v.truncate(n);
-        if bits % 64 != 0 {
+        if !bits.is_multiple_of(64) {
             v[n - 1] &= (1 << (bits % 64)) - 1;
         }
         let neg = signed && v[(bits - 1) / 64] >> ((bits - 1) % 64) & 1 == 1;
-        if neg && bits % 64 != 0 {
+        if neg && !bits.is_multiple_of(64) {
             v[n - 1] |= !0 << (bits % 64);
         }
         Some(BigInt::from_twos(v, neg))

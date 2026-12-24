@@ -380,7 +380,11 @@ impl Cell for Pair {
 #[derive(Default)]
 pub struct Tracer {
     values: Vec<Value>,
-    pub(crate) codes: Vec<Rc<crate::bytecode::FuncProto>>,
+    pub(crate) codes: Vec<Rc<crate::bytecode::Code>>,
+    /// Bytes of the code that is still in use.
+    pub(crate) extra: usize,
+    /// Functions that nobody has called yet.
+    pub(crate) infos: Vec<Rc<crate::bytecode::FuncInfo>>,
     pub(crate) realms: Vec<u32>,
     /// What the weak maps keep for keys that nobody has reached yet.
     pub(crate) waiting: FxMap<Value, Vec<Value>>,
@@ -406,8 +410,14 @@ impl Tracer {
     pub fn object(&mut self, o: Object) {
         self.values.push(o.into());
     }
-    pub(crate) fn code(&mut self, c: &Rc<crate::bytecode::FuncProto>) {
+    pub(crate) fn code(&mut self, c: &Rc<crate::bytecode::Code>) {
         self.codes.push(c.clone());
+    }
+    pub(crate) fn func(&mut self, f: &crate::bytecode::FuncProto) {
+        match f.code.get() {
+            Some(c) => self.codes.push(c.clone()),
+            None => self.infos.push(f.info.clone()),
+        }
     }
 }
 
@@ -829,7 +839,8 @@ impl Heap {
             }
         }
     }
-    pub fn sweep(&mut self) {
+    /// `extra`: what is alive outside the arenas.
+    pub fn sweep(&mut self, extra: usize) {
         let marked =
             |a: &Arena<Object, ObjCell>, o: Option<Object>| o.is_none_or(|o| a.is_marked(o));
         // The empty shape without prototype is what vacant cells point to.
@@ -869,8 +880,8 @@ impl Heap {
             + self.tables.sweep()
             + self.envs.sweep()
             + self.pairs.sweep();
-        self.bytes = bytes;
-        self.threshold = (bytes * 2).max(FIRST_THRESHOLD);
+        self.bytes = bytes + extra;
+        self.threshold = (self.bytes * 2).max(FIRST_THRESHOLD);
         self.epoch += 1;
         self.collections += 1;
     }

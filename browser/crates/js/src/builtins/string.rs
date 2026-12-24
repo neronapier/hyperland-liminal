@@ -11,7 +11,14 @@ impl Cx {
         self.om(p).kind = Kind::Primitive(atom::empty.into());
         self.om(p).flags |= EXOTIC;
         let c = self.constructor("String", 1, string, Intr::StringProto);
-        self.methods(c, &[("fromCharCode", 1, from_char_code), ("fromCodePoint", 1, from_code_point), ("raw", 1, raw)]);
+        self.methods(
+            c,
+            &[
+                ("fromCharCode", 1, from_char_code),
+                ("fromCodePoint", 1, from_code_point),
+                ("raw", 1, raw),
+            ],
+        );
         self.methods(
             p,
             &[
@@ -29,19 +36,25 @@ impl Cx {
                 ("charCodeAt", 1, |cx, a| {
                     if let (Some(s), Some(i)) = (a.this.as_string(), a.get(0).as_int()) {
                         // Without copying the text, not even its count.
-                        return Ok(match usize::try_from(i).ok().and_then(|i| cx.heap.text(s).get(i)) {
-                            Some(c) => Value::int(c as i32),
-                            None => Value::double(f64::NAN),
-                        });
+                        return Ok(
+                            match usize::try_from(i).ok().and_then(|i| cx.heap.text(s).get(i)) {
+                                Some(c) => Value::int(c as i32),
+                                None => Value::double(f64::NAN),
+                            },
+                        );
                     }
                     let t = this_text(cx, a)?;
                     let i = cx.to_integer(a.get(0))?;
-                    Ok(position(&t, i).map_or(Value::double(f64::NAN), |i| Value::int(t.at(i) as i32)))
+                    Ok(position(&t, i)
+                        .map_or(Value::double(f64::NAN), |i| Value::int(t.at(i) as i32)))
                 }),
                 ("codePointAt", 1, |cx, a| {
                     let t = this_text(cx, a)?;
                     let i = cx.to_integer(a.get(0))?;
-                    Ok(position(&t, i).map_or(Value::UNDEFINED, |i| Value::from(t.code_point(i).0)))
+                    Ok(
+                        position(&t, i)
+                            .map_or(Value::UNDEFINED, |i| Value::from(t.code_point(i).0)),
+                    )
                 }),
                 ("concat", 1, |cx, a| {
                     let mut s = this_string(cx, a)?;
@@ -54,7 +67,11 @@ impl Cx {
                 }),
                 ("endsWith", 1, |cx, a| {
                     let (t, x) = with_text(cx, a)?;
-                    let end = if a.get(1).is_undefined() { t.len() as f64 } else { cx.to_integer(a.get(1))? };
+                    let end = if a.get(1).is_undefined() {
+                        t.len() as f64
+                    } else {
+                        cx.to_integer(a.get(1))?
+                    };
                     let end = end.clamp(0.0, t.len() as f64) as usize;
                     Ok((x.len() <= end && t.starts_at(&x, end - x.len())).into())
                 }),
@@ -78,8 +95,14 @@ impl Cx {
                     let t = this_text(cx, a)?;
                     let x = cx.to_text(a.get(0))?;
                     let n = cx.to_number(a.get(1))?;
-                    let Some(max) = t.len().checked_sub(x.len()) else { return Ok(Value::int(-1)) };
-                    let from = if n.is_nan() { max } else { n.trunc().clamp(0.0, max as f64) as usize };
+                    let Some(max) = t.len().checked_sub(x.len()) else {
+                        return Ok(Value::int(-1));
+                    };
+                    let from = if n.is_nan() {
+                        max
+                    } else {
+                        n.trunc().clamp(0.0, max as f64) as usize
+                    };
                     for i in (0..=from).rev() {
                         cx.poll()?;
                         if t.starts_at(&x, i) {
@@ -98,7 +121,13 @@ impl Cx {
                         return Ok(cx.text_value(t));
                     }
                     let mut out = Builder::default();
-                    t.code_points().for_each(|c| out.code_point(if (0xD800..0xE000).contains(&c) { 0xFFFD } else { c }));
+                    t.code_points().for_each(|c| {
+                        out.code_point(if (0xD800..0xE000).contains(&c) {
+                            0xFFFD
+                        } else {
+                            c
+                        })
+                    });
                     Ok(cx.text_value(out.finish()))
                 }),
                 ("localeCompare", 1, |cx, a| {
@@ -132,19 +161,31 @@ impl Cx {
                     let t = this_text(cx, a)?;
                     let n = t.len() as f64;
                     let from = cx.to_integer(a.get(0))?.clamp(0.0, n) as usize;
-                    let to = if a.get(1).is_undefined() { n } else { cx.to_integer(a.get(1))?.clamp(0.0, n) } as usize;
+                    let to = if a.get(1).is_undefined() {
+                        n
+                    } else {
+                        cx.to_integer(a.get(1))?.clamp(0.0, n)
+                    } as usize;
                     Ok(cx.text_value(t.slice(from.min(to), from.max(to))))
                 }),
                 ("substr", 2, |cx, a| {
                     let t = this_text(cx, a)?;
                     let n = t.len() as u64;
                     let from = cx.to_relative(a.get(0), n, 0)?;
-                    let len = if a.get(1).is_undefined() { n as f64 } else { cx.to_integer(a.get(1))? };
+                    let len = if a.get(1).is_undefined() {
+                        n as f64
+                    } else {
+                        cx.to_integer(a.get(1))?
+                    };
                     let to = (from as f64 + len.clamp(0.0, n as f64)).min(n as f64) as usize;
                     Ok(cx.text_value(t.slice(from as usize, to)))
                 }),
-                ("toLowerCase", 0, |cx, a| this_string(cx, a).and_then(|s| change_case(cx, s, false))),
-                ("toUpperCase", 0, |cx, a| this_string(cx, a).and_then(|s| change_case(cx, s, true))),
+                ("toLowerCase", 0, |cx, a| {
+                    this_string(cx, a).and_then(|s| change_case(cx, s, false))
+                }),
+                ("toUpperCase", 0, |cx, a| {
+                    this_string(cx, a).and_then(|s| change_case(cx, s, true))
+                }),
                 ("toLocaleLowerCase", 0, |cx, a| locale_case(cx, a, false)),
                 ("toLocaleUpperCase", 0, |cx, a| locale_case(cx, a, true)),
                 ("toString", 0, |cx, a| this_primitive(cx, a).map(Into::into)),
@@ -157,11 +198,15 @@ impl Cx {
             ],
         );
         for (name, old, f) in [
-            ("trimStart", "trimLeft", (|cx, a| {
-                let t = this_text(cx, a)?;
-                let (i, j) = trim(&t, true, false);
-                Ok(cx.text_value(t.slice(i, j)))
-            }) as NativeFn),
+            (
+                "trimStart",
+                "trimLeft",
+                (|cx, a| {
+                    let t = this_text(cx, a)?;
+                    let (i, j) = trim(&t, true, false);
+                    Ok(cx.text_value(t.slice(i, j)))
+                }) as NativeFn,
+            ),
             ("trimEnd", "trimRight", |cx, a| {
                 let t = this_text(cx, a)?;
                 let (i, j) = trim(&t, false, true);
@@ -174,7 +219,9 @@ impl Cx {
         }
         let f = self.method(p, "@@iterator", 0, |cx, a| {
             let s = this_string(cx, a)?;
-            Ok(cx.new_iter(IterKind::String, IterItem::Values, s.into()).into())
+            Ok(cx
+                .new_iter(IterKind::String, IterItem::Values, s.into())
+                .into())
         });
         self.set_intr(Intr::StringIterator, f);
         macro_rules! html {
@@ -300,7 +347,9 @@ fn need_global(cx: &mut Cx, v: Value, name: &str) -> JsResult<()> {
     if f.units().any(|c| c == b'g' as u16) {
         return Ok(());
     }
-    Err(cx.type_error(format!("String.prototype.{name} called with a non-global RegExp argument")))
+    Err(cx.type_error(format!(
+        "String.prototype.{name} called with a non-global RegExp argument"
+    )))
 }
 /// What methods that take a regular expression do: to ask it, or to make one.
 fn by_symbol(cx: &mut Cx, a: &Args, s: Symbol, flags: Option<&str>) -> JsResult {
@@ -323,7 +372,11 @@ fn by_symbol(cx: &mut Cx, a: &Args, s: Symbol, flags: Option<&str>) -> JsResult 
 }
 fn normalize(cx: &mut Cx, a: &Args) -> JsResult {
     let t = this_text(cx, a)?;
-    let form = if a.get(0).is_undefined() { "NFC".to_string() } else { cx.to_rust_string(a.get(0))? };
+    let form = if a.get(0).is_undefined() {
+        "NFC".to_string()
+    } else {
+        cx.to_rust_string(a.get(0))?
+    };
     if !["NFC", "NFD", "NFKC", "NFKD"].contains(&form.as_str()) {
         return Err(cx.range_error("The normalization form should be one of NFC, NFD, NFKC, NFKD"));
     }
@@ -376,7 +429,9 @@ fn locale_case(cx: &mut Cx, a: &Args, up: bool) -> JsResult {
             (0x130, false) => out.push(0x69),
             (0x49, false) => {
                 let mut rest = (i + 1..t.len()).map(|j| t.at(j));
-                let dot = rest.find(|c| !(0x316..0x334).contains(c) && !(0xD800..0xE000).contains(c)) == Some(0x307);
+                let dot = rest
+                    .find(|c| !(0x316..0x334).contains(c) && !(0xD800..0xE000).contains(c))
+                    == Some(0x307);
                 out.push(if dot { 0x69 } else { 0x131 });
                 open = dot;
                 continue;
@@ -396,17 +451,31 @@ fn change_case(cx: &mut Cx, s: Str, up: bool) -> JsResult {
     if let Text::L(b) = &t
         && b.is_ascii()
     {
-        let there = |c: &u8| if up { c.is_ascii_lowercase() } else { c.is_ascii_uppercase() };
+        let there = |c: &u8| {
+            if up {
+                c.is_ascii_lowercase()
+            } else {
+                c.is_ascii_uppercase()
+            }
+        };
         if !b.iter().any(there) {
             return Ok(s.into());
         }
-        let b = if up { b.to_ascii_uppercase() } else { b.to_ascii_lowercase() };
+        let b = if up {
+            b.to_ascii_uppercase()
+        } else {
+            b.to_ascii_lowercase()
+        };
         return Ok(cx.text_value(Text::L(b.into())));
     }
     cx.reserve(t.len() * 8)?;
     let mut out = Builder::default();
     by_pieces(&t, &mut out, |s, out| {
-        let r = if up { s.to_uppercase() } else { s.to_lowercase() };
+        let r = if up {
+            s.to_uppercase()
+        } else {
+            s.to_lowercase()
+        };
         r.chars().for_each(|c| out.code_point(c as u32));
     });
     Ok(cx.text_value(out.finish()))
@@ -425,7 +494,11 @@ fn pad(cx: &mut Cx, a: &Args, start: bool) -> JsResult {
     if n <= t.len() as u64 {
         return Ok(s.into());
     }
-    let x = if a.get(1).is_undefined() { " ".into() } else { cx.to_text(a.get(1))? };
+    let x = if a.get(1).is_undefined() {
+        " ".into()
+    } else {
+        cx.to_text(a.get(1))?
+    };
     if x.is_empty() {
         return Ok(s.into());
     }
@@ -499,13 +572,23 @@ fn replace(cx: &mut Cx, a: &Args, all: bool) -> JsResult {
             out.text(&cx.to_text(r)?);
             cx.tmp.truncate(n);
         } else {
-            let m = Match { text: &t, from: i, to: next, groups: &[], named: Value::UNDEFINED };
+            let m = Match {
+                text: &t,
+                from: i,
+                to: next,
+                groups: &[],
+                named: Value::UNDEFINED,
+            };
             substitute(cx, &mut out, &m, &with)?;
         }
         if out.len() > cx.max_string() {
             return Err(cx.range_error("Invalid string length"));
         }
-        at = if all { t.index_of(&xt, i + xt.len().max(1)) } else { None };
+        at = if all {
+            t.index_of(&xt, i + xt.len().max(1))
+        } else {
+            None
+        };
     }
     out.part(&t, next, t.len());
     Ok(cx.text_value(out.finish()))
@@ -522,7 +605,11 @@ fn split(cx: &mut Cx, a: &Args) -> JsResult {
     }
     let s = this_string(cx, a)?;
     let t = cx.text(s);
-    let limit = if a.get(1).is_undefined() { u32::MAX } else { cx.to_uint32(a.get(1))? } as usize;
+    let limit = if a.get(1).is_undefined() {
+        u32::MAX
+    } else {
+        cx.to_uint32(a.get(1))?
+    } as usize;
     let sep = cx.to_text(x)?;
     if limit == 0 {
         return Ok(cx.new_array(vec![]).into());
@@ -561,7 +648,11 @@ fn html(cx: &mut Cx, a: &Args, tag: &str, attr: &str) -> JsResult {
         let v = cx.to_text(a.get(0))?;
         out.ascii(format!(" {attr}=\"").as_bytes());
         for c in v.units() {
-            if c == b'"' as u16 { out.ascii(b"&quot;") } else { out.unit(c) }
+            if c == b'"' as u16 {
+                out.ascii(b"&quot;")
+            } else {
+                out.unit(c)
+            }
         }
         out.ascii(b"\"");
     }

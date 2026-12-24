@@ -26,7 +26,13 @@ impl Loc {
             .words
             .iter()
             .filter(|(k, v)| list.iter().any(|x| x == &(k.as_str(), v.as_str())))
-            .map(|(k, v)| if v.is_empty() { format!("-{k}") } else { format!("-{k}-{v}") })
+            .map(|(k, v)| {
+                if v.is_empty() {
+                    format!("-{k}")
+                } else {
+                    format!("-{k}-{v}")
+                }
+            })
             .collect();
         if !kept.is_empty() {
             self.tag += "-u";
@@ -72,7 +78,10 @@ impl Tag {
         }
         let low = text.to_ascii_lowercase();
         let parts: Vec<&str> = low.split('-').collect();
-        if parts.iter().any(|p| p.is_empty() || p.len() > 8 || !p.bytes().all(|b| b.is_ascii_alphanumeric())) {
+        if parts
+            .iter()
+            .any(|p| p.is_empty() || p.len() > 8 || !p.bytes().all(|b| b.is_ascii_alphanumeric()))
+        {
             return None;
         }
         let mut t = Tag::default();
@@ -129,7 +138,9 @@ impl Tag {
                     }
                     t.unicode(&parts[start..i]);
                 }
-                "t" => t.others.push(format!("t-{}", transformed(&parts[start..i])?)),
+                "t" => t
+                    .others
+                    .push(format!("t-{}", transformed(&parts[start..i])?)),
                 _ => t.others.push(format!("{s}-{}", parts[start..i].join("-"))),
             }
         }
@@ -227,7 +238,11 @@ impl Tag {
     }
     pub fn base(&self) -> String {
         let mut s = self.language.clone();
-        for p in [&self.script, &self.region].into_iter().filter(|p| !p.is_empty()).chain(&self.variants) {
+        for p in [&self.script, &self.region]
+            .into_iter()
+            .filter(|p| !p.is_empty())
+            .chain(&self.variants)
+        {
             s += "-";
             s += p;
         }
@@ -239,7 +254,11 @@ impl Tag {
             let mut u = "u".to_string();
             self.attributes.iter().for_each(|a| u += &format!("-{a}"));
             for (k, v) in &self.words {
-                u += &if v.is_empty() { format!("-{k}") } else { format!("-{k}-{v}") };
+                u += &if v.is_empty() {
+                    format!("-{k}")
+                } else {
+                    format!("-{k}-{v}")
+                };
             }
             all.push(u);
         }
@@ -258,10 +277,25 @@ impl Tag {
         if !matches!(self.script.as_str(), "" | "Latn") {
             return None;
         }
-        let known = !self.region.is_empty() && self.script.is_empty() && regions.split(' ').any(|r| r == self.region);
-        let region = if known { self.region.clone() } else { String::new() };
-        let tag = if known { format!("{}-{region}", self.language) } else { self.language.clone() };
-        Some(Loc { tag, lang, region, words: self.words.clone() })
+        let known = !self.region.is_empty()
+            && self.script.is_empty()
+            && regions.split(' ').any(|r| r == self.region);
+        let region = if known {
+            self.region.clone()
+        } else {
+            String::new()
+        };
+        let tag = if known {
+            format!("{}-{region}", self.language)
+        } else {
+            self.language.clone()
+        };
+        Some(Loc {
+            tag,
+            lang,
+            region,
+            words: self.words.clone(),
+        })
     }
     /// With the script and the region that go without saying, for the languages that are known here.
     pub fn maximize(&mut self) {
@@ -279,7 +313,12 @@ impl Tag {
         self.maximize();
         let max = (self.script.clone(), self.region.clone());
         for (script, region) in [("", ""), ("", max.1.as_str()), (max.0.as_str(), "")] {
-            let mut t = Tag { language: self.language.clone(), script: script.into(), region: region.into(), ..Tag::default() };
+            let mut t = Tag {
+                language: self.language.clone(),
+                script: script.into(),
+                region: region.into(),
+                ..Tag::default()
+            };
             t.maximize();
             if (&t.script, &t.region) == (&max.0, &max.1) {
                 (self.script, self.region) = (script.into(), region.into());
@@ -290,15 +329,50 @@ impl Tag {
 }
 /// From CLDR, the languages with most speakers on the web.
 const LIKELY: [(&str, &str, &str); 44] = [
-    ("aa", "Latn", "ET"), ("af", "Latn", "ZA"), ("ar", "Arab", "EG"), ("ay", "Latn", "BO"), ("bg", "Cyrl", "BG"),
-    ("bn", "Beng", "BD"), ("ca", "Latn", "ES"), ("cs", "Latn", "CZ"), ("da", "Latn", "DK"), ("de", "Latn", "DE"),
-    ("el", "Grek", "GR"), ("en", "Latn", "US"), ("es", "Latn", "ES"), ("et", "Latn", "EE"), ("eu", "Latn", "ES"),
-    ("fa", "Arab", "IR"), ("fi", "Latn", "FI"), ("fil", "Latn", "PH"), ("fr", "Latn", "FR"), ("gl", "Latn", "ES"),
-    ("he", "Hebr", "IL"), ("hi", "Deva", "IN"), ("hr", "Latn", "HR"), ("hu", "Latn", "HU"), ("id", "Latn", "ID"),
-    ("it", "Latn", "IT"), ("ja", "Jpan", "JP"), ("ko", "Kore", "KR"), ("lt", "Latn", "LT"), ("lv", "Latn", "LV"),
-    ("nl", "Latn", "NL"), ("pl", "Latn", "PL"), ("pt", "Latn", "BR"), ("qu", "Latn", "PE"), ("ro", "Latn", "RO"),
-    ("ru", "Cyrl", "RU"), ("sk", "Latn", "SK"), ("sr", "Cyrl", "RS"), ("sv", "Latn", "SE"), ("th", "Thai", "TH"),
-    ("tr", "Latn", "TR"), ("uk", "Cyrl", "UA"), ("vi", "Latn", "VN"), ("zh", "Hans", "CN"),
+    ("aa", "Latn", "ET"),
+    ("af", "Latn", "ZA"),
+    ("ar", "Arab", "EG"),
+    ("ay", "Latn", "BO"),
+    ("bg", "Cyrl", "BG"),
+    ("bn", "Beng", "BD"),
+    ("ca", "Latn", "ES"),
+    ("cs", "Latn", "CZ"),
+    ("da", "Latn", "DK"),
+    ("de", "Latn", "DE"),
+    ("el", "Grek", "GR"),
+    ("en", "Latn", "US"),
+    ("es", "Latn", "ES"),
+    ("et", "Latn", "EE"),
+    ("eu", "Latn", "ES"),
+    ("fa", "Arab", "IR"),
+    ("fi", "Latn", "FI"),
+    ("fil", "Latn", "PH"),
+    ("fr", "Latn", "FR"),
+    ("gl", "Latn", "ES"),
+    ("he", "Hebr", "IL"),
+    ("hi", "Deva", "IN"),
+    ("hr", "Latn", "HR"),
+    ("hu", "Latn", "HU"),
+    ("id", "Latn", "ID"),
+    ("it", "Latn", "IT"),
+    ("ja", "Jpan", "JP"),
+    ("ko", "Kore", "KR"),
+    ("lt", "Latn", "LT"),
+    ("lv", "Latn", "LV"),
+    ("nl", "Latn", "NL"),
+    ("pl", "Latn", "PL"),
+    ("pt", "Latn", "BR"),
+    ("qu", "Latn", "PE"),
+    ("ro", "Latn", "RO"),
+    ("ru", "Cyrl", "RU"),
+    ("sk", "Latn", "SK"),
+    ("sr", "Cyrl", "RS"),
+    ("sv", "Latn", "SE"),
+    ("th", "Thai", "TH"),
+    ("tr", "Latn", "TR"),
+    ("uk", "Cyrl", "UA"),
+    ("vi", "Latn", "VN"),
+    ("zh", "Hans", "CN"),
 ];
 fn title(s: &str) -> String {
     let mut s = s.to_string();
@@ -307,7 +381,9 @@ fn title(s: &str) -> String {
 }
 /// The content of `-t-`: a language and fields such as `m0-true`.
 fn transformed(parts: &[&str]) -> Option<String> {
-    let is_key = |p: &str| p.len() == 2 && p.as_bytes()[0].is_ascii_alphabetic() && p.as_bytes()[1].is_ascii_digit();
+    let is_key = |p: &str| {
+        p.len() == 2 && p.as_bytes()[0].is_ascii_alphabetic() && p.as_bytes()[1].is_ascii_digit()
+    };
     let n = parts.iter().position(|p| is_key(p)).unwrap_or(parts.len());
     let mut out = vec![];
     if n > 0 {
@@ -386,27 +462,38 @@ impl Cx {
     /// The first of the list that this engine speaks, or that of the user.
     pub(super) fn resolve_locale(&mut self, v: Value) -> JsResult<Loc> {
         let list = self.locale_list(v)?;
-        Ok(list.iter().find_map(Tag::resolve).unwrap_or_else(|| self.default_locale()))
+        Ok(list
+            .iter()
+            .find_map(Tag::resolve)
+            .unwrap_or_else(|| self.default_locale()))
     }
     pub(super) fn default_locale(&self) -> Loc {
-        Tag::parse(&self.locale).and_then(|t| t.resolve()).unwrap_or_else(|| Loc {
-            tag: "en-US".into(),
-            lang: Lang::En,
-            region: "US".into(),
-            words: vec![],
-        })
+        Tag::parse(&self.locale)
+            .and_then(|t| t.resolve())
+            .unwrap_or_else(|| Loc {
+                tag: "en-US".into(),
+                lang: Lang::En,
+                region: "US".into(),
+                words: vec![],
+            })
     }
 }
 /// Whether the case of the letters has to follow the rules of Turkish, with its two i.
 pub(crate) fn dotted(cx: &mut Cx, locales: Value) -> JsResult<bool> {
     let list = cx.locale_list(locales)?;
-    Ok(list.first().is_some_and(|t| matches!(t.language.as_str(), "tr" | "az")))
+    Ok(list
+        .first()
+        .is_some_and(|t| matches!(t.language.as_str(), "tr" | "az")))
 }
 pub(super) fn supported(cx: &mut Cx, a: &Args) -> JsResult {
     let list = cx.locale_list(a.get(0))?;
     let o = cx.options(a.get(1), true)?;
     cx.matcher(o)?;
-    let list: Vec<Value> = list.iter().filter(|t| t.resolve().is_some()).map(|t| cx.str_value(&t.full())).collect();
+    let list: Vec<Value> = list
+        .iter()
+        .filter(|t| t.resolve().is_some())
+        .map(|t| cx.str_value(&t.full()))
+        .collect();
     Ok(cx.new_array(list).into())
 }
 
@@ -414,19 +501,24 @@ pub(super) fn supported(cx: &mut Cx, a: &Args) -> JsResult {
 pub(super) fn init(cx: &mut Cx, intl: Object) {
     cx.intl_class(intl, "Locale", 1, locale, Intr::LocaleProto);
     let p = cx.intr(Intr::LocaleProto);
-    cx.methods(p, &[
-        ("toString", 0, |cx, a| this(cx, a).map(|t| t.full()).map(|s| cx.str_value(&s))),
-        ("maximize", 0, |cx, a| {
-            let mut t = this(cx, a)?;
-            t.maximize();
-            Ok(make(cx, t))
-        }),
-        ("minimize", 0, |cx, a| {
-            let mut t = this(cx, a)?;
-            t.minimize();
-            Ok(make(cx, t))
-        }),
-    ]);
+    cx.methods(
+        p,
+        &[
+            ("toString", 0, |cx, a| {
+                this(cx, a).map(|t| t.full()).map(|s| cx.str_value(&s))
+            }),
+            ("maximize", 0, |cx, a| {
+                let mut t = this(cx, a)?;
+                t.maximize();
+                Ok(make(cx, t))
+            }),
+            ("minimize", 0, |cx, a| {
+                let mut t = this(cx, a)?;
+                t.minimize();
+                Ok(make(cx, t))
+            }),
+        ],
+    );
     macro_rules! words {
         ($($name:literal $key:literal),*) => { [$(($name, (|cx, a| {
             let t = this(cx, a)?;
@@ -438,16 +530,39 @@ pub(super) fn init(cx: &mut Cx, intl: Object) {
     }
     cx.getters(p, &words!["calendar" "ca", "caseFirst" "kf", "collation" "co", "firstDayOfWeek" "fw", "hourCycle" "hc", "numberingSystem" "nu"]);
     fn part(cx: &mut Cx, s: String) -> JsResult {
-        Ok(if s.is_empty() { Value::UNDEFINED } else { cx.str_value(&s) })
+        Ok(if s.is_empty() {
+            Value::UNDEFINED
+        } else {
+            cx.str_value(&s)
+        })
     }
-    cx.getters(p, &[
-        ("baseName", |cx, a| this(cx, a).and_then(|t| part(cx, t.base()))),
-        ("language", |cx, a| this(cx, a).and_then(|t| part(cx, t.language))),
-        ("script", |cx, a| this(cx, a).and_then(|t| part(cx, t.script))),
-        ("region", |cx, a| this(cx, a).and_then(|t| part(cx, t.region))),
-        ("variants", |cx, a| this(cx, a).and_then(|t| part(cx, t.variants.join("-")))),
-        ("numeric", |cx, a| Ok(this(cx, a)?.words.iter().any(|w| w.0 == "kn" && w.1.is_empty()).into())),
-    ]);
+    cx.getters(
+        p,
+        &[
+            ("baseName", |cx, a| {
+                this(cx, a).and_then(|t| part(cx, t.base()))
+            }),
+            ("language", |cx, a| {
+                this(cx, a).and_then(|t| part(cx, t.language))
+            }),
+            ("script", |cx, a| {
+                this(cx, a).and_then(|t| part(cx, t.script))
+            }),
+            ("region", |cx, a| {
+                this(cx, a).and_then(|t| part(cx, t.region))
+            }),
+            ("variants", |cx, a| {
+                this(cx, a).and_then(|t| part(cx, t.variants.join("-")))
+            }),
+            ("numeric", |cx, a| {
+                Ok(this(cx, a)?
+                    .words
+                    .iter()
+                    .any(|w| w.0 == "kn" && w.1.is_empty())
+                    .into())
+            }),
+        ],
+    );
 }
 fn this(cx: &mut Cx, a: &Args) -> JsResult<Tag> {
     match cx.locale_of(a.this) {
@@ -456,16 +571,27 @@ fn this(cx: &mut Cx, a: &Args) -> JsResult<Tag> {
     }
 }
 fn make(cx: &mut Cx, t: Tag) -> Value {
-    cx.new_intr(Intr::LocaleProto, Kind::Intl(Box::new(Data { what: What::Locale(Box::new(t)), bound: Value::UNDEFINED }))).into()
+    cx.new_intr(
+        Intr::LocaleProto,
+        Kind::Intl(Box::new(Data {
+            what: What::Locale(Box::new(t)),
+            bound: Value::UNDEFINED,
+        })),
+    )
+    .into()
 }
 pub(super) fn is_type(s: &str) -> bool {
-    !s.is_empty() && s.split('-').all(|p| (3..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric()))
+    !s.is_empty()
+        && s.split('-')
+            .all(|p| (3..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 fn locale(cx: &mut Cx, a: &Args) -> JsResult {
     cx.need_new(a, "Intl.Locale")?;
     let v = a.get(0);
     if !v.is_string() && !v.is_object() {
-        return Err(cx.type_error("First argument to Intl.Locale constructor can't be empty or missing"));
+        return Err(
+            cx.type_error("First argument to Intl.Locale constructor can't be empty or missing")
+        );
     }
     let made = cx.create(a, Intr::LocaleProto, Kind::Ordinary)?;
     let mut t = match cx.locale_of(v) {
@@ -473,11 +599,17 @@ fn locale(cx: &mut Cx, a: &Args) -> JsResult {
         None => cx.locale_tag(v)?,
     };
     let o = cx.options(a.get(1), false)?;
-    let bad = |cx: &mut Cx, name: &str| cx.range_error(format!("Incorrect {name} information provided"));
+    let bad =
+        |cx: &mut Cx, name: &str| cx.range_error(format!("Incorrect {name} information provided"));
     for (name, fine) in [
-        ("language", (|s| matches!(s.len(), 2 | 3 | 5..=8) && alpha(s)) as fn(&str) -> bool),
+        (
+            "language",
+            (|s| matches!(s.len(), 2 | 3 | 5..=8) && alpha(s)) as fn(&str) -> bool,
+        ),
         ("script", |s| s.len() == 4 && alpha(s)),
-        ("region", |s| s.len() == 2 && alpha(s) || s.len() == 3 && digit(s)),
+        ("region", |s| {
+            s.len() == 2 && alpha(s) || s.len() == 3 && digit(s)
+        }),
     ] {
         if let Some(s) = cx.option(o, name, &[])? {
             if !fine(&s) {
@@ -493,7 +625,11 @@ fn locale(cx: &mut Cx, a: &Args) -> JsResult {
     if let Some(s) = cx.option(o, "variants", &[])? {
         let list: Vec<String> = s.to_ascii_lowercase().split('-').map(Into::into).collect();
         let twice = list.iter().enumerate().any(|(i, v)| list[..i].contains(v));
-        if twice || !list.iter().all(|v| is_variant(v) && v.bytes().all(|b| b.is_ascii_alphanumeric())) {
+        if twice
+            || !list
+                .iter()
+                .all(|v| is_variant(v) && v.bytes().all(|b| b.is_ascii_alphanumeric()))
+        {
             return Err(bad(cx, "variants"));
         }
         t.variants = list;
@@ -532,11 +668,20 @@ fn locale(cx: &mut Cx, a: &Args) -> JsResult {
         t.words.retain(|w| w.0 != k);
         // Through the parser, which knows the canonical names.
         let mut one = Tag::default();
-        one.unicode(&[&[k][..], &v.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>()].concat());
+        one.unicode(
+            &[
+                &[k][..],
+                &v.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>(),
+            ]
+            .concat(),
+        );
         t.words.append(&mut one.words);
     }
     t.words.sort();
     t.modernise();
-    cx.om(made).kind = Kind::Intl(Box::new(Data { what: What::Locale(Box::new(t)), bound: Value::UNDEFINED }));
+    cx.om(made).kind = Kind::Intl(Box::new(Data {
+        what: What::Locale(Box::new(t)),
+        bound: Value::UNDEFINED,
+    }));
     Ok(made.into())
 }

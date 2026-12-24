@@ -19,7 +19,12 @@ pub(super) const TYPES: [ElemType; 12] = [
 impl Cx {
     pub(crate) fn init_buffer(&mut self) {
         // ArrayBuffer.
-        let c = self.constructor("ArrayBuffer", 1, |cx, a| construct(cx, a, false), Intr::BufferProto);
+        let c = self.constructor(
+            "ArrayBuffer",
+            1,
+            |cx, a| construct(cx, a, false),
+            Intr::BufferProto,
+        );
         self.set_intr(Intr::Buffer, c);
         self.add_species(c);
         self.method(c, "isView", 1, |cx, a| {
@@ -31,7 +36,9 @@ impl Cx {
             &[
                 ("resize", 1, |cx, a| {
                     let o = this(cx, a, false)?;
-                    let Some(max) = buf(cx, o).max else { return Err(cx.type_error("The ArrayBuffer is not resizable")) };
+                    let Some(max) = buf(cx, o).max else {
+                        return Err(cx.type_error("The ArrayBuffer is not resizable"));
+                    };
                     let n = cx.to_index(a.get(0))?;
                     alive(cx, o)?;
                     resize(cx, o, n, max)
@@ -39,28 +46,49 @@ impl Cx {
                 ("slice", 2, |cx, a| slice(cx, a, false, false)),
                 ("sliceToImmutable", 2, |cx, a| slice(cx, a, false, true)),
                 ("transfer", 0, |cx, a| transfer(cx, a, true, false)),
-                ("transferToFixedLength", 0, |cx, a| transfer(cx, a, false, false)),
-                ("transferToImmutable", 0, |cx, a| transfer(cx, a, false, true)),
+                ("transferToFixedLength", 0, |cx, a| {
+                    transfer(cx, a, false, false)
+                }),
+                ("transferToImmutable", 0, |cx, a| {
+                    transfer(cx, a, false, true)
+                }),
             ],
         );
         self.getters(
             p,
             &[
-                ("byteLength", |cx, a| this(cx, a, false).map(|o| Value::from(buf(cx, o).bytes.len()))),
+                ("byteLength", |cx, a| {
+                    this(cx, a, false).map(|o| Value::from(buf(cx, o).bytes.len()))
+                }),
                 ("maxByteLength", |cx, a| {
                     let o = this(cx, a, false)?;
                     let b = buf(cx, o);
-                    Ok(Value::from(if b.detached { 0 } else { b.max.unwrap_or(b.bytes.len()) }))
+                    Ok(Value::from(if b.detached {
+                        0
+                    } else {
+                        b.max.unwrap_or(b.bytes.len())
+                    }))
                 }),
-                ("resizable", |cx, a| this(cx, a, false).map(|o| buf(cx, o).max.is_some().into())),
-                ("detached", |cx, a| this(cx, a, false).map(|o| buf(cx, o).detached.into())),
-                ("immutable", |cx, a| this(cx, a, false).map(|o| buf(cx, o).immutable.into())),
+                ("resizable", |cx, a| {
+                    this(cx, a, false).map(|o| buf(cx, o).max.is_some().into())
+                }),
+                ("detached", |cx, a| {
+                    this(cx, a, false).map(|o| buf(cx, o).detached.into())
+                }),
+                ("immutable", |cx, a| {
+                    this(cx, a, false).map(|o| buf(cx, o).immutable.into())
+                }),
             ],
         );
         self.tag(p, "ArrayBuffer");
 
         // SharedArrayBuffer.
-        let c = self.constructor("SharedArrayBuffer", 1, |cx, a| construct(cx, a, true), Intr::SharedBufferProto);
+        let c = self.constructor(
+            "SharedArrayBuffer",
+            1,
+            |cx, a| construct(cx, a, true),
+            Intr::SharedBufferProto,
+        );
         self.set_intr(Intr::SharedBuffer, c);
         self.add_species(c);
         let p = self.intr(Intr::SharedBufferProto);
@@ -69,7 +97,9 @@ impl Cx {
             &[
                 ("grow", 1, |cx, a| {
                     let o = this(cx, a, true)?;
-                    let Some(max) = buf(cx, o).max else { return Err(cx.type_error("The buffer is not growable")) };
+                    let Some(max) = buf(cx, o).max else {
+                        return Err(cx.type_error("The buffer is not growable"));
+                    };
                     let n = cx.to_index(a.get(0))?;
                     if n < buf(cx, o).bytes.len() as u64 {
                         return Err(cx.range_error("A SharedArrayBuffer cannot shrink"));
@@ -82,13 +112,17 @@ impl Cx {
         self.getters(
             p,
             &[
-                ("byteLength", |cx, a| this(cx, a, true).map(|o| Value::from(buf(cx, o).bytes.len()))),
+                ("byteLength", |cx, a| {
+                    this(cx, a, true).map(|o| Value::from(buf(cx, o).bytes.len()))
+                }),
                 ("maxByteLength", |cx, a| {
                     let o = this(cx, a, true)?;
                     let b = buf(cx, o);
                     Ok(Value::from(b.max.unwrap_or(b.bytes.len())))
                 }),
-                ("growable", |cx, a| this(cx, a, true).map(|o| buf(cx, o).max.is_some().into())),
+                ("growable", |cx, a| {
+                    this(cx, a, true).map(|o| buf(cx, o).max.is_some().into())
+                }),
             ],
         );
         self.tag(p, "SharedArrayBuffer");
@@ -199,8 +233,13 @@ impl Cx {
                 }),
                 ("pause", 0, |cx, a| {
                     let v = a.get(0);
-                    if !v.is_undefined() && v.as_number().is_none_or(|f| !f.is_finite() || f.trunc() != f) {
-                        return Err(cx.type_error("The argument of Atomics.pause must be an integer"));
+                    if !v.is_undefined()
+                        && v.as_number()
+                            .is_none_or(|f| !f.is_finite() || f.trunc() != f)
+                    {
+                        return Err(
+                            cx.type_error("The argument of Atomics.pause must be an integer")
+                        );
                     }
                     Ok(Value::UNDEFINED)
                 }),
@@ -218,7 +257,13 @@ impl Cx {
 }
 
 const GONE: &str = "The ArrayBuffer is detached";
-static EMPTY: Buffer = Buffer { bytes: vec![], max: None, detached: true, shared: false, immutable: false };
+static EMPTY: Buffer = Buffer {
+    bytes: vec![],
+    max: None,
+    detached: true,
+    shared: false,
+    immutable: false,
+};
 pub(super) fn buf(cx: &Cx, o: Object) -> &Buffer {
     match cx.kind(o) {
         Kind::Buffer(b) => b,
@@ -234,14 +279,32 @@ fn buf_mut(cx: &mut Cx, o: Object) -> Option<&mut Buffer> {
 fn this(cx: &mut Cx, a: &Args, shared: bool) -> JsResult<Object> {
     match a.this.as_object() {
         Some(o) if matches!(cx.kind(o), Kind::Buffer(b) if b.shared == shared) => Ok(o),
-        _ => Err(cx.wrong_this(a, if shared { "SharedArrayBuffer" } else { "ArrayBuffer" })),
+        _ => Err(cx.wrong_this(
+            a,
+            if shared {
+                "SharedArrayBuffer"
+            } else {
+                "ArrayBuffer"
+            },
+        )),
     }
 }
 fn alive(cx: &mut Cx, o: Object) -> JsResult<()> {
-    if buf(cx, o).detached { Err(cx.type_error(GONE)) } else { Ok(()) }
+    if buf(cx, o).detached {
+        Err(cx.type_error(GONE))
+    } else {
+        Ok(())
+    }
 }
 fn construct(cx: &mut Cx, a: &Args, shared: bool) -> JsResult {
-    cx.need_new(a, if shared { "SharedArrayBuffer" } else { "ArrayBuffer" })?;
+    cx.need_new(
+        a,
+        if shared {
+            "SharedArrayBuffer"
+        } else {
+            "ArrayBuffer"
+        },
+    )?;
     let n = cx.to_index(a.get(0))?;
     let mut max = None;
     if a.get(1).is_object() {
@@ -250,7 +313,11 @@ fn construct(cx: &mut Cx, a: &Args, shared: bool) -> JsResult {
             max = Some(cx.to_index(m)?);
         }
     }
-    let proto = if shared { Intr::SharedBufferProto } else { Intr::BufferProto };
+    let proto = if shared {
+        Intr::SharedBufferProto
+    } else {
+        Intr::BufferProto
+    };
     if max.is_some_and(|m| n > m) {
         return Err(cx.range_error("Invalid array buffer max length"));
     }
@@ -261,7 +328,12 @@ fn construct(cx: &mut Cx, a: &Args, shared: bool) -> JsResult {
     let bytes = cx.alloc_bytes(n)?;
     cx.heap.bytes += bytes.len();
     let max = max.map(|m| m as usize);
-    cx.om(o).kind = Kind::Buffer(Box::new(Buffer { bytes, max, shared, ..Default::default() }));
+    cx.om(o).kind = Kind::Buffer(Box::new(Buffer {
+        bytes,
+        max,
+        shared,
+        ..Default::default()
+    }));
     Ok(o.into())
 }
 fn resize(cx: &mut Cx, o: Object, n: u64, max: usize) -> JsResult {
@@ -284,13 +356,30 @@ fn slice(cx: &mut Cx, a: &Args, shared: bool, immutable: bool) -> JsResult {
     let to = cx.to_relative(a.get(1), n, n)?.max(from);
     if immutable {
         alive(cx, o)?;
-        let Some(bytes) = buf(cx, o).bytes.get(from as usize..to as usize).map(<[u8]>::to_vec) else {
+        let Some(bytes) = buf(cx, o)
+            .bytes
+            .get(from as usize..to as usize)
+            .map(<[u8]>::to_vec)
+        else {
             return Err(cx.range_error("The buffer has shrunk"));
         };
-        let b = Buffer { bytes, immutable, ..Default::default() };
-        return Ok(cx.new_intr(Intr::BufferProto, Kind::Buffer(Box::new(b))).into());
+        let b = Buffer {
+            bytes,
+            immutable,
+            ..Default::default()
+        };
+        return Ok(cx
+            .new_intr(Intr::BufferProto, Kind::Buffer(Box::new(b)))
+            .into());
     }
-    let c = cx.species(o, if shared { Intr::SharedBuffer } else { Intr::Buffer })?;
+    let c = cx.species(
+        o,
+        if shared {
+            Intr::SharedBuffer
+        } else {
+            Intr::Buffer
+        },
+    )?;
     let r = cx.construct(c, &[Value::number((to - from) as f64)])?;
     let r = match r.as_object() {
         Some(r) if matches!(cx.kind(r), Kind::Buffer(b) if b.shared == shared) => r,
@@ -316,7 +405,11 @@ fn slice(cx: &mut Cx, a: &Args, shared: bool, immutable: bool) -> JsResult {
 }
 fn transfer(cx: &mut Cx, a: &Args, keep: bool, immutable: bool) -> JsResult {
     let o = this(cx, a, false)?;
-    let n = if a.get(0).is_undefined() { buf(cx, o).bytes.len() as u64 } else { cx.to_index(a.get(0))? };
+    let n = if a.get(0).is_undefined() {
+        buf(cx, o).bytes.len() as u64
+    } else {
+        cx.to_index(a.get(0))?
+    };
     alive(cx, o)?;
     if buf(cx, o).immutable {
         return Err(cx.type_error("An immutable ArrayBuffer cannot be transferred"));
@@ -329,8 +422,15 @@ fn transfer(cx: &mut Cx, a: &Args, keep: bool, immutable: bool) -> JsResult {
     cx.reserve(more)?;
     let mut bytes = cx.detach_buffer(o).unwrap_or_default();
     bytes.resize(n as usize, 0);
-    let b = Buffer { bytes, max, immutable, ..Default::default() };
-    Ok(cx.new_intr(Intr::BufferProto, Kind::Buffer(Box::new(b))).into())
+    let b = Buffer {
+        bytes,
+        max,
+        immutable,
+        ..Default::default()
+    };
+    Ok(cx
+        .new_intr(Intr::BufferProto, Kind::Buffer(Box::new(b)))
+        .into())
 }
 
 // --- DataView.
@@ -338,14 +438,20 @@ fn data_view(cx: &mut Cx, a: &Args) -> JsResult {
     cx.need_new(a, "DataView")?;
     let b = match a.get(0).as_object() {
         Some(o) if matches!(cx.kind(o), Kind::Buffer(_)) => o,
-        _ => return Err(cx.type_error("First argument to DataView constructor must be an ArrayBuffer")),
+        _ => {
+            return Err(
+                cx.type_error("First argument to DataView constructor must be an ArrayBuffer")
+            );
+        }
     };
     let offset = cx.to_index(a.get(1))?;
     alive(cx, b)?;
     let check = |cx: &mut Cx, len: Option<u64>| {
         let size = buf(cx, b).bytes.len() as u64;
         if offset > size {
-            return Err(cx.range_error(format!("Start offset {offset} is outside the bounds of the buffer")));
+            return Err(cx.range_error(format!(
+                "Start offset {offset} is outside the bounds of the buffer"
+            )));
         }
         if len.is_some_and(|n| offset + n > size) {
             return Err(cx.range_error("Invalid DataView length"));
@@ -354,7 +460,11 @@ fn data_view(cx: &mut Cx, a: &Args) -> JsResult {
     };
     let size = check(cx, None)?;
     let len = if a.get(2).is_undefined() {
-        if buf(cx, b).max.is_some() { None } else { Some(size - offset) }
+        if buf(cx, b).max.is_some() {
+            None
+        } else {
+            Some(size - offset)
+        }
     } else {
         let n = cx.to_index(a.get(2))?;
         if offset + n > size {
@@ -365,7 +475,12 @@ fn data_view(cx: &mut Cx, a: &Args) -> JsResult {
     let o = cx.create(a, Intr::DataViewProto, Kind::Ordinary)?;
     alive(cx, b)?;
     check(cx, len)?;
-    let view = View { ty: ElemType::U8, buffer: b, offset: offset as usize, len: len.map(|n| n as usize) };
+    let view = View {
+        ty: ElemType::U8,
+        buffer: b,
+        offset: offset as usize,
+        len: len.map(|n| n as usize),
+    };
     cx.om(o).kind = Kind::DataView(Box::new(view));
     Ok(o.into())
 }
@@ -376,7 +491,8 @@ fn this_view(cx: &mut Cx, a: &Args) -> JsResult<View> {
     }
 }
 fn view_size(cx: &mut Cx, v: &View) -> JsResult<usize> {
-    cx.view_len(v).ok_or_else(|| cx.type_error("The buffer of the DataView is detached or too short"))
+    cx.view_len(v)
+        .ok_or_else(|| cx.type_error("The buffer of the DataView is detached or too short"))
 }
 fn read_view(cx: &mut Cx, a: &Args, ty: ElemType) -> JsResult {
     let v = this_view(cx, a)?;

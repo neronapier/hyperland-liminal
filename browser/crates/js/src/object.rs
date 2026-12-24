@@ -178,13 +178,12 @@ impl Cx {
     pub(crate) fn add_prop(&mut self, o: Object, key: PropKey, v: Value, attrs: u8) {
         self.touch_proto(o);
         if let PropKey::Index(i) = key {
-            let mut grown = 0;
             let c = self.om(o);
             if let Kind::Array(n) = &mut c.kind {
                 *n = (*n).max(i + 1);
             }
             let i = i as usize;
-            match &mut c.elems {
+            let grown = match &mut c.elems {
                 Elems::Dense(d) if attrs == WEC && i <= d.len() + 1024 + d.len() / 2 => {
                     let cap = d.capacity();
                     if i < d.len() {
@@ -193,13 +192,13 @@ impl Cx {
                         d.resize(i, Value::HOLE);
                         d.push(v);
                     }
-                    grown = d.capacity() - cap;
+                    d.capacity() - cap
                 }
                 _ => {
                     self.make_sparse(o).insert(i as u32, (v, attrs));
-                    grown = 4;
+                    4
                 }
-            }
+            };
             self.heap.bytes += grown * 8;
             return;
         }
@@ -269,7 +268,10 @@ impl Cx {
                     return;
                 }
                 let t = &self.heap.tables[ti];
-                let dead = t.props.iter().filter(|p| p.0 == TOMB).count();
+                let dead = match &t.map {
+                    Some(m) => t.props.len() - m.len(),
+                    None => t.props.iter().filter(|p| p.0 == TOMB).count(),
+                };
                 if t.props.len() >= 16 && i % 8 == 0 && dead * 2 > t.props.len() {
                     let keep: Vec<bool> = t.props.iter().map(|p| p.0 != TOMB).collect();
                     let mut n = PropTable {
@@ -1017,10 +1019,11 @@ impl Cx {
         let k = self.key_value(key);
         let r = self.call(trap, handler, &[target.into(), k])?;
         let r = self.truthy(r);
-        if !r && let Some(d) = self.get_own_property(target, key)? {
-            if d.configurable == Some(false) || !self.is_extensible(target)? {
-                return Err(self.proxy_error("has", key, "trap returned falsish"));
-            }
+        if !r
+            && let Some(d) = self.get_own_property(target, key)?
+            && (d.configurable == Some(false) || !self.is_extensible(target)?)
+        {
+            return Err(self.proxy_error("has", key, "trap returned falsish"));
         }
         Ok(r)
     }
@@ -1541,7 +1544,7 @@ impl Cx {
             return Err(self.type_error(format!("Property description must be an object: {t}")));
         };
         let mut d = PropDesc::default();
-        let mut field = |cx: &mut Cx, k: Str| -> JsResult<Option<Value>> {
+        let field = |cx: &mut Cx, k: Str| -> JsResult<Option<Value>> {
             let k = PropKey::Str(k);
             if cx.has_property(o, k)? {
                 cx.get(o, k).map(Some)

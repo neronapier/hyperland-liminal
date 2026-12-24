@@ -5,7 +5,7 @@
 //!   --root DIR    where test262 is (tests/externas/test262)
 //!   --jobs N      processes at once (4)
 //!   --list FILE   compares with a list of known failures: only what changes is an error
-//!   --write FILE  writes that list
+//!   --write FILE  writes that list; a folder where everything fails is one line that ends in `/`
 //!   -v            says why each test fails
 //! ```
 //!
@@ -46,7 +46,9 @@ fn main() {
         return work(&root);
     }
     if folders.is_empty() {
-        folders = ["annexB", "built-ins", "harness", "language", "staging"].map(String::from).to_vec();
+        folders = ["annexB", "built-ins", "harness", "language", "staging"]
+            .map(String::from)
+            .to_vec();
     }
     let mut tests = vec![];
     for f in &folders {
@@ -75,10 +77,22 @@ fn main() {
         }
     }
     for (g, (ok, all)) in &groups {
-        println!("{:6.2} % {ok:6} / {all:<6} {g}", *ok as f64 * 100.0 / *all as f64);
+        println!(
+            "{:6.2} % {ok:6} / {all:<6} {g}",
+            *ok as f64 * 100.0 / *all as f64
+        );
     }
     if let Some(f) = write {
-        let text: String = failures.keys().map(|t| format!("{t}\n")).collect();
+        let good: BTreeSet<&str> = tests
+            .iter()
+            .filter(|t| !failures.contains_key(*t))
+            .flat_map(|t| above(t))
+            .collect();
+        let lines: BTreeSet<&str> = failures
+            .keys()
+            .map(|t| above(t).find(|f| !good.contains(f)).unwrap_or(t))
+            .collect();
+        let text: String = lines.iter().map(|t| format!("{t}\n")).collect();
         if let Err(e) = std::fs::write(&f, text) {
             eprintln!("{f}: {e}");
             std::process::exit(2);
@@ -87,8 +101,12 @@ fn main() {
     if let Some(f) = list {
         let known = std::fs::read_to_string(&f).unwrap_or_default();
         let known: BTreeSet<&str> = known.lines().collect();
-        let new: Vec<_> = failures.keys().filter(|t| !known.contains(t.as_str())).collect();
-        let fixed = tests.iter().filter(|t| known.contains(t.as_str()) && !failures.contains_key(*t)).count();
+        let is_known = |t: &str| known.contains(t) || above(t).any(|f| known.contains(f));
+        let new: Vec<_> = failures.keys().filter(|t| !is_known(t)).collect();
+        let fixed = tests
+            .iter()
+            .filter(|t| is_known(t) && !failures.contains_key(*t))
+            .count();
         println!("{} new failures, {fixed} fixed", new.len());
         for t in &new {
             println!("NEW {t}: {}", failures[*t]);
@@ -99,6 +117,10 @@ fn main() {
     }
 }
 
+/// The folders of a test, from the outermost.
+fn above(test: &str) -> impl Iterator<Item = &str> {
+    test.match_indices('/').map(|(i, _)| &test[..=i])
+}
 fn find(base: &Path, rel: &Path, out: &mut Vec<String>) {
     let full = base.join(rel);
     if full.is_dir() {
@@ -132,7 +154,11 @@ fn run_all(root: &Path, tests: &[String], jobs: usize) -> BTreeMap<String, Strin
     failures.clone()
 }
 /// Feeds a worker until there are no tests or it dies.
-fn feed(root: &Path, queue: &Mutex<Vec<String>>, failures: &Mutex<BTreeMap<String, String>>) -> std::io::Result<()> {
+fn feed(
+    root: &Path,
+    queue: &Mutex<Vec<String>>,
+    failures: &Mutex<BTreeMap<String, String>>,
+) -> std::io::Result<()> {
     let mut child = Command::new(std::env::current_exe()?)
         .args(["--worker", "--root"])
         .arg(root)
@@ -140,7 +166,9 @@ fn feed(root: &Path, queue: &Mutex<Vec<String>>, failures: &Mutex<BTreeMap<Strin
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()?;
-    let (Some(mut input), Some(output)) = (child.stdin.take(), child.stdout.take()) else { return Ok(()) };
+    let (Some(mut input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
+        return Ok(());
+    };
     let (send, receive) = channel();
     std::thread::spawn(move || {
         for l in BufReader::new(output).lines().map_while(Result::ok) {
@@ -150,9 +178,15 @@ fn feed(root: &Path, queue: &Mutex<Vec<String>>, failures: &Mutex<BTreeMap<Strin
         }
     });
     loop {
-        let Some(test) = queue.lock().expect("queue").pop() else { break };
+        let Some(test) = queue.lock().expect("queue").pop() else {
+            break;
+        };
         let sent = writeln!(input, "{test}").and_then(|_| input.flush());
-        let answer = if sent.is_err() { Err(RecvTimeoutError::Disconnected) } else { receive.recv_timeout(TIME * 4) };
+        let answer = if sent.is_err() {
+            Err(RecvTimeoutError::Disconnected)
+        } else {
+            receive.recv_timeout(TIME * 4)
+        };
         let why = match answer {
             Ok(l) if l == "ok" => continue,
             Ok(l) => l,
@@ -191,7 +225,12 @@ struct Meta {
 /// The header is YAML, of which the tests use very little.
 fn meta(text: &str) -> Meta {
     let mut m = Meta::default();
-    let Some(y) = text.split_once("/*---").and_then(|t| t.1.split_once("---*/")) else { return m };
+    let Some(y) = text
+        .split_once("/*---")
+        .and_then(|t| t.1.split_once("---*/"))
+    else {
+        return m;
+    };
     let mut key = String::new();
     let (mut phase, mut kind) = (String::new(), String::new());
     for l in y.0.split(['\n', '\r']) {
@@ -201,7 +240,11 @@ fn meta(text: &str) -> Meta {
             let (k, v) = t.split_once(':').unwrap_or((t, ""));
             key = k.into();
             let v = v.trim().trim_start_matches('[').trim_end_matches(']');
-            items = v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+            items = v
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
         } else if let Some(i) = t.strip_prefix("- ") {
             items = vec![i.trim().into()];
         } else if key == "negative" {
@@ -245,7 +288,11 @@ fn test(root: &Path, name: &str, harness: &mut HashMap<String, String>) -> Resul
         }
     }
     let run = |strict: bool| {
-        let text = if strict { format!("\"use strict\";\n{text}") } else { text.clone() };
+        let text = if strict {
+            format!("\"use strict\";\n{text}")
+        } else {
+            text.clone()
+        };
         let r = one(&path, &before, &text, &m, has("module"), has("async"));
         r.map_err(|e| if strict { format!("(strict) {e}") } else { e })
     };
@@ -270,9 +317,19 @@ thread_local! {
     static PRINTED: RefCell<Vec<String>> = const { RefCell::new(vec![]) };
 }
 
-fn one(path: &Path, before: &str, text: &str, m: &Meta, module: bool, wait: bool) -> Result<(), String> {
+fn one(
+    path: &Path,
+    before: &str,
+    text: &str,
+    m: &Meta,
+    module: bool,
+    wait: bool,
+) -> Result<(), String> {
     PRINTED.with(|p| p.borrow_mut().clear());
-    let mut engine = Engine::new(Config { memory_limit: MEMORY, ..Default::default() });
+    let mut engine = Engine::new(Config {
+        memory_limit: MEMORY,
+        ..Default::default()
+    });
     let imports = Imports::default();
     engine.set_hooks(Host(imports.clone()));
     let realm = engine.new_realm();
@@ -305,7 +362,9 @@ fn one(path: &Path, before: &str, text: &str, m: &Meta, module: bool, wait: bool
             if let Err(f) = cx.run_jobs() {
                 return Err(format!("{f:?}"));
             }
-            let Some(i) = imports.borrow_mut().pop() else { break };
+            let Some(i) = imports.borrow_mut().pop() else {
+                break;
+            };
             let from = PathBuf::from(&i.referrer);
             let id = load(cx, &from, &i.request, &mut loaded);
             cx.finish_import(&i, id);
@@ -352,8 +411,16 @@ fn show(cx: &mut Cx, e: Error) -> String {
 }
 type Loaded = HashMap<(PathBuf, String), ModuleId>;
 fn load(cx: &mut Cx, from: &Path, r: &ModuleRequest, loaded: &mut Loaded) -> JsResult<ModuleId> {
-    let path = from.parent().unwrap_or(from).join(r.specifier.trim_start_matches("./"));
-    let kind = r.attributes.iter().find(|a| a.0 == "type").map(|a| a.1.clone()).unwrap_or_default();
+    let path = from
+        .parent()
+        .unwrap_or(from)
+        .join(r.specifier.trim_start_matches("./"));
+    let kind = r
+        .attributes
+        .iter()
+        .find(|a| a.0 == "type")
+        .map(|a| a.1.clone())
+        .unwrap_or_default();
     if let Some(&m) = loaded.get(&(path.clone(), kind.clone())) {
         return Ok(m);
     }

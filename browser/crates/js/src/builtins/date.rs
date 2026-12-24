@@ -1,14 +1,31 @@
 //! `Date`.
+pub use super::zone::TimeZone;
 use super::zone::{civil_from_days, days_from_civil};
 use super::*;
-pub use super::zone::TimeZone;
 use std::rc::Rc;
 
 pub(crate) const DAY: f64 = 86_400_000.0;
-pub(crate) const DAYS: [&str; 7] =
-    ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+pub(crate) const DAYS: [&str; 7] = [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+];
 pub(crate) const MONTHS: [&str; 12] = [
-    "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
     "December",
 ];
 
@@ -58,16 +75,26 @@ fn make(v: [f64; 7]) -> f64 {
 }
 /// TimeClip.
 pub(crate) fn clip(t: f64) -> f64 {
-    if t.abs() <= 8.64e15 { t.trunc() + 0.0 } else { f64::NAN }
+    if t.abs() <= 8.64e15 {
+        t.trunc() + 0.0
+    } else {
+        f64::NAN
+    }
 }
 fn full_year(y: f64) -> f64 {
     let i = y.trunc();
-    if (0.0..=99.0).contains(&i) { 1900.0 + i } else { y }
+    if (0.0..=99.0).contains(&i) {
+        1900.0 + i
+    } else {
+        y
+    }
 }
 
 impl Cx {
     pub(crate) fn zone(&mut self) -> Rc<TimeZone> {
-        self.time_zone.get_or_insert_with(|| Rc::new(TimeZone::system())).clone()
+        self.time_zone
+            .get_or_insert_with(|| Rc::new(TimeZone::system()))
+            .clone()
     }
     pub(crate) fn local(&mut self, t: f64) -> f64 {
         if !t.is_finite() {
@@ -189,12 +216,24 @@ impl Cx {
                     let k = cx.key("toISOString");
                     cx.invoke(o.into(), k, &[])
                 }),
-                ("toString", 0, |cx, a| text(cx, a, |cx, t| show(cx, t, true, true))),
-                ("toDateString", 0, |cx, a| text(cx, a, |cx, t| show(cx, t, true, false))),
-                ("toTimeString", 0, |cx, a| text(cx, a, |cx, t| show(cx, t, false, true))),
-                ("toLocaleString", 0, |cx, a| super::intl::date_locale(cx, a, true, true)),
-                ("toLocaleDateString", 0, |cx, a| super::intl::date_locale(cx, a, true, false)),
-                ("toLocaleTimeString", 0, |cx, a| super::intl::date_locale(cx, a, false, true)),
+                ("toString", 0, |cx, a| {
+                    text(cx, a, |cx, t| show(cx, t, true, true))
+                }),
+                ("toDateString", 0, |cx, a| {
+                    text(cx, a, |cx, t| show(cx, t, true, false))
+                }),
+                ("toTimeString", 0, |cx, a| {
+                    text(cx, a, |cx, t| show(cx, t, false, true))
+                }),
+                ("toLocaleString", 0, |cx, a| {
+                    super::intl::date_locale(cx, a, true, true)
+                }),
+                ("toLocaleDateString", 0, |cx, a| {
+                    super::intl::date_locale(cx, a, true, false)
+                }),
+                ("toLocaleTimeString", 0, |cx, a| {
+                    super::intl::date_locale(cx, a, false, true)
+                }),
             ],
         );
         let f = self.method(p, "toUTCString", 0, |cx, a| {
@@ -215,27 +254,38 @@ impl Cx {
         let k = self.key("toGMTString");
         self.put_raw(p, k, f.into(), WC);
         let k = self.str_const("[Symbol.toPrimitive]");
-        let f = self.native(k, 1, |cx, a| {
-            let Some(o) = a.this.as_object() else {
-                return Err(cx.type_error("Date.prototype[Symbol.toPrimitive] called on a non-object"));
-            };
-            let h = if a.get(0).is_string() { cx.to_rust_string(a.get(0))? } else { String::new() };
-            let order = match h.as_str() {
-                "string" | "default" => [atom::to_string, atom::value_of],
-                "number" => [atom::value_of, atom::to_string],
-                _ => return Err(cx.type_error("Invalid hint")),
-            };
-            for name in order {
-                let f = cx.get(o, PropKey::Str(name))?;
-                if cx.is_callable(f) {
-                    let r = cx.call(f, a.this, &[])?;
-                    if !r.is_object() {
-                        return Ok(r);
+        let f = self.native(
+            k,
+            1,
+            |cx, a| {
+                let Some(o) = a.this.as_object() else {
+                    return Err(
+                        cx.type_error("Date.prototype[Symbol.toPrimitive] called on a non-object")
+                    );
+                };
+                let h = if a.get(0).is_string() {
+                    cx.to_rust_string(a.get(0))?
+                } else {
+                    String::new()
+                };
+                let order = match h.as_str() {
+                    "string" | "default" => [atom::to_string, atom::value_of],
+                    "number" => [atom::value_of, atom::to_string],
+                    _ => return Err(cx.type_error("Invalid hint")),
+                };
+                for name in order {
+                    let f = cx.get(o, PropKey::Str(name))?;
+                    if cx.is_callable(f) {
+                        let r = cx.call(f, a.this, &[])?;
+                        if !r.is_object() {
+                            return Ok(r);
+                        }
                     }
                 }
-            }
-            Err(cx.type_error("Cannot convert object to primitive value"))
-        }, 0);
+                Err(cx.type_error("Cannot convert object to primitive value"))
+            },
+            0,
+        );
         self.put_raw(p, PropKey::Sym(sym::to_primitive), f.into(), C);
     }
 }
@@ -318,7 +368,11 @@ fn two(f: f64) -> String {
     format!("{f:02}")
 }
 fn year(y: f64) -> String {
-    if y < 0.0 { format!("-{:04}", -y) } else { format!("{y:04}") }
+    if y < 0.0 {
+        format!("-{:04}", -y)
+    } else {
+        format!("{y:04}")
+    }
 }
 fn iso(t: f64) -> String {
     let p = parts(t);
@@ -333,7 +387,11 @@ fn iso(t: f64) -> String {
 }
 fn text(cx: &mut Cx, a: &Args, f: fn(&mut Cx, f64) -> String) -> JsResult {
     let t = this(cx, a)?;
-    let s = if t.is_nan() { "Invalid Date".into() } else { f(cx, t) };
+    let s = if t.is_nan() {
+        "Invalid Date".into()
+    } else {
+        f(cx, t)
+    };
     Ok(cx.str_value(&s))
 }
 fn show(cx: &mut Cx, t: f64, date: bool, time: bool) -> String {
@@ -460,7 +518,15 @@ fn parse_iso(s: &str) -> Option<(f64, bool)> {
     let [y, m, d, h, min, s, ms] = v;
     let days = make_day(y, m + 1.0, 1.0) - make_day(y, m, 1.0);
     let end = h == 24.0 && min == 0.0 && s == 0.0 && ms == 0.0;
-    if i != b.len() || m > 11.0 || d < 1.0 || d > days || h > 23.0 && !end || min > 59.0 || s > 59.0 || m < 0.0 {
+    if i != b.len()
+        || m > 11.0
+        || d < 1.0
+        || d > days
+        || h > 23.0 && !end
+        || min > 59.0
+        || s > 59.0
+        || m < 0.0
+    {
         return None;
     }
     Some((make(v) - offset, local))
@@ -475,10 +541,16 @@ fn parse_loose(s: &str) -> Option<(f64, bool)> {
     let mut pm = None;
     let mut year_first = false;
     // `1997-3-8T11:19` is neither the format of the standard nor one that people write.
-    if s.as_bytes().windows(2).any(|w| w[0].is_ascii_digit() && w[1] == b'T') {
+    if s.as_bytes()
+        .windows(2)
+        .any(|w| w[0].is_ascii_digit() && w[1] == b'T')
+    {
         return None;
     }
-    let s = s.strip_prefix('+').filter(|r| r.starts_with(|c: char| c.is_ascii_digit())).unwrap_or(s);
+    let s = s
+        .strip_prefix('+')
+        .filter(|r| r.starts_with(|c: char| c.is_ascii_digit()))
+        .unwrap_or(s);
     let b: Vec<char> = s.chars().collect();
     let mut i = 0;
     let number = |i: &mut usize| -> (f64, usize) {
@@ -540,7 +612,9 @@ fn parse_loose(s: &str) -> Option<(f64, bool)> {
                 "pdt" => offset = Some(-420.0),
                 _ => {
                     let like = |list: &[&str]| {
-                        list.iter().position(|x| w.len() >= 3 && x.to_ascii_lowercase().starts_with(&w[..3.min(w.len())]))
+                        list.iter().position(|x| {
+                            w.len() >= 3 && x.to_ascii_lowercase().starts_with(&w[..3.min(w.len())])
+                        })
                     };
                     if !w.is_ascii() {
                         return None;
@@ -555,7 +629,11 @@ fn parse_loose(s: &str) -> Option<(f64, bool)> {
         } else if (c == '+' || c == '-') && (h.is_some() || offset.is_some()) {
             i += 1;
             let (n, len) = number(&mut i);
-            let mut o = if len > 2 { (n / 100.0).floor() * 60.0 + n % 100.0 } else { n * 60.0 };
+            let mut o = if len > 2 {
+                (n / 100.0).floor() * 60.0 + n % 100.0
+            } else {
+                n * 60.0
+            };
             if len <= 2 && b.get(i) == Some(&':') {
                 i += 1;
                 o += number(&mut i).0;
@@ -595,7 +673,11 @@ fn parse_loose(s: &str) -> Option<(f64, bool)> {
         }
         hour = hour % 12.0 + if pm { 12.0 } else { 0.0 };
     }
-    let fine = (0.0..12.0).contains(&mo) && (1.0..=31.0).contains(&d) && hour <= 24.0 && m < 60.0 && sec < 60.0;
+    let fine = (0.0..12.0).contains(&mo)
+        && (1.0..=31.0).contains(&d)
+        && hour <= 24.0
+        && m < 60.0
+        && sec < 60.0;
     if !fine {
         return None;
     }

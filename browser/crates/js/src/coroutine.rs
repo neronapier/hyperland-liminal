@@ -29,17 +29,31 @@ impl Cx {
     }
     /// The object for the generator whose frame is the last one.
     pub(crate) fn new_generator(&mut self) -> JsResult {
-        let Some(f) = self.frames.last() else { return Ok(Value::UNDEFINED) };
+        let Some(f) = self.frames.last() else {
+            return Ok(Value::UNDEFINED);
+        };
         let (callee, func) = (f.callee, f.code.func.clone());
         let (kind, proto) = match callee {
             Some(c) => {
-                let p = self.proto_from(c, func.generator_proto().unwrap_or(Intr::GeneratorProto))?;
+                let p =
+                    self.proto_from(c, func.generator_proto().unwrap_or(Intr::GeneratorProto))?;
                 let is_async = func.func().is_async;
-                (if is_async { GenKind::AsyncGen(Default::default()) } else { GenKind::Sync }, Some(p))
+                (
+                    if is_async {
+                        GenKind::AsyncGen(Default::default())
+                    } else {
+                        GenKind::Sync
+                    },
+                    Some(p),
+                )
             }
             None => (GenKind::Module(func.module.unwrap_or(0)), None),
         };
-        let d = GenData { state: GenState::Start, saved: None, kind };
+        let d = GenData {
+            state: GenState::Start,
+            saved: None,
+            kind,
+        };
         Ok(self.new_kind(proto, Kind::Generator(Box::new(d)), 0).into())
     }
     /// Goes on with a synchronous generator.
@@ -48,7 +62,9 @@ impl Cx {
             Kind::Generator(d) if matches!(d.kind, GenKind::Sync) => d.state,
             _ => {
                 let d = self.describe(g.into());
-                return Err(self.type_error(format!("next method called on incompatible receiver {d}")));
+                return Err(
+                    self.type_error(format!("next method called on incompatible receiver {d}"))
+                );
             }
         };
         match (state, how) {
@@ -58,7 +74,11 @@ impl Cx {
                 if let Some(d) = self.gen_mut(g) {
                     d.saved = None;
                 }
-                return if how == Resume::Throw { Err(Error::Throw(v)) } else { Ok(Step::Done(v)) };
+                return if how == Resume::Throw {
+                    Err(Error::Throw(v))
+                } else {
+                    Ok(Step::Done(v))
+                };
             }
             (GenState::Done | GenState::Draining, _) => {
                 return match how {
@@ -94,7 +114,11 @@ impl Cx {
     /// Runs the last frame, of an async function, up to its first `await`. Gives its promise.
     pub(crate) fn start_async(&mut self) -> JsResult {
         let p = self.new_promise();
-        let d = GenData { state: GenState::Running, saved: None, kind: GenKind::Async(p) };
+        let d = GenData {
+            state: GenState::Running,
+            saved: None,
+            kind: GenKind::Async(p),
+        };
         let g = self.new_kind(None, Kind::Generator(Box::new(d)), 0);
         if let Some(f) = self.frames.last_mut() {
             f.coroutine = Some(g);
@@ -109,7 +133,14 @@ impl Cx {
         match self.promise_resolve_value(v) {
             Ok(p) => {
                 self.set_state(g, GenState::Running);
-                self.perform_then(p, Reaction { cap: None, ok: Handler::Resume(g), err: Handler::Resume(g) });
+                self.perform_then(
+                    p,
+                    Reaction {
+                        cap: None,
+                        ok: Handler::Resume(g),
+                        err: Handler::Resume(g),
+                    },
+                );
                 Ok(None)
             }
             Err(e @ Error::Throw(_)) => Ok(Some(e)),
@@ -166,10 +197,16 @@ impl Cx {
     }
     /// What an async function was waiting for has arrived.
     pub(crate) fn resume_async(&mut self, g: Object, ok: bool, v: Value) -> JsResult<()> {
-        let Kind::Generator(d) = self.kind(g) else { return Ok(()) };
+        let Kind::Generator(d) = self.kind(g) else {
+            return Ok(());
+        };
         if d.state == GenState::Draining {
             self.set_state(g, GenState::Done);
-            let r = if ok { Ok(Flow::Return(v)) } else { Err(Error::Throw(v)) };
+            let r = if ok {
+                Ok(Flow::Return(v))
+            } else {
+                Err(Error::Throw(v))
+            };
             self.async_gen_result(g, r)?;
             return self.async_gen_drain(g);
         }
@@ -178,14 +215,25 @@ impl Cx {
     }
     /// Answers the first request of an async generator.
     fn async_gen_result(&mut self, g: Object, r: JsResult<Flow>) -> JsResult<()> {
-        let state = if let Ok(Flow::Yield(_) | Flow::YieldStar(_)) = r { GenState::Suspended } else { GenState::Done };
+        let state = if let Ok(Flow::Yield(_) | Flow::YieldStar(_)) = r {
+            GenState::Suspended
+        } else {
+            GenState::Done
+        };
         self.set_state(g, state);
         let cap = match self.gen_mut(g) {
-            Some(GenData { kind: GenKind::AsyncGen(q), .. }) => q.pop_front(),
+            Some(GenData {
+                kind: GenKind::AsyncGen(q),
+                ..
+            }) => q.pop_front(),
             _ => None,
         };
-        let Some((_, _, cap)) = cap else { return Ok(()) };
-        let Some(p) = cap.promise.as_object() else { return Ok(()) };
+        let Some((_, _, cap)) = cap else {
+            return Ok(());
+        };
+        let Some(p) = cap.promise.as_object() else {
+            return Ok(());
+        };
         self.root(p);
         match r {
             Ok(Flow::Yield(v) | Flow::YieldStar(v)) => {
@@ -206,9 +254,15 @@ impl Cx {
     /// Attends to the requests that can be.
     fn async_gen_drain(&mut self, g: Object) -> JsResult<()> {
         loop {
-            let Kind::Generator(d) = self.kind(g) else { return Ok(()) };
-            let GenKind::AsyncGen(q) = &d.kind else { return Ok(()) };
-            let Some(&(how, v, _)) = q.front() else { return Ok(()) };
+            let Kind::Generator(d) = self.kind(g) else {
+                return Ok(());
+            };
+            let GenKind::AsyncGen(q) = &d.kind else {
+                return Ok(());
+            };
+            let Some(&(how, v, _)) = q.front() else {
+                return Ok(());
+            };
             match d.state {
                 GenState::Running | GenState::Draining => return Ok(()),
                 GenState::Start if how != Resume::Next => {
@@ -245,9 +299,16 @@ impl Cx {
     /// `next`, `throw` or `return` of an async generator.
     pub(crate) fn async_gen_request(&mut self, g: Value, how: Resume, v: Value) -> JsResult {
         let p = self.new_promise();
-        let cap = Capability { promise: p.into(), resolve: Value::UNDEFINED, reject: Value::UNDEFINED };
+        let cap = Capability {
+            promise: p.into(),
+            resolve: Value::UNDEFINED,
+            reject: Value::UNDEFINED,
+        };
         let q = match g.as_object().and_then(|g| self.gen_mut(g)) {
-            Some(GenData { kind: GenKind::AsyncGen(q), .. }) => Some(q),
+            Some(GenData {
+                kind: GenKind::AsyncGen(q),
+                ..
+            }) => Some(q),
             _ => None,
         };
         match (q, g.as_object()) {
@@ -256,7 +317,8 @@ impl Cx {
                 self.async_gen_drain(g)?;
             }
             _ => {
-                let e = self.type_error("next method called on something that is not an async generator");
+                let e = self
+                    .type_error("next method called on something that is not an async generator");
                 self.reject_with(p, e);
             }
         }
@@ -279,7 +341,9 @@ impl Cx {
         let it = self.call(method, v, &[])?;
         if !it.is_object() {
             let d = self.describe(it);
-            return Err(self.type_error(format!("Result of the Symbol.iterator method {d} is not an object")));
+            return Err(self.type_error(format!(
+                "Result of the Symbol.iterator method {d} is not an object"
+            )));
         }
         self.direct_iterator(it)
     }
@@ -295,10 +359,21 @@ impl Cx {
             return self.iterator_from(v, m);
         }
         let (iter, next) = self.get_iterator(v)?;
-        let h = self.new_helper(HelperKind::AsyncFromSync, iter, next, Intr::AsyncFromSyncProto);
+        let h = self.new_helper(
+            HelperKind::AsyncFromSync,
+            iter,
+            next,
+            Intr::AsyncFromSyncProto,
+        );
         self.direct_iterator(h.into())
     }
-    pub(crate) fn new_helper(&mut self, kind: HelperKind, iter: Value, next: Value, proto: Intr) -> Object {
+    pub(crate) fn new_helper(
+        &mut self,
+        kind: HelperKind,
+        iter: Value,
+        next: Value,
+        proto: Intr,
+    ) -> Object {
         let h = Helper {
             kind,
             iter,
@@ -322,7 +397,15 @@ impl Cx {
             IterKind::String => Intr::StringIteratorProto,
             IterKind::RegExp => Intr::RegExpStringIteratorProto,
         };
-        let it = Iter { kind, item, target, at: 0, text: Value::UNDEFINED, global: false, unicode: false };
+        let it = Iter {
+            kind,
+            item,
+            target,
+            at: 0,
+            text: Value::UNDEFINED,
+            global: false,
+            unicode: false,
+        };
         self.new_intr(proto, Kind::Iter(Box::new(it)))
     }
     /// One step of any iterator. Those of the language do not create result objects.
@@ -367,7 +450,9 @@ impl Cx {
     }
     /// The next item of an iterator of the language.
     pub(crate) fn iter_step(&mut self, o: Object) -> JsResult<Option<Value>> {
-        let Kind::Iter(i) = &self.heap.objs[o].kind else { return Ok(None) };
+        let Kind::Iter(i) = &self.heap.objs[o].kind else {
+            return Ok(None);
+        };
         let (kind, item, target, at) = (i.kind, i.item, i.target, i.at);
         if target.is_hole() {
             return Ok(None);
@@ -375,12 +460,16 @@ impl Cx {
         let mut to = at + 1;
         let found = match kind {
             IterKind::Array => {
-                let Some(a) = target.as_object() else { return Ok(None) };
+                let Some(a) = target.as_object() else {
+                    return Ok(None);
+                };
                 let len = match &self.heap.objs[a].kind {
                     Kind::Array(n) => *n as u64,
                     Kind::Typed(_) => match self.typed_len(a) {
                         Some(n) => n as u64,
-                        None => return Err(self.type_error("Cannot iterate over a detached buffer")),
+                        None => {
+                            return Err(self.type_error("Cannot iterate over a detached buffer"));
+                        }
                     },
                     _ => self.length_of(a)?,
                 };
@@ -390,9 +479,11 @@ impl Cx {
                     Some((Value::from(at), Value::UNDEFINED))
                 } else {
                     let direct = match &self.heap.objs[a] {
-                        ObjCell { elems: Elems::Dense(d), flags, .. } if flags & EXOTIC == 0 => {
-                            d.get(at).copied().filter(|v| !v.is_hole())
-                        }
+                        ObjCell {
+                            elems: Elems::Dense(d),
+                            flags,
+                            ..
+                        } if flags & EXOTIC == 0 => d.get(at).copied().filter(|v| !v.is_hole()),
                         _ => None,
                     };
                     let v = match direct {
@@ -403,7 +494,9 @@ impl Cx {
                 }
             }
             IterKind::Map | IterKind::Set => {
-                let Some(Kind::Map(m) | Kind::Set(m)) = target.as_object().map(|m| &self.heap.objs[m].kind) else {
+                let Some(Kind::Map(m) | Kind::Set(m)) =
+                    target.as_object().map(|m| &self.heap.objs[m].kind)
+                else {
                     return Ok(None);
                 };
                 let mut i = at;
@@ -414,7 +507,9 @@ impl Cx {
                 m.entries.get(i).copied()
             }
             _ => {
-                let Some(s) = target.as_string() else { return Ok(None) };
+                let Some(s) = target.as_string() else {
+                    return Ok(None);
+                };
                 let t = self.heap.text(s);
                 if at >= t.len() {
                     None
@@ -432,7 +527,9 @@ impl Cx {
                 }
             }
         };
-        let Kind::Iter(i) = &mut self.om(o).kind else { return Ok(None) };
+        let Kind::Iter(i) = &mut self.om(o).kind else {
+            return Ok(None);
+        };
         let Some((k, v)) = found else {
             i.target = Value::HOLE;
             return Ok(None);
@@ -448,7 +545,9 @@ impl Cx {
         }))
     }
     pub(crate) fn close_iterator(&mut self, it: Value) -> JsResult<()> {
-        let Some(m) = self.get_method(it, PropKey::Str(atom::return_))? else { return Ok(()) };
+        let Some(m) = self.get_method(it, PropKey::Str(atom::return_))? else {
+            return Ok(());
+        };
         let r = self.call(m, it, &[])?;
         if !r.is_object() {
             let d = self.describe(r);
@@ -467,7 +566,11 @@ impl Cx {
         e
     }
     /// Goes over anything iterable. `f` returns false to stop.
-    pub fn iterate(&mut self, v: Value, mut f: impl FnMut(&mut Cx, Value) -> JsResult<bool>) -> JsResult<()> {
+    pub fn iterate(
+        &mut self,
+        v: Value,
+        mut f: impl FnMut(&mut Cx, Value) -> JsResult<bool>,
+    ) -> JsResult<()> {
         let (it, next) = self.get_iterator(v)?;
         self.iterate_direct(it, next, &mut f)
     }
@@ -480,7 +583,9 @@ impl Cx {
         loop {
             self.poll()?;
             let n = self.tmp.len();
-            let Some(v) = self.iter_next(it, next)? else { return Ok(()) };
+            let Some(v) = self.iter_next(it, next)? else {
+                return Ok(());
+            };
             self.root(v);
             let r = f(self, v);
             self.tmp.truncate(n);
@@ -500,7 +605,15 @@ impl Cx {
     /// If iterating over `v` can only give its own elements, these.
     fn plain_items(&mut self, v: Value) -> Option<Vec<Value>> {
         let o = v.as_object()?;
-        let ObjCell { kind: Kind::Array(_), elems: Elems::Dense(d), flags, .. } = self.o(o) else { return None };
+        let ObjCell {
+            kind: Kind::Array(_),
+            elems: Elems::Dense(d),
+            flags,
+            ..
+        } = self.o(o)
+        else {
+            return None;
+        };
         if flags & EXOTIC != 0 || d.iter().any(|v| v.is_hole()) {
             return None;
         }
@@ -544,13 +657,22 @@ impl Cx {
             self.root(o);
             (Some(o), self.own_keys(o)?)
         };
-        let f = ForIn { object, keys, at: 0, seen: FxSet::default() };
+        let f = ForIn {
+            object,
+            keys,
+            at: 0,
+            seen: FxSet::default(),
+        };
         Ok(self.new_kind(None, Kind::ForIn(Box::new(f)), 0).into())
     }
     pub(crate) fn for_in_next(&mut self, it: Value) -> JsResult<Option<Value>> {
-        let Some(it) = it.as_object() else { return Ok(None) };
+        let Some(it) = it.as_object() else {
+            return Ok(None);
+        };
         loop {
-            let Kind::ForIn(f) = &mut self.heap.objs[it].kind else { return Ok(None) };
+            let Kind::ForIn(f) = &mut self.heap.objs[it].kind else {
+                return Ok(None);
+            };
             let Some(o) = f.object else { return Ok(None) };
             if let Some(&k) = f.keys.get(f.at) {
                 f.at += 1;
@@ -573,7 +695,9 @@ impl Cx {
                 None => vec![],
             };
             self.poll()?;
-            let Kind::ForIn(f) = &mut self.heap.objs[it].kind else { return Ok(None) };
+            let Kind::ForIn(f) = &mut self.heap.objs[it].kind else {
+                return Ok(None);
+            };
             let old = std::mem::replace(&mut f.keys, keys);
             if next.is_some() {
                 f.seen.extend(old);
@@ -586,7 +710,9 @@ impl Cx {
     // --- `using`.
     pub(crate) fn dispose_method(&mut self, v: Value, is_async: bool) -> JsResult<(Value, bool)> {
         if !v.is_object() {
-            return Err(self.type_error("The value of a using declaration must be an object, null or undefined"));
+            return Err(self.type_error(
+                "The value of a using declaration must be an object, null or undefined",
+            ));
         }
         let mut waits = is_async;
         let mut m = None;
@@ -622,34 +748,53 @@ impl Cx {
     }
     /// Disposes of the last resource. What it returns has to be awaited if it is not undefined.
     pub(crate) fn dispose_next(&mut self, list: Value) -> JsResult<Option<Value>> {
-        let Some(o) = list.as_object() else { return Ok(None) };
-        let Kind::Disposer(d) = &mut self.om(o).kind else { return Ok(None) };
+        let Some(o) = list.as_object() else {
+            return Ok(None);
+        };
+        let Kind::Disposer(d) = &mut self.om(o).kind else {
+            return Ok(None);
+        };
         let is_async = d.is_async;
-        let Some((v, m, waits)) = d.stack.pop() else { return Ok(None) };
+        let Some((v, m, waits)) = d.stack.pop() else {
+            return Ok(None);
+        };
         self.root(v);
         self.root(m);
-        let r = if m.is_undefined() { Value::UNDEFINED } else { self.call(m, v, &[])? };
+        let r = if m.is_undefined() {
+            Value::UNDEFINED
+        } else {
+            self.call(m, v, &[])?
+        };
         if !is_async {
             return Ok(Some(Value::UNDEFINED));
         }
-        Ok(Some(if waits && !r.is_undefined() { r } else { Value::NULL }))
+        Ok(Some(if waits && !r.is_undefined() {
+            r
+        } else {
+            Value::NULL
+        }))
     }
     pub(crate) fn suppressed_error(&mut self, e: Value, before: Value) -> Value {
         self.root(e);
         self.root(before);
-        let o = self.new_error(Intr::SuppressedErrorProto, "An error was suppressed during disposal");
+        let o = self.new_error(
+            Intr::SuppressedErrorProto,
+            "An error was suppressed during disposal",
+        );
         self.put_raw(o, PropKey::Str(atom::error), e, WC);
         self.put_raw(o, PropKey::Str(atom::suppressed), before, WC);
         o.into()
     }
     /// A string from pieces, without going through each concatenation.
     pub(crate) fn join_texts(&mut self, parts: &[Text], sep: &Text) -> JsResult {
-        let len: usize = parts.iter().map(Text::len).sum::<usize>() + sep.len() * parts.len().saturating_sub(1);
+        let len: usize =
+            parts.iter().map(Text::len).sum::<usize>() + sep.len() * parts.len().saturating_sub(1);
         if len > self.max_string() {
             return Err(self.range_error("Invalid string length"));
         }
         self.reserve(len)?;
-        let wide = matches!(sep, Text::U(_)) && parts.len() > 1 || parts.iter().any(|p| matches!(p, Text::U(_)));
+        let wide = matches!(sep, Text::U(_)) && parts.len() > 1
+            || parts.iter().any(|p| matches!(p, Text::U(_)));
         let t = if wide {
             let mut out: Vec<u16> = Vec::with_capacity(len);
             for (i, p) in parts.iter().enumerate() {

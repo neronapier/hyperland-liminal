@@ -37,7 +37,9 @@ fn main() {
                 };
                 engine.enter(realm, |cx| {
                     let r = if module {
-                        cx.compile_module(&text, path).and_then(|m| cx.evaluate_module(m)).map(Value::from)
+                        cx.compile_module(&text, path)
+                            .and_then(|m| cx.evaluate_module(m))
+                            .map(Value::from)
                     } else {
                         cx.eval_script(&text, path, 1)
                     };

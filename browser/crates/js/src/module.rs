@@ -88,7 +88,7 @@ impl Module {
     }
     pub fn trace(&self, t: &mut Tracer) {
         if let Some(f) = &self.func {
-            t.code(f);
+            t.func(f);
         }
         for (n, v) in &self.values {
             t.values(&[(*n).into(), *v]);
@@ -117,10 +117,17 @@ impl Cx {
     }
     /// Parses a module. The host then loads what `module_requests` asks for and ties it with `link_module`.
     pub fn compile_module(&mut self, source: &str, name: &str) -> JsResult<ModuleId> {
-        let src = Rc::new(Source { name: name.into(), text: source.into(), first_line: 1, base: None });
+        let src = Rc::new(Source {
+            name: name.into(),
+            text: source.into(),
+            first_line: 1,
+            base: None,
+        });
         let outer = Outer::default();
         let id = self.modules.len() as u32;
-        let ast = Parser::new(self, src.clone(), Goal::Module, &outer).parse().and_then(|a| analyze(self, a, &outer));
+        let ast = Parser::new(self, src.clone(), Goal::Module, &outer)
+            .parse()
+            .and_then(|a| analyze(self, a, &outer));
         let f = self.top_function(ast, &src, Some(id))?;
         let mut requests = vec![];
         for (spec, attrs) in &f.ast.module.requests {
@@ -128,18 +135,35 @@ impl Cx {
             for (k, v) in attrs {
                 attributes.push((self.text(*k).to_string(), self.text(*v).to_string()));
             }
-            requests.push(ModuleRequest { specifier: self.text(*spec).to_string(), attributes });
+            requests.push(ModuleRequest {
+                specifier: self.text(*spec).to_string(),
+                attributes,
+            });
         }
         let links = vec![None; requests.len()];
         let gone = Module::gone(self.realm);
-        self.modules.push(Module { requests, links, name: name.into(), func: Some(f), ..gone });
+        self.modules.push(Module {
+            requests,
+            links,
+            name: name.into(),
+            func: Some(f),
+            ..gone
+        });
         Ok(ModuleId(id))
     }
     /// A module whose exports are values of the host: JSON, CSS or one made up.
     pub fn new_value_module(&mut self, name: &str, exports: &[(&str, Value)]) -> ModuleId {
-        let values = exports.iter().map(|(n, v)| (self.heap.intern(n), *v)).collect();
+        let values = exports
+            .iter()
+            .map(|(n, v)| (self.heap.intern(n), *v))
+            .collect();
         let gone = Module::gone(self.realm);
-        self.modules.push(Module { name: name.into(), values, status: Status::Evaluated, ..gone });
+        self.modules.push(Module {
+            name: name.into(),
+            values,
+            status: Status::Evaluated,
+            ..gone
+        });
         ModuleId(self.modules.len() as u32 - 1)
     }
     pub fn module_requests(&self, m: ModuleId) -> Vec<ModuleRequest> {
@@ -157,9 +181,19 @@ impl Cx {
 
     // --- Linking.
     fn linked(&self, m: u32, request: u32) -> Option<u32> {
-        self.modules[m as usize].links.get(request as usize).copied().flatten().map(|m| m.0)
+        self.modules[m as usize]
+            .links
+            .get(request as usize)
+            .copied()
+            .flatten()
+            .map(|m| m.0)
     }
-    fn resolve_export(&mut self, m: u32, name: Str, seen: &mut Vec<(u32, Str)>) -> JsResult<Resolved> {
+    fn resolve_export(
+        &mut self,
+        m: u32,
+        name: Str,
+        seen: &mut Vec<(u32, Str)>,
+    ) -> JsResult<Resolved> {
         self.check_stack()?;
         if seen.contains(&(m, name)) {
             return Ok(Resolved::Missing);
@@ -169,11 +203,15 @@ impl Cx {
         if let Some(i) = md.values.iter().position(|v| v.0 == name) {
             return Ok(Resolved::Found(Binding::Value(m, i as u32)));
         }
-        let Some(f) = md.func.clone() else { return Ok(Resolved::Missing) };
+        let Some(f) = md.func.clone() else {
+            return Ok(Resolved::Missing);
+        };
         let info = &f.ast.module;
         if let Some((_, local)) = info.locals.iter().find(|l| l.0 == name) {
             let scope = &f.ast.scopes[0];
-            let Some(v) = scope.find(*local) else { return Ok(Resolved::Missing) };
+            let Some(v) = scope.find(*local) else {
+                return Ok(Resolved::Missing);
+            };
             let v = &scope.vars[v as usize];
             if let crate::analyze::VarKind::Import(i) = v.kind {
                 // `import {a} from "x"; export {a}`.
@@ -193,15 +231,25 @@ impl Cx {
             let Some(t) = self.linked(m, r) else { continue };
             match self.resolve_export(t, name, seen)? {
                 Resolved::Ambiguous => return Ok(Resolved::Ambiguous),
-                Resolved::Found(b) if found.is_some_and(|f| f != b) => return Ok(Resolved::Ambiguous),
+                Resolved::Found(b) if found.is_some_and(|f| f != b) => {
+                    return Ok(Resolved::Ambiguous);
+                }
                 Resolved::Found(b) => found = Some(b),
                 Resolved::Missing => {}
             }
         }
         Ok(found.map_or(Resolved::Missing, Resolved::Found))
     }
-    fn resolve_import(&mut self, m: u32, r: u32, n: Option<Str>, seen: &mut Vec<(u32, Str)>) -> JsResult<Resolved> {
-        let Some(t) = self.linked(m, r) else { return Ok(Resolved::Missing) };
+    fn resolve_import(
+        &mut self,
+        m: u32,
+        r: u32,
+        n: Option<Str>,
+        seen: &mut Vec<(u32, Str)>,
+    ) -> JsResult<Resolved> {
+        let Some(t) = self.linked(m, r) else {
+            return Ok(Resolved::Missing);
+        };
         match n {
             None => Ok(Resolved::Found(Binding::Namespace(t))),
             Some(n) => self.resolve_export(t, n, seen),
@@ -214,7 +262,9 @@ impl Cx {
             Resolved::Ambiguous => "contains conflicting star exports for the name",
         };
         let n = n.map(|n| self.text(n).to_string()).unwrap_or_default();
-        let s = self.modules[m as usize].requests[r as usize].specifier.clone();
+        let s = self.modules[m as usize].requests[r as usize]
+            .specifier
+            .clone();
         Err(self.syntax_error(format!("The requested module '{s}' {what} '{n}'")))
     }
     /// Ties every import of the graph with its export and creates its environments.
@@ -234,7 +284,9 @@ impl Cx {
             }
             todo.push((m, i + 1));
             let Some(t) = self.linked(m, i) else {
-                let s = self.modules[m as usize].requests[i as usize].specifier.clone();
+                let s = self.modules[m as usize].requests[i as usize]
+                    .specifier
+                    .clone();
                 return Err(self.type_error(format!("Module '{s}' has not been loaded")));
             };
             if seen.insert(t) {
@@ -243,7 +295,9 @@ impl Cx {
         }
         let mut all = vec![];
         for &m in &graph {
-            let Some(f) = self.modules[m as usize].func.clone() else { continue };
+            let Some(f) = self.modules[m as usize].func.clone() else {
+                continue;
+            };
             for &(_, r, n) in &f.ast.module.indirect {
                 self.must_resolve(m, r, n)?;
             }
@@ -283,7 +337,9 @@ impl Cx {
         if self.modules[m as usize].status == Status::New {
             self.link(m)?;
         }
-        if self.modules[m as usize].status >= Status::EvaluatingAsync && self.modules[m as usize].func.is_some() {
+        if self.modules[m as usize].status >= Status::EvaluatingAsync
+            && self.modules[m as usize].func.is_some()
+        {
             m = self.modules[m as usize].root;
         }
         if let Some(p) = self.modules[m as usize].promise {
@@ -349,7 +405,9 @@ impl Cx {
                     return Err(Error::Throw(e));
                 }
             }
-            if self.modules[t as usize].order.is_some() && self.modules[t as usize].status != Status::Evaluated {
+            if self.modules[t as usize].order.is_some()
+                && self.modules[t as usize].status != Status::Evaluated
+            {
                 self.m(m).pending += 1;
                 self.m(t).parents.push(m);
             }
@@ -369,7 +427,11 @@ impl Cx {
             while let Some(x) = stack.pop() {
                 let md = self.m(x);
                 if md.status == Status::Evaluating {
-                    md.status = if md.order.is_some() { Status::EvaluatingAsync } else { Status::Evaluated };
+                    md.status = if md.order.is_some() {
+                        Status::EvaluatingAsync
+                    } else {
+                        Status::Evaluated
+                    };
                 }
                 md.root = m;
                 if x == m {
@@ -381,12 +443,16 @@ impl Cx {
     }
     /// Runs a body without `await`.
     fn execute_module(&mut self, m: u32) -> JsResult<()> {
-        let Some(b) = self.m(m).body.take() else { return Ok(()) };
+        let Some(b) = self.m(m).body.take() else {
+            return Ok(());
+        };
         self.root(b);
         self.resume(b, Resume::Next, Value::UNDEFINED).map(|_| ())
     }
     fn start_module(&mut self, m: u32) -> JsResult<()> {
-        let Some(b) = self.m(m).body.take() else { return Ok(()) };
+        let Some(b) = self.m(m).body.take() else {
+            return Ok(());
+        };
         self.root(b);
         self.resume_async(b, true, Value::UNDEFINED)
     }
@@ -469,12 +535,21 @@ impl Cx {
     fn binding_value(&mut self, b: Binding) -> JsResult {
         match b {
             Binding::Slot(m, at) => {
-                let v = self.modules[m as usize].env.map_or(Value::HOLE, |e| self.heap.envs[e].vals[at as usize]);
+                let v = self.modules[m as usize]
+                    .env
+                    .map_or(Value::HOLE, |e| self.heap.envs[e].vals[at as usize]);
                 if v.is_hole() {
                     let env = self.modules[m as usize].env;
-                    let n = env.and_then(|e| self.heap.envs[e].info.as_ref().map(|i| i.names[at as usize].0));
+                    let n = env.and_then(|e| {
+                        self.heap.envs[e]
+                            .info
+                            .as_ref()
+                            .map(|i| i.names[at as usize].0)
+                    });
                     let n = n.map(|n| self.text(n).to_string()).unwrap_or_default();
-                    return Err(self.reference_error(format!("Cannot access '{n}' before initialization")));
+                    return Err(
+                        self.reference_error(format!("Cannot access '{n}' before initialization"))
+                    );
                 }
                 Ok(v)
             }
@@ -549,7 +624,11 @@ impl Cx {
     pub(crate) fn namespace_find(&mut self, m: u32, key: PropKey) -> Option<Binding> {
         let k = self.key_value(key).as_string()?;
         let k = self.heap.atomize(k);
-        self.modules[m as usize].exports.iter().find(|e| e.0 == k).map(|e| e.1)
+        self.modules[m as usize]
+            .exports
+            .iter()
+            .find(|e| e.0 == k)
+            .map(|e| e.1)
     }
     pub(crate) fn namespace_get(&mut self, m: u32, key: PropKey) -> JsResult<Option<Value>> {
         match self.namespace_find(m, key) {
@@ -558,7 +637,11 @@ impl Cx {
         }
     }
     pub(crate) fn namespace_keys(&mut self, m: u32) -> Vec<PropKey> {
-        let names: Vec<Str> = self.modules[m as usize].exports.iter().map(|e| e.0).collect();
+        let names: Vec<Str> = self.modules[m as usize]
+            .exports
+            .iter()
+            .map(|e| e.0)
+            .collect();
         names.into_iter().map(|n| self.key_of_str(n)).collect()
     }
 
@@ -570,7 +653,14 @@ impl Cx {
                 let promise = self.global_handle(p);
                 let source = &code.func.ast.source;
                 let referrer = source.base.as_ref().unwrap_or(&source.name).clone();
-                self.hooks.clone().import_dynamic(self, DynamicImport { referrer, request, promise });
+                self.hooks.clone().import_dynamic(
+                    self,
+                    DynamicImport {
+                        referrer,
+                        request,
+                        promise,
+                    },
+                );
             }
             Err(e @ Error::Fatal(_)) => return Err(e),
             Err(e) => self.reject_with(p, e),
@@ -594,19 +684,26 @@ impl Cx {
                 };
                 for k in self.own_keys(w)? {
                     if matches!(k, PropKey::Sym(_))
-                        || self.get_own_property(w, k)?.is_none_or(|d| d.enumerable != Some(true))
+                        || self
+                            .get_own_property(w, k)?
+                            .is_none_or(|d| d.enumerable != Some(true))
                     {
                         continue;
                     }
                     let v = self.get(w, k)?;
                     if !v.is_string() {
-                        return Err(self.type_error("The value of an import attribute must be a string"));
+                        return Err(
+                            self.type_error("The value of an import attribute must be a string")
+                        );
                     }
                     attributes.push((self.key_text(k), self.to_rust_string(v)?));
                 }
             }
         }
-        Ok(ModuleRequest { specifier, attributes })
+        Ok(ModuleRequest {
+            specifier,
+            attributes,
+        })
     }
     pub(crate) fn import_meta(&mut self, m: Option<u32>) -> JsResult {
         let m = m.unwrap_or(0);

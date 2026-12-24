@@ -51,7 +51,11 @@ impl Cx {
                     let o = this(cx, a)?;
                     let sep = a.get(0);
                     let n = cx.length_of(o)?;
-                    let sep = if sep.is_undefined() { ",".into() } else { cx.to_text(sep)? };
+                    let sep = if sep.is_undefined() {
+                        ",".into()
+                    } else {
+                        cx.to_text(sep)?
+                    };
                     join(cx, o, n, sep, None)
                 }),
                 ("keys", 0, |cx, a| iterator(cx, a, IterItem::Keys)),
@@ -83,8 +87,22 @@ impl Cx {
         self.put_raw(p, PropKey::Sym(sym::iterator), f.into(), WC);
         let u = self.new_object_with_proto(None);
         for n in [
-            "at", "copyWithin", "entries", "fill", "find", "findIndex", "findLast", "findLastIndex", "flat", "flatMap",
-            "includes", "keys", "toReversed", "toSorted", "toSpliced", "values",
+            "at",
+            "copyWithin",
+            "entries",
+            "fill",
+            "find",
+            "findIndex",
+            "findLast",
+            "findLastIndex",
+            "flat",
+            "flatMap",
+            "includes",
+            "keys",
+            "toReversed",
+            "toSorted",
+            "toSpliced",
+            "values",
         ] {
             self.put(u, n, true);
         }
@@ -93,9 +111,19 @@ impl Cx {
 
     /// The items of an array when they are all there, in one piece, and nothing watches it.
     pub(crate) fn packed(&self, o: Object) -> Option<&Vec<Value>> {
-        let ObjCell { kind: Kind::Array(n), elems: Elems::Dense(d), flags, .. } = self.o(o) else { return None };
-        (flags & (EXOTIC | EXTENSIBLE | LENGTH_RO) == EXTENSIBLE && d.len() == *n as usize && !d.iter().any(|v| v.is_hole()))
-            .then_some(d)
+        let ObjCell {
+            kind: Kind::Array(n),
+            elems: Elems::Dense(d),
+            flags,
+            ..
+        } = self.o(o)
+        else {
+            return None;
+        };
+        (flags & (EXOTIC | EXTENSIBLE | LENGTH_RO) == EXTENSIBLE
+            && d.len() == *n as usize
+            && !d.iter().any(|v| v.is_hole()))
+        .then_some(d)
     }
     /// The same, to change it. The caller keeps the length right with `packed_len`.
     fn packed_mut(&mut self, o: Object) -> Option<&mut Vec<Value>> {
@@ -106,13 +134,22 @@ impl Cx {
         }
     }
     fn packed_len(&mut self, o: Object) {
-        if let ObjCell { kind: Kind::Array(n), elems: Elems::Dense(d), .. } = self.om(o) {
+        if let ObjCell {
+            kind: Kind::Array(n),
+            elems: Elems::Dense(d),
+            ..
+        } = self.om(o)
+        {
             *n = d.len() as u32;
         }
     }
     #[inline]
     pub(crate) fn item(&mut self, o: Object, i: u64) -> JsResult {
-        if let ObjCell { elems: Elems::Dense(d), flags, .. } = self.o(o)
+        if let ObjCell {
+            elems: Elems::Dense(d),
+            flags,
+            ..
+        } = self.o(o)
             && flags & EXOTIC == 0
             && let Some(v) = d.get(i as usize)
             && !v.is_hole()
@@ -123,7 +160,11 @@ impl Cx {
     }
     /// The item, or nothing if it does not exist.
     fn item_if(&mut self, o: Object, i: u64) -> JsResult<Option<Value>> {
-        if let ObjCell { elems: Elems::Dense(d), flags, .. } = self.o(o)
+        if let ObjCell {
+            elems: Elems::Dense(d),
+            flags,
+            ..
+        } = self.o(o)
             && flags & EXOTIC == 0
             && let Some(v) = d.get(i as usize)
             && !v.is_hole()
@@ -138,7 +179,11 @@ impl Cx {
     }
     /// How many items a method goes over: those of a typed array do not ask for `length`.
     fn count(&mut self, a: &Args, o: Object) -> JsResult<u64> {
-        if a.typed { Ok(self.typed_len(o).unwrap_or(0) as u64) } else { self.length_of(o) }
+        if a.typed {
+            Ok(self.typed_len(o).unwrap_or(0) as u64)
+        } else {
+            self.length_of(o)
+        }
     }
     fn put_item(&mut self, o: Object, i: u64, v: Value) -> JsResult<()> {
         let k = self.index_key(i);
@@ -170,7 +215,9 @@ impl Cx {
             if let Some(f) = c.as_object() {
                 if self.is_constructor(c) {
                     let r = self.realm_of(f)?;
-                    if r != self.realm && self.realms[r.0 as usize].intr.get(Intr::Array as usize) == Some(&f) {
+                    if r != self.realm
+                        && self.realms[r.0 as usize].intr.get(Intr::Array as usize) == Some(&f)
+                    {
                         c = Value::UNDEFINED;
                     }
                 }
@@ -189,7 +236,9 @@ impl Cx {
             return Err(self.type_error("Symbol.species is not a constructor"));
         }
         let r = self.construct(c, &[Value::number(n as f64)])?;
-        r.as_object().map(|o| (o, false)).ok_or(Error::Fatal(Fatal::Interrupted))
+        r.as_object()
+            .map(|o| (o, false))
+            .ok_or(Error::Fatal(Fatal::Interrupted))
     }
     /// A stable sort whose comparison may throw.
     pub(crate) fn merge_sort(
@@ -242,7 +291,11 @@ impl Cx {
                 None => cx.to_number(r)?,
             };
             cx.tmp.truncate(n);
-            Ok(if r > 0.0 { Ordering::Greater } else { Ordering::Less })
+            Ok(if r > 0.0 {
+                Ordering::Greater
+            } else {
+                Ordering::Less
+            })
         })
     }
 }
@@ -277,7 +330,11 @@ fn this(cx: &mut Cx, a: &Args) -> JsResult<Object> {
 }
 fn array(cx: &mut Cx, a: &Args) -> JsResult {
     let nt = a.new_target.as_object().unwrap_or(a.callee);
-    let proto = if nt == a.callee { cx.intr(Intr::ArrayProto) } else { cx.proto_from(nt, Intr::ArrayProto)? };
+    let proto = if nt == a.callee {
+        cx.intr(Intr::ArrayProto)
+    } else {
+        cx.proto_from(nt, Intr::ArrayProto)?
+    };
     let o = if a.len() == 1 && a.get(0).is_number() {
         let f = a.get(0).as_number().unwrap_or(-1.0);
         if f as u32 as f64 != f {
@@ -317,7 +374,11 @@ fn from(cx: &mut Cx, a: &Args) -> JsResult {
         let (it, next) = cx.iterator_from(items, m)?;
         let mut i = 0u64;
         cx.iterate_direct(it, next, &mut |cx, v| {
-            let v = if mapping { cx.call(f, t, &[v, Value::number(i as f64)])? } else { v };
+            let v = if mapping {
+                cx.call(f, t, &[v, Value::number(i as f64)])?
+            } else {
+                v
+            };
             let k = cx.index_key(i);
             cx.create_data_or_throw(r, k, v)?;
             i += 1;
@@ -375,7 +436,12 @@ const FROM_ASYNC: &str = "(async function fromAsync(C, items, f, t, isCtor, asyn
   return r;
 })";
 fn from_async(cx: &mut Cx, a: &Args) -> JsResult {
-    let src = crate::ast::Source { name: "fromAsync".into(), text: FROM_ASYNC.into(), first_line: 1, base: None };
+    let src = crate::ast::Source {
+        name: "fromAsync".into(),
+        text: FROM_ASYNC.into(),
+        first_line: 1,
+        base: None,
+    };
     let src = std::rc::Rc::new(src);
     let f = cx.parse(&src, crate::ast::Goal::Function, &Default::default())?;
     let f = cx.run_code(f, None)?;
@@ -444,7 +510,11 @@ fn concat(cx: &mut Cx, a: &Args) -> JsResult {
             None => None,
             Some(x) => {
                 let s = cx.get(x, PropKey::Sym(sym::is_concat_spreadable))?;
-                let on = if s.is_undefined() { is_array(cx, v)? } else { cx.truthy(s) };
+                let on = if s.is_undefined() {
+                    is_array(cx, v)?
+                } else {
+                    cx.truthy(s)
+                };
                 on.then_some(x)
             }
         };
@@ -498,7 +568,11 @@ fn copy_within(cx: &mut Cx, a: &Args) -> JsResult {
     let count = end.saturating_sub(from).min(n - to);
     for i in 0..count {
         cx.poll()?;
-        let i = if from < to && to < from + count { count - 1 - i } else { i };
+        let i = if from < to && to < from + count {
+            count - 1 - i
+        } else {
+            i
+        };
         let top = cx.tmp.len();
         match cx.item_if(o, from + i)? {
             Some(v) => cx.put_item(o, to + i, v)?,
@@ -516,7 +590,12 @@ fn fill(cx: &mut Cx, a: &Args) -> JsResult {
     // `new Array(n).fill(x)`: the elements do not exist yet.
     if from == 0
         && end == n
-        && let ObjCell { kind: Kind::Array(k), elems: Elems::Dense(d), flags, .. } = cx.o(o)
+        && let ObjCell {
+            kind: Kind::Array(k),
+            elems: Elems::Dense(d),
+            flags,
+            ..
+        } = cx.o(o)
         && *k as u64 == n
         && flags & (EXOTIC | EXTENSIBLE | LENGTH_RO) == EXTENSIBLE
         && d.iter().all(|v| v.is_hole())
@@ -550,7 +629,11 @@ pub(super) fn find(cx: &mut Cx, a: &Args, back: bool, index: bool) -> JsResult {
         }
         cx.tmp.truncate(top);
     }
-    Ok(if index { Value::int(-1) } else { Value::UNDEFINED })
+    Ok(if index {
+        Value::int(-1)
+    } else {
+        Value::UNDEFINED
+    })
 }
 pub(super) fn index_of(cx: &mut Cx, a: &Args) -> JsResult {
     let o = this(cx, a)?;
@@ -559,6 +642,19 @@ pub(super) fn index_of(cx: &mut Cx, a: &Args) -> JsResult {
         return Ok(Value::int(-1));
     }
     let from = cx.to_relative(a.get(1), n, 0)?;
+    let x = a.get(0);
+    if !x.is_string()
+        && x.as_bigint().is_none()
+        && let Some(d) = cx.packed(o)
+    {
+        // Numbers may be written in two ways; the rest are equal if they are the same.
+        let rest = d.iter().skip(from as usize);
+        let found = match x.as_number() {
+            Some(f) => rest.into_iter().position(|v| v.as_number() == Some(f)),
+            None => rest.into_iter().position(|v| *v == x),
+        };
+        return Ok(found.map_or(Value::int(-1), |i| Value::from(from as usize + i)));
+    }
     for i in from..n {
         cx.poll()?;
         if let Some(v) = cx.item_if(o, i)?
@@ -575,8 +671,16 @@ pub(super) fn last_index_of(cx: &mut Cx, a: &Args) -> JsResult {
     if n == 0 {
         return Ok(Value::int(-1));
     }
-    let from = if a.len() > 1 { cx.to_integer(a.get(1))? } else { n as f64 - 1.0 };
-    let from = if from >= 0.0 { from.min(n as f64 - 1.0) } else { n as f64 + from };
+    let from = if a.len() > 1 {
+        cx.to_integer(a.get(1))?
+    } else {
+        n as f64 - 1.0
+    };
+    let from = if from >= 0.0 {
+        from.min(n as f64 - 1.0)
+    } else {
+        n as f64 + from
+    };
     if from < 0.0 {
         return Ok(Value::int(-1));
     }
@@ -608,7 +712,12 @@ pub(super) fn includes(cx: &mut Cx, a: &Args) -> JsResult {
 }
 fn pop(cx: &mut Cx, a: &Args) -> JsResult {
     let o = this(cx, a)?;
-    if let ObjCell { kind: Kind::Array(n), elems: Elems::Dense(d), flags, .. } = cx.om(o)
+    if let ObjCell {
+        kind: Kind::Array(n),
+        elems: Elems::Dense(d),
+        flags,
+        ..
+    } = cx.om(o)
         && *flags & (EXOTIC | EXTENSIBLE | LENGTH_RO) == EXTENSIBLE
         && d.len() == *n as usize
         && let Some(v) = d.pop_if(|v| !v.is_hole())
@@ -629,7 +738,12 @@ fn pop(cx: &mut Cx, a: &Args) -> JsResult {
 }
 fn push(cx: &mut Cx, a: &Args) -> JsResult {
     let o = this(cx, a)?;
-    if let ObjCell { kind: Kind::Array(n), elems: Elems::Dense(d), flags, .. } = cx.o(o)
+    if let ObjCell {
+        kind: Kind::Array(n),
+        elems: Elems::Dense(d),
+        flags,
+        ..
+    } = cx.o(o)
         && flags & (EXOTIC | EXTENSIBLE | LENGTH_RO) == EXTENSIBLE
         && d.len() == *n as usize
         && (*n as usize) < (1 << 31)
@@ -704,12 +818,21 @@ fn move_items(cx: &mut Cx, o: Object, from: u64, to: u64, n: u64) -> JsResult<()
 }
 fn shift(cx: &mut Cx, a: &Args) -> JsResult {
     let o = this(cx, a)?;
-    if let Some(d) = cx.packed_mut(o)
+    // Without looking for holes, which would cost as much as the rest: they move like the others.
+    if cx.plain_protos(o)
+        && let ObjCell {
+            kind: Kind::Array(n),
+            elems: Elems::Dense(d),
+            flags,
+            ..
+        } = cx.om(o)
+        && *flags & (EXOTIC | EXTENSIBLE | LENGTH_RO) == EXTENSIBLE
+        && d.len() == *n as usize
         && !d.is_empty()
     {
+        *n -= 1;
         let v = d.remove(0);
-        cx.packed_len(o);
-        return Ok(v);
+        return Ok(if v.is_hole() { Value::UNDEFINED } else { v });
     }
     let n = cx.length_of(o)?;
     if n == 0 {
@@ -754,7 +877,11 @@ fn slice(cx: &mut Cx, a: &Args) -> JsResult {
     let from = cx.to_relative(a.get(0), n, 0)?;
     let end = cx.to_relative(a.get(1), n, n)?.max(from);
     let (r, plain) = cx.array_like(o, end - from)?;
-    if plain && let Some(d) = cx.packed(o).and_then(|d| d.get(from as usize..end as usize)) {
+    if plain
+        && let Some(d) = cx
+            .packed(o)
+            .and_then(|d| d.get(from as usize..end as usize))
+    {
         let d = d.to_vec();
         cx.heap.bytes += d.len() * 8;
         cx.om(r).elems = Elems::Dense(d);
@@ -846,7 +973,9 @@ fn splice(cx: &mut Cx, a: &Args) -> JsResult {
     if plain && cx.packed(o).is_some_and(|d| d.len() as u64 == n) && cx.plain_protos(o) {
         cx.heap.bytes += (count as usize + new.len()) * 8;
         if let Some(d) = cx.packed_mut(o) {
-            let out: Vec<Value> = d.splice(from as usize..(from + count) as usize, new.iter().copied()).collect();
+            let out: Vec<Value> = d
+                .splice(from as usize..(from + count) as usize, new.iter().copied())
+                .collect();
             cx.om(r).elems = Elems::Dense(out);
         }
         cx.packed_len(o);
@@ -876,7 +1005,13 @@ fn splice(cx: &mut Cx, a: &Args) -> JsResult {
     cx.put_length(o, after)?;
     Ok(r.into())
 }
-pub(super) fn join(cx: &mut Cx, o: Object, n: u64, sep: Text, locale: Option<[Value; 2]>) -> JsResult {
+pub(super) fn join(
+    cx: &mut Cx,
+    o: Object,
+    n: u64,
+    sep: Text,
+    locale: Option<[Value; 2]>,
+) -> JsResult {
     // An array inside itself gives an empty text instead of never ending.
     if cx.joining.contains(&o) {
         return Ok(atom::empty.into());
@@ -903,7 +1038,11 @@ fn join_inner(cx: &mut Cx, o: Object, n: u64, sep: Text, locale: Option<[Value; 
             let k = cx.key("toLocaleString");
             v = cx.invoke(v, k, &more)?;
         }
-        let t = if v.is_nullish() { "".into() } else { cx.to_text(v)? };
+        let t = if v.is_nullish() {
+            "".into()
+        } else {
+            cx.to_text(v)?
+        };
         cx.tmp.truncate(top);
         size += t.len();
         if size > cx.max_string() {
@@ -1009,12 +1148,18 @@ pub(super) fn reduce(cx: &mut Cx, a: &Args, back: bool) -> JsResult {
     for i in 0..n {
         cx.poll()?;
         let i = if back { n - 1 - i } else { i };
-        let Some(v) = cx.item_if(o, i)?.or(a.typed.then_some(Value::UNDEFINED)) else { continue };
+        let Some(v) = cx.item_if(o, i)?.or(a.typed.then_some(Value::UNDEFINED)) else {
+            continue;
+        };
         let r = match acc {
             None => v,
             Some(acc) => {
                 cx.root(v);
-                cx.call(a.get(0), Value::UNDEFINED, &[acc, v, Value::number(i as f64), o.into()])?
+                cx.call(
+                    a.get(0),
+                    Value::UNDEFINED,
+                    &[acc, v, Value::number(i as f64), o.into()],
+                )?
             }
         };
         cx.tmp.truncate(bottom);
@@ -1052,7 +1197,11 @@ fn add_flat(cx: &mut Cx, r: Object, to: &mut u64, v: Value, depth: f64) -> JsRes
 fn flat(cx: &mut Cx, a: &Args) -> JsResult {
     let o = this(cx, a)?;
     let n = cx.length_of(o)?;
-    let depth = if a.get(0).is_undefined() { 1.0 } else { cx.to_integer(a.get(0))? };
+    let depth = if a.get(0).is_undefined() {
+        1.0
+    } else {
+        cx.to_integer(a.get(0))?
+    };
     let (r, _) = cx.array_like(o, 0)?;
     flatten(cx, r, &mut 0, o, n, depth)?;
     Ok(r.into())

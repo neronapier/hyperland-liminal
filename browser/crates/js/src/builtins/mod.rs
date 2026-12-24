@@ -14,8 +14,8 @@ mod reflect;
 mod regexp;
 mod string;
 pub mod typed;
-mod zone;
 mod views;
+mod zone;
 
 use crate::atoms::{atom, sym};
 use crate::cx::*;
@@ -59,7 +59,12 @@ impl Cx {
         let s = self.heap.root_shape(Some(object));
         let s = self.heap.extend_shape(s, PropKey::Str(atom::value), WEC);
         self.r_mut().shapes[4] = self.heap.extend_shape(s, PropKey::Str(atom::done), WEC);
-        let n = Native { f: nothing, rust: None, captures: vec![], realm: self.realm };
+        let n = Native {
+            f: nothing,
+            rust: None,
+            captures: vec![],
+            realm: self.realm,
+        };
         let f = self.native_raw(atom::empty.into(), 0, n, object, 0);
         self.r_mut().intr[FunctionProto as usize] = f;
         let s = self.heap.root_shape(Some(f));
@@ -104,7 +109,12 @@ impl Cx {
     }
     pub(crate) fn native(&mut self, name: Value, len: u32, f: NativeFn, flags: u16) -> Object {
         let proto = self.intr(Intr::FunctionProto);
-        let n = Native { f, rust: None, captures: vec![], realm: self.realm };
+        let n = Native {
+            f,
+            rust: None,
+            captures: vec![],
+            realm: self.realm,
+        };
         self.native_raw(name, len, n, proto, flags)
     }
     pub(crate) fn method(&mut self, o: Object, name: &str, len: u32, f: NativeFn) -> Object {
@@ -120,7 +130,10 @@ impl Cx {
     }
     pub(crate) fn accessor(&mut self, o: Object, name: &str, get: NativeFn, set: Option<NativeFn>) {
         let (key, shown) = self.spec_key(name);
-        let shown = shown.as_string().map(|s| self.text(s).to_string()).unwrap_or_default();
+        let shown = shown
+            .as_string()
+            .map(|s| self.text(s).to_string())
+            .unwrap_or_default();
         let g = self.heap.intern(&format!("get {shown}")).into();
         let g = self.native(g, 0, get, 0);
         let s = match set {
@@ -145,7 +158,13 @@ impl Cx {
         self.put_raw(g, key, c.into(), WC);
         c
     }
-    pub(crate) fn hidden_constructor(&mut self, name: &str, len: u32, f: NativeFn, proto: Intr) -> Object {
+    pub(crate) fn hidden_constructor(
+        &mut self,
+        name: &str,
+        len: u32,
+        f: NativeFn,
+        proto: Intr,
+    ) -> Object {
         let n = self.heap.intern(name).into();
         let c = self.native(n, len, f, CONSTRUCTOR);
         let p = self.intr(proto);
@@ -190,7 +209,9 @@ impl Cx {
     pub(crate) fn wrong_this(&mut self, args: &Args, class: &str) -> Error {
         let f = self.function_name(args.callee);
         let d = self.describe(args.this);
-        self.type_error(format!("Method {class}.prototype.{f} called on incompatible receiver {d}"))
+        self.type_error(format!(
+            "Method {class}.prototype.{f} called on incompatible receiver {d}"
+        ))
     }
     /// The constructor that a method has to use to create objects like `o`.
     pub(crate) fn species(&mut self, o: Object, default: Intr) -> JsResult {
@@ -214,11 +235,15 @@ impl Cx {
     /// Whether nobody has touched the `Symbol.species` of a constructor of the language.
     fn plain_species(&mut self, c: Value) -> bool {
         let Some(c) = c.as_object() else { return false };
-        let Some((l, a)) = self.find(c, PropKey::Sym(sym::species)) else { return false };
+        let Some((l, a)) = self.find(c, PropKey::Sym(sym::species)) else {
+            return false;
+        };
         if a & ACC == 0 {
             return false;
         }
-        let Some(p) = self.load(c, l).as_pair() else { return false };
+        let Some(p) = self.load(c, l).as_pair() else {
+            return false;
+        };
         matches!(self.kind_of(self.heap.pairs[p].0), Kind::Native(n) if n.f as usize == this_value as *const () as usize)
     }
     pub(crate) fn add_species(&mut self, c: Object) {

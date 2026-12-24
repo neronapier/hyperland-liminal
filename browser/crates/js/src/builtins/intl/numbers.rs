@@ -44,7 +44,13 @@ pub(crate) enum Class {
 
 /// Code, fraction digits, symbol in English, symbol in Spanish, and names of one and of many in both languages.
 /// An empty symbol means that the code is written.
-type Currency = (&'static str, u32, &'static str, &'static str, [&'static str; 4]);
+type Currency = (
+    &'static str,
+    u32,
+    &'static str,
+    &'static str,
+    [&'static str; 4],
+);
 #[rustfmt::skip]
 pub(super) const CURRENCIES: [Currency; 46] = [
     ("ARS", 2, "", "", ["Argentine peso", "Argentine pesos", "peso argentino", "pesos argentinos"]),
@@ -96,16 +102,46 @@ pub(super) const CURRENCIES: [Currency; 46] = [
 ];
 /// The currency of each country, whose symbol is written there without its country.
 const LOCAL: [(&str, &str, &str); 31] = [
-    ("US", "USD", "$"), ("GB", "GBP", "£"), ("AU", "AUD", "$"), ("CA", "CAD", "$"), ("NZ", "NZD", "$"),
-    ("ZA", "ZAR", "R"), ("IN", "INR", "₹"), ("IE", "EUR", "€"), ("ES", "EUR", "€"), ("MX", "MXN", "$"),
-    ("PE", "PEN", "S/"), ("AR", "ARS", "$"), ("CO", "COP", "$"), ("CL", "CLP", "$"), ("EC", "USD", "$"),
-    ("BO", "BOB", "Bs"), ("UY", "UYU", "$"), ("PY", "PYG", "Gs."), ("VE", "VES", "Bs.S"), ("CR", "CRC", "₡"),
-    ("GT", "GTQ", "Q"), ("HN", "HNL", "L"), ("SV", "USD", "$"), ("NI", "NIO", "C$"), ("PA", "PAB", "B/."),
-    ("DO", "DOP", "RD$"), ("PR", "USD", "$"), ("CU", "CUP", "$"), ("PA", "USD", "USD"), ("US", "JPY", "¥"),
+    ("US", "USD", "$"),
+    ("GB", "GBP", "£"),
+    ("AU", "AUD", "$"),
+    ("CA", "CAD", "$"),
+    ("NZ", "NZD", "$"),
+    ("ZA", "ZAR", "R"),
+    ("IN", "INR", "₹"),
+    ("IE", "EUR", "€"),
+    ("ES", "EUR", "€"),
+    ("MX", "MXN", "$"),
+    ("PE", "PEN", "S/"),
+    ("AR", "ARS", "$"),
+    ("CO", "COP", "$"),
+    ("CL", "CLP", "$"),
+    ("EC", "USD", "$"),
+    ("BO", "BOB", "Bs"),
+    ("UY", "UYU", "$"),
+    ("PY", "PYG", "Gs."),
+    ("VE", "VES", "Bs.S"),
+    ("CR", "CRC", "₡"),
+    ("GT", "GTQ", "Q"),
+    ("HN", "HNL", "L"),
+    ("SV", "USD", "$"),
+    ("NI", "NIO", "C$"),
+    ("PA", "PAB", "B/."),
+    ("DO", "DOP", "RD$"),
+    ("PR", "USD", "$"),
+    ("CU", "CUP", "$"),
+    ("PA", "USD", "USD"),
+    ("US", "JPY", "¥"),
     ("MX", "USD", "USD"),
 ];
 /// Unit, short in English (one, many), long in English, short in Spanish, long in Spanish.
-type Unit = (&'static str, [&'static str; 2], [&'static str; 2], &'static str, [&'static str; 2]);
+type Unit = (
+    &'static str,
+    [&'static str; 2],
+    [&'static str; 2],
+    &'static str,
+    [&'static str; 2],
+);
 #[rustfmt::skip]
 pub(super) const UNITS: [Unit; 45] = [
     ("acre", [" ac", " ac"], ["acre", "acres"], "ac", ["acre", "acres"]),
@@ -156,13 +192,29 @@ pub(super) const UNITS: [Unit; 45] = [
 ];
 /// The letter of the narrow forms in English, where it is not the short one without its space.
 const NARROW: [(&str, &str); 13] = [
-    ("day", "d"), ("hour", "h"), ("minute", "m"), ("second", "s"), ("week", "w"), ("month", "m"), ("year", "y"),
-    ("foot", "′"), ("inch", "″"), ("degree", "°"), ("byte", "B"), ("pound", "#"), ("celsius", "°C"),
+    ("day", "d"),
+    ("hour", "h"),
+    ("minute", "m"),
+    ("second", "s"),
+    ("week", "w"),
+    ("month", "m"),
+    ("year", "y"),
+    ("foot", "′"),
+    ("inch", "″"),
+    ("degree", "°"),
+    ("byte", "B"),
+    ("pound", "#"),
+    ("celsius", "°C"),
 ];
 
 impl Decimal {
     pub fn zero() -> Decimal {
-        Decimal { neg: false, class: Class::Finite, digits: vec![], point: 0 }
+        Decimal {
+            neg: false,
+            class: Class::Finite,
+            digits: vec![],
+            point: 0,
+        }
     }
     fn trim(mut self) -> Decimal {
         let n = self.digits.iter().take_while(|d| **d == 0).count();
@@ -177,18 +229,33 @@ impl Decimal {
         self
     }
     pub fn from_f64(f: f64) -> Decimal {
-        let z = Decimal { neg: f.is_sign_negative(), ..Decimal::zero() };
+        let z = Decimal {
+            neg: f.is_sign_negative(),
+            ..Decimal::zero()
+        };
         if f.is_nan() {
-            return Decimal { class: Class::Nan, neg: false, ..z };
+            return Decimal {
+                class: Class::Nan,
+                neg: false,
+                ..z
+            };
         }
         if f.is_infinite() {
-            return Decimal { class: Class::Infinite, ..z };
+            return Decimal {
+                class: Class::Infinite,
+                ..z
+            };
         }
         if f == 0.0 {
             return z;
         }
         let (d, p) = crate::convert::digits(f.abs());
-        Decimal { digits: d.iter().map(|b| b - b'0').collect(), point: p as i64, ..z }.trim()
+        Decimal {
+            digits: d.iter().map(|b| b - b'0').collect(),
+            point: p as i64,
+            ..z
+        }
+        .trim()
     }
     /// From digits with an optional point and exponent, already checked to be a number of JavaScript.
     pub fn parse(s: &str) -> Decimal {
@@ -198,9 +265,19 @@ impl Decimal {
         };
         let (m, e) = s.split_once(['e', 'E']).unwrap_or((s, "0"));
         let (i, f) = m.split_once('.').unwrap_or((m, ""));
-        let digits = i.bytes().chain(f.bytes()).map(|b| b.wrapping_sub(b'0').min(9)).collect();
+        let digits = i
+            .bytes()
+            .chain(f.bytes())
+            .map(|b| b.wrapping_sub(b'0').min(9))
+            .collect();
         let point = i.len() as i64 + e.parse::<i64>().unwrap_or(0).clamp(-1 << 40, 1 << 40);
-        Decimal { neg, class: Class::Finite, digits, point }.trim()
+        Decimal {
+            neg,
+            class: Class::Finite,
+            digits,
+            point,
+        }
+        .trim()
     }
     pub fn is_zero(&self) -> bool {
         self.class == Class::Finite && self.digits.is_empty()
@@ -208,7 +285,11 @@ impl Decimal {
     /// The digit in the place of `10^p`.
     pub fn digit(&self, p: i64) -> u8 {
         let i = self.point - 1 - p;
-        if i < 0 { 0 } else { self.digits.get(i as usize).copied().unwrap_or(0) }
+        if i < 0 {
+            0
+        } else {
+            self.digits.get(i as usize).copied().unwrap_or(0)
+        }
     }
     /// A multiple of `step × 10^place`, chosen by `mode`.
     fn round(&self, place: i64, step: u32, mode: &str) -> Decimal {
@@ -220,9 +301,15 @@ impl Decimal {
             return self.clone();
         }
         // The whole part in units of `10^place`, what is left of it over `step`, and the fraction.
-        let mut n: Vec<u8> = (0..kept).map(|i| self.digits.get(i).copied().unwrap_or(0)).collect();
+        let mut n: Vec<u8> = (0..kept)
+            .map(|i| self.digits.get(i).copied().unwrap_or(0))
+            .collect();
         let rest = n.iter().fold(0, |r, d| (r * 10 + *d as u32) % step);
-        let first = if self.point < place { 0 } else { self.digits.get(kept).copied().unwrap_or(0) as u32 };
+        let first = if self.point < place {
+            0
+        } else {
+            self.digits.get(kept).copied().unwrap_or(0) as u32
+        };
         let deep = self.point < place || self.digits.len() > kept + 1;
         let exact = rest == 0 && first == 0 && !deep;
         if exact {
@@ -282,7 +369,13 @@ impl Decimal {
             carry = carry / 10 + v / 10;
         }
         let point = kept as i64 + grown + place;
-        Decimal { neg: self.neg, class: Class::Finite, digits: n, point }.trim()
+        Decimal {
+            neg: self.neg,
+            class: Class::Finite,
+            digits: n,
+            point,
+        }
+        .trim()
     }
     pub fn shifted(&self, by: i64) -> Decimal {
         let mut d = self.clone();
@@ -310,7 +403,11 @@ impl Digits {
             (v, f, -(max as i64))
         };
         let by_significant = |(min, max): (u32, u32)| {
-            let place = if x.is_zero() { 1 - max as i64 } else { x.point - max as i64 };
+            let place = if x.is_zero() {
+                1 - max as i64
+            } else {
+                x.point - max as i64
+            };
             let v = x.round(place, 1, self.mode);
             let top = if v.is_zero() { 1 } else { v.point };
             let f = zeros(&v, min as i64 - top);
@@ -320,7 +417,11 @@ impl Digits {
             (Some(f), Some(s)) => {
                 let (f, s) = (by_fraction(f), by_significant(s));
                 // The one with more precision keeps the digit of the lowest place.
-                if (s.2 <= f.2) == (self.priority == "morePrecision") { s } else { f }
+                if (s.2 <= f.2) == (self.priority == "morePrecision") {
+                    s
+                } else {
+                    f
+                }
             }
             (Some(f), None) => by_fraction(f),
             (None, Some(s)) => by_significant(s),
@@ -330,35 +431,80 @@ impl Digits {
             fraction.clear();
         }
         let n = value.point.max(self.integer as i64).max(1);
-        let integer = (0..n).rev().map(|p| (b'0' + value.digit(p)) as char).collect();
-        Shown { value, integer, fraction }
+        let integer = (0..n)
+            .rev()
+            .map(|p| (b'0' + value.digit(p)) as char)
+            .collect();
+        Shown {
+            value,
+            integer,
+            fraction,
+        }
     }
     /// SetNumberFormatDigitOptions.
-    pub fn read(cx: &mut Cx, o: Option<Object>, least: u32, most: u32, compact: bool) -> JsResult<Digits> {
-        let integer = cx.option_int(o, "minimumIntegerDigits", 1, 21)?.unwrap_or(1);
+    pub fn read(
+        cx: &mut Cx,
+        o: Option<Object>,
+        least: u32,
+        most: u32,
+        compact: bool,
+    ) -> JsResult<Digits> {
+        let integer = cx
+            .option_int(o, "minimumIntegerDigits", 1, 21)?
+            .unwrap_or(1);
         let mnfd = cx.option_value(o, "minimumFractionDigits")?;
         let mxfd = cx.option_value(o, "maximumFractionDigits")?;
         let mnsd = cx.option_value(o, "minimumSignificantDigits")?;
         let mxsd = cx.option_value(o, "maximumSignificantDigits")?;
         let increment = cx.option_int(o, "roundingIncrement", 1, 5000)?.unwrap_or(1);
-        if ![1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000].contains(&increment) {
+        if ![
+            1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000,
+        ]
+        .contains(&increment)
+        {
             return Err(cx.range_error("roundingIncrement value is out of range."));
         }
         let modes = [
-            "halfExpand", "ceil", "floor", "expand", "trunc", "halfCeil", "halfFloor", "halfTrunc", "halfEven",
+            "halfExpand",
+            "ceil",
+            "floor",
+            "expand",
+            "trunc",
+            "halfCeil",
+            "halfFloor",
+            "halfTrunc",
+            "halfEven",
         ];
         let mode = cx.choose(o, "roundingMode", &modes)?;
-        let priority = cx.choose(o, "roundingPriority", &["auto", "morePrecision", "lessPrecision"])?;
+        let priority = cx.choose(
+            o,
+            "roundingPriority",
+            &["auto", "morePrecision", "lessPrecision"],
+        )?;
         let zeros = cx.choose(o, "trailingZeroDisplay", &["auto", "stripIfInteger"])?;
         let most = if increment != 1 { least } else { most };
         let has_sd = !mnsd.is_undefined() || !mxsd.is_undefined();
         let has_fd = !mnfd.is_undefined() || !mxfd.is_undefined();
         let need_sd = priority != "auto" || has_sd;
         let need_fd = priority != "auto" || !(need_sd || !has_fd && compact);
-        let mut d = Digits { integer, fraction: None, significant: None, increment, mode, priority, zeros };
+        let mut d = Digits {
+            integer,
+            fraction: None,
+            significant: None,
+            increment,
+            mode,
+            priority,
+            zeros,
+        };
         if need_sd {
-            let min = cx.int_in(mnsd, "minimumSignificantDigits", 1, 21)?.unwrap_or(1);
-            d.significant = Some((min, cx.int_in(mxsd, "maximumSignificantDigits", min, 21)?.unwrap_or(21)));
+            let min = cx
+                .int_in(mnsd, "minimumSignificantDigits", 1, 21)?
+                .unwrap_or(1);
+            d.significant = Some((
+                min,
+                cx.int_in(mxsd, "maximumSignificantDigits", min, 21)?
+                    .unwrap_or(21),
+            ));
         }
         if need_fd {
             let min = cx.int_in(mnfd, "minimumFractionDigits", 0, 100)?;
@@ -380,7 +526,9 @@ impl Digits {
         if increment != 1 {
             match (d.fraction, d.significant) {
                 (Some((a, b)), None) if a == b => {}
-                (Some(_), None) => return Err(cx.range_error("maximumFractionDigits value is out of range.")),
+                (Some(_), None) => {
+                    return Err(cx.range_error("maximumFractionDigits value is out of range."));
+                }
                 _ => return Err(cx.type_error("roundingIncrement value is invalid.")),
             }
         }
@@ -483,9 +631,20 @@ impl Format {
         match x.class {
             Class::Nan => parts.push(("nan", "NaN".into())),
             Class::Infinite => parts.push(("infinity", "∞".into())),
-            Class::Finite => return self.finite(if self.style == "percent" { x.shifted(2) } else { x.clone() }),
+            Class::Finite => {
+                return self.finite(if self.style == "percent" {
+                    x.shifted(2)
+                } else {
+                    x.clone()
+                });
+            }
         }
-        Body { parts, zero: false, neg, one: false }
+        Body {
+            parts,
+            zero: false,
+            neg,
+            one: false,
+        }
     }
     fn finite(&self, x: Decimal) -> Body {
         // The scale depends on the rounded number: 999 999 is 1M.
@@ -517,9 +676,17 @@ impl Format {
         let n = s.integer.len();
         if least != usize::MAX && n >= 3 + least {
             // In India, after the thousands the groups have two digits.
-            let size = if self.loc.lang == Lang::En && self.loc.region == "IN" { 2 } else { 3 };
+            let size = if self.loc.lang == Lang::En && self.loc.region == "IN" {
+                2
+            } else {
+                3
+            };
             let head = n - 3;
-            let mut at = if head % size == 0 { size } else { head % size };
+            let mut at = if head.is_multiple_of(size) {
+                size
+            } else {
+                head % size
+            };
             parts.push(("integer", s.integer[..at].into()));
             while at < n {
                 let next = if at < head { at + size } else { n };
@@ -546,7 +713,11 @@ impl Format {
             "compact" if e > 0 => {
                 if let Some((_, short, long)) = scales.iter().find(|s| s.0 == e) {
                     let single = s.value == Decimal::parse("1");
-                    let t = if self.compact == "short" { short } else { long[!single as usize] };
+                    let t = if self.compact == "short" {
+                        short
+                    } else {
+                        long[!single as usize]
+                    };
                     let name = t.trim_start_matches([' ', '\u{a0}']);
                     if name.len() < t.len() {
                         parts.push(("literal", t[..t.len() - name.len()].into()));
@@ -559,16 +730,26 @@ impl Format {
         }
         // In Spanish, 1,0 is one as well.
         one |= self.loc.lang == Lang::Es && e == 0 && s.value.digits == [1] && s.value.point == 1;
-        Body { parts, zero: s.value.is_zero(), neg: x.neg, one }
+        Body {
+            parts,
+            zero: s.value.is_zero(),
+            neg: x.neg,
+            one,
+        }
     }
     fn symbol(&self) -> String {
         let code = self.currency.as_str();
-        let local = LOCAL.iter().find(|l| l.0 == self.loc.region && l.1 == code && !self.loc.region.is_empty());
+        let local = LOCAL
+            .iter()
+            .find(|l| l.0 == self.loc.region && l.1 == code && !self.loc.region.is_empty());
         let known = CURRENCIES.iter().find(|c| c.0 == code);
         let s = match self.currency_display {
             "code" => "",
             "narrowSymbol" => {
-                let l = LOCAL.iter().find(|l| l.1 == code && l.2 != code).map(|l| l.2);
+                let l = LOCAL
+                    .iter()
+                    .find(|l| l.1 == code && l.2 != code)
+                    .map(|l| l.2);
                 l.or(known.map(|c| c.2)).unwrap_or("")
             }
             _ => match (local, known) {
@@ -586,8 +767,20 @@ impl Format {
         let sign = match (self.sign, b.neg) {
             ("never", _) => "",
             ("auto", true) => "-",
-            ("always", neg) => if neg { "-" } else { "+" },
-            ("exceptZero", neg) if !b.zero && x.class != Class::Nan => if neg { "-" } else { "+" },
+            ("always", neg) => {
+                if neg {
+                    "-"
+                } else {
+                    "+"
+                }
+            }
+            ("exceptZero", neg) if !b.zero && x.class != Class::Nan => {
+                if neg {
+                    "-"
+                } else {
+                    "+"
+                }
+            }
             ("negative", true) if !b.zero => "-",
             _ => "",
         };
@@ -606,7 +799,12 @@ impl Format {
             "percent" => {
                 out.extend(sign_part);
                 out.extend(b.parts);
-                if es && !matches!(self.loc.region.as_str(), "MX" | "PE" | "GT" | "HN" | "NI" | "PA" | "PR" | "SV" | "US") {
+                if es
+                    && !matches!(
+                        self.loc.region.as_str(),
+                        "MX" | "PE" | "GT" | "HN" | "NI" | "PA" | "PR" | "SV" | "US"
+                    )
+                {
                     out.push(("literal", "\u{a0}".into()));
                 }
                 out.push(("percentSign", "%".into()));
@@ -621,8 +819,7 @@ impl Format {
             }
             "currency" => {
                 let symbol = self.symbol();
-                let after = es
-                    && matches!(self.loc.region.as_str(), "" | "ES");
+                let after = es && matches!(self.loc.region.as_str(), "" | "ES");
                 if after {
                     out.extend(sign_part);
                     out.extend(b.parts);
@@ -679,22 +876,45 @@ impl Format {
         let long = |u: &Unit, one: bool| (if es { u.4 } else { u.2 })[!one as usize].to_string();
         let Some(u) = find(&self.unit) else {
             let (a, b) = self.unit.split_once("-per-").unwrap_or((&self.unit, ""));
-            let (Some(a), Some(b)) = (find(a), find(b)) else { return (" ", self.unit.clone()) };
+            let (Some(a), Some(b)) = (find(a), find(b)) else {
+                return (" ", self.unit.clone());
+            };
             let mph = (a.0, b.0) == ("mile", "hour") && !es;
             return match self.unit_display {
-                "long" => (" ", format!("{} {} {}", long(a, one), if es { "por" } else { "per" }, long(b, true))),
+                "long" => (
+                    " ",
+                    format!(
+                        "{} {} {}",
+                        long(a, one),
+                        if es { "por" } else { "per" },
+                        long(b, true)
+                    ),
+                ),
                 "narrow" if mph => ("", "mph".into()),
                 _ if mph => (" ", "mph".into()),
                 w => {
-                    let b = NARROW.iter().find(|n| n.0 == b.0 && !es).map_or_else(|| short(b), |n| n.1.into());
-                    (if w == "narrow" { "" } else { " " }, format!("{}/{b}", short(a)))
+                    let b = NARROW
+                        .iter()
+                        .find(|n| n.0 == b.0 && !es)
+                        .map_or_else(|| short(b), |n| n.1.into());
+                    (
+                        if w == "narrow" { "" } else { " " },
+                        format!("{}/{b}", short(a)),
+                    )
                 }
             };
         };
         match self.unit_display {
             "long" => (" ", long(u, one)),
             "narrow" => ("", narrow(u)),
-            _ if es => (if ["°", "°C", "°F"].contains(&u.3) && u.3 == "°" { "" } else { "\u{a0}" }, short(u)),
+            _ if es => (
+                if ["°", "°C", "°F"].contains(&u.3) && u.3 == "°" {
+                    ""
+                } else {
+                    "\u{a0}"
+                },
+                short(u),
+            ),
             _ => (if u.1[0].starts_with(' ') { " " } else { "" }, short(u)),
         }
     }
@@ -710,31 +930,46 @@ impl Format {
             return v;
         }
         // `+$2 – 3`: with a sign in front, what goes before both numbers is written once.
-        let same = a.first() == b.first() && a.first().is_some_and(|p| p.0.ends_with("Sign")) && a.len() > 2 && a.get(1) == b.get(1);
+        let same = a.first() == b.first()
+            && a.first().is_some_and(|p| p.0.ends_with("Sign"))
+            && a.len() > 2
+            && a.get(1) == b.get(1);
         let mut a: Vec<_> = a.into_iter().map(|p| (p.0, p.1, "startRange")).collect();
         let mut b: Vec<_> = b.into_iter().map(|p| (p.0, p.1, "endRange")).collect();
         let mut dash = " – ";
         // The symbol is written once when it is the same.
         let mut tail = vec![];
         let ends = |v: &[(&str, String, &str)]| {
-            v.last().is_some_and(|p| ["currency", "percentSign", "unit"].contains(&p.0))
+            v.last()
+                .is_some_and(|p| ["currency", "percentSign", "unit"].contains(&p.0))
         };
         if same {
-            let shared = b.iter().take_while(|p| ["plusSign", "minusSign", "currency", "literal"].contains(&p.0)).count();
+            let shared = b
+                .iter()
+                .take_while(|p| ["plusSign", "minusSign", "currency", "literal"].contains(&p.0))
+                .count();
             b.drain(..shared);
             a.iter_mut().take(shared).for_each(|p| p.2 = "shared");
         } else if ends(&a) && a.last().map(|p| &p.1) == b.last().map(|p| &p.1) {
             a.pop();
             tail.extend(b.pop());
-            if a.last().is_some_and(|p| p.0 == "literal") && b.last().is_some_and(|p| p.0 == "literal") {
+            if a.last().is_some_and(|p| p.0 == "literal")
+                && b.last().is_some_and(|p| p.0 == "literal")
+            {
                 a.pop();
                 tail.splice(0..0, b.pop());
             }
             tail.iter_mut().for_each(|p| p.2 = "shared");
         }
-        let signs = |v: &[(&str, String, &str)]| v.iter().any(|p| p.0.ends_with("Sign") || p.0 == "currency");
+        let signs = |v: &[(&str, String, &str)]| {
+            v.iter().any(|p| p.0.ends_with("Sign") || p.0 == "currency")
+        };
         if !signs(&a) && !signs(&b) || same || !tail.is_empty() {
-            dash = if self.loc.lang == Lang::Es { "-" } else { "–" };
+            dash = if self.loc.lang == Lang::Es {
+                "-"
+            } else {
+                "–"
+            };
         }
         a.push(("literal", dash.into(), "shared"));
         a.extend(b);
@@ -777,24 +1012,39 @@ impl Cx {
         } else if f.style == "currency" {
             return Err(self.type_error("Currency code is required with currency style."));
         }
-        f.currency_display = self.choose(o, "currencyDisplay", &["symbol", "code", "narrowSymbol", "name"])?;
+        f.currency_display = self.choose(
+            o,
+            "currencyDisplay",
+            &["symbol", "code", "narrowSymbol", "name"],
+        )?;
         f.accounting = self.choose(o, "currencySign", &["standard", "accounting"])? == "accounting";
         let unit = self.option(o, "unit", &[])?;
         if let Some(u) = &unit {
             let known = |u: &str| UNITS.iter().any(|x| x.0 == u);
-            if !known(u) && !u.split_once("-per-").is_some_and(|(a, b)| known(a) && known(b)) {
+            if !known(u)
+                && !u
+                    .split_once("-per-")
+                    .is_some_and(|(a, b)| known(a) && known(b))
+            {
                 return Err(self.range_error(format!("Invalid unit argument '{u}'")));
             }
         } else if f.style == "unit" {
             return Err(self.type_error("Unit is required with unit style."));
         }
         f.unit_display = self.choose(o, "unitDisplay", &["short", "narrow", "long"])?;
-        f.notation = self.choose(o, "notation", &["standard", "scientific", "engineering", "compact"])?;
+        f.notation = self.choose(
+            o,
+            "notation",
+            &["standard", "scientific", "engineering", "compact"],
+        )?;
         let (mut least, mut most) = if f.style == "percent" { (0, 0) } else { (0, 3) };
         if f.style == "currency" {
             f.currency = currency.unwrap_or_default().to_ascii_uppercase();
             if f.notation == "standard" {
-                least = CURRENCIES.iter().find(|c| c.0 == f.currency).map_or(2, |c| c.1);
+                least = CURRENCIES
+                    .iter()
+                    .find(|c| c.0 == f.currency)
+                    .map_or(2, |c| c.1);
                 most = least;
             }
         }
@@ -804,7 +1054,11 @@ impl Cx {
         f.digits = Digits::read(self, o, least, most, f.notation == "compact")?;
         f.compact = self.choose(o, "compactDisplay", &["short", "long"])?;
         f.grouping = self.grouping(o, f.notation == "compact")?;
-        f.sign = self.choose(o, "signDisplay", &["auto", "never", "always", "exceptZero", "negative"])?;
+        f.sign = self.choose(
+            o,
+            "signDisplay",
+            &["auto", "never", "always", "exceptZero", "negative"],
+        )?;
         Ok(f)
     }
     fn grouping(&mut self, o: Option<Object>, compact: bool) -> JsResult<&'static str> {
@@ -825,7 +1079,9 @@ impl Cx {
             "min2" => Ok("min2"),
             "auto" => Ok("auto"),
             "always" => Ok("always"),
-            _ => Err(self.range_error(format!("Value {s} out of range for Intl options property useGrouping"))),
+            _ => Err(self.range_error(format!(
+                "Value {s} out of range for Intl options property useGrouping"
+            ))),
         }
     }
 }
@@ -862,61 +1118,99 @@ pub(crate) fn number_locale(cx: &mut Cx, v: Value, a: &Args) -> JsResult {
     Ok(cx.str_value(&f.format(&x)))
 }
 pub(super) fn init(cx: &mut Cx, intl: Object) {
-    cx.intl_class(intl, "NumberFormat", 0, |cx, a| {
-        let made = cx.create(a, Intr::NumberFormatProto, Kind::Ordinary)?;
-        let f = cx.number_format(a.get(0), a.get(1))?;
-        cx.intl_fill(made, What::Number(Box::new(f)));
-        cx.intl_legacy(a, made)
-    }, Intr::NumberFormatProto);
+    cx.intl_class(
+        intl,
+        "NumberFormat",
+        0,
+        |cx, a| {
+            let made = cx.create(a, Intr::NumberFormatProto, Kind::Ordinary)?;
+            let f = cx.number_format(a.get(0), a.get(1))?;
+            cx.intl_fill(made, What::Number(Box::new(f)));
+            cx.intl_legacy(a, made)
+        },
+        Intr::NumberFormatProto,
+    );
     let p = cx.intr(Intr::NumberFormatProto);
-    cx.accessor(p, "format", |cx, a| {
-        let (o, _) = this(cx, a)?;
-        Ok(cx.intl_bound(o, 1, |cx, a| {
-            let x = cx.intl_number(a.get(0))?;
-            let o = cx.capture(a, 0);
-            let s = match cx.intl_data(o) {
-                Some(What::Number(f)) => f.format(&x),
-                _ => String::new(),
-            };
-            Ok(cx.str_value(&s))
-        }))
-    }, None);
-    cx.methods(p, &[
-        ("formatToParts", 1, |cx, a| {
-            let f = strict(cx, a)?;
-            let x = cx.intl_number(a.get(0))?;
-            let parts: Vec<_> = f.parts(&x).into_iter().map(|p| (p.0, p.1, "")).collect();
-            Ok(cx.parts_array(&parts, ""))
-        }),
-        ("formatRange", 2, |cx, a| {
-            let s: String = range(cx, a)?.into_iter().map(|p| p.1).collect();
-            Ok(cx.str_value(&s))
-        }),
-        ("formatRangeToParts", 2, |cx, a| {
-            let parts = range(cx, a)?;
-            Ok(cx.parts_array(&parts, "source"))
-        }),
-        ("resolvedOptions", 0, |cx, a| {
-            let (_, f) = this(cx, a)?;
-            let s = |cx: &mut Cx, on: bool, s: &str| if on { cx.str_value(s) } else { Value::UNDEFINED };
-            let (money, unit) = (f.style == "currency", f.style == "unit");
-            let mut v = vec![
-                ("locale", s(cx, true, &f.loc.tag)),
-                ("numberingSystem", s(cx, true, "latn")),
-                ("style", s(cx, true, f.style)),
-                ("currency", s(cx, money, &f.currency)),
-                ("currencyDisplay", s(cx, money, f.currency_display)),
-                ("currencySign", s(cx, money, if f.accounting { "accounting" } else { "standard" })),
-                ("unit", s(cx, unit, &f.unit)),
-                ("unitDisplay", s(cx, unit, f.unit_display)),
-            ];
-            v.extend(f.digits.resolved(cx));
-            v.push(("useGrouping", if f.grouping == "false" { false.into() } else { s(cx, true, f.grouping) }));
-            v.push(("notation", s(cx, true, f.notation)));
-            v.push(("compactDisplay", s(cx, f.notation == "compact", f.compact)));
-            v.push(("signDisplay", s(cx, true, f.sign)));
-            v.extend(f.digits.resolved_rounding(cx));
-            Ok(cx.intl_object(&v))
-        }),
-    ]);
+    cx.accessor(
+        p,
+        "format",
+        |cx, a| {
+            let (o, _) = this(cx, a)?;
+            Ok(cx.intl_bound(o, 1, |cx, a| {
+                let x = cx.intl_number(a.get(0))?;
+                let o = cx.capture(a, 0);
+                let s = match cx.intl_data(o) {
+                    Some(What::Number(f)) => f.format(&x),
+                    _ => String::new(),
+                };
+                Ok(cx.str_value(&s))
+            }))
+        },
+        None,
+    );
+    cx.methods(
+        p,
+        &[
+            ("formatToParts", 1, |cx, a| {
+                let f = strict(cx, a)?;
+                let x = cx.intl_number(a.get(0))?;
+                let parts: Vec<_> = f.parts(&x).into_iter().map(|p| (p.0, p.1, "")).collect();
+                Ok(cx.parts_array(&parts, ""))
+            }),
+            ("formatRange", 2, |cx, a| {
+                let s: String = range(cx, a)?.into_iter().map(|p| p.1).collect();
+                Ok(cx.str_value(&s))
+            }),
+            ("formatRangeToParts", 2, |cx, a| {
+                let parts = range(cx, a)?;
+                Ok(cx.parts_array(&parts, "source"))
+            }),
+            ("resolvedOptions", 0, |cx, a| {
+                let (_, f) = this(cx, a)?;
+                let s = |cx: &mut Cx, on: bool, s: &str| {
+                    if on {
+                        cx.str_value(s)
+                    } else {
+                        Value::UNDEFINED
+                    }
+                };
+                let (money, unit) = (f.style == "currency", f.style == "unit");
+                let mut v = vec![
+                    ("locale", s(cx, true, &f.loc.tag)),
+                    ("numberingSystem", s(cx, true, "latn")),
+                    ("style", s(cx, true, f.style)),
+                    ("currency", s(cx, money, &f.currency)),
+                    ("currencyDisplay", s(cx, money, f.currency_display)),
+                    (
+                        "currencySign",
+                        s(
+                            cx,
+                            money,
+                            if f.accounting {
+                                "accounting"
+                            } else {
+                                "standard"
+                            },
+                        ),
+                    ),
+                    ("unit", s(cx, unit, &f.unit)),
+                    ("unitDisplay", s(cx, unit, f.unit_display)),
+                ];
+                v.extend(f.digits.resolved(cx));
+                v.push((
+                    "useGrouping",
+                    if f.grouping == "false" {
+                        false.into()
+                    } else {
+                        s(cx, true, f.grouping)
+                    },
+                ));
+                v.push(("notation", s(cx, true, f.notation)));
+                v.push(("compactDisplay", s(cx, f.notation == "compact", f.compact)));
+                v.push(("signDisplay", s(cx, true, f.sign)));
+                v.extend(f.digits.resolved_rounding(cx));
+                Ok(cx.intl_object(&v))
+            }),
+        ],
+    );
 }

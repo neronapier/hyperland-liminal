@@ -111,7 +111,13 @@ fn make(cx: &mut Cx, a: &Args) -> JsResult<Object> {
         return Err(cx.type_error("Cannot create proxy with a non-object as target or handler"));
     };
     let flags = cx.o(t).flags & (CALLABLE | CONSTRUCTOR) | EXOTIC;
-    Ok(cx.new_kind(None, Kind::Proxy(Box::new(ProxyData { inner: Some((t, h)) })), flags))
+    Ok(cx.new_kind(
+        None,
+        Kind::Proxy(Box::new(ProxyData {
+            inner: Some((t, h)),
+        })),
+        flags,
+    ))
 }
 fn proxy(cx: &mut Cx, a: &Args) -> JsResult {
     cx.need_new(a, "Proxy")?;

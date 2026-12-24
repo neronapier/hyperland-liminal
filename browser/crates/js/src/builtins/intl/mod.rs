@@ -12,8 +12,8 @@ use crate::atoms::sym;
 pub(crate) use collate::collate;
 pub(crate) use dates::date_locale;
 pub(crate) use locale::dotted;
-pub(crate) use numbers::number_locale;
 use locale::{Lang, Loc, Tag};
+pub(crate) use numbers::number_locale;
 
 /// An object of `Intl`.
 pub(crate) struct Data {
@@ -39,14 +39,17 @@ pub(crate) type Parts = Vec<(&'static str, String)>;
 impl Cx {
     pub(crate) fn init_intl(&mut self) {
         let intl = self.namespace("Intl");
-        self.methods(intl, &[
-            ("getCanonicalLocales", 1, |cx, a| {
-                let list = cx.locale_list(a.get(0))?;
-                let list = list.iter().map(|t| cx.str_value(&t.full())).collect();
-                Ok(cx.new_array(list).into())
-            }),
-            ("supportedValuesOf", 1, values_of),
-        ]);
+        self.methods(
+            intl,
+            &[
+                ("getCanonicalLocales", 1, |cx, a| {
+                    let list = cx.locale_list(a.get(0))?;
+                    let list = list.iter().map(|t| cx.str_value(&t.full())).collect();
+                    Ok(cx.new_array(list).into())
+                }),
+                ("supportedValuesOf", 1, values_of),
+            ],
+        );
         locale::init(self, intl);
         numbers::init(self, intl);
         dates::init(self, intl);
@@ -54,7 +57,14 @@ impl Cx {
         lists::init(self, intl);
         segment::init(self, intl);
     }
-    fn intl_class(&mut self, intl: Object, name: &str, len: u32, f: NativeFn, proto: Intr) -> Object {
+    fn intl_class(
+        &mut self,
+        intl: Object,
+        name: &str,
+        len: u32,
+        f: NativeFn,
+        proto: Intr,
+    ) -> Object {
         let c = self.hidden_constructor(name, len, f, proto);
         let key = self.key(name);
         self.put_raw(intl, key, c.into(), WC);
@@ -72,10 +82,19 @@ impl Cx {
         }
     }
     fn intl_new(&mut self, proto: Intr, what: What) -> Object {
-        self.new_intr(proto, Kind::Intl(Box::new(Data { what, bound: Value::UNDEFINED })))
+        self.new_intr(
+            proto,
+            Kind::Intl(Box::new(Data {
+                what,
+                bound: Value::UNDEFINED,
+            })),
+        )
     }
     fn intl_fill(&mut self, o: Object, what: What) {
-        self.om(o).kind = Kind::Intl(Box::new(Data { what, bound: Value::UNDEFINED }));
+        self.om(o).kind = Kind::Intl(Box::new(Data {
+            what,
+            bound: Value::UNDEFINED,
+        }));
     }
 
     // --- The options.
@@ -95,7 +114,9 @@ impl Cx {
         }
     }
     fn option_value(&mut self, o: Option<Object>, name: &str) -> JsResult {
-        let Some(o) = o else { return Ok(Value::UNDEFINED) };
+        let Some(o) = o else {
+            return Ok(Value::UNDEFINED);
+        };
         let key = self.key(name);
         self.get(o, key)
     }
@@ -107,12 +128,19 @@ impl Cx {
         }
         let s = self.to_rust_string(v)?;
         if !list.is_empty() && !list.contains(&s.as_str()) {
-            return Err(self.range_error(format!("Value {s} out of range for Intl options property {name}")));
+            return Err(self.range_error(format!(
+                "Value {s} out of range for Intl options property {name}"
+            )));
         }
         Ok(Some(s))
     }
     /// The same, as one of the texts of `list`; the first is the default.
-    fn choose(&mut self, o: Option<Object>, name: &str, list: &[&'static str]) -> JsResult<&'static str> {
+    fn choose(
+        &mut self,
+        o: Option<Object>,
+        name: &str,
+        list: &[&'static str],
+    ) -> JsResult<&'static str> {
         let s = self.option(o, name, list)?;
         let found = s.and_then(|s| list.iter().find(|x| **x == s));
         Ok(found.or(list.first()).copied().unwrap_or_default())
@@ -129,9 +157,19 @@ impl Cx {
     }
     fn option_bool(&mut self, o: Option<Object>, name: &str) -> JsResult<Option<bool>> {
         let v = self.option_value(o, name)?;
-        Ok(if v.is_undefined() { None } else { Some(self.truthy(v)) })
+        Ok(if v.is_undefined() {
+            None
+        } else {
+            Some(self.truthy(v))
+        })
     }
-    fn option_int(&mut self, o: Option<Object>, name: &str, min: u32, max: u32) -> JsResult<Option<u32>> {
+    fn option_int(
+        &mut self,
+        o: Option<Object>,
+        name: &str,
+        min: u32,
+        max: u32,
+    ) -> JsResult<Option<u32>> {
         let v = self.option_value(o, name)?;
         self.int_in(v, name, min, max)
     }
@@ -146,11 +184,14 @@ impl Cx {
         Ok(Some(n as u32))
     }
     fn matcher(&mut self, o: Option<Object>) -> JsResult<()> {
-        self.choose(o, "localeMatcher", &["best fit", "lookup"]).map(|_| ())
+        self.choose(o, "localeMatcher", &["best fit", "lookup"])
+            .map(|_| ())
     }
     /// `numberingSystem` or `calendar`: whatever is asked for, there is only one, but the text has to be proper.
     fn typed_option(&mut self, o: Option<Object>, name: &str) -> JsResult<Option<String>> {
-        let Some(s) = self.option(o, name, &[])? else { return Ok(None) };
+        let Some(s) = self.option(o, name, &[])? else {
+            return Ok(None);
+        };
         if !locale::is_type(&s) {
             return Err(self.range_error(format!("Invalid {name} : {s}")));
         }
@@ -173,7 +214,11 @@ impl Cx {
         for (ty, text, extra) in parts {
             let ty = self.str_value(ty);
             let text = self.str_value(text);
-            let extra = if extra.is_empty() { Value::UNDEFINED } else { self.str_value(extra) };
+            let extra = if extra.is_empty() {
+                Value::UNDEFINED
+            } else {
+                self.str_value(extra)
+            };
             let o = self.intl_object(&[("type", ty), ("value", text), (more, extra)]);
             out.push(o);
         }
@@ -199,8 +244,16 @@ impl Cx {
             && let Some(o) = a.this.as_object()
             && self.has_instance(a.callee.into(), a.this)?
         {
-            let d = PropDesc { value: Some(made.into()), ..Default::default() };
-            let d = PropDesc { writable: Some(false), enumerable: Some(false), configurable: Some(false), ..d };
+            let d = PropDesc {
+                value: Some(made.into()),
+                ..Default::default()
+            };
+            let d = PropDesc {
+                writable: Some(false),
+                enumerable: Some(false),
+                configurable: Some(false),
+                ..d
+            };
             self.define_or_throw(o, PropKey::Sym(sym::intl_legacy), d)?;
             return Ok(a.this);
         }
@@ -224,21 +277,6 @@ impl Cx {
 /// A text made of its pieces.
 fn joined(parts: &Parts) -> String {
     parts.iter().map(|p| p.1.as_str()).collect()
-}
-/// `{0}` and the like in a pattern: the literals between them, and the pieces that `f` puts in each place.
-fn fill(pattern: &str, out: &mut Parts, mut f: impl FnMut(&str, &mut Parts)) {
-    let mut rest = pattern;
-    while let Some((lit, more)) = rest.split_once('{') {
-        if !lit.is_empty() {
-            out.push(("literal", lit.into()));
-        }
-        let (name, more) = more.split_once('}').unwrap_or((more, ""));
-        f(name, out);
-        rest = more;
-    }
-    if !rest.is_empty() {
-        out.push(("literal", rest.into()));
-    }
 }
 fn values_of(cx: &mut Cx, a: &Args) -> JsResult {
     let key = cx.to_rust_string(a.get(0))?;

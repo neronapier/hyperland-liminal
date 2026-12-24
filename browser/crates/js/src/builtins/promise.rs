@@ -14,8 +14,12 @@ impl Cx {
             &[
                 ("all", 1, |cx, a| combinator(cx, a, Combine::All, false)),
                 ("allKeyed", 1, |cx, a| combinator(cx, a, Combine::All, true)),
-                ("allSettled", 1, |cx, a| combinator(cx, a, Combine::AllSettled, false)),
-                ("allSettledKeyed", 1, |cx, a| combinator(cx, a, Combine::AllSettled, true)),
+                ("allSettled", 1, |cx, a| {
+                    combinator(cx, a, Combine::AllSettled, false)
+                }),
+                ("allSettledKeyed", 1, |cx, a| {
+                    combinator(cx, a, Combine::AllSettled, true)
+                }),
                 ("any", 1, |cx, a| combinator(cx, a, Combine::Any, false)),
                 ("race", 1, |cx, a| combinator(cx, a, Combine::Race, false)),
                 ("reject", 1, |cx, a| {
@@ -26,7 +30,11 @@ impl Cx {
                 ("withResolvers", 0, |cx, a| {
                     let c = cx.new_capability(a.this)?;
                     let r = cx.new_object();
-                    for (k, v) in [(atom::promise, c.promise), (atom::resolve, c.resolve), (atom::reject, c.reject)] {
+                    for (k, v) in [
+                        (atom::promise, c.promise),
+                        (atom::resolve, c.resolve),
+                        (atom::reject, c.reject),
+                    ] {
                         cx.put_raw(r, PropKey::Str(k), v, WEC);
                     }
                     Ok(r.into())
@@ -64,7 +72,13 @@ impl Cx {
         self.methods(
             p,
             &[
-                ("catch", 1, |cx, a| cx.invoke(a.this, PropKey::Str(atom::then), &[Value::UNDEFINED, a.get(0)])),
+                ("catch", 1, |cx, a| {
+                    cx.invoke(
+                        a.this,
+                        PropKey::Str(atom::then),
+                        &[Value::UNDEFINED, a.get(0)],
+                    )
+                }),
                 ("finally", 1, finally),
             ],
         );
@@ -75,7 +89,11 @@ impl Cx {
         if c == self.intr(Intr::Promise).into() {
             let p = self.new_promise();
             let (resolve, reject) = self.resolving_functions(p);
-            return Ok(Capability { promise: p.into(), resolve, reject });
+            return Ok(Capability {
+                promise: p.into(),
+                resolve,
+                reject,
+            });
         }
         if !self.is_constructor(c) {
             let d = self.describe(c);
@@ -86,7 +104,9 @@ impl Cx {
             "",
             2,
             |cx, a| {
-                let Some(keep) = cx.capture(a, 0).as_object() else { return Ok(Value::UNDEFINED) };
+                let Some(keep) = cx.capture(a, 0).as_object() else {
+                    return Ok(Value::UNDEFINED);
+                };
                 for i in 0..2 {
                     if !cx.item(keep, i)?.is_undefined() {
                         return Err(cx.type_error("The promise executor has already been called"));
@@ -102,7 +122,11 @@ impl Cx {
         let (resolve, reject) = (self.item(keep, 0)?, self.item(keep, 1)?);
         self.need_function(resolve)?;
         self.need_function(reject)?;
-        Ok(Capability { promise, resolve, reject })
+        Ok(Capability {
+            promise,
+            resolve,
+            reject,
+        })
     }
     pub(crate) fn promise_resolve(&mut self, c: Value, v: Value) -> JsResult {
         if let Kind::Promise(_) = self.kind_of(v) {
@@ -268,7 +292,9 @@ impl Cx {
             } => {
                 self.root(value);
                 if let Some(c) = &reaction.cap {
-                    [c.promise, c.resolve, c.reject].map(|v| self.root(v));
+                    for v in [c.promise, c.resolve, c.reject] {
+                        self.root(v);
+                    }
                 }
                 let r = match if ok { &reaction.ok } else { &reaction.err } {
                     Handler::Default if ok => Ok(value),
@@ -341,7 +367,11 @@ fn promise(cx: &mut Cx, a: &Args) -> JsResult {
         let d = cx.describe(a.get(0));
         return Err(cx.type_error(format!("Promise resolver {d} is not a function")));
     }
-    let data = PromiseData { state: PromiseState::Pending, reactions: vec![], handled: false };
+    let data = PromiseData {
+        state: PromiseState::Pending,
+        reactions: vec![],
+        handled: false,
+    };
     let p = cx.create(a, Intr::PromiseProto, Kind::Promise(Box::new(data)))?;
     let (resolve, reject) = cx.resolving_functions(p);
     match cx.call(a.get(0), Value::UNDEFINED, &[resolve, reject]) {
@@ -362,17 +392,36 @@ fn then(cx: &mut Cx, a: &Args) -> JsResult {
     // Nobody will see the functions that settle a plain promise.
     let cap = if c == cx.intr(Intr::Promise).into() {
         let p = cx.new_promise();
-        Capability { promise: p.into(), resolve: Value::UNDEFINED, reject: Value::UNDEFINED }
+        Capability {
+            promise: p.into(),
+            resolve: Value::UNDEFINED,
+            reject: Value::UNDEFINED,
+        }
     } else {
         cx.new_capability(c)?
     };
-    let handler = |cx: &Cx, v: Value| if cx.is_callable(v) { Handler::Call(v) } else { Handler::Default };
+    let handler = |cx: &Cx, v: Value| {
+        if cx.is_callable(v) {
+            Handler::Call(v)
+        } else {
+            Handler::Default
+        }
+    };
     let (ok, err) = (handler(cx, a.get(0)), handler(cx, a.get(1)));
-    cx.perform_then(p, Reaction { cap: Some(cap), ok, err });
+    cx.perform_then(
+        p,
+        Reaction {
+            cap: Some(cap),
+            ok,
+            err,
+        },
+    );
     Ok(cap.promise)
 }
 fn finally(cx: &mut Cx, a: &Args) -> JsResult {
-    let Some(p) = a.this.as_object() else { return Err(cx.wrong_this(a, "Promise")) };
+    let Some(p) = a.this.as_object() else {
+        return Err(cx.wrong_this(a, "Promise"));
+    };
     let c = cx.species(p, Intr::Promise)?;
     let f = a.get(0);
     let (ok, err) = if cx.is_callable(f) {
@@ -386,7 +435,11 @@ fn finally(cx: &mut Cx, a: &Args) -> JsResult {
                 0,
                 |cx, a| {
                     let v = cx.capture(a, 0);
-                    if cx.capture(a, 1) == Value::TRUE { Err(Error::Throw(v)) } else { Ok(v) }
+                    if cx.capture(a, 1) == Value::TRUE {
+                        Err(Error::Throw(v))
+                    } else {
+                        Ok(v)
+                    }
                 },
                 vec![a.get(0), failed],
             );
@@ -425,7 +478,9 @@ fn combinator(cx: &mut Cx, a: &Args, how: Combine, keyed: bool) -> JsResult {
 fn element(cx: &mut Cx, a: &Args) -> JsResult {
     let (called, i, values) = (cx.capture(a, 0), cx.capture(a, 1), cx.capture(a, 2));
     let (left, end, what) = (cx.capture(a, 3), cx.capture(a, 4), cx.capture(a, 5));
-    let (Some(called), Some(values), Some(left)) = (called.as_object(), values.as_object(), left.as_object()) else {
+    let (Some(called), Some(values), Some(left)) =
+        (called.as_object(), values.as_object(), left.as_object())
+    else {
         return Ok(Value::UNDEFINED);
     };
     if cx.item(called, 0)? == Value::TRUE {
@@ -435,7 +490,11 @@ fn element(cx: &mut Cx, a: &Args) -> JsResult {
     let mut v = a.get(0);
     if let Some(k @ (1 | 2)) = what.as_int() {
         let o = cx.new_object();
-        let (s, name) = if k == 1 { (atom::fulfilled, atom::value) } else { (atom::rejected, atom::reason) };
+        let (s, name) = if k == 1 {
+            (atom::fulfilled, atom::value)
+        } else {
+            (atom::rejected, atom::reason)
+        };
         cx.put_raw(o, PropKey::Str(atom::status), s.into(), WEC);
         cx.put_raw(o, PropKey::Str(name), v, WEC);
         v = o.into();
@@ -475,7 +534,11 @@ fn combine(cx: &mut Cx, a: &Args, how: Combine, keyed: bool, cap: Capability) ->
     let values = cx.new_array(vec![]);
     let left = cx.new_array(vec![Value::int(1)]);
     let mut i = 0;
-    let end = if how == Combine::Any { cap.reject } else { cap.resolve };
+    let end = if how == Combine::Any {
+        cap.reject
+    } else {
+        cap.resolve
+    };
     let mut each = |cx: &mut Cx, v: Value| {
         let p = cx.call(resolve, c, &[v])?;
         if how == Combine::Race {
@@ -485,7 +548,14 @@ fn combine(cx: &mut Cx, a: &Args, how: Combine, keyed: bool, cap: Capability) ->
         cx.push_raw(values, Value::UNDEFINED);
         let called = cx.new_array(vec![Value::FALSE]);
         let make = |cx: &mut Cx, what: i32| -> Value {
-            let caps = vec![called.into(), Value::int(i), values.into(), left.into(), end, Value::int(what)];
+            let caps = vec![
+                called.into(),
+                Value::int(i),
+                values.into(),
+                left.into(),
+                end,
+                Value::int(what),
+            ];
             cx.new_function_with("", 1, element, caps).into()
         };
         let (ok, err) = match how {
@@ -509,7 +579,10 @@ fn combine(cx: &mut Cx, a: &Args, how: Combine, keyed: bool, cap: Capability) ->
         cx.put_raw(left, PropKey::Index(1), keys.into(), WEC);
         for k in cx.own_keys(o)? {
             let top = cx.tmp.len();
-            if cx.get_own_property(o, k)?.is_some_and(|d| d.enumerable == Some(true)) {
+            if cx
+                .get_own_property(o, k)?
+                .is_some_and(|d| d.enumerable == Some(true))
+            {
                 let v = cx.get(o, k)?;
                 cx.root(v);
                 let k = cx.key_value(k);
@@ -522,7 +595,11 @@ fn combine(cx: &mut Cx, a: &Args, how: Combine, keyed: bool, cap: Capability) ->
         cx.iterate(a.get(0), each)?;
     }
     if how != Combine::Race {
-        let what = if how == Combine::Any { Value::int(3) } else { Value::int(0) };
+        let what = if how == Combine::Any {
+            Value::int(3)
+        } else {
+            Value::int(0)
+        };
         if how == Combine::Any && cx.item(left, 0)? == Value::int(1) {
             // Thrown and not called: the same for whoever looks.
             let e = cx.new_error(Intr::AggregateErrorProto, "All promises were rejected");

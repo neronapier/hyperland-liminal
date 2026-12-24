@@ -276,7 +276,11 @@ impl<'a> Parser<'a> {
         let (body, strict, _) = self.directives(None)?;
         let mut body = body;
         while self.lx.tok != Tok::Eof {
-            let s = if self.goal == Goal::Module { self.module_item()? } else { self.item()? };
+            let s = if self.goal == Goal::Module {
+                self.module_item()?
+            } else {
+                self.item()?
+            };
             body.push(s);
         }
         let end = self.lx.src.text.len() as u32;
@@ -297,7 +301,9 @@ impl<'a> Parser<'a> {
         }
         let start = self.lx.start;
         let e = self.function(if is_async { 0 } else { start }, is_async, true)?;
-        let Node::Function(i) = self.nodes[e as usize] else { return err(0, "Unexpected token") };
+        let Node::Function(i) = self.nodes[e as usize] else {
+            return err(0, "Unexpected token");
+        };
         let f = &self.funcs[i as usize];
         if self.lx.tok != Tok::Eof || f.scope != params_end || f.body_scope != body_start {
             return err(params_end, "Unexpected end of parameters or body");
@@ -362,18 +368,27 @@ impl<'a> Parser<'a> {
         Ok(hit)
     }
     fn expect(&mut self, t: Tok) -> P<()> {
-        if !self.eat(t)? { self.unexpected() } else { Ok(()) }
+        if !self.eat(t)? {
+            self.unexpected()
+        } else {
+            Ok(())
+        }
     }
     fn unexpected<T>(&self) -> P<T> {
-        let text = &self.lx.src.text[self.lx.start as usize..(self.lx.end as usize).max(self.lx.start as usize)];
+        let text = &self.lx.src.text
+            [self.lx.start as usize..(self.lx.end as usize).max(self.lx.start as usize)];
         match self.lx.tok {
             Tok::Eof => err(self.lx.start, "Unexpected end of input"),
             Tok::Str(_) => err(self.lx.start, "Unexpected string"),
             Tok::Num(_) => err(self.lx.start, "Unexpected number"),
-            Tok::Name(_) => {
-                err(self.lx.start, format!("Unexpected identifier '{}'", String::from_utf8_lossy(text)))
-            }
-            _ => err(self.lx.start, format!("Unexpected token '{}'", String::from_utf8_lossy(text))),
+            Tok::Name(_) => err(
+                self.lx.start,
+                format!("Unexpected identifier '{}'", String::from_utf8_lossy(text)),
+            ),
+            _ => err(
+                self.lx.start,
+                format!("Unexpected token '{}'", String::from_utf8_lossy(text)),
+            ),
         }
     }
     fn semicolon(&mut self) -> P<()> {
@@ -386,7 +401,11 @@ impl<'a> Parser<'a> {
         if self.cx.stack_ok() {
             return Ok(());
         }
-        Err(Box::new(SynErr { msg: "Maximum call stack size exceeded".into(), pos: self.lx.start, range: true }))
+        Err(Box::new(SynErr {
+            msg: "Maximum call stack size exceeded".into(),
+            pos: self.lx.start,
+            range: true,
+        }))
     }
     fn legacy_check(&self) -> P<()> {
         match self.lx.legacy {
@@ -428,7 +447,9 @@ impl<'a> Parser<'a> {
         if s == atom::yield_ && (self.c.strict || self.c.generator) {
             return Some("Unexpected reserved word 'yield'");
         }
-        if s == atom::await_ && (self.goal == Goal::Module || self.c.is_async || self.c.static_block) {
+        if s == atom::await_
+            && (self.goal == Goal::Module || self.c.is_async || self.c.static_block)
+        {
             return Some("Unexpected reserved word 'await'");
         }
         let strict_only = [
@@ -441,7 +462,8 @@ impl<'a> Parser<'a> {
             atom::protected,
             atom::public,
         ];
-        (self.c.strict && strict_only.contains(&s)).then_some("Unexpected strict mode reserved word")
+        (self.c.strict && strict_only.contains(&s))
+            .then_some("Unexpected strict mode reserved word")
     }
     fn check_binding(&self, s: Str, pos: u32) -> P<()> {
         if let Some(m) = self.reserved(s) {
@@ -453,7 +475,9 @@ impl<'a> Parser<'a> {
         Ok(())
     }
     fn binding_name(&mut self) -> P<Str> {
-        let Tok::Name(s) = self.lx.tok else { return self.unexpected() };
+        let Tok::Name(s) = self.lx.tok else {
+            return self.unexpected();
+        };
         self.check_binding(s, self.lx.start)?;
         if s == atom::await_ {
             self.await_name_at = self.lx.start;
@@ -486,18 +510,50 @@ impl<'a> Parser<'a> {
                     || p.lx.newline
                         && !matches!(
                             p.lx.tok,
-                            t!("(") | t!("[") | t!(".") | t!(",") | t!("+") | t!("-") | t!("*") | t!("/") | t!("%")
-                                | t!("?") | t!("?.") | t!("=") | t!("&&") | t!("||") | t!("??") | t!("&") | t!("|")
-                                | t!("^") | t!("==") | t!("===") | t!("!=") | t!("!==") | t!("<") | t!(">")
-                                | t!("<=") | t!(">=") | t!("<<") | t!(">>") | t!(">>>") | t!("**")
-                                | Tok::Kw(Kw::In | Kw::InstanceOf) | Tok::Template(..)
+                            t!("(")
+                                | t!("[")
+                                | t!(".")
+                                | t!(",")
+                                | t!("+")
+                                | t!("-")
+                                | t!("*")
+                                | t!("/")
+                                | t!("%")
+                                | t!("?")
+                                | t!("?.")
+                                | t!("=")
+                                | t!("&&")
+                                | t!("||")
+                                | t!("??")
+                                | t!("&")
+                                | t!("|")
+                                | t!("^")
+                                | t!("==")
+                                | t!("===")
+                                | t!("!=")
+                                | t!("!==")
+                                | t!("<")
+                                | t!(">")
+                                | t!("<=")
+                                | t!(">=")
+                                | t!("<<")
+                                | t!(">>")
+                                | t!(">>>")
+                                | t!("**")
+                                | Tok::Kw(Kw::In | Kw::InstanceOf)
+                                | Tok::Template(..)
                         ))
             });
             if strict && ends.unwrap_or(false) {
                 if let Some(params) = params
-                    && !params.iter().all(|&n| matches!(self.nodes[n as usize], Node::Ident(_)))
+                    && !params
+                        .iter()
+                        .all(|&n| matches!(self.nodes[n as usize], Node::Ident(_)))
                 {
-                    return err(start, "Illegal 'use strict' directive in function with non-simple parameter list");
+                    return err(
+                        start,
+                        "Illegal 'use strict' directive in function with non-simple parameter list",
+                    );
                 }
                 self.c.strict = true;
                 found = true;
@@ -558,9 +614,15 @@ impl<'a> Parser<'a> {
             if ok && in_for && !awaits && p.is_name(atom::of) {
                 // `for (using of ...)` is a loop over the values, unless it says `of =`, `of;` or `of :`.
                 p.next()?;
-                return Ok(matches!(p.lx.tok, t!("=") | t!(";") | t!(",")).then_some(DeclKind::Using));
+                return Ok(
+                    matches!(p.lx.tok, t!("=") | t!(";") | t!(",")).then_some(DeclKind::Using)
+                );
             }
-            Ok(ok.then_some(if awaits { DeclKind::AwaitUsing } else { DeclKind::Using }))
+            Ok(ok.then_some(if awaits {
+                DeclKind::AwaitUsing
+            } else {
+                DeclKind::Using
+            }))
         })
     }
     fn top_await(&self) -> bool {
@@ -597,8 +659,15 @@ impl<'a> Parser<'a> {
             return Ok(d);
         }
         if let Some(k) = self.using_decl(false)? {
-            if self.goal != Goal::Module && !self.c.func && self.labels.is_empty() && self.at_top_of_script() {
-                return err(pos, "'using' is not allowed at the top level of a script or of eval");
+            if self.goal != Goal::Module
+                && !self.c.func
+                && self.labels.is_empty()
+                && self.at_top_of_script()
+            {
+                return err(
+                    pos,
+                    "'using' is not allowed at the top level of a script or of eval",
+                );
             }
             if k == DeclKind::AwaitUsing {
                 self.note_await(pos)?;
@@ -619,7 +688,9 @@ impl<'a> Parser<'a> {
     }
     fn function_decl(&mut self, pos: u32, is_async: bool) -> P<N> {
         let f = self.function(pos, is_async, false)?;
-        let Node::Function(i) = self.nodes[f as usize] else { return self.unexpected() };
+        let Node::Function(i) = self.nodes[f as usize] else {
+            return self.unexpected();
+        };
         Ok(self.add(Node::FuncDecl(i), pos))
     }
     fn var_decl(&mut self, kind: DeclKind, full: bool) -> P<N> {
@@ -637,7 +708,11 @@ impl<'a> Parser<'a> {
                 return self.unexpected();
             }
             let target = self.binding_target()?;
-            let init = if self.eat(t!("="))? { Some(self.assign()?) } else { None };
+            let init = if self.eat(t!("="))? {
+                Some(self.assign()?)
+            } else {
+                None
+            };
             if init.is_none() && full {
                 if !simple {
                     return err(at, "Missing initializer in destructuring declaration");
@@ -700,7 +775,9 @@ impl<'a> Parser<'a> {
                     let (kind, mut value) = if self.eat(t!(":"))? {
                         (PropKind::Init, self.binding_element()?)
                     } else {
-                        let Tok::Name(s) = tok else { return self.unexpected() };
+                        let Tok::Name(s) = tok else {
+                            return self.unexpected();
+                        };
                         if !word {
                             return self.unexpected();
                         }
@@ -711,7 +788,15 @@ impl<'a> Parser<'a> {
                         let d = self.assign()?;
                         value = self.add(Node::Default(value, d), pos);
                     }
-                    v.push(self.add(Node::Prop { kind, computed, key, value }, pos));
+                    v.push(self.add(
+                        Node::Prop {
+                            kind,
+                            computed,
+                            key,
+                            value,
+                        },
+                        pos,
+                    ));
                     if !self.is(t!("}")) {
                         self.expect(t!(","))?;
                     }
@@ -744,11 +829,17 @@ impl<'a> Parser<'a> {
                 Ok(p.is(t!("[")) || !p.lx.newline && matches!(p.lx.tok, Tok::Name(_) | t!("{")))
             })?;
             if bad {
-                return err(self.lx.start, "Lexical declaration cannot appear in a single-statement context");
+                return err(
+                    self.lx.start,
+                    "Lexical declaration cannot appear in a single-statement context",
+                );
             }
         }
         if self.is_async_function()? {
-            return err(self.lx.start, "Async functions can only be declared at the top level or inside a block.");
+            return err(
+                self.lx.start,
+                "Async functions can only be declared at the top level or inside a block.",
+            );
         }
         self.depth += 1;
         let s = self.statement();
@@ -765,7 +856,10 @@ impl<'a> Parser<'a> {
             x = n;
         }
         if let Node::FuncDecl(_) = self.nodes[x as usize] {
-            return err(self.pos[x as usize], "Labelled function declaration cannot appear as the body of a loop");
+            return err(
+                self.pos[x as usize],
+                "Labelled function declaration cannot appear as the body of a loop",
+            );
         }
         Ok(b)
     }
@@ -776,9 +870,14 @@ impl<'a> Parser<'a> {
             self.depth += 1;
             let f = self.function_decl(pos, false)?;
             self.depth -= 1;
-            let Node::FuncDecl(i) = self.nodes[f as usize] else { return self.unexpected() };
+            let Node::FuncDecl(i) = self.nodes[f as usize] else {
+                return self.unexpected();
+            };
             if self.funcs[i as usize].generator {
-                return err(pos, "Generators can only be declared at the top level or inside a block");
+                return err(
+                    pos,
+                    "Generators can only be declared at the top level or inside a block",
+                );
             }
             return Ok(self.add(Node::Block(vec![f]), pos));
         }
@@ -788,7 +887,10 @@ impl<'a> Parser<'a> {
             x = n;
         }
         if x != b && matches!(self.nodes[x as usize], Node::FuncDecl(_)) {
-            return err(self.pos[x as usize], "In non-strict mode code, functions can only be declared at top level or inside a block");
+            return err(
+                self.pos[x as usize],
+                "In non-strict mode code, functions can only be declared at top level or inside a block",
+            );
         }
         Ok(b)
     }
@@ -829,7 +931,11 @@ impl<'a> Parser<'a> {
                 self.next()?;
                 let test = self.paren_expr()?;
                 let a = self.arm()?;
-                let b = if self.eat(Tok::Kw(Kw::Else))? { Some(self.arm()?) } else { None };
+                let b = if self.eat(Tok::Kw(Kw::Else))? {
+                    Some(self.arm()?)
+                } else {
+                    None
+                };
                 Ok(self.add(Node::If(test, a, b), pos))
             }
             Kw::For => self.for_statement(),
@@ -852,11 +958,13 @@ impl<'a> Parser<'a> {
                     return err(pos, "Illegal return statement");
                 }
                 self.next()?;
-                let v = if self.is(t!(";")) || self.is(t!("}")) || self.is(Tok::Eof) || self.lx.newline {
-                    None
-                } else {
-                    Some(self.expression()?)
-                };
+                let v =
+                    if self.is(t!(";")) || self.is(t!("}")) || self.is(Tok::Eof) || self.lx.newline
+                    {
+                        None
+                    } else {
+                        Some(self.expression()?)
+                    };
                 self.semicolon()?;
                 Ok(self.add(Node::Return(v), pos))
             }
@@ -873,7 +981,10 @@ impl<'a> Parser<'a> {
                             return err(self.lx.start, format!("Undefined label '{n}'"));
                         }
                         Some((_, false)) if kw == Kw::Continue => {
-                            return err(self.lx.start, "Illegal continue statement: the label is not of a loop");
+                            return err(
+                                self.lx.start,
+                                "Illegal continue statement: the label is not of a loop",
+                            );
                         }
                         _ => {}
                     }
@@ -884,7 +995,14 @@ impl<'a> Parser<'a> {
                     return err(pos, format!("Illegal {w} statement"));
                 }
                 self.semicolon()?;
-                Ok(self.add(if kw == Kw::Break { Node::Break(label) } else { Node::Continue(label) }, pos))
+                Ok(self.add(
+                    if kw == Kw::Break {
+                        Node::Break(label)
+                    } else {
+                        Node::Continue(label)
+                    },
+                    pos,
+                ))
             }
             Kw::Throw => {
                 self.next()?;
@@ -914,7 +1032,15 @@ impl<'a> Parser<'a> {
                 if handler.is_none() && finalizer.is_none() {
                     return err(self.lx.start, "Missing catch or finally after try");
                 }
-                Ok(self.add(Node::Try { block, param, handler, finalizer }, pos))
+                Ok(self.add(
+                    Node::Try {
+                        block,
+                        param,
+                        handler,
+                        finalizer,
+                    },
+                    pos,
+                ))
             }
             Kw::Switch => {
                 self.next()?;
@@ -928,7 +1054,10 @@ impl<'a> Parser<'a> {
                 while !self.eat(t!("}"))? {
                     let test = if self.eat(Tok::Kw(Kw::Default))? {
                         if default {
-                            return err(self.lx.prev_end, "More than one default clause in switch statement");
+                            return err(
+                                self.lx.prev_end,
+                                "More than one default clause in switch statement",
+                            );
                         }
                         default = true;
                         None
@@ -958,7 +1087,10 @@ impl<'a> Parser<'a> {
                 let o = self.paren_expr()?;
                 let b = self.sub_statement()?;
                 if self.labeled_function(b) {
-                    return err(pos, "Labelled function declaration cannot appear as the body of a with");
+                    return err(
+                        pos,
+                        "Labelled function declaration cannot appear as the body of a with",
+                    );
                 }
                 Ok(self.add(Node::With(o, b), pos))
             }
@@ -995,7 +1127,10 @@ impl<'a> Parser<'a> {
                 Ok(p.is(t!("[")))
             })?;
             if bad {
-                return err(pos, "Lexical declaration cannot appear in a single-statement context");
+                return err(
+                    pos,
+                    "Lexical declaration cannot appear in a single-statement context",
+                );
             }
         }
         let e = self.expression()?;
@@ -1026,14 +1161,20 @@ impl<'a> Parser<'a> {
         self.labels.push((s, is_loop.unwrap_or(false)));
         let body = if self.is_kw(Kw::Function) {
             if self.c.strict {
-                return err(self.lx.start, "In strict mode code, functions can only be declared at top level or inside a block.");
+                return err(
+                    self.lx.start,
+                    "In strict mode code, functions can only be declared at top level or inside a block.",
+                );
             }
             let at = self.lx.start;
             let f = self.function_decl(at, false)?;
             if let Node::FuncDecl(i) = self.nodes[f as usize]
                 && self.funcs[i as usize].generator
             {
-                return err(at, "Generators can only be declared at the top level or inside a block");
+                return err(
+                    at,
+                    "Generators can only be declared at the top level or inside a block",
+                );
             }
             f
         } else {
@@ -1095,17 +1236,25 @@ impl<'a> Parser<'a> {
             let d = self.var_decl(kind, false);
             self.in_ok = true;
             let d = d?;
-            let Node::Var(_, list) = &self.nodes[d as usize] else { return self.unexpected() };
+            let Node::Var(_, list) = &self.nodes[d as usize] else {
+                return self.unexpected();
+            };
             let (one, first) = (list.len() == 1, list[0]);
             let of = self.is_name(atom::of);
             if of || self.is_kw(Kw::In) {
                 if !one {
-                    return err(start, "Invalid left-hand side in for loop: Must have a single binding.");
+                    return err(
+                        start,
+                        "Invalid left-hand side in for loop: Must have a single binding.",
+                    );
                 }
                 if first.1.is_some() {
                     let ident = matches!(self.nodes[first.0 as usize], Node::Ident(_));
                     if of || self.c.strict || kind != DeclKind::Var || !ident {
-                        return err(start, "for loop variable declaration may not have an initializer.");
+                        return err(
+                            start,
+                            "for loop variable declaration may not have an initializer.",
+                        );
                     }
                 }
                 if !of && matches!(kind, DeclKind::Using | DeclKind::AwaitUsing) {
@@ -1113,7 +1262,9 @@ impl<'a> Parser<'a> {
                 }
                 return self.for_each(pos, d, of, is_await);
             }
-            let Node::Var(_, list) = self.nodes[d as usize].clone() else { return self.unexpected() };
+            let Node::Var(_, list) = self.nodes[d as usize].clone() else {
+                return self.unexpected();
+            };
             for (t, i) in list {
                 let ident = matches!(self.nodes[t as usize], Node::Ident(_));
                 if i.is_none() && (!ident || !matches!(kind, DeclKind::Var | DeclKind::Let)) {
@@ -1131,8 +1282,17 @@ impl<'a> Parser<'a> {
             let e = e?;
             let of = self.is_name(atom::of);
             if of || self.is_kw(Kw::In) {
-                if of && (let_first || async_first && !is_await && matches!(self.nodes[e as usize], Node::Ident(_)) && self.pos[e as usize] == start) {
-                    return err(start, "The left-hand side of a for-of loop may not be this name");
+                if of
+                    && (let_first
+                        || async_first
+                            && !is_await
+                            && matches!(self.nodes[e as usize], Node::Ident(_))
+                            && self.pos[e as usize] == start)
+                {
+                    return err(
+                        start,
+                        "The left-hand side of a for-of loop may not be this name",
+                    );
                 }
                 self.cover = cover;
                 if !matches!(self.nodes[e as usize], Node::Array(_) | Node::Object(_)) {
@@ -1149,20 +1309,48 @@ impl<'a> Parser<'a> {
             return self.unexpected();
         }
         self.expect(t!(";"))?;
-        let test = if self.is(t!(";")) { None } else { Some(self.expression()?) };
+        let test = if self.is(t!(";")) {
+            None
+        } else {
+            Some(self.expression()?)
+        };
         self.expect(t!(";"))?;
-        let update = if self.is(t!(")")) { None } else { Some(self.expression()?) };
+        let update = if self.is(t!(")")) {
+            None
+        } else {
+            Some(self.expression()?)
+        };
         self.expect(t!(")"))?;
         let body = self.loop_body()?;
-        Ok(self.add(Node::For { init, test, update, body }, pos))
+        Ok(self.add(
+            Node::For {
+                init,
+                test,
+                update,
+                body,
+            },
+            pos,
+        ))
     }
     fn for_each(&mut self, pos: u32, left: N, of: bool, is_await: bool) -> P<N> {
         self.next()?;
-        let right = if of { self.assign()? } else { self.expression()? };
+        let right = if of {
+            self.assign()?
+        } else {
+            self.expression()?
+        };
         self.expect(t!(")"))?;
         let body = self.loop_body()?;
         if of {
-            return Ok(self.add(Node::ForOf { left, right, body, is_await }, pos));
+            return Ok(self.add(
+                Node::ForOf {
+                    left,
+                    right,
+                    body,
+                    is_await,
+                },
+                pos,
+            ));
         }
         if is_await {
             return err(pos, "Unexpected token 'in'");
@@ -1210,7 +1398,14 @@ impl<'a> Parser<'a> {
     }
     fn enter(&mut self, f: &Func) -> (Ctx, Vec<(Str, bool)>, u32, bool) {
         let c = self.c;
-        let method = matches!(f.kind, FuncKind::Method | FuncKind::Getter | FuncKind::Setter | FuncKind::Ctor | FuncKind::DerivedCtor);
+        let method = matches!(
+            f.kind,
+            FuncKind::Method
+                | FuncKind::Getter
+                | FuncKind::Setter
+                | FuncKind::Ctor
+                | FuncKind::DerivedCtor
+        );
         self.c = Ctx {
             strict: c.strict,
             func: true,
@@ -1222,7 +1417,12 @@ impl<'a> Parser<'a> {
             ..Ctx::default()
         };
         let in_ok = std::mem::replace(&mut self.in_ok, true);
-        (c, std::mem::take(&mut self.labels), std::mem::replace(&mut self.depth, 0), in_ok)
+        (
+            c,
+            std::mem::take(&mut self.labels),
+            std::mem::replace(&mut self.depth, 0),
+            in_ok,
+        )
     }
     /// Parameters and body.
     fn function_rest(&mut self, mut f: Func) -> P<u32> {
@@ -1239,7 +1439,10 @@ impl<'a> Parser<'a> {
                 let r = self.binding_target()?;
                 f.params.push(self.add(Node::Rest(r), pos));
                 if !self.is(t!(")")) {
-                    return err(self.lx.start, "Rest parameter must be last formal parameter");
+                    return err(
+                        self.lx.start,
+                        "Rest parameter must be last formal parameter",
+                    );
                 }
                 break;
             }
@@ -1250,19 +1453,27 @@ impl<'a> Parser<'a> {
         }
         self.c.params = false;
         if self.suspend_at != NONE && self.suspend_at >= from {
-            return err(self.suspend_at, "Yield or await expression not allowed in formal parameter");
+            return err(
+                self.suspend_at,
+                "Yield or await expression not allowed in formal parameter",
+            );
         }
         // `new Function` checks both places.
         f.scope = self.lx.start;
         self.next()?;
         f.body_scope = self.lx.start;
         match (f.kind, f.params.len()) {
-            (FuncKind::Getter, 1..) => return err(from, "Getter must not have any formal parameters."),
+            (FuncKind::Getter, 1..) => {
+                return err(from, "Getter must not have any formal parameters.");
+            }
             (FuncKind::Setter, n) if n != 1 => {
                 return err(from, "Setter must have exactly one formal parameter.");
             }
             (FuncKind::Setter, _) if matches!(self.nodes[f.params[0] as usize], Node::Rest(_)) => {
-                return err(from, "Setter function argument must not be a rest parameter");
+                return err(
+                    from,
+                    "Setter function argument must not be a rest parameter",
+                );
             }
             _ => {}
         }
@@ -1294,8 +1505,15 @@ impl<'a> Parser<'a> {
         self.finish_params(f)
     }
     fn finish_params(&mut self, f: &mut Func) -> P<()> {
-        f.simple_params = f.params.iter().all(|&n| matches!(self.nodes[n as usize], Node::Ident(_)));
-        f.length = f.params.iter().take_while(|&&n| !matches!(self.nodes[n as usize], Node::Default(..) | Node::Rest(_))).count() as u32;
+        f.simple_params = f
+            .params
+            .iter()
+            .all(|&n| matches!(self.nodes[n as usize], Node::Ident(_)));
+        f.length = f
+            .params
+            .iter()
+            .take_while(|&&n| !matches!(self.nodes[n as usize], Node::Default(..) | Node::Rest(_)))
+            .count() as u32;
         let mut names = vec![];
         for &n in &f.params {
             f.param_exprs |= self.bound_names(n, &mut names);
@@ -1320,7 +1538,9 @@ impl<'a> Parser<'a> {
             match &self.nodes[n as usize] {
                 Node::Ident(s) => out.push((*s, self.pos[n as usize])),
                 Node::ArrayPat(v) | Node::ObjectPat(v) => todo.extend(v),
-                Node::Prop { value, computed, .. } => {
+                Node::Prop {
+                    value, computed, ..
+                } => {
                     exprs |= computed;
                     todo.push(*value);
                 }
@@ -1340,7 +1560,10 @@ impl<'a> Parser<'a> {
             return self.unexpected();
         }
         if self.suspend_at != NONE && self.suspend_at >= start {
-            return err(self.suspend_at, "Yield or await expression not allowed in formal parameter");
+            return err(
+                self.suspend_at,
+                "Yield or await expression not allowed in formal parameter",
+            );
         }
         if is_async && self.await_name_at != NONE && self.await_name_at >= start {
             return err(self.await_name_at, "Unexpected reserved word 'await'");
@@ -1351,7 +1574,10 @@ impl<'a> Parser<'a> {
             let p = match self.nodes[n as usize] {
                 Node::Spread(x) => {
                     if matches!(self.nodes[x as usize], Node::Assign(..)) {
-                        return err(self.pos[x as usize], "Rest parameter may not have a default initializer");
+                        return err(
+                            self.pos[x as usize],
+                            "Rest parameter may not have a default initializer",
+                        );
                     }
                     let x = self.to_pattern(x, true)?;
                     self.add(Node::Rest(x), self.pos[n as usize])
@@ -1426,7 +1652,15 @@ impl<'a> Parser<'a> {
         }
         self.expect(t!("{"))?;
         let cover = self.cover.take();
-        let mut out = Class { name, parent, constructor: None, members: vec![], split: false, start, end: 0 };
+        let mut out = Class {
+            name,
+            parent,
+            constructor: None,
+            members: vec![],
+            split: false,
+            start,
+            end: 0,
+        };
         // Name, whether it is static, and what it is.
         let mut private: Vec<(Str, bool, MemberKind)> = vec![];
         while !self.is(t!("}")) {
@@ -1436,12 +1670,22 @@ impl<'a> Parser<'a> {
             self.member(&mut out, &mut private)?;
         }
         out.end = self.lx.end;
-        out.split = !private.is_empty() && out.parent.is_some_and(|p| !matches!(self.nodes[p as usize], Node::Ident(_)));
+        out.split = !private.is_empty()
+            && out
+                .parent
+                .is_some_and(|p| !matches!(self.nodes[p as usize], Node::Ident(_)));
         // The constructor is the class: its text is the one of the whole.
         let i = match out.constructor.map(|k| &self.nodes[k as usize]) {
             Some(Node::Function(i)) => *i,
             _ => {
-                let mut f = self.func(if out.parent.is_some() { FuncKind::DerivedCtor } else { FuncKind::Ctor }, start);
+                let mut f = self.func(
+                    if out.parent.is_some() {
+                        FuncKind::DerivedCtor
+                    } else {
+                        FuncKind::Ctor
+                    },
+                    start,
+                );
                 f.is_default = true;
                 self.funcs.push(f);
                 let i = self.funcs.len() as u32 - 1;
@@ -1458,7 +1702,10 @@ impl<'a> Parser<'a> {
     }
     /// Whether the word just read is a modifier: something else follows that can be a name.
     fn modifier(&mut self, newline_ok: bool) -> P<bool> {
-        Ok(!matches!(self.lx.tok, t!("(") | t!("=") | t!(";") | t!("}") | Tok::Eof) && (newline_ok || !self.lx.newline))
+        Ok(!matches!(
+            self.lx.tok,
+            t!("(") | t!("=") | t!(";") | t!("}") | Tok::Eof
+        ) && (newline_ok || !self.lx.newline))
     }
     fn member(&mut self, class: &mut Class, private: &mut Vec<(Str, bool, MemberKind)>) -> P<()> {
         let mut start = self.lx.start;
@@ -1508,7 +1755,13 @@ impl<'a> Parser<'a> {
                 self.next()?;
                 self.funcs[slot as usize] = f;
                 let v = self.add(Node::Function(slot), start);
-                class.members.push(Member { kind: MemberKind::StaticBlock, is_static, computed: false, key: 0, value: Some(v) });
+                class.members.push(Member {
+                    kind: MemberKind::StaticBlock,
+                    is_static,
+                    computed: false,
+                    key: 0,
+                    value: Some(v),
+                });
                 return Ok(());
             }
             start = self.lx.start;
@@ -1536,7 +1789,10 @@ impl<'a> Parser<'a> {
             None => {
                 if let Tok::Private(s) = self.lx.tok {
                     if s == atom::private_constructor {
-                        return err(at, "Classes may not have a private field named '#constructor'");
+                        return err(
+                            at,
+                            "Classes may not have a private field named '#constructor'",
+                        );
                     }
                     self.next()?;
                     (self.add(Node::PrivateName(s), at), false)
@@ -1545,19 +1801,26 @@ impl<'a> Parser<'a> {
                 }
             }
         };
-        let named = |s: Str, p: &Self| !computed && matches!(p.nodes[key as usize], Node::Str(k) if k == s);
+        let named =
+            |s: Str, p: &Self| !computed && matches!(p.nodes[key as usize], Node::Str(k) if k == s);
         if self.is(t!("(")) && kind != MemberKind::Accessor {
             let is_ctor = !is_static && named(atom::constructor, self);
             if is_ctor {
                 if kind != MemberKind::Method || is_async || generator {
-                    return err(at, "Class constructor may not be an accessor, a generator or async");
+                    return err(
+                        at,
+                        "Class constructor may not be an accessor, a generator or async",
+                    );
                 }
                 if class.constructor.is_some() {
                     return err(at, "A class may only have one constructor");
                 }
             }
             if is_static && named(atom::prototype, self) {
-                return err(at, "Classes may not have a static property named 'prototype'");
+                return err(
+                    at,
+                    "Classes may not have a static property named 'prototype'",
+                );
             }
             let fk = match kind {
                 MemberKind::Get => FuncKind::Getter,
@@ -1576,7 +1839,13 @@ impl<'a> Parser<'a> {
                 return Ok(());
             }
             self.private_once(private, key, is_static, kind)?;
-            class.members.push(Member { kind, is_static, computed, key, value: Some(v) });
+            class.members.push(Member {
+                kind,
+                is_static,
+                computed,
+                key,
+                value: Some(v),
+            });
             return Ok(());
         }
         if is_async || generator || matches!(kind, MemberKind::Get | MemberKind::Set) {
@@ -1608,14 +1877,38 @@ impl<'a> Parser<'a> {
         }
         self.semicolon()?;
         self.private_once(private, key, is_static, MemberKind::Field)?;
-        class.members.push(Member { kind, is_static, computed, key, value });
+        class.members.push(Member {
+            kind,
+            is_static,
+            computed,
+            key,
+            value,
+        });
         Ok(())
     }
-    fn private_once(&self, all: &mut Vec<(Str, bool, MemberKind)>, key: N, st: bool, kind: MemberKind) -> P<()> {
-        let Node::PrivateName(s) = self.nodes[key as usize] else { return Ok(()) };
-        let pair = |k| matches!((k, kind), (MemberKind::Get, MemberKind::Set) | (MemberKind::Set, MemberKind::Get));
-        if all.iter().any(|x| x.0 == s && (x.1 != st || !pair(x.2))) || all.iter().filter(|x| x.0 == s).count() > 1 {
-            return err(self.pos[key as usize], "Private name has already been declared");
+    fn private_once(
+        &self,
+        all: &mut Vec<(Str, bool, MemberKind)>,
+        key: N,
+        st: bool,
+        kind: MemberKind,
+    ) -> P<()> {
+        let Node::PrivateName(s) = self.nodes[key as usize] else {
+            return Ok(());
+        };
+        let pair = |k| {
+            matches!(
+                (k, kind),
+                (MemberKind::Get, MemberKind::Set) | (MemberKind::Set, MemberKind::Get)
+            )
+        };
+        if all.iter().any(|x| x.0 == s && (x.1 != st || !pair(x.2)))
+            || all.iter().filter(|x| x.0 == s).count() > 1
+        {
+            return err(
+                self.pos[key as usize],
+                "Private name has already been declared",
+            );
         }
         all.push((s, st, kind));
         Ok(())
@@ -1690,10 +1983,13 @@ impl<'a> Parser<'a> {
                 return Ok(e);
             }
         };
-        if matches!(self.nodes[e as usize], Node::Function(i) if self.funcs[i as usize].kind == FuncKind::Arrow) {
+        if matches!(self.nodes[e as usize], Node::Function(i) if self.funcs[i as usize].kind == FuncKind::Arrow)
+        {
             return self.unexpected();
         }
-        let target = if op == AssignOp::Plain && matches!(self.nodes[e as usize], Node::Array(_) | Node::Object(_)) {
+        let target = if op == AssignOp::Plain
+            && matches!(self.nodes[e as usize], Node::Array(_) | Node::Object(_))
+        {
             self.cover = None;
             self.to_pattern(e, false)?
         } else {
@@ -1705,7 +2001,10 @@ impl<'a> Parser<'a> {
         self.next()?;
         let v = self.assign()?;
         self.cover = old;
-        Ok(self.add(Node::Assign(op, target, v), if op == AssignOp::Plain { pos } else { at }))
+        Ok(self.add(
+            Node::Assign(op, target, v),
+            if op == AssignOp::Plain { pos } else { at },
+        ))
     }
     /// Whether `e` can be assigned to. A call can, in sloppy code, and it fails when it runs: old pages do it.
     fn simple_target(&mut self, e: N, strict_call: bool) -> P<()> {
@@ -1716,7 +2015,10 @@ impl<'a> Parser<'a> {
         match &self.nodes[x as usize] {
             Node::Ident(s) => {
                 if self.c.strict && (*s == atom::eval || *s == atom::arguments) {
-                    return err(self.pos[x as usize], "Unexpected eval or arguments in strict mode");
+                    return err(
+                        self.pos[x as usize],
+                        "Unexpected eval or arguments in strict mode",
+                    );
                 }
                 Ok(())
             }
@@ -1738,7 +2040,10 @@ impl<'a> Parser<'a> {
                 }
             }
             Node::Member { .. } | Node::Index { .. } | Node::Private { .. } if !binding => {}
-            Node::Paren(x) if !binding && !matches!(self.nodes[x as usize], Node::Array(_) | Node::Object(_)) => {
+            Node::Paren(x)
+                if !binding
+                    && !matches!(self.nodes[x as usize], Node::Array(_) | Node::Object(_)) =>
+            {
                 self.simple_target(x, true)?;
                 return Ok(x);
             }
@@ -1774,22 +2079,42 @@ impl<'a> Parser<'a> {
                             }
                             let ok = match self.nodes[r as usize] {
                                 Node::Ident(_) => true,
-                                Node::Member { .. } | Node::Index { .. } | Node::Private { .. } => !binding,
+                                Node::Member { .. } | Node::Index { .. } | Node::Private { .. } => {
+                                    !binding
+                                }
                                 Node::Paren(_) => !binding,
                                 _ => false,
                             };
                             if !ok {
-                                return err(pos, "`...` must be followed by an assignable reference");
+                                return err(
+                                    pos,
+                                    "`...` must be followed by an assignable reference",
+                                );
                             }
                             let r = self.to_pattern(r, binding)?;
                             out.push(self.add(Node::Rest(r), self.pos[x as usize]));
                         }
-                        Node::Prop { kind: kind @ (PropKind::Init | PropKind::Shorthand), computed, key, value } => {
+                        Node::Prop {
+                            kind: kind @ (PropKind::Init | PropKind::Shorthand),
+                            computed,
+                            key,
+                            value,
+                        } => {
                             let value = self.to_element(value, binding)?;
-                            self.nodes[x as usize] = Node::Prop { kind, computed, key, value };
+                            self.nodes[x as usize] = Node::Prop {
+                                kind,
+                                computed,
+                                key,
+                                value,
+                            };
                             out.push(x);
                         }
-                        _ => return err(self.pos[x as usize], "Invalid destructuring assignment target"),
+                        _ => {
+                            return err(
+                                self.pos[x as usize],
+                                "Invalid destructuring assignment target",
+                            );
+                        }
                     }
                 }
                 self.nodes[n as usize] = Node::ObjectPat(out);
@@ -1805,7 +2130,12 @@ impl<'a> Parser<'a> {
                         Node::Default(t, _) | Node::Rest(t) => todo.push(*t),
                         Node::Ident(s) => self.check_binding(*s, self.pos[x as usize])?,
                         Node::Elision => {}
-                        _ => return err(self.pos[x as usize], "Invalid destructuring assignment target"),
+                        _ => {
+                            return err(
+                                self.pos[x as usize],
+                                "Invalid destructuring assignment target",
+                            );
+                        }
                     }
                 }
             }
@@ -1816,10 +2146,12 @@ impl<'a> Parser<'a> {
     fn to_element(&mut self, n: N, binding: bool) -> P<N> {
         match self.nodes[n as usize] {
             Node::Assign(AssignOp::Plain, t, d) => {
-                let t = self.to_pattern(t, binding).or_else(|e| match self.nodes[t as usize] {
-                    Node::ArrayPat(_) | Node::ObjectPat(_) if !binding => Ok(t),
-                    _ => Err(e),
-                })?;
+                let t = self
+                    .to_pattern(t, binding)
+                    .or_else(|e| match self.nodes[t as usize] {
+                        Node::ArrayPat(_) | Node::ObjectPat(_) if !binding => Ok(t),
+                        _ => Err(e),
+                    })?;
                 Ok(self.add(Node::Default(t, d), self.pos[n as usize]))
             }
             Node::CoverInit(t, d) => {
@@ -1845,7 +2177,14 @@ impl<'a> Parser<'a> {
             star = self.eat(t!("*"))?;
             let ends = matches!(
                 self.lx.tok,
-                t!(")") | t!("]") | t!("}") | t!(",") | t!(";") | t!(":") | Tok::Eof | Tok::Kw(Kw::In)
+                t!(")")
+                    | t!("]")
+                    | t!("}")
+                    | t!(",")
+                    | t!(";")
+                    | t!(":")
+                    | Tok::Eof
+                    | Tok::Kw(Kw::In)
             ) || self.is_name(atom::of) && !self.in_ok;
             if star || !ends {
                 arg = Some(self.assign()?);
@@ -1929,10 +2268,11 @@ impl<'a> Parser<'a> {
             if self.is_arrow(left) {
                 return self.unexpected();
             }
-            if prec == 12
-                && matches!(self.nodes[left as usize], Node::Unary(..) | Node::Await(_))
-            {
-                return err(at, "Unary operator used immediately before exponentiation expression. Parenthesis must be used to disambiguate operator precedence");
+            if prec == 12 && matches!(self.nodes[left as usize], Node::Unary(..) | Node::Await(_)) {
+                return err(
+                    at,
+                    "Unary operator used immediately before exponentiation expression. Parenthesis must be used to disambiguate operator precedence",
+                );
             }
             self.next()?;
             let right = self.binary(if prec == 12 { 12 } else { prec + 1 })?;
@@ -1973,7 +2313,14 @@ impl<'a> Parser<'a> {
                 let arg = self.unary()?;
                 self.no_cover()?;
                 self.simple_target(arg, false)?;
-                return Ok(self.add(Node::Update { inc, prefix: true, arg }, pos));
+                return Ok(self.add(
+                    Node::Update {
+                        inc,
+                        prefix: true,
+                        arg,
+                    },
+                    pos,
+                ));
             }
             Tok::Name(atom::await_) if self.c.is_async => {
                 if self.lx.escaped {
@@ -1993,7 +2340,14 @@ impl<'a> Parser<'a> {
                     self.simple_target(e, false)?;
                     let inc = self.is(t!("++"));
                     self.next()?;
-                    return Ok(self.add(Node::Update { inc, prefix: false, arg: e }, pos));
+                    return Ok(self.add(
+                        Node::Update {
+                            inc,
+                            prefix: false,
+                            arg: e,
+                        },
+                        pos,
+                    ));
                 }
                 return Ok(e);
             }
@@ -2018,7 +2372,10 @@ impl<'a> Parser<'a> {
     }
     fn note_await(&mut self, pos: u32) -> P<()> {
         if self.c.params {
-            return err(pos, "Illegal await-expression in formal parameters of async function");
+            return err(
+                pos,
+                "Illegal await-expression in formal parameters of async function",
+            );
         }
         if self.top_await() {
             self.module.has_await = true;
@@ -2068,7 +2425,14 @@ impl<'a> Parser<'a> {
                     if !maybe_arrow {
                         self.no_cover()?;
                         let args = self.args()?;
-                        e = self.add(Node::Call { callee: e, args, optional: false }, self.pos[e as usize]);
+                        e = self.add(
+                            Node::Call {
+                                callee: e,
+                                args,
+                                optional: false,
+                            },
+                            self.pos[e as usize],
+                        );
                         continue;
                     }
                     // `async (...)`: a call, or the parameters of an arrow.
@@ -2097,7 +2461,11 @@ impl<'a> Parser<'a> {
                     self.next()?;
                     if self.is(t!("=>")) && !self.lx.newline {
                         if comma_after_rest
-                            || args.iter().rev().skip(1).any(|&a| matches!(self.nodes[a as usize], Node::Spread(_)))
+                            || args
+                                .iter()
+                                .rev()
+                                .skip(1)
+                                .any(|&a| matches!(self.nodes[a as usize], Node::Spread(_)))
                         {
                             return err(at, "Rest parameter must be last formal parameter");
                         }
@@ -2112,7 +2480,14 @@ impl<'a> Parser<'a> {
                     if self.await_name_at == NONE {
                         self.await_name_at = name;
                     }
-                    e = self.add(Node::Call { callee: e, args, optional: false }, pos);
+                    e = self.add(
+                        Node::Call {
+                            callee: e,
+                            args,
+                            optional: false,
+                        },
+                        pos,
+                    );
                 }
                 t!("?.") => {
                     self.no_cover()?;
@@ -2125,13 +2500,29 @@ impl<'a> Parser<'a> {
                     e = match self.lx.tok {
                         t!("(") => {
                             let args = self.args()?;
-                            self.add(Node::Call { callee: e, args, optional: true }, self.pos[e as usize])
+                            self.add(
+                                Node::Call {
+                                    callee: e,
+                                    args,
+                                    optional: true,
+                                },
+                                self.pos[e as usize],
+                            )
                         }
                         t!("[") => {
                             let index = self.index()?;
-                            self.add(Node::Index { obj: e, index, optional: true }, at)
+                            self.add(
+                                Node::Index {
+                                    obj: e,
+                                    index,
+                                    optional: true,
+                                },
+                                at,
+                            )
                         }
-                        Tok::Template(..) => return err(at, "Invalid tagged template on optional chain"),
+                        Tok::Template(..) => {
+                            return err(at, "Invalid tagged template on optional chain");
+                        }
                         _ => self.dot(e, true)?,
                     };
                 }
@@ -2143,7 +2534,14 @@ impl<'a> Parser<'a> {
                 t!("[") => {
                     self.no_cover()?;
                     let index = self.index()?;
-                    e = self.add(Node::Index { obj: e, index, optional: false }, at);
+                    e = self.add(
+                        Node::Index {
+                            obj: e,
+                            index,
+                            optional: false,
+                        },
+                        at,
+                    );
                 }
                 Tok::Template(..) => {
                     if chain {
@@ -2180,12 +2578,26 @@ impl<'a> Parser<'a> {
                     return err(at, "Unexpected private field");
                 }
                 self.next()?;
-                return Ok(self.add(Node::Private { obj, name, optional }, at));
+                return Ok(self.add(
+                    Node::Private {
+                        obj,
+                        name,
+                        optional,
+                    },
+                    at,
+                ));
             }
             _ => return self.unexpected(),
         };
         self.next()?;
-        Ok(self.add(Node::Member { obj, prop, optional }, at))
+        Ok(self.add(
+            Node::Member {
+                obj,
+                prop,
+                optional,
+            },
+            at,
+        ))
     }
     fn args(&mut self) -> P<Vec<N>> {
         self.next()?;
@@ -2239,7 +2651,8 @@ impl<'a> Parser<'a> {
         } else {
             self.primary()?
         };
-        if matches!(self.nodes[callee as usize], Node::Function(i) if self.funcs[i as usize].kind == FuncKind::Arrow) {
+        if matches!(self.nodes[callee as usize], Node::Function(i) if self.funcs[i as usize].kind == FuncKind::Arrow)
+        {
             return self.unexpected();
         }
         loop {
@@ -2251,7 +2664,14 @@ impl<'a> Parser<'a> {
                 }
                 t!("[") => {
                     let index = self.index()?;
-                    callee = self.add(Node::Index { obj: callee, index, optional: false }, at);
+                    callee = self.add(
+                        Node::Index {
+                            obj: callee,
+                            index,
+                            optional: false,
+                        },
+                        at,
+                    );
                 }
                 Tok::Template(..) => {
                     let t = self.template(true)?;
@@ -2262,7 +2682,11 @@ impl<'a> Parser<'a> {
             }
         }
         self.no_cover()?;
-        let args = if self.is(t!("(")) { self.args()? } else { vec![] };
+        let args = if self.is(t!("(")) {
+            self.args()?
+        } else {
+            vec![]
+        };
         Ok(self.add(Node::New(callee, args), pos))
     }
     fn import_expr(&mut self) -> P<N> {
@@ -2278,7 +2702,9 @@ impl<'a> Parser<'a> {
                 return Ok(self.add(Node::ImportMeta, pos));
             }
             match self.lx.tok {
-                Tok::Name(s) if (s == atom::defer || s == atom::source) && !self.lx.escaped => phase = Some(s),
+                Tok::Name(s) if (s == atom::defer || s == atom::source) && !self.lx.escaped => {
+                    phase = Some(s)
+                }
                 _ => return self.unexpected(),
             }
             self.next()?;
@@ -2293,13 +2719,22 @@ impl<'a> Parser<'a> {
         }
         self.in_ok = in_ok;
         self.expect(t!(")"))?;
-        Ok(self.add(Node::ImportCall { spec, options, phase }, pos))
+        Ok(self.add(
+            Node::ImportCall {
+                spec,
+                options,
+                phase,
+            },
+            pos,
+        ))
     }
     fn template(&mut self, tagged: bool) -> P<N> {
         let pos = self.lx.start;
         let (mut parts, mut exprs) = (vec![], vec![]);
         loop {
-            let Tok::Template(cooked, raw, last) = self.lx.tok else { return self.unexpected() };
+            let Tok::Template(cooked, raw, last) = self.lx.tok else {
+                return self.unexpected();
+            };
             if cooked.is_none() && !tagged {
                 return err(self.lx.start, "Invalid escape sequence in template");
             }
@@ -2355,7 +2790,9 @@ impl<'a> Parser<'a> {
                     if arrow.unwrap_or(false) {
                         self.next()?;
                         let at = self.lx.start;
-                        let Tok::Name(s) = self.lx.tok else { return self.unexpected() };
+                        let Tok::Name(s) = self.lx.tok else {
+                            return self.unexpected();
+                        };
                         if s == atom::await_ {
                             return self.unexpected();
                         }
@@ -2368,10 +2805,11 @@ impl<'a> Parser<'a> {
                 if let Some(m) = self.reserved(s) {
                     return err(pos, m);
                 }
-                if s == atom::arguments {
-                    if self.c.no_arguments {
-                        return err(pos, "'arguments' is not allowed in class field initializer or static initialization block");
-                    }
+                if s == atom::arguments && self.c.no_arguments {
+                    return err(
+                        pos,
+                        "'arguments' is not allowed in class field initializer or static initialization block",
+                    );
                 }
                 if s == atom::await_ {
                     self.await_name_at = pos;
@@ -2428,7 +2866,10 @@ impl<'a> Parser<'a> {
                 list.push(self.add(Node::Spread(r), at));
                 only_arrow = Some(at);
                 if !self.is(t!(")")) {
-                    return err(self.lx.start, "Rest parameter must be last formal parameter");
+                    return err(
+                        self.lx.start,
+                        "Rest parameter must be last formal parameter",
+                    );
                 }
                 break;
             }
@@ -2467,7 +2908,11 @@ impl<'a> Parser<'a> {
         if self.await_name_at == NONE {
             self.await_name_at = name;
         }
-        let e = if list.len() == 1 { list[0] } else { self.add(Node::Seq(list), first) };
+        let e = if list.len() == 1 {
+            list[0]
+        } else {
+            self.add(Node::Seq(list), first)
+        };
         Ok(self.add(Node::Paren(e), pos))
     }
     fn array(&mut self) -> P<N> {
@@ -2579,9 +3024,10 @@ impl<'a> Parser<'a> {
             generator = true;
         }
         if key.is_none() && !is_async && !generator {
-            for (name, f, k) in
-                [(atom::get, FuncKind::Getter, PropKind::Get), (atom::set, FuncKind::Setter, PropKind::Set)]
-            {
+            for (name, f, k) in [
+                (atom::get, FuncKind::Getter, PropKind::Get),
+                (atom::set, FuncKind::Setter, PropKind::Set),
+            ] {
                 if self.is_name(name) {
                     self.next()?;
                     if ends(self) {
@@ -2607,25 +3053,49 @@ impl<'a> Parser<'a> {
             f.generator = generator;
             let i = self.function_rest(f)?;
             let value = self.add(Node::Function(i), start);
-            return Ok(self.add(Node::Prop { kind, computed, key, value }, start));
+            return Ok(self.add(
+                Node::Prop {
+                    kind,
+                    computed,
+                    key,
+                    value,
+                },
+                start,
+            ));
         }
         if self.eat(t!(":"))? {
             if !computed && matches!(self.nodes[key as usize], Node::Str(s) if s == atom::proto) {
                 if *proto && self.cover.is_none() {
-                    self.cover = Some((start, "Duplicate __proto__ fields are not allowed in object literals"));
+                    self.cover = Some((
+                        start,
+                        "Duplicate __proto__ fields are not allowed in object literals",
+                    ));
                 }
                 *proto = true;
             }
             let value = self.assign_cover()?;
-            return Ok(self.add(Node::Prop { kind: PropKind::Init, computed, key, value }, start));
+            return Ok(self.add(
+                Node::Prop {
+                    kind: PropKind::Init,
+                    computed,
+                    key,
+                    value,
+                },
+                start,
+            ));
         }
         // `{a}` or `{a = 1}`.
-        let Tok::Name(s) = tok else { return self.unexpected() };
+        let Tok::Name(s) = tok else {
+            return self.unexpected();
+        };
         if let Some(m) = self.reserved(s) {
             return err(key_at, m);
         }
         if s == atom::arguments && self.c.no_arguments {
-            return err(key_at, "'arguments' is not allowed in class field initializer or static initialization block");
+            return err(
+                key_at,
+                "'arguments' is not allowed in class field initializer or static initialization block",
+            );
         }
         if s == atom::await_ {
             self.await_name_at = start;
@@ -2639,7 +3109,15 @@ impl<'a> Parser<'a> {
             let d = self.assign()?;
             value = self.add(Node::CoverInit(value, d), start);
         }
-        Ok(self.add(Node::Prop { kind: PropKind::Shorthand, computed: false, key, value }, start))
+        Ok(self.add(
+            Node::Prop {
+                kind: PropKind::Shorthand,
+                computed: false,
+                key,
+                value,
+            },
+            start,
+        ))
     }
 
     // --- Modules.
@@ -2666,7 +3144,9 @@ impl<'a> Parser<'a> {
             }
             self.next()?;
         }
-        let Tok::Str(spec) = self.lx.tok else { return self.unexpected() };
+        let Tok::Str(spec) = self.lx.tok else {
+            return self.unexpected();
+        };
         self.next()?;
         let mut attrs = vec![];
         if self.is_kw(Kw::With) {
@@ -2681,7 +3161,9 @@ impl<'a> Parser<'a> {
                 };
                 self.next()?;
                 self.expect(t!(":"))?;
-                let Tok::Str(v) = self.lx.tok else { return self.unexpected() };
+                let Tok::Str(v) = self.lx.tok else {
+                    return self.unexpected();
+                };
                 self.next()?;
                 if attrs.iter().any(|a: &(Str, Str)| a.0 == k) {
                     return err(at, "Import attributes has a duplicate key");
@@ -2703,12 +3185,15 @@ impl<'a> Parser<'a> {
     /// A name in a list of imports or exports, which may be a string.
     fn module_name(&mut self) -> P<(Str, bool)> {
         let r = match self.lx.tok {
-            Tok::Name(s) => (s, matches!(self.reserved(s), None)),
+            Tok::Name(s) => (s, self.reserved(s).is_none()),
             Tok::Kw(k) => (self.word_atom(k), false),
             Tok::Str(s) => {
                 let t = self.cx.text(s);
                 if t.code_points().any(|c| (0xD800..0xE000).contains(&c)) {
-                    return err(self.lx.start, "Invalid module export name: contains unpaired surrogate character");
+                    return err(
+                        self.lx.start,
+                        "Invalid module export name: contains unpaired surrogate character",
+                    );
                 }
                 (s, false)
             }
@@ -2730,10 +3215,14 @@ impl<'a> Parser<'a> {
             let at = self.lx.start;
             let s = self.binding_name()?;
             names.push((Some(atom::default), s, at));
-            if !self.is_name(atom::from) || self.look(|p| { p.next()?; Ok(p.is_name(atom::from)) })? {
-                if !self.is(t!(",")) {
-                    return self.unexpected();
-                }
+            if (!self.is_name(atom::from)
+                || self.look(|p| {
+                    p.next()?;
+                    Ok(p.is_name(atom::from))
+                })?)
+                && !self.is(t!(","))
+            {
+                return self.unexpected();
             }
             if self.eat(t!(","))? && !matches!(self.lx.tok, t!("*") | t!("{")) {
                 return self.unexpected();
@@ -2843,7 +3332,9 @@ impl<'a> Parser<'a> {
                     self.next()?;
                 }
                 let f = self.function(start, is_async, true)?;
-                let Node::Function(i) = self.nodes[f as usize] else { return self.unexpected() };
+                let Node::Function(i) = self.nodes[f as usize] else {
+                    return self.unexpected();
+                };
                 let f = &mut self.funcs[i as usize];
                 f.is_expr = false;
                 let local = f.name.unwrap_or(atom::p_default);
@@ -2854,7 +3345,9 @@ impl<'a> Parser<'a> {
             if self.is_kw(Kw::Class) {
                 let mut c = self.class(false)?;
                 let named = c.name.is_some();
-                self.module.locals.push((atom::default, c.name.unwrap_or(atom::p_default)));
+                self.module
+                    .locals
+                    .push((atom::default, c.name.unwrap_or(atom::p_default)));
                 if named {
                     let d = self.add(Node::ClassDecl(Box::new(c)), start);
                     return Ok(self.add(Node::Export(d), pos));
@@ -2868,7 +3361,11 @@ impl<'a> Parser<'a> {
             self.module.locals.push((atom::default, atom::p_default));
             return Ok(self.add(Node::ExportDefault(e), pos));
         }
-        let d = if self.is_kw(Kw::Var) { self.statement()? } else { self.item()? };
+        let d = if self.is_kw(Kw::Var) {
+            self.statement()?
+        } else {
+            self.item()?
+        };
         let mut names = vec![];
         match &self.nodes[d as usize] {
             Node::Var(k, list) if !matches!(k, DeclKind::Using | DeclKind::AwaitUsing) => {

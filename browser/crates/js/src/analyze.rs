@@ -30,7 +30,10 @@ pub enum VarKind {
 }
 impl VarKind {
     pub fn is_lexical(self) -> bool {
-        matches!(self, VarKind::Let | VarKind::Const | VarKind::Class | VarKind::Import(_))
+        matches!(
+            self,
+            VarKind::Let | VarKind::Const | VarKind::Class | VarKind::Import(_)
+        )
     }
 }
 
@@ -106,7 +109,12 @@ impl Scope {
         if !self.index.is_empty() {
             self.index.insert(v.name, i);
         } else if i == 8 {
-            self.index = self.vars.iter().enumerate().map(|(i, v)| (v.name, i as u32)).collect();
+            self.index = self
+                .vars
+                .iter()
+                .enumerate()
+                .map(|(i, v)| (v.name, i as u32))
+                .collect();
             self.index.insert(v.name, i);
         }
         self.vars.push(v);
@@ -132,7 +140,15 @@ pub struct Analyzer<'a> {
 }
 
 pub fn analyze(cx: &mut Cx, ast: Ast, outer: &Outer) -> P<Ast> {
-    let mut a = Analyzer { cx, ast, cur: 0, time: 1, outer, candidates: vec![], catch_block: false };
+    let mut a = Analyzer {
+        cx,
+        ast,
+        cur: 0,
+        time: 1,
+        outer,
+        candidates: vec![],
+        catch_block: false,
+    };
     a.top()?;
     Ok(a.ast)
 }
@@ -199,18 +215,34 @@ impl Analyzer<'_> {
     // --- Declarations.
     fn declare(&mut self, name: Str, kind: VarKind, pos: u32) -> P<u32> {
         let live = if kind.is_lexical() { u32::MAX } else { 0 };
-        let var = Var { name, kind, captured: false, slot: 0, tdz: false, assigned: false, live, plain: false };
+        let var = Var {
+            name,
+            kind,
+            captured: false,
+            slot: 0,
+            tdz: false,
+            assigned: false,
+            live,
+            plain: false,
+        };
         if matches!(kind, VarKind::Var) {
             // A `var` crosses the blocks up to its function.
             let mut at = self.cur;
             loop {
                 let s = &mut self.ast.scopes[at as usize];
-                let var_scope = !matches!(s.kind, ScopeKind::Block | ScopeKind::Switch | ScopeKind::Catch | ScopeKind::With);
+                let var_scope = !matches!(
+                    s.kind,
+                    ScopeKind::Block | ScopeKind::Switch | ScopeKind::Catch | ScopeKind::With
+                );
                 let hit = s.find(name).map(|i| s.vars[i as usize].kind);
                 match hit {
                     Some(k) if k.is_lexical() => return self.redeclared(name, pos),
-                    Some(VarKind::Function) if !var_scope || s.kind == ScopeKind::Module => return self.redeclared(name, pos),
-                    Some(VarKind::Param) if s.kind == ScopeKind::Catch => return self.redeclared(name, pos),
+                    Some(VarKind::Function) if !var_scope || s.kind == ScopeKind::Module => {
+                        return self.redeclared(name, pos);
+                    }
+                    Some(VarKind::Param) if s.kind == ScopeKind::Catch => {
+                        return self.redeclared(name, pos);
+                    }
                     Some(_) if var_scope => return Ok(at),
                     _ => {}
                 }
@@ -225,9 +257,18 @@ impl Analyzer<'_> {
         let func = self.s().func;
         let strict = self.ast.funcs[func as usize].strict;
         let s = &mut self.ast.scopes[self.cur as usize];
-        let block = !matches!(s.kind, ScopeKind::Global | ScopeKind::Module | ScopeKind::Eval | ScopeKind::Function | ScopeKind::Body);
+        let block = !matches!(
+            s.kind,
+            ScopeKind::Global
+                | ScopeKind::Module
+                | ScopeKind::Eval
+                | ScopeKind::Function
+                | ScopeKind::Body
+        );
         if kind == VarKind::Function && !block {
-            let lexical = s.find(name).is_some_and(|i| s.vars[i as usize].kind.is_lexical());
+            let lexical = s
+                .find(name)
+                .is_some_and(|i| s.vars[i as usize].kind.is_lexical());
             if lexical || s.kind == ScopeKind::Module && s.find(name).is_some() {
                 return self.redeclared(name, pos);
             }
@@ -259,7 +300,10 @@ impl Analyzer<'_> {
             && (self.catch_block && self.ast.scopes[p as usize].kind == ScopeKind::Catch
                 || self.ast.scopes[self.cur as usize].kind == ScopeKind::Body)
             && let Some(i) = self.ast.scopes[p as usize].find(name)
-            && matches!(self.ast.scopes[p as usize].vars[i as usize].kind, VarKind::Param | VarKind::Catch)
+            && matches!(
+                self.ast.scopes[p as usize].vars[i as usize].kind,
+                VarKind::Param | VarKind::Catch
+            )
         {
             return self.redeclared(name, pos);
         }
@@ -311,18 +355,21 @@ impl Analyzer<'_> {
     fn hoist_items(&mut self, body: &[N]) -> P<()> {
         for &n in body {
             let mut x = n;
-            loop {
-                match &self.ast.nodes[x as usize] {
-                    Node::Export(d) | Node::Labeled(_, d) => x = *d,
-                    _ => break,
-                }
+            while let Node::Export(d) | Node::Labeled(_, d) = &self.ast.nodes[x as usize] {
+                x = *d;
             }
             let pos = self.ast.pos[x as usize];
             match &self.ast.nodes[x as usize] {
                 Node::Var(k, list) if *k != DeclKind::Var => {
                     let (k, list) = (*k, list.clone());
-                    let kind = if k == DeclKind::Let { VarKind::Let } else { VarKind::Const };
-                    if matches!(k, DeclKind::Using | DeclKind::AwaitUsing) && self.s().find(atom::p_stack).is_none() {
+                    let kind = if k == DeclKind::Let {
+                        VarKind::Let
+                    } else {
+                        VarKind::Const
+                    };
+                    if matches!(k, DeclKind::Using | DeclKind::AwaitUsing)
+                        && self.s().find(atom::p_stack).is_none()
+                    {
                         self.declare(atom::p_stack, VarKind::Pseudo, pos)?;
                     }
                     for (t, _) in list {
@@ -356,7 +403,11 @@ impl Analyzer<'_> {
                             s.vars[i as usize].plain = true;
                         }
                         if sloppy {
-                            self.candidates.push(Candidate { node: x, name, scope: self.cur });
+                            self.candidates.push(Candidate {
+                                node: x,
+                                name,
+                                scope: self.cur,
+                            });
                         }
                     }
                 }
@@ -369,7 +420,16 @@ impl Analyzer<'_> {
     // --- Uses.
     fn used(&mut self, name: Str, pos: u32, assigned: bool) {
         let time = self.tick();
-        self.merge(name, Use { time, pos, crossed: false, dynamic: false, assigned });
+        self.merge(
+            name,
+            Use {
+                time,
+                pos,
+                crossed: false,
+                dynamic: false,
+                assigned,
+            },
+        );
     }
     fn merge(&mut self, name: Str, u: Use) {
         self.s()
@@ -414,9 +474,13 @@ impl Analyzer<'_> {
             }
             if parent.is_some() {
                 self.merge(name, u);
-            } else if self.cx.text(name).at(0) == b'#' as u16 && !self.outer.private.contains(&name) {
+            } else if self.cx.text(name).at(0) == b'#' as u16 && !self.outer.private.contains(&name)
+            {
                 let n = self.cx.text(name);
-                return err(u.pos, format!("Private field '{n}' must be declared in an enclosing class"));
+                return err(
+                    u.pos,
+                    format!("Private field '{n}' must be declared in an enclosing class"),
+                );
             }
         }
         if eval && let Some(p) = parent {
@@ -427,7 +491,9 @@ impl Analyzer<'_> {
         let all = eval || kind == ScopeKind::Module;
         let global = kind == ScopeKind::Global;
         for v in &mut s.vars {
-            if global || kind == ScopeKind::Eval && matches!(v.kind, VarKind::Var | VarKind::Function) {
+            if global
+                || kind == ScopeKind::Eval && matches!(v.kind, VarKind::Var | VarKind::Function)
+            {
                 v.captured = false;
                 continue;
             }
@@ -448,19 +514,23 @@ impl Analyzer<'_> {
     fn settle_candidates(&mut self) {
         let here = self.cur;
         let mine: Vec<Candidate> = {
-            let (a, b) = std::mem::take(&mut self.candidates).into_iter().partition(|c| {
-                let mut s = c.scope;
-                loop {
-                    if s == here {
-                        return true;
+            let (a, b) = std::mem::take(&mut self.candidates)
+                .into_iter()
+                .partition(|c| {
+                    let mut s = c.scope;
+                    loop {
+                        if s == here {
+                            return true;
+                        }
+                        let x = &self.ast.scopes[s as usize];
+                        match x.parent {
+                            Some(p) if !matches!(x.kind, ScopeKind::Function | ScopeKind::Body) => {
+                                s = p
+                            }
+                            _ => return false,
+                        }
                     }
-                    let x = &self.ast.scopes[s as usize];
-                    match x.parent {
-                        Some(p) if !matches!(x.kind, ScopeKind::Function | ScopeKind::Body) => s = p,
-                        _ => return false,
-                    }
-                }
-            });
+                });
             self.candidates = b;
             a
         };
@@ -493,14 +563,28 @@ impl Analyzer<'_> {
     fn close_function(&mut self, f: u32) -> P<()> {
         self.settle_candidates();
         let func = &self.ast.funcs[f as usize];
-        let (kind, name, is_expr, separate) = (func.kind, func.name, func.is_expr, func.scope != func.body_scope);
+        let (kind, name, is_expr, separate) = (
+            func.kind,
+            func.name,
+            func.is_expr,
+            func.scope != func.body_scope,
+        );
         let takes = !matches!(kind, FuncKind::Arrow | FuncKind::Field | FuncKind::Top);
         if separate {
             if takes && self.s().find(atom::arguments).is_some() {
                 let t = self.tick();
                 let up = self.s().parent.unwrap_or(0);
-                let u = Use { time: t, pos: 0, crossed: false, dynamic: false, assigned: false };
-                self.ast.scopes[up as usize].uses.entry(atom::arguments).or_insert(u);
+                let u = Use {
+                    time: t,
+                    pos: 0,
+                    crossed: false,
+                    dynamic: false,
+                    assigned: false,
+                };
+                self.ast.scopes[up as usize]
+                    .uses
+                    .entry(atom::arguments)
+                    .or_insert(u);
             }
             self.close()?;
             self.settle_candidates();
@@ -524,7 +608,11 @@ impl Analyzer<'_> {
             }
             for n in names {
                 if (eval || self.s().uses.contains_key(&n)) && self.s().find(n).is_none() {
-                    let live = if n == atom::p_this && kind == FuncKind::DerivedCtor { u32::MAX } else { 0 };
+                    let live = if n == atom::p_this && kind == FuncKind::DerivedCtor {
+                        u32::MAX
+                    } else {
+                        0
+                    };
                     let v = Var {
                         name: n,
                         kind: VarKind::Pseudo,
@@ -549,7 +637,9 @@ impl Analyzer<'_> {
         let func = &self.ast.funcs[f as usize];
         if !func.strict && func.simple_params && kind == FuncKind::Normal {
             let s = &self.ast.scopes[self.cur as usize];
-            let mapped = s.find(atom::arguments).is_some_and(|i| s.vars[i as usize].kind == VarKind::Pseudo);
+            let mapped = s
+                .find(atom::arguments)
+                .is_some_and(|i| s.vars[i as usize].kind == VarKind::Pseudo);
             if mapped {
                 for v in &mut self.s().vars {
                     v.captured |= v.kind == VarKind::Param;
@@ -565,7 +655,11 @@ impl Analyzer<'_> {
             return Ok(());
         }
         let pos = self.ast.pos[n as usize];
-        Err(Box::new(SynErr { msg: "Maximum call stack size exceeded".into(), pos, range: true }))
+        Err(Box::new(SynErr {
+            msg: "Maximum call stack size exceeded".into(),
+            pos,
+            range: true,
+        }))
     }
     fn list(&mut self, v: &[N]) -> P<()> {
         v.iter().try_for_each(|&n| self.visit(n))
@@ -600,8 +694,15 @@ impl Analyzer<'_> {
     fn pattern_exprs(&mut self, n: N) -> P<()> {
         self.deep(n)?;
         match self.ast.nodes[n as usize].clone() {
-            Node::ArrayPat(v) | Node::ObjectPat(v) => v.iter().try_for_each(|&x| self.pattern_exprs(x)),
-            Node::Prop { computed, key, value, .. } => {
+            Node::ArrayPat(v) | Node::ObjectPat(v) => {
+                v.iter().try_for_each(|&x| self.pattern_exprs(x))
+            }
+            Node::Prop {
+                computed,
+                key,
+                value,
+                ..
+            } => {
                 if computed {
                     self.visit(key)?;
                 }
@@ -626,7 +727,12 @@ impl Analyzer<'_> {
             }
             Node::Paren(x) | Node::Rest(x) => self.target(x),
             Node::ArrayPat(v) | Node::ObjectPat(v) => v.iter().try_for_each(|&x| self.target(x)),
-            Node::Prop { computed, key, value, .. } => {
+            Node::Prop {
+                computed,
+                key,
+                value,
+                ..
+            } => {
                 if computed {
                     self.visit(key)?;
                 }
@@ -753,7 +859,9 @@ impl Analyzer<'_> {
                     self.enliven_name(name, t);
                 }
             }
-            Node::Template(_, v) | Node::Array(v) | Node::Object(v) | Node::Seq(v) => self.list(&v)?,
+            Node::Template(_, v) | Node::Array(v) | Node::Object(v) | Node::Seq(v) => {
+                self.list(&v)?
+            }
             Node::Tagged(a, b) => {
                 self.visit(a)?;
                 self.visit(b)?;
@@ -762,7 +870,9 @@ impl Analyzer<'_> {
                 // Long sums lean to the left: go down without recursion.
                 let mut right = vec![b];
                 let mut left = a;
-                while let Node::Binary(_, a, b) | Node::Logical(_, a, b) = self.ast.nodes[left as usize] {
+                while let Node::Binary(_, a, b) | Node::Logical(_, a, b) =
+                    self.ast.nodes[left as usize]
+                {
                     right.push(b);
                     left = a;
                 }
@@ -794,7 +904,12 @@ impl Analyzer<'_> {
                 let t = self.tick();
                 self.enliven_name(atom::p_default, t);
             }
-            Node::Prop { computed, key, value, .. } => {
+            Node::Prop {
+                computed,
+                key,
+                value,
+                ..
+            } => {
                 if computed {
                     self.visit(key)?;
                 }
@@ -884,7 +999,12 @@ impl Analyzer<'_> {
                     self.visit(c)?;
                 }
             }
-            Node::For { init, test, update, body } => {
+            Node::For {
+                init,
+                test,
+                update,
+                body,
+            } => {
                 let lexical = init.is_some_and(|i| matches!(&self.ast.nodes[i as usize], Node::Var(k, _) if *k != DeclKind::Var));
                 if lexical {
                     let func = self.s().func;
@@ -899,41 +1019,47 @@ impl Analyzer<'_> {
                     self.close()?;
                 }
             }
-            Node::ForIn { left, right, body } | Node::ForOf { left, right, body, .. } => {
-                match self.ast.nodes[left as usize].clone() {
-                    Node::Var(DeclKind::Var, list) => {
-                        let (t, init) = list[0];
-                        self.declare_pattern(t, VarKind::Var)?;
-                        if let Some(i) = init {
-                            self.visit(i)?;
-                        }
-                        self.visit(right)?;
-                        self.target(t)?;
-                        self.visit(body)?;
+            Node::ForIn { left, right, body }
+            | Node::ForOf {
+                left, right, body, ..
+            } => match self.ast.nodes[left as usize].clone() {
+                Node::Var(DeclKind::Var, list) => {
+                    let (t, init) = list[0];
+                    self.declare_pattern(t, VarKind::Var)?;
+                    if let Some(i) = init {
+                        self.visit(i)?;
                     }
-                    Node::Var(_, list) => {
-                        let func = self.s().func;
-                        let s = self.open(ScopeKind::Block, func);
-                        self.ast.scope_of.insert(n, s);
-                        self.hoist_items(&[left])?;
-                        self.visit(right)?;
-                        self.pattern_exprs(list[0].0)?;
-                        self.enliven(list[0].0);
-                        self.visit(body)?;
-                        self.close()?;
-                    }
-                    _ => {
-                        self.visit(right)?;
-                        self.target(left)?;
-                        self.visit(body)?;
-                    }
+                    self.visit(right)?;
+                    self.target(t)?;
+                    self.visit(body)?;
                 }
-            }
+                Node::Var(_, list) => {
+                    let func = self.s().func;
+                    let s = self.open(ScopeKind::Block, func);
+                    self.ast.scope_of.insert(n, s);
+                    self.hoist_items(&[left])?;
+                    self.visit(right)?;
+                    self.pattern_exprs(list[0].0)?;
+                    self.enliven(list[0].0);
+                    self.visit(body)?;
+                    self.close()?;
+                }
+                _ => {
+                    self.visit(right)?;
+                    self.target(left)?;
+                    self.visit(body)?;
+                }
+            },
             Node::While(a, b) | Node::DoWhile(a, b) => {
                 self.visit(a)?;
                 self.visit(b)?;
             }
-            Node::Try { block, param, handler, finalizer } => {
+            Node::Try {
+                block,
+                param,
+                handler,
+                finalizer,
+            } => {
                 self.visit(block)?;
                 if let Some(h) = handler {
                     match param {
@@ -942,7 +1068,14 @@ impl Analyzer<'_> {
                             let s = self.open(ScopeKind::Catch, func);
                             self.ast.scope_of.insert(h, s);
                             let simple = matches!(self.ast.nodes[p as usize], Node::Ident(_));
-                            self.declare_pattern(p, if simple { VarKind::Catch } else { VarKind::Param })?;
+                            self.declare_pattern(
+                                p,
+                                if simple {
+                                    VarKind::Catch
+                                } else {
+                                    VarKind::Param
+                                },
+                            )?;
                             for v in &mut self.s().vars {
                                 v.live = u32::MAX;
                             }
