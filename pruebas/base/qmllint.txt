@@ -119,11 +119,9 @@
 1	modules/programas/ListPage.qml	incompatible-type	Cannot assign binding of type Programs to QObject
 1	modules/programas/ProgramPage.qml	incompatible-type	Cannot assign binding of type Programs to QObject
 1	modules/programas/ProgramsSidebar.qml	Quick.layout-positioning	Detected anchors on an item that is managed by a layout. This is undefined behavior; use Layout.alignment instead.
-1	modules/programas/ProgramsSidebar.qml	Quick.layout-positioning	Detected x on an item that is managed by a layout. This is undefined behavior; use Layout.leftMargin or Layout.rightMargin instead.
 1	modules/settings/About.qml	Quick.layout-positioning	Detected height on an item that is managed by a layout. This is undefined behavior; use implictHeight or Layout.preferredHeight instead.
 1	modules/settings/About.qml	Quick.layout-positioning	Detected width on an item that is managed by a layout. This is undefined behavior; use implicitWidth or Layout.preferredWidth instead.
 1	modules/settings/SettingsSidebar.qml	Quick.layout-positioning	Detected anchors on an item that is managed by a layout. This is undefined behavior; use Layout.alignment instead.
-1	modules/settings/SettingsSidebar.qml	Quick.layout-positioning	Detected x on an item that is managed by a layout. This is undefined behavior; use Layout.leftMargin or Layout.rightMargin instead.
 1	modules/settings/system/BluetoothPage.qml	unresolved-type	Type "BluetoothAdapter" of property "defaultAdapter" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
 3	modules/settings/system/SoundPage.qml	incompatible-type	Cannot assign binding of type QList<QVariant> to QList<QJSValue>
 1	modules/visor/PictureView.qml	incompatible-type	Cannot assign binding of type QObject to QQuickItem
