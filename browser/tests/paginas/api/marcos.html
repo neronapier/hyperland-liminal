@@ -47,4 +47,5 @@ prueba('un marco que se va lo hace en su nombre', async () => {
   });
   igual(await va(aqui + 'eco.html'), 'eco ', 'dirección'); igual(await va(aqui + 'eco.html', true), 'eco ', 'formulario');
 });
+prueba('javascript: también obedece a la política', async () => { igual((await pon({src: 'politica.html'})).d, {colado: 'nada'}); });
 </script></html>
