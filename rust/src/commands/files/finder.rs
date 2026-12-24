@@ -115,7 +115,7 @@ impl Names {
         }
         for (n, i) in self.items.iter().enumerate() {
             let Some(rank) = rank(self.folded(i), words) else { continue };
-            let depth = self.folders[i.folder as usize].depth.min(0xFFFF);
+            let depth = self.folders[i.folder as usize].depth;
             best.push((rank << 16 | depth as u32, n as u32));
         }
         if best.len() > CLOSE {

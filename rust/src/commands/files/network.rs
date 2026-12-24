@@ -355,7 +355,11 @@ pub fn disconnect(id: &str, force: bool) -> Result<(), Trouble> {
         // Asking a server that is gone to say goodbye would be waiting for nothing.
         Some(m) => {
             let there = m.server().is_none_or(|(h, p)| remote::reach(&h, p, Duration::from_secs(3)).is_ok());
-            if there { m.unmount(force) } else { Ok(m.kill(&c)) }
+            if there {
+                return m.unmount(force);
+            }
+            m.kill(&c);
+            Ok(())
         }
         None => Ok(()),
     }
