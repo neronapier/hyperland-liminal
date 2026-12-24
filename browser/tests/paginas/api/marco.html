@@ -1,0 +1,9 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Dentro</title><style>body{margin:0;background:#def;font:16px sans-serif}</style>
+<p>Dentro</p><script>
+let guardado; try { localStorage.setItem('m', '1'); guardado = localStorage.getItem('m'); } catch (e) { guardado = e.name; }
+let galleta; try { galleta = document.cookie; } catch (e) { galleta = e.name; }
+let toca; try { toca = String(parent.document); } catch (e) { toca = e.name; }
+addEventListener('message', e => e.source.postMessage({eco: e.data, de: e.origin, padre: e.source === parent}, e.origin));
+addEventListener('resize', () => parent.postMessage({ancho: innerWidth}, '*'));
+parent.postMessage({hola: innerWidth, origen: origin, guardado, galleta, toca, arriba: top === parent, solo: parent === window}, '*');
+</script></html>

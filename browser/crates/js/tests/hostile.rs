@@ -274,3 +274,19 @@ fn nothing_is_quadratic() {
     ];
     all(v.iter().map(|s| (s.to_string(), &["ok"][..])).collect());
 }
+/// Found with random code: the error arrives from a function that is inside of other things.
+#[test]
+fn errors_from_deep_inside() {
+    for code in [
+        "{ function f(",
+        "{ function f() { { ) } }",
+        "do function f() { (",
+        "if (1) function f(a, a b",
+        "{ { class { f() { { ] } } } }",
+        "label: { async function* f() { `t${",
+    ] {
+        assert_eq!(run(code), "SyntaxError", "{code}");
+        let made = format!("Function({code:?})");
+        assert_eq!(run(&made), "SyntaxError", "{code}");
+    }
+}

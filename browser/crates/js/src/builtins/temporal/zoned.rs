@@ -32,7 +32,7 @@ impl From {
         };
         let l = Local::new(d, time);
         let offset = match (self.exact, self.offset, self.option) {
-            (true, ..) => return Ok(check_moment(l.check()?.utc())?),
+            (true, ..) => return check_moment(l.check()?.utc()),
             (_, Some(o), Offset::Use) => return check_moment(l.check()?.utc() - o),
             (_, Some(o), Offset::Prefer | Offset::Reject) => o,
             _ => return z.moment(l.check()?, self.clash),

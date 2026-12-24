@@ -388,8 +388,14 @@ pub struct Tracer {
     pub(crate) realms: Vec<u32>,
     /// What the weak maps keep for keys that nobody has reached yet.
     pub(crate) waiting: FxMap<Value, Vec<Value>>,
+    done: FxMap<u64, ()>,
 }
 impl Tracer {
+    /// `true` the first time it is asked for `key` in this collection: for a host that marks many objects at once,
+    /// such as all those of a tree.
+    pub fn once(&mut self, key: u64) -> bool {
+        self.done.insert(key, ()).is_none()
+    }
     #[inline]
     pub fn value(&mut self, v: Value) {
         if v.is_cell() {

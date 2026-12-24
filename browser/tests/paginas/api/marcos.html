@@ -1,0 +1,57 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Marcos</title><script src="prueba.js"></script><body>
+<script>
+document.cookie = 'mia=1; path=/';
+const ajeno = location.origin.replace('127.0.0.1', 'localhost'), aqui = location.href.replace(/[^/]*$/, ''), alli = aqui.replace('127.0.0.1', 'localhost');
+// Pone un marco y espera su primer mensaje.
+function pon(que, listo = () => {}) {
+  const m = document.createElement('iframe'); Object.entries(que).forEach(([k, v]) => m.setAttribute(k, v)); listo(m);
+  return new Promise((bien, mal) => {
+    let dicho; addEventListener('message', function f(e) { if (e.source === m.contentWindow) { removeEventListener('message', f); dicho = e; } });
+    m.onload = () => setTimeout(() => bien({m, e: dicho, d: dicho && dicho.data}), 60); m.onerror = mal; document.body.append(m);
+  });
+}
+const responde = (m, dato, a = '*') => new Promise(r => { addEventListener('message', function f(e) { if (e.source === m.contentWindow) { removeEventListener('message', f); r(e.data); } }); m.contentWindow.postMessage(dato, a); });
+prueba('del mismo sitio', async () => {
+  const {m, e, d} = await pon({src: 'marco.html', width: 210});
+  igual(e.origin, location.origin); igual(d, {hola: 210, origen: location.origin, guardado: '1', galleta: 'mia=1', toca: 'undefined', arriba: true, solo: false});
+  igual(await responde(m, {a: [1, 'ñ']}), {eco: {a: [1, 'ñ']}, de: location.origin, padre: true}); igual(length, 1); m.remove(); igual(m.contentWindow, null);
+});
+prueba('de otro sitio: ni galletas ni lo guardado', async () => {
+  const {m, e, d} = await pon({src: alli + 'marco.html'});
+  igual(e.origin, ajeno); igual(d.galleta, ''); igual(d.origen, ajeno); igual(d.guardado === '1' && localStorage.getItem('m') !== '1', false);
+  igual((await responde(m, 'x', ajeno)).eco, 'x'); m.remove();
+});
+prueba('las galletas del camino', async () => {
+  igual((await pon({src: 'eco.html'})).d, 'eco mia=1'); igual((await pon({src: alli + 'eco.html'})).d, 'eco ');
+  igual((await pon({src: 'eco.html?ve=' + alli + 'eco.html'})).d, 'eco ', 'con desvío');
+});
+prueba('para otro origen no llega', async () => {
+  const {m} = await pon({src: 'marco.html'}); let n = 0; const f = () => n++; addEventListener('message', f);
+  m.contentWindow.postMessage('x', 'https://example.com'); await espera(100); igual(n, 0); removeEventListener('message', f); m.remove();
+});
+prueba('srcdoc y sandbox', async () => {
+  const t = '<script>parent.postMessage({o: origin, c: document.cookie}, "*")<\/script>';
+  igual((await pon({srcdoc: t})).d.c, 'mia=1'); igual((await pon({srcdoc: t, sandbox: 'allow-scripts'})).d, {o: 'null', c: ''}); igual((await pon({srcdoc: t, sandbox: ''})).d, undefined);
+  igual((await pon({src: 'marco.html', sandbox: 'allow-scripts'})).d.galleta, '');
+});
+prueba('la que no se deja', async () => { igual((await pon({src: 'marco.html?solo'})).d, undefined); });
+prueba('cambia de sitio y de tamaño', async () => {
+  const {m} = await pon({src: 'eco.html'}); const otra = new Promise(r => m.onload = r); m.src = 'marco.html'; await otra; await espera(60);
+  igual((await responde(m, 1)).eco, 1); const ancho = new Promise(r => addEventListener('message', e => e.data.ancho && r(e.data.ancho))); m.style.width = '123px'; igual(await ancho, 123);
+});
+prueba('dentro de sí misma', async () => { const m = document.createElement('iframe'); m.src = location.href; document.body.append(m); await espera(80); igual(m.contentWindow, null); m.remove(); });
+prueba('un marco que se va lo hace en su nombre', async () => {
+  const va = (url, datos) => new Promise(r => {
+    const m = document.createElement('iframe'); m.src = alli + 'salta.html?' + encodeURIComponent(JSON.stringify({url, datos}));
+    addEventListener('message', function f(e) { if (e.source === m.contentWindow) { removeEventListener('message', f); m.remove(); r(e.data); } }); document.body.append(m);
+  });
+  igual(await va(aqui + 'eco.html'), 'eco ', 'dirección'); igual(await va(aqui + 'eco.html', true), 'eco ', 'formulario');
+});
+prueba('javascript: también obedece a la política', async () => { igual((await pon({src: 'politica.html'})).d, {colado: 'nada'}); });
+prueba('la hoja de otro origen no se lee', async () => {
+  const pide = href => new Promise((bien, mal) => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; l.onload = () => bien(l); l.onerror = mal; document.head.append(l); });
+  const mia = await pide('../basica.css'), suya = await pide(alli + '../basica.css');
+  igual(mia.sheet.cssRules.length > 0, true); lanza('SecurityError', () => suya.sheet.cssRules); lanza('SecurityError', () => suya.sheet.insertRule('p{}', 0));
+  mia.remove(); suya.remove();
+});
+</script></html>

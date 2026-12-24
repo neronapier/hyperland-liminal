@@ -1,5 +1,5 @@
 //! Lengths, positions and addresses.
-use crate::calc::{Node, Unit};
+use crate::calc::{Kind, Node, Unit};
 use std::sync::Arc;
 
 /// A length, a percentage or a sum of both. In a computed style there is nothing relative left except percentages.
@@ -14,6 +14,41 @@ pub(crate) enum Repr {
     Unit(f32, Unit),
     /// And whether a negative result becomes 0.
     Calc(Arc<Node>, bool),
+    /// Of a cone: a turn is 100%.
+    Degrees(f32),
+    /// Only in what is declared: `right`, or how far from there.
+    Edge(Edge, Option<Arc<Length>>),
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Edge {
+    Left,
+    Right,
+    Top,
+    Bottom,
+    Center,
+}
+
+impl Edge {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::Top => "top",
+            Self::Bottom => "bottom",
+            Self::Center => "center",
+        }
+    }
+    /// The same as a length from the start.
+    pub fn plain(self, away: Option<&Length>) -> Length {
+        let far = matches!(self, Self::Right | Self::Bottom);
+        match (self, away) {
+            (Self::Center, _) => Length::percent(0.5),
+            (_, Some(l)) if !far => l.clone(),
+            (_, Some(l)) => l.mirrored(),
+            _ => Length::percent(if far { 1.0 } else { 0.0 }),
+        }
+    }
 }
 
 impl Default for Length {
@@ -40,9 +75,15 @@ impl Length {
             Repr::Percent(p) => p * base,
             Repr::Unit(v, u) => v * u.fixed().unwrap_or(0.0),
             Repr::Calc(n, positive) => {
-                let v = n.resolve(f64::from(base)) as f32;
+                let v = n.eval(&|n| match n {
+                    Node::Value(v, Kind::Percent) => v * f64::from(base),
+                    Node::Value(v, Kind::Degrees) => v / 360.0 * f64::from(base),
+                    n => n.resolve(0.0),
+                }) as f32;
                 if *positive { v.max(0.0) } else { v }
             }
+            Repr::Degrees(v) => v / 360.0 * base,
+            Repr::Edge(e, away) => e.plain(away.as_deref()).resolve(base),
         };
         crate::calc::sane(f64::from(v)) as f32
     }
@@ -55,7 +96,7 @@ impl Length {
     /// With no size to refer to, layout has to treat it in some other way (often, as `auto`).
     pub fn has_percent(&self) -> bool {
         match &self.0 {
-            Repr::Percent(_) => true,
+            Repr::Percent(_) | Repr::Degrees(_) | Repr::Edge(..) => true,
             Repr::Calc(n, _) => n.has_percent(),
             _ => false,
         }

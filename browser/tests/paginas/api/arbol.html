@@ -1,0 +1,108 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Árbol</title>
+<style>#caja{width:120px;height:40px;padding:5px;border:2px solid;color:rgb(1,2,3)} .oculto{display:none} #largo{height:3000px}</style>
+<script src="prueba.js"></script>
+<body class="uno dos"><div id="caja" data-un-dato="7" title="hola"><b>a</b>texto<i>b</i></div>
+<ul id="lista"><li>1<li>2<li>3</ul><form id="f"><input name="nombre" value="Gonzales Alberto"><input type="checkbox" name="si" checked>
+<select name="s"><option value="x">X<option value="y" selected>Y</select><textarea name="t">hola</textarea><button>Enviar</button></form>
+<template id="plantilla"><p class="dentro">p</p></template><p class="oculto" id="oculto">no</p><div id="largo"></div>
+<script>
+const $ = id => document.getElementById(id);
+prueba('clases y prototipos', () => {
+  igual($('caja') instanceof HTMLDivElement, true); igual($('caja') instanceof Node, true);
+  igual(Object.prototype.toString.call($('caja')), '[object HTMLDivElement]');
+  igual($('caja') === $('caja'), true); igual(document instanceof Document, true); igual(window instanceof Window, true);
+  igual(typeof HTMLElement, 'function'); lanza('TypeError', () => new HTMLElement()); igual(caja.id, 'caja');
+});
+prueba('recorrer', () => {
+  const c = $('caja');
+  igual(c.childNodes.length, 3); igual(c.children.length, 2); igual(c.firstChild.nodeName, 'B');
+  igual(c.firstElementChild.nextSibling.data, 'texto'); igual(c.textContent, 'atextob'); igual(c.parentNode === document.body, true);
+  igual([...$('lista').children].map(x => x.textContent), ['1', '2', '3']); igual(document.querySelectorAll('li').length, 3);
+  igual($('caja').closest('body') === document.body, true); igual($('caja').matches('div[title]'), true);
+  lanza('SyntaxError', () => document.querySelector('a[')); igual(document.querySelector('nada'), null);
+});
+prueba('cambiar', () => {
+  const d = document.createElement('div'); document.body.append(d, 'y');
+  d.innerHTML = '<p>uno</p><p>dos</p>'; igual(d.children.length, 2);
+  const vivos = d.getElementsByTagName('p'); d.append(document.createElement('p')); igual(vivos.length, 3);
+  d.firstChild.remove(); igual(vivos.length, 2); d.insertBefore(document.createTextNode('z'), d.firstChild);
+  igual(d.outerHTML, '<div>z<p>dos</p><p></p></div>'); d.lastChild.replaceWith('fin'); igual(d.textContent, 'zdosfin');
+  lanza('HierarchyRequestError', () => d.appendChild(document.body)); lanza('NotFoundError', () => d.removeChild(document.head));
+  d.insertAdjacentHTML('beforeend', '<i>k</i>'); igual(d.lastChild.localName, 'i');
+  const copia = d.cloneNode(true); igual(copia.isEqualNode(d), true); igual(copia.isConnected, false);
+  d.nextSibling.remove(); d.remove(); igual(d.isConnected, false);
+});
+prueba('atributos, clases y datos', () => {
+  const c = $('caja'); igual(c.dataset.unDato, '7'); c.dataset.otro = 'x'; igual(c.getAttribute('data-otro'), 'x');
+  delete c.dataset.otro; igual(c.hasAttribute('data-otro'), false);
+  igual([...document.body.classList], ['uno', 'dos']); document.body.classList.toggle('dos'); document.body.classList.add('tres', 'uno');
+  igual(document.body.className, 'uno tres'); igual(c.attributes.length, 3); igual(c.attributes[0].name, 'id');
+  c.setAttribute('hidden', ''); igual(c.hidden, true); c.hidden = false; igual(c.toggleAttribute('hidden'), true); c.removeAttribute('hidden');
+});
+prueba('estilo y medidas', () => {
+  const c = $('caja'), e = getComputedStyle(c);
+  igual(e.width, '120px'); igual(e.color, 'rgb(1, 2, 3)'); igual(e.getPropertyValue('padding-left'), '5px'); igual(getComputedStyle($('oculto')).display, 'none');
+  igual([c.offsetWidth, c.clientWidth, c.offsetHeight], [134, 130, 54]); igual(c.getBoundingClientRect().width, 134); igual($('oculto').offsetWidth, 0);
+  c.style.width = '50px'; c.style.setProperty('--x', '3'); igual(getComputedStyle(c).width, '50px'); igual(getComputedStyle(c).getPropertyValue('--x').trim(), '3');
+  igual(c.style.cssText, 'width: 50px; --x: 3;'); c.style.backgroundColor = 'red'; igual(c.style.backgroundColor, 'red'); c.removeAttribute('style'); igual(c.offsetWidth, 134);
+  igual(innerWidth > 0 && document.documentElement.clientHeight > 0, true);
+  const r = c.getBoundingClientRect(); igual(document.elementFromPoint(r.x + r.width - 4, r.y + 4) === c, true);
+});
+prueba('lo que se desplaza por dentro', () => {
+  const d = document.createElement('div'); d.style.cssText = 'width:200px;height:60px;border:3px solid;padding:8px;overflow:auto'; d.innerHTML = '<p>1</p><p>2</p><p>3</p><p>4</p>'; document.body.append(d);
+  igual([d.clientWidth, d.scrollWidth], [216, 216]); igual(d.scrollHeight > d.clientHeight, true); d.scrollTop = 1e6; igual(d.scrollTop, d.scrollHeight - d.clientHeight); d.remove();
+});
+prueba('desplazar', async () => {
+  let avisos = 0; addEventListener('scroll', () => avisos++); scrollTo(0, 500); igual(scrollY, 500); igual(document.documentElement.scrollTop, 500);
+  scrollTo({top: 100}); igual(scrollY, 100); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); igual(avisos, 1); scrollTo(0, 0);
+});
+prueba('formularios', () => {
+  const f = $('f'); igual(f.elements.length, 5); igual(f.elements.nombre.value, 'Gonzales Alberto'); igual(f.nombre === f.elements[0], true);
+  igual([...new FormData(f)], [['nombre', 'Gonzales Alberto'], ['si', 'on'], ['s', 'y'], ['t', 'hola']]);
+  const s = f.elements.s; igual(s.selectedIndex, 1); s.value = 'x'; igual(s.selectedOptions[0].text, 'X'); igual(s.options.length, 2);
+  f.elements.nombre.value = ''; f.elements.nombre.required = true; igual(f.checkValidity(), false); igual(f.elements.nombre.validity.valueMissing, true);
+  f.reset(); igual(f.elements.nombre.value, 'Gonzales Alberto'); f.elements.nombre.required = false;
+});
+prueba('plantillas, fragmentos y sombra', () => {
+  const p = $('plantilla').content.cloneNode(true); igual(p.querySelector('.dentro').textContent, 'p'); igual(document.querySelector('.dentro'), null);
+  const d = document.createElement('div'); const r = d.attachShadow({mode: 'open'}); r.innerHTML = '<slot></slot><b>s</b>'; igual(d.shadowRoot === r, true);
+  igual(r.host === d, true); document.body.append(d); igual(r.querySelector('b').getRootNode() === r, true); d.remove();
+});
+prueba('elementos propios', () => {
+  const vistos = [];
+  class Mia extends HTMLElement {
+    static observedAttributes = ['a'];
+    constructor() { super(); vistos.push('nace'); }
+    connectedCallback() { vistos.push('entra'); this.textContent = 'mía'; }
+    disconnectedCallback() { vistos.push('sale'); }
+    attributeChangedCallback(n, a, b) { vistos.push([n, a, b]); }
+  }
+  document.body.insertAdjacentHTML('beforeend', '<mi-cosa a="1"></mi-cosa>');
+  customElements.define('mi-cosa', Mia);
+  const m = document.querySelector('mi-cosa'); igual(m instanceof Mia, true); m.setAttribute('a', '2'); m.remove();
+  igual(vistos, ['nace', ['a', null, '1'], 'entra', ['a', '1', '2'], 'sale']);
+  const n = new Mia(); igual(n.localName, 'mi-cosa'); igual(document.createElement('mi-cosa') instanceof Mia, true);
+});
+prueba('rangos y selección', () => {
+  const r = document.createRange(); r.selectNodeContents($('caja')); igual(r.toString(), 'atextob');
+  const t = $('caja').childNodes[1]; r.setStart(t, 1); r.setEnd(t, 3); igual(r.toString(), 'ex'); igual(r.getBoundingClientRect().width > 0, true);
+  getSelection().removeAllRanges(); getSelection().addRange(r); igual(getSelection().toString(), 'ex'); getSelection().removeAllRanges(); igual(getSelection().rangeCount, 0);
+  igual(r.cloneContents().textContent, 'ex');
+});
+prueba('otros documentos', () => {
+  const d = new DOMParser().parseFromString('<p id=k>hola</p>', 'text/html'); igual(d.getElementById('k').textContent, 'hola'); igual(d === document, false);
+  igual(document.implementation.createHTMLDocument('t').title, 't');
+  const w = document.createTreeWalker($('lista'), NodeFilter.SHOW_TEXT); let n = 0; while (w.nextNode()) n++; igual(n, 3);
+  igual(new XMLSerializer().serializeToString($('lista').firstChild).includes('1'), true);
+});
+prueba('hojas de estilo', () => {
+  const s = document.createElement('style'); s.textContent = '#caja{color:rgb(9,9,9)}'; document.head.append(s);
+  igual(getComputedStyle($('caja')).color, 'rgb(9, 9, 9)'); s.sheet.insertRule('#caja{color:rgb(8,8,8)}', 1); igual(getComputedStyle($('caja')).color, 'rgb(8, 8, 8)');
+  s.remove(); igual(getComputedStyle($('caja')).color, 'rgb(1, 2, 3)');
+  const h = new CSSStyleSheet(); h.replaceSync('#caja{color:rgb(7,7,7)}'); document.adoptedStyleSheets = [h]; igual(getComputedStyle($('caja')).color, 'rgb(7, 7, 7)'); document.adoptedStyleSheets = [];
+});
+prueba('innerHTML no ejecuta guiones', () => {
+  const p = document.createElement('p'); window.corrio = 0; document.body.append(p); const g = '<script>corrio++<\/script>';
+  p.innerHTML = `${g}<svg>${g}</svg><math>${g}</math>`; p.insertAdjacentHTML('beforeend', `<svg>${g}</svg>`); igual(corrio, 0); igual(p.querySelectorAll('script').length, 4); p.remove();
+});
+</script>

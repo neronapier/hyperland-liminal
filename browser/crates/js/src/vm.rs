@@ -2113,7 +2113,7 @@ impl Cx {
                     i.holder = (cur != o || !x.is_object()).then_some(cur);
                     i.slot = slot;
                     i.epoch = self.heap.epoch;
-                    i.next = Some(shape).filter(|_| x.is_string());
+                    i.next = x.is_string().then_some(shape);
                     ic.set(i);
                     if x.is_object() && !self.has_flag(o, EXOTIC) {
                         self.remember(o, key, cur, slot);

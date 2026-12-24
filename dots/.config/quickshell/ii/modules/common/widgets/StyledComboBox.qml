@@ -40,7 +40,7 @@ ComboBox {
     }
 
     indicator: MaterialSymbol {
-        x: root.width - width - 16
+        x: root.mirrored ? 16 : root.width - width - 16
         y: root.height / 2 - height / 2
         text: "keyboard_arrow_down"
         iconSize: Appearance.font.pixelSize.larger

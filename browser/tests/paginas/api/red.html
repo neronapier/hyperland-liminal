@@ -1,0 +1,35 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Red</title><script src="prueba.js"></script>
+<script>window.orden = []; const pon = x => orden.push(x);</script>
+<script defer src="data:text/javascript,pon('defer1')"></script><script type="module">import {dos} from './modulo.js'; import d from './datos.json' with {type: 'json'}; pon('modulo' + dos(d.n)); const m = await import('./modulo.js'); pon(m.default);</script>
+<script defer src="data:text/javascript,pon('defer2')"></script><script>pon('directo'); document.write('<p id="escrito">e</p><script>pon("escrito")<\/script>'); pon(document.getElementById('escrito') ? 'esta' : 'no'); addEventListener('DOMContentLoaded', () => pon('listo'));</script>
+<script>
+prueba('orden de los programas', () => igual(orden, ['directo', 'escrito', 'esta', 'defer1', 'modulo6', 'pordefecto', 'defer2', 'listo']));
+prueba('pedir', async () => {
+  const r = await fetch('datos.json'); igual(r.ok && r.status, 200); igual(r.headers.get('content-type').includes('json'), true); igual(await r.clone().json(), {n: 3}); igual((await r.text()).trim(), '{"n": 3}'); igual(r.bodyUsed, true);
+  let e; try { await r.text(); } catch (x) { e = x; } igual(e.name, 'TypeError'); igual((await fetch('nada')).status, 404);
+  const c = new AbortController(); const p = fetch('datos.json', {signal: c.signal}); c.abort(); try { await p; } catch (x) { e = x; } igual(e.name, 'AbortError');
+  try { await fetch('http://127.0.0.1:1/'); } catch (x) { e = x; } igual(e.message, 'Failed to fetch');
+  const l = (await fetch('datos.json')).body.getReader(); let n = 0; for (;;) { const {done, value} = await l.read(); if (done) break; n += value.length; } igual(n > 5, true);
+});
+prueba('XMLHttpRequest', async () => {
+  const x = new XMLHttpRequest(), v = []; x.onreadystatechange = () => v.push(x.readyState); x.open('GET', 'datos.json'); x.responseType = 'json'; await new Promise(r => { x.onload = r; x.send(); }); igual(x.response, {n: 3}); igual(v, [1, 2, 3, 4]);
+  const y = new XMLHttpRequest(); y.open('GET', 'datos.json', false); y.send(); igual(JSON.parse(y.responseText).n, 3); igual(y.status, 200);
+});
+prueba('direcciones', () => {
+  const u = new URL('../b?x=1#z', 'https://ejemplo.test/a/c/'); igual(u.href, 'https://ejemplo.test/a/b?x=1#z'); u.searchParams.append('y', 'ñ '); igual(u.search, '?x=1&y=%C3%B1+'); u.search = '?k=2'; igual(u.searchParams.get('k'), '2');
+  lanza('TypeError', () => new URL('nada')); igual([...new URLSearchParams('a=1&b=2')].length, 2); igual(new URLSearchParams({a: 1}).toString(), 'a=1');
+});
+prueba('datos', async () => {
+  const b = new Blob(['ho', 'la'], {type: 'text/plain'}); igual(b.size, 4); igual(await b.text(), 'hola'); igual(await b.slice(1, 3).text(), 'ol'); const f = new FormData(); f.append('a', b, 'x.txt'); igual(f.get('a').name, 'x.txt');
+  igual((await new Response(f).text()).includes('filename="x.txt"'), true); igual(new TextDecoder().decode(new TextEncoder().encode('ñu')), 'ñu'); igual((await new Promise(r => { const l = new FileReader(); l.onload = () => r(l.result); l.readAsDataURL(b); })), 'data:text/plain;base64,aG9sYQ==');
+  const g = new Headers({A: '1'}); g.append('a', '2'); igual(g.get('A'), '1, 2');
+});
+prueba('guardar', () => {
+  localStorage.clear(); localStorage.setItem('a', 1); localStorage.b = 'dos'; igual(localStorage.getItem('a'), '1'); igual(localStorage.length, 2); igual(Object.keys(localStorage).sort(), ['a', 'b']); delete localStorage.a; igual(localStorage.getItem('a'), null); lanza('QuotaExceededError', () => localStorage.setItem('x', 'z'.repeat(6e6)));
+  document.cookie = 'galleta=rica'; igual(document.cookie.includes('galleta=rica'), true); sessionStorage.x = 1; igual(sessionStorage.getItem('x'), '1');
+});
+prueba('imágenes', async () => {
+  const i = new Image(); await new Promise((r, m) => { i.onload = r; i.onerror = m; i.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; }); igual(i.naturalWidth, 1); await i.decode(); const j = new Image(); await new Promise(r => { j.onerror = r; j.src = 'nada.png'; });
+  await new Promise(r => { const s = document.createElement('script'); s.src = 'data:text/javascript,window.anadido=1'; s.onload = r; document.head.append(s); }); igual(window.anadido, 1);
+});
+</script>

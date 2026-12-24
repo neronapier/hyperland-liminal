@@ -195,8 +195,10 @@ pub fn date_time(s: &str) -> Option<Parsed> {
         s: s.as_bytes(),
         i: 0,
     };
-    let mut p = Parsed::default();
-    p.year = Some(r.year()?);
+    let mut p = Parsed {
+        year: Some(r.year()?),
+        ..Default::default()
+    };
     let dash = r.eat(b'-');
     p.month = r.two(1, 12)?;
     if dash && !r.eat(b'-') {
@@ -219,8 +221,10 @@ pub fn year_month(s: &str) -> Option<Parsed> {
         s: s.as_bytes(),
         i: 0,
     };
-    let mut p = Parsed::default();
-    p.year = Some(r.year()?);
+    let mut p = Parsed {
+        year: Some(r.year()?),
+        ..Default::default()
+    };
     r.eat(b'-');
     p.month = r.two(1, 12)?;
     r.is_end().then_some(())?;
@@ -236,8 +240,10 @@ pub fn month_day(s: &str) -> Option<Parsed> {
     if r.eat(b'-') && !r.eat(b'-') {
         return None;
     }
-    let mut p = Parsed::default();
-    p.month = r.two(1, 12)?;
+    let mut p = Parsed {
+        month: r.two(1, 12)?,
+        ..Default::default()
+    };
     r.eat(b'-');
     p.day = Some(r.two(1, month_days(1972, p.month))?);
     r.is_end().then_some(())?;

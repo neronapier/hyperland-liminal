@@ -47,3 +47,22 @@ cd browser
 cargo test
 cargo run -p lb-shell -- --captura salida.png --ancho 1280 pagina.html
 ```
+
+Las capturas se hacen con todo en un mismo proceso y no guardan nada en el disco. Con `--captura`, el programa no abre ventana.
+
+- `tests/paginas/api`: la API web, probada por las propias páginas desde sus programas.
+- `tests/esperadas`: páginas con la captura que tienen que dar, con la letra del proyecto para que salga igual en cualquier equipo. Si un cambio la mejora, `LB_ESCRIBE=1 cargo test -p lb-shell --test paginas expected` la rehace: hay que mirarla antes de guardarla.
+- `crates/shell/tests/procesos.rs`: que una página que se cae, se cuelga o crece sin fin no afecta a las demás.
+- `crates/shell/tests/solo_rust.rs`: que no entra ninguna biblioteca en C o C++ salvo `ring`.
+
+## Procesos y marcos
+
+El proceso principal tiene la ventana, la red, las cookies y lo guardado. Cada pestaña y sitio tiene otro, sin acceso a archivos ni a la red, con 1 GB de tope; sus programas, 512 MB. Pasarse termina los programas de esa página, o la página, nunca el resto.
+
+Un `<iframe>` va en el proceso de la página que lo contiene, con su propio documento y su propio motor de JavaScript: los dos solo se hablan con `postMessage`, también si son del mismo origen. Si es de otro sitio, se pide sin cookies y no tiene almacenamiento, así que en ese proceso no hay nada del usuario que sea de ese sitio.
+
+Qué protege todo esto, qué no y por qué no debe usarse aún con contraseñas: [SEGURIDAD.md](SEGURIDAD.md).
+
+## Qué falta en `lb-page` y `lb-shell`
+
+WebGL y WebGPU, audio y vídeo, `Worker` y `ServiceWorker`, `WebSocket`, IndexedDB, imágenes AVIF, tocar desde un programa el documento de un marco, `Temporal`, extensiones, gestor de contraseñas e impresión.

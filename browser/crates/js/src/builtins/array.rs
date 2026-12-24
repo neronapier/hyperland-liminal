@@ -3,7 +3,6 @@ use super::base::is_array;
 use super::*;
 use crate::small::Items;
 use crate::text::Text;
-use std::cmp::Ordering;
 
 const MAX_SAFE: u64 = (1 << 53) - 1;
 
@@ -319,7 +318,8 @@ fn tim_sort(v: &mut [Value], before: &mut Before) -> JsResult<()> {
                 rest[..n].reverse();
             }
         }
-        for i in n..least.min(rest.len()) {
+        let end = least.min(rest.len()).max(n);
+        for i in n..end {
             let x = rest[i];
             let (mut lo, mut hi) = (0, i);
             while lo < hi {
@@ -331,10 +331,9 @@ fn tim_sort(v: &mut [Value], before: &mut Before) -> JsResult<()> {
                 }
             }
             rest[lo..=i].rotate_right(1);
-            n = i + 1;
         }
         runs.push(at);
-        at += n;
+        at += end;
         // Pieces of similar sizes are joined.
         while let [.., b, c] = runs[..] {
             let last = at - c;

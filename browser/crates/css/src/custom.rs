@@ -1,7 +1,6 @@
 //! Custom properties (`--name`): how they are kept, registered and put in the place of `var()`.
 use crate::context::Context;
 use crate::css::{Css, LENGTH, LENGTH_PERCENT, Writer};
-use crate::kinds::Transforms;
 use crate::parser::{Options, Parser};
 use crate::sheet::descriptors;
 use crate::style::Atom;
@@ -215,9 +214,9 @@ impl Component {
                         ..*p
                     })
                 })?;
-                put(Transforms(one.whole(crate::images::transform)?), cx, w)
+                put(one.whole(crate::images::transform)?, cx, w)
             }
-            Self::TransformList => put(Transforms(crate::images::transform(p)?), cx, w),
+            Self::TransformList => put(crate::images::transform(p)?, cx, w),
             Self::CustomIdent => put(p.custom_ident(&[])?, cx, w),
             Self::Text => {
                 w.string(p.string()?);

@@ -696,6 +696,10 @@ impl Cx {
         }
         Ok(())
     }
+    /// How long what is running may still take, from now: after waiting for the person, for example.
+    pub fn restart_time(&mut self, limit: Duration) {
+        self.deadline = Some(Instant::now() + limit);
+    }
     pub fn has_jobs(&self) -> bool {
         !self.jobs.is_empty()
     }
@@ -1033,4 +1037,10 @@ pub struct DynamicImport {
     pub referrer: String,
     pub request: ModuleRequest,
     pub promise: Global,
+}
+
+/// Reads the time zone of the system. For a process that is going to lose access to files: without it, every date
+/// would be in UTC. The other zones are read from `/usr/share/zoneinfo` when a page names them.
+pub fn load_time_zone() {
+    crate::builtins::date::TimeZone::system();
 }

@@ -1,0 +1,309 @@
+//! What a page process cannot do. It is closed from inside, before reading the first byte of the page, and cannot be
+//! opened again. There are three independent walls, in case one is missing in this kernel:
+//!
+//! 1. Its own namespaces: without network cards, nor other processes' memory queues.
+//! 2. Landlock: of the whole disk, only reading the fonts of the system.
+//! 3. A list of the few system calls it needs. Running programs, opening sockets or looking at other processes are not
+//!    in it.
+use landlock::{
+    ABI, Access, AccessFs, AccessNet, CompatLevel, Compatible, PathBeneath, PathFd, Ruleset,
+    RulesetAttr, RulesetCreatedAttr, Scope,
+};
+use rustix::{
+    process::{DumpableBehavior, Resource, Rlimit, setrlimit},
+    thread::UnshareFlags,
+};
+use seccompiler::{
+    BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
+    SeccompRule,
+};
+use std::{collections::BTreeMap, error::Error};
+
+const FONTS: &[&str] = &["/usr/share/fonts", "/usr/local/share/fonts"];
+/// Memory of a page. If it asks for more, that page closes and not the whole system.
+const MEMORY: u64 = 1 << 30;
+/// The largest picture that is shared with the main process, that `MEMORY` does not count.
+pub const FRAME: u64 = 256 << 20;
+
+/// Which walls are up. Without the last two nothing is opened.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Walls {
+    pub namespaces: bool,
+    pub files: bool,
+    pub calls: bool,
+}
+
+pub fn close() -> Result<Walls, Box<dyn Error>> {
+    let mut w = Walls::default();
+    let limit = |r, n| {
+        setrlimit(
+            r,
+            Rlimit {
+                current: Some(n),
+                maximum: Some(n),
+            },
+        )
+    };
+    limit(Resource::Core, 0)?;
+    limit(Resource::Data, MEMORY)?;
+    limit(Resource::Nofile, 64)?;
+    limit(Resource::Fsize, FRAME)?;
+    rustix::process::set_dumpable_behavior(DumpableBehavior::NotDumpable)?;
+    rustix::thread::set_no_new_privs(true)?;
+    // Some systems do not let users make them: the other two walls are enough for the same.
+    #[expect(
+        deprecated,
+        reason = "its danger is with several threads, and here there is still only one"
+    )]
+    let own = rustix::thread::unshare(
+        UnshareFlags::NEWUSER | UnshareFlags::NEWNET | UnshareFlags::NEWIPC | UnshareFlags::NEWUTS,
+    );
+    w.namespaces = own.is_ok();
+    if w.namespaces {
+        // Without its own users, those of all the programs of the person would count.
+        limit(Resource::Nproc, 512)?;
+    }
+    w.files = files()?;
+    let program: BpfProgram = calls()?;
+    seccompiler::apply_filter(&program)?;
+    w.calls = true;
+    Ok(w)
+}
+
+fn files() -> Result<bool, Box<dyn Error>> {
+    let abi = ABI::V6;
+    let mut rules = Ruleset::default()
+        .set_compatibility(CompatLevel::BestEffort)
+        .handle_access(AccessFs::from_all(abi))?
+        .handle_access(AccessNet::from_all(abi))?
+        .scope(Scope::from_all(abi))?
+        .create()?;
+    for f in FONTS {
+        if let Ok(fd) = PathFd::new(f) {
+            rules = rules.add_rule(PathBeneath::new(fd, AccessFs::from_read(abi)))?;
+        }
+    }
+    Ok(rules.restrict_self()?.ruleset != landlock::RulesetStatus::NotEnforced)
+}
+
+fn calls() -> Result<BpfProgram, Box<dyn Error>> {
+    use libc as l;
+    let mut free = vec![
+        // The socket and the shared memory it already has.
+        l::SYS_read,
+        l::SYS_write,
+        l::SYS_readv,
+        l::SYS_writev,
+        l::SYS_pread64,
+        l::SYS_pwrite64,
+        l::SYS_recvfrom,
+        l::SYS_sendto,
+        l::SYS_recvmsg,
+        l::SYS_sendmsg,
+        l::SYS_shutdown,
+        l::SYS_ppoll,
+        l::SYS_close,
+        l::SYS_ftruncate,
+        l::SYS_lseek,
+        // The fonts. Landlock says which files.
+        l::SYS_openat,
+        l::SYS_fstat,
+        l::SYS_newfstatat,
+        l::SYS_statx,
+        l::SYS_getdents64,
+        l::SYS_readlinkat,
+        // Memory, time and its own end.
+        l::SYS_munmap,
+        l::SYS_mremap,
+        l::SYS_madvise,
+        l::SYS_brk,
+        l::SYS_futex,
+        l::SYS_getrandom,
+        l::SYS_clock_gettime,
+        l::SYS_clock_nanosleep,
+        l::SYS_nanosleep,
+        l::SYS_sched_yield,
+        l::SYS_sched_getaffinity,
+        l::SYS_getpid,
+        l::SYS_gettid,
+        l::SYS_sigaltstack,
+        l::SYS_rt_sigaction,
+        l::SYS_rt_sigprocmask,
+        l::SYS_rt_sigreturn,
+        l::SYS_restart_syscall,
+        l::SYS_exit,
+        l::SYS_exit_group,
+        l::SYS_set_robust_list,
+        l::SYS_rseq,
+    ];
+    #[cfg(target_arch = "x86_64")]
+    free.extend([
+        l::SYS_poll,
+        l::SYS_open,
+        l::SYS_stat,
+        l::SYS_lstat,
+        l::SYS_readlink,
+    ]);
+    let mut rules: BTreeMap<i64, Vec<SeccompRule>> =
+        free.into_iter().map(|c| (c, vec![])).collect();
+    let word = |arg, op, value: i32| {
+        SeccompCondition::new(arg, SeccompCmpArgLen::Dword, op, value as u32 as u64)
+    };
+    let without = |arg, bits: i32| word(arg, SeccompCmpOp::MaskedEq(bits as u32 as u64), 0);
+    // Memory yes, but never memory that can be executed, nor of the kinds that `MEMORY` does not count.
+    let uncounted = l::MAP_SHARED | l::MAP_GROWSDOWN | l::MAP_HUGETLB;
+    rules.insert(
+        l::SYS_mprotect,
+        vec![SeccompRule::new(vec![without(2, l::PROT_EXEC)?])?],
+    );
+    rules.insert(
+        l::SYS_mmap,
+        vec![SeccompRule::new(vec![
+            without(2, l::PROT_EXEC)?,
+            without(3, uncounted)?,
+        ])?],
+    );
+    // To end itself; the other programs of the person have the same user.
+    let own = std::process::id() as i32;
+    rules.insert(
+        l::SYS_tgkill,
+        vec![SeccompRule::new(vec![word(0, SeccompCmpOp::Eq, own)?])?],
+    );
+    // Others would let it choose who receives a signal.
+    let descriptors = [l::F_GETFD, l::F_SETFD, l::F_GETFL, l::F_DUPFD_CLOEXEC];
+    rules.insert(
+        l::SYS_fcntl,
+        descriptors
+            .iter()
+            .map(|c| SeccompRule::new(vec![word(1, SeccompCmpOp::Eq, *c)?]))
+            .collect::<Result<_, _>>()?,
+    );
+    // Threads yes, to draw with several; processes no.
+    let threads = (l::CLONE_VM | l::CLONE_THREAD | l::CLONE_SIGHAND) as u64;
+    let c = SeccompCondition::new(
+        0,
+        SeccompCmpArgLen::Qword,
+        SeccompCmpOp::MaskedEq(threads),
+        threads,
+    )?;
+    rules.insert(l::SYS_clone, vec![SeccompRule::new(vec![c])?]);
+    let filter = SeccompFilter::new(
+        rules,
+        // As in a kernel without that call. For `clone3`, whose flags cannot be read from here, the C library then
+        // uses `clone`.
+        SeccompAction::Errno(l::ENOSYS as u32),
+        SeccompAction::Allow,
+        std::env::consts::ARCH.try_into()?,
+    )?;
+    Ok(filter.try_into()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the kernel would do with the program: only what `seccompiler` writes.
+    fn allows(p: &BpfProgram, call: i64, args: [u64; 6]) -> bool {
+        let mut data = vec![];
+        data.extend((call as u32).to_le_bytes());
+        let arch: u32 = if cfg!(target_arch = "x86_64") {
+            0xc000_003e
+        } else {
+            0xc000_00b7
+        };
+        data.extend(arch.to_le_bytes());
+        data.extend(0u64.to_le_bytes());
+        args.iter().for_each(|a| data.extend(a.to_le_bytes()));
+        let (mut at, mut a) = (0, 0u32);
+        loop {
+            let i = &p[at];
+            at += 1;
+            let jump = |yes: bool| usize::from(if yes { i.jt } else { i.jf });
+            match i.code {
+                0x20 => {
+                    let k = i.k as usize;
+                    a = u32::from_le_bytes(data[k..k + 4].try_into().unwrap());
+                }
+                0x54 => a &= i.k,
+                0x05 => at += i.k as usize,
+                0x15 => at += jump(a == i.k),
+                0x25 => at += jump(a > i.k),
+                0x35 => at += jump(a >= i.k),
+                0x06 => return i.k == 0x7fff_0000,
+                c => panic!("instrucción {c:#x}"),
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_calls_and_arguments_it_needs() {
+        use libc as l;
+        let p = calls().unwrap();
+        let own = u64::from(std::process::id());
+        let (rw, private) = (
+            (l::PROT_READ | l::PROT_WRITE) as u64,
+            (l::MAP_PRIVATE | l::MAP_ANONYMOUS) as u64,
+        );
+        let mmap = |prot, flags| allows(&p, l::SYS_mmap, [0, 4096, prot, flags, u64::MAX, 0]);
+        assert!(mmap(rw, private) && mmap(rw, private | l::MAP_STACK as u64));
+        assert!(!mmap(rw | l::PROT_EXEC as u64, private));
+        // These are not counted in the memory of the page.
+        for f in [
+            l::MAP_SHARED | l::MAP_ANONYMOUS,
+            l::MAP_SHARED_VALIDATE,
+            l::MAP_PRIVATE | l::MAP_ANONYMOUS | l::MAP_GROWSDOWN,
+            l::MAP_PRIVATE | l::MAP_ANONYMOUS | l::MAP_HUGETLB,
+        ] {
+            assert!(!mmap(rw, f as u64), "{f:#x}");
+        }
+        assert!(allows(&p, l::SYS_tgkill, [own, own, 6, 0, 0, 0]));
+        assert!(!allows(&p, l::SYS_tgkill, [own + 1, own + 1, 9, 0, 0, 0]));
+        for (c, ok) in [
+            (l::F_DUPFD_CLOEXEC, true),
+            (l::F_GETFD, true),
+            (l::F_SETOWN, false),
+            (l::F_SETFL, false),
+            (l::F_NOTIFY, false),
+            (l::F_SETLEASE, false),
+        ] {
+            assert_eq!(
+                allows(&p, l::SYS_fcntl, [3, c as u64, 0, 0, 0, 0]),
+                ok,
+                "{c}"
+            );
+        }
+        let threads = (l::CLONE_VM | l::CLONE_THREAD | l::CLONE_SIGHAND) as u64;
+        assert!(allows(&p, l::SYS_clone, [threads, 0, 0, 0, 0, 0]));
+        assert!(!allows(
+            &p,
+            l::SYS_clone,
+            [l::SIGCHLD as u64, 0, 0, 0, 0, 0]
+        ));
+        for c in [
+            l::SYS_socket,
+            l::SYS_socketpair,
+            l::SYS_connect,
+            l::SYS_execve,
+            l::SYS_execveat,
+            l::SYS_ptrace,
+            l::SYS_process_vm_readv,
+            l::SYS_pidfd_open,
+            l::SYS_kill,
+            l::SYS_tkill,
+            l::SYS_ioctl,
+            l::SYS_prctl,
+            l::SYS_prlimit64,
+            l::SYS_memfd_create,
+            l::SYS_io_uring_setup,
+            l::SYS_bpf,
+            l::SYS_perf_event_open,
+            l::SYS_userfaultfd,
+            l::SYS_keyctl,
+            l::SYS_mount,
+            l::SYS_unshare,
+            l::SYS_clone3,
+        ] {
+            assert!(!allows(&p, c, [0; 6]), "{c}");
+        }
+    }
+}

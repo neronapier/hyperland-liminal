@@ -5,7 +5,7 @@ use crate::context::Context;
 use crate::parser::Parser;
 use crate::style::Atom;
 use crate::tokens::{Token, write_ident, write_string};
-use crate::values::{Length, Position2, Repr, Url};
+use crate::values::{Edge, Length, Position2, Repr, Url};
 use std::sync::Arc;
 
 /// Where values are written.
@@ -201,7 +201,13 @@ impl Length {
             Repr::Percent(v) => Node::Value(f64::from(*v), Kind::Percent),
             Repr::Unit(v, u) => Node::Unit(f64::from(*v), *u),
             Repr::Calc(n, _) => (**n).clone(),
+            Repr::Degrees(v) => Node::Value(f64::from(*v), Kind::Degrees),
+            Repr::Edge(e, away) => e.plain(away.as_deref()).node(),
         }
+    }
+    /// As it is declared: a calculation is still one even if its result is known.
+    pub(crate) fn declared(node: Node, positive: bool) -> Self {
+        Self(Repr::Calc(Arc::new(node), positive))
     }
     /// `a` times this, plus `b` times the other.
     pub(crate) fn combine(&self, a: f32, other: &Self, b: f32) -> Self {
@@ -218,6 +224,7 @@ impl Length {
             Repr::Percent(v) => Self::percent(v.max(0.0)),
             Repr::Unit(v, u) => Self(Repr::Unit(v.max(0.0), *u)),
             Repr::Calc(n, _) => Self(Repr::Calc(n.clone(), true)),
+            Repr::Degrees(_) | Repr::Edge(..) => self.clone(),
         }
     }
     /// 100% minus this: how `right 10px` is kept.
@@ -229,11 +236,14 @@ impl Length {
 impl Css for Length {
     fn compute(&self, cx: &Context) -> Self {
         match &self.0 {
-            Repr::Px(_) | Repr::Percent(_) => self.clone(),
+            Repr::Px(_) | Repr::Percent(_) | Repr::Degrees(_) => self.clone(),
+            Repr::Edge(e, away) => e.plain(away.as_ref().map(|l| l.compute(cx)).as_ref()),
             Repr::Unit(v, u) => Self::px(calc::sane(f64::from(v * cx.unit(*u))) as f32),
             Repr::Calc(n, positive) => {
                 let n = n.compute(cx);
-                if n.has_percent() {
+                if n.has_nan() {
+                    Self::ZERO
+                } else if n.has_percent() {
                     Self::from_node(n, *positive)
                 } else {
                     Self::from_node(Node::Value(n.resolve(0.0), Kind::Px), *positive)
@@ -253,6 +263,17 @@ impl Css for Length {
                 w.text(u.name());
             }
             Repr::Calc(n, _) => n.write(&mut w.out),
+            Repr::Degrees(v) => {
+                w.number(*v);
+                w.text("deg");
+            }
+            Repr::Edge(e, away) => {
+                w.text(e.name());
+                if let Some(l) = away {
+                    w.text(" ");
+                    l.write(w);
+                }
+            }
         }
     }
     fn lerp(&self, to: &Self, t: f32) -> Option<Self> {
@@ -344,7 +365,7 @@ impl Parser<'_> {
                 Token::Function(_) => {
                     *p = back;
                     if let Some(n) = calc::parse(p, Kind::Px, range.percent.then_some(Kind::Px)) {
-                        return Some(Length::from_node(n, !range.negative));
+                        return Some(Length::declared(n, !range.negative));
                     }
                     let n = p.options.svg.then(|| p.calc_number(Kind::Number))??;
                     Some(Length::px(n))
@@ -481,27 +502,29 @@ impl Parser<'_> {
 
     /// `<position>`: from one to four parts. With three, as in `background-position`, if `three`.
     pub fn position(&mut self, three: bool) -> Option<Position2> {
+        self.position_of(4, three)
+    }
+
+    /// What does not fit in `most` parts is left for whoever comes next.
+    pub fn position_of(&mut self, most: usize, three: bool) -> Option<Position2> {
         #[derive(Clone)]
         enum Part {
-            X(f32),
-            Y(f32),
+            X(Edge),
+            Y(Edge),
             Center,
             Length(Length),
         }
         let mut parts = vec![];
-        while parts.len() < 4 {
+        while parts.len() < most {
             let part = self.attempt(|p| {
                 if let Some(n) = p.one_of(&["left", "right", "top", "bottom", "center"]) {
-                    return Some(
-                        [
-                            Part::X(0.0),
-                            Part::X(1.0),
-                            Part::Y(0.0),
-                            Part::Y(1.0),
-                            Part::Center,
-                        ][n]
-                            .clone(),
-                    );
+                    return Some(match n {
+                        0 => Part::X(Edge::Left),
+                        1 => Part::X(Edge::Right),
+                        2 => Part::Y(Edge::Top),
+                        3 => Part::Y(Edge::Bottom),
+                        _ => Part::Center,
+                    });
                 }
                 p.length(LENGTH_PERCENT).map(Part::Length)
             });
@@ -510,14 +533,12 @@ impl Parser<'_> {
                 None => break,
             }
         }
-        let half = Length::percent(0.5);
-        let from = |edge: f32, l: &Length| {
-            if edge > 0.0 { l.mirrored() } else { l.clone() }
-        };
-        // What does not fit is left for whoever comes next, as the size in `background`.
+        let at = |e: &Edge| Length(Repr::Edge(*e, None));
+        let from = |e: &Edge, l: &Length| Length(Repr::Edge(*e, Some(Arc::new(l.clone()))));
+        let half = at(&Edge::Center);
         let (x, y) = match &parts[..] {
-            [Part::X(x)] => (Length::percent(*x), half),
-            [Part::Y(y)] => (half, Length::percent(*y)),
+            [Part::X(x)] => (at(x), half),
+            [Part::Y(y)] => (half, at(y)),
             [Part::Center] => (half.clone(), half),
             [Part::Length(l)] => (l.clone(), half),
             [a, b] => {
@@ -534,13 +555,13 @@ impl Parser<'_> {
                     return None;
                 }
                 let x = match a {
-                    Part::X(v) => Length::percent(*v),
+                    Part::X(e) => at(e),
                     Part::Center => half.clone(),
                     Part::Length(l) => l.clone(),
                     Part::Y(_) => return None,
                 };
                 let y = match b {
-                    Part::Y(v) => Length::percent(*v),
+                    Part::Y(e) => at(e),
                     Part::Center => half,
                     Part::Length(l) => l.clone(),
                     Part::X(_) => return None,
@@ -549,24 +570,16 @@ impl Parser<'_> {
             }
             [Part::X(x), Part::Length(l), Part::Y(y), Part::Length(m)]
             | [Part::Y(y), Part::Length(m), Part::X(x), Part::Length(l)] => {
-                (from(*x, l), from(*y, m))
+                (from(x, l), from(y, m))
             }
-            [Part::X(x), Part::Length(l), Part::Y(y)] if three => {
-                (from(*x, l), Length::percent(*y))
-            }
-            [Part::X(x), Part::Length(l), Part::Center] if three => (from(*x, l), half),
-            [Part::X(x), Part::Y(y), Part::Length(m)] if three => {
-                (Length::percent(*x), from(*y, m))
-            }
-            [Part::Y(y), Part::Length(m), Part::X(x)] if three => {
-                (Length::percent(*x), from(*y, m))
-            }
-            [Part::Y(y), Part::Length(m), Part::Center] if three => (half, from(*y, m)),
-            [Part::Y(y), Part::X(x), Part::Length(l)] if three => {
-                (from(*x, l), Length::percent(*y))
-            }
-            [Part::Center, Part::X(x), Part::Length(l)] if three => (from(*x, l), half),
-            [Part::Center, Part::Y(y), Part::Length(m)] if three => (half, from(*y, m)),
+            [Part::X(x), Part::Length(l), Part::Y(y)] if three => (from(x, l), at(y)),
+            [Part::X(x), Part::Length(l), Part::Center] if three => (from(x, l), half),
+            [Part::X(x), Part::Y(y), Part::Length(m)] if three => (at(x), from(y, m)),
+            [Part::Y(y), Part::Length(m), Part::X(x)] if three => (at(x), from(y, m)),
+            [Part::Y(y), Part::Length(m), Part::Center] if three => (half, from(y, m)),
+            [Part::Y(y), Part::X(x), Part::Length(l)] if three => (from(x, l), at(y)),
+            [Part::Center, Part::X(x), Part::Length(l)] if three => (from(x, l), half),
+            [Part::Center, Part::Y(y), Part::Length(m)] if three => (half, from(y, m)),
             _ => return None,
         };
         Some(Position2 { x, y })

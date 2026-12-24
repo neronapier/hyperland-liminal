@@ -165,6 +165,9 @@ ToolWindow {
     }
 
     RowLayout {
+        // Sums and their keys go from left to right in every language
+        LayoutMirroring.enabled: false
+        LayoutMirroring.childrenInherit: true
         anchors { fill: parent; margins: 14; topMargin: 0 }
         spacing: 14
 

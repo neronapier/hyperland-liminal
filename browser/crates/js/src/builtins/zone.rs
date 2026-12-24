@@ -22,7 +22,7 @@ struct Rule {
     dst: Option<(String, i32, (Day, i64), (Day, i64))>,
 }
 /// Transitions, and a rule for what comes after the last one.
-#[derive(Default, Debug)]
+#[derive(Clone, Default, Debug)]
 pub struct TimeZone {
     /// As `America/Lima`.
     pub name: String,
@@ -58,8 +58,13 @@ pub(crate) fn civil_from_days(z: i64) -> (i64, i64, i64) {
 }
 
 impl TimeZone {
-    /// `TZ`, or the file that `/etc/localtime` points to; UTC if there is nothing usable.
+    /// The one of the system, read once: afterwards the process may not have access to files.
     pub fn system() -> TimeZone {
+        static SYSTEM: std::sync::OnceLock<TimeZone> = std::sync::OnceLock::new();
+        SYSTEM.get_or_init(TimeZone::read_system).clone()
+    }
+    /// `TZ`, or the file that `/etc/localtime` points to; UTC if there is nothing usable.
+    fn read_system() -> TimeZone {
         let base = std::path::Path::new("/usr/share/zoneinfo");
         if let Ok(tz) = std::env::var("TZ") {
             let tz = tz.trim_start_matches(':');
