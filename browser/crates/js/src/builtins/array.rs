@@ -642,6 +642,19 @@ pub(super) fn index_of(cx: &mut Cx, a: &Args) -> JsResult {
         return Ok(Value::int(-1));
     }
     let from = cx.to_relative(a.get(1), n, 0)?;
+    let x = a.get(0);
+    if !x.is_string()
+        && x.as_bigint().is_none()
+        && let Some(d) = cx.packed(o)
+    {
+        // Numbers may be written in two ways; the rest are equal if they are the same.
+        let rest = d.iter().skip(from as usize);
+        let found = match x.as_number() {
+            Some(f) => rest.into_iter().position(|v| v.as_number() == Some(f)),
+            None => rest.into_iter().position(|v| *v == x),
+        };
+        return Ok(found.map_or(Value::int(-1), |i| Value::from(from as usize + i)));
+    }
     for i in from..n {
         cx.poll()?;
         if let Some(v) = cx.item_if(o, i)?
@@ -805,12 +818,21 @@ fn move_items(cx: &mut Cx, o: Object, from: u64, to: u64, n: u64) -> JsResult<()
 }
 fn shift(cx: &mut Cx, a: &Args) -> JsResult {
     let o = this(cx, a)?;
-    if let Some(d) = cx.packed_mut(o)
+    // Without looking for holes, which would cost as much as the rest: they move like the others.
+    if cx.plain_protos(o)
+        && let ObjCell {
+            kind: Kind::Array(n),
+            elems: Elems::Dense(d),
+            flags,
+            ..
+        } = cx.om(o)
+        && *flags & (EXOTIC | EXTENSIBLE | LENGTH_RO) == EXTENSIBLE
+        && d.len() == *n as usize
         && !d.is_empty()
     {
+        *n -= 1;
         let v = d.remove(0);
-        cx.packed_len(o);
-        return Ok(v);
+        return Ok(if v.is_hole() { Value::UNDEFINED } else { v });
     }
     let n = cx.length_of(o)?;
     if n == 0 {

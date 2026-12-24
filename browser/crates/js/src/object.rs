@@ -268,7 +268,10 @@ impl Cx {
                     return;
                 }
                 let t = &self.heap.tables[ti];
-                let dead = t.props.iter().filter(|p| p.0 == TOMB).count();
+                let dead = match &t.map {
+                    Some(m) => t.props.len() - m.len(),
+                    None => t.props.iter().filter(|p| p.0 == TOMB).count(),
+                };
                 if t.props.len() >= 16 && i % 8 == 0 && dead * 2 > t.props.len() {
                     let keep: Vec<bool> = t.props.iter().map(|p| p.0 != TOMB).collect();
                     let mut n = PropTable {
