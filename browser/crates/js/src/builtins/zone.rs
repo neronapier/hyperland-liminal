@@ -72,6 +72,9 @@ impl TimeZone {
         let file = std::fs::read(path).ok().and_then(|b| parse(&b));
         file.map_or_else(TimeZone::utc, |z| TimeZone { name: name.unwrap_or_else(|| "UTC".into()), ..z })
     }
+    pub fn fixed(name: String, seconds: i32) -> TimeZone {
+        TimeZone { rule: Some(Rule { std: (name.clone(), seconds), dst: None }), name, ..Default::default() }
+    }
     pub fn utc() -> TimeZone {
         TimeZone { name: "UTC".into(), ..Default::default() }
     }

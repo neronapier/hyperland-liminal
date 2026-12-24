@@ -156,7 +156,8 @@ impl Cx {
         let c = self.constructor("Symbol", 0, symbol, Intr::SymbolProto);
         self.set_intr(Intr::Symbol, c);
         for (i, t) in sym::TEXTS.iter().enumerate() {
-            let k = self.key(t.strip_prefix("Symbol.").unwrap_or(t));
+            let Some(name) = t.strip_prefix("Symbol.") else { continue };
+            let k = self.key(name);
             self.put_raw(c, k, Symbol::from_index(i as u32 + 1).into(), 0);
         }
         self.methods(c, &[("for", 1, symbol_for), ("keyFor", 1, symbol_key_for)]);

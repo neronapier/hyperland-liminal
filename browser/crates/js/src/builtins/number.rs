@@ -63,6 +63,10 @@ impl Cx {
                     Ok(cx.str_value(&number_to_radix(f, r as u32)))
                 }),
                 ("valueOf", 0, |cx, a| this_number(cx, a).map(Value::number)),
+                ("toLocaleString", 0, |cx, a| {
+                    let f = this_number(cx, a)?;
+                    super::intl::number_locale(cx, Value::number(f), a)
+                }),
                 ("toFixed", 1, |cx, a| {
                     let f = this_number(cx, a)?;
                     let n = cx.to_integer(a.get(0))?;
@@ -185,6 +189,10 @@ impl Cx {
                     Ok(cx.str_value(&s))
                 }),
                 ("valueOf", 0, |cx, a| this_bigint(cx, a).map(Into::into)),
+                ("toLocaleString", 0, |cx, a| {
+                    let v = this_bigint(cx, a)?;
+                    super::intl::number_locale(cx, v.into(), a)
+                }),
             ],
         );
         self.tag(p, "BigInt");

@@ -104,7 +104,7 @@ impl Cx {
                 ("localeCompare", 1, |cx, a| {
                     let t = this_text(cx, a)?;
                     let x = cx.to_text(a.get(0))?;
-                    Ok(Value::int(super::intl::collate(&t, &x) as i32))
+                    super::intl::collate(cx, &t, &x, a).map(|o| Value::int(o as i32))
                 }),
                 ("match", 1, |cx, a| by_symbol(cx, a, sym::match_, None)),
                 ("matchAll", 1, |cx, a| {

@@ -5,7 +5,7 @@ mod buffer;
 mod collections;
 pub mod date;
 mod error;
-mod intl;
+pub(crate) mod intl;
 mod iterator;
 mod json;
 mod number;

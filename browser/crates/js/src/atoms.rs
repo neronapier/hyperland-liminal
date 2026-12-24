@@ -55,6 +55,6 @@ pub mod sym {
         is_concat_spreadable = "Symbol.isConcatSpreadable", unscopables = "Symbol.unscopables",
         match_ = "Symbol.match", match_all = "Symbol.matchAll", replace = "Symbol.replace",
         search = "Symbol.search", split = "Symbol.split", dispose = "Symbol.dispose",
-        async_dispose = "Symbol.asyncDispose",
+        async_dispose = "Symbol.asyncDispose", intl_legacy = "IntlLegacyConstructedSymbol",
     }
 }

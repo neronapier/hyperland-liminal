@@ -43,11 +43,11 @@ impl Cx {
                 ("join", 1, |cx, a| {
                     let (o, n) = valid(cx, a.this, false)?;
                     let sep = if a.get(0).is_undefined() { ",".into() } else { cx.to_text(a.get(0))? };
-                    array::join(cx, o, n as u64, sep, false)
+                    array::join(cx, o, n as u64, sep, None)
                 }),
                 ("toLocaleString", 0, |cx, a| {
                     let (o, n) = valid(cx, a.this, false)?;
-                    array::join(cx, o, n as u64, ",".into(), true)
+                    array::join(cx, o, n as u64, ",".into(), Some([a.get(0), a.get(1)]))
                 }),
                 ("map", 1, map),
                 ("reverse", 0, |cx, a| {

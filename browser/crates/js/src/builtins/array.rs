@@ -52,7 +52,7 @@ impl Cx {
                     let sep = a.get(0);
                     let n = cx.length_of(o)?;
                     let sep = if sep.is_undefined() { ",".into() } else { cx.to_text(sep)? };
-                    join(cx, o, n, sep, false)
+                    join(cx, o, n, sep, None)
                 }),
                 ("keys", 0, |cx, a| iterator(cx, a, IterItem::Keys)),
                 ("entries", 0, |cx, a| iterator(cx, a, IterItem::Entries)),
@@ -72,7 +72,7 @@ impl Cx {
                 ("toLocaleString", 0, |cx, a| {
                     let o = this(cx, a)?;
                     let n = cx.length_of(o)?;
-                    join(cx, o, n, ",".into(), true)
+                    join(cx, o, n, ",".into(), Some([a.get(0), a.get(1)]))
                 }),
             ],
         );
@@ -876,7 +876,7 @@ fn splice(cx: &mut Cx, a: &Args) -> JsResult {
     cx.put_length(o, after)?;
     Ok(r.into())
 }
-pub(super) fn join(cx: &mut Cx, o: Object, n: u64, sep: Text, locale: bool) -> JsResult {
+pub(super) fn join(cx: &mut Cx, o: Object, n: u64, sep: Text, locale: Option<[Value; 2]>) -> JsResult {
     // An array inside itself gives an empty text instead of never ending.
     if cx.joining.contains(&o) {
         return Ok(atom::empty.into());
@@ -890,16 +890,18 @@ pub(super) fn join(cx: &mut Cx, o: Object, n: u64, sep: Text, locale: bool) -> J
     cx.joining.pop();
     r
 }
-fn join_inner(cx: &mut Cx, o: Object, n: u64, sep: Text, locale: bool) -> JsResult {
+fn join_inner(cx: &mut Cx, o: Object, n: u64, sep: Text, locale: Option<[Value; 2]>) -> JsResult {
     let mut parts = vec![];
     let mut size = 0;
     for i in 0..n {
         cx.poll()?;
         let top = cx.tmp.len();
         let mut v = cx.item(o, i)?;
-        if locale && !v.is_nullish() {
+        if let Some(more) = locale
+            && !v.is_nullish()
+        {
             let k = cx.key("toLocaleString");
-            v = cx.invoke(v, k, &[])?;
+            v = cx.invoke(v, k, &more)?;
         }
         let t = if v.is_nullish() { "".into() } else { cx.to_text(v)? };
         cx.tmp.truncate(top);

@@ -649,7 +649,7 @@ fn split(cx: &mut Cx, a: &Args) -> JsResult {
             _ => 0,
         }
     };
-    if cx.pristine(o) && c == cx.intr(Intr::RegExp).into() {
+    if cx.pristine(o) && c == cx.intr(Intr::RegExp).into() && !a.get(1).is_object() {
         let Kind::RegExp(r) = cx.kind(o) else { return Ok(out.into()) };
         let p = r.program.clone();
         let limit = limit(cx)?;

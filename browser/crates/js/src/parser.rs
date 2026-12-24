@@ -1739,7 +1739,7 @@ impl<'a> Parser<'a> {
             }
             Node::Member { .. } | Node::Index { .. } | Node::Private { .. } if !binding => {}
             Node::Paren(x) if !binding && !matches!(self.nodes[x as usize], Node::Array(_) | Node::Object(_)) => {
-                self.simple_target(x, false)?;
+                self.simple_target(x, true)?;
                 return Ok(x);
             }
             Node::Array(v) => {

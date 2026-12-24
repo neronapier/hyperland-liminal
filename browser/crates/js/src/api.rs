@@ -22,12 +22,15 @@ pub struct Config {
     pub memory_limit: usize,
     /// Bytes of native stack that scripts may use, counted from `Engine::enter`. The thread needs some more.
     pub stack_limit: usize,
+    /// The language of the user, as `es-PE`: what `Intl` uses when a page asks for none that it knows.
+    pub locale: String,
 }
 impl Default for Config {
     fn default() -> Self {
         Config {
             memory_limit: 2 << 30,
             stack_limit: 1 << 20,
+            locale: "en-US".into(),
         }
     }
 }
@@ -106,6 +109,7 @@ impl Engine {
                 gc_epoch: 0,
                 async_order: 0,
                 time_zone: None,
+                locale: config.locale,
             },
         }
     }

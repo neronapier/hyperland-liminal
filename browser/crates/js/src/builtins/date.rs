@@ -57,7 +57,7 @@ fn make(v: [f64; 7]) -> f64 {
     if t.is_finite() { t } else { f64::NAN }
 }
 /// TimeClip.
-fn clip(t: f64) -> f64 {
+pub(crate) fn clip(t: f64) -> f64 {
     if t.abs() <= 8.64e15 { t.trunc() + 0.0 } else { f64::NAN }
 }
 fn full_year(y: f64) -> f64 {
@@ -240,7 +240,7 @@ impl Cx {
     }
 }
 
-fn now() -> f64 {
+pub(crate) fn now() -> f64 {
     let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
     t.map_or(0.0, |d| d.as_millis() as f64)
 }

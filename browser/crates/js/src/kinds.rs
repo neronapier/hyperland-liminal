@@ -42,6 +42,7 @@ pub enum Kind {
     Helper(Box<Helper>),
     Disposer(Box<Disposer>),
     RawJson,
+    Intl(Box<crate::builtins::intl::Data>),
     Host(Box<HostObject>),
 }
 
@@ -400,6 +401,7 @@ impl Kind {
                     t.values(&[a, b]);
                 }
             }
+            Kind::Intl(d) => t.value(d.bound),
             Kind::Disposer(d) => d.stack.iter().for_each(|e| t.values(&[e.0, e.1])),
             Kind::Host(h) => h.data.trace(t),
             _ => {}
@@ -421,6 +423,7 @@ impl Kind {
             Kind::Generator(g) => 200 + g.saved.as_ref().map_or(0, |s| s.1.capacity() * 8),
             Kind::ForIn(f) => 96 + f.keys.capacity() * 8 + f.seen.capacity() * 10,
             Kind::Iter(_) => 48,
+            Kind::Intl(_) => 256,
             Kind::Helper(_) => 128,
             Kind::Disposer(d) => 32 + d.stack.capacity() * 24,
             Kind::Host(h) => 24 + h.data.heap_size(),
