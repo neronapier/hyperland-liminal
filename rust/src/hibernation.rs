@@ -103,7 +103,16 @@ pub fn fits(size: u64, free: u64) -> bool {
 /// menu, it is not. That its files are there says nothing, because those of the previous one are kept; its package does.
 pub fn same_kernel() -> bool {
     let release = fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
-    installed(Path::new("/"), release.trim())
+    usual(Path::new("/"), release.trim())
+}
+
+/// The boot menus start `linux` by themselves; another one, such as `linux-lts`, only if it is the only one.
+fn usual(root: &Path, release: &str) -> bool {
+    let modules = root.join("usr/lib/modules");
+    let package = |v: &Path| fs::read_to_string(modules.join(v).join("pkgbase")).unwrap_or_default().trim().to_owned();
+    let all = fs::read_dir(&modules).into_iter().flatten().flatten().map(|d| d.file_name());
+    let main = |v: std::ffi::OsString| package(Path::new(&v)) == "linux" && installed(root, &v.to_string_lossy());
+    installed(root, release) && (package(Path::new(release)) == "linux" || !all.into_iter().any(main))
 }
 
 pub fn installed(root: &Path, release: &str) -> bool {
@@ -225,6 +234,16 @@ mod tests {
         fs::write(package.join("files"), "%FILES%\nusr/lib/modules/7.3.9-arch1-1/vmlinuz\n").unwrap();
         assert!(installed(&root, "7.3.9-arch1-1"));
         assert!(!installed(&root, "7.3.8-arch1-1") && !installed(&root, "7.3.7-arch1-1"));
+        // One with long support, next to it and alone.
+        let long = root.join("usr/lib/modules/6.18.67-1-lts");
+        fs::create_dir_all(&long).unwrap();
+        fs::write(long.join("pkgbase"), "linux-lts\n").unwrap();
+        let other = root.join("var/lib/pacman/local/linux-lts-6.18.67-1");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("files"), "%FILES%\nusr/lib/modules/6.18.67-1-lts/vmlinuz\n").unwrap();
+        assert!(usual(&root, "7.3.9-arch1-1") && installed(&root, "6.18.67-1-lts") && !usual(&root, "6.18.67-1-lts"));
+        fs::remove_dir_all(&package).unwrap();
+        assert!(usual(&root, "6.18.67-1-lts") && !usual(&root, "7.3.9-arch1-1"));
         fs::remove_dir_all(&root).unwrap();
     }
 

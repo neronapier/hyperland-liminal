@@ -402,6 +402,10 @@ Singleton {
                 }
             }
 
+            property JsonObject screen: JsonObject {
+                property bool autoRotate: true
+            }
+
             property JsonObject lock: JsonObject {
                 property bool useHyprlock: false
                 property bool launchOnStartup: false

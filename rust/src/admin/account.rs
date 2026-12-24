@@ -46,6 +46,11 @@ pub fn remove(name: &str, files: bool) -> Res {
     if login.exists() {
         fs::remove_dir_all(&login).map_err(|e| format!("{}: {e}", login.display()))?;
     }
+    // Another account with the same name would open with the fingers of this one.
+    let fingers = Path::new("/var/lib/fprint").join(name);
+    if fingers.exists() {
+        fs::remove_dir_all(&fingers).map_err(|e| format!("{}: {e}", fingers.display()))?;
+    }
     if files { Ok(()) } else { keep(Path::new(&account.home), account.id) }
 }
 

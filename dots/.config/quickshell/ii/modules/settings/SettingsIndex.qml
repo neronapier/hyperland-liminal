@@ -14,7 +14,7 @@ Singleton {
             pages: [
                 { id: "network", icon: "wifi", name: Translation.tr("Network"), file: "system/NetworkPage.qml",
                     words: Translation.tr("internet wi-fi wireless ethernet cable router password proxy"),
-                    entries: [[Translation.tr("Wi-Fi"), "wifi"], [Translation.tr("Hidden network"), "wifi"], [Translation.tr("Airplane mode"), "airplane"], [Translation.tr("Wired"), "wired"], [Translation.tr("VPN"), "vpn"], [Translation.tr("DNS servers"), "wifi"], [Translation.tr("IP address"), "wifi"]] },
+                    entries: [[Translation.tr("Wi-Fi"), "wifi"], [Translation.tr("Hidden network"), "wifi"], [Translation.tr("Airplane mode"), "airplane"], [Translation.tr("Wired"), "wired"], [Translation.tr("Share the internet"), "hotspot"], [Translation.tr("VPN"), "vpn"], [Translation.tr("DNS servers"), "wifi"], [Translation.tr("IP address"), "wifi"]] },
                 { id: "bluetooth", icon: "bluetooth", name: Translation.tr("Bluetooth"), file: "system/BluetoothPage.qml",
                     words: Translation.tr("headphones pair mouse keyboard wireless device"), entries: [[Translation.tr("Pair a device"), "nearby"]] },
                 { id: "sound", icon: "volume_up", name: Translation.tr("Sound"), file: "system/SoundPage.qml",
@@ -22,13 +22,13 @@ Singleton {
                     entries: [[Translation.tr("Output"), "output"], [Translation.tr("Input"), "input"], [Translation.tr("Volume of each application"), "apps"]] },
                 { id: "displays", icon: "monitor", name: Translation.tr("Displays"), file: "system/DisplaysPage.qml",
                     words: Translation.tr("screen monitor size zoom projector"),
-                    entries: [[Translation.tr("Resolution"), "screen"], [Translation.tr("Refresh rate"), "screen"], [Translation.tr("Scale"), "screen"], [Translation.tr("Rotation"), "screen"], [Translation.tr("Night light"), "night"]] },
+                    entries: [[Translation.tr("Resolution"), "screen"], [Translation.tr("Refresh rate"), "screen"], [Translation.tr("Scale"), "screen"], [Translation.tr("Rotation"), "screen"], ["HDR", "screen"], [Translation.tr("Automatic rotation"), "turn"], [Translation.tr("Night light"), "night"]] },
                 { id: "input", icon: "keyboard", name: Translation.tr("Keyboard and mouse"), file: "system/InputPage.qml",
                     words: Translation.tr("typing language layout touchpad pointer scroll"),
                     entries: [[Translation.tr("Keyboard layouts"), "layouts"], [Translation.tr("Key repeat"), "keys"], [Translation.tr("Pointer speed"), "mouse"], [Translation.tr("Touchpad"), "touchpad"]] },
                 { id: "power", icon: "bolt", name: Translation.tr("Power"), file: "system/PowerPage.qml",
                     words: Translation.tr("battery energy sleep suspend saver hibernate"),
-                    entries: [[Translation.tr("Power mode"), "mode"], [Translation.tr("Turn off the screen"), "idle"], [Translation.tr("Lock the session"), "idle"], [Translation.tr("Suspend"), "idle"], [Translation.tr("When closing the lid"), "lid"], [Translation.tr("Hibernation"), "hibernation"]] },
+                    entries: [[Translation.tr("Power mode"), "mode"], [Translation.tr("Limit the charge"), "limit"], [Translation.tr("Turn off the screen"), "idle"], [Translation.tr("Lock the session"), "idle"], [Translation.tr("Suspend"), "idle"], [Translation.tr("When closing the lid"), "lid"], [Translation.tr("Hibernation"), "hibernation"]] },
                 { id: "notifications", icon: "notifications", name: Translation.tr("Notifications"), file: "system/NotificationsPage.qml",
                     words: Translation.tr("alerts popups silence"), entries: [[Translation.tr("Do not disturb"), "general"]] },
                 { id: "time", icon: "schedule", name: Translation.tr("Date and time"), file: "system/TimePage.qml",
@@ -40,7 +40,7 @@ Singleton {
                     words: Translation.tr("events agenda appointments birthday ics"), entries: [[Translation.tr("Import a calendar"), "file"], [Translation.tr("Export the calendar"), "file"]] },
                 { id: "users", icon: "group", name: Translation.tr("Users"), file: "system/UsersPage.qml",
                     words: Translation.tr("account photo picture administrator login"),
-                    entries: [[Translation.tr("Password"), "me"], [Translation.tr("Enter without a password"), "me"], [Translation.tr("Add a user"), "others"]] },
+                    entries: [[Translation.tr("Password"), "me"], [Translation.tr("Enter without a password"), "me"], [Translation.tr("Fingerprint"), "fingerprint"], [Translation.tr("Add a user"), "others"]] },
                 { id: "language", icon: "language", name: Translation.tr("Language and region"), file: "system/LanguagePage.qml",
                     words: Translation.tr("translation country currency locale"), entries: [[Translation.tr("Language"), "language"], [Translation.tr("Formats"), "language"]] },
                 { id: "apps", icon: "apps", name: Translation.tr("Applications"), file: "system/AppsPage.qml",
@@ -53,7 +53,7 @@ Singleton {
                     words: Translation.tr("bios uefi board update motherboard disk dock accessory fwupd lvfs"),
                     entries: [[Translation.tr("Update the BIOS"), "devices"], [Translation.tr("Send how the updates went"), "privacy"]] },
                 { id: "storage", icon: "hard_drive", name: Translation.tr("Storage"), file: "system/StoragePage.qml",
-                    words: Translation.tr("disk space cache trash clean encryption password recovery key"), entries: [[Translation.tr("Free up space"), "clean"], [Translation.tr("Disks"), "disks"], [Translation.tr("Disk encryption"), "encryption"], [Translation.tr("Recovery key"), "encryption"]] },
+                    words: Translation.tr("disk space cache trash clean encryption password recovery key health smart temperature failing"), entries: [[Translation.tr("Free up space"), "clean"], [Translation.tr("Disks"), "disks"], [Translation.tr("Disk health"), "health"], [Translation.tr("Disk encryption"), "encryption"], [Translation.tr("Recovery key"), "encryption"]] },
                 { id: "backup", icon: "settings_backup_restore", name: Translation.tr("Backups"), file: "system/BackupPage.qml",
                     words: Translation.tr("copy files external disk restore recover lost"),
                     entries: [[Translation.tr("Restore files"), "restore"], [Translation.tr("What is copied"), "what"]] },
@@ -70,7 +70,7 @@ Singleton {
                     entries: [[Translation.tr("Text size"), "vision"], [Translation.tr("High contrast"), "vision"], [Translation.tr("Magnifier"), "vision"], [Translation.tr("Color filter"), "vision"],
                         [Translation.tr("Screen reader"), "reader"], [Translation.tr("Sticky keys"), "keys"], [Translation.tr("Reduce motion"), "motion"]] },
                 { id: "device", icon: "computer", name: Translation.tr("About this computer"), file: "system/DevicePage.qml",
-                    words: Translation.tr("version hardware processor memory report"), entries: [[Translation.tr("Computer name"), "device"], [Translation.tr("Copy the report"), "device"]] }
+                    words: Translation.tr("version hardware processor memory report bug crash log help"), entries: [[Translation.tr("Computer name"), "device"], [Translation.tr("Long-term support kernel (LTS)"), "kernel"], [Translation.tr("Error report"), "report"], [Translation.tr("Copy the summary"), "report"]] }
             ]
         },
         {

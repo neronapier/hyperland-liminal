@@ -27,14 +27,33 @@ StyledFlickable {
     contentHeight: column.implicitHeight + column.y + 40
     contentWidth: width
 
-    /** Scrolls up to a group and points at it. */
+    /** Scrolls up to a group and points at it. What it shows may still be on its way, so for a moment it is followed. */
     function reveal(section: string) {
+        root.wanted = section;
+        root.pointed = false;
+        following.restart();
+        root.follow();
+    }
+    property string wanted
+    property bool pointed: false
+    function follow() {
+        if (root.wanted.length === 0 || root.loading) return;
         for (const group of column.children) {
-            if (group.section !== section || !group.visible) continue;
+            if (group.section !== root.wanted || !group.visible) continue;
             root.contentY = Math.max(0, Math.min(group.y + column.y - 20, root.contentHeight - root.height));
-            group.flash();
+            if (!root.pointed) group.flash();
+            root.pointed = true;
             return;
         }
+    }
+    onContentHeightChanged: Qt.callLater(root.follow)
+    onLoadingChanged: Qt.callLater(root.follow)
+    onMovementStarted: root.wanted = ""
+    Timer {
+        id: following
+        interval: 1500
+        running: false
+        onTriggered: root.wanted = ""
     }
 
     // What has the keyboard is always in sight.

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Los aparatos que usan el Wi-Fi de este equipo: salen a internet, y del equipo solo ven quién les da la dirección y los nombres. -->
+<zone target="ACCEPT">
+  <short>Liminal Wi-Fi</short>
+  <description>Devices that use the Internet of this computer over its own Wi-Fi. They can go out, and of the computer itself they only reach what gives them an address and names.</description>
+  <service name="dhcp"/>
+  <service name="dns"/>
+  <protocol value="icmp"/>
+  <protocol value="ipv6-icmp"/>
+  <rule priority="32767">
+    <reject/>
+  </rule>
+</zone>
