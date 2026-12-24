@@ -890,6 +890,7 @@ impl<'a> Painter<'a> {
                         height: None,
                         ratio: None,
                         turn: 1,
+                        stored: Arc::default(),
                     };
                     let round = !e.corners.is_square();
                     if round {

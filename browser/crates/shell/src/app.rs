@@ -939,11 +939,7 @@ impl App {
                             [c(p[2]), c(p[1]), c(p[0]), p[3]]
                         })
                         .collect();
-                    tab.icon = Some(Arc::new(Image {
-                        width: 32,
-                        height: 32,
-                        pixels: rgba,
-                    }));
+                    tab.icon = Some(Arc::new(Image::new(32, 32, rgba)));
                 }
             }
             ToShell::Progress { value } => {

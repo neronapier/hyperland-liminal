@@ -215,6 +215,7 @@ pub fn picture(
         height: own.then_some(h),
         ratio: own.then_some(w / h),
         turn: 1,
+        stored: Arc::default(),
     })
 }
 

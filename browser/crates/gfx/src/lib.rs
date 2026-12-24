@@ -2,12 +2,14 @@
 //! Coordinates are CSS pixels, with y growing downwards; the scale of the screen is applied when drawing.
 use std::sync::Arc;
 
+mod ahead;
 mod blend;
 mod damage;
 mod glyph;
 mod graph;
 mod image;
 mod path;
+mod picture;
 mod raster;
 mod shade;
 mod shape;
@@ -18,6 +20,7 @@ pub fn glyph_outline(face: &FontFace, size: f32, id: u16) -> Option<Path> {
 
 pub use graph::{Composite, Graph, Input, MOST_STEPS, Noise, Op, Primitive};
 pub use path::{Cap, Join, Path, Segment, Stroke};
+pub use picture::{Image, forget_pixels};
 pub use raster::{PixelRect, Pixmap, Renderer};
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -254,14 +257,6 @@ pub enum Sampling {
     Smooth,
     /// Hard pixels (`image-rendering: pixelated`).
     Nearest,
-}
-
-/// RGBA of 8 bits, without the alpha multiplied in, by rows and without gaps.
-#[derive(PartialEq, Debug)]
-pub struct Image {
-    pub width: u32,
-    pub height: u32,
-    pub pixels: Vec<u8>,
 }
 
 /// A face, as it is in its file, with its settings. `lb-text` finds and shapes; here it is only drawn. Two are equal

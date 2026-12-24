@@ -226,6 +226,11 @@ pub fn next_number() -> u64 {
 
 pub type Reply = Result<(Head, crate::wire::Blob), lb_net::Error>;
 
+/// What was taken out of the file of an image and has not been drawn for this long is let go: at its size on the
+/// screen, it is kept apart.
+const UNUSED_PIXELS: Duration = Duration::from_secs(2);
+const LOOK_AGAIN: Duration = Duration::from_millis(200);
+
 pub struct State {
     /// Answers that did not have to go out to look for.
     pub ready: Vec<(u64, Reply)>,
@@ -297,6 +302,8 @@ pub struct State {
     pub refresh: Option<(Instant, Url)>,
 
     renderer: Renderer,
+    /// The layout, the place and the moment when the images around were last made ready.
+    looked: (u64, f32, Option<Instant>),
     pub pixmap: Pixmap,
     list: DisplayList,
     pub overlay: Option<DisplayList>,
@@ -403,6 +410,7 @@ impl State {
             icon: None,
             refresh: None,
             renderer: Renderer::new(),
+            looked: (0, 0.0, None),
             pixmap: Pixmap::default(),
             list: DisplayList::default(),
             overlay: None,
@@ -1355,7 +1363,32 @@ impl State {
                 .draw(&list, &mut self.pixmap, scale, Some(*zone));
         }
         self.list = list;
+        lb_gfx::forget_pixels(UNUSED_PIXELS);
+        self.look_ahead(w, h, scale);
         (!damage.is_empty()).then_some(damage)
+    }
+
+    /// The images of the next windows, in the direction it is moving, are made ready before they are seen.
+    fn look_ahead(&mut self, w: u32, h: u32, scale: f32) {
+        let (y, high) = (self.scroll.page.y, self.view.height / self.view.zoom);
+        let (turn, from, at) = self.looked;
+        let moved = y - from;
+        let far = moved.abs() >= high / 4.0;
+        // While it loads there is a new layout every moment: not each time.
+        if !far && (turn == self.layout_turn || at.is_some_and(|t| t.elapsed() < LOOK_AGAIN)) {
+            return;
+        }
+        self.looked = (self.layout_turn, y, Some(Instant::now()));
+        let way = if moved < 0.0 { -high } else { high };
+        let end = self.layout.page_size().height;
+        let next = |n: f32| {
+            let mut s = self.scroll.clone();
+            s.page.y = y + way * n;
+            let any = s.page.y > -high && s.page.y < end;
+            any.then(|| self.layout.display_list_with(&s, &Marks::default()))
+        };
+        let lists: Vec<_> = [1.0, 2.0].into_iter().filter_map(next).collect();
+        self.renderer.prepare(&lists, w, h, scale);
     }
 
     /// The same for one inside another: only if something has changed.

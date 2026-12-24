@@ -42,6 +42,7 @@ pub fn address(text: &str) -> Option<Url> {
 }
 
 pub fn run(args: Vec<String>) -> ExitCode {
+    trim::large_apart();
     match args.first().map(String::as_str) {
         Some(child::OPTION) => return child::run(false),
         Some(child::CHECK) => return child::run(true),
