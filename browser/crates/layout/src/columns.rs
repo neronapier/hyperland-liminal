@@ -287,7 +287,7 @@ impl Long {
         let from = self.tops.partition_point(|t| t.0 < p.0 - 0.01);
         let low = self.tops[from.min(n)..n]
             .iter()
-            .map(|t| t.1)
+            .map(|t| t.1.min(p.1))
             .fold(p.0, f32::max);
         let crossing = self.tops[..from]
             .iter()

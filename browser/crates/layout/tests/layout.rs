@@ -149,6 +149,7 @@ fn thousands_of_nested_elements_do_not_overflow_the_stack() {
         "table",
         "inline-block",
         "float",
+        "block;columns:2",
     ] {
         let mut p = page("deep", "<div id=a></div>");
         let mut at = p.find("a");
@@ -203,10 +204,10 @@ fn isolated_texts_can_be_separated_after_a_space() {
 
 #[test]
 fn columns_share_their_content() {
-    let block = "<div style='height:20px'></div>";
+    let block = "<div style='height:20px;break-inside:avoid'></div>";
     let html = format!(
-        "<div id=c style='columns:2;column-gap:20px;width:220px'>{block}{block}<p id=a style='margin:0;height:20px'></p>
-         <div id=s style='column-span:all;height:10px'></div>{block}<p id=b style='margin:0;height:20px'></p></div>"
+        "<div id=c style='columns:2;column-gap:20px;width:220px'>{block}{block}<p id=a style='margin:0;height:20px;break-inside:avoid'></p>
+         <div id=s style='column-span:all;height:10px'></div>{block}<p id=b style='margin:0;height:20px;break-inside:avoid'></p></div>"
     );
     let got = rects("columns", &html, &["c", "a", "s", "b"]);
     assert_eq!(got[0], r(0.0, 0.0, 220.0, 70.0));
