@@ -823,3 +823,39 @@ fn system_color(n: u8, dark: bool) -> Absolute {
         ..Absolute::BLACK
     }
 }
+
+/// Halfway of an animation: the old colors in sRGB and the rest, in Oklab.
+pub(crate) fn between(a: &Color, b: &Color, t: f32) -> Option<Color> {
+    if a == b {
+        return Some(a.clone());
+    }
+    let old = |c: &Color| matches!(&c.0, Repr::Absolute(a) if a.legacy);
+    if a.depends_on_current() || b.depends_on_current() {
+        // The weights of a mix are shares: going past the ends stays at the end.
+        let t = t.clamp(0.0, 1.0);
+        let how = Interpolation {
+            space: Space::Srgb,
+            ..Default::default()
+        };
+        let parts = vec![(a.clone(), 1.0 - t), (b.clone(), t)];
+        return Some(Color(Repr::Expression(Arc::new(Expression::Mix(
+            how, parts, 1.0,
+        )))));
+    }
+    let legacy = old(a) && old(b);
+    let how = Interpolation {
+        space: if legacy { Space::Srgb } else { Space::Oklab },
+        ..Default::default()
+    };
+    let (x, y) = (
+        a.absolute(&Absolute::BLACK, false),
+        b.absolute(&Absolute::BLACK, false),
+    );
+    let mut c = mix(how, &x, &y, t);
+    c.alpha = c.alpha.clamp(0.0, 1.0);
+    c.legacy = legacy;
+    if legacy {
+        c.c = c.c.map(|v| v.clamp(0.0, 1.0));
+    }
+    Some(Color(Repr::Absolute(c)))
+}

@@ -12,20 +12,31 @@
 //!     }
 //! }
 //! ```
+mod animate;
 mod calc;
 mod color;
+mod color_syntax;
+mod context;
+mod counters;
+mod css;
 mod custom;
+mod declaration;
 mod engine;
+mod images;
 mod keywords;
+mod kinds;
+mod parser;
+mod properties;
 mod sheet;
+mod shorthands;
 pub mod style;
+mod tokens;
 mod values;
 
 pub use color::{Color, Hue, Interpolation, Rgba, Space};
 pub use custom::CustomProperties;
 pub use engine::{
-    Changes, Damage, Engine, Environment, FontMetrics, GuessedMetrics, Measures, Piece, Pseudo,
-    State, Styles,
+    Changes, Damage, Engine, Environment, FontMetrics, GuessedMetrics, Measures, Piece, Pseudo, State, Styles,
 };
 pub use sheet::{Origin, Stylesheet};
 pub use style::ComputedStyle;
