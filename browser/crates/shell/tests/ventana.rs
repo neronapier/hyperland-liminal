@@ -150,11 +150,11 @@ fn wheel_keys_and_links_move_the_page() {
 fn the_cursor_follows_the_page() {
     use lb_page::protocol::Cursor;
     let last = |w: &Window| {
-        let cursors = w.effects.iter().filter_map(|e| match e {
+        let mut cursors = w.effects.iter().filter_map(|e| match e {
             Effect::Cursor(c) => Some(*c),
             _ => None,
         });
-        cursors.last()
+        cursors.next_back()
     };
     let mut w = Window::new("cursor", false, (1000.0, 640.0));
     w.app.open_text(&page("cursor.html"), true);

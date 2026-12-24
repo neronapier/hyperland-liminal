@@ -10,12 +10,15 @@ use lb_css::{
     style::{
         BoxSizing, Content, ContentItem, Direction, Display, Float, Hyphens, Image, LengthOrAuto,
         LineBreak, ListPosition, Overflow, Position, Size, TextCase, TextOverflow, TextWrapMode,
-        WhiteSpaceCollapse,
+        UserSelect, WhiteSpaceCollapse,
     },
 };
 use lb_dom::{Document, Namespace, NodeData, NodeId};
 use lb_text::{Language, Speech};
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 /// In the order of the document, that is the one in which things are painted when nothing else decides.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
@@ -112,6 +115,8 @@ pub struct Tree {
     pub quirks: bool,
     /// The place of each text in the document.
     pub text_order: HashMap<NodeId, u32>,
+    /// Those with `user-select: none`: neither marked nor copied.
+    pub fixed_text: HashSet<NodeId>,
 }
 
 impl Tree {
@@ -260,6 +265,7 @@ impl<'a> TreeBuilder<'a> {
                 of_node: vec![],
                 quirks: document.quirks == lb_dom::QuirksMode::Quirks,
                 text_order: HashMap::new(),
+                fixed_text: HashSet::new(),
             },
             open: vec![],
             letter: None,
@@ -280,19 +286,34 @@ impl<'a> TreeBuilder<'a> {
             steps.extend(all.into_iter().rev().map(Step::Enter));
         };
         children(&mut steps, inside.unwrap_or(document.root()));
+        // If the text inside of each one that is open can be selected.
+        let mut selects = vec![true];
         while let Some(s) = steps.pop() {
+            let can = selects.last() != Some(&false);
             match s {
                 Step::Enter(n) => match &document.node(n).data {
-                    NodeData::Text(t) => b.text(n, t),
+                    NodeData::Text(t) => {
+                        b.text(n, t);
+                        if !can {
+                            b.tree.fixed_text.insert(n);
+                        }
+                    }
                     NodeData::Element(_) => {
                         if let Some(depth) = b.enter(n) {
                             steps.push(Step::Leave(n, depth));
                             children(&mut steps, n);
+                            let how = styles.get(n).map(|s| s.layout.user_select);
+                            selects.push(match how.unwrap_or(UserSelect::Auto) {
+                                _ if says_editable(document, n) == Some(true) => true,
+                                UserSelect::Auto => can,
+                                how => how != UserSelect::None,
+                            });
                         }
                     }
                     _ => {}
                 },
                 Step::Leave(n, depth) => {
+                    selects.pop();
                     b.generated(n, Pseudo::After);
                     b.leave(depth);
                 }

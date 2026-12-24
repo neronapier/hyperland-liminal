@@ -2,7 +2,7 @@
 #[path = "../examples/servir.rs"]
 #[allow(dead_code)]
 mod servir;
-use lb_page::protocol::{Input, Mods, PickedFile, ToPage, ToShell};
+use lb_page::protocol::{Edit, Input, Mods, PickedFile, ToPage, ToShell};
 use lb_shell::{
     capture::{Options, Session, capture},
     service::Service,
@@ -115,6 +115,18 @@ fn by_hand(s: &mut Session, orders: &str) {
                 done: what == "acaba",
             },
             "pega" => Input::Text { text: rest.into() },
+            // What is copied with its format comes back as text, for the page to see it.
+            "copia" => {
+                s.told();
+                s.send(ToPage::Edit { edit: Edit::Copy });
+                let html = s.told().into_iter().find_map(|m| match m {
+                    ToShell::Clipboard { html, .. } => Some(html),
+                    _ => None,
+                });
+                Input::Text {
+                    text: html.unwrap_or_default(),
+                }
+            }
             "tecla" => {
                 key(s, words[0], mods);
                 continue;
@@ -196,6 +208,11 @@ fn table_headers_that_stay() {
 #[test]
 fn ranges_that_follow() {
     run("api/rangos.html");
+}
+
+#[test]
+fn copies_with_format() {
+    run("api/copiar.html");
 }
 
 #[test]

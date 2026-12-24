@@ -10,6 +10,7 @@ use crate::{
 use lb_css::ComputedStyle;
 use lb_dom::NodeId;
 use lb_gfx::{Point, Rect};
+use std::collections::HashSet;
 
 impl Layout {
     fn inline_of(&self, owner: BoxId) -> Option<&Inline> {
@@ -375,8 +376,9 @@ impl Layout {
     ) -> Option<(usize, usize)> {
         let (a, b) = self.ordered(a, b)?;
         let item = self.item_of(t)?;
-        let n = *self.tree.text_order.get(&item.node?)?;
-        if n < a.0 || n > b.0 {
+        let node = item.node?;
+        let n = *self.tree.text_order.get(&node)?;
+        if n < a.0 || n > b.0 || self.tree.fixed_text.contains(&node) {
             return None;
         }
         let from = if n == a.0 { item.byte_of(a.1) } else { 0 };
@@ -460,6 +462,18 @@ impl Layout {
             |c| !matches!(c, '\u{fffc}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'),
         );
         out
+    }
+
+    /// The texts that have something between two positions.
+    pub fn selected_nodes(&self, a: TextPosition, b: TextPosition) -> HashSet<NodeId> {
+        let texts = self.scene.items.iter().filter_map(|it| match &it.body {
+            Body::Text(t) => Some(t),
+            _ => None,
+        });
+        texts
+            .filter(|t| self.selected_range(t, a, b).is_some())
+            .filter_map(|t| self.item_of(t)?.node)
+            .collect()
     }
 
     /// Where the caret goes with the arrows and with Home and End. Left and right do not depend on lines.
