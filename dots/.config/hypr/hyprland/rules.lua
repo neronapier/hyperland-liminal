@@ -44,6 +44,7 @@ hl.window_rule({match = {class = "kcm_.*" },                                  fl
 hl.window_rule({match = {class = ".*bluedevilwizard" },                      float = true})
 hl.window_rule({match = {title = "^Umbra$" },                                float = true, center = true})
 hl.window_rule({match = {class = "^liminal-(calculadora|camara|grabadora|compartir)$" }, float = true, center = true})
+hl.window_rule({match = {class = "^orca$" },                                float = true, center = true, size = {1000, 700}})
 hl.window_rule({match = {title = "^(Install Liminal OS|Instalar Liminal OS)$" }, float = true, center = true})
 hl.window_rule({match = {title = ".*Shell conflicts.*" },                    float = true})
 hl.window_rule({match = {class = "org.freedesktop.impl.portal.desktop.kde" }, float = true})
