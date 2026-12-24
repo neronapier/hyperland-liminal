@@ -377,3 +377,89 @@ fn what_is_stored_has_an_end() {
         _ => panic!("no contesta"),
     }
 }
+
+#[test]
+fn a_touch_opens_one_tab() {
+    let s = site(|p| {
+        match p {
+        "/" => (
+            String::new(),
+            "<title>Avisos</title><body style=height:500px onclick=\"for (let i = 0; i < 8; i++) window.open('/otra' + i)\">x".into(),
+        ),
+        _ => (String::new(), "<title>Otra</title>x".into()),
+    }
+    });
+    let mut w = Window::new("un-toque", true, (1000.0, 700.0));
+    w.app.new_tab(Some(u(&format!("http://{}/", s.at))), true);
+    w.until("la página", |a| a.tab().unwrap().title == "Avisos");
+    w.loaded();
+    let r = w.app.page_rect();
+    for n in 2..4 {
+        w.app.show_tab(0);
+        w.press(r.x + 200.0, r.y + 200.0, 0);
+        for _ in 0..20 {
+            w.pump(Duration::from_millis(20));
+        }
+        assert_eq!(w.app.tabs.len(), n);
+    }
+}
+
+#[test]
+fn a_page_does_not_fill_the_disk_with_files() {
+    let s = site(|p| {
+        match p {
+        "/" => (
+            String::new(),
+            "<title>Llena</title><script>let n = 0; setInterval(() => { if (n++ < 60) location.href = '/a' + n }, 25)</script>x".into(),
+        ),
+        _ => (
+            "Content-Disposition: attachment; filename=a.bin\r\n".into(),
+            "x".into(),
+        ),
+    }
+    });
+    let mut w = Window::new("sin-pedir", true, (1000.0, 700.0));
+    w.app.new_tab(Some(u(&format!("http://{}/", s.at))), true);
+    w.until("la página", |a| a.tab().unwrap().title == "Llena");
+    let end = std::time::Instant::now() + Duration::from_secs(4);
+    while std::time::Instant::now() < end {
+        w.pump(Duration::from_millis(20));
+    }
+    let n = w.app.downloads.len();
+    assert!((1..=10).contains(&n), "{n}");
+}
+
+#[test]
+fn the_clipboard_is_given_only_after_asking_for_it() {
+    use lb_page::protocol::Input;
+    let service = Service::new(Default::default()).unwrap();
+    let program = std::path::Path::new(env!("CARGO_BIN_EXE_liminal-browser"));
+    let mut p = lb_shell::process::Process::start(program, service, |_| {}).unwrap();
+    let key = |key: &str, ctrl| ToPage::Input {
+        input: Input::Key {
+            down: true,
+            key: key.into(),
+            code: String::new(),
+            text: String::new(),
+            repeat: false,
+            mods: Mods {
+                ctrl,
+                ..Mods::default()
+            },
+        },
+    };
+    p.send(ToPage::Input {
+        input: Input::Down {
+            x: 1.0,
+            y: 1.0,
+            button: 0,
+            clicks: 1,
+            mods: Mods::default(),
+        },
+    });
+    p.send(key("v", false));
+    assert!(p.is_active() && !p.may_paste());
+    p.send(key("v", true));
+    p.send(key("a", false));
+    assert!(p.may_paste() && !p.may_paste());
+}

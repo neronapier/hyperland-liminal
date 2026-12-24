@@ -751,6 +751,9 @@ impl App {
                         return;
                     }
                     t.progress = 1.0;
+                    if !t.process.as_ref().is_none_or(Process::may_give_file) {
+                        return;
+                    }
                     // A tab that was opened only for this has nothing to show.
                     if t.entries.is_empty() && self.tabs.len() > 1 {
                         self.close_tab(i);
@@ -890,12 +893,12 @@ impl App {
                 state,
                 replace,
             } => {
-                // A page can only change its address inside its own origin.
-                let Some(now) = tab.url() else { return };
-                let same = url.origin() == now.origin() || url.equals_without_fragment(now);
                 if state.as_ref().is_some_and(|s| s.len() > MAX_STATE) {
                     return;
                 }
+                // A page can only change its address inside its own origin.
+                let Some(now) = tab.url() else { return };
+                let same = url.origin() == now.origin() || url.equals_without_fragment(now);
                 if !same || tab.load.is_some() && tab.entries.is_empty() {
                     return;
                 }
@@ -948,7 +951,7 @@ impl App {
             }
             ToShell::Paste => {
                 // Only right after the person asked for it: a page must not read the clipboard by itself.
-                if shown && tab.process.as_ref().is_some_and(Process::is_active) {
+                if shown && tab.process.as_mut().is_some_and(Process::may_paste) {
                     self.effects.push(Effect::Paste);
                 }
             }
@@ -970,7 +973,8 @@ impl App {
                 }
             }
             ToShell::Download { url, name } => {
-                if tab.process.as_ref().is_some_and(Process::is_active) {
+                let may = |p: &Process| p.is_active() && p.may_give_file();
+                if tab.process.as_ref().is_some_and(may) {
                     self.download(i, url, name);
                 }
             }
@@ -997,11 +1001,11 @@ impl App {
             return;
         }
         let before = (tab.pixels.width, tab.pixels.height);
+        let damage = &*zones(size, damage);
         if p.read_frame(size, damage, &mut tab.pixels).is_err() {
             // What it says of its own memory is not true.
             self.gone(i);
             return;
-        let damage = &*zones(size, damage);
         }
         let first = !std::mem::replace(&mut tab.drawn, true);
         tab.waiting_shown = true;
@@ -1018,13 +1022,13 @@ impl App {
                 height,
             });
             self.page_damage.extend(all);
+            if self.page_damage.len() > 4096 {
+                self.damage_page();
+            }
         }
     }
 
     /// What was drawn is on the screen: the page can make another frame.
-            if self.page_damage.len() > 4096 {
-                self.damage_page();
-            }
     pub fn shown(&mut self) {
         if let Some(t) = self.tabs.get_mut(self.active)
             && std::mem::take(&mut t.waiting_shown)
@@ -1079,7 +1083,8 @@ impl App {
         r.client = (!own).then(|| Arc::new(client));
         if new_tab {
             // Without having touched the page, it is an advertisement.
-            if active {
+            let process = self.tabs[i].process.as_mut();
+            if process.is_some_and(Process::may_open_tab) {
                 let n = self.new_tab(Some(r.url.clone()), !self.ui.ctrl);
                 if let Some(l) = self.tabs[n].load.take() {
                     l.cancel.cancel();

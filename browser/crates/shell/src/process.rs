@@ -17,7 +17,10 @@ use std::{
     os::unix::{fs::FileExt, net::UnixStream},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{Arc, Condvar, Mutex, PoisonError},
+    sync::{
+        Arc, Condvar, Mutex, PoisonError,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -28,6 +31,8 @@ const MAX_PIXELS: u64 = sandbox::FRAME / 4;
 const MAX_ZONES: usize = 256;
 /// Bytes that a page has asked for and does not read. One that does not even read closes.
 const MAX_UNREAD: usize = 256 << 20;
+/// Files that can come after one touch.
+const MAX_FILES: usize = 10;
 /// After the person has touched the page, how long it can open tabs.
 const ACTIVE: Duration = Duration::from_secs(5);
 
@@ -45,6 +50,9 @@ pub struct Process {
     frames: File,
     pub desk: Desk,
     touched: Option<Instant>,
+    pasting: Option<Instant>,
+    opened_tab: bool,
+    files: AtomicUsize,
 }
 
 /// What waits to be read by a page. Nobody waits to put something in it, so it has an end.
@@ -227,6 +235,9 @@ impl Process {
             frames,
             desk,
             touched: None,
+            pasting: None,
+            opened_tab: false,
+            files: AtomicUsize::new(0),
         })
     }
 
@@ -250,6 +261,19 @@ impl Process {
         if let ToPage::Input { input } = &m {
             if matches!(input, Input::Down { .. } | Input::Key { down: true, .. }) {
                 self.touched = Some(Instant::now());
+                self.opened_tab = false;
+                self.files.store(0, Ordering::Relaxed);
+            }
+            if let Input::Key {
+                down: true,
+                key,
+                mods,
+                ..
+            } = input
+            {
+                if mods.ctrl && key.eq_ignore_ascii_case("v") {
+                    self.pasting = Some(Instant::now());
+                }
             }
         }
         self.out.put(&m);
@@ -258,6 +282,21 @@ impl Process {
     /// Whether the person has just done something in it. It is not asked to the page, that could lie.
     pub fn is_active(&self) -> bool {
         self.touched.is_some_and(|t| t.elapsed() < ACTIVE)
+    }
+
+    /// One tab for each time that the person touches the page.
+    pub fn may_open_tab(&mut self) -> bool {
+        self.is_active() && !std::mem::replace(&mut self.opened_tab, true)
+    }
+
+    /// Files are not asked for one by one, but they do not come without end either.
+    pub fn may_give_file(&self) -> bool {
+        self.files.fetch_add(1, Ordering::Relaxed) < MAX_FILES
+    }
+
+    /// The clipboard has passwords: a click is not enough, and each time that it is asked for gives it once.
+    pub fn may_paste(&mut self) -> bool {
+        self.pasting.take().is_some_and(|t| t.elapsed() < ACTIVE)
     }
 
     /// Copies what has changed of a frame. `pixels` ends up with the size that is said, and only if it is reasonable.
