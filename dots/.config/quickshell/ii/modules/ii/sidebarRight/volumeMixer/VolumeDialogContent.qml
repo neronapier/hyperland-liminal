@@ -40,6 +40,7 @@ ColumnLayout {
 
     StyledComboBox {
         id: deviceSelector
+        Accessible.name: root.isSink ? Translation.tr("Output device") : Translation.tr("Input device")
         Layout.fillHeight: false
         Layout.fillWidth: true
         Layout.bottomMargin: 6

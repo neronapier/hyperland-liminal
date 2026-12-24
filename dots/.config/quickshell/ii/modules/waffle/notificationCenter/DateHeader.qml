@@ -39,6 +39,7 @@ FooterRectangle {
             implicitHeight: 24
             padding: 0
             onClicked: root.collapsed = !root.collapsed
+            Accessible.name: Translation.tr("Calendar")
             contentItem: Item {
                 FluentIcon {
                     anchors.centerIn: parent

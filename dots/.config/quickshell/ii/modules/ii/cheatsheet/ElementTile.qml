@@ -6,6 +6,8 @@ import QtQuick
 
 RippleButton {
     id: root
+    Accessible.name: root.element.type === "empty" ? "" : `${root.element.number} ${root.element.name}`
+    Accessible.ignored: root.element.type === "empty"
     required property var element
     opacity: element.type != "empty" ? 1 : 0
     property real side: 70

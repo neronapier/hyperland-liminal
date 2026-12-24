@@ -5,7 +5,7 @@ use crate::{
 };
 use regex::Regex;
 use serde_json::json;
-use std::{collections::BTreeSet, thread};
+use std::{collections::BTreeSet, path::Path, thread};
 
 pub const LOOKS: [Look; 5] = [
     Look { family: "ii", colors: "oscuro", language: "es_MX" },
@@ -138,13 +138,26 @@ fn start(s: &Stage, name: &str) -> Vec<(&'static str, String)> {
     vec![("LIMINAL_OPEN", open.to_string())]
 }
 
+/// Whether the whole picture is of one color: something is in front, or nothing has been drawn.
+fn flat(picture: &Path) -> bool {
+    image::open(picture).is_ok_and(|i| {
+        let i = i.into_rgb8();
+        let first = i.get_pixel(0, 0);
+        i.pixels().all(|p| p == first)
+    })
+}
+
 fn judge(s: &Stage, name: &str, walked: Res, p: &mut Program, bad: &mut Vec<String>) {
     let head = format!("[{}] {name}", s.look.name());
     let alive = p.alive();
     if name != "cerrar-programas" && !alive {
         bad.push(format!("{head}: se ha cerrado"));
     }
-    let _ = s.picture(&left(&format!("{}-{name}.png", s.look.name())));
+    let picture = left(&format!("{}-{name}.png", s.look.name()));
+    let _ = s.picture(&picture);
+    if alive && flat(&picture) {
+        bad.push(format!("{head}: en la pantalla no hay nada"));
+    }
     p.close();
     let log = read(&p.log).unwrap_or_default();
     if let Err(e) = walked {
@@ -191,6 +204,14 @@ fn all(look: Look, only: &[&str]) -> Res<Vec<String>> {
     let s = Stage::new(look, true)?;
     let mut bad = vec![];
     let wanted = |name: &str| only.is_empty() || only.contains(&name);
+    // The windows are the same in both families.
+    for c in CASES.iter().filter(|c| look.family == "ii" && wanted(c.name)) {
+        let mut p = s.open(c.name, c.qml, &start(&s, c.name))?;
+        let shown = until(25, || !p.alive() || s.windows().iter().any(|w| c.id.is_empty() || w.0 == c.id));
+        let walked = if shown && p.alive() { (c.walk)(&s, &mut p) } else { Err("la ventana no ha salido".into()) };
+        judge(&s, c.name, walked, &mut p, &mut bad);
+    }
+    // At the end, because it leaves the session locked and nothing else would be drawn.
     if wanted("escritorio") {
         match desktop(&s) {
             Ok(mut p) => {
@@ -199,13 +220,6 @@ fn all(look: Look, only: &[&str]) -> Res<Vec<String>> {
             }
             Err(e) => bad.push(format!("[{}] escritorio: {e}", look.name())),
         }
-    }
-    // The windows are the same in both families.
-    for c in CASES.iter().filter(|c| look.family == "ii" && wanted(c.name)) {
-        let mut p = s.open(c.name, c.qml, &start(&s, c.name))?;
-        let shown = until(25, || !p.alive() || s.windows().iter().any(|w| c.id.is_empty() || w.0 == c.id));
-        let walked = if shown && p.alive() { (c.walk)(&s, &mut p) } else { Err("la ventana no ha salido".into()) };
-        judge(&s, c.name, walked, &mut p, &mut bad);
     }
     bad.extend(s.mute.borrow().iter().map(|m| format!("[{}] {m}", look.name())));
     Ok(bad)

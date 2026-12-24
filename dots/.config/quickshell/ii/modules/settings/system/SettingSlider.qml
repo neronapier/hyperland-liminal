@@ -7,6 +7,7 @@ import qs.modules.common.widgets
 /** `moved` while dragging and `picked` when it is let go. */
 SettingRow {
     id: root
+    Accessible.ignored: true // Its control says it all
     property real value: 0
     property real from: 0
     property real to: 1
@@ -31,6 +32,7 @@ SettingRow {
         stopIndicatorValues: []
         activeFocusOnTab: true
         Accessible.name: root.title
+        Accessible.description: root.subtitle
         onMoved: {
             root.moved(slider.value);
             if (!slider.pressed) settled.restart();

@@ -1,4 +1,5 @@
 import QtQuick
+import qs.services
 import QtQuick.Layouts
 import Quickshell
 import qs.modules.waffle.looks
@@ -12,6 +13,7 @@ RowLayout {
 
     WPanelIconButton {
         iconName: "arrow-left"
+        Accessible.name: Translation.tr("Back")
         onClicked: ActionCenterContext.back()
     }
 

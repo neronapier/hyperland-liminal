@@ -111,6 +111,7 @@ Scope { // Scope
 
                 RippleButton { // Close button
                     id: closeButton
+                    Accessible.name: Translation.tr("Close")
                     focus: cheatsheetRoot.visible
                     implicitWidth: 40
                     implicitHeight: 40

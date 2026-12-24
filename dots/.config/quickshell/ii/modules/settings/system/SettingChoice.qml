@@ -5,6 +5,7 @@ import qs.modules.common.widgets
 /** A row with a short list. `options` are {name, value}. */
 SettingRow {
     id: root
+    Accessible.ignored: true // Its control says it all
     property var options: []
     property var value
     property real choiceWidth: 230
@@ -22,6 +23,7 @@ SettingRow {
         valueRole: "value"
         currentIndex: root.options.findIndex(o => o.value === root.value)
         Accessible.name: root.title
+        description: root.subtitle
         onActivated: index => {
             const value = root.options[index].value;
             box.currentIndex = Qt.binding(() => root.options.findIndex(o => o.value === root.value));

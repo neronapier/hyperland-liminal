@@ -221,6 +221,8 @@ MouseArea {
                                 ] : []),]
                         delegate: RippleButton {
                             id: quickDirButton
+                            Accessible.name: Translation.tr(quickDirButton.modelData.name)
+                            Accessible.ignored: quickDirButton.modelData.name.length === 0
                             required property var modelData
                             anchors {
                                 left: parent.left

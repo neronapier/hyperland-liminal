@@ -190,6 +190,7 @@ ColumnLayout {
                     ScrollBar.vertical.policy: ScrollBar.AlwaysOff
                     
                     ScrollBar.horizontal: ScrollBar {
+                        Accessible.ignored: true
                         anchors.bottom: parent.bottom
                         anchors.left: parent.left
                         anchors.right: parent.right

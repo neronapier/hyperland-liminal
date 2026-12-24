@@ -13,6 +13,7 @@ import qs.modules.waffle.looks
 
 WBorderlessButton {
     id: userButton
+    Accessible.name: SystemInfo.displayName
     implicitWidth: userButtonRow.implicitWidth + 12 * 2
     implicitHeight: 40
 
@@ -95,6 +96,7 @@ WBorderlessButton {
                                 font.pixelSize: Looks.font.pixelSize.large
                             }
                             onClicked: Session.logout()
+                            Accessible.name: textItem.text
                         }
                     }
                     Item { // Force min width 360 (using min on the item somehow doesn't work)

@@ -103,6 +103,7 @@ Rectangle {
             Layout.margins: 10
             Layout.rightMargin: 0
             forceCircle: true
+            Accessible.name: Translation.tr("More")
             downAction: () => {
                 root.setCollapsed(false);
             }
@@ -179,6 +180,7 @@ Rectangle {
                 anchors.left: parent.left
                 anchors.top: parent.top
                 forceCircle: true
+                Accessible.name: Translation.tr("Less")
                 downAction: () => {
                     root.setCollapsed(true);
                 }

@@ -13,6 +13,7 @@ import qs.modules.waffle.looks
 
 WButton {
     id: root
+    Accessible.name: root.desktopEntry?.name ?? ""
     required property DesktopEntry desktopEntry
 
     property bool pinnedStart: LauncherApps.isPinned(root.desktopEntry?.id ?? "");

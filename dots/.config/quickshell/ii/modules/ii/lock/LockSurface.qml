@@ -186,6 +186,8 @@ MouseArea {
             selectionColor: materialShapeChars ? "transparent" : Appearance.colors.colSecondaryContainer
 
             // Password
+            Accessible.name: placeholderText
+            Accessible.passwordEdit: true
             enabled: !root.context.unlockInProgress
             echoMode: TextInput.Password
             inputMethodHints: Qt.ImhSensitiveData
@@ -252,6 +254,7 @@ MouseArea {
 
         ToolbarButton {
             id: confirmButton
+            Accessible.name: Translation.tr("Unlock")
             implicitWidth: height
             toggled: true
             enabled: !root.context.unlockInProgress
@@ -360,18 +363,21 @@ MouseArea {
 
         IconToolbarButton {
             id: sleepButton
+            Accessible.name: Translation.tr("Sleep")
             onClicked: Session.suspend()
             text: "dark_mode"
         }
 
         PasswordGuardedIconToolbarButton {
             id: powerButton
+            Accessible.name: Translation.tr("Shut down")
             text: "power_settings_new"
             targetAction: LockContext.ActionEnum.Poweroff
         }
 
         PasswordGuardedIconToolbarButton {
             id: rebootButton
+            Accessible.name: Translation.tr("Restart")
             text: "restart_alt"
             targetAction: LockContext.ActionEnum.Reboot
         }

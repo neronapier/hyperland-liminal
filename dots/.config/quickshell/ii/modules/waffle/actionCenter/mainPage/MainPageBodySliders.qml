@@ -24,6 +24,7 @@ ColumnLayout {
             rotation: animationValue * 180
             scale: 0.8 + animationValue * 0.2
             iconName: "weather-sunny"
+            Accessible.ignored: true // Only a drawing
 
             Behavior on animationValue {
                 animation: Looks.transition.longMovement.createObject(this)
@@ -32,6 +33,7 @@ ColumnLayout {
         
         WSlider {
             Layout.fillWidth: true
+            Accessible.name: Translation.tr("Brightness")
             value: root.brightnessMonitor?.brightness ?? 0
             scrollable: true
             onMoved: {
@@ -41,6 +43,8 @@ ColumnLayout {
 
         WPanelIconButton {
             opacity: 0
+            enabled: false
+            Accessible.ignored: true
         }
     }
     
@@ -49,11 +53,13 @@ ColumnLayout {
 
         WPanelIconButton {
             iconName: WIcons.volumeIcon
+            Accessible.name: Translation.tr("Mute")
             onClicked: Audio.toggleMute();
         }
         
         WSlider {
             Layout.fillWidth: true
+            Accessible.name: Translation.tr("Volume")
             value: Audio.sink?.audio.volume ?? 0
             scrollable: true
             onMoved: {
@@ -69,6 +75,7 @@ ColumnLayout {
             onClicked: {
                 ActionCenterContext.push(volumeControlComp)
             }
+            Accessible.name: Translation.tr("Volume mixer")
             contentItem: Item {
                 anchors.centerIn: parent
                 Row {

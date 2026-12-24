@@ -91,6 +91,7 @@ Item {
     // We use it only for the logic and draw stuff manually
     TabBar {
         id: tabBar
+        Accessible.ignored: true
         z: -1
         focusPolicy: Qt.NoFocus
         background: null
@@ -98,6 +99,7 @@ Item {
             // This is to fool the TabBar that it has tabs so it does the indices properly
             model: root.tabButtonList.length
             delegate: TabButton {
+                Accessible.ignored: true
                 focusPolicy: Qt.NoFocus
                 background: null
             }

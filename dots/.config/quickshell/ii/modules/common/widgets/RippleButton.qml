@@ -14,7 +14,8 @@ Button {
     property string buttonText
 
     property string tipText // The tooltip writes it: it is the name of the ones that only have an icon
-    Accessible.name: root.buttonText || root.text || root.tipText
+    // Those that are only a text do not always say it in `buttonText`
+    Accessible.name: root.buttonText || root.text || root.tipText || (root.contentItem instanceof MaterialSymbol ? "" : root.contentItem?.text ?? "")
     Accessible.checkable: root.checkable || root.toggled
     Accessible.checked: root.checked || root.toggled
     property bool pointingHandCursor: true

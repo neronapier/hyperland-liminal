@@ -243,6 +243,7 @@ Rectangle {
 
     component CategoryOpenButton: SmallGridButton {
         id: categoryOpenButton
+        Accessible.name: root.aggregatedCategory.name
         property AggregatedAppCategoryModel aggregatedCategory
 
         onClicked: root.openCategoryFolder()
@@ -276,6 +277,7 @@ Rectangle {
 
     component SmallGridAppButton: SmallGridButton {
         id: smallGridAppButton
+        Accessible.name: smallGridAppButton.desktopEntry.name
         property DesktopEntry desktopEntry
 
         property bool pinnedStart: LauncherApps.isPinned(smallGridAppButton.desktopEntry.id);

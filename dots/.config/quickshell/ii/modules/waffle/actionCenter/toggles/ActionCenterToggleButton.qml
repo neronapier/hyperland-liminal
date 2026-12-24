@@ -55,6 +55,8 @@ ColumnLayout {
                 topRightRadius: root.hasMenu ? 0 : Looks.radius.medium
                 bottomRightRadius: root.hasMenu ? 0 : Looks.radius.medium
                 iconName: root.icon
+                Accessible.name: root.name
+                Accessible.description: root.statusText
                 onClicked: root.mainAction && root.mainAction()
             }
             FadeLoader {
@@ -67,6 +69,7 @@ ColumnLayout {
                     topRightRadius: Looks.radius.medium
                     bottomRightRadius: Looks.radius.medium
                     iconName: "chevron-right"
+                    Accessible.name: `${root.name}: ${Translation.tr("Options")}`
                     onClicked: {
                         ActionCenterContext.stackView.push(root.menu)
                     }

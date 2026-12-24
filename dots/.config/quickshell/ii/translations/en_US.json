@@ -1208,6 +1208,8 @@
   "Orca says what has the focus and what is written. It is not included: about 30 MB are downloaded.": "Orca says what has the focus and what is written. It is not included: about 30 MB are downloaded.",
   "Sticky keys": "Sticky keys",
   "Shift, Ctrl and Alt wait for the next key, without holding them. Twice in a row, they stay until pressed again.": "Shift, Ctrl and Alt wait for the next key, without holding them. Twice in a row, they stay until pressed again.",
+  "Left panel": "Left panel",
+  "Right panel": "Right panel",
   "Reduce motion": "Reduce motion",
   "About this computer": "About this computer",
   "version hardware processor memory report": "version hardware processor memory report",

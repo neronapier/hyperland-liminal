@@ -43,6 +43,7 @@ SettingPage {
     Process {
         id: install
         property real percent: 0
+        property bool asked: false
         property string error: ""
         command: ["liminal", "apps", "install", "orca"]
         onStarted: {
@@ -145,7 +146,10 @@ SettingPage {
         section: "reader"
         title: Translation.tr("Screen reader")
         SettingSwitch {
+            id: readerSwitch
             visible: root.reader.installed
+            // The button that had the keyboard is gone.
+            onVisibleChanged: if (visible && install.asked) takeFocus()
             icon: "record_voice_over"
             title: Translation.tr("Read the screen aloud")
             subtitle: Translation.tr("Also with Ctrl + Super + Enter")
@@ -171,7 +175,10 @@ SettingPage {
                 visible: !install.running
                 primary: true
                 buttonText: Translation.tr("Install")
-                onClicked: install.running = true
+                onClicked: {
+                    install.asked = true;
+                    install.running = true;
+                }
             }
         }
     }

@@ -12,6 +12,7 @@ import Quickshell.Io
 
 WSessionScreenTextButton {
     id: root
+    Accessible.name: Translation.tr("Power")
     implicitWidth: 40
     implicitHeight: 40
     focusRingRadius: Looks.radius.large

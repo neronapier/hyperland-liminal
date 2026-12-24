@@ -1508,6 +1508,8 @@
   "Orca says what has the focus and what is written. It is not included: about 30 MB are downloaded.": "Orca dice en qué estás y lo que escribes. No viene incluido: se descargan unos 30 MB.",
   "Sticky keys": "Teclas especiales",
   "Shift, Ctrl and Alt wait for the next key, without holding them. Twice in a row, they stay until pressed again.": "Mayús, Ctrl y Alt esperan a la tecla siguiente, sin mantenerlas. Dos veces seguidas, se quedan hasta que las pulses otra vez.",
+  "Left panel": "Panel izquierdo",
+  "Right panel": "Panel derecho",
   "Reduce motion": "Reducir el movimiento",
   "About this computer": "Acerca de este equipo",
   "version hardware processor memory report": "versión hardware procesador memoria informe",

@@ -9,6 +9,8 @@ RippleButton {
     id: root
     property var keyData
     property string key: keyData.label
+    Accessible.name: root.key || Translation.tr("Space")
+    Accessible.ignored: root.shape === "empty"
     property string type: keyData.keytype
     property var keycode: keyData.keycode
     property string shape: keyData.shape

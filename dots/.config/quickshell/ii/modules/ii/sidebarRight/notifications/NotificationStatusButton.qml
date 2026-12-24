@@ -6,7 +6,6 @@ import QtQuick.Layouts
 GroupButton {
     id: button
     property string buttonIcon: ""
-    property string buttonText: ""
 
     baseHeight: 36
     baseWidth: content.implicitWidth + 46
