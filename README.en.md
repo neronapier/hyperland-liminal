@@ -14,7 +14,7 @@ Website: <https://liminal.mi-aula.com> · [Español](README.md) (the full docume
 
 **There is no published ISO image yet.** When there is one, it will be on the [website](https://liminal.mi-aula.com/#descarga) with its SHA-256.
 
-It needs an x86_64 computer with UEFI, 4 GiB of memory, 20 GiB of disk (40 is better) and Secure Boot turned off to install; it can be [turned on](docs/liminal-os.md#arranque-seguro) afterwards. Testing has been done in virtual machines. **Still untested on physical computers:** NVIDIA cards, games, suspend, hibernation, Wi-Fi, Bluetooth, printers and scanners. Sharing the computer with Windows is not supported.
+It needs an x86_64 computer with UEFI, 4 GiB of memory, 20 GiB of disk (40 is better) and Secure Boot turned off or in “Setup Mode”: with the latter, the installer [turns it on with keys of your computer](docs/liminal-os.md#arranque-seguro). Testing has been done in virtual machines. **Still untested on physical computers:** NVIDIA cards, games, suspend, hibernation, Wi-Fi, Bluetooth, printers and scanners. Sharing the computer with Windows is not supported.
 
 ## Umbra on Arch
 

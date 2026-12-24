@@ -57,6 +57,7 @@ liminal-setup
 mkinitcpio-archiso
 syslinux
 arch-install-scripts
+sbctl
 btrfs-progs
 cryptsetup
 dosfstools

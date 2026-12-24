@@ -27,6 +27,7 @@ mod layout;
 mod luks;
 mod partition;
 mod probe;
+mod signing;
 mod sys;
 mod ui;
 
