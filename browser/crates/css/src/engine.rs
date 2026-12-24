@@ -258,6 +258,10 @@ impl Engine {
 
     /// Those that are inside the shadow tree of `host`: they only see what is in it.
     pub fn set_shadow_sheets(&mut self, host: NodeId, sheets: Vec<Arc<Stylesheet>>) {
+        let old = self.shadow_sheets.get(&host).map_or(&[][..], Vec::as_slice);
+        if old.len() == sheets.len() && old.iter().zip(&sheets).all(|(a, b)| Arc::ptr_eq(a, b)) {
+            return;
+        }
         if sheets.is_empty() {
             self.shadow_sheets.remove(&host);
         } else {

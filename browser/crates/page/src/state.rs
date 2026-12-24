@@ -233,6 +233,9 @@ pub struct State {
     shadow_hosts: HashSet<NodeId>,
     pub(crate) sheet_files: HashMap<String, Slot<Arc<Stylesheet>>>,
     pub(crate) sheets_changed: bool,
+    /// Sheets with a `media` attribute: the one that arrived, the attribute and the result, always the same one so
+    /// that the rules are not made again.
+    limited: Vec<(Arc<Stylesheet>, String, Arc<Stylesheet>)>,
     /// Those of `new CSSStyleSheet()`, and who uses which.
     pub(crate) made_sheets: Vec<Arc<Stylesheet>>,
     pub(crate) adopted: Vec<(Option<NodeId>, Vec<u64>)>,
@@ -339,6 +342,7 @@ impl State {
             shadow_hosts: HashSet::new(),
             sheet_files: HashMap::new(),
             sheets_changed: true,
+            limited: vec![],
             made_sheets: vec![],
             adopted: vec![],
             shown: Shown::default(),
@@ -752,17 +756,26 @@ impl State {
             return None;
         }
         self.sheets_changed = true;
+        // Some libraries make the element again with the same text each time they draw.
+        let same = self
+            .sheets
+            .iter()
+            .find(|s| s.key.is_none() && s.mark == mark)
+            .and_then(|s| s.own.clone());
+        let own = same.unwrap_or_else(|| {
+            Arc::new(Stylesheet::parse_from(
+                &text,
+                lb_css::Origin::Author,
+                None,
+                self.doc.quirks == lb_dom::QuirksMode::Quirks,
+            ))
+        });
         Some(Sheet {
             node: n,
             host: None,
             mark,
             key: None,
-            own: Some(Arc::new(Stylesheet::parse_from(
-                &text,
-                lb_css::Origin::Author,
-                None,
-                self.doc.quirks == lb_dom::QuirksMode::Quirks,
-            ))),
+            own: Some(own),
         })
     }
 
@@ -909,7 +922,7 @@ impl State {
             Option<NodeId>,
             Option<String>,
             Option<Arc<Stylesheet>>,
-            Option<MediaList>,
+            Option<String>,
         );
         let roots: Vec<Root> = self
             .sheets
@@ -920,11 +933,12 @@ impl State {
                     s.host,
                     s.key.clone(),
                     s.own.clone(),
-                    media.map(MediaList::parse),
+                    media.map(str::to_string),
                 )
             })
             .collect();
         let mut left = MAX_IMPORTS;
+        let before = std::mem::take(&mut self.limited);
         let mut out = vec![];
         for (host, key, own, media) in roots {
             let file = || {
@@ -936,8 +950,18 @@ impl State {
             let sheet = own.or_else(file);
             let Some(sheet) = sheet else { continue };
             let mut sheet = self.with_imports(sheet, &mut key.into_iter().collect(), &mut left);
-            if media.is_some() {
-                Arc::make_mut(&mut sheet).media = media;
+            if let Some(media) = media {
+                let known = before
+                    .iter()
+                    .find(|(s, m, _)| Arc::ptr_eq(s, &sheet) && *m == media)
+                    .map(|(_, _, limited)| limited.clone());
+                let limited = known.unwrap_or_else(|| {
+                    let mut limited = Stylesheet::clone(&sheet);
+                    limited.media = Some(MediaList::parse(&media));
+                    Arc::new(limited)
+                });
+                self.limited.push((sheet, media, limited.clone()));
+                sheet = limited;
             }
             out.push((host, sheet));
         }
