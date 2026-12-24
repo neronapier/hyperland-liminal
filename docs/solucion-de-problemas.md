@@ -125,7 +125,9 @@ Otros casos:
 - **No hay imagen al encender** después de guardar las claves: restablece los ajustes de la placa, con su opción de fábrica o quitándole la pila, y deja Secure Boot desactivado.
 - **La placa no guarda las claves**: tiene que estar en modo de configuración («Setup Mode»). Algunas piden además una contraseña de administrador o elegir «Custom» en lugar de «Standard».
 - **Actualizar la placa borra las claves** en algunos modelos: desactiva Secure Boot, repite los pasos de la página y actívalo.
-- **El USB de instalación no arranca**: no está firmado. Desactiva Secure Boot mientras lo usas.
+- **El USB de instalación no arranca**: no está firmado. Desactiva Secure Boot mientras lo usas, o pon la placa en «Setup Mode» si vas a instalar con arranque seguro.
+- **El instalador no ofrece el arranque seguro**: la placa no está esperando claves. Elige en ella «Setup Mode» y vuelve a arrancar el USB. Borrar solo una parte de las claves no basta: tiene que quitarse la «Platform Key» (PK).
+- **«La placa no ha guardado las claves»** al instalar: Liminal OS está instalado y firmado. Deja Secure Boot desactivado, arranca y repite «Guardar las claves» en **Configuración › Firmware**. Si vuelve a fallar, restablece los ajustes de la placa o actualiza su firmware.
 
 Desde una terminal:
 
@@ -142,8 +144,7 @@ Mira con `lsblk -f` cuál es la partición de arranque (`vfat`) y cuál la del s
 sudo cryptsetup open /dev/nvme0n1p2 raiz          # solo si el disco está cifrado; después usa /dev/mapper/raiz
 sudo mount -o subvol=@ /dev/nvme0n1p2 /mnt
 sudo mount /dev/nvme0n1p1 /mnt/boot
-sudo arch-chroot /mnt mkinitcpio -P               # rehace las imágenes de inicio y las firma
-sudo arch-chroot /mnt liminal root-secure seal
+sudo arch-chroot /mnt liminal root-secure again   # rehace lo que haya cambiado y lo firma todo
 sudo umount -R /mnt
 ```
 

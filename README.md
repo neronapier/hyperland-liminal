@@ -22,7 +22,7 @@ Web: <https://liminal.mi-aula.com> · [Guía de Liminal OS](docs/liminal-os.md) 
 
 **Todavía no hay una imagen ISO publicada.** Cuando la haya estará en la [web](https://liminal.mi-aula.com/#descarga), con su suma SHA-256. Mientras tanto se puede [construir](docs/liminal-os.md#construir-la-imagen).
 
-Pide un equipo x86_64 con UEFI, 4 GiB de memoria, 20 GiB de disco (mejor 40) y Secure Boot desactivado para instalar; después se puede [activar](docs/liminal-os.md#arranque-seguro).
+Pide un equipo x86_64 con UEFI, 4 GiB de memoria, 20 GiB de disco (mejor 40) y Secure Boot desactivado o en «Setup Mode»: así, el instalador lo [activa con claves de tu equipo](docs/liminal-os.md#arranque-seguro).
 
 Las pruebas se han hecho en máquinas virtuales. **Faltan por probar en equipos físicos** las tarjetas NVIDIA, los juegos, la suspensión, la hibernación, el Wi-Fi, el Bluetooth, las impresoras y los escáneres. Compartir el equipo con Windows no tiene soporte. [Límites conocidos](docs/liminal-os.md#límites-conocidos).
 
