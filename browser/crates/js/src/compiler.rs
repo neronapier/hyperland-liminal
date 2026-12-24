@@ -178,6 +178,7 @@ pub fn compile(cx: &mut Cx, f: &Rc<FuncProto>) -> P<Rc<Code>> {
             lines: c.lines,
             regs: c.max as u16 + 1,
             vars,
+            params: func.params.len() as u16,
             made: Default::default(),
             born: Default::default(),
             easy: !keeps_args && !matches!(func.kind, FuncKind::Ctor | FuncKind::DerivedCtor),
