@@ -1,11 +1,11 @@
 //! The text of strings: Latin-1 when every unit fits, UTF-16 otherwise. Never the other way round, so two
 //! texts of different width are always different.
-use std::rc::Rc;
+use crate::small::{Bytes, Shared};
 
 #[derive(Clone, Debug)]
 pub enum Text {
-    L(Rc<[u8]>),
-    U(Rc<[u16]>),
+    L(Bytes),
+    U(Shared<u16>),
 }
 
 impl Text {
@@ -14,6 +14,13 @@ impl Text {
             Text::L(u.iter().map(|&c| c as u8).collect())
         } else {
             Text::U(u.into())
+        }
+    }
+    /// Bytes outside, its part of them if others have them too.
+    pub fn outside(&self) -> usize {
+        match self {
+            Text::L(s) => s.outside(),
+            Text::U(s) => s.outside(),
         }
     }
     pub fn len(&self) -> usize {
@@ -64,7 +71,8 @@ impl Text {
         let b = b.min(self.len());
         let a = a.min(b);
         match self {
-            Text::L(s) => Text::L(s[a..b].into()),
+            Text::L(s) => Text::L(s.part(a, b)),
+            Text::U(s) if s[a..b].iter().any(|&c| c > 255) => Text::U(s.part(a, b)),
             Text::U(s) => Text::from_units(&s[a..b]),
         }
     }
@@ -79,12 +87,42 @@ impl Text {
             let first = *n.first()?;
             let last = h.len().checked_sub(n.len())?;
             let mut i = from;
+            // What failed comparisons have cost. Nearly always, nothing.
+            let mut lost = 0;
             while i <= last {
                 i += h[i..=last].iter().position(|&c| c == first)?;
-                if h[i..i + n.len()] == *n {
+                let same = h[i..].iter().zip(n).take_while(|(a, b)| a == b).count();
+                if same == n.len() {
                     return Some(i);
                 }
+                lost += same;
+                if lost > 4 * (i - from) + 1000 {
+                    return find_slow(h, n, i);
+                }
                 i += 1;
+            }
+            None
+        }
+        /// The algorithm of Knuth, Morris and Pratt, for texts that nearly match everywhere.
+        fn find_slow<T: PartialEq + Copy>(h: &[T], n: &[T], from: usize) -> Option<usize> {
+            let mut back = vec![0usize; n.len()];
+            let mut k = 0;
+            for i in 1..n.len() {
+                while k > 0 && n[i] != n[k] {
+                    k = back[k - 1];
+                }
+                k += (n[i] == n[k]) as usize;
+                back[i] = k;
+            }
+            k = 0;
+            for (i, &c) in h.iter().enumerate().skip(from) {
+                while k > 0 && c != n[k] {
+                    k = back[k - 1];
+                }
+                k += (c == n[k]) as usize;
+                if k == n.len() {
+                    return Some(i + 1 - k);
+                }
             }
             None
         }
@@ -202,6 +240,7 @@ impl Builder {
     }
     pub fn finish(self) -> Text {
         match self.units {
+            Some(w) if w.iter().any(|&c| c > 255) => Text::U(w.into()),
             Some(w) => Text::from_units(&w),
             None => Text::L(self.bytes.into()),
         }
@@ -242,8 +281,8 @@ pub(crate) fn push_code_point(out: &mut Vec<u16>, c: u32) {
 impl PartialEq for Text {
     fn eq(&self, o: &Text) -> bool {
         match (self, o) {
-            (Text::L(a), Text::L(b)) => a == b,
-            (Text::U(a), Text::U(b)) => a == b,
+            (Text::L(a), Text::L(b)) => a[..] == b[..],
+            (Text::U(a), Text::U(b)) => a[..] == b[..],
             _ => false,
         }
     }
@@ -257,8 +296,8 @@ impl PartialOrd for Text {
 impl Ord for Text {
     fn cmp(&self, o: &Text) -> std::cmp::Ordering {
         match (self, o) {
-            (Text::L(a), Text::L(b)) => a.cmp(b),
-            (Text::U(a), Text::U(b)) => a.cmp(b),
+            (Text::L(a), Text::L(b)) => a[..].cmp(&b[..]),
+            (Text::U(a), Text::U(b)) => a[..].cmp(&b[..]),
             _ => self.units().cmp(o.units()),
         }
     }

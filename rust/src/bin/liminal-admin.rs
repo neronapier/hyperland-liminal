@@ -50,6 +50,7 @@ fn main() {
         ["disk-recovery"] => disk::recovery(),
         ["hibernation", "on"] => hibernation::on(),
         ["hibernation", "off"] => hibernation::off(),
+        ["secure-boot", what @ ("prepare" | "enroll" | "off")] => secure_boot(what),
         ["games", ref what @ ..] => games::run(what),
         ["add-user", account, name, kind @ ("admin" | "standard")] => add_user(account, name, kind == "admin"),
         ["remove-user", account, what @ ("keep" | "files")] => account::remove(account, what == "files"),
@@ -200,6 +201,13 @@ fn lid(action: &str) -> Result<(), String> {
     // With an external screen the default is still to do nothing.
     write(LID, &format!("[Login]\nHandleLidSwitch={action}\nHandleLidSwitchExternalPower={action}\n"))?;
     run("/usr/bin/systemctl", &["reload", "systemd-logind.service"])
+}
+
+/// The keys and the signatures of what starts the computer. `liminal` does it, which is also who signs after each update.
+fn secure_boot(what: &str) -> Result<(), String> {
+    run("/usr/bin/liminal", &["root-secure", what])
+        // What it says before the last line are details, and the window only wants the reason.
+        .map_err(|e| e.lines().last().unwrap_or_default().rsplit("liminal: ").next().unwrap_or_default().to_owned())
 }
 
 /// Leaves the installed version of each package, to be able to repair it, and removes the rest.

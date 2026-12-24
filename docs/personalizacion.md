@@ -48,6 +48,7 @@ En esos doce idiomas sigue en inglés:
 - los permisos de administrador;
 - la descripción de los programas propios en otros menús (el nombre sí está traducido);
 - la búsqueda de emojis y los nombres de las ciudades;
+- el apartado «Arranque seguro» y sus avisos;
 - los mensajes de `liminal` en la terminal que no son errores.
 
 Para corregir o añadir textos, mira `dots/.config/quickshell/ii/translations/tools/README.md`.

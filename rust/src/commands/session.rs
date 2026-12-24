@@ -114,6 +114,9 @@ fn end(how: &str) -> Res<i32> {
     if !apps::safe() {
         return Ok(1);
     }
+    if closing && !apps::startable() {
+        return Ok(1);
+    }
     if closing {
         close_windows();
     }

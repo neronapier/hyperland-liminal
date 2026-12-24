@@ -1,0 +1,14 @@
+# Con el arranque seguro activado, los programas que trae cada paquete llegan sin firmar. Sin él, no hace nada.
+[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Target = usr/share/limine/BOOTX64.EFI
+Target = usr/bin/grub-install
+Target = usr/lib/systemd/boot/efi/*
+Target = usr/lib/fwupd/efi/*
+
+[Action]
+Description = Signing the boot loader...
+When = PostTransaction
+Exec = /usr/bin/liminal root-secure seal

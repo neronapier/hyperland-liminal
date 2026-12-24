@@ -81,7 +81,7 @@ impl Cx {
         );
         self.init_legacy(c);
         // To know later whether somebody has changed it.
-        let slots = self.o(p).slots.clone();
+        let slots = self.o(p).slots.to_vec();
         let snapshot = self.new_array(slots);
         self.set_intr(Intr::RegExpSnapshot, snapshot);
     }
@@ -213,7 +213,7 @@ impl Cx {
             return false;
         }
         let snapshot = self.o(self.intr(Intr::RegExpSnapshot));
-        matches!(&snapshot.elems, Elems::Dense(v) if *v == self.o(p).slots)
+        matches!(&snapshot.elems, Elems::Dense(v) if v[..] == self.o(p).slots[..])
     }
     pub(crate) fn regexp_iter_next(&mut self, a: &Args) -> JsResult {
         let o = match a.this.as_object() {

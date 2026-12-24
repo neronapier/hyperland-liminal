@@ -43,6 +43,7 @@ pub enum Kind {
     Disposer(Box<Disposer>),
     RawJson,
     Intl(Box<crate::builtins::intl::Data>),
+    Temporal(Box<crate::builtins::Temporal>),
     Host(Box<HostObject>),
 }
 
@@ -54,8 +55,24 @@ pub struct Closure {
     /// For a class: the function that defines the fields of each instance.
     pub fields: Option<Object>,
 }
+/// What the interpreter does by itself, in the usual cases, instead of calling a native function.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Quick {
+    No,
+    CharCodeAt,
+    CharAt,
+    FromCharCode,
+    Push,
+    Floor,
+    Abs,
+    Max,
+    Min,
+    IsArray,
+    HasOwn,
+}
 pub struct Native {
     pub f: NativeFn,
+    pub quick: Quick,
     pub rust: Option<RustFn>,
     pub captures: Vec<Value>,
     pub realm: RealmId,
@@ -82,6 +99,8 @@ pub struct RegExpData {
 #[derive(Default)]
 pub struct MapData {
     pub entries: Vec<(Value, Value)>,
+    /// Every entry before this one is a hole.
+    pub first: usize,
     /// From the normalised key: strings by their interned form, numbers by value.
     pub index: FxMap<Value, u32>,
 }
@@ -106,11 +125,15 @@ impl MapData {
             return false;
         };
         self.entries[i as usize] = (Value::HOLE, Value::UNDEFINED);
+        while self.entries.get(self.first).is_some_and(|e| e.0.is_hole()) {
+            self.first += 1;
+        }
         true
     }
     pub fn clear(&mut self) {
         self.index.clear();
-        self.entries.fill((Value::HOLE, Value::UNDEFINED));
+        self.entries[self.first..].fill((Value::HOLE, Value::UNDEFINED));
+        self.first = self.entries.len();
     }
 }
 pub struct Finalizer {
@@ -423,6 +446,7 @@ impl Kind {
             Kind::ForIn(f) => 96 + f.keys.capacity() * 8 + f.seen.capacity() * 10,
             Kind::Iter(_) => 48,
             Kind::Intl(_) => 256,
+            Kind::Temporal(_) => 96,
             Kind::Helper(_) => 128,
             Kind::Disposer(d) => 32 + d.stack.capacity() * 24,
             Kind::Host(h) => 24 + h.data.heap_size(),

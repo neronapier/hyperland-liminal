@@ -13,9 +13,12 @@ pub mod promise;
 mod reflect;
 mod regexp;
 mod string;
+mod temporal;
 pub mod typed;
 mod views;
 mod zone;
+
+pub(crate) use temporal::Temporal;
 
 use crate::atoms::{atom, sym};
 use crate::cx::*;
@@ -61,6 +64,7 @@ impl Cx {
         self.r_mut().shapes[4] = self.heap.extend_shape(s, PropKey::Str(atom::done), WEC);
         let n = Native {
             f: nothing,
+            quick: Quick::No,
             rust: None,
             captures: vec![],
             realm: self.realm,
@@ -88,6 +92,8 @@ impl Cx {
         self.init_json();
         self.init_date();
         self.init_intl();
+        self.init_temporal();
+        self.mark_quick();
     }
     pub(crate) fn r_mut(&mut self) -> &mut Realm {
         &mut self.realms[self.realm.0 as usize]
@@ -107,10 +113,51 @@ impl Cx {
         let s = self.heap.intern(name);
         (self.key_of_str(s), s.into())
     }
+    /// Marks the functions that the interpreter knows how to do by itself.
+    fn mark_quick(&mut self) {
+        // What is found in them is remembered from the first moment, before any object inherits from them.
+        use Intr::{BigIntProto, BooleanProto, NumberProto, StringProto, SymbolProto};
+        for p in [
+            StringProto,
+            NumberProto,
+            BooleanProto,
+            SymbolProto,
+            BigIntProto,
+        ] {
+            let p = self.intr(p);
+            self.om(p).flags |= IS_PROTO;
+        }
+        for (path, q) in [
+            ("String.prototype.charCodeAt", Quick::CharCodeAt),
+            ("String.prototype.charAt", Quick::CharAt),
+            ("String.fromCharCode", Quick::FromCharCode),
+            ("Array.prototype.push", Quick::Push),
+            ("Array.isArray", Quick::IsArray),
+            ("Math.floor", Quick::Floor),
+            ("Math.abs", Quick::Abs),
+            ("Math.max", Quick::Max),
+            ("Math.min", Quick::Min),
+            ("Object.prototype.hasOwnProperty", Quick::HasOwn),
+        ] {
+            let mut at = Some(self.r().global);
+            for name in path.split('.') {
+                let k = self.key(name);
+                at = at
+                    .and_then(|o| self.find(o, k).map(|(l, _)| self.load(o, l)))
+                    .and_then(|v| v.as_object());
+            }
+            if let Some(f) = at
+                && let Kind::Native(n) = &mut self.om(f).kind
+            {
+                n.quick = q;
+            }
+        }
+    }
     pub(crate) fn native(&mut self, name: Value, len: u32, f: NativeFn, flags: u16) -> Object {
         let proto = self.intr(Intr::FunctionProto);
         let n = Native {
             f,
+            quick: Quick::No,
             rust: None,
             captures: vec![],
             realm: self.realm,

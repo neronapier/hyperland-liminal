@@ -340,6 +340,8 @@ SettingPage {
         }
     }
 
+    SecureBootGroup { bitlocker: root.info?.bitlocker ?? false }
+
     SettingGroup {
         section: "privacy"
         visible: root.info?.installed ?? false

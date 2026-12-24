@@ -34,13 +34,13 @@ impl Cx {
         let ast = ast.map_err(|e| self.syntax_throw(&e, src))?;
         self.heap.bytes += ast.size();
         Ok(Rc::new(FuncProto {
+            is_async: false,
             code: OnceCell::new(),
             info: Rc::new(FuncInfo {
                 ast: Rc::new(ast),
                 index: 0,
                 name: None,
                 module,
-                is_async: false,
                 mark: Cell::new(0),
             }),
         }))

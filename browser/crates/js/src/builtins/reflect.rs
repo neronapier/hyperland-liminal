@@ -54,8 +54,7 @@ impl Cx {
                 ("ownKeys", 1, |cx, a| {
                     let o = target(cx, a)?;
                     let keys = cx.own_keys(o)?;
-                    let keys = keys.into_iter().map(|k| cx.key_value(k)).collect();
-                    Ok(cx.new_array(keys).into())
+                    cx.keys_array(keys)
                 }),
                 ("preventExtensions", 1, |cx, a| {
                     let o = target(cx, a)?;
