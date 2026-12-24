@@ -22,7 +22,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
-      - run: sudo apt-get install -y --no-install-recommends libdbus-1-dev libcrypt-dev shared-mime-info
+      # Sin cryptsetup y bsdtar, las pruebas del cifrado y de los comprimidos se saltan sin avisar
+      - run: sudo apt-get install -y --no-install-recommends libdbus-1-dev libcrypt-dev shared-mime-info cryptsetup-bin libarchive-tools
+      - run: sudo ln -sf /usr/sbin/cryptsetup /usr/bin/cryptsetup # Donde lo tiene Arch
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
@@ -35,7 +37,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
-      - run: sudo apt-get install -y --no-install-recommends libxkbcommon-dev xkb-data
+      - run: sudo apt-get install -y --no-install-recommends libxkbcommon-dev xkb-data cryptsetup-bin
+      - run: sudo ln -sf /usr/sbin/cryptsetup /usr/bin/cryptsetup # Donde lo tiene Arch
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
