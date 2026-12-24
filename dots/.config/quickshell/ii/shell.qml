@@ -32,6 +32,7 @@ ShellRoot {
         Wallpapers.load()
         Updates.load()
         AutoRotation.load()
+        NvidiaCard.load()
     }
 
 

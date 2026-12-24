@@ -175,7 +175,7 @@ fn date(seconds: i64) -> String {
 }
 
 /// What this computer calls its things: (what, what is written instead).
-type Private = Vec<(String, &'static str)>;
+pub(super) type Private = Vec<(String, &'static str)>;
 
 const USER: &str = "[usuario]";
 const HOST: &str = "[equipo]";
@@ -202,13 +202,17 @@ const USUAL: [&str; 15] = [
     "esp",
 ];
 
-fn private() -> Private {
+pub(super) fn private() -> Private {
     let mut out: Private = vec![];
     let accounts = fs::read_to_string("/etc/passwd").unwrap_or_default();
     for l in accounts.lines() {
         let f: Vec<&str> = l.split(':').collect();
         let [account, _, uid, _, name, ..] = f[..] else { continue };
         if !uid.parse::<u32>().is_ok_and(|u| (1000..60_000).contains(&u)) {
+            continue;
+        }
+        // That of the USB stick has the name of the system, and it is nobody.
+        if account == "liminal" {
             continue;
         }
         out.push((account.to_owned(), USER));
@@ -279,7 +283,7 @@ fn networks() -> Vec<String> {
 }
 
 /// Takes out of the text what is known to be private, and what looks like it.
-fn clean(text: &str, private: &Private) -> String {
+pub(super) fn clean(text: &str, private: &Private) -> String {
     let mut text = shapes(text);
     let mut words: Vec<&(String, &str)> =
         private.iter().filter(|(w, _)| w.trim().chars().count() > 1 && !w.starts_with('[')).collect();
@@ -332,18 +336,39 @@ fn shapes(text: &str) -> String {
             .replace_all(&text, "$1'[wifi]'")
             .into_owned();
     text = re(r"(?i)\b(serial(?:\s?number|\s?no\.?)?|s/n)(\s*[=:]\s*)[^\s,;]+").replace_all(&text, "$1$2[serie]").into_owned();
+    // The names that disks give themselves carry their serial number inside.
+    text = re(r"(?i)\bnqn\.\S+").replace_all(&text, "nqn.[serie]").into_owned();
+    text = re(r"(?i)\b(wwn-0x|wwn-|eui\.|naa\.)[0-9a-f]{8,}").replace_all(&text, "$1[serie]").into_owned();
+    text = re(r"(/dev/disk/by-(?:id|label|partlabel)/)[^\s'\x22»),]+").replace_all(&text, "$1[serie]").into_owned();
+    text = re(r"(?i)\b(imei|imsi|iccid|meid)(\s*[:=]?\s*)\d[\d -]{8,}").replace_all(&text, "$1$2[serie]").into_owned();
+    // Those that people give to their disks, and to their telephones and headphones: «iPhone de Rosa», «Rosa's iPhone».
+    text = re(r#"(?i)\b((?:part)?label(?:=|:\s*|\s+))("[^"\n]*"|'[^'\n]*'|\S+)( devid)"#)
+        .replace_all(&text, "$1[aparato]$3")
+        .into_owned();
+    text = re(r#"(?i)\b((?:part)?label=)("[^"\n]*"|'[^'\n]*'|[^\s,;]+)"#).replace_all(&text, "$1[aparato]").into_owned();
+    text = re(r"((?:\bProduct|\binput|\bManufacturer): [^\n]*?\b(?:de|of|von|di) )\p{Lu}[\p{L}’'-]+")
+        .replace_all(&text, "$1[usuario]")
+        .into_owned();
+    text = re(r"((?:\bProduct|\binput|\bManufacturer): )\p{Lu}\p{L}+(['’]s )").replace_all(&text, "$1[usuario]$2").into_owned();
+    // The folders again, as systemd writes them in the names of its units.
+    text = re(r"\b(home|run-media|media|mnt)-[^\s/'\x22»]+\.(mount|automount|swap|device)\b")
+        .replace_all(&text, "$1-[…].$2")
+        .into_owned();
+    text = re(r"\b(dev-disk-by)[^\s/'\x22»]+\.(device|swap)\b").replace_all(&text, "$1-[…].$2").into_owned();
     text = re(r"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b").replace_all(&text, "[id]").into_owned();
     text = re(r"(?i)\b(?:[0-9a-f]{2}[:_-]){5,19}[0-9a-f]{2}\b").replace_all(&text, "[mac]").into_owned();
     // Older ways of writing it: bluetooth «dev_AA_…» and the names of some network cards.
     text = re(r"(?i)(dev_)(?:[0-9a-f]{2}_){5}[0-9a-f]{2}").replace_all(&text, "$1[mac]").into_owned();
     text = re(r"\b(en|wl|ww)x[0-9a-f]{12}\b").replace_all(&text, "$1x[mac]").into_owned();
+    text = re(r"(?i)\b((?:mac|addr|address)\b\s*[:=]?\s*)[0-9a-f]{12}\b").replace_all(&text, "$1[mac]").into_owned();
     text = re(r"\b\d{1,3}(?:\.\d{1,3}){3}\b").replace_all(&text, ip4).into_owned();
     text = re(r"(?i)(^|[^\w:])([0-9a-f]*:[0-9a-f:]*:[0-9a-f:.]*)(\w?)").replace_all(&text, ip6).into_owned();
     text = re(r"(?i)\b[\w-]+\.(local|lan|home|internal)\b").replace_all(&text, "[equipo].$1").into_owned();
     // Identifiers and keys: long, and with letters and numbers mixed.
     text = re(r"[A-Za-z0-9_+-]{24,}={0,2}").replace_all(&text, long).into_owned();
     // The names of the folders and files of each one say a lot. Those of settings are needed, and are always the same.
-    text = re(r"(/home/|/run/media/|/media/)([^/\s:'\x22»)]+)((?:/[^\s:'\x22»),]*)?)").replace_all(&text, folder).into_owned();
+    text =
+        re(r"(/home/|/run/media/|/media/|/mnt/)([^/\s:'\x22»)]+)((?:/[^\s:'\x22»),]*)?)").replace_all(&text, folder).into_owned();
     text
 }
 
@@ -391,12 +416,17 @@ fn folder(c: &Captures) -> String {
 }
 
 fn save(_: Args) -> Res<i32> {
+    store(say("Informe de errores", "Error report"))
+}
+
+/// What arrives through the standard input, in a file of its own in Documents.
+pub(super) fn store(title: &str) -> Res<i32> {
     let text = stdin_text()?;
     if text.trim().is_empty() {
         return Err("el informe está vacío".into());
     }
     let folder = output("xdg-user-dir", &["DOCUMENTS"]).map(PathBuf::from).filter(|d| d.is_absolute()).unwrap_or_else(home);
-    let name = format!("{} {}", say("Informe de errores", "Error report"), now("%Y-%m-%d %H.%M"));
+    let name = format!("{title} {}", now("%Y-%m-%d %H.%M"));
     let free = |n: u32| folder.join(if n == 1 { format!("{name}.txt") } else { format!("{name} ({n}).txt") });
     let file = (1..1000).map(free).find(|f| !f.exists()).ok_or("ya hay demasiados informes en esa carpeta")?;
     write(&file, text)?;
@@ -459,6 +489,9 @@ psk=clave-ficticia password: "otra clave ficticia" {"api_key":"zzz-yyy"} Authori
 failed to open /home/gonzales/Documentos/divorcio.odt: no, /home/gonzales/.config/hypr/hyprland.lua:3, /run/media/gonzales/FOTOS
 https://gonzales:clave-ficticia@servidor.lan/x y https://a.example/b?correo=x&t=1 gonzales.alberto2026@gmail.com
 root=UUID=57d7aaaa-0001-4000-8000-0123456789ab machine 0123456789abcdef0123456789abcdef dev_AA_BB_CC_DD_EE_FF enx001122334455
+nvme nvme0: qid 0, subnqn nqn.2014.08.org.nvmexpress:144d144dS6FICT0W999 /dev/disk/by-id/ata-Prueba_S7FICT111-part1 wwn-0x5002538fa1b2c3d4 eui.0025388b01b2c3d4
+BTRFS: device label VACACIONES devid 1 LABEL="Boda 2026" PARTLABEL=Nominas x home-rosa-Nominas.mount: Failed run-media-rosa-BODA.mount dev-disk-by\x2dlabel-BODA.device /mnt/nominas/a.ods
+usb 1-3: Product: iPhone de Rosa input: Rosa's Buds as /devices/virtual IMEI: 356938035643809 addr 3c846a112233
 ghp_abcdefghijklmnopqrstuvwxyz eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9 Ñuñez
 "#;
         let r = clean(log, &known());
@@ -491,6 +524,16 @@ ghp_abcdefghijklmnopqrstuvwxyz eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9 Ñuñez
             "001122",
             "ghp_",
             "eyj",
+            "s6fict",
+            "s7fict",
+            "5002538",
+            "0025388",
+            "vacaciones",
+            "boda",
+            "nominas",
+            "rosa",
+            "3569380",
+            "3c846a",
         ];
         for b in bad {
             assert!(!r.to_lowercase().contains(b), "{b}\n{r}");
@@ -506,6 +549,9 @@ ghp_abcdefghijklmnopqrstuvwxyz eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9 Ñuñez
             "freq=2412",
             ".config/hypr/hyprland.lua:3",
             "https://a.example/b",
+            "nvme0: qid 0",
+            "Product: iPhone de",
+            "mount: Failed",
         ] {
             assert!(r.contains(good), "{good}\n{r}");
         }
@@ -530,6 +576,10 @@ ghp_abcdefghijklmnopqrstuvwxyz eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9 Ñuñez
             "org.freedesktop.portal.Error.Failed::x std::string foo::bar",
             "libQt6WaylandEglClientHwIntegration.so.6",
             "analizar canal",
+            "usb 1-2: Product: USB Receiver",
+            "input: Logitech G Pro as /devices/pci0000:00/0000:00:14.0/usb1",
+            "home.mount: Failed with result 'exit-code'. boot.mount",
+            "error label not found; set label to x",
         ] {
             assert_eq!(clean(t, &vec![("ana".into(), USER), ("[x".into(), USER)]), t);
         }

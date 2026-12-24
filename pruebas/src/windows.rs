@@ -169,12 +169,14 @@ fn judge(s: &Stage, name: &str, walked: Res, p: &mut Program, bad: &mut Vec<Stri
 }
 
 pub fn desktop(s: &Stage) -> Res<Program> {
-    let mut p = s.open("escritorio", "shell.qml", &[])?;
-    let ready = until(40, || {
-        !p.alive()
-            || s.output("qs", &["-p", &s.home().join(".config/quickshell/ii/shell.qml").to_string_lossy(), "ipc", "show"])
-                .is_some_and(|t| t.contains("target session"))
-    });
+    desktop_in(s, "escritorio", &s.home().join(".config/quickshell/ii"))
+}
+/// The same, from another copy of the interface.
+pub fn desktop_in(s: &Stage, name: &str, dir: &Path) -> Res<Program> {
+    let shell = dir.join("shell.qml").display().to_string();
+    let mut p = s.open(name, &shell, &[])?;
+    let ready =
+        until(40, || !p.alive() || s.output("qs", &["-p", &shell, "ipc", "show"]).is_some_and(|t| t.contains("target session")));
     if ready { Ok(p) } else { Err("los paneles no han llegado a abrirse".into()) }
 }
 
@@ -208,6 +210,14 @@ fn all(look: Look, only: &[&str]) -> Res<Vec<String>> {
         let shown = until(25, || !p.alive() || s.windows().iter().any(|w| c.id.is_empty() || w.0 == c.id));
         let walked = if shown && p.alive() { (c.walk)(&s, &mut p) } else { Err("la ventana no ha salido".into()) };
         judge(&s, c.name, walked, &mut p, &mut bad);
+    }
+    if s.heard() {
+        for (name, walk) in consent::CASES.iter().filter(|c| wanted(c.0)) {
+            match walk(&s) {
+                Ok((mut p, walked)) => judge(&s, name, walked, &mut p, &mut bad),
+                Err(e) => bad.push(format!("[{}] {name}: {e}", look.name())),
+            }
+        }
     }
     // At the end, because it leaves the session locked and nothing else would be drawn.
     if wanted("escritorio") {

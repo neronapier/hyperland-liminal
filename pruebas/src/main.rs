@@ -1,5 +1,6 @@
 //! Tests of the interface. `rust/README.md` explains how to run them.
 mod access;
+mod consent;
 mod hyprland;
 mod installer;
 mod lint;

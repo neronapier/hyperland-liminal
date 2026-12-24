@@ -9,10 +9,15 @@ license=(GPL-3.0-only)
 provides=($_old)
 conflicts=($_old bibata-cursor-theme bibata-cursor-theme-bin)
 replaces=($_old)
+# «fuente» no se usa aquí: son los dibujos de los que el autor hace el cursor. La GPL pide ofrecerlos, y así van en el
+# .src.tar.gz que se publica con el paquete.
+noextract=("$pkgname-$pkgver-fuente.tar.gz")
 source=("$pkgname-$pkgver.tar.xz::$url/releases/download/v$pkgver/Bibata-Modern-Classic.tar.xz"
-        "LICENSE-$pkgver::https://raw.githubusercontent.com/ful1e5/Bibata_Cursor/v$pkgver/LICENSE")
+        "LICENSE-$pkgver::https://raw.githubusercontent.com/ful1e5/Bibata_Cursor/v$pkgver/LICENSE"
+        "$pkgname-$pkgver-fuente.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=(7d3495864e5bbef02f5e77de760b2905903b63c71495a78ef6306d19a3b556d8
-            fe92c7ac268ce17193b98298336d3793a843a94eba9efc7ad112f9f48ad9b214)
+            fe92c7ac268ce17193b98298336d3793a843a94eba9efc7ad112f9f48ad9b214
+            1f21e5cade53d668476f973bd8ec827882a0e32c38e0e766abf007f8b3b46313)
 
 package() {
   install -d "$pkgdir/usr/share/icons"

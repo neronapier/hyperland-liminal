@@ -121,6 +121,55 @@ SettingPage {
         }
     }
 
+    SettingGroup {
+        id: card
+        section: "card"
+        visible: NvidiaCard.available
+        readonly property var entries: DesktopEntries.applications.values.filter(e => NvidiaCard.always(e.id))
+        title: Translation.tr("NVIDIA card")
+        description: Translation.tr("These applications always use it. The others use the one that saves battery.")
+        actions: SettingButton {
+            symbol: "add"
+            buttonText: Translation.tr("Add")
+            enabled: !NvidiaCard.busy
+            onClicked: cardPicker.open()
+        }
+        SettingNotice { text: NvidiaCard.error }
+        StyledText {
+            visible: card.entries.length === 0
+            Layout.fillWidth: true
+            Layout.margins: 16
+            text: Translation.tr("No application always uses it")
+            color: Appearance.colors.colOnSurfaceVariant
+        }
+        Repeater {
+            model: ScriptModel { values: card.entries }
+            SettingRow {
+                id: user
+                required property var modelData
+                leading: AppIcon {
+                    implicitSize: 28
+                    source: user.modelData.icon
+                }
+                title: modelData.name
+                SettingButton {
+                    symbol: "delete"
+                    tip: Translation.tr("Remove %1").arg(user.modelData.name)
+                    enabled: !NvidiaCard.busy
+                    onClicked: NvidiaCard.set(user.modelData.id, false)
+                }
+            }
+        }
+    }
+
+    SettingPicker {
+        id: cardPicker
+        title: Translation.tr("Always use the NVIDIA card")
+        searchHint: Translation.tr("Search applications")
+        items: DesktopEntries.applications.values.filter(e => !e.noDisplay && !NvidiaCard.always(e.id)).map(e => ({ name: e.name, icon: e.icon, value: e.id })).sort((a, b) => a.name.localeCompare(b.name))
+        onPicked: value => NvidiaCard.set(value, true)
+    }
+
     SettingPicker {
         id: picker
         title: Translation.tr("Open at startup")

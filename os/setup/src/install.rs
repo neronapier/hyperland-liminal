@@ -2,7 +2,7 @@
 use crate::{
     Res,
     answers::Answers,
-    boot, data, extras,
+    boot, cards, country, data, extras,
     layout::Layout,
     luks,
     partition::{self, ROOT, close},
@@ -317,6 +317,10 @@ fn system(a: &Answers) -> Res {
     let class = "    Identifier \"system-keyboard\"\n    MatchIsKeyboard \"on\"\n";
     put("etc/X11/xorg.conf.d/00-keyboard.conf", &format!("Section \"InputClass\"\n{class}{lines}EndSection\n"))?;
     inside("ln", &["-sfn", &format!("/usr/share/zoneinfo/{}", a.zone), "/etc/localtime"])?;
+    let wifi = Path::new(ROOT).join(country::FILE);
+    if let (Some(code), Ok(text)) = (country::of_zone(Path::new(ROOT), &a.zone), fs::read_to_string(&wifi)) {
+        write(&wifi, &country::with(&text, &code))?;
+    }
     put("etc/hostname", &format!("{}\n", a.hostname))?;
     put("etc/hosts", &format!("127.0.0.1 localhost\n::1 localhost\n127.0.1.1 {}\n", a.hostname))?;
     inside("systemctl", &["enable", "systemd-timesyncd", "fstrim.timer"])?;
@@ -425,16 +429,29 @@ fn clean(a: &Answers) -> Res {
     Ok(())
 }
 
-/// New versions of our packages, if the image brings the key that signs them. The last one: if Arch has a package with the
-/// same name, that one is used.
+/// New versions of our packages, if the image brings the key that signs them.
 fn own_repository() -> Res {
-    let servers = data::OWN_SERVERS.trim_start_matches('/');
     let file = Path::new(ROOT).join("etc/pacman.conf");
-    let old = fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-    if !Path::new(ROOT).join(servers).is_file() || old.lines().any(|l| l.trim() == "[liminal]") {
+    if !Path::new(ROOT).join(data::OWN_SERVERS.trim_start_matches('/')).is_file() {
         return Ok(());
     }
-    put("etc/pacman.conf", &format!("{}\n\n[liminal]\nSigLevel = Required\nInclude = /{servers}\n", old.trim_end()))
+    let old = fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    put("etc/pacman.conf", &ours_first(&old))
+}
+
+/// The settings of pacman with our repository before the others. Of two packages with the same name pacman takes the one of the
+/// first repository, even if the other is newer: behind Arch, its next quickshell or sddm would take our fixes away.
+fn ours_first(conf: &str) -> String {
+    let conf = cards::without_ours(conf).unwrap_or_else(|| conf.into());
+    let ours = format!("[liminal]\nSigLevel = Required\nInclude = {}\n", data::OWN_SERVERS);
+    let mut at = 0;
+    for line in conf.split_inclusive('\n') {
+        if line.trim_start().starts_with('[') && line.trim() != "[options]" {
+            return format!("{}{ours}\n{}", &conf[..at], &conf[at..]);
+        }
+        at += line.len();
+    }
+    format!("{}\n\n{ours}", conf.trim_end())
 }
 
 #[cfg(test)]
@@ -447,5 +464,15 @@ mod tests {
         assert_eq!(locale_gen(&["es_PE.UTF-8", "es_ES.UTF-8"]).lines().count(), 3);
         assert_eq!(locale_conf("es_PE.UTF-8", "es_PE.UTF-8"), "LANG=es_PE.UTF-8\n");
         assert!(locale_conf("en_US.UTF-8", "es_PE.UTF-8").contains("LC_TIME=es_PE.UTF-8\n"));
+    }
+    #[test]
+    fn our_repository_wins() {
+        let ours = "[liminal]\nSigLevel = Required\nInclude = /etc/pacman.d/liminal-mirrorlist\n";
+        let arch = "[options]\nColor\n\n#[core-testing]\n#Include = x\n\n[core]\nInclude = x\n\n[extra]\nInclude = x\n";
+        let new = ours_first(arch);
+        assert_eq!(new, arch.replace("\n[core]", &format!("\n{ours}\n[core]")));
+        assert_eq!(ours_first(&new), new);
+        assert_eq!(ours_first(&format!("{arch}\n{ours}")).trim_end(), new.trim_end());
+        assert_eq!(ours_first("[options]\n"), format!("[options]\n\n{ours}"));
     }
 }

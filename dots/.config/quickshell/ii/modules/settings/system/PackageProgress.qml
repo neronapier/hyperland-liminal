@@ -9,6 +9,8 @@ import qs.services
 ColumnLayout {
     id: root
     required property PackageJob job
+    /** Under the text of its row; 0 in a dialog. */
+    property real indent: 54
     Layout.fillWidth: true
     visible: root.job.busy || root.job.failure.length > 0
     spacing: 0
@@ -16,9 +18,8 @@ ColumnLayout {
     ColumnLayout {
         visible: root.job.busy
         Layout.fillWidth: true
-        // Under the text of its row.
-        Layout.leftMargin: 54
-        Layout.rightMargin: 12
+        Layout.leftMargin: root.indent
+        Layout.rightMargin: root.indent > 0 ? 12 : 0
         Layout.bottomMargin: 10
         spacing: 8
         StyledProgressBar {
@@ -61,8 +62,8 @@ ColumnLayout {
         }
     }
     SettingNotice {
-        Layout.leftMargin: 8
-        Layout.rightMargin: 8
+        Layout.leftMargin: root.indent > 0 ? 8 : 0
+        Layout.rightMargin: root.indent > 0 ? 8 : 0
         Layout.bottomMargin: 8
         error: !root.job.stale && root.job.code !== "dismissed"
         icon: root.job.stale ? "upgrade" : root.job.code === "dismissed" ? "lock" : "error"

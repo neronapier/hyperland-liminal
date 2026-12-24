@@ -94,7 +94,7 @@ Item {
         WindowDialogButtonRow {
             Layout.bottomMargin: 10 // I honestly don't know why this is necessary
             DialogButton {
-                visible: PolkitService.other !== null && (PolkitService.flow?.identities.length ?? 0) > 1
+                visible: PolkitService.canChange
                 enabled: PolkitService.interactionAvailable
                 buttonText: Translation.tr("Another administrator")
                 onClicked: {

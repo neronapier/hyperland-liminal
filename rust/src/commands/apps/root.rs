@@ -295,6 +295,8 @@ struct Work {
     cancelled: bool,
     /// What has happened with our own repository: `away`, `refused` or nothing.
     ours: &'static str,
+    /// Some of what is being downloaded is ours, and the rest can go on without it.
+    spare: bool,
     percent: i64,
 }
 
@@ -412,6 +414,10 @@ impl Work {
                     ran.key = Some(text.clone());
                     return yes(false);
                 }
+                // Ours always come with a key that is already here: another one is not offered.
+                if self.spare {
+                    return yes(false);
+                }
                 let v = json!({ "kind": "key", "key": text, "default": 1 });
                 self.agree(format!("key {text}"), v)
             }
@@ -438,7 +444,7 @@ impl Work {
         let mut conf = if own { db.join("pacman.conf") } else { "/etc/pacman.conf".into() };
         // Not when asking for the lists, which is when it may come back.
         let text = fs::read_to_string(&conf).unwrap_or_default();
-        if let Some(rest) = pacman::without_ours(&text, db).filter(|_| args != ["-Sy"]) {
+        if let Some(rest) = pacman::without_ours(&text, db, !self.ours.is_empty()).filter(|_| args != ["-Sy"]) {
             conf = Path::new(STATE).join("db/without-ours.conf");
             write(&conf, rest)?;
         }
@@ -628,7 +634,7 @@ impl Work {
             self.prepare(system, &ours, update, options.multilib)?;
             self.plan(&ours, if update { "-Su" } else { "-S" }, &extra, &packages)?
         };
-        let Some(list) = list else {
+        let Some(mut list) = list else {
             // The system is up to date with the new lists: with them, installing something later is not a partial update.
             if update {
                 self.wait_for_others()?;
@@ -638,7 +644,25 @@ impl Work {
         };
         if kind != "remove" {
             self.stage("download");
-            self.download(&ours, if update { "-Suw" } else { "-Sw" }, &extra, &packages)?;
+            let made = if update { pacman::made_by_us(&system.join("local")) } else { vec![] };
+            self.spare = self.ours.is_empty() && list.iter().any(|n| made.contains(n));
+            let done = self.download(&ours, if update { "-Suw" } else { "-Sw" }, &extra, &packages);
+            if let (Err(f), true) = (&done, std::mem::take(&mut self.spare)) {
+                // What fails may be only ours, and the security updates of Arch do not wait for it.
+                self.ours = match f.code {
+                    "signature" => "refused",
+                    "network" | "stale" => "away",
+                    _ => return done.map(|()| Value::Null),
+                };
+                note(&f.text);
+                match self.plan(&ours, "-Su", &extra, &packages)? {
+                    Some(rest) => list = rest,
+                    None => return done.map(|()| Value::Null),
+                }
+                self.download(&ours, "-Suw", &extra, &packages)?;
+            } else {
+                done?;
+            }
         }
         self.check()?;
         self.wait_for_others()?;
@@ -750,12 +774,18 @@ impl Work {
         let _ = fs::remove_file(ours.join("db.lck"));
         let conf = fs::read_to_string("/etc/pacman.conf").map_err(|e| format!("/etc/pacman.conf: {e}"))?;
         let conf = if multilib { crate::cards::with_multilib(&conf) } else { conf };
-        write(&ours.join("pacman.conf"), conf)?;
+        let file = ours.join("pacman.conf");
+        write(&file, &conf)?;
         if update {
             self.progress(0.5, json!({}));
-            let ran = self.pacman(ours, &["-Sy"], &[], Phase::Download)?;
-            self.ours = pacman::only_ours(&ran.errors, ours).unwrap_or_default();
-            if !ran.ok && self.ours.is_empty() {
+            let mut ran = self.pacman(ours, &["-Sy"], &[], Phase::Download)?;
+            self.ours = pacman::trouble(&ran.errors, ours).unwrap_or_default();
+            if let Some(rest) = crate::cards::without_ours(&conf).filter(|_| !ran.ok && !self.ours.is_empty()) {
+                write(&file, rest)?;
+                ran = self.pacman(ours, &["-Sy"], &[], Phase::Download)?;
+                write(&file, &conf)?;
+            }
+            if !ran.ok {
                 let f = ran.failure();
                 return failure(if f.code == "pacman" { "network" } else { f.code }, f.text);
             }
@@ -936,6 +966,7 @@ pub fn work(a: &Args) -> Res<i32> {
         firm: false,
         cancelled: false,
         ours: "",
+        spare: false,
         percent: -1,
     };
     // Nobody rotates it. This is about a year of updates.

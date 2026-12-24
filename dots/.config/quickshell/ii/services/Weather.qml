@@ -23,6 +23,17 @@ Singleton {
         root.getData();
     }
 
+    // A failure turns it off by hand, so what is chosen in the settings has to be told.
+    Connections {
+        target: Config.options.bar.weather
+        function onEnableGPSChanged() {
+            root.gpsActive = Config.options.bar.weather.enableGPS;
+            if (root.gpsActive) positionSource.start();
+            else positionSource.stop();
+            root.getData();
+        }
+    }
+
     property var location: ({
         valid: false,
         lat: 0,

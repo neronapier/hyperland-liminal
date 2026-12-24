@@ -11,6 +11,7 @@ type Node = (String, OwnedObjectPath);
 
 // Positions in the set of states of AT-SPI.
 const FOCUSABLE: u32 = 11;
+const SENSITIVE: u32 = 24;
 const SHOWING: u32 = 25;
 /// Windows, and containers that take the keyboard only to pass it on.
 const NOT_CONTROLS: &[&str] = &[
@@ -42,6 +43,8 @@ pub struct Item {
     pub name: String,
     pub description: String,
     pub focusable: bool,
+    /// It is not greyed out.
+    pub enabled: bool,
     pub depth: usize,
     /// The names of what it is in, for whoever has to look for it.
     pub inside: String,
@@ -105,6 +108,7 @@ impl Reader {
             name,
             description,
             focusable: has(FOCUSABLE),
+            enabled: has(SENSITIVE),
             depth,
             inside: inside.into(),
             place,
@@ -144,6 +148,7 @@ mod tests {
             name: name.into(),
             description: String::new(),
             focusable,
+            enabled: true,
             depth,
             inside: "Red".into(),
             place: (0, 0, 40, 40),

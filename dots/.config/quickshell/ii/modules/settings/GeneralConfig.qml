@@ -1,362 +1,167 @@
 import QtQuick
-import Quickshell
-import Quickshell.Io
 import QtQuick.Layouts
-import qs.services
 import qs.modules.common
-import qs.modules.common.functions
 import qs.modules.common.widgets
+import qs.modules.settings.system
+import qs.services
 
-ContentPage {
-    forceWidth: true
+SettingPage {
+    id: root
+    title: Translation.tr("General")
 
-    Process {
-        id: translationProc
-        property string locale: ""
-        command: ["liminal", "ai", "translate", translationProc.locale]
-    }
-
-    ContentSection {
-        icon: "volume_up"
-        title: Translation.tr("Audio")
-
-        ConfigSwitch {
-            buttonIcon: "hearing"
-            text: Translation.tr("Earbang protection")
-            checked: Config.options.audio.protection.enable
-            onCheckedChanged: {
-                Config.options.audio.protection.enable = checked;
-            }
-            StyledToolTip {
-                text: Translation.tr("Prevents abrupt increments and restricts volume limit")
-            }
+    SettingGroup {
+        id: ear
+        readonly property var protection: Config.options.audio.protection
+        section: "volume"
+        title: Translation.tr("Volume")
+        SettingSwitch {
+            icon: "hearing"
+            title: Translation.tr("Protect the ears")
+            subtitle: Translation.tr("The volume does not jump suddenly or go above a limit")
+            checked: ear.protection.enable
+            onChanged: on => ear.protection.enable = on
         }
-        ConfigRow {
-            enabled: Config.options.audio.protection.enable
-            ConfigSpinBox {
-                icon: "arrow_warm_up"
-                text: Translation.tr("Max allowed increase")
-                value: Config.options.audio.protection.maxAllowedIncrease
-                from: 0
-                to: 100
-                stepSize: 2
-                onValueChanged: {
-                    Config.options.audio.protection.maxAllowedIncrease = value;
-                }
-            }
-            ConfigSpinBox {
-                icon: "vertical_align_top"
-                text: Translation.tr("Volume limit")
-                value: Config.options.audio.protection.maxAllowed
-                from: 0
-                to: 154 // pavucontrol allows up to 153%
-                stepSize: 2
-                onValueChanged: {
-                    Config.options.audio.protection.maxAllowed = value;
-                }
-            }
+        SettingSlider {
+            enabled: ear.protection.enable
+            icon: "arrow_warm_up"
+            title: Translation.tr("How much it can go up at once")
+            from: 0
+            to: 100
+            stepSize: 1
+            format: v => `${Math.round(v)} %`
+            value: ear.protection.maxAllowedIncrease
+            onPicked: v => ear.protection.maxAllowedIncrease = Math.round(v)
+        }
+        SettingSlider {
+            enabled: ear.protection.enable
+            icon: "vertical_align_top"
+            title: Translation.tr("Volume limit")
+            from: 0
+            to: 154 // The mixer of the system goes up to 153 %
+            stepSize: 1
+            format: v => `${Math.round(v)} %`
+            value: ear.protection.maxAllowed
+            onPicked: v => ear.protection.maxAllowed = Math.round(v)
         }
     }
 
-    ContentSection {
-        icon: "battery_android_full"
+    SettingGroup {
+        section: "sounds"
+        title: Translation.tr("Alert sounds")
+        SettingSwitch {
+            icon: "battery_android_full"
+            title: Translation.tr("Battery alerts")
+            subtitle: Translation.tr("When it is low, when it is full and when the charger is connected")
+            checked: Config.options.sounds.battery
+            onChanged: on => Config.options.sounds.battery = on
+        }
+        SettingSwitch {
+            icon: "av_timer"
+            title: Translation.tr("Pomodoro")
+            subtitle: Translation.tr("When a work or rest period ends")
+            checked: Config.options.sounds.pomodoro
+            onChanged: on => Config.options.sounds.pomodoro = on
+        }
+    }
+
+    SettingGroup {
+        id: battery
+        readonly property var options: Config.options.battery
+        readonly property var percent: v => `${Math.round(v)} %`
+        section: "battery"
         title: Translation.tr("Battery")
-
-        ConfigRow {
-            uniform: true
-            ConfigSpinBox {
-                icon: "warning"
-                text: Translation.tr("Low warning")
-                value: Config.options.battery.low
-                from: 0
-                to: 100
-                stepSize: 5
-                onValueChanged: {
-                    Config.options.battery.low = value;
-                }
-            }
-            ConfigSpinBox {
-                icon: "dangerous"
-                text: Translation.tr("Critical warning")
-                value: Config.options.battery.critical
-                from: 0
-                to: 100
-                stepSize: 5
-                onValueChanged: {
-                    Config.options.battery.critical = value;
-                }
-            }
+        StyledText {
+            visible: !Battery.available
+            Layout.fillWidth: true
+            Layout.margins: 16
+            text: Translation.tr("This computer has no battery")
+            color: Appearance.colors.colOnSurfaceVariant
         }
-        ConfigRow {
-            uniform: false
-            Layout.fillWidth: false
-            ConfigSwitch {
-                buttonIcon: "pause"
-                text: Translation.tr("Automatic suspend")
-                checked: Config.options.battery.automaticSuspend
-                onCheckedChanged: {
-                    Config.options.battery.automaticSuspend = checked;
-                }
-                StyledToolTip {
-                    text: Translation.tr("Automatically suspends the system when battery is low")
-                }
-            }
-            ConfigSpinBox {
-                enabled: Config.options.battery.automaticSuspend
-                text: Translation.tr("at")
-                value: Config.options.battery.suspend
-                from: 0
-                to: 100
-                stepSize: 5
-                onValueChanged: {
-                    Config.options.battery.suspend = value;
-                }
-            }
+        SettingSlider {
+            visible: Battery.available
+            icon: "battery_android_2"
+            title: Translation.tr("Tell when it is low")
+            from: 0
+            to: 100
+            stepSize: 5
+            format: battery.percent
+            value: battery.options.low
+            onPicked: v => battery.options.low = Math.round(v)
         }
-        ConfigRow {
-            uniform: true
-            ConfigSpinBox {
-                icon: "charger"
-                text: Translation.tr("Full warning")
-                value: Config.options.battery.full > 100 ? to : Config.options.battery.full
-                from: 0
-                to: 105 // One more step than 100
-                lastNumber: 100
-                beyond: Translation.tr("Never")
-                stepSize: 5
-                onValueChanged: {
-                    // All above 100 are «never»: writing it again here would go round in circles
-                    if (value <= 100 || Config.options.battery.full <= 100) Config.options.battery.full = value;
-                }
-            }
+        SettingSlider {
+            visible: Battery.available
+            icon: "battery_android_alert"
+            title: Translation.tr("Insist when it is almost empty")
+            from: 0
+            to: 100
+            stepSize: 1
+            format: battery.percent
+            value: battery.options.critical
+            onPicked: v => battery.options.critical = Math.round(v)
+        }
+        SettingSwitch {
+            visible: Battery.available
+            icon: "bedtime"
+            title: Translation.tr("Suspend before it runs out")
+            checked: battery.options.automaticSuspend
+            onChanged: on => battery.options.automaticSuspend = on
+        }
+        SettingSlider {
+            visible: Battery.available
+            enabled: battery.options.automaticSuspend
+            icon: "pause"
+            title: Translation.tr("Suspend with")
+            from: 0
+            to: 100
+            stepSize: 1
+            format: battery.percent
+            value: battery.options.suspend
+            onPicked: v => battery.options.suspend = Math.round(v)
+        }
+        SettingChoice {
+            visible: Battery.available
+            icon: "battery_android_full"
+            title: Translation.tr("Tell when it is charged")
+            subtitle: Translation.tr("To unplug it in time")
+            readonly property var usual: [60, 65, 70, 75, 80, 85, 90, 95, 100]
+            value: Math.min(battery.options.full, 101)
+            options: [
+                { value: 101, name: Translation.tr("Never") },
+                ...(value > 100 || usual.includes(value) ? usual : [...usual, value].sort((a, b) => a - b)).map(v => ({ value: v, name: battery.percent(v) }))
+            ]
+            onPicked: value => battery.options.full = value
         }
     }
 
-    ContentSection {
-        icon: "language"
-        title: Translation.tr("Language")
-
-        ContentSubsection {
-            title: Translation.tr("Interface Language")
-            tooltip: Translation.tr("Select the language for the user interface.\n\"Auto\" will use your system's locale.")
-
-            StyledComboBox {
-                id: languageSelector
-                buttonIcon: "language"
-                textRole: "displayName"
-
-                model: [
-                    {
-                        displayName: Translation.tr("Auto (System)"),
-                        value: "auto"
-                    },
-                    ...Translation.allAvailableLanguages.map(lang => {
-                        return {
-                            displayName: Translation.nameOf(lang),
-                            value: lang
-                        };
-                    })]
-
-                currentIndex: {
-                    const index = model.findIndex(item => item.value === Config.options.language.ui);
-                    return index !== -1 ? index : 0;
-                }
-
-                onActivated: index => {
-                    Config.options.language.ui = model[index].value;
-                }
-            }
+    SettingGroup {
+        section: "content"
+        title: Translation.tr("Anime and adult content")
+        SettingChoice {
+            icon: "bookmark_heart"
+            title: Translation.tr("Anime images")
+            subtitle: Translation.tr("A tab of the left panel to look for illustrations and wallpapers")
+            choiceWidth: 260
+            value: Config.options.policies.weeb
+            options: [
+                { value: 0, name: Translation.tr("Off") },
+                { value: 1, name: Translation.tr("On") },
+                { value: 2, name: Translation.tr("On, without naming it") }
+            ]
+            onPicked: value => Config.options.policies.weeb = value
         }
-        ContentSubsection {
-            title: Translation.tr("Generate translation with Gemini")
-            tooltip: Translation.tr("You'll need to enter your Gemini API key first.\nType /key on the sidebar for instructions.")
-
-            ConfigRow {
-                MaterialTextArea {
-                    id: localeInput
-                    Layout.fillWidth: true
-                    placeholderText: Translation.tr("Locale code, e.g. fr_FR, de_DE, zh_CN...")
-                    text: Config.options.language.ui === "auto" ? Qt.locale().name : Config.options.language.ui
-                }
-                RippleButtonWithIcon {
-                    id: generateTranslationBtn
-                    Layout.fillHeight: true
-                    nerdIcon: ""
-                    enabled: !translationProc.running || (translationProc.locale !== localeInput.text.trim())
-                    mainText: enabled ? Translation.tr("Generate\nTypically takes 2 minutes") : Translation.tr("Generating...\nDon't close this window!")
-                    onClicked: {
-                        translationProc.locale = localeInput.text.trim();
-                        translationProc.running = false;
-                        translationProc.running = true;
-                    }
-                }
-            }
-        }
-    }
-
-    ContentSection {
-        icon: "rule"
-        title: Translation.tr("Policies")
-
-        ConfigRow {
-
-            // AI policy
-            ColumnLayout {
-                ContentSubsectionLabel {
-                    text: Translation.tr("AI")
-                }
-
-                ConfigSelectionArray {
-                    currentValue: Config.options.policies.ai
-                    onSelected: newValue => {
-                        Config.options.policies.ai = newValue;
-                    }
-                    options: [
-                        {
-                            displayName: Translation.tr("No"),
-                            icon: "close",
-                            value: 0
-                        },
-                        {
-                            displayName: Translation.tr("Yes"),
-                            icon: "check",
-                            value: 1
-                        },
-                        {
-                            displayName: Translation.tr("Local only"),
-                            icon: "sync_saved_locally",
-                            value: 2
-                        }
-                    ]
-                }
-            }
-
-            // Weeb policy
-            ColumnLayout {
-
-                ContentSubsectionLabel {
-                    text: Translation.tr("Weeb")
-                }
-
-                ConfigSelectionArray {
-                    currentValue: Config.options.policies.weeb
-                    onSelected: newValue => {
-                        Config.options.policies.weeb = newValue;
-                    }
-                    options: [
-                        {
-                            displayName: Translation.tr("No"),
-                            icon: "close",
-                            value: 0
-                        },
-                        {
-                            displayName: Translation.tr("Yes"),
-                            icon: "check",
-                            value: 1
-                        },
-                        {
-                            displayName: Translation.tr("Closet"),
-                            icon: "ev_shadow",
-                            value: 2
-                        }
-                    ]
-                }
-            }
-        }
-    }
-
-    ContentSection {
-        icon: "notification_sound"
-        title: Translation.tr("Sounds")
-        ConfigRow {
-            uniform: true
-            ConfigSwitch {
-                buttonIcon: "battery_android_full"
-                text: Translation.tr("Battery")
-                checked: Config.options.sounds.battery
-                onCheckedChanged: {
-                    Config.options.sounds.battery = checked;
-                }
-            }
-            ConfigSwitch {
-                buttonIcon: "av_timer"
-                text: Translation.tr("Pomodoro")
-                checked: Config.options.sounds.pomodoro
-                onCheckedChanged: {
-                    Config.options.sounds.pomodoro = checked;
-                }
-            }
-        }
-    }
-
-    ContentSection {
-        icon: "nest_clock_farsight_analog"
-        title: Translation.tr("Time")
-
-        ConfigSwitch {
-            buttonIcon: "pace"
-            text: Translation.tr("Second precision")
-            checked: Config.options.time.secondPrecision
-            onCheckedChanged: {
-                Config.options.time.secondPrecision = checked;
-            }
-            StyledToolTip {
-                text: Translation.tr("Enable if you want clocks to show seconds accurately")
-            }
-        }
-
-        ContentSubsection {
-            title: Translation.tr("Format")
-            tooltip: ""
-
-            ConfigSelectionArray {
-                currentValue: Config.options.time.format
-                onSelected: newValue => {
-                    if (newValue === "hh:mm") {
-                        Quickshell.execDetached(["sed", "-i", "s/\\TIME12\\b/TIME/", `${FileUtils.trimFileProtocol(Directories.config)}/hypr/hyprlock.conf`]);
-                    } else {
-                        Quickshell.execDetached(["sed", "-i", "s/\\TIME\\b/TIME12/", `${FileUtils.trimFileProtocol(Directories.config)}/hypr/hyprlock.conf`]);
-                    }
-
-                    Config.options.time.format = newValue;
-                }
-                options: [
-                    {
-                        displayName: Translation.tr("24h"),
-                        value: "hh:mm"
-                    },
-                    {
-                        displayName: Translation.tr("12h am/pm"),
-                        value: "h:mm ap"
-                    },
-                    {
-                        displayName: Translation.tr("12h AM/PM"),
-                        value: "h:mm AP"
-                    },
-                ]
-            }
-        }
-    }
-
-    ContentSection {
-        icon: "work_alert"
-        title: Translation.tr("Work safety")
-
-        ConfigSwitch {
-            buttonIcon: "assignment"
-            text: Translation.tr("Hide clipboard images copied from sussy sources")
-            checked: Config.options.workSafety.enable.clipboard
-            onCheckedChanged: {
-                Config.options.workSafety.enable.clipboard = checked;
-            }
-        }
-        ConfigSwitch {
-            buttonIcon: "wallpaper"
-            text: Translation.tr("Hide sussy/anime wallpapers")
+        SettingSwitch {
+            icon: "wallpaper"
+            title: Translation.tr("Hide the wallpaper in public places")
+            subtitle: Translation.tr("On the network of a café, a school or a company, if its name suggests anime or adult content")
             checked: Config.options.workSafety.enable.wallpaper
-            onCheckedChanged: {
-                Config.options.workSafety.enable.wallpaper = checked;
-            }
+            onChanged: on => Config.options.workSafety.enable.wallpaper = on
+        }
+        SettingSwitch {
+            icon: "assignment"
+            title: Translation.tr("Hide copied images in public places")
+            subtitle: Translation.tr("On those same networks, the ones in the clipboard that come from adult websites")
+            checked: Config.options.workSafety.enable.clipboard
+            onChanged: on => Config.options.workSafety.enable.clipboard = on
         }
     }
 }
