@@ -56,7 +56,13 @@ fn on() -> bool {
 }
 
 fn start() -> bool {
-    running(&["orca"]) || detach("orca", &[])
+    if running(&["orca"]) {
+        return true;
+    }
+    // One that came from another session may have stopped answering, even to SIGTERM, and Orca would wait for it in silence.
+    // It opens on its own as soon as someone wants to speak. The kernel cuts its name.
+    pids_of("speech-dispatch").into_iter().for_each(|p| signal(p, libc::SIGKILL));
+    detach("orca", &[])
 }
 
 fn set(on: bool) -> Res<i32> {
