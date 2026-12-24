@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<components version="1.0" origin="liminal">
+  <component type="desktop-application">
+    <id>liminal-browser.desktop</id>
+    <pkgname>liminal-browser</pkgname>
+    <name>Liminal Browser</name>
+    <summary>Web browser with its own engine, in testing</summary>
+    <summary xml:lang="es">Navegador web con motor propio, en pruebas</summary>
+    <description>
+      <p>A browser whose engine is written from scratch in Rust, without parts of Firefox or Chromium. Each site runs in a separate process, without access to your files.</p>
+      <p>It is a test version: do not type important passwords in it. It does not play audio or video yet, and some sites do not look or work as they should. Your default browser does not change.</p>
+    </description>
+    <description xml:lang="es">
+      <p>Un navegador con el motor escrito desde cero en Rust, sin partes de Firefox ni de Chromium. Cada sitio se abre en un proceso aparte, sin acceso a tus archivos.</p>
+      <p>Es una versión en pruebas: no escribas en ella contraseñas importantes. Todavía no reproduce sonido ni vídeo, y algunas webs no se ven o no funcionan como deberían. Tu navegador predeterminado no cambia.</p>
+    </description>
+    <categories>
+      <category>Network</category>
+      <category>WebBrowser</category>
+    </categories>
+    <keywords>
+      <keyword>browser</keyword>
+      <keyword>navegador</keyword>
+      <keyword>web</keyword>
+      <keyword>internet</keyword>
+    </keywords>
+    <icon type="cached" width="128" height="128">liminal-browser.svg</icon>
+    <launchable type="desktop-id">liminal-browser.desktop</launchable>
+    <url type="homepage">https://github.com/neronapier/hyperland-liminal</url>
+    <project_license>GPL-3.0-or-later</project_license>
+    <developer id="liminal"><name>Liminal OS</name></developer>
+  </component>
+</components>

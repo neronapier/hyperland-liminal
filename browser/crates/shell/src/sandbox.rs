@@ -2,7 +2,7 @@
 //! opened again. There are three independent walls, in case one is missing in this kernel:
 //!
 //! 1. Its own namespaces: without network cards, nor other processes' memory queues.
-//! 2. Landlock: of the whole disk, only reading the fonts of the system.
+//! 2. Landlock: of the whole disk, only reading the fonts and the time zones of the system.
 //! 3. A list of the few system calls it needs. Running programs, opening sockets or looking at other processes are not
 //!    in it.
 use landlock::{
@@ -19,7 +19,12 @@ use seccompiler::{
 };
 use std::{collections::BTreeMap, error::Error};
 
-const FONTS: &[&str] = &["/usr/share/fonts", "/usr/local/share/fonts"];
+/// The fonts, and the rules of the time zones that a page can name.
+const READABLE: &[&str] = &[
+    "/usr/share/fonts",
+    "/usr/local/share/fonts",
+    "/usr/share/zoneinfo",
+];
 /// Memory of a page. If it asks for more, that page closes and not the whole system.
 const MEMORY: u64 = 1 << 30;
 /// The largest picture that is shared with the main process, that `MEMORY` does not count.
@@ -78,7 +83,7 @@ fn files() -> Result<bool, Box<dyn Error>> {
         .handle_access(AccessNet::from_all(abi))?
         .scope(Scope::from_all(abi))?
         .create()?;
-    for f in FONTS {
+    for f in READABLE {
         if let Ok(fd) = PathFd::new(f) {
             rules = rules.add_rule(PathBeneath::new(fd, AccessFs::from_read(abi)))?;
         }

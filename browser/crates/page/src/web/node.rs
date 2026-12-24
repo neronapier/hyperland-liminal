@@ -987,7 +987,7 @@ pub fn clone(c: &mut Call, n: NodeId, deep: bool) -> JsResult<NodeId> {
 }
 
 /// `new` or `super()` of the class of a custom element.
-fn custom_element(c: &mut Call) -> JsResult<Object> {
+pub fn custom_element(c: &mut Call) -> JsResult<Object> {
     let class = c.a.new_target;
     let found =
         c.w.web

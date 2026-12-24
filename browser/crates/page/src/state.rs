@@ -123,6 +123,7 @@ pub struct Shown {
     pub fields: HashMap<NodeId, Field>,
     pub checked: HashMap<NodeId, bool>,
     pub base: Option<Url>,
+    pub focus: Option<NodeId>,
 }
 
 /// The address in a style: relative to its sheet, or to the document if it is inside of it.
@@ -165,6 +166,9 @@ impl Resources for Shown {
             .filter(|f| f.dirty)
             .map(|f| f.value.clone())
     }
+    fn editing(&self, node: NodeId) -> bool {
+        self.focus == Some(node)
+    }
     fn checked(&self, node: NodeId) -> Option<bool> {
         self.checked.get(&node).copied()
     }
@@ -188,6 +192,8 @@ impl lb_css::FontMetrics for Measurer {
 }
 
 thread_local! {
+    static NO_SCRIPTS: Arc<Stylesheet> =
+        Arc::new(Stylesheet::parse("noscript{display:none!important}", lb_css::Origin::Browser));
     /// The number of the last request. Pages inside others share it: the answers come all together.
     static NEXT: Cell<u64> = const { Cell::new(0) };
 }
@@ -197,7 +203,11 @@ pub fn next_number() -> u64 {
     NEXT.get()
 }
 
+pub type Reply = Result<(Head, crate::wire::Blob), lb_net::Error>;
+
 pub struct State {
+    /// Answers that did not have to go out to look for.
+    pub ready: Vec<(u64, Reply)>,
     pub host: Rc<dyn Host>,
     /// Its number, to tell its messages from those of the one before.
     pub id: u64,
@@ -223,6 +233,9 @@ pub struct State {
     shadow_hosts: HashSet<NodeId>,
     pub(crate) sheet_files: HashMap<String, Slot<Arc<Stylesheet>>>,
     pub(crate) sheets_changed: bool,
+    /// Sheets with a `media` attribute: the one that arrived, the attribute and the result, always the same one so
+    /// that the rules are not made again.
+    limited: Vec<(Arc<Stylesheet>, String, Arc<Stylesheet>)>,
     /// Those of `new CSSStyleSheet()`, and who uses which.
     pub(crate) made_sheets: Vec<Arc<Stylesheet>>,
     pub(crate) adopted: Vec<(Option<NodeId>, Vec<u64>)>,
@@ -235,6 +248,7 @@ pub struct State {
     laid: u64,
     /// Something that layout depends on and is not in the document has changed.
     pub stale_layout: bool,
+    pub motions: crate::motion::Motions,
     /// Which layout this is: one more each time it is made again.
     pub layout_turn: u64,
     pub stale_style: bool,
@@ -309,6 +323,7 @@ impl State {
         }
         let fonts = fonts.for_page();
         let mut s = Self {
+            ready: vec![],
             host,
             id,
             url: head.url.clone(),
@@ -328,6 +343,7 @@ impl State {
             shadow_hosts: HashSet::new(),
             sheet_files: HashMap::new(),
             sheets_changed: true,
+            limited: vec![],
             made_sheets: vec![],
             adopted: vec![],
             shown: Shown::default(),
@@ -337,6 +353,7 @@ impl State {
             layout: Layout::default(),
             laid: u64::MAX,
             stale_layout: true,
+            motions: Default::default(),
             layout_turn: 0,
             stale_style: true,
             stale_paint: true,
@@ -383,6 +400,8 @@ impl State {
         self.view = view;
         if !same {
             self.engine.set_environment(environment(&view, &self.fonts));
+            // Fonts that are only for some windows.
+            self.sheets_changed = true;
             self.stale_style = true;
             self.stale_layout = true;
         }
@@ -422,12 +441,31 @@ impl State {
         }
         let id = next_number();
         self.pending.insert(id, purpose);
+        if let Some(r) = self.of_this_process(&fetch) {
+            self.ready.push((id, r));
+            return Some(id);
+        }
         self.host.send(ToShell::Fetch {
             id,
             document: self.id,
             fetch,
         });
         Some(id)
+    }
+
+    /// The answer to what is asked of a `blob:`, that nobody else knows.
+    pub fn of_this_process(&self, f: &Fetch) -> Option<Reply> {
+        if f.url.scheme() != "blob" {
+            return None;
+        }
+        let allowed =
+            self.policies
+                .allows_request(f.destination, &f.url, self.rights(), &f.nonce, false);
+        Some(if !allowed {
+            Err(lb_net::Error::Blocked(lb_net::Blocked::Csp))
+        } else {
+            crate::web::blobs::find(self, &f.url).ok_or(lb_net::Error::InvalidUrl)
+        })
     }
 
     /// What an element loads: with `crossorigin`, asking for permission to read it.
@@ -584,6 +622,9 @@ impl State {
             self.shown.base = Some(base.clone());
             self.base = base;
         }
+        let marks = |l: &[Sheet]| l.iter().map(|s| (s.node, s.mark)).collect::<Vec<_>>();
+        // Before those that stay are taken from the list.
+        let before = marks(&self.sheets);
         let (mut sheets, mut title, mut icon) = (vec![], None, None);
         for (host, n) in nodes {
             match tag(&self.doc, n) {
@@ -629,8 +670,7 @@ impl State {
                 _ => {}
             }
         }
-        let marks = |l: &[Sheet]| l.iter().map(|s| (s.node, s.mark)).collect::<Vec<_>>();
-        if marks(&sheets) != marks(&self.sheets) {
+        if marks(&sheets) != before {
             self.sheets_changed = true;
         }
         self.sheets = sheets;
@@ -718,17 +758,26 @@ impl State {
             return None;
         }
         self.sheets_changed = true;
+        // Some libraries make the element again with the same text each time they draw.
+        let same = self
+            .sheets
+            .iter()
+            .find(|s| s.key.is_none() && s.mark == mark)
+            .and_then(|s| s.own.clone());
+        let own = same.unwrap_or_else(|| {
+            Arc::new(Stylesheet::parse_from(
+                &text,
+                lb_css::Origin::Author,
+                None,
+                self.doc.quirks == lb_dom::QuirksMode::Quirks,
+            ))
+        });
         Some(Sheet {
             node: n,
             host: None,
             mark,
             key: None,
-            own: Some(Arc::new(Stylesheet::parse_from(
-                &text,
-                lb_css::Origin::Author,
-                None,
-                self.doc.quirks == lb_dom::QuirksMode::Quirks,
-            ))),
+            own: Some(own),
         })
     }
 
@@ -875,7 +924,7 @@ impl State {
             Option<NodeId>,
             Option<String>,
             Option<Arc<Stylesheet>>,
-            Option<MediaList>,
+            Option<String>,
         );
         let roots: Vec<Root> = self
             .sheets
@@ -886,11 +935,12 @@ impl State {
                     s.host,
                     s.key.clone(),
                     s.own.clone(),
-                    media.map(MediaList::parse),
+                    media.map(str::to_string),
                 )
             })
             .collect();
         let mut left = MAX_IMPORTS;
+        let before = std::mem::take(&mut self.limited);
         let mut out = vec![];
         for (host, key, own, media) in roots {
             let file = || {
@@ -902,8 +952,18 @@ impl State {
             let sheet = own.or_else(file);
             let Some(sheet) = sheet else { continue };
             let mut sheet = self.with_imports(sheet, &mut key.into_iter().collect(), &mut left);
-            if media.is_some() {
-                Arc::make_mut(&mut sheet).media = media;
+            if let Some(media) = media {
+                let known = before
+                    .iter()
+                    .find(|(s, m, _)| Arc::ptr_eq(s, &sheet) && *m == media)
+                    .map(|(_, _, limited)| limited.clone());
+                let limited = known.unwrap_or_else(|| {
+                    let mut limited = Stylesheet::clone(&sheet);
+                    limited.media = Some(MediaList::parse(&media));
+                    Arc::new(limited)
+                });
+                self.limited.push((sheet, media, limited.clone()));
+                sheet = limited;
             }
             out.push((host, sheet));
         }
@@ -1006,11 +1066,15 @@ impl State {
     /// Styles up to date with the document.
     pub fn restyle(&mut self) {
         self.sync();
-        if self.sheets_changed || self.stale_style {
+        if self.sheets_changed {
             let sheets = self.collect_sheets();
             let (inside, sheets): (Vec<_>, Vec<_>) =
                 sheets.into_iter().partition(|s| s.0.is_some());
-            let sheets: Vec<_> = sheets.into_iter().map(|s| s.1).collect();
+            let mut sheets: Vec<_> = sheets.into_iter().map(|s| s.1).collect();
+            if self.scripting {
+                // With scripts, what it has is only text, that nobody has to see.
+                sheets.push(NO_SCRIPTS.with(Arc::clone));
+            }
             self.load_faces(&sheets);
             self.engine.set_sheets(sheets);
             let mut hosts: HashMap<NodeId, Vec<Arc<Stylesheet>>> =
@@ -1039,6 +1103,7 @@ impl State {
 
     fn update_styles(&mut self) {
         let changes = self.engine.update(&self.doc, &self.style_state);
+        self.styles_changed(&changes);
         if self.laid != self.doc.version() || !changes.elements.is_empty() {
             self.stale_layout = true;
             self.laid = self.doc.version();
@@ -1053,9 +1118,17 @@ impl State {
     /// Everything up to date, for whoever asks for measures.
     pub fn relayout(&mut self) {
         self.restyle();
+        let focus = self.style_state.focus;
+        if self.shown.focus != focus {
+            // A field cuts with an ellipsis what does not fit only while nobody writes in it.
+            let field = |n| crate::forms::is_text_field(&self.doc, n);
+            self.stale_layout |= self.shown.focus.is_some_and(field) || focus.is_some_and(field);
+            self.shown.focus = focus;
+        }
         if !std::mem::take(&mut self.stale_layout) {
             return;
         }
+        let start = Instant::now();
         // Each time can change the size of the ones inside; a page could make it go on forever.
         for _ in 0..MAX_CONTAINER_TURNS {
             self.compose();
@@ -1074,6 +1147,7 @@ impl State {
         self.find_scrollers();
         self.stale_paint = true;
         self.clamp_scroll();
+        self.motions.spent += start.elapsed();
     }
 
     fn compose(&mut self) {
@@ -1135,6 +1209,15 @@ impl State {
 
     /// Draws what has changed. `None` if everything is as it was.
     pub fn paint(&mut self) -> Option<Vec<PixelRect>> {
+        // Before counting: it counts by itself.
+        self.relayout();
+        let start = Instant::now();
+        let d = self.paint_now();
+        self.motions.spent += start.elapsed();
+        d
+    }
+
+    fn paint_now(&mut self) -> Option<Vec<PixelRect>> {
         self.relayout();
         let scale = self.view.scale * self.view.zoom;
         let (w, h) = (

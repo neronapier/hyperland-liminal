@@ -50,8 +50,8 @@ pub use color::{Color, Hue, Interpolation, Rgba, Space};
 pub use custom::CustomProperties;
 pub use declaration::Declarations;
 pub use engine::{
-    Changes, Damage, Engine, Environment, FontMetrics, GuessedMetrics, Measures, Piece, Pseudo,
-    State, Styles,
+    Changes, Damage, Engine, Environment, FontMetrics, GuessedMetrics, Measures, Moving, Piece,
+    Pseudo, State, Styles,
 };
 pub use flat::{assigned_nodes, flat_children};
 pub use media::{MediaList, source_size, supports_condition, supports_property};

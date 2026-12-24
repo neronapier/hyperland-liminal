@@ -89,11 +89,22 @@ pub fn computed(s: &mut State, n: NodeId, pseudo: Option<Pseudo>, name: &str) ->
         s.relayout();
     }
     let styles = s.engine.styles();
+    let own = styles.get(n);
     let found = match pseudo {
-        Some(p) => styles.pseudo(n, p),
-        None => styles.get(n),
+        Some(p) => styles
+            .pseudo_style(n, p)
+            .cloned()
+            .or_else(|| Some(Arc::new(own?.inherited()))),
+        None => own.cloned(),
     };
-    let Some(st) = found.cloned() else {
+    if name == "content"
+        && matches!(pseudo, Some(Pseudo::Before | Pseudo::After))
+        && let Some(st) = &found
+        && !matches!(st.content.content, lb_css::style::Content::Items(..))
+    {
+        return "none".into();
+    }
+    let Some(st) = found else {
         // What is inside of something that is not shown has no style of its own: the initial ones, and not shown.
         return if name == "display" {
             "none".into()
@@ -425,6 +436,42 @@ pub fn computed_style(c: &mut Call) -> JsResult<Object> {
         "CSSStyleDeclaration",
         Data::Style(Style::Computed(n, pseudo)),
     )
+}
+
+/// The `CSS` object.
+pub fn namespace(cx: &mut Cx) {
+    let css = cx.new_object();
+    cx.define_function(css, "supports", 1, |cx, a| {
+        let first = cx.to_rust_string(a.get(0))?;
+        if a.len() < 2 {
+            return Ok(lb_css::supports_condition(&first).into());
+        }
+        let value = cx.to_rust_string(a.get(1))?;
+        Ok(lb_css::supports_property(&first, &value).into())
+    });
+    cx.define_function(css, "escape", 1, |cx, a| {
+        let t = escape(&cx.to_rust_string(a.get(0))?);
+        Ok(cx.string(&t).into())
+    });
+    let global = cx.global();
+    cx.define_value(global, "CSS", css);
+}
+
+/// So that any text can be a name in a selector.
+fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let dash = text.starts_with('-');
+    for (i, c) in text.chars().enumerate() {
+        match c {
+            '\0' => out.push('\u{fffd}'),
+            '\u{1}'..='\u{1f}' | '\u{7f}' => out.push_str(&format!("\\{:x} ", c as u32)),
+            '0'..='9' if i == 0 || (i == 1 && dash) => out.push_str(&format!("\\{:x} ", c as u32)),
+            '-' if text.len() == 1 => out.push_str("\\-"),
+            'a'..='z' | 'A'..='Z' | '0'..='9' | '-' | '_' | '\u{80}'.. => out.push(c),
+            _ => out.extend(['\\', c]),
+        }
+    }
+    out
 }
 
 pub fn classes(t: &mut Table) {

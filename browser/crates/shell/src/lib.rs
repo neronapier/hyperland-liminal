@@ -43,7 +43,7 @@ pub fn run(args: Vec<String>) -> ExitCode {
         _ => {}
     }
     let mut o = capture::Options::default();
-    let (mut target, mut out) = (None, None);
+    let (mut target, mut out, mut tells) = (None, None, false);
     let mut args = args.into_iter();
     while let Some(a) = args.next() {
         let mut number = || {
@@ -63,6 +63,10 @@ pub fn run(args: Vec<String>) -> ExitCode {
             "--escala" => number().map(|n| o.scale = n.min(4.0)).is_some(),
             "--oscuro" => {
                 o.dark = true;
+                true
+            }
+            "--consola" => {
+                tells = true;
                 true
             }
             "--help" | "--ayuda" | "-h" => {
@@ -89,7 +93,7 @@ pub fn run(args: Vec<String>) -> ExitCode {
         ..Config::default()
     };
     let Some(out) = out else {
-        return window(config, target);
+        return window(config, target, tells);
     };
     let Some(url) = target.as_deref().and_then(address) else {
         eprintln!("{}: {}", t(T::BadAddress), target.unwrap_or_default());
@@ -124,11 +128,11 @@ pub fn run(args: Vec<String>) -> ExitCode {
     }
 }
 
-fn window(mut config: Config, target: Option<String>) -> ExitCode {
+fn window(mut config: Config, target: Option<String>, tells: bool) -> ExitCode {
     config.profile = store::profile();
     let done = service::Service::new(config)
         .map_err(|e| texts::error(&e).0.into())
-        .and_then(|s| wayland::run(s, target));
+        .and_then(|s| wayland::run(s, target, tells));
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

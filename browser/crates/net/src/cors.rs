@@ -167,7 +167,11 @@ pub fn must_hide(head: &Head, destination: Destination, body: &[u8]) -> bool {
     let m = mime::of(&head.headers, body);
     match destination {
         Destination::Style => m.essence != "text/css",
-        Destination::Script | Destination::Image | Destination::Media | Destination::Font => {
+        Destination::Script
+        | Destination::AddedScript
+        | Destination::Image
+        | Destination::Media
+        | Destination::Font => {
             m.is_html()
                 || m.is_json()
                 || (m.is_xml() && m.essence != "image/svg+xml")

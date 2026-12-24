@@ -49,6 +49,7 @@ impl Window {
             fonts: Fonts::system(),
             program: env!("CARGO_BIN_EXE_liminal-browser").into(),
             theme: Theme::plain(dark),
+            tells: false,
             post: Arc::new(move |e| {
                 let _ = tx.lock().unwrap().send(e);
             }),

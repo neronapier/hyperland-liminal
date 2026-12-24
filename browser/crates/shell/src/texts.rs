@@ -17,8 +17,10 @@ macro_rules! texts {
 
 texts! {
     Usage:
-        "Uso: liminal-browser [dirección o archivo]\n     liminal-browser --captura salida.png [--ancho N] [--alto N] [--escala N] [--oscuro] dirección o archivo",
-        "Usage: liminal-browser [address or file]\n       liminal-browser --captura out.png [--ancho WIDTH] [--alto HEIGHT] [--escala SCALE] [--oscuro] address or file";
+        "Uso: liminal-browser [--consola] [dirección o archivo]\n     liminal-browser --captura salida.png [--ancho N] [--alto N] [--escala N] [--oscuro] dirección o archivo",
+        "Usage: liminal-browser [--consola] [address or file]\n       liminal-browser --captura out.png [--ancho WIDTH] [--alto HEIGHT] [--escala SCALE] [--oscuro] address or file";
+    Visible: "Se ve", "Visible";
+    Loaded: "Cargada", "Loaded";
     BadOption: "Opción desconocida o sin su valor", "Unknown option, or its value is missing";
     BadAddress: "No es una dirección ni un archivo", "Not an address or a file";
     NewTab: "Pestaña nueva", "New tab";

@@ -119,6 +119,15 @@ impl Host for Inside {
     }
 }
 
+/// What stands between the main process and a worker.
+pub fn inside(parent: &Rc<World>, s: &State) -> Rc<dyn Host> {
+    Rc::new(Inside {
+        up: s.host.clone(),
+        parent: Rc::downgrade(parent),
+        node: s.doc.root(),
+    })
+}
+
 impl World {
     /// This one and all of those inside, the innermost ones first.
     pub fn family(self: &Rc<Self>) -> Vec<Rc<World>> {
@@ -132,6 +141,7 @@ impl World {
                     .values()
                     .filter_map(|f| f.child.clone()),
             );
+            todo.extend(w.workers.worlds());
             out.push(w);
         }
         out.reverse();
@@ -226,7 +236,7 @@ impl World {
         self.stop_scripts();
     }
 
-    fn leave(&self) {
+    pub fn leave(&self) {
         {
             let s = self.state.borrow();
             for id in s.pending.keys() {

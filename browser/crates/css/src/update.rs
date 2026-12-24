@@ -4,7 +4,7 @@ use crate::cascade::{
 };
 use crate::context::{Context, Root};
 use crate::declaration::Declarations;
-use crate::engine::{Changes, Damage, Engine, Pseudo, State};
+use crate::engine::{Changes, Damage, Engine, Pseudo, State, generates};
 use crate::hints;
 use crate::matching::{Matcher, direction_is_of_text, text_is_rtl};
 use crate::media::{Container, ContainerQuery};
@@ -14,7 +14,7 @@ use crate::rules::{
 };
 use crate::selectors::{List, PseudoClass, hash};
 use crate::sheet::{Keyframes, Limit, Origin, Stylesheet, Within};
-use crate::style::{ComputedStyle, ContainerType, Content, Display, WritingMode};
+use crate::style::{ComputedStyle, ContainerType, Display, WritingMode};
 use crate::table::{OfNode, Piece, Table, Words};
 use crate::variables::Budget;
 use lb_dom::{Document, Element, Namespace, NodeData, NodeId, QuirksMode};
@@ -1099,7 +1099,7 @@ impl<'a> Updater<'a> {
             if let Some(o) = old.take_if(|e| e.parent != parent_id || e.host != host) {
                 kept.words.forget(o.features);
             }
-            let old_style = styles.get(id).cloned();
+            let old_style = styles.own(id).cloned();
             let marked = marks.get(n).is_some_and(|m| *m & MARKED != 0);
             let again = all
                 || marked
@@ -1150,7 +1150,12 @@ impl<'a> Updater<'a> {
                 match &old_style {
                     Some(o) if Arc::ptr_eq(o, &style) => {}
                     Some(o) if **o == *style => style = o.clone(),
-                    Some(o) => damage = Some(damage_between(o, &style)),
+                    Some(o) => {
+                        damage = Some(damage_between(o, &style));
+                        if style.has_transitions() {
+                            changes.before.push((id, None, o.clone()));
+                        }
+                    }
                     None => damage = Some(Damage::Boxes),
                 }
                 let before = has_pseudos;
@@ -1160,22 +1165,26 @@ impl<'a> Updater<'a> {
                     for p in Pseudo::ALL {
                         let now = new.iter().find(|x| x.0 == *p).map(|x| &x.1);
                         let was = styles.pseudos.get(&(id, *p));
-                        let change = match (was, now) {
+                        if was.map(Arc::as_ref) == now.map(Arc::as_ref) {
+                            has_pseudos |= now.is_some();
+                            continue;
+                        }
+                        let shown = |s: &&Arc<ComputedStyle>| generates(*p, s);
+                        let change = match (was.filter(shown), now.filter(shown)) {
                             (None, None) => None,
-                            (Some(a), Some(b)) if a == b => None,
                             (Some(a), Some(b)) => Some(damage_between(a, b)),
                             _ => Some(Damage::Boxes),
                         };
                         damage = damage.max(change);
-                        match now {
-                            Some(s) if change.is_some() => {
-                                styles.pseudos.insert((id, *p), s.clone());
-                            }
-                            None if was.is_some() => {
-                                styles.pseudos.remove(&(id, *p));
-                            }
-                            _ => {}
+                        if let (Some(a), Some(b)) = (was.filter(shown), now.filter(shown))
+                            && b.has_transitions()
+                        {
+                            changes.before.push((id, Some(*p), a.clone()));
                         }
+                        match now {
+                            Some(s) => styles.pseudos.insert((id, *p), s.clone()),
+                            None => styles.pseudos.remove(&(id, *p)),
+                        };
                         has_pseudos |= now.is_some();
                     }
                 }
@@ -1914,16 +1923,7 @@ impl<'a> Updater<'a> {
                 continue;
             }
             let (s, _) = self.style(work, e, matched, Some((*p, style)), visited, kept, names);
-            let shown = match p {
-                Pseudo::Before | Pseudo::After => {
-                    matches!(s.content.content, Content::Items(..))
-                        && s.layout.display != Display::None
-                }
-                _ => true,
-            };
-            if shown {
-                out.push((*p, s));
-            }
+            out.push((*p, s));
         }
         out
     }
@@ -1986,6 +1986,17 @@ fn inherits_differently(a: &ComputedStyle, b: &ComputedStyle) -> bool {
 }
 
 impl ComputedStyle {
+    /// The one of something inside without any rule.
+    pub fn inherited(&self) -> Self {
+        Self {
+            font: self.font.clone(),
+            text: self.text.clone(),
+            svg: self.svg.clone(),
+            custom: self.custom.clone(),
+            ..Self::default()
+        }
+    }
+
     /// What has to be done again if a box goes from this style to that one.
     pub fn damage(&self, to: &Self) -> Damage {
         damage_between(self, to)

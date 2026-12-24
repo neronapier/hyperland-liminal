@@ -1,0 +1,33 @@
+# Se compila desde este mismo repositorio; build.sh usa una copia limpia de HEAD.
+# Opcional: no va en la ISO ni cambia el navegador predeterminado. Su ficha en Programas está en el paquete «liminal»,
+# para que se vea antes de instalarlo.
+_repo=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgname=liminal-browser
+pkgver=$(sed -n 's/^version = "\(.*\)"/\1/p' "$_repo/browser/Cargo.toml")
+pkgrel=1
+pkgdesc='Web browser with its own engine, written from scratch in Rust (test version)'
+arch=(x86_64)
+url='https://github.com/neronapier/hyperland-liminal'
+license=('GPL-3.0-or-later')
+# Las letras y las zonas horarias se leen del sistema; xdg-open abre lo descargado.
+depends=(fontconfig glibc libgcc tzdata xdg-utils)
+makedepends=(rust)
+options=(!lto) # Cargo ya hace LTO; el de makepkg rompe el C de ring
+
+build() {
+  cd "$_repo/browser"
+  CARGO_TARGET_DIR="$srcdir/target" cargo build --release --locked -p lb-shell
+}
+
+check() {
+  cd "$_repo/browser"
+  # Las pruebas de la ventana y del encierro necesitan un escritorio y espacios de nombres: se pasan aparte.
+  CARGO_TARGET_DIR="$srcdir/target" cargo test --release --locked --workspace --lib
+}
+
+package() {
+  install -Dm755 "$srcdir/target/release/liminal-browser" -t "$pkgdir/usr/bin/"
+  install -Dm644 "$_repo/packages/liminal-browser/liminal-browser.desktop" -t "$pkgdir/usr/share/applications/"
+  install -Dm644 "$_repo/packages/liminal-browser/liminal-browser.svg" -t "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
+  install -Dm644 "$_repo/LICENSE" -t "$pkgdir/usr/share/licenses/$pkgname/"
+}

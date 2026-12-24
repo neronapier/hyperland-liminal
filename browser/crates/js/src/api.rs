@@ -99,6 +99,7 @@ impl Engine {
                 modules: vec![],
                 stop: Arc::default(),
                 deadline: None,
+                stopped_at: vec![],
                 memory_limit: config.memory_limit,
                 stack_limit: config.stack_limit,
                 stack_base: stack_here(),
@@ -673,6 +674,11 @@ impl Cx {
     }
     pub fn eval(&mut self, source: &str) -> JsResult {
         self.eval_script(source, "<eval>", 1)
+    }
+
+    /// Where the last script that took too long was, the innermost call first.
+    pub fn stopped_at(&self) -> &[StackFrame] {
+        &self.stopped_at
     }
 
     // --- Microtasks.

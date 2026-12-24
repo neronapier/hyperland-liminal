@@ -793,6 +793,8 @@ pub struct Code {
     pub regs: u16,
     /// Registers that hold variables: they start undefined.
     pub vars: u16,
+    /// How many of them are parameters: the arguments beyond them are not left in the other variables.
+    pub params: u16,
     /// It reads the arguments beyond its parameters.
     pub keeps_args: bool,
     pub templates: Vec<(Vec<Option<Str>>, Vec<Str>, Cell<Option<Object>>)>,

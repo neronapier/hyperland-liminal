@@ -55,6 +55,12 @@ Las capturas se hacen con todo en un mismo proceso y no guardan nada en el disco
 - `crates/shell/tests/procesos.rs`: que una página que se cae, se cuelga o crece sin fin no afecta a las demás.
 - `crates/shell/tests/solo_rust.rs`: que no entra ninguna biblioteca en C o C++ salvo `ring`.
 
+## Instalar
+
+`packages/liminal-browser` es un paquete opcional: no va en la ISO, no cambia el navegador predeterminado y no se ofrece para abrir enlaces. Su ficha en Programas viene con el paquete `liminal`.
+
+`liminal-browser --consola https://…` escribe en la terminal lo que dicen los programas de la página, sus errores y lo que ha tardado en verse y en cargarse.
+
 ## Procesos y marcos
 
 El proceso principal tiene la ventana, la red, las cookies y lo guardado. Cada pestaña y sitio tiene otro, sin acceso a archivos ni a la red, con 1 GB de tope; sus programas, 512 MB. Pasarse termina los programas de esa página, o la página, nunca el resto.
@@ -65,4 +71,9 @@ Qué protege todo esto, qué no y por qué no debe usarse aún con contraseñas:
 
 ## Qué falta en `lb-page` y `lb-shell`
 
-WebGL y WebGPU, audio y vídeo, `Worker` y `ServiceWorker`, `WebSocket`, IndexedDB, imágenes AVIF, tocar desde un programa el documento de un marco, `Temporal`, extensiones, gestor de contraseñas e impresión.
+WebGL y WebGPU, audio y vídeo, `ServiceWorker` y `SharedWorker`, `WebSocket`, IndexedDB, imágenes AVIF, tocar desde un programa el documento de un marco, `element.animate()`, extensiones, gestor de contraseñas e impresión.
+
+- Un `Worker` se ejecuta por turnos en el hilo de su página: no la acelera, y si tarda mucho la detiene. Hay ocho por documento como mucho.
+- Las animaciones y transiciones de las hojas se ven y avisan con sus sucesos. Lo que cuelga de un elemento animado no hereda sus valores intermedios. Si dibujar la página cuesta mucho, van a menos fotogramas.
+- Solo se copia y se pega texto. Lo que una web abre en otra pestaña con `blob:` (algunos PDF y vistas previas) no se ve; guardarlo sí funciona.
+- Un cambio de la zona horaria del sistema lo ven las páginas que se abren después, no las que ya estaban abiertas.

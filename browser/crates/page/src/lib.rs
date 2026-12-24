@@ -8,6 +8,7 @@ pub mod frames;
 pub mod images;
 pub mod input;
 mod load;
+pub mod motion;
 pub mod page;
 mod popup;
 pub mod protocol;

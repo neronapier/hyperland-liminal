@@ -293,8 +293,9 @@ impl Cx {
             None
         };
         let vars = code.vars as usize;
-        if argc + 1 < vars {
-            self.stack[at + 1 + argc..at + vars].fill(Value::UNDEFINED);
+        let given = argc.min(code.params as usize);
+        if given + 1 < vars {
+            self.stack[at + 1 + given..at + vars].fill(Value::UNDEFINED);
         }
         if code.is_class && new_target.is_undefined() {
             let n = self.function_name(o);
@@ -1167,8 +1168,9 @@ impl Cx {
                                     && top + 1 < MAX_FRAMES
                                 {
                                     let vars = code.vars as usize;
-                                    if argc + 1 < vars {
-                                        self.stack[first + 1 + argc..first + vars]
+                                    let given = argc.min(code.params as usize);
+                                    if given + 1 < vars {
+                                        self.stack[first + 1 + given..first + vars]
                                             .fill(Value::UNDEFINED);
                                     }
                                     self.realm = c.realm;

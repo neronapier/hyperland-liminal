@@ -1,0 +1,11 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>-</title><style>html { height: 100% }</style>
+<input id="campo" autofocus><a id="baja" download="datos.txt">Bajar</a>
+<script>
+let guardado;
+campo.focus();
+campo.onpaste = e => { guardado = e.clipboardData; document.title = [e instanceof ClipboardEvent, guardado.types, guardado.getData('text')].join(); };
+campo.oninput = () => document.title += '|' + campo.value + '|' + guardado.getData('text');
+document.oncopy = e => { e.clipboardData.setData('text/plain', 'de la página'); e.preventDefault(); };
+baja.href = URL.createObjectURL(new Blob(['hola'], { type: 'text/plain' }));
+document.onclick = e => { if (e.target !== baja) baja.click(); };
+</script></html>

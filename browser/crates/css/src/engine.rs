@@ -1,7 +1,7 @@
 //! From a document and its sheets to the style of each element.
 use crate::rules::QuickMap;
 use crate::sheet::Stylesheet;
-use crate::style::{Atom, ComputedStyle, Font, Image};
+use crate::style::{Atom, ComputedStyle, Content, Display, Font, Image};
 use crate::table::{OfNode, Table};
 use crate::update::Kept;
 use crate::values::Url;
@@ -144,6 +144,8 @@ pub struct Changes {
     pub elements: Vec<(NodeId, Damage)>,
     /// Elements whose style was computed again, changed or not.
     pub computed: usize,
+    /// How those with transitions were before changing.
+    pub before: Vec<(NodeId, Option<Pseudo>, Arc<ComputedStyle>)>,
 }
 
 /// What a `::before`, `::after` or `::marker` draws, with the counters and quotes already as text.
@@ -160,7 +162,12 @@ pub struct Styles {
     pub(crate) elements: Table<(NodeId, Arc<ComputedStyle>)>,
     pub(crate) pseudos: QuickMap<(NodeId, Pseudo), Arc<ComputedStyle>>,
     pub(crate) generated: QuickMap<(NodeId, Pseudo), Vec<Piece>>,
+    /// Those that an animation or a transition has now in another way.
+    pub(crate) moving: Moving,
 }
+
+/// By element, or by its pseudo-element.
+pub type Moving = HashMap<(NodeId, Option<Pseudo>), Arc<ComputedStyle>>;
 
 impl OfNode for (NodeId, Arc<ComputedStyle>) {
     fn node(&self) -> NodeId {
@@ -170,12 +177,31 @@ impl OfNode for (NodeId, Arc<ComputedStyle>) {
 
 impl Styles {
     pub fn get(&self, element: NodeId) -> Option<&Arc<ComputedStyle>> {
+        let own = self.own(element)?;
+        Some(self.moving.get(&(element, None)).unwrap_or(own))
+    }
+    /// The one that the sheets give it, without animations or transitions.
+    pub fn own(&self, element: NodeId) -> Option<&Arc<ComputedStyle>> {
         self.elements.get(element).map(|e| &e.1)
+    }
+    pub fn own_pseudo(&self, element: NodeId, pseudo: Pseudo) -> Option<&Arc<ComputedStyle>> {
+        self.pseudos
+            .get(&(element, pseudo))
+            .filter(|s| generates(pseudo, s))
+    }
+    pub fn moving(&self) -> &Moving {
+        &self.moving
     }
     /// `None` if it generates nothing: there is no rule for it, or its `content` or `display` is `none`. A list item
     /// always has a `Marker`.
     pub fn pseudo(&self, element: NodeId, pseudo: Pseudo) -> Option<&Arc<ComputedStyle>> {
-        self.pseudos.get(&(element, pseudo))
+        self.pseudo_style(element, pseudo)
+            .filter(|s| generates(pseudo, s))
+    }
+    /// The one that `getComputedStyle` sees: also if it generates nothing.
+    pub fn pseudo_style(&self, element: NodeId, pseudo: Pseudo) -> Option<&Arc<ComputedStyle>> {
+        let own = self.pseudos.get(&(element, pseudo))?;
+        Some(self.moving.get(&(element, Some(pseudo))).unwrap_or(own))
     }
     /// Of `Before`, `After` and `Marker`.
     pub fn generated(&self, element: NodeId, pseudo: Pseudo) -> &[Piece] {
@@ -183,6 +209,11 @@ impl Styles {
             .get(&(element, pseudo))
             .map_or(&[], Vec::as_slice)
     }
+}
+
+pub(crate) fn generates(pseudo: Pseudo, s: &ComputedStyle) -> bool {
+    !matches!(pseudo, Pseudo::Before | Pseudo::After)
+        || matches!(s.content.content, Content::Items(..)) && s.layout.display != Display::None
 }
 
 impl Styles {
@@ -201,7 +232,7 @@ impl Styles {
         for (id, s) in self.all() {
             add(id, None, s);
         }
-        for ((id, p), s) in &self.pseudos {
+        for ((id, p), s) in self.pseudos.iter().filter(|((_, p), s)| generates(*p, s)) {
             add(*id, Some(*p), s);
         }
         out
@@ -258,6 +289,10 @@ impl Engine {
 
     /// Those that are inside the shadow tree of `host`: they only see what is in it.
     pub fn set_shadow_sheets(&mut self, host: NodeId, sheets: Vec<Arc<Stylesheet>>) {
+        let old = self.shadow_sheets.get(&host).map_or(&[][..], Vec::as_slice);
+        if old.len() == sheets.len() && old.iter().zip(&sheets).all(|(a, b)| Arc::ptr_eq(a, b)) {
+            return;
+        }
         if sheets.is_empty() {
             self.shadow_sheets.remove(&host);
         } else {

@@ -776,9 +776,10 @@ impl<'a> Preparation<'a> {
             }
             let mut p = Path::rounded(ro, co);
             if !ri.is_empty() {
-                p.segments.extend(Path::rounded(ri, ci).segments);
+                // In the other direction, so that where a side has no width the two edges cancel each other.
+                p.segments.extend(Path::rounded(ri, ci).reversed().segments);
             }
-            Shape::lines(&p, t, true)
+            Shape::lines(&p, t, false)
         };
         let drawn: Vec<usize> = (0..4).filter(|i| w[*i] > 0.0).collect();
         let first = drawn[0];
@@ -1597,6 +1598,36 @@ mod tests {
             transform: Transform::default(),
             blend: Blend::Normal,
             filters,
+        }
+    }
+
+    #[test]
+    fn a_turned_border_has_only_its_sides() {
+        let (sin, cos) = 45f32.to_radians().sin_cos();
+        for radius in [0.0, 6.0] {
+            let p = draw(
+                vec![
+                    Item::PushLayer {
+                        opacity: 1.0,
+                        transform: Transform([cos, sin, -sin, cos, 30.0, 5.3]),
+                        blend: Blend::Normal,
+                        filters: vec![],
+                    },
+                    Item::Border {
+                        rect: Rect::new(0.0, 0.0, 30.0, 30.0),
+                        corners: Corners([(0.0, 0.0), (0.0, 0.0), (radius, radius), (0.0, 0.0)]),
+                        widths: [0.0, 4.0, 4.0, 0.0],
+                        colors: [RED; 4],
+                        styles: [Line::Solid; 4],
+                    },
+                    Item::Pop,
+                ],
+                60,
+                60,
+            );
+            // The upper half has nothing of the two sides without width; the lower one has the arrow.
+            assert!(p.pixels[..60 * 22].iter().all(|c| *c == 0xffff_ffff));
+            assert!(p.pixels[60 * 27..].contains(&0xffff_0000));
         }
     }
 

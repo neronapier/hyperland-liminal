@@ -110,5 +110,9 @@ package() {
   install -Dm644 "$_repo/packages/liminal/umbra.desktop" -t "$pkgdir/usr/share/applications/"
   install -Dm644 "$_repo/packages/liminal-os/marca/umbra-app.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/umbra.svg"
   install -Dm644 "$_repo/packages/liminal-os/marca/umbra-symbolic.svg" -t "$pkgdir/usr/share/icons/hicolor/symbolic/apps/"
+  # Lo propio que se instala aparte: su ficha en Programas, que sin ella solo se vería como un paquete más
+  install -d "$pkgdir/usr/share/swcatalog/xml"
+  gzip -nc "$_repo/packages/liminal/liminal-browser.appstream.xml" > "$pkgdir/usr/share/swcatalog/xml/liminal.xml.gz"
+  install -Dm644 "$_repo/packages/liminal-browser/liminal-browser.svg" -t "$pkgdir/usr/share/swcatalog/icons/liminal/128x128/"
   install -Dm644 "$_repo/LICENSE" "$_repo"/licenses/* -t "$pkgdir/usr/share/licenses/$pkgname/"
 }

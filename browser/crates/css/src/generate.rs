@@ -310,7 +310,7 @@ fn walk(
         match step {
             Step::Enter(id, depth) => {
                 if let Some(e) = document.element(id) {
-                    let Some(s) = styles.get(id) else {
+                    let Some(s) = styles.own(id) else {
                         continue;
                     };
                     if s.layout.display == Display::None {
@@ -325,7 +325,7 @@ fn walk(
                         counters.apply(s, depth, id, None);
                     }
                     if s.layout.display.is_list_item() {
-                        let own = styles.pseudo(id, Pseudo::Marker);
+                        let own = styles.own_pseudo(id, Pseudo::Marker);
                         if let Some(marker) = own {
                             counters.apply(marker, depth + 1, id, Some(Pseudo::Marker));
                         }
@@ -356,7 +356,7 @@ fn walk(
                     stack.push(Step::Leave(id, depth));
                 }
                 // What is in `display: contents` is where that was.
-                let seen = styles.get(id).map(|s| s.layout.display);
+                let seen = styles.own(id).map(|s| s.layout.display);
                 let inner = depth + usize::from(seen != Some(Display::Contents));
                 let start = stack.len();
                 let mut add = |c: NodeId| {
@@ -425,7 +425,7 @@ fn publish(styles: &mut Styles, new: Pieces, changes: &mut Changes) {
         .collect();
     for id in changed {
         // Those that are gone are no longer of interest.
-        if styles.get(id).is_none() {
+        if styles.own(id).is_none() {
             continue;
         }
         match known.get(&id) {
@@ -450,7 +450,7 @@ fn pseudo(
     counters: &mut Counters,
     out: &mut Pieces,
 ) {
-    let Some(s) = styles.pseudo(id, which) else {
+    let Some(s) = styles.own_pseudo(id, which) else {
         return;
     };
     counters.apply(s, depth + 1, id, Some(which));

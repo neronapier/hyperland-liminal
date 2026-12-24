@@ -255,6 +255,11 @@ impl Run<'_> {
     fn set_phase(&mut self, p: Phase) {
         let before = std::mem::replace(&mut self.w.loader.borrow_mut().phase, p);
         if before.name() != p.name() {
+            match p {
+                Phase::Complete => self.w.web.step(3),
+                _ if self.w.web.steps.get()[0] == 0.0 => self.w.web.step(0),
+                _ => {}
+            }
             self.fire(Target::Document, Event::plain("readystatechange"));
         }
     }
@@ -274,7 +279,9 @@ impl Run<'_> {
             }
             None => {
                 self.w.loader.borrow_mut().phase = Phase::Loading;
+                self.w.web.step(1);
                 self.fire(Target::Document, Event::bubbling("DOMContentLoaded"));
+                self.w.web.step(2);
                 let mut s = self.w.state.borrow_mut();
                 if s.scroll.page == lb_gfx::Point::default()
                     && let Some(f) = s.url.fragment().map(str::to_string)
@@ -420,7 +427,12 @@ impl Run<'_> {
         let (asked, name) = match url {
             Some(u) => {
                 let name = u.to_string();
-                let mut f = s.request(u, Destination::Script, Some(n));
+                let kind = if from_parser {
+                    Destination::Script
+                } else {
+                    Destination::AddedScript
+                };
+                let mut f = s.request(u, kind, Some(n));
                 if module {
                     f.mode = lb_net::Mode::Cors;
                     if !has_attribute(&s.doc, n, "crossorigin") {
@@ -483,6 +495,11 @@ impl Run<'_> {
             self.fire(Target::Node(n), Event::plain("error"));
             return;
         };
+        let nonce = attribute(&self.w.state.borrow().doc, n, "nonce").map(str::to_string);
+        if let Some(nonce) = nonce.filter(|n| !n.is_empty()) {
+            let mut m = self.w.web.modules.borrow_mut();
+            m.nonces.insert(script.name.clone(), nonce);
+        }
         if script.module {
             self.run_module(n, &code, &script.name, script.external);
             return;

@@ -37,6 +37,8 @@ pub struct Modules {
     /// `<script type="importmap">`: from what is written to where it is.
     map: Vec<(String, String)>,
     inline: usize,
+    /// `nonce` of the scripts that had it, by their address: those that they ask for are allowed by it too.
+    pub nonces: HashMap<String, String>,
 }
 
 impl Modules {
@@ -127,11 +129,11 @@ fn is_json(r: &ModuleRequest) -> bool {
 }
 
 /// Asks for one if nobody has yet. Gives the name it is kept under.
-fn ask(w: &Rc<World>, r: &ModuleRequest, from: &str) -> Option<String> {
+fn ask(w: &Rc<World>, r: &ModuleRequest, from: &str, kind: Destination) -> Option<String> {
     let url = resolve(w, &r.specifier, from)?;
     let json = is_json(r);
     let key = format!("{}{url}", if json { "json " } else { "" });
-    {
+    let nonce = {
         let mut m = w.web.modules.borrow_mut();
         if m.all.contains_key(&key) {
             return Some(key);
@@ -140,11 +142,17 @@ fn ask(w: &Rc<World>, r: &ModuleRequest, from: &str) -> Option<String> {
             return None;
         }
         m.all.insert(key.clone(), Module::Loading);
-    }
+        let nonce = m.nonces.get(from).cloned().unwrap_or_default();
+        if !nonce.is_empty() {
+            m.nonces.insert(url.to_string(), nonce.clone());
+        }
+        nonce
+    };
     let f = Fetch {
         mode: Mode::Cors,
         credentials: Credentials::SameOrigin,
-        ..w.state.borrow().request(url, Destination::Script, None)
+        nonce,
+        ..w.state.borrow().request(url, kind, None)
     };
     let name = key.clone();
     let sent = send(w, f, move |cx, w, result| {
@@ -167,11 +175,17 @@ fn ask(w: &Rc<World>, r: &ModuleRequest, from: &str) -> Option<String> {
             _ => None,
         };
         match text {
-            Some((t, url)) => arrived(cx, w, &name, &t, &url, json),
+            Some((t, url)) => arrived(cx, w, &name, &t, &url, json, kind),
             None => {
+                let why = match &result {
+                    Ok((h, b)) => {
+                        format!("{} {}", h.status, mime::of(&h.headers, &b.0).essence)
+                    }
+                    Err(e) => format!("{e:?}"),
+                };
                 w.state
                     .borrow()
-                    .console(3, &format!("No se pudo traer el módulo {name}"));
+                    .console(3, &format!("No se pudo traer el módulo {name}: {why}"));
                 w.web
                     .modules
                     .borrow_mut()
@@ -191,7 +205,15 @@ fn ask(w: &Rc<World>, r: &ModuleRequest, from: &str) -> Option<String> {
     Some(key)
 }
 
-fn arrived(cx: &mut Cx, w: &Rc<World>, key: &str, text: &str, url: &str, json: bool) {
+fn arrived(
+    cx: &mut Cx,
+    w: &Rc<World>,
+    key: &str,
+    text: &str,
+    url: &str,
+    json: bool,
+    kind: Destination,
+) {
     let made = if json {
         cx.parse_json(text)
             .map(|v| cx.new_value_module(url, &[("default", v)]))
@@ -203,7 +225,7 @@ fn arrived(cx: &mut Cx, w: &Rc<World>, key: &str, text: &str, url: &str, json: b
             let mut needs = vec![];
             let mut bad = None;
             for r in cx.module_requests(id) {
-                match ask(w, &r, url) {
+                match ask(w, &r, url, kind) {
                     Some(k) => needs.push(k),
                     None => {
                         bad = Some(cx.type_error(format!(
@@ -250,7 +272,7 @@ pub fn start(cx: &mut Cx, w: &Rc<World>, node: NodeId, code: &str, name: &str, e
             .borrow_mut()
             .all
             .insert(key.clone(), Module::Loading);
-        arrived(cx, w, &key, code, name, false);
+        arrived(cx, w, &key, code, name, false, Destination::Script);
     }
     w.web
         .modules
@@ -261,7 +283,12 @@ pub fn start(cx: &mut Cx, w: &Rc<World>, node: NodeId, code: &str, name: &str, e
 }
 
 pub fn import(cx: &mut Cx, w: &Rc<World>, import: DynamicImport) {
-    match ask(w, &import.request, &import.referrer) {
+    match ask(
+        w,
+        &import.request,
+        &import.referrer,
+        Destination::AddedScript,
+    ) {
         Some(key) => {
             w.web
                 .modules

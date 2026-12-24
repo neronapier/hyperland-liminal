@@ -100,6 +100,8 @@ fn start(check: bool) -> Result<(), Box<dyn std::error::Error>> {
     let frames = File::from(io::stdout().as_fd().try_clone_to_owned()?);
     // The list of fonts is made before closing: afterwards only the files of the system can be read.
     let fonts = Fonts::system();
+    // The same with the local time: `/etc/localtime` cannot be read later.
+    lb_js::load_time_zone();
     let walls = sandbox::close()?;
     if check {
         return report(&walls);

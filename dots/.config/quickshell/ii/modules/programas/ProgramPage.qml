@@ -211,7 +211,7 @@ StyledFlickable {
                         { name: Translation.tr("On disk"), value: root.flathub ? (root.extra ? Programs.size(root.extra.size) : access.busy ? "…" : "") : Programs.size(root.info.size) },
                         { name: Translation.tr("Version"), value: (root.info.version || root.info.installed).replace(/^\d+:/, "").replace(/-[\d.]+$/, "") },
                         { name: Translation.tr("License"), value: (root.info.license ?? "").startsWith("LicenseRef-proprietary") ? Translation.tr("Proprietary") : root.info.license ?? "" },
-                        { name: Translation.tr("Source"), value: root.flathub ? "Flathub" : "Arch Linux" }
+                        { name: Translation.tr("Source"), value: root.flathub ? "Flathub" : root.info.repo === "liminal" ? "Liminal OS" : "Arch Linux" }
                     ].filter(f => f.value.length > 0)
                     ColumnLayout {
                         id: fact

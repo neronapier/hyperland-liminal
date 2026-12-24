@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<title></title>
+<style>
+  body { margin: 0 }
+  #a { width: 200px; height: 50px; background: #ccc }
+</style>
+<div id="antes"></div>
+<div id="a"></div>
+<script>
+  // El ratón no se mueve: es la página la que quita lo que hay debajo.
+  a.onmouseenter = () => { document.title += "entra"; setTimeout(() => { antes.style.height = "300px"; }, 0); };
+  a.onmouseleave = () => { document.title += "-sale"; };
+</script>

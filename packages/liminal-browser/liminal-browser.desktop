@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Liminal Browser
+GenericName=Web Browser
+GenericName[es]=Navegador web
+Comment=Web browser with its own engine, in testing
+Comment[es]=Navegador web con motor propio, en pruebas
+Keywords=web;internet;page;
+Keywords[es]=web;internet;página;navegar;
+Exec=liminal-browser %u
+Icon=liminal-browser
+Terminal=false
+Categories=Network;WebBrowser;
+StartupWMClass=liminal-browser

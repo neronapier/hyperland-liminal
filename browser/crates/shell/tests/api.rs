@@ -56,6 +56,22 @@ fn tree() {
     run("api/arbol.html");
 }
 #[test]
+fn window() {
+    run("api/ventana.html");
+}
+#[test]
+fn workers() {
+    run("api/obreros.html");
+}
+#[test]
+fn motion() {
+    run("api/movimiento.html");
+}
+#[test]
+fn trusted_scripts() {
+    run("api/confianza.html");
+}
+#[test]
 fn events() {
     run("api/eventos.html");
 }

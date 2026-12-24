@@ -4,7 +4,7 @@ use super::{
     node,
 };
 use crate::{
-    events::{Detail, Event, Mouse, Target},
+    events::{Clip, Detail, Event, Mouse, Target},
     protocol::Mods,
     state::attribute,
     world::World,
@@ -272,9 +272,65 @@ pub fn classes(t: &mut Table) {
         "propertyName" = UNDEFINED, "elapsedTime" = ZERO, "pseudoElement" = UNDEFINED
     });
     carrier!(t, "ClipboardEvent", "Event", [], { "clipboardData" = NULL });
+    class!(t, "DataTransfer", "", |c| {
+        new 0 { c.build("DataTransfer", Data::Clip(Clip::default()))? }
+        fun "getData" 1 {
+            let kind = clip_kind(&c.str(0)?);
+            clip(c)?.borrow().iter().find(|d| d.0 == kind).map_or_else(String::new, |d| d.1.clone())
+        }
+        fun "setData" 2 {
+            let (kind, text) = (clip_kind(&c.str(0)?), c.str(1)?);
+            let all = clip(c)?;
+            let mut all = all.borrow_mut();
+            all.retain(|d| d.0 != kind);
+            if all.len() < 32 { all.push((kind, text)); }
+        }
+        fun "clearData" 0 {
+            let kind = c.opt_str(0)?.map(|k| clip_kind(&k));
+            clip(c)?.borrow_mut().retain(|d| kind.as_ref().is_some_and(|k| *k != d.0));
+        }
+        get "types" { clip(c)?.borrow().iter().map(|d| d.0.clone()).collect::<Vec<_>>() }
+        // Only text is copied and pasted.
+        get "files" { Vec::<bool>::new() }
+        get "items" { Vec::<bool>::new() }
+    });
     carrier!(t, "DragEvent", "MouseEvent", [UI, MODS, MOUSE], {
         "dataTransfer" = NULL
     });
+}
+
+fn clip(c: &mut Call) -> JsResult<Clip> {
+    match &c.obj()?.data {
+        Data::Clip(d) => Ok(d.clone()),
+        _ => Err(c.cx.type_error("Illegal invocation")),
+    }
+}
+
+fn clip_kind(k: &str) -> String {
+    match k.to_ascii_lowercase().as_str() {
+        "text" => "text/plain".into(),
+        "url" => "text/uri-list".into(),
+        k => k.into(),
+    }
+}
+
+/// Lets the page put something else in what is going to be copied. `None`: there is nothing to copy.
+pub fn copying(w: &Rc<World>, cx: &mut Cx, name: &'static str) -> Option<(String, bool)> {
+    let (text, target) = {
+        let mut s = w.state.borrow_mut();
+        let text = s.selected_text();
+        (text, s.style_state.focus.or_else(|| s.body()))
+    };
+    let clip = Clip::default();
+    let e = Event::cancelable(name).with(Detail::Clipboard(clip.clone()));
+    let own = target.is_some_and(|t| !fire(w, cx, Target::Node(t), &e));
+    let text = if own {
+        let put = std::mem::take(&mut *clip.borrow_mut());
+        put.into_iter().find(|d| d.0 == "text/plain")?.1
+    } else {
+        text
+    };
+    (!text.is_empty()).then_some((text, own))
 }
 
 fn prevent(c: &mut Call) -> JsResult<()> {
@@ -781,6 +837,39 @@ pub fn create(cx: &mut Cx, w: &Rc<World>, event: &Event) -> JsResult<Object> {
             ]);
             "StorageEvent"
         }
+        Detail::Clipboard(clip) => {
+            let o = make(cx, w, "DataTransfer", Data::Clip(clip.clone()))?;
+            f.push(("clipboardData", o.into()));
+            "ClipboardEvent"
+        }
+        Detail::Motion {
+            name,
+            seconds,
+            pseudo,
+        } => {
+            let animation = event.name.starts_with("animation");
+            let place = match pseudo {
+                Some(lb_css::Pseudo::Before) => "::before",
+                Some(lb_css::Pseudo::After) => "::after",
+                _ => "",
+            };
+            let (n, p) = (cx.string(name).into(), cx.string(place).into());
+            let key = if animation {
+                "animationName"
+            } else {
+                "propertyName"
+            };
+            f.extend([
+                (key, n),
+                ("elapsedTime", num(*seconds)),
+                ("pseudoElement", p),
+            ]);
+            if animation {
+                "AnimationEvent"
+            } else {
+                "TransitionEvent"
+            }
+        }
         Detail::Error {
             message,
             file,
@@ -1146,8 +1235,20 @@ pub fn report(cx: &mut Cx, w: &Rc<World>, e: Error) {
     let v = match e {
         Error::Throw(v) => v,
         Error::Fatal(f) => {
+            let place: String = cx
+                .stopped_at()
+                .iter()
+                .map(|f| {
+                    format!(
+                        "\n    at {} ({}:{}:{})",
+                        f.function, f.file, f.line, f.column
+                    )
+                })
+                .collect();
             let text = match f {
-                Fatal::Interrupted => "Se detuvo un programa de la página: tardaba demasiado.",
+                Fatal::Interrupted => {
+                    &format!("Se detuvo un programa de la página: tardaba demasiado.{place}")
+                }
                 Fatal::OutOfMemory => {
                     w.web.spent.set(true);
                     "La página usó más memoria de la que se le permite y se detuvieron sus programas."
@@ -1194,6 +1295,9 @@ pub fn report(cx: &mut Cx, w: &Rc<World>, e: Error) {
         format!(" ({file}:{line}:{column})")
     };
     w.state.borrow().console(3, &format!("{info}{place}"));
+    let first = info.to_string();
+    let first = first.lines().next().unwrap_or_default();
+    super::worker::uncaught(w, &format!("Uncaught {first}"));
 }
 
 /// `AbortSignal` and others that keep a node or an error as their reason.

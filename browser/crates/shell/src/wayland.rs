@@ -147,7 +147,7 @@ struct Window {
     post: Arc<dyn Fn(Event) + Send + Sync>,
 }
 
-pub fn run(service: Arc<Service>, target: Option<String>) -> Result<(), Failure> {
+pub fn run(service: Arc<Service>, target: Option<String>, tells: bool) -> Result<(), Failure> {
     let Some(first) = Instance::take(target.as_deref()) else {
         // The window that was already open takes care of it.
         return Ok(());
@@ -175,6 +175,7 @@ pub fn run(service: Arc<Service>, target: Option<String>) -> Result<(), Failure>
         program: crate::process::program(),
         theme: Theme::plain(true),
         post: post.clone(),
+        tells,
     });
     app.follow_theme();
     match &target {

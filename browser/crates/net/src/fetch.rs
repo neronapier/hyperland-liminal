@@ -36,12 +36,9 @@ const TOTAL: Duration = Duration::from_secs(300);
 /// A few kilobytes can unpack into a hundred megabytes, and a page can ask for many.
 const MAX_LOADING: usize = 768 << 20;
 
-/// Only the browser: neither the system, nor the computer, nor its owner.
-pub const USER_AGENT: &str = concat!(
-    "Mozilla/5.0 (compatible; LiminalBrowser/",
-    env!("CARGO_PKG_VERSION"),
-    ")"
-);
+/// Only the browser: neither the system, nor the computer, nor its owner. Without `compatible`, that is how the robots
+/// of search engines introduce themselves: some sites give them a page without programs.
+pub const USER_AGENT: &str = concat!("Mozilla/5.0 LiminalBrowser/", env!("CARGO_PKG_VERSION"));
 
 #[derive(Default)]
 pub struct Config {
@@ -745,7 +742,8 @@ impl Fetcher {
                     Destination::Document => "document",
                     Destination::Frame => "iframe",
                     Destination::Style => "style",
-                    Destination::Script => "script",
+                    Destination::Script | Destination::AddedScript => "script",
+                    Destination::Worker => "worker",
                     Destination::Image => "image",
                     Destination::Font => "font",
                     Destination::Media => "video",
@@ -1064,7 +1062,7 @@ fn check_type(head: &Head, destination: Destination) -> Result<()> {
         .joined("content-type")
         .and_then(|h| h.split(',').rev().find_map(mime::Mime::parse));
     let bad = match destination {
-        Destination::Script => {
+        Destination::Script | Destination::AddedScript | Destination::Worker => {
             m.as_ref().is_some_and(|m| {
                 m.essence.starts_with("image/")
                     || m.essence.starts_with("audio/")

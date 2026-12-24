@@ -88,10 +88,13 @@ pub fn decoded(c: &mut Call) -> JsResult<Object> {
     Ok(p)
 }
 
-pub fn copy_selection(c: &mut Call) {
-    let mut s = c.s();
-    let text = s.selected_text();
-    s.host.send(ToShell::Clipboard { text });
+pub fn copy_selection(c: &mut Call) -> bool {
+    let w = c.w.clone();
+    let Some((text, _)) = super::event::copying(&w, c.cx, "copy") else {
+        return false;
+    };
+    w.state.borrow().host.send(ToShell::Clipboard { text });
+    true
 }
 
 impl Call<'_> {
@@ -498,14 +501,10 @@ pub fn window_of(c: &mut Call, n: lb_dom::NodeId) -> JsResult<Value> {
     peer(c.cx, &c.w.clone(), to)
 }
 
-/// Each document has an engine of its own, so what is sent travels as text.
+/// Each document has an engine of its own, so what is sent is copied from one to the other.
 fn send_message(c: &mut Call, to: Rc<World>) -> JsResult<()> {
     let v = c.arg(0);
-    let text = if v.is_undefined() {
-        None
-    } else {
-        c.cx.stringify_json(v)?
-    };
+    let sent = super::packed::pack(c.cx, &c.w.clone(), v)?;
     let options = c.arg(1);
     let target = match options.as_object() {
         Some(o) => c.cx.get_str(o, "targetOrigin")?,
@@ -532,10 +531,7 @@ fn send_message(c: &mut Call, to: Rc<World>) -> JsResult<()> {
     let from = Rc::downgrade(&c.w);
     to.web.later(move |cx, w| {
         let sent = (|| {
-            let data = match &text {
-                Some(t) => cx.parse_json(t)?,
-                None => Value::UNDEFINED,
-            };
+            let data = super::packed::unpack(cx, w, &sent)?;
             let source = peer(cx, w, from.upgrade())?;
             let mut f = message(cx, w, data, source)?;
             let origin = own.js(cx, w)?;
@@ -890,19 +886,16 @@ pub fn classes(t: &mut Table) {
         fun "now" 0 { c.w.web.now() }
         get "timeOrigin" { c.w.web.origin_time() }
         get "timing" {
-            let o = c.cx.new_object();
-            let t = c.w.web.origin_time();
-            for k in ["navigationStart", "fetchStart", "responseStart", "responseEnd", "domLoading", "domInteractive",
-                "domContentLoadedEventStart", "domContentLoadedEventEnd", "domComplete", "loadEventStart", "loadEventEnd"] {
-                c.cx.set_str(o, k, t)?;
-            }
+            let (o, t) = (c.cx.new_object(), c.w.web.origin_time());
+            for (k, at) in STEPS { let x = c.w.web.steps.get()[at]; c.cx.set_str(o, k, if x > 0.0 { (t + x).round() } else { 0.0 })?; }
+            for k in ["navigationStart", "fetchStart", "requestStart", "responseStart", "responseEnd", "domLoading"] { c.cx.set_str(o, k, t.round())?; }
             o
         }
         get "navigation" { let o = c.cx.new_object(); c.cx.set_str(o, "type", 0)?; c.cx.set_str(o, "redirectCount", 0)?; o }
-        fun "mark" 1 { mark(c, "mark")? }
-        fun "measure" 1 { mark(c, "measure")? }
-        fun "clearMarks" 0 { c.set_field("entries", Value::UNDEFINED)?; }
-        fun "clearMeasures" 0 { }
+        fun "mark" 1 { mark(c)? }
+        fun "measure" 1 { span(c)? }
+        fun "clearMarks" 0 { drop_entries(c, "mark")?; }
+        fun "clearMeasures" 0 { drop_entries(c, "measure")?; }
         fun "clearResourceTimings" 0 { }
         fun "setResourceTimingBufferSize" 1 { }
         fun "getEntries" 0 { entries(c, None)? }
@@ -1168,27 +1161,101 @@ fn match_media(c: &mut Call) -> JsResult<Object> {
     Ok(o)
 }
 
-fn mark(c: &mut Call, kind: &str) -> JsResult<Object> {
-    let name = c.arg(0);
-    let o = c.cx.new_object();
-    let now = c.w.web.now();
-    let k = c.cx.string(kind);
+/// The steps of a load that `performance` tells, and where each one is kept.
+const STEPS: [(&str, usize); 6] = [
+    ("domInteractive", 0),
+    ("domContentLoadedEventStart", 1),
+    ("domContentLoadedEventEnd", 2),
+    ("domComplete", 3),
+    ("loadEventStart", 3),
+    ("loadEventEnd", 3),
+];
+
+fn entry(c: &mut Call, name: Value, kind: &str, start: f64, length: f64) -> JsResult<Object> {
+    let (o, kind) = (c.cx.new_object(), c.cx.string(kind));
     c.cx.set_str(o, "name", name)?;
-    c.cx.set_str(o, "entryType", k)?;
-    c.cx.set_str(o, "startTime", now)?;
-    c.cx.set_str(o, "duration", 0)?;
+    c.cx.set_str(o, "entryType", kind)?;
+    c.cx.set_str(o, "startTime", start)?;
+    c.cx.set_str(o, "duration", length)?;
+    c.cx.define_function(o, "toJSON", 0, |_, a| Ok(a.this));
+    Ok(o)
+}
+
+fn mark(c: &mut Call) -> JsResult<Object> {
+    let name = c.str(0)?;
+    let name = c.cx.string(&name).into();
+    let start = c.option(1, "startTime")?.as_number();
     let detail = c.option(1, "detail")?;
-    c.cx.set_str(
-        o,
-        "detail",
-        if detail.is_undefined() {
-            Value::NULL
-        } else {
-            detail
-        },
-    )?;
-    let all = entries(c, None)?;
-    let mut all = c.cx.list_from(all.into())?;
+    let start = start.unwrap_or_else(|| c.w.web.now());
+    let o = entry(c, name, "mark", start, 0.0)?;
+    keep_entry(c, o, detail)
+}
+
+/// `measure(name, start, end)`, or with an object that says from where to where.
+fn span(c: &mut Call) -> JsResult<Object> {
+    let name = c.str(0)?;
+    let name = c.cx.string(&name).into();
+    let (one, two) = (c.arg(1), c.arg(2));
+    let options = one.is_object();
+    let (from, to, long, detail) = if options {
+        (
+            c.option(1, "start")?,
+            c.option(1, "end")?,
+            c.option(1, "duration")?.as_number(),
+            c.option(1, "detail")?,
+        )
+    } else {
+        (one, two, None, Value::UNDEFINED)
+    };
+    let (from, to) = (moment(c, from)?, moment(c, to)?);
+    let end = to
+        .or_else(|| Some(from? + long?))
+        .unwrap_or_else(|| c.w.web.now());
+    let start = from.or_else(|| Some(end - long?)).unwrap_or(0.0);
+    let o = entry(c, name, "measure", start, end - start)?;
+    keep_entry(c, o, detail)
+}
+
+/// A number, or the name of a mark.
+fn moment(c: &mut Call, v: Value) -> JsResult<Option<f64>> {
+    if v.is_undefined() || v.is_null() {
+        return Ok(None);
+    }
+    if let Some(n) = v.as_number() {
+        return Ok(Some(n));
+    }
+    let name = c.cx.to_rust_string(v)?;
+    if let Some((_, i)) = STEPS.iter().find(|s| s.0 == name) {
+        return Ok(Some(c.w.web.steps.get()[*i]));
+    }
+    if name == "navigationStart" {
+        return Ok(Some(0.0));
+    }
+    let same = entries(c, Some(("name", name.clone())))?;
+    for e in c.cx.list_from(same.into())?.into_iter().rev() {
+        let kind = option(c.cx, e, "entryType")?;
+        if c.cx.to_rust_string(kind)? == "mark" {
+            return Ok(option(c.cx, e, "startTime")?.as_number());
+        }
+    }
+    c.fail("SyntaxError", &format!("The mark '{name}' does not exist."))
+}
+
+fn kept(c: &mut Call) -> JsResult<Vec<Value>> {
+    match c.field("entries")?.as_object() {
+        Some(a) => c.cx.list_from(a.into()),
+        None => Ok(vec![]),
+    }
+}
+
+fn keep_entry(c: &mut Call, o: Object, detail: Value) -> JsResult<Object> {
+    let detail = if detail.is_undefined() {
+        Value::NULL
+    } else {
+        detail
+    };
+    c.cx.set_str(o, "detail", detail)?;
+    let mut all = kept(c)?;
     // Whoever measures without end only keeps the last ones.
     if all.len() > 500 {
         all.drain(..250);
@@ -1199,11 +1266,36 @@ fn mark(c: &mut Call, kind: &str) -> JsResult<Object> {
     Ok(o)
 }
 
+/// All those of a kind, or only the ones with a name.
+fn drop_entries(c: &mut Call, kind: &str) -> JsResult<()> {
+    let name = c.opt_str(0)?;
+    let mut stay = vec![];
+    for e in kept(c)? {
+        let (k, n) = (option(c.cx, e, "entryType")?, option(c.cx, e, "name")?);
+        let same = c.cx.to_rust_string(k)? == kind;
+        if !same || name.is_some() && name != Some(c.cx.to_rust_string(n)?) {
+            stay.push(e);
+        }
+    }
+    let stay = c.cx.new_array(stay);
+    c.set_field("entries", stay)
+}
+
 fn entries(c: &mut Call, only: Option<(&str, String)>) -> JsResult<Object> {
-    let all = match c.field("entries")?.as_object() {
-        Some(a) => c.cx.list_from(a.into())?,
-        None => vec![],
-    };
+    let steps = c.w.web.steps.get();
+    let url = c.s().url.to_string();
+    let url = c.cx.string(&url).into();
+    let first = entry(c, url, "navigation", 0.0, steps[3])?;
+    for (k, at) in STEPS {
+        c.cx.set_str(first, k, steps[at])?;
+    }
+    for k in ["fetchStart", "requestStart", "responseStart", "responseEnd"] {
+        c.cx.set_str(first, k, 0)?;
+    }
+    let kind = c.cx.string("navigate");
+    c.cx.set_str(first, "type", kind)?;
+    let mut all = vec![first.into()];
+    all.extend(kept(c)?);
     let mut out = vec![];
     for v in all {
         let keep = match &only {

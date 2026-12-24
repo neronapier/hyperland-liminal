@@ -8,6 +8,7 @@ t('reduce',()=>[1,2,3].reduce((a,b)=>a+b),6);
 t('flat',()=>[1,[2,[3,[4]]]].flat(Infinity),[1,2,3,4]);
 t('from',()=>Array.from({length:3},(_, i)=>i*i),[0,1,4]);
 t('spread',()=>[...'aé😀'],['a','é','😀']);
+t('spreadholes',()=>[[...Array(2)].map(()=>1),[...[,1]].length,Math.max(...Array(1))],[[1,1],2,NaN]);
 t('keys',()=>Object.keys({b:1,a:2,1:3}),['1','b','a']);
 t('entries',()=>Object.entries({a:1,b:2}),[['a',1],['b',2]]);
 t('fromEntries',()=>Object.fromEntries(new Map([['a',1]])),{a:1});
@@ -67,6 +68,7 @@ t('frozen',()=>{'use strict';try{Object.freeze({a:1}).a=2}catch(e){return e.name
 t('fnstr',()=>(function  f ( a ){ return a }).toString(),'function  f ( a ){ return a }');
 t('bind',()=>{function f(a,b){return this.x+a+b}return f.bind({x:1},2)(3)},6);
 t('args',()=>(function(a){arguments[0]=9;return a})(1),9);
+t('extraargs',()=>{class A{constructor(a){var s;this.v=s}static m(a){var s;return s}}const l=[function(a,b){var s,o;return [s,o]},(a)=>{var s;return s},function(){var s;return [arguments.length,s]},(a,...r)=>{var s;return [r,s]},(a=1)=>{var s;return s},function(a){var s;function g(){return s}return g()},function*(a){var s;yield s}];return [...l.slice(0,6).map(f=>f(1,2,3,4)),l[0].call(0,1,2,3,4),l[0].apply(0,[1,2,3,4]),l[0](...[1,2,3,4]),l[0].bind(0,1,2)(3,4),[...l[6](1,2,3)],new A(1,2,3).v,A.m(1,2,3),[1].map(function(a){var s;return s})]},[[undefined,undefined],undefined,[4,undefined],[[2,3,4],undefined],undefined,undefined,[undefined,undefined],[undefined,undefined],[undefined,undefined],[undefined,undefined],[undefined],undefined,undefined,[undefined]]);
 t('defprop',()=>{let o={};Object.defineProperty(o,'x',{get(){return 7},enumerable:false});return [o.x,Object.keys(o).length]},[7,0]);
 t('delete',()=>{let o={a:1,b:2,c:3};delete o.b;o.d=4;return Object.keys(o)},['a','c','d']);
 t('regexsym',()=>'x'.replace({[Symbol.replace](s,r){return s+r}},'y'),'xy');

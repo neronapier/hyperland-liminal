@@ -89,6 +89,30 @@ impl Path {
         Self { segments: s }
     }
 
+    /// The same single closed outline, walked the other way.
+    pub(crate) fn reversed(&self) -> Self {
+        let mut s = Self::default();
+        let end = |g: &Segment| match *g {
+            Segment::Move(a) | Segment::Line(a) => Some(a),
+            Segment::Quad(_, a) | Segment::Cubic(_, _, a) => Some(a),
+            Segment::Close => None,
+        };
+        let drawn: Vec<&Segment> = self.segments.iter().filter(|g| end(g).is_some()).collect();
+        if let Some(a) = drawn.last().and_then(|g| end(g)) {
+            s.move_to(a.x, a.y);
+        }
+        for w in drawn.windows(2).rev() {
+            let Some(to) = end(w[0]) else { continue };
+            s.segments.push(match *w[1] {
+                Segment::Quad(a, _) => Segment::Quad(a, to),
+                Segment::Cubic(a, b, _) => Segment::Cubic(b, a, to),
+                _ => Segment::Line(to),
+            });
+        }
+        s.close();
+        s
+    }
+
     /// Clockwise from the end of the first corner.
     pub fn rounded(rect: Rect, corners: Corners) -> Self {
         // Distance of the control points that draws a quarter of a circle.

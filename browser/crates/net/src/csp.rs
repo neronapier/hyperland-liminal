@@ -66,12 +66,19 @@ impl Policies {
             Destination::Empty => "connect-src",
             Destination::Frame => "frame-src",
             Destination::Style => "style-src-elem",
-            Destination::Script => "script-src-elem",
+            Destination::Script | Destination::AddedScript => "script-src-elem",
+            Destination::Worker => "worker-src",
             Destination::Image => "img-src",
             Destination::Font => "font-src",
             Destination::Media => "media-src",
         };
-        self.allows(directive, url, own, nonce, redirected)
+        let added = destination == Destination::AddedScript;
+        self.0.iter().all(|p| {
+            p.allows(directive, url, own, nonce, redirected)
+                || (added
+                    && p.sources(directive)
+                        .is_some_and(|s| has(s, "'strict-dynamic'")))
+        })
     }
 
     /// `code` is what is written in the page, for the ones that name its hash.
@@ -168,6 +175,7 @@ impl Policy {
             "script-src-elem" | "script-src-attr" => &["script-src", "default-src"],
             "style-src-elem" | "style-src-attr" => &["style-src", "default-src"],
             "frame-src" => &["child-src", "default-src"],
+            "worker-src" => &["child-src", "script-src", "default-src"],
             "form-action" | "base-uri" | "frame-ancestors" => &[],
             _ => &["default-src"],
         };
@@ -299,6 +307,17 @@ mod tests {
             Image,
             "https://example.net/"
         ));
+    }
+
+    #[test]
+    fn scripts_that_bring_others() {
+        use Destination::*;
+        let p = "script-src 'nonce-abc' 'strict-dynamic' https: 'unsafe-inline'";
+        let u = "https://cdn.example.net/a.js";
+        assert!(ok(p, AddedScript, u) && !ok(p, Script, u));
+        assert!(!ok("script-src 'nonce-abc'", AddedScript, u));
+        let both = "script-src 'nonce-abc' 'strict-dynamic', script-src 'self'";
+        assert!(!ok(both, AddedScript, u));
     }
 
     #[test]

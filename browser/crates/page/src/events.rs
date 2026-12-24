@@ -1,6 +1,7 @@
 //! Events as the engine makes them. How they travel through the listeners of the page is in `web::event`.
 use crate::protocol::Mods;
 use lb_dom::NodeId;
+use std::{cell::RefCell, rc::Rc};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Target {
@@ -19,6 +20,9 @@ pub struct Mouse {
     pub mods: Mods,
     pub related: Option<NodeId>,
 }
+
+/// What a `DataTransfer` has: each kind of data with its text.
+pub type Clip = Rc<RefCell<Vec<(String, String)>>>;
 
 #[derive(Clone, Debug, Default)]
 pub enum Detail {
@@ -65,6 +69,14 @@ pub enum Detail {
         old: Option<String>,
         new: Option<String>,
         url: String,
+    },
+    /// Copying, cutting and pasting: what a program reads of it, or puts in it.
+    Clipboard(Clip),
+    /// Of an animation or a transition.
+    Motion {
+        name: String,
+        seconds: f32,
+        pseudo: Option<lb_css::Pseudo>,
     },
     Error {
         message: String,

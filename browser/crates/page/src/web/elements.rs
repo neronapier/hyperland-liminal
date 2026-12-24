@@ -500,7 +500,7 @@ pub fn classes(t: &mut Table) {
         flag "defer" = "defer", "noModule" = "nomodule";
         rw "crossOrigin" { let n = c.node()?; attribute(&c.s().doc, n, "crossorigin").map(str::to_string) } { set_text(c, "crossorigin")?; }
         // Those that a script makes do not wait for each other, unless it says so.
-        rw "async" { let n = c.node()?; has_attribute(&c.s().doc, n, "async") || !c.w.web.in_order.borrow().contains(&n) && !c.s().doc.script_started(n) } {
+        rw "async" { let n = c.node()?; let s = c.s(); has_attribute(&s.doc, n, "async") || !c.w.web.in_order.borrow().contains(&n) && !s.doc.script_started(n) } {
             let (n, v) = (c.node()?, c.yes(0));
             if v { c.w.web.in_order.borrow_mut().remove(&n); } else { c.w.web.in_order.borrow_mut().insert(n); }
             change::set_attribute(c.cx, &c.w, n, "async", v.then_some(""))?;

@@ -8,7 +8,7 @@ Se parte de lo peor: la página es hostil, controla su servidor y puede llegar a
 
 **Entre la página y el equipo**
 
-- Cada pestaña y sitio tiene un proceso sin red, sin archivos (salvo leer las fuentes del sistema), sin poder abrir programas ni conexiones. Son tres barreras: espacios de nombres, Landlock y una lista de llamadas al sistema con sus argumentos revisados. Sin las dos últimas, la página no se abre; la primera falta en los sistemas que no dejan crearla a los usuarios.
+- Cada pestaña y sitio tiene un proceso sin red, sin archivos (salvo leer las fuentes del sistema y las zonas horarias), sin poder abrir programas ni conexiones. Son tres barreras: espacios de nombres, Landlock y una lista de llamadas al sistema con sus argumentos revisados. Sin las dos últimas, la página no se abre; la primera falta en los sistemas que no dejan crearla a los usuarios.
 - Ese proceso tiene 1 GB de memoria, más 256 MB para lo que dibuja, y no puede crear memoria ejecutable. No hay compilador de JavaScript a código máquina.
 - El proceso principal no se fía de sus mensajes: la identidad del documento, sus cookies y su almacén los decide él. Lo que una página pide y no lee, lo que dibuja y lo que guarda tiene tope.
 - El portapapeles solo se entrega después de pulsar Ctrl+V en la página o de elegir Pegar. Cada toque abre como mucho una pestaña y trae diez archivos.
@@ -18,6 +18,10 @@ Se parte de lo peor: la página es hostil, controla su servidor y puede llegar a
 - Mismo origen, CORS, política de contenido (CSP), `X-Frame-Options`, `Referer`, contenido mixto, cookies con `SameSite`, `Secure`, `HttpOnly`, prefijos y lista de dominios públicos. Caché y conexiones separadas por sitio.
 - Un marco de otro sitio no recibe cookies ni almacenamiento, y lo que envía o abre va en su nombre, no en el de la página.
 - Las respuestas de otro sitio que no son imagen, estilo, guion ni fuente no llegan al proceso de la página.
+
+- Un `Worker` va en el proceso de su página y pide en nombre del documento que lo creó: con su origen, su política de contenido (`worker-src`) y sus topes. No puede ser de otro origen. Uno hecho con `data:` tiene un origen propio, sin cookies ni almacén.
+- Una dirección `blob:` solo vale en el proceso y el origen que la hicieron. Para guardarla en un archivo viaja su contenido, y la pide el navegador, no la página. No se puede abrir en una pestaña, como tampoco `data:`: enseñaría una página sin decir de quién es.
+- `'strict-dynamic'` deja pasar solo los programas que añade otro ya permitido, no los que vienen escritos en la página.
 
 **En la red**
 
@@ -34,6 +38,7 @@ Se parte de lo peor: la página es hostil, controla su servidor y puede llegar a
 
 - **Los marcos de otro sitio comparten proceso con la página.** Los separa el motor, no el sistema. Quien se haga con el proceso desde un anuncio puede ver esa página, leer sus cookies que no sean `HttpOnly` y su almacén, y pedir en su nombre. No llega a otras pestañas ni a los archivos.
 - Un proceso tomado puede averiguar si existe un archivo con un nombre dado, aunque no leerlo.
+- La cabecera de política de contenido que traiga el archivo de un `Worker` solo se aplica dentro del proceso de página; el principal aplica la del documento.
 - Los canales laterales del procesador (tipo Spectre) no se han estudiado.
 - Certificados revocados: no se consultan. No hay lista previa de sitios con HSTS, así que la primera visita a uno escrito con `http://` puede ir sin cifrar. Lo que se escribe en la barra sin `https://` se prueba cifrado y, si el sitio no contesta así, sin cifrar; la barra lo dice.
 - No hay avisos de sitios peligrosos ni de archivos bajados que lo sean. Los archivos no quedan ejecutables. Una descarga sin fin puede llenar el disco.

@@ -1,0 +1,11 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Confianza</title><meta http-equiv="content-security-policy" content="script-src 'nonce-abc' 'strict-dynamic' https: 'unsafe-inline'; worker-src blob:"><script nonce="abc" src="prueba.js"></script><script src="sumar.js"></script>
+<script nonce="abc" type="module">import {dos} from './modulo.js'; window.m = dos(2);</script>
+<script nonce="abc">
+prueba('los que traen otros', async () => {
+  igual(typeof sumar, 'undefined'); igual(m, 4); await import('./otro.js'); const s = document.createElement('script'); s.src = 'sumar.js'; await new Promise((si, no) => { s.onload = si; s.onerror = no; document.body.append(s); }); igual(sumar([1, 2]), 3);
+});
+prueba('obreros con reglas', async () => {
+  const u = URL.createObjectURL(new Blob(['postMessage(1)'])); await new Promise((si, no) => { const w = new Worker(u); w.onmessage = si; w.onerror = no; });
+  await new Promise((si, no) => { const w = new Worker('sumar.js'); w.onerror = si; w.onmessage = no; });
+});
+</script></html>

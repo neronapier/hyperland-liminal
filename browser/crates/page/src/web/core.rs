@@ -46,6 +46,8 @@ pub enum Data {
     Style(super::style::Style),
     Net(super::net::Net),
     Observer(super::observer::Observer),
+    /// `DataTransfer`.
+    Clip(crate::events::Clip),
 }
 
 /// The data of every object of the web.
@@ -96,7 +98,12 @@ impl HostData for Obj {
             }
             Data::Observer(o) => o.trace(t),
             Data::Canvas(c) => c.borrow().trace(t),
-            Data::Plain | Data::Ink(_) | Data::Path(_) | Data::Peer(_) | Data::Net(_) => {}
+            Data::Plain
+            | Data::Ink(_)
+            | Data::Path(_)
+            | Data::Peer(_)
+            | Data::Net(_)
+            | Data::Clip(_) => {}
         }
     }
     fn heap_size(&self) -> usize {
@@ -105,6 +112,13 @@ impl HostData for Obj {
             Data::Node(_) => 400,
             Data::Net(n) => 200 + n.size(),
             Data::Canvas(c) => 1000 + c.borrow().size(),
+            Data::Clip(c) => {
+                200 + c
+                    .borrow()
+                    .iter()
+                    .map(|(k, t)| k.len() + t.len())
+                    .sum::<usize>()
+            }
             Data::Path(p) => 200 + p.segments.len() * 32,
             _ => 200,
         }
@@ -354,6 +368,14 @@ impl Table<'_> {
         let spec = match parent {
             Some(p) => spec.inherits(p),
             None => spec,
+        };
+        // Any of them can be extended, as in `class extends HTMLButtonElement`.
+        let extends =
+            name != "HTMLElement" && name.starts_with("HTML") && name.ends_with("Element");
+        let spec = if extends {
+            spec.constructor(0, |cx, a| run(cx, a, super::node::custom_element))
+        } else {
+            spec
         };
         let id = self.cx.define_class(spec);
         self.w.web.classes.borrow_mut().insert(name, id);

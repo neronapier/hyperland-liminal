@@ -1,7 +1,7 @@
 //! Mouse, keyboard, focus, selection, scrolling and searching: what the browser does with what the person does.
 use crate::{
     bars,
-    events::{Detail, Event, Mouse, Target},
+    events::{Clip, Detail, Event, Mouse, Target},
     forms::{self, input_type, is_disabled, is_editable, is_text_field, snap, step},
     protocol::{Cursor, Edit, Input, Mods, ToShell},
     state::{Glide, State, attribute, has_attribute, tag},
@@ -22,6 +22,8 @@ const LINE: f32 = 40.0;
 pub struct Pointer {
     pub at: Point,
     pub over: Option<NodeId>,
+    /// The layout with which it was last known what is under it.
+    turn: u64,
     pressed: Option<NodeId>,
     selecting: bool,
     bar: Option<bars::Held>,
@@ -598,9 +600,13 @@ impl Run<'_> {
             }
             Input::Text { text } => {
                 let target = self.w.state.borrow().style_state.focus;
-                if let Some(t) = target
-                    && self.fire(Target::Node(t), Event::cancelable("paste"))
-                {
+                let Some(t) = target else { return };
+                let clip = Clip::new(vec![("text/plain".into(), text.clone())].into());
+                let e = Event::cancelable("paste").with(Detail::Clipboard(clip.clone()));
+                let go = self.fire(Target::Node(t), e);
+                // It is given for this moment, not for a page to keep on looking.
+                clip.borrow_mut().clear();
+                if go {
                     self.insert_text(&text, "insertFromPaste");
                 }
             }
@@ -1076,6 +1082,8 @@ impl Run<'_> {
         let Some(url) = s.resolve(attribute(&s.doc, l, "href").unwrap_or_default()) else {
             return;
         };
+        // Out of this process nobody knows what a `blob:` is.
+        let url = crate::web::blobs::whole(&s, &url).unwrap_or(url);
         if let Some(name) = attribute(&s.doc, l, "download") {
             s.host.send(ToShell::Download {
                 url,
@@ -1128,6 +1136,7 @@ impl Run<'_> {
         }
         let user = self.w.user_active();
         let s = self.w.state.borrow();
+        let url = crate::web::blobs::whole(&s, &url).unwrap_or(url);
         s.host.send(ToShell::Navigate {
             document: s.id,
             url,
@@ -1187,7 +1196,11 @@ impl Run<'_> {
             Some(n) => self.fire(Target::Node(n), Event::plain("scroll")),
             None => self.fire(Target::Document, Event::bubbling("scroll")),
         };
-        // What is under the mouse is now something else.
+        self.look_under_pointer();
+    }
+
+    /// With the mouse still, what is under it can be another thing after scrolling or after a change of the page.
+    fn look_under_pointer(&mut self) {
         let (at, over) = {
             let p = self.w.web.pointer.borrow();
             (p.at, p.over)
@@ -1196,6 +1209,21 @@ impl Run<'_> {
             let hit = self.w.state.borrow_mut().hit(at);
             let m = self.mouse(at, 0, 0, Mods::default());
             self.hover(hit, &m);
+        }
+    }
+
+    /// The same, if the page has been laid out again since the last time.
+    pub fn layout_changed(&mut self) {
+        let turn = {
+            let mut s = self.w.state.borrow_mut();
+            if s.body().is_none() || !s.can_paint() {
+                return;
+            }
+            s.relayout();
+            s.layout_turn
+        };
+        if std::mem::replace(&mut self.w.web.pointer.borrow_mut().turn, turn) != turn {
+            self.look_under_pointer();
         }
     }
 

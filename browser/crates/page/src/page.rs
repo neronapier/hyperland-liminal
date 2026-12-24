@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const FRAME: Duration = Duration::from_millis(16);
+pub(crate) const FRAME: Duration = Duration::from_millis(16);
 const BLINK: Duration = Duration::from_millis(530);
 /// If nobody writes, the caret stops blinking: a window that is only open must not spend anything.
 const BLINKS: Duration = Duration::from_secs(10);
@@ -127,8 +127,17 @@ impl Page {
             if let Some((t, _)) = &s.refresh {
                 at(*t);
             }
+            if can_draw
+                && s.view.visible
+                && let Some(t) = s.motions.next
+            {
+                at(t);
+            }
             if can_draw && s.view.visible && (s.glide.is_some() || f.web.wants_frame()) {
                 at(now + FRAME);
+            }
+            if !s.ready.is_empty() {
+                at(now);
             }
             if s.has_caret() {
                 blinks = true;
@@ -171,6 +180,10 @@ impl Page {
     /// What a document has to do now. Those inside go before the one they are in.
     fn step(w: &Rc<World>, now: Instant, can_draw: bool) {
         w.run(|r| {
+            let ready = std::mem::take(&mut r.w.state.borrow_mut().ready);
+            for (id, result) in ready {
+                r.arrived_reply(id, result);
+            }
             r.advance();
             r.timers(now);
             if let Some(u) = r.refresh_due() {
@@ -181,13 +194,17 @@ impl Page {
                 if let Some(node) = moved {
                     r.scrolled(node);
                 }
+                r.motions(now);
                 r.frame_callbacks();
+                r.layout_changed();
             }
             r.w.sync_frames();
             for n in r.w.frames_done() {
                 r.fire(Target::Node(n), Event::plain("load"));
             }
         });
+        // After its last messages.
+        w.workers.take(false).iter().for_each(|c| c.leave());
         w.collect();
     }
 
@@ -236,6 +253,23 @@ impl Drop for Page {
 }
 
 impl Run<'_> {
+    /// Animations and transitions, and what is told about them.
+    fn motions(&mut self, now: Instant) {
+        let told = {
+            let mut s = self.w.state.borrow_mut();
+            s.motion_step(now);
+            std::mem::take(&mut s.motions.told)
+        };
+        for t in told {
+            let detail = Detail::Motion {
+                name: t.name,
+                seconds: t.seconds,
+                pseudo: t.pseudo,
+            };
+            self.fire(Target::Node(t.node), Event::bubbling(t.event).with(detail));
+        }
+    }
+
     fn receive(&mut self, message: ToPage) {
         match message {
             ToPage::Open { .. } | ToPage::Shown | ToPage::Answer { .. } => {}
