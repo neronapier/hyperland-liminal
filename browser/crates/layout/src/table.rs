@@ -71,6 +71,13 @@ pub fn number(e: &Flow, id: BoxId, name: &str) -> Option<usize> {
     e.document.element(n)?.attribute(name)?.trim().parse().ok()
 }
 
+/// With `border-collapse`, half of the lines are of the cells and of the table.
+pub fn share_lines(e: &Flow, id: BoxId) {
+    if e.style(id).text.border_collapse == BorderCollapse::Collapse {
+        grid_of(e, id);
+    }
+}
+
 fn grid_of(e: &Flow, id: BoxId) -> Rc<Grid> {
     if let Some(g) = e.tables.borrow().get(&id) {
         return g.clone();

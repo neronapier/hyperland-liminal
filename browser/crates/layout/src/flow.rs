@@ -2,7 +2,7 @@
 use crate::{
     Resources, Size,
     fragment::{Body, FragId, Fragment},
-    reuse::{Memo, SPLIT, TALL},
+    reuse::{Memo, SPLIT, TALL, Users},
     task::Calls,
     tree::{BoxId, Kind, LayoutBox, Tree},
 };
@@ -193,6 +193,7 @@ pub struct Flow<'a> {
     pub(crate) memos: RefCell<Vec<Memo>>,
     /// `TALL` and `SPLIT` of each one.
     pub(crate) traits: Vec<u8>,
+    pub(crate) users: Users,
     pub(crate) base: Cell<usize>,
     pub(crate) tables: RefCell<HashMap<BoxId, std::rc::Rc<crate::table::Grid>>>,
     /// What `position: absolute` refers to in a grid, for its own children.
@@ -201,6 +202,7 @@ pub struct Flow<'a> {
 
 impl<'a> Flow<'a> {
     pub fn new(input: &crate::Input<'a>, tree: &'a Tree) -> Self {
+        let users = Users::new(tree);
         Self {
             tree,
             fonts: input.fonts,
@@ -211,7 +213,8 @@ impl<'a> Flow<'a> {
             frags: RefCell::default(),
             selected: RefCell::default(),
             memos: RefCell::default(),
-            traits: crate::reuse::traits(tree),
+            traits: crate::reuse::traits(tree, &users),
+            users,
             base: Cell::new(0),
             areas: RefCell::default(),
             tables: RefCell::default(),

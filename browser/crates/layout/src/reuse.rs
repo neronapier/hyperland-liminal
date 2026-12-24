@@ -87,11 +87,69 @@ fn needs_height(b: &LayoutBox) -> bool {
         || (l.position == Position::Relative && (edge(&l.inset.top) || edge(&l.inset.bottom)))
 }
 
+/// Who has to be laid out again if a box is: its parent and, if it is in a line, the box of that line, that can be an
+/// anonymous one beside it.
+pub struct Users {
+    from: Vec<u32>,
+    all: Vec<u32>,
+}
+
+impl Users {
+    pub fn new(tree: &Tree) -> Self {
+        let mut pairs: Vec<(u32, u32)> = Vec::with_capacity(tree.boxes.len() * 2);
+        for (n, b) in tree.boxes.iter().enumerate() {
+            let n = n as u32;
+            pairs.extend(b.parent.map(|p| (n, p.0)));
+            for i in b.inline.iter().flat_map(|i| &i.items) {
+                if let Item::Open { id, .. } | Item::Atomic { id, .. } | Item::Moved { id, .. } = i
+                    && tree.get(*id).parent != Some(BoxId(n))
+                {
+                    pairs.push((id.0, n));
+                }
+            }
+        }
+        let (from, all) = by_first(tree.boxes.len(), &pairs);
+        Self { from, all }
+    }
+
+    /// Marks also all those that use what is marked.
+    fn spread(&self, marked: &mut [bool]) {
+        let mut left: Vec<u32> = (0..marked.len() as u32)
+            .filter(|n| marked[*n as usize])
+            .collect();
+        while let Some(n) = left.pop() {
+            for u in &self.all[self.from[n as usize] as usize..self.from[n as usize + 1] as usize] {
+                if !std::mem::replace(&mut marked[*u as usize], true) {
+                    left.push(*u);
+                }
+            }
+        }
+    }
+}
+
+/// The second ones of each first one, one group after another and in order, and where each group starts.
+fn by_first(n: usize, pairs: &[(u32, u32)]) -> (Vec<u32>, Vec<u32>) {
+    let mut from = vec![0u32; n + 1];
+    for (a, _) in pairs {
+        from[*a as usize + 1] += 1;
+    }
+    for i in 0..n {
+        from[i + 1] += from[i];
+    }
+    let mut next = from.clone();
+    let mut all = vec![0; pairs.len()];
+    for (a, b) in pairs {
+        all[next[*a as usize] as usize] = *b;
+        next[*a as usize] += 1;
+    }
+    (from, all)
+}
+
 /// `TALL` and `SPLIT` of each box.
-pub fn traits(tree: &Tree) -> Vec<u8> {
+pub fn traits(tree: &Tree, users: &Users) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::with_capacity(tree.boxes.len());
     for b in &tree.boxes {
-        let mut f = u8::from(tree.quirks || needs_height(b));
+        let mut f = 0;
         if let Some(p) = b.parent {
             let c = &tree.get(p).style.layout.columns;
             if c.count.is_some() || c.width.is_some() {
@@ -101,10 +159,11 @@ pub fn traits(tree: &Tree) -> Vec<u8> {
         }
         out.push(f);
     }
-    for (n, b) in tree.boxes.iter().enumerate().rev() {
-        if let Some(p) = b.parent {
-            out[p.index()] |= out[n] & TALL;
-        }
+    let own = tree.boxes.iter().map(|b| tree.quirks || needs_height(b));
+    let mut tall: Vec<bool> = own.collect();
+    users.spread(&mut tall);
+    for (f, tall) in out.iter_mut().zip(tall) {
+        *f |= if tall { TALL } else { 0 };
     }
     out
 }
@@ -117,22 +176,11 @@ struct Family {
 
 impl Family {
     fn new(tree: &Tree) -> Self {
-        let n = tree.boxes.len();
-        let mut from = vec![0u32; n + 1];
-        for p in tree.boxes.iter().filter_map(|b| b.parent) {
-            from[p.index() + 1] += 1;
-        }
-        for i in 0..n {
-            from[i + 1] += from[i];
-        }
-        let mut next = from.clone();
-        let mut all = vec![0; from[n] as usize];
-        for (i, b) in tree.boxes.iter().enumerate() {
-            if let Some(p) = b.parent {
-                all[next[p.index()] as usize] = i as u32;
-                next[p.index()] += 1;
-            }
-        }
+        let boxes = tree.boxes.iter().enumerate();
+        let pairs: Vec<_> = boxes
+            .filter_map(|(n, b)| Some((b.parent?.0, n as u32)))
+            .collect();
+        let (from, all) = by_first(tree.boxes.len(), &pairs);
         Self { from, all }
     }
     fn of(&self, n: u32) -> &[u32] {
@@ -245,6 +293,8 @@ fn same_lines(a: &Inline, b: &Inline, was: &dyn Fn(BoxId) -> u32) -> bool {
 fn mark(e: &Flow, id: BoxId) -> u64 {
     let b = e.get(id);
     let mut h = DefaultHasher::new();
+    let lines = e.memo(id, |m| m.collapsed);
+    lines.map(|l| l.map(f32::to_bits)).hash(&mut h);
     match b.kind {
         Kind::Replaced(k) => {
             let (w, r, p) = crate::replaced::natural(e, id);
@@ -261,7 +311,8 @@ fn mark(e: &Flow, id: BoxId) -> u64 {
             .node
             .and_then(|n| crate::forms::rows(e.document, n))
             .hash(&mut h),
-        _ => return 0,
+        _ if lines.is_none() => return 0,
+        _ => {}
     }
     h.finish()
 }
@@ -271,15 +322,20 @@ impl Kept {
     pub fn give(mut self, e: &Flow, old: &mut Tree, same_window: bool) {
         let new = e.tree;
         let n = new.boxes.len();
-        let mut memos: Vec<Memo> = Vec::with_capacity(n);
-        memos.extend((0..n).map(|n| Memo {
-            mark: mark(e, BoxId(n as u32)),
-            ..Memo::default()
-        }));
+        let empty = (0..n).map(|_| Memo::default()).collect();
+        *e.memos.borrow_mut() = empty;
+        for id in (0..n).map(|n| BoxId(n as u32)) {
+            // Before anything else: the lines of its cells are part of their size.
+            if e.get(id).kind == Kind::Table {
+                crate::table::share_lines(e, id);
+            }
+            let mark = mark(e, id);
+            e.memo(id, |m| m.mark = mark);
+        }
         if self.fonts != e.fonts.version() || old.quirks != new.quirks {
-            *e.memos.borrow_mut() = memos;
             return;
         }
+        let mut memos = e.memos.replace(vec![]);
         let from = pair(new, old);
         let was = |id: BoxId| from[id.index()];
         let mut same = vec![false; n];
@@ -314,15 +370,20 @@ impl Kept {
         for p in old.boxes.iter().filter_map(|b| b.parent) {
             before[p.index()] += 1;
         }
-        // From the inside out: a box is only the same if all that it has inside is.
-        for i in (0..n).rev() {
-            let o = from[i] as usize;
-            same[i] &= from[i] != NONE && count[i] == before[o];
-            if let Some(p) = new.boxes[i].parent {
-                count[p.index()] += 1;
-                same[p.index()] &= same[i] && old.boxes[o].parent.map(|p| p.0) == Some(was(p));
-            }
+        for p in new.boxes.iter().filter_map(|b| b.parent) {
+            count[p.index()] += 1;
         }
+        // A box is only the same if all that it has inside is.
+        let mut other: Vec<bool> = (0..n)
+            .map(|i| {
+                let parent = new.boxes[i].parent;
+                !same[i]
+                    || count[i] != before[from[i] as usize]
+                    || parent.map(was) != old.boxes[from[i] as usize].parent.map(|p| p.0)
+            })
+            .collect();
+        e.users.spread(&mut other);
+        same.iter_mut().zip(other).for_each(|(s, o)| *s = !o);
         if !same_window {
             // The letters are worth keeping, but anything could depend on the size of the window.
             *e.memos.borrow_mut() = memos;
@@ -335,9 +396,9 @@ impl Kept {
         self.sort_out(&now);
         for (i, m) in memos.iter_mut().enumerate() {
             if same[i] {
-                let mark = m.mark;
+                let (mark, collapsed) = (m.mark, m.collapsed);
                 *m = std::mem::take(&mut self.memos[from[i] as usize]);
-                m.mark = mark;
+                (m.mark, m.collapsed) = (mark, collapsed);
                 if e.traits[i] & SPLIT != 0 {
                     // What is in columns has been cut after it was made.
                     (m.done, m.blocks) = (vec![], vec![]);
