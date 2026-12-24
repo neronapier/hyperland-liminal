@@ -225,11 +225,11 @@ fn find(id: &str) -> Res<Server> {
 /// `password`, `share` (with the list of shared folders) or `identity` (with the fingerprint).
 pub fn connect(v: &Value) -> Res<Value> {
     let get = |k: &str| v[k].as_str().unwrap_or_default();
-    let mut server = match get("id") {
+    let mut server = match get("server") {
         "" => Server::read(get("address"), if get("kind") == "sftp" { Kind::Sftp } else { Kind::Smb }, get("user"))?,
         id => find(id)?,
     };
-    if !get("id").is_empty() && !get("user").is_empty() {
+    if !get("server").is_empty() && !get("user").is_empty() {
         server = Server::read(&server.id(), server.kind, get("user"))?;
     }
     if !get("share").is_empty() {
@@ -327,7 +327,7 @@ pub fn revive(mount: &OsStr) -> Res {
     };
     let all = known();
     let lost = || format!("se ha perdido la conexión con «{}»", remote::host_of(&text));
-    let r = connect(&json!({ "id": all.iter().find(same).ok_or_else(lost)?.id() }))?;
+    let r = connect(&json!({ "server": all.iter().find(same).ok_or_else(lost)?.id() }))?;
     if r["uri"].is_string() { Ok(()) } else { Err(lost()) }
 }
 

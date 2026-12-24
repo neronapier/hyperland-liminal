@@ -39,10 +39,23 @@ QtObject {
     readonly property bool isTrash: uri.startsWith("trash:")
     readonly property bool isRecent: uri.startsWith("recent:")
     readonly property bool isFolder: uri.startsWith("file:")
+    readonly property bool isFar: FilesEngine.isFar(uri)
+    readonly property var farPlace: FilesEngine.farPlace(uri)
+    property bool wasLost: false
+    onFarPlaceChanged: {
+        if (farPlace) {
+            if (wasLost && error !== "") load();
+            wasLost = false;
+        } else if (isFar) {
+            wasLost = true;
+            // So that it says it, instead of showing files that can't be opened
+            if (error === "" && !loading) load();
+        }
+    }
     readonly property bool searching: deep && filter.trim() !== "" && isFolder
     readonly property bool canWrite: isFolder && (head.writable ?? false) && !(head.trashed ?? false)
     readonly property string title: isTrash ? Translation.tr("Trash") : isRecent ? Translation.tr("Recent")
-        : (head.home ?? uri === FilesEngine.home) ? Translation.tr("Home") : (head.name ?? "")
+        : (head.home ?? uri === FilesEngine.home) ? Translation.tr("Home") : farPlace?.uri === uri ? farPlace.name : (head.name ?? "")
 
     // Addresses to select as soon as they appear, and whether to start renaming them
     property var expected: null
@@ -99,7 +112,7 @@ QtObject {
         root.enter(to, null);
     }
 
-    readonly property string parentUri: isFolder ? (head.crumbs?.[head.crumbs.length - 2]?.u ?? "") : ""
+    readonly property string parentUri: farPlace?.uri === uri ? "" : isFolder ? (head.crumbs?.[head.crumbs.length - 2]?.u ?? "") : ""
 
     function goUp() {
         if (root.parentUri !== "") root.go(root.parentUri, [root.uri]);
@@ -220,7 +233,7 @@ QtObject {
             break;
         case "gone":
             // Of a disk that was taken out there is nothing near that says anything
-            root.enter(/^file:\/\/\/run\/media(\/[^/]+)?$/.test(e.near) ? FilesEngine.home : e.near, null);
+            root.enter(/^file:\/\/\/run\/(media(\/[^/]+)?|user\/\d+(\/gvfs)?)$/.test(e.near) ? FilesEngine.home : e.near, null);
             break;
         }
     }
