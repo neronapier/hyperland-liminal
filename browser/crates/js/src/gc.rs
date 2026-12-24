@@ -418,7 +418,7 @@ mod tests {
             assert!(matches!(out, Err(Error::Fatal(Fatal::Interrupted))));
             assert!(cx.collecting(), "ha esperado a mirarlo todo");
             // It goes on where it was, and nothing that is used is lost.
-            (cx.deadline, cx.memory_limit) = (None, usize::MAX);
+            (cx.deadline, cx.memory_limit) = (None, 1 << 40);
             cx.collect();
             let count = "let n = 0; for (let x = e; x; x = x.e) n++; if (n != 1e6) throw n";
             assert!(cx.eval_script(count, "lleno.js", 1).is_ok());
