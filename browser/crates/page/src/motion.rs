@@ -59,8 +59,8 @@ pub struct Motions {
     pub told: Vec<Told>,
     /// When something will be in another place.
     pub next: Option<Instant>,
-    /// What the last frame took: with an expensive page there are fewer, so that the rest of it still answers.
-    pub cost: Duration,
+    /// What has been spent on computing and drawing since the last time everything was moved.
+    pub spent: Duration,
 }
 
 impl Motions {
@@ -185,6 +185,8 @@ impl State {
     /// Puts everything where it goes now, and leaves noted when to look again.
     pub(crate) fn move_to(&mut self, now: Instant) {
         let mut m = std::mem::take(&mut self.motions);
+        // An expensive page has fewer frames, so that the rest of it still answers; and what never stops, fewer still.
+        let cost = std::mem::take(&mut m.spent);
         let mut all: Vec<Of> = m.playing.keys().chain(m.fading.keys()).copied().collect();
         all.sort_unstable_by_key(|(n, p)| (n.index(), p.map(|p| p as u8)));
         all.dedup();
@@ -196,7 +198,7 @@ impl State {
                 m.fading.remove(&of);
                 continue;
             };
-            let mut runs = false;
+            let (mut runs, mut stops) = (false, true);
             let mut wait = f32::INFINITY;
             let mut say = |event, name: &str, seconds| {
                 m.told.push(Told {
@@ -232,6 +234,8 @@ impl State {
                     Phase::Before(_) if p.paused.is_none() => wait = wait.min(-time),
                     Phase::Running(_) => {
                         runs |= p.paused.is_none();
+                        let turns = list.iterations.get(n % list.iterations.len().max(1));
+                        stops &= turns.is_none_or(|t| t.is_finite());
                         let turn = (time / long).floor();
                         if turn > p.turn {
                             say("animationiteration", &p.name, turn * long);
@@ -292,7 +296,8 @@ impl State {
                     .is_none_or(|r| {
                         r.x < port.width && r.right() > 0.0 && r.y < port.height && r.bottom() > 0.0
                     });
-                at(now + if seen { FRAME.max(m.cost * 3) } else { UNSEEN });
+                let rest = cost * if stops { 2 } else { 12 };
+                at(now + rest.clamp(if seen { FRAME } else { UNSEEN }, UNSEEN * 2));
             }
             if let Ok(d) = Duration::try_from_secs_f32(wait) {
                 at(now + d);

@@ -1128,6 +1128,7 @@ impl State {
         if !std::mem::take(&mut self.stale_layout) {
             return;
         }
+        let start = Instant::now();
         // Each time can change the size of the ones inside; a page could make it go on forever.
         for _ in 0..MAX_CONTAINER_TURNS {
             self.compose();
@@ -1146,6 +1147,7 @@ impl State {
         self.find_scrollers();
         self.stale_paint = true;
         self.clamp_scroll();
+        self.motions.spent += start.elapsed();
     }
 
     fn compose(&mut self) {
@@ -1207,9 +1209,11 @@ impl State {
 
     /// Draws what has changed. `None` if everything is as it was.
     pub fn paint(&mut self) -> Option<Vec<PixelRect>> {
+        // Before counting: it counts by itself.
+        self.relayout();
         let start = Instant::now();
         let d = self.paint_now();
-        self.motions.cost = start.elapsed();
+        self.motions.spent += start.elapsed();
         d
     }
 
