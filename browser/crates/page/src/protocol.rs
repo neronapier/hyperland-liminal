@@ -68,7 +68,7 @@ wire! {
 
 wire! {
     /// A file that the person has chosen. Where it is, the page does not need to know.
-    #[derive(Clone, PartialEq, Debug)]
+    #[derive(Clone, Default, PartialEq, Debug)]
     pub struct PickedFile {
         pub name: String,
         /// Empty if it is not known.

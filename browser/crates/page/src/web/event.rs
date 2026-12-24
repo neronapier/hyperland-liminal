@@ -272,46 +272,9 @@ pub fn classes(t: &mut Table) {
         "propertyName" = UNDEFINED, "elapsedTime" = ZERO, "pseudoElement" = UNDEFINED
     });
     carrier!(t, "ClipboardEvent", "Event", [], { "clipboardData" = NULL });
-    class!(t, "DataTransfer", "", |c| {
-        new 0 { c.build("DataTransfer", Data::Clip(Clip::default()))? }
-        fun "getData" 1 {
-            let kind = clip_kind(&c.str(0)?);
-            clip(c)?.borrow().iter().find(|d| d.0 == kind).map_or_else(String::new, |d| d.1.clone())
-        }
-        fun "setData" 2 {
-            let (kind, text) = (clip_kind(&c.str(0)?), c.str(1)?);
-            let all = clip(c)?;
-            let mut all = all.borrow_mut();
-            all.retain(|d| d.0 != kind);
-            if all.len() < 32 { all.push((kind, text)); }
-        }
-        fun "clearData" 0 {
-            let kind = c.opt_str(0)?.map(|k| clip_kind(&k));
-            clip(c)?.borrow_mut().retain(|d| kind.as_ref().is_some_and(|k| *k != d.0));
-        }
-        get "types" { clip(c)?.borrow().iter().map(|d| d.0.clone()).collect::<Vec<_>>() }
-        // Only text is copied and pasted.
-        get "files" { Vec::<bool>::new() }
-        get "items" { Vec::<bool>::new() }
-    });
     carrier!(t, "DragEvent", "MouseEvent", [UI, MODS, MOUSE], {
         "dataTransfer" = NULL
     });
-}
-
-fn clip(c: &mut Call) -> JsResult<Clip> {
-    match &c.obj()?.data {
-        Data::Clip(d) => Ok(d.clone()),
-        _ => Err(c.cx.type_error("Illegal invocation")),
-    }
-}
-
-fn clip_kind(k: &str) -> String {
-    match k.to_ascii_lowercase().as_str() {
-        "text" => "text/plain".into(),
-        "url" => "text/uri-list".into(),
-        k => k.into(),
-    }
 }
 
 /// Lets the page put something else in what is going to be copied. `None`: there is nothing to copy.

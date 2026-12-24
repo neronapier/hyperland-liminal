@@ -39,6 +39,7 @@ pub mod packed;
 pub mod range;
 pub mod stream;
 pub mod style;
+pub mod transfer;
 pub mod window;
 pub mod worker;
 

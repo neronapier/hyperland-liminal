@@ -2,7 +2,7 @@
 use crate::{
     dates,
     events::{Detail, Event, Target},
-    protocol::{Edit, ToShell},
+    protocol::{Edit, PickedFile, ToShell},
     state::{Field, State, attribute, has_attribute, tag},
     web::{
         change,
@@ -196,6 +196,11 @@ impl State {
                 .unwrap_or_default(),
             "input" => {
                 let kind = input_type(&self.doc, n);
+                if kind == "file" {
+                    // Where it is on the disk is not told to anybody.
+                    let first = self.files_of(n).1.first().map(|f| f.name.clone());
+                    return first.map_or(String::new(), |f| format!("C:\\fakepath\\{f}"));
+                }
                 match attribute(&self.doc, n, "value") {
                     None if matches!(kind.as_str(), "checkbox" | "radio") => "on".into(),
                     v if kind == "range" => self.clean_range(n, v.unwrap_or_default()),
@@ -304,6 +309,11 @@ impl State {
 
     /// From a script: it does not count as written by the person, and the caret goes to the end.
     pub fn set_value(&mut self, n: NodeId, value: &str) {
+        if input_type(&self.doc, n) == "file" {
+            // A script can only empty it.
+            self.set_files(n, vec![]);
+            return;
+        }
         let text = clean(&self.kind_of_field(n), value);
         if !self.is_field(n) {
             self.doc.set_attribute(n, "value", value);
@@ -330,10 +340,7 @@ impl State {
 
     fn is_field(&self, n: NodeId) -> bool {
         is_text_field(&self.doc, n)
-            || matches!(
-                input_type(&self.doc, n).as_str(),
-                "color" | "range" | "file"
-            )
+            || matches!(input_type(&self.doc, n).as_str(), "color" | "range")
     }
 
     fn field_changed(&mut self, n: NodeId) {
@@ -450,11 +457,12 @@ impl State {
             } else if name == "_charset_" && kind == "hidden" {
                 out.push((name, Entry::Text("UTF-8".into())));
             } else if t == "input" && kind == "file" {
-                // Without any, one that is empty and has no name.
-                out.push((
-                    name,
-                    Entry::File(Default::default(), String::new(), String::new()),
-                ));
+                let files = self.files_of(n).1;
+                if files.is_empty() {
+                    // One that is empty and has no name.
+                    out.push((name.clone(), Entry::File(PickedFile::default())));
+                }
+                out.extend(files.iter().map(|f| (name.clone(), Entry::File(f.clone()))));
             } else {
                 out.push((name, Entry::Text(self.value_of(n))));
             }
@@ -466,6 +474,7 @@ impl State {
         for n in self.controls(form) {
             self.shown.fields.remove(&n);
             self.shown.checked.remove(&n);
+            self.shown.files.remove(&n);
             self.style_state.empty_field.remove(&n);
             if tag(&self.doc, n) == "select" {
                 for o in options(&self.doc, n) {
@@ -677,7 +686,7 @@ pub fn encode(kind: &str, entries: &[(String, Entry)]) -> (String, Vec<u8>) {
     let all = entries.iter().map(|(k, v)| {
         let v = match v {
             Entry::Text(t) => t,
-            Entry::File(_, _, name) => name,
+            Entry::File(f) => &f.name,
         };
         (lines(k), lines(v))
     });

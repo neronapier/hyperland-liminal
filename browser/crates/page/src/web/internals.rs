@@ -5,7 +5,10 @@ use super::{
     lists::Kind,
     net::Entry,
 };
-use crate::state::{attribute, tag};
+use crate::{
+    protocol::PickedFile,
+    state::{attribute, tag},
+};
 use lb_dom::NodeId;
 use lb_js::{JsResult, Object, Value};
 
@@ -86,7 +89,10 @@ impl Call<'_> {
             // The second argument is the state, not a name.
             let own = self.form_entry(0);
             let e = match own? {
-                Entry::File(b, k, name) if name.is_empty() => Entry::File(b, k, "blob".into()),
+                Entry::File(f) if f.name.is_empty() => Entry::File(PickedFile {
+                    name: "blob".into(),
+                    ..f
+                }),
                 e => e,
             };
             vec![(None, e)]

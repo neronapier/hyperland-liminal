@@ -248,12 +248,6 @@ macro_rules! media {
     };
 }
 
-macro_rules! list_of_files {
-    ($s:ident $c:ident) => {
-        members!($s $c get "length" { 0 } fun "item" 1 { None::<bool> });
-    };
-}
-
 fn kind_of(c: &mut Call) -> JsResult<String> {
     let n = c.node()?;
     Ok(input_type(&c.s().doc, n))
@@ -304,6 +298,8 @@ pub fn classes(t: &mut Table) {
             let (n, v) = (c.node()?, c.null_str(0)?.unwrap_or_default());
             if matches!(kind_of(c)?.as_str(), "checkbox" | "radio" | "hidden" | "submit" | "button" | "reset" | "image") {
                 change::set_attribute(c.cx, &c.w, n, "value", Some(&v))?;
+            } else if kind_of(c)? == "file" && !v.is_empty() {
+                return c.fail("InvalidStateError", "A script can only empty the files of a field");
             } else {
                 c.s().set_value(n, &v);
             }
@@ -319,7 +315,7 @@ pub fn classes(t: &mut Table) {
             let (n, v) = (c.node()?, c.str(0)?);
             c.s().set_value(n, &v);
         }
-        get "files" { if kind_of(c)? == "file" { Some(c.list("FileList", Kind::Fixed([].into()))?) } else { None } }
+        rw "files" { let n = c.node()?; if kind_of(c)? == "file" { Some(c.files_of(n)?) } else { None } } { if kind_of(c)? == "file" { c.set_files()?; } }
         get "list" {
             let n = c.node()?;
             let s = c.s();
@@ -329,8 +325,7 @@ pub fn classes(t: &mut Table) {
         fun "stepDown" 0 { step(c, -1.0)?; }
         fun "showPicker" 0 { let n = c.node()?; c.page().focus(Some(n), false); }
     } + control + writable);
-    class!(t, "FileList", "", |c| { exotic(super::lists::Items) }
-        + list_of_files);
+    super::transfer::classes(t);
     class!(t, "HTMLTextAreaElement", "HTMLElement", |c| {
         text "wrap" = "wrap";
         int "rows" = "rows" or 2, "cols" = "cols" or 20;

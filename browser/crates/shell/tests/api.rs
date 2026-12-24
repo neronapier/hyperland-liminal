@@ -2,7 +2,7 @@
 #[path = "../examples/servir.rs"]
 #[allow(dead_code)]
 mod servir;
-use lb_page::protocol::{Input, Mods, ToPage, ToShell};
+use lb_page::protocol::{Input, Mods, PickedFile, ToPage, ToShell};
 use lb_shell::{
     capture::{Options, Session, capture},
     service::Service,
@@ -27,11 +27,30 @@ fn open(name: &str) -> (Session, Vec<String>) {
     (s, vec![])
 }
 
-fn said(s: &Session, all: &mut Vec<String>) {
-    all.extend(s.told().into_iter().filter_map(|m| match m {
-        ToShell::Console { text, .. } => Some(text),
-        _ => None,
-    }));
+fn said(s: &mut Session, all: &mut Vec<String>) {
+    for m in s.told() {
+        match m {
+            ToShell::Console { text, .. } => all.push(text),
+            ToShell::PickFiles { id, accept, .. } => {
+                let file = |name: &str, kind: &str, modified, data: &[u8]| PickedFile {
+                    name: name.into(),
+                    kind: kind.into(),
+                    modified,
+                    data: lb_page::wire::Blob(data.to_vec().into()),
+                };
+                let files = if accept == ".nada" {
+                    vec![]
+                } else {
+                    vec![
+                        file("notas.txt", "text/plain", 1_700_000_000_000, b"hola, mundo"),
+                        file("ñ \"1\".bin", "", 0, &[0, 255, 10]),
+                    ]
+                };
+                s.send(ToPage::Files { id, files });
+            }
+            _ => {}
+        }
+    }
 }
 
 /// What a page asks for with `mano()`, of `prueba.js`: the mouse and the keyboard as the window sends them.
@@ -104,7 +123,7 @@ fn run(name: &str) {
     let end = Instant::now() + Duration::from_secs(60);
     let mut read = 0;
     loop {
-        said(&s, &mut all);
+        said(&mut s, &mut all);
         for t in all.split_off(read) {
             match t.strip_prefix("MANO ") {
                 Some(orders) => by_hand(&mut s, orders),
@@ -127,6 +146,10 @@ fn run(name: &str) {
 #[test]
 fn tree() {
     run("api/arbol.html");
+}
+#[test]
+fn files() {
+    run("api/archivos.html");
 }
 #[test]
 fn controls() {
@@ -171,7 +194,7 @@ fn what_a_script_has_is_not_collected() {
     let w = s.page.world().unwrap().clone();
     while !all.iter().any(|t| t.starts_with("FIN ")) {
         s.settle(Duration::from_millis(50));
-        said(&s, &mut all);
+        said(&mut s, &mut all);
     }
     w.collect_now();
     // 96 000 were made.
@@ -182,8 +205,8 @@ fn what_a_script_has_is_not_collected() {
 /// Going over the memory is a problem of that page: its scripts stop, and what it had drawn can still be read.
 #[test]
 fn a_greedy_page_only_harms_itself() {
-    let (s, mut all) = open("api/glotona.html");
-    said(&s, &mut all);
+    let (mut s, mut all) = open("api/glotona.html");
+    said(&mut s, &mut all);
     let left = s
         .page
         .world()
@@ -215,7 +238,7 @@ fn closing_a_page_frees_it_all() {
     ] {
         let (mut s, mut all) = open(name);
         s.settle(Duration::from_millis(300));
-        said(&s, &mut all);
+        said(&mut s, &mut all);
         let w = std::rc::Rc::downgrade(s.page.world().unwrap());
         drop(s);
         assert_eq!(w.strong_count(), 0, "{name} sigue en la memoria");

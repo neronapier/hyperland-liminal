@@ -124,6 +124,7 @@ pub struct Shown {
     pub drawn: HashMap<NodeId, Picture>,
     pub fields: HashMap<NodeId, Field>,
     pub checked: HashMap<NodeId, bool>,
+    pub files: HashMap<NodeId, crate::files::Chosen>,
     pub base: Option<Url>,
     pub focus: Option<NodeId>,
 }
@@ -163,6 +164,15 @@ impl Resources for Shown {
         self.images.get(&self.css_key(url)?)?.ready().cloned()
     }
     fn value(&self, node: NodeId) -> Option<String> {
+        if let Some((_, f)) = self.files.get(&node) {
+            return Some(match &f[..] {
+                [one] => one.name.clone(),
+                all if crate::web::window::language() == "es" => {
+                    format!("{} archivos", all.len())
+                }
+                all => format!("{} files", all.len()),
+            });
+        }
         self.fields
             .get(&node)
             .filter(|f| f.dirty)
@@ -1361,6 +1371,7 @@ impl State {
         self.shown.of_node.retain(|n, _| d.is_alive(*n));
         self.shown.drawn.retain(|n, _| d.is_alive(*n));
         self.shown.fields.retain(|n, _| d.is_alive(*n));
+        self.shown.files.retain(|n, _| d.is_alive(*n));
         self.shown.checked.retain(|n, _| d.is_alive(*n));
         self.scroll.nodes.retain(|n, _| d.is_alive(*n));
         self.seen_meta.retain(|n| d.is_alive(*n));
