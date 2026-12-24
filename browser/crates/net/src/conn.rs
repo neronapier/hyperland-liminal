@@ -1,6 +1,8 @@
 //! Connections: names, TCP, TLS, and those left open to be used again.
 use crate::{Cancel, CertificateProblem, Error, Result, Security, x509};
-use rustls::{CertificateError, ClientConfig, ClientConnection, RootCertStore, pki_types::ServerName};
+use rustls::{
+    CertificateError, ClientConfig, ClientConnection, RootCertStore, pki_types::ServerName,
+};
 use std::{
     collections::HashMap,
     io::{self, Read, Write},
@@ -51,11 +53,14 @@ fn tls_error(e: &rustls::Error) -> Error {
     };
     Error::Certificate(match c {
         CertificateError::Expired | CertificateError::ExpiredContext { .. } => P::Expired,
-        CertificateError::NotValidYet | CertificateError::NotValidYetContext { .. } => P::NotYetValid,
+        CertificateError::NotValidYet | CertificateError::NotValidYetContext { .. } => {
+            P::NotYetValid
+        }
         CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. } => {
             P::WrongName
         }
-        CertificateError::UnknownIssuer => P::UnknownIssuer,
+        // A signature that does not match is somebody else with the name of a known authority.
+        CertificateError::UnknownIssuer | CertificateError::BadSignature => P::UnknownIssuer,
         CertificateError::Revoked => P::Revoked,
         _ => P::Other,
     })
@@ -233,13 +238,15 @@ impl Permit {
 
 impl Pool {
     pub fn new(roots: RootCertStore, names: HashMap<String, SocketAddr>) -> Result<Arc<Self>> {
+        // Deprecated because it has no post-quantum key exchange. The other one that is audited, `aws-lc`, is all C.
+        #[allow(deprecated)]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let mut tls = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(|_| Error::Tls)?
             .with_root_certificates(roots)
             .with_no_client_auth();
-        tls.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+        tls.alpn_protocols = vec![b"http/1.1".to_vec()];
         Ok(Arc::new(Self {
             slots: Mutex::default(),
             freed: Condvar::new(),
@@ -323,11 +330,13 @@ impl Pool {
             match receive.recv_timeout(TICK) {
                 Ok(Ok(a)) => break a,
                 Ok(Err(e)) => {
-                    return Err(if is_offline() || e.to_string().contains("Temporary failure") {
-                        Error::Offline
-                    } else {
-                        Error::NameNotFound
-                    });
+                    return Err(
+                        if is_offline() || e.to_string().contains("Temporary failure") {
+                            Error::Offline
+                        } else {
+                            Error::NameNotFound
+                        },
+                    );
                 }
                 Err(_) if start.elapsed() > CONNECT => return Err(Error::Timeout),
                 Err(_) => {}
@@ -355,7 +364,7 @@ impl Pool {
         let addresses = self.addresses(key, cancel)?;
         let (send, receive) = mpsc::channel();
         let start = Instant::now();
-        let (mut next, mut pending, mut last) = (0, 0, Error::Refused);
+        let (mut next, mut pending) = (0, 0);
         loop {
             if next < addresses.len() {
                 let (a, send) = (addresses[next], send.clone());
@@ -374,13 +383,12 @@ impl Pool {
                 match receive.recv_timeout(TICK.min(STAGGER)) {
                     Ok(Ok(s)) => return Ok(s),
                     Ok(Err(e)) => {
-                        last = unwrap(&e);
                         pending -= 1;
                         if next < addresses.len() {
                             break;
                         }
                         if pending == 0 {
-                            return Err(last);
+                            return Err(unwrap(&e));
                         }
                     }
                     Err(_) => {}
@@ -416,8 +424,7 @@ impl Pool {
         let bare = key.host.trim_start_matches('[').trim_end_matches(']');
         let bare = bare.strip_suffix('.').unwrap_or(bare);
         let name = ServerName::try_from(bare.to_string()).map_err(|_| Error::InvalidUrl)?;
-        let mut tls =
-            ClientConnection::new(self.tls.clone(), name).map_err(|e| tls_error(&e))?;
+        let mut tls = ClientConnection::new(self.tls.clone(), name).map_err(|e| tls_error(&e))?;
         while tls.is_handshaking() {
             tls.complete_io(&mut tcp).map_err(|e| unwrap(&e))?;
         }

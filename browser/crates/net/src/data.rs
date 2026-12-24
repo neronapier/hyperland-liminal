@@ -1,8 +1,7 @@
 //! `data:` addresses, as in <https://fetch.spec.whatwg.org/#data-urls>.
 use crate::{Error, Headers, Result, Url, url::percent_decode};
 use base64::{
-    Engine,
-    alphabet,
+    Engine, alphabet,
     engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig},
 };
 

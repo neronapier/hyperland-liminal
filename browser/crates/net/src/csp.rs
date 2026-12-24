@@ -91,7 +91,8 @@ impl Policies {
                 let s = s.to_ascii_lowercase();
                 s.starts_with("'nonce-") || is_hash(&s) || s == "'strict-dynamic'"
             };
-            let unsafe_inline = has(sources, "'unsafe-inline'") && !sources.iter().any(|s| named(&s));
+            let unsafe_inline =
+                has(sources, "'unsafe-inline'") && !sources.iter().any(|s| named(&s));
             unsafe_inline
                 || (!attribute && matches_nonce(sources, nonce))
                 || ((!attribute || has(sources, "'unsafe-hashes'")) && matches_hash(sources, code))
@@ -127,7 +128,8 @@ fn has(sources: &[String], word: &str) -> bool {
 fn matches_nonce(sources: &[String], nonce: &str) -> bool {
     !nonce.is_empty()
         && sources.iter().any(|s| {
-            s.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("'nonce-"))
+            s.get(..7)
+                .is_some_and(|p| p.eq_ignore_ascii_case("'nonce-"))
                 && s[7..].strip_suffix('\'') == Some(nonce)
         })
 }
@@ -243,9 +245,7 @@ fn matches_source(source: &str, url: &Url, own: &Url, redirected: bool) -> bool 
     let actual = url.port_or_default();
     let port_ok = match port {
         Some("*") => true,
-        Some(p) => {
-            p.parse().ok() == actual || (p == "80" && actual == Some(443))
-        }
+        Some(p) => p.parse().ok() == actual || (p == "80" && actual == Some(443)),
         None => actual == default_port(url.scheme()),
     };
     let path_ok = path.is_empty() || path == "/" || redirected || {
@@ -287,7 +287,11 @@ mod tests {
         assert!(!ok(p, Script, "https://cdn.example.net/otro/a.js"));
         assert!(!ok("default-src 'none'", Empty, "https://example.com/"));
         assert!(ok("", Script, "https://example.net/"));
-        assert!(!ok("img-src *, img-src 'self'", Image, "https://example.net/"));
+        assert!(!ok(
+            "img-src *, img-src 'self'",
+            Image,
+            "https://example.net/"
+        ));
     }
 
     #[test]
@@ -295,7 +299,11 @@ mod tests {
         let i = |p: &str, k, nonce: &str| policy(p).allows_inline(k, nonce, "alert(1)");
         assert!(!i("script-src 'self'", Inline::Script, ""));
         assert!(i("script-src 'unsafe-inline'", Inline::ScriptAttribute, ""));
-        assert!(!i("script-src 'unsafe-inline' 'nonce-abc'", Inline::Script, ""));
+        assert!(!i(
+            "script-src 'unsafe-inline' 'nonce-abc'",
+            Inline::Script,
+            ""
+        ));
         assert!(i("script-src 'nonce-abc'", Inline::Script, "abc"));
         assert!(!i("script-src 'nonce-abc'", Inline::ScriptAttribute, "abc"));
         let hash = "script-src 'sha256-bhHHL3z2vDgxUt0W3dWQOrprscmda2Y5pLsLg4GF+pI='";

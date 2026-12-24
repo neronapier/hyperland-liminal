@@ -38,12 +38,14 @@ pub fn key(top_site: &str, url: &Url) -> String {
 }
 
 fn directive(h: &Headers, name: &str) -> Option<String> {
-    h.all("cache-control").flat_map(|v| v.split(',')).find_map(|d| {
-        let (k, v) = d.split_once('=').unwrap_or((d, ""));
-        k.trim()
-            .eq_ignore_ascii_case(name)
-            .then(|| v.trim().trim_matches('"').to_string())
-    })
+    h.all("cache-control")
+        .flat_map(|v| v.split(','))
+        .find_map(|d| {
+            let (k, v) = d.split_once('=').unwrap_or((d, ""));
+            k.trim()
+                .eq_ignore_ascii_case(name)
+                .then(|| v.trim().trim_matches('"').to_string())
+        })
 }
 
 impl Entry {
@@ -56,7 +58,10 @@ impl Entry {
         received: i64,
     ) -> Option<Self> {
         let h = &head.headers;
-        let kept = matches!(head.status, 200 | 203 | 204 | 300 | 301 | 308 | 404 | 410 | 414);
+        let kept = matches!(
+            head.status,
+            200 | 203 | 204 | 300 | 301 | 308 | 404 | 410 | 414
+        );
         if !kept
             || body.len() > MAX_ENTRY
             || directive(h, "no-store").is_some()
@@ -142,9 +147,15 @@ impl Entry {
     /// A 304 says that the body is still good, and brings new headers.
     pub fn refresh(&mut self, headers: &Headers, requested: i64, received: i64) {
         let skip = |n: &str| {
-            ["content-length", "content-encoding", "content-type", "transfer-encoding", "set-cookie"]
-                .iter()
-                .any(|s| n.eq_ignore_ascii_case(s))
+            [
+                "content-length",
+                "content-encoding",
+                "content-type",
+                "transfer-encoding",
+                "set-cookie",
+            ]
+            .iter()
+            .any(|s| n.eq_ignore_ascii_case(s))
         };
         for (n, _) in &headers.0 {
             if !skip(n) {
@@ -386,12 +397,18 @@ mod tests {
         let fresh = |h: &[(&str, &str)], now| entry(h, &[]).is_some_and(|e| e.fresh_at(now));
         assert!(fresh(&[("Cache-Control", "public, max-age=60")], 1059));
         assert!(!fresh(&[("Cache-Control", "max-age=60")], 1060));
-        assert!(!fresh(&[("Cache-Control", "max-age=60"), ("Age", "50")], 1015));
+        assert!(!fresh(
+            &[("Cache-Control", "max-age=60"), ("Age", "50")],
+            1015
+        ));
         assert!(!fresh(&[("Cache-Control", "no-cache, max-age=60")], 1001));
         assert!(entry(&[("Cache-Control", "no-store, max-age=60")], &[]).is_none());
         assert!(entry(&[], &[]).is_none());
         assert!(fresh(
-            &[("Date", "Thu, 01 Jan 1970 00:16:40 GMT"), ("Expires", "Thu, 01 Jan 1970 00:17:40 GMT")],
+            &[
+                ("Date", "Thu, 01 Jan 1970 00:16:40 GMT"),
+                ("Expires", "Thu, 01 Jan 1970 00:17:40 GMT")
+            ],
             1030
         ));
         assert!(entry(&[("Vary", "*"), ("Cache-Control", "max-age=60")], &[]).is_none());
@@ -402,7 +419,11 @@ mod tests {
     #[test]
     fn to_disk_and_back() {
         let e = entry(
-            &[("Cache-Control", "max-age=60"), ("Vary", "Accept, X-No"), ("Set-Cookie", "a=1")],
+            &[
+                ("Cache-Control", "max-age=60"),
+                ("Vary", "Accept, X-No"),
+                ("Set-Cookie", "a=1"),
+            ],
             &[("Accept", "text/html")],
         )
         .unwrap();

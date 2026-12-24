@@ -80,7 +80,14 @@ pub fn of(headers: &Headers, body: &[u8]) -> Mime {
             essence: "application/octet-stream".into(),
             charset: None,
         },
-        Some(m) if !matches!(m.essence.as_str(), "unknown/unknown" | "application/unknown") => m,
+        Some(m)
+            if !matches!(
+                m.essence.as_str(),
+                "unknown/unknown" | "application/unknown"
+            ) =>
+        {
+            m
+        }
         _ => Mime {
             essence: sniff(body).into(),
             charset: None,
@@ -90,9 +97,12 @@ pub fn of(headers: &Headers, body: &[u8]) -> Mime {
 
 fn is_binary(body: &[u8]) -> bool {
     let b = &body[..body.len().min(1445)];
-    !matches!(b, [0xfe, 0xff, ..] | [0xff, 0xfe, ..] | [0xef, 0xbb, 0xbf, ..])
-        && b.iter()
-            .any(|b| matches!(b, 0..=8 | 0x0b | 0x0e..=0x1a | 0x1c..=0x1f))
+    !matches!(
+        b,
+        [0xfe, 0xff, ..] | [0xff, 0xfe, ..] | [0xef, 0xbb, 0xbf, ..]
+    ) && b
+        .iter()
+        .any(|b| matches!(b, 0..=8 | 0x0b | 0x0e..=0x1a | 0x1c..=0x1f))
 }
 
 pub fn image(b: &[u8]) -> Option<&'static str> {
@@ -100,10 +110,40 @@ pub fn image(b: &[u8]) -> Option<&'static str> {
         [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, ..] => "image/png",
         [0xff, 0xd8, 0xff, ..] => "image/jpeg",
         [b'G', b'I', b'F', b'8', b'7' | b'9', b'a', ..] => "image/gif",
-        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', b'V', b'P', ..] => "image/webp",
+        [
+            b'R',
+            b'I',
+            b'F',
+            b'F',
+            _,
+            _,
+            _,
+            _,
+            b'W',
+            b'E',
+            b'B',
+            b'P',
+            b'V',
+            b'P',
+            ..,
+        ] => "image/webp",
         [b'B', b'M', ..] => "image/bmp",
         [0, 0, 1 | 2, 0, ..] => "image/x-icon",
-        [_, _, _, _, b'f', b't', b'y', b'p', b'a', b'v', b'i', b'f' | b's', ..] => "image/avif",
+        [
+            _,
+            _,
+            _,
+            _,
+            b'f',
+            b't',
+            b'y',
+            b'p',
+            b'a',
+            b'v',
+            b'i',
+            b'f' | b's',
+            ..,
+        ] => "image/avif",
         _ => return None,
     })
 }
@@ -116,8 +156,23 @@ fn sniff(body: &[u8]) -> &'static str {
         .unwrap_or(body.len());
     let text = &body[start..];
     const TAGS: [&str; 17] = [
-        "<!doctype html", "<html", "<head", "<script", "<iframe", "<h1", "<div", "<font", "<table",
-        "<a", "<style", "<title", "<b", "<body", "<br", "<p", "<!--",
+        "<!doctype html",
+        "<html",
+        "<head",
+        "<script",
+        "<iframe",
+        "<h1",
+        "<div",
+        "<font",
+        "<table",
+        "<a",
+        "<style",
+        "<title",
+        "<b",
+        "<body",
+        "<br",
+        "<p",
+        "<!--",
     ];
     let tag = TAGS.iter().any(|t| {
         text.get(..t.len())

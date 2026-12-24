@@ -1,4 +1,26 @@
 //! Everything that goes to the network or comes from it. See `browser/README.md`.
+//!
+//! `Fetcher` belongs to the main process: it is the only one that touches the network and the disk. Pages reach it
+//! with messages, and who they are (`Client`) is written down there, not told by them.
+pub mod cache;
+mod conn;
+pub mod cookies;
+pub mod cors;
+pub mod csp;
+pub mod data;
+pub mod date;
+mod decode;
+pub mod fetch;
+pub mod hsts;
+mod http1;
+pub mod integrity;
+pub mod mime;
+pub mod site;
+pub mod types;
 pub mod url;
+mod x509;
 
+pub use fetch::{Config, Fetcher, Opened, escape_html};
+pub use rustls::{RootCertStore, pki_types::CertificateDer};
+pub use types::*;
 pub use url::{Origin, Url};

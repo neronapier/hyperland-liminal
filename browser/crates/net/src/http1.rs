@@ -6,6 +6,8 @@ const MAX_LINE: usize = 64 * 1024;
 const MAX_HEAD: usize = 256 * 1024;
 const MAX_HEADERS: usize = 256;
 
+pub const LAST_CHUNK: &[u8] = b"\r\n0\r\n\r\n";
+
 pub struct Head {
     pub status: u16,
     pub text: String,
@@ -175,6 +177,16 @@ impl Framing {
         Ok(Self { length, reusable })
     }
 
+    /// Between pieces, if the end is already in `buffered`: then the connection is free without reading any more.
+    pub fn finish(&mut self, buffered: &[u8]) -> bool {
+        let end =
+            matches!(self.length, Length::Chunked(0, false)) && buffered.starts_with(LAST_CHUNK);
+        if end {
+            self.length = Length::Done;
+        }
+        end
+    }
+
     pub fn is_done(&self) -> bool {
         matches!(self.length, Length::Done)
     }
@@ -223,7 +235,6 @@ impl Framing {
             Length::Chunked(l, _) => *l -= n as u64,
             _ => {}
         }
-        // The last piece says nothing by itself: to leave the connection clean its end has to be read too.
         Ok(n)
     }
 }
@@ -252,15 +263,29 @@ mod tests {
     fn messages() {
         let ok = |s: &str, reusable| Ok((200, s.to_string(), reusable));
         let h = "HTTP/1.1 200 OK\r\n";
-        assert_eq!(all(&format!("{h}Content-Length: 4\r\n\r\nholaX")), ok("hola", true));
+        assert_eq!(
+            all(&format!("{h}Content-Length: 4\r\n\r\nholaX")),
+            ok("hola", true)
+        );
         let pieces = "4;x=1\r\nhola\r\nA\r\n, que tal!\r\n0\r\nX: y\r\n\r\n";
         assert_eq!(
             all(&format!("{h}Transfer-Encoding: chunked\r\n\r\n{pieces}")),
             ok("hola, que tal!", true)
         );
-        assert_eq!(all(&format!("{h}\r\nhasta el final")), ok("hasta el final", false));
-        assert_eq!(all(&format!("HTTP/1.1 103 x\r\nA: b\r\n\r\n{h}Content-Length: 0\r\n\r\n")), ok("", true));
-        assert_eq!(all("HTTP/1.0 200 OK\nContent-Length: 1\n\nx"), ok("x", false));
+        assert_eq!(
+            all(&format!("{h}\r\nhasta el final")),
+            ok("hasta el final", false)
+        );
+        assert_eq!(
+            all(&format!(
+                "HTTP/1.1 103 x\r\nA: b\r\n\r\n{h}Content-Length: 0\r\n\r\n"
+            )),
+            ok("", true)
+        );
+        assert_eq!(
+            all("HTTP/1.0 200 OK\nContent-Length: 1\n\nx"),
+            ok("x", false)
+        );
     }
 
     #[test]
@@ -268,11 +293,26 @@ mod tests {
         let h = "HTTP/1.1 200 OK\r\n";
         for (t, e) in [
             ("SSH-2.0-x\r\n\r\n".into(), Error::Protocol),
-            (format!("{h}Content-Length: 4\r\nContent-Length: 5\r\n\r\nhola"), Error::Protocol),
-            (format!("{h}Content-Length: +4\r\n\r\nhola"), Error::Protocol),
-            (format!("{h}Content-Length: 9\r\n\r\nhola"), Error::ConnectionLost),
-            (format!("{h}Transfer-Encoding: chunked\r\n\r\nzz\r\n"), Error::Protocol),
-            (format!("{h}Transfer-Encoding: chunked\r\n\r\n4\r\nholaMAL\r\n"), Error::Protocol),
+            (
+                format!("{h}Content-Length: 4\r\nContent-Length: 5\r\n\r\nhola"),
+                Error::Protocol,
+            ),
+            (
+                format!("{h}Content-Length: +4\r\n\r\nhola"),
+                Error::Protocol,
+            ),
+            (
+                format!("{h}Content-Length: 9\r\n\r\nhola"),
+                Error::ConnectionLost,
+            ),
+            (
+                format!("{h}Transfer-Encoding: chunked\r\n\r\nzz\r\n"),
+                Error::Protocol,
+            ),
+            (
+                format!("{h}Transfer-Encoding: chunked\r\n\r\n4\r\nholaMAL\r\n"),
+                Error::Protocol,
+            ),
             (format!("{h}X: {}", "a".repeat(MAX_LINE)), Error::TooBig),
             (format!("{h}{}\r\n", "X: y\r\n".repeat(300)), Error::TooBig),
             (format!("{h}X y: z\r\n\r\n"), Error::Protocol),

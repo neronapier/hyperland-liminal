@@ -75,10 +75,7 @@ impl Jar {
     }
 
     fn set_at(&mut self, url: &Url, header: &str, cx: Context, now: i64) -> Option<()> {
-        if header
-            .bytes()
-            .any(|b| matches!(b, 0..=8 | 10..=31 | 127))
-        {
+        if header.bytes().any(|b| matches!(b, 0..=8 | 10..=31 | 127)) {
             return None;
         }
         let mut parts = header.split(';');
@@ -142,7 +139,11 @@ impl Jar {
             }
         }
         if let Some(a) = max_age {
-            c.expires = Some(if a <= 0 { i64::MIN } else { now + a.min(MAX_AGE) });
+            c.expires = Some(if a <= 0 {
+                i64::MIN
+            } else {
+                now + a.min(MAX_AGE)
+            });
         }
         c.expires = c.expires.map(|e| e.min(now + MAX_AGE));
         if !domain.is_empty() {
@@ -178,7 +179,8 @@ impl Jar {
             && self.cookies.iter().any(|o| {
                 o.secure
                     && o.name == c.name
-                    && (domain_matches(&o.domain, &c.domain) || domain_matches(&c.domain, &o.domain))
+                    && (domain_matches(&o.domain, &c.domain)
+                        || domain_matches(&c.domain, &o.domain))
                     && path_matches(&c.path, &o.path)
             })
         {
@@ -271,7 +273,8 @@ impl Jar {
     /// Those of a site, or all of them.
     pub fn clear(&mut self, site_domain: Option<&str>) {
         self.cookies.retain(|c| {
-            site_domain.is_some_and(|d| site::registrable_domain(&c.domain).unwrap_or(&c.domain) != d)
+            site_domain
+                .is_some_and(|d| site::registrable_domain(&c.domain).unwrap_or(&c.domain) != d)
         });
         self.dirty = true;
     }
@@ -340,8 +343,10 @@ impl Jar {
 
 /// Whether cookies can go with a request to `url` from a tab that shows `top`.
 pub fn is_first_party(url: &Url, top: &Url) -> bool {
-    matches!(url.host(), Some(Host::Domain(_) | Host::Ipv4(_) | Host::Ipv6(_)))
-        && url.hostname() == top.hostname()
+    matches!(
+        url.host(),
+        Some(Host::Domain(_) | Host::Ipv4(_) | Host::Ipv6(_))
+    ) && url.hostname() == top.hostname()
         || match (url.host(), top.host()) {
             (Some(Host::Domain(a)), Some(Host::Domain(b))) => {
                 site::registrable_domain(a).is_some()
@@ -423,7 +428,11 @@ mod tests {
         let mut j = Jar::default();
         let s = u("https://example.com/");
         j.set(&s, "sesion=1", SAME);
-        j.set(&s, "a=con%09 cosas; Max-Age=1000; Secure; HttpOnly; SameSite=Strict", SAME);
+        j.set(
+            &s,
+            "a=con%09 cosas; Max-Age=1000; Secure; HttpOnly; SameSite=Strict",
+            SAME,
+        );
         let mut back = Jar::load(&j.save());
         assert_eq!(back.cookies.len(), 1);
         back.cookies[0].created = j.cookies[1].created;

@@ -13,9 +13,12 @@ pub struct Headers(pub Vec<(String, String)>);
 
 impl Headers {
     pub fn get(&self, name: &str) -> Option<&str> {
-        self.all(name).next()
+        self.0
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
     }
-    pub fn all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> {
+    pub fn all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> + 'a {
         self.0
             .iter()
             .filter(move |(n, _)| n.eq_ignore_ascii_case(name))
@@ -364,7 +367,9 @@ impl fmt::Display for Error {
             Self::Refused => "el sitio no acepta la conexión",
             Self::Timeout => "el sitio tarda demasiado en responder",
             Self::ConnectionLost => "la conexión se ha cortado",
-            Self::Certificate(CertificateProblem::Expired) => "el certificado del sitio ha caducado",
+            Self::Certificate(CertificateProblem::Expired) => {
+                "el certificado del sitio ha caducado"
+            }
             Self::Certificate(CertificateProblem::NotYetValid) => {
                 "el certificado del sitio todavía no vale"
             }
@@ -373,7 +378,9 @@ impl fmt::Display for Error {
                 "no se reconoce a quien firma el certificado"
             }
             Self::Certificate(CertificateProblem::Revoked) => "el certificado está anulado",
-            Self::Certificate(CertificateProblem::Other) => "el certificado del sitio no es correcto",
+            Self::Certificate(CertificateProblem::Other) => {
+                "el certificado del sitio no es correcto"
+            }
             Self::Tls => "no se ha podido acordar una conexión segura",
             Self::Protocol => "la respuesta del sitio no se entiende",
             Self::TooBig => "la respuesta es demasiado grande",

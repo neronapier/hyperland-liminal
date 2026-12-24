@@ -43,7 +43,9 @@ pub fn parse(s: &str) -> Option<i64> {
     };
     let lead = |t: &str, max: usize| {
         let n = t.bytes().take_while(u8::is_ascii_digit).count();
-        (n > 0 && n <= max).then(|| t[..n].parse::<i64>().ok()).flatten()
+        (n > 0 && n <= max)
+            .then(|| t[..n].parse::<i64>().ok())
+            .flatten()
     };
     for t in s.split(delimiter).filter(|t| !t.is_empty()) {
         if time.is_none() && t.contains(':') {

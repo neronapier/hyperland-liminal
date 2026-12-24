@@ -4,8 +4,8 @@ use serde_json::Value;
 use std::path::PathBuf;
 
 fn load(name: &str) -> Option<Value> {
-    let dir = std::env::var_os("LB_PRUEBAS").map_or_else(
-        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/pruebas"),
+    let dir = std::env::var_os("LB_PRUEBAS_URL").map_or_else(
+        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/externas/url"),
         PathBuf::from,
     );
     let Ok(text) = std::fs::read_to_string(dir.join(name)) else {
