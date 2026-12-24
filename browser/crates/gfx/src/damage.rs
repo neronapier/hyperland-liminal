@@ -99,6 +99,8 @@ struct Side<'a> {
     ends: Vec<usize>,
     /// The group that each mask changes: all that was there.
     masks: Vec<(usize, Rect)>,
+    /// What each layer whose filters draw by themselves can take.
+    regions: Vec<(usize, Rect)>,
 }
 
 impl<'a> Side<'a> {
@@ -129,6 +131,15 @@ impl<'a> Side<'a> {
         };
         // The clip outside of each layer with filters, how far they reach, and the one that it is in.
         let mut filtered: Vec<(Rect, f32, Option<usize>)> = vec![];
+        let outwards = |mut r: Rect, mut up: Option<usize>, all: &[(Rect, f32, Option<usize>)]| {
+            while let Some(f) = up {
+                let (clip, reach, next) = all[f];
+                r = r.grown([reach; 4]).intersect(&clip);
+                up = next;
+            }
+            r
+        };
+        let mut regions = vec![];
         let mut stack: Vec<Around> = vec![];
         let close = |a: &mut Around, masks: &mut Vec<(usize, Rect)>| {
             let all = a.all.unwrap_or_default();
@@ -180,6 +191,15 @@ impl<'a> Side<'a> {
                     let unit = now.apply_rect(Rect::new(0.0, 0.0, 1.0, 1.0));
                     let zoom = unit.width.max(unit.height);
                     let reach: f32 = filters.iter().map(|f| zoom * reach_of(f)).sum();
+                    let region = filters.iter().filter_map(|f| match f {
+                        Filter::Graph(g) => Some(now.apply_rect(g.region)),
+                        _ => None,
+                    });
+                    if let Some(r) = region.reduce(|a, b| a.union(&b)) {
+                        let r = outwards(r.intersect(&a.clip), a.filtered, &filtered);
+                        a.all = joined(a.all, Some(r));
+                        regions.push((i, r));
+                    }
                     if reach > 0.0 {
                         filtered.push((a.clip, reach, a.filtered));
                         let clip = a.clip.grown([reach; 4]);
@@ -190,13 +210,7 @@ impl<'a> Side<'a> {
                 }
                 _ => {
                     let r = a.now.apply_rect(bounds(item));
-                    let mut r = r.intersect(&a.clip);
-                    let mut up = a.filtered;
-                    while let Some(f) = up {
-                        let (clip, reach, next) = filtered[f];
-                        r = r.grown([reach; 4]).intersect(&clip);
-                        up = next;
-                    }
+                    let r = outwards(r.intersect(&a.clip), a.filtered, &filtered);
                     a.all = joined(a.all, Some(r));
                     places.push(r);
                     continue;
@@ -219,6 +233,7 @@ impl<'a> Side<'a> {
             exact,
             ends,
             masks,
+            regions,
         }
     }
 
@@ -255,6 +270,9 @@ impl<'a> Side<'a> {
                         && let Ok(m) = self.masks.binary_search_by_key(&k, |m| m.0)
                     {
                         out.rect(self.masks[m].1);
+                    }
+                    if let Ok(m) = self.regions.binary_search_by_key(&k, |m| m.0) {
+                        out.rect(self.regions[m].1);
                     }
                 }
                 _ => out.rect(self.places[k]),
