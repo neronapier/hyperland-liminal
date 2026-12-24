@@ -79,6 +79,9 @@ macro_rules! number_like {
         pub(crate) struct $name(pub f32);
         impl Css for $name {
             fn write(&self, w: &mut Writer) {
+                if self.0 == f32::INFINITY {
+                    return w.text("infinite");
+                }
                 w.number(self.0 * $times);
                 w.text($unit);
             }
@@ -329,7 +332,8 @@ impl Css for FontFamily {
                         && word.bytes().all(crate::tokens::is_name)
                         && !word.starts_with(|c: char| c.is_ascii_digit() || c == '-')
                 };
-                if !n.contains(' ') && plain(n) && GenericFamily::from_keyword(&n.to_ascii_lowercase()).is_none() {
+                let known = GenericFamily::from_keyword(&n.to_ascii_lowercase()).is_some();
+                if plain(n) && !known && !crate::declaration::is_reserved(n) {
                     w.text(n);
                 } else {
                     w.string(n);
@@ -402,8 +406,10 @@ macro_rules! flags {
                 match &*word {
                     $($word $(| $alias)* => {
                         let $s = &mut out;
-                        if $test { return None; }
+                        let before = $s.clone();
                         $set;
+                        // Repeated, or against another one.
+                        if before == *$s { return None; }
                     })+
                     _ => return None,
                 }
@@ -414,14 +420,14 @@ macro_rules! flags {
     };
 }
 flags!(FontLigatures, "normal", ligatures_inner, [
-    "common-ligatures" => |s| s.common == Some(true), s.common = Some(true);
-    "no-common-ligatures" => |s| s.common == Some(false), s.common = Some(false);
-    "discretionary-ligatures" => |s| s.discretionary == Some(true), s.discretionary = Some(true);
-    "no-discretionary-ligatures" => |s| s.discretionary == Some(false), s.discretionary = Some(false);
-    "historical-ligatures" => |s| s.historical == Some(true), s.historical = Some(true);
-    "no-historical-ligatures" => |s| s.historical == Some(false), s.historical = Some(false);
-    "contextual" => |s| s.contextual == Some(true), s.contextual = Some(true);
-    "no-contextual" => |s| s.contextual == Some(false), s.contextual = Some(false);
+    "common-ligatures" => |s| s.common == Some(true), s.common = s.common.or(Some(true));
+    "no-common-ligatures" => |s| s.common == Some(false), s.common = s.common.or(Some(false));
+    "discretionary-ligatures" => |s| s.discretionary == Some(true), s.discretionary = s.discretionary.or(Some(true));
+    "no-discretionary-ligatures" => |s| s.discretionary == Some(false), s.discretionary = s.discretionary.or(Some(false));
+    "historical-ligatures" => |s| s.historical == Some(true), s.historical = s.historical.or(Some(true));
+    "no-historical-ligatures" => |s| s.historical == Some(false), s.historical = s.historical.or(Some(false));
+    "contextual" => |s| s.contextual == Some(true), s.contextual = s.contextual.or(Some(true));
+    "no-contextual" => |s| s.contextual == Some(false), s.contextual = s.contextual.or(Some(false));
 ]);
 pub(crate) const NO_LIGATURES: FontLigatures = FontLigatures {
     common: Some(false),
@@ -1793,7 +1799,7 @@ impl Css for BackgroundSize {
         match self {
             Self::Cover => w.text("cover"),
             Self::Contain => w.text("contain"),
-            Self::Size(a, LengthOrAuto::Auto) => a.write(w),
+            Self::Size(LengthOrAuto::Auto, LengthOrAuto::Auto) => w.text("auto"),
             Self::Size(a, b) => {
                 a.write(w);
                 w.text(" ");
@@ -2410,6 +2416,8 @@ pub(crate) fn animation_names(p: &mut Parser) -> Option<AnimationNames> {
 impl Css for AnimationNames {
     fn write(&self, w: &mut Writer) {
         w.list(&self.0, ", ", |w, n| match n {
+            // As an identifier, it would say something else.
+            Some(n) if crate::declaration::is_reserved(n) => w.string(n),
             Some(n) => w.ident(n),
             None => w.text("none"),
         });

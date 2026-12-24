@@ -1238,6 +1238,8 @@ pub struct Effects {
     pub backdrop_filter: Vec<Filter>,
     pub box_shadow: Vec<Shadow>,
     pub clip_path: ClipPath,
+    /// Only for what is `absolute` or `fixed`.
+    pub clip: Clip,
     /// As the background, without color.
     pub mask: Mask,
     pub blend: BlendMode,
@@ -1264,6 +1266,7 @@ impl Default for Effects {
             backdrop_filter: vec![],
             box_shadow: vec![],
             clip_path: Default::default(),
+            clip: Default::default(),
             mask: Default::default(),
             blend: Default::default(),
             isolation: Default::default(),
@@ -1312,6 +1315,10 @@ pub enum Filter {
     DropShadow(Shadow),
     Url(Url),
 }
+
+/// `clip: rect(…)`: how far each side is from the top left corner of the box, and `auto` is where it was.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Clip(pub Option<Sides<LengthOrAuto>>);
 
 #[derive(Clone, PartialEq, Debug, Default)]
 pub enum ClipPath {

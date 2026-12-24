@@ -50,6 +50,11 @@ pub(crate) enum Wide {
     RevertLayer,
 }
 
+/// Words that mean something in any property, so nothing can be called like that without quotes.
+pub(crate) fn is_reserved(name: &str) -> bool {
+    Wide::from_name(name).is_some() || name.eq_ignore_ascii_case("default") || name.eq_ignore_ascii_case("none")
+}
+
 impl Wide {
     pub fn from_name(name: &str) -> Option<Self> {
         const ALL: [Wide; 5] = [
@@ -687,7 +692,8 @@ fn layers(s: &Shorthand, texts: &[String]) -> Option<String> {
     let lists: Vec<Vec<&str>> = texts.iter().map(|t| split_commas(t)).collect();
     let count = lists[if s.name == "animation" { 7 } else { 0 }].len();
     let color = (s.name == "background").then_some(8);
-    if (0..lists.len()).any(|n| Some(n) != color && lists[n].len() != count) {
+    let composition = (s.name == "animation").then_some(8);
+    if (0..lists.len()).any(|n| ![color, composition].contains(&Some(n)) && lists[n].len() != count) {
         return None;
     }
     let initial: Vec<String> = s.parts.iter().map(|p| initial_text(p.any_id())).collect();
@@ -700,6 +706,8 @@ fn layers(s: &Shorthand, texts: &[String]) -> Option<String> {
                     continue;
                 }
                 list[0]
+            } else if Some(n) == composition {
+                list.iter().find(|v| **v != "replace").unwrap_or(&list[0])
             } else {
                 list[layer]
             };
@@ -769,7 +777,9 @@ fn special(
     let t = |n: usize| texts[n].as_str();
     // A line that the shorthand would guess by itself from the other.
     let guessed = |a: &str, b: &str| {
-        let number = |s: &str| s.starts_with(|c: char| c.is_ascii_digit() || c == '-') || s.starts_with("span");
+        let number = |s: &str| {
+            s.trim_start_matches('-').starts_with(|c: char| c.is_ascii_digit()) || s.starts_with("span ")
+        };
         b == if number(a) { "auto" } else { a }
     };
     Some(match name {

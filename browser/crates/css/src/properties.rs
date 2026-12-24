@@ -365,6 +365,7 @@ properties! {
     BackdropFilter "backdrop-filter" effects [backdrop_filter] Filters = Filters::read;
     BoxShadow "box-shadow" effects [box_shadow] BoxShadows = BoxShadows::read;
     ClipPath "clip-path" effects [clip_path] ClipPath = images::clip_path;
+    Clip "clip" effects [clip] Clip = images::clip;
     MaskImage "mask-image" effects [mask.images] Vec<Image> = |p| p.list(|p| p.image_or_none());
     MaskPositionX "mask-position-x" effects [mask.x] Vec<Length> = |p| p.list(|p| position_axis(p, ["left", "right"]));
     MaskPositionY "mask-position-y" effects [mask.y] Vec<Length> = |p| p.list(|p| position_axis(p, ["top", "bottom"]));

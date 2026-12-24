@@ -244,6 +244,8 @@ pub(crate) struct Index {
     /// `:host`: they are tried on the element the shadow tree hangs from.
     pub host: Vec<u32>,
     pub slotted: Vec<u32>,
+    /// `::part()`: they are tried on what has a `part` in the shadow trees of here.
+    pub parts: Vec<u32>,
     pub reaches: QuickMap<u32, Reach>,
     /// Some rule tells visited links apart.
     pub sees_visited: bool,
@@ -265,6 +267,8 @@ impl Index {
         let mut found: Vec<Found> = vec![];
         // Each layer with those it is inside of, in the order they appear.
         let mut layers: HashMap<Atom, u32> = HashMap::new();
+        // `@keyframes`, `@property` and `@counter-style`, that also obey the layers.
+        let mut named: Vec<(Origin, Option<Atom>, Kind)> = vec![];
         for sheet in sheets {
             sheet.visit(environment, &mut |item, layer| {
                 if let Some(l) = &layer {
@@ -294,14 +298,8 @@ impl Index {
                             });
                         }
                     }
-                    Kind::Keyframes(k) => {
-                        index.keyframes.insert(k.name.clone(), k.clone());
-                    }
-                    Kind::Property(p) => {
-                        index.registered.insert(p.name.clone(), p.clone());
-                    }
-                    Kind::CounterStyle(c) => {
-                        index.counters.own.insert(c.name.clone(), c.clone());
+                    kind @ (Kind::Keyframes(_) | Kind::Property(_) | Kind::CounterStyle(_)) => {
+                        named.push((sheet.origin, layer.clone(), kind.clone()));
                     }
                     Kind::Layer | Kind::Import(_) | Kind::FontFace(_) => {}
                 }
@@ -311,6 +309,15 @@ impl Index {
         let mut order: Vec<(Vec<u32>, &Atom)> = layers.keys().map(|l| (layer_path(l, &layers), l)).collect();
         order.sort();
         let order: HashMap<&Atom, u32> = order.iter().enumerate().map(|(n, l)| (l.1, n as u32)).collect();
+        named.sort_by_key(|n| (n.0, n.1.as_ref().and_then(|l| order.get(l)).copied().unwrap_or(u32::MAX)));
+        for (_, _, kind) in named {
+            match kind {
+                Kind::Keyframes(k) => drop(index.keyframes.insert(k.name.clone(), k)),
+                Kind::Property(p) => drop(index.registered.insert(p.name.clone(), p)),
+                Kind::CounterStyle(c) => drop(index.counters.own.insert(c.name.clone(), c)),
+                _ => {}
+            }
+        }
         for f in &mut found {
             if let Some(n) = f.layer_name.as_ref().and_then(|l| order.get(l)) {
                 f.rule.layer = *n;
@@ -334,11 +341,13 @@ impl Index {
         if keys.len() > 16 {
             keys = vec![Key::Any];
         }
-        if last.simples.contains(&Simple::Never) {
+        if last.simples.iter().any(|s| matches!(s, Simple::Never(..))) {
             return;
         }
         if c.slotted.is_some() {
             self.slotted.push(place);
+        } else if c.part.is_some() {
+            self.parts.push(place);
         } else if last.simples.iter().any(|s| matches!(s, Simple::Host(_))) {
             self.host.push(place);
         } else {
@@ -346,8 +355,8 @@ impl Index {
             let need = self.rules[n].needs[0];
             keys.iter().for_each(|k| to.add(k, place, need));
         }
-        let targets: Vec<u32> = if c.slotted.is_some() { vec![0] } else { keys.iter().map(hash_of).collect() };
-        self.reach(c, Path::Itself, &targets, 0);
+        let targets: Vec<u32> = if c.slotted.is_some() || c.part.is_some() { vec![0] } else { keys.iter().map(hash_of).collect() };
+        self.reach(c, if c.part.is_some() { Path::Everywhere } else { Path::Itself }, &targets, 0);
         if let Some(limits) = self.rules[n].limits.clone() {
             for l in limits.limits() {
                 if let Limit::Scope(from, until) = l {
@@ -385,6 +394,9 @@ impl Index {
         }
         if let Some(l) = &c.slotted {
             l.0.iter().for_each(|c| self.reach(c, from, targets, depth + 1));
+        }
+        if let Some(p) = &c.part {
+            p.simples.iter().for_each(|s| self.reach_of(s, Path::Itself, targets, depth));
         }
     }
 
@@ -452,7 +464,7 @@ impl Index {
                 add(HAS, Path::Everywhere);
                 l.0.iter().for_each(|c| self.reach(c, Path::Everywhere, targets, depth + 1));
             }
-            Simple::Tag { .. } | Simple::Namespace(_) | Simple::Never => {}
+            Simple::Tag { .. } | Simple::Namespace(_) | Simple::Heading(_) | Simple::Never(..) => {}
         }
     }
 

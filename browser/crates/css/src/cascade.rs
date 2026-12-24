@@ -31,6 +31,8 @@ pub(crate) enum Level {
     Author,
     /// The `style` attribute.
     Inline,
+    /// What is said from outside of a shadow tree of something inside, with `::part()`.
+    Part,
 }
 
 impl Level {
@@ -137,11 +139,13 @@ fn strongest_first<'a, 'b>(blocks: &'b [Block<'a>], f: &mut dyn FnMut(&'b Block<
             blocks.iter().rev().filter(|b| b.level == level && b.traits.important).for_each(|b| f(b, true));
         }
         blocks.iter().filter(|b| b.level == Level::Inline && b.traits.important).for_each(|b| f(b, true));
-        // Among layers, the first one is the strongest.
-        let mut author: Vec<&Block> =
-            blocks.iter().rev().filter(|b| b.level == Level::Author && b.traits.important).collect();
-        author.sort_by_key(|b| b.layer);
-        author.into_iter().for_each(|b| f(b, true));
+        for level in [Level::Author, Level::Part] {
+            // Among layers, the first one is the strongest.
+            let mut author: Vec<&Block> =
+                blocks.iter().rev().filter(|b| b.level == level && b.traits.important).collect();
+            author.sort_by_key(|b| b.layer);
+            author.into_iter().for_each(|b| f(b, true));
+        }
     }
     blocks.iter().rev().filter(|b| b.traits.normal).for_each(|b| f(b, false));
 }
@@ -606,12 +610,12 @@ fn adjust(s: &mut ComputedStyle, parent: &ComputedStyle, place: &Place, winners:
     let l = &s.layout;
     if l.overflow_x != l.overflow_y {
         let plain = |o: Overflow| matches!(o, Overflow::Visible | Overflow::Clip);
+        // `clip` can go with anything.
         if plain(l.overflow_x) != plain(l.overflow_y) {
             let l = Arc::make_mut(&mut s.layout);
             for o in [&mut l.overflow_x, &mut l.overflow_y] {
                 *o = match *o {
                     Overflow::Visible => Overflow::Auto,
-                    Overflow::Clip => Overflow::Hidden,
                     o => o,
                 };
             }

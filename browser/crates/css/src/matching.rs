@@ -1,6 +1,6 @@
 //! Which elements a selector chooses.
 use crate::engine::State;
-use crate::selectors::{Attribute, Combinator, Complex, List, Nth, Operator, PseudoClass, Selector, Simple};
+use crate::selectors::{Attribute, Combinator, Complex, List, Nth, Operator, PartOf, PseudoClass, Selector, Simple};
 use lb_dom::{Document, Element, Namespace, NodeData, NodeId, QuirksMode};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -63,8 +63,17 @@ impl<'a> Matcher<'a> {
         if self.fuel.get() == 0 { Err(()) } else { Ok(r) }
     }
 
+    /// What goes after `::part()`.
+    pub fn is_part(&self, part: &PartOf, id: NodeId) -> bool {
+        self.fuel.set(FUEL);
+        let Some(e) = self.document.element(id) else { return false };
+        let names = e.attribute("part").unwrap_or("");
+        let has = |n: &str| names.split_ascii_whitespace().any(|x| x == n);
+        part.names.iter().all(|n| has(n)) && part.simples.iter().all(|s| self.simple(s, id, e))
+    }
+
     pub fn matches_any(&self, l: &List, id: NodeId) -> bool {
-        l.0.iter().any(|c| c.pseudo.is_none() && c.slotted.is_none() && self.matches(c, id) == Ok(true))
+        l.0.iter().any(|c| c.pseudo.is_none() && c.slotted.is_none() && c.part.is_none() && self.matches(c, id) == Ok(true))
     }
 
     fn list(&self, l: &List, id: NodeId) -> bool {
@@ -201,7 +210,19 @@ impl<'a> Matcher<'a> {
             Simple::Lang(ranges) => self.language(id).is_some_and(|l| ranges.iter().any(|r| speaks(r, l))),
             Simple::Dir(rtl) => self.is_rtl(id) == *rtl,
             // Whoever knows about shadow trees sees to it before.
-            Simple::Host(_) | Simple::Never => false,
+            Simple::Heading(levels) => {
+                let own = match &*e.name {
+                    "h1" => 1,
+                    "h2" => 2,
+                    "h3" => 3,
+                    "h4" => 4,
+                    "h5" => 5,
+                    "h6" => 6,
+                    _ => return false,
+                };
+                e.namespace == Namespace::Html && (levels.is_empty() || levels.contains(&own))
+            }
+            Simple::Host(_) | Simple::Never(..) => false,
         }
     }
 

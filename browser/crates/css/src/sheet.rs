@@ -651,7 +651,7 @@ fn at_rule(p: &mut Parser, around: &Around, nested: bool, out: &mut Vec<Item>) -
             let mut inner = around.inside(Limit::Scope(from, until));
             // `&` and what goes loose are the root of the scope.
             let part = Compound { simples: vec![Simple::State(PseudoClass::Scope)], combinator: None };
-            let root = crate::selectors::Complex { parts: vec![part], pseudo: None, slotted: None, specificity: 0 };
+            let root = crate::selectors::Complex { parts: vec![part], pseudo: None, slotted: None, part: None, specificity: 0 };
             inner.reader.parent = Some(Arc::new(List(vec![root])));
             if nested {
                 contents(b, &inner, true, out);

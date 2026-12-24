@@ -221,7 +221,7 @@ fn substitute(
             }
             None => {
                 inner.comma().then_some(())?;
-                let fallback = inner.rest();
+                let fallback = without_braces(inner.rest());
                 let mut value = String::new();
                 substitute(fallback, &mut value, budget, depth + 1, get)?;
                 glue(out, &value);
@@ -237,6 +237,17 @@ fn substitute(
     glue(out, rest);
     out.push_str(rest);
     Some(())
+}
+
+/// `{a, b}` is `a, b`.
+fn without_braces(text: &str) -> &str {
+    let t = text.trim();
+    let Some(inside) = t.strip_prefix('{').and_then(|t| t.strip_suffix('}')) else { return text };
+    // Only if they are the two ends of the same block.
+    let tokens = tokenize(t);
+    let mut p = Parser::new(t, &tokens, Options::default());
+    p.skip();
+    if p.at_end() { inside } else { text }
 }
 
 /// For the other properties: all the custom ones have their value already.

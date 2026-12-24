@@ -1023,6 +1023,29 @@ impl<'a> Updater<'a> {
         }
     }
 
+    /// The rules of outside for something with `part` in a shadow tree.
+    fn collect_parts(&self, reveal: bool, work: &Work, out: &mut Vec<(Level, RuleRef, u32, Option<Pseudo>)>) {
+        let Some(inside) = work.host else { return };
+        let (scope, host) = self.scope_of(inside);
+        let index = &self.rules.indexes[scope as usize];
+        if index.parts.is_empty() {
+            return;
+        }
+        let mut m = Matcher::new(self.document, Some(self.state));
+        m.reveal_visited = reveal;
+        m.host = host;
+        for n in &index.parts {
+            let rule = &index.rules[*n as usize];
+            let at = RuleRef { scope, rule: *n };
+            let Some(part) = &rule.selector().part else { continue };
+            if m.is_part(part, work.id)
+                && let Some(p) = self.try_rule(&m, at, rule, inside, work)
+            {
+                out.push((Level::Part, at, p, rule.selector().pseudo));
+            }
+        }
+    }
+
     fn find(&mut self, work: &Work, e: &Element, names: &Names, kept: &mut Kept) -> Arc<Matched> {
         let (own, pseudos) = self.match_rules(work, e, names, false);
         let read = |map: &mut HashMap<Box<str>, Arc<Read>>, text: &str, f: &dyn Fn(&str) -> Declarations| {
@@ -1076,6 +1099,9 @@ impl<'a> Updater<'a> {
         if !self.rules.scopes.is_empty() {
             self.collect_shadow(reveal, work, &mut found);
         }
+        if work.host.is_some() && e.attribute("part").is_some() {
+            self.collect_parts(reveal, work, &mut found);
+        }
         found.retain(|f| f.3.is_none_or(|p| fits(p, e)));
         let strength = |r: &RuleRef| {
             let rule = &self.rules.indexes[r.scope as usize].rules[r.rule as usize];
@@ -1112,6 +1138,8 @@ impl<'a> Updater<'a> {
         };
         let hints = matched.and_then(|m| m.hints.as_ref()).map(|r| attribute(r, Level::Hints));
         let mut hints = hints.into_iter();
+        let inline = matched.and_then(|m| m.inline.as_ref()).map(|r| attribute(r, Level::Inline));
+        let mut inline = inline.into_iter();
         for r in rules {
             let rule = &all.indexes[r.scope as usize].rules[r.rule as usize];
             let mut level = Level::of(rule.origin);
@@ -1121,10 +1149,14 @@ impl<'a> Updater<'a> {
             if level > Level::Hints {
                 out.extend(hints.by_ref());
             }
+            if rule.selector().part.is_some() {
+                level = Level::Part;
+                out.extend(inline.by_ref());
+            }
             out.push(Block { declarations: &rule.block, traits: rule.traits, level, layer: rule.layer });
         }
         out.extend(hints);
-        out.extend(matched.and_then(|m| m.inline.as_ref()).map(|r| attribute(r, Level::Inline)));
+        out.extend(inline);
         out
     }
 

@@ -627,6 +627,40 @@ impl Css for BasicShape {
     }
 }
 
+impl Css for Clip {
+    fn compute(&self, cx: &Context) -> Self {
+        Self(self.0.as_ref().map(|s| s.compute(cx)))
+    }
+    fn write(&self, w: &mut Writer) {
+        let Some(s) = &self.0 else { return w.text("auto") };
+        w.text("rect(");
+        w.list(&[&s.top, &s.right, &s.bottom, &s.left], ", ", |w, l| l.write(w));
+        w.text(")");
+    }
+    fn lerp(&self, to: &Self, t: f32) -> Option<Self> {
+        Some(Self(Some(self.0.as_ref()?.lerp(to.0.as_ref()?, t)?)))
+    }
+}
+
+/// `rect()` also without commas, as it was written long ago.
+pub(crate) fn clip(p: &mut Parser) -> Option<Clip> {
+    if p.ident("auto") {
+        return Some(Clip(None));
+    }
+    let mut inner = p.function("rect")?;
+    let p = &mut inner;
+    let mut commas = 0;
+    let mut sides = vec![];
+    for n in 0..4 {
+        if n > 0 && p.comma() {
+            commas += 1;
+        }
+        sides.push(LengthOrAuto::read(p, LENGTH)?);
+    }
+    let [top, right, bottom, left] = sides.try_into().ok()?;
+    (p.at_end() && matches!(commas, 0 | 3)).then_some(Clip(Some(Sides { top, right, bottom, left })))
+}
+
 impl Css for ClipPath {
     fn compute(&self, cx: &Context) -> Self {
         match self {
@@ -777,9 +811,15 @@ impl Css for Shadow {
         }
     }
     fn write(&self, w: &mut Writer) {
-        self.write_text(w);
-        w.text(" ");
-        self.spread.write(w);
+        let zero = |l: &Length| *l == Length::ZERO;
+        // As it is declared, without what would be there anyway.
+        if w.current.is_none() && zero(&self.spread) {
+            self.write_short(w);
+        } else {
+            self.write_text(w);
+            w.text(" ");
+            self.spread.write(w);
+        }
         if self.inset {
             w.text(" inset");
         }
@@ -798,6 +838,19 @@ impl Css for Shadow {
 }
 
 impl Shadow {
+    fn write_short(&self, w: &mut Writer) {
+        if !self.color.is_current() {
+            self.color.write(w);
+            w.text(" ");
+        }
+        self.x.write(w);
+        w.text(" ");
+        self.y.write(w);
+        if self.blur != Length::ZERO {
+            w.text(" ");
+            self.blur.write(w);
+        }
+    }
     pub(crate) fn write_text(&self, w: &mut Writer) {
         self.color.write(w);
         for l in [&self.x, &self.y, &self.blur] {
@@ -1261,10 +1314,16 @@ pub(crate) fn easing(p: &mut Parser) -> Option<Easing> {
         let p = &mut inner;
         let e = match &*name.to_ascii_lowercase() {
             "cubic-bezier" => {
-                let v = p.list(|p| p.number(f32::MIN))?;
-                let v: [f32; 4] = v.try_into().ok()?;
-                let time = |x: f32| (0.0..=1.0).contains(&x);
-                (time(v[0]) && time(v[2])).then_some(Easing::Cubic(v))?
+                let mut n = 0;
+                let v = p.list(|p| {
+                    n += 1;
+                    if n % 2 == 0 {
+                        return p.number(f32::MIN);
+                    }
+                    // What is calculated is brought to the range, and what is written out of it is wrong.
+                    p.number(0.0).filter(|x| *x <= 1.0).or_else(|| p.calc_number(crate::calc::Kind::Number)).map(|x| x.clamp(0.0, 1.0))
+                })?;
+                Easing::Cubic(v.try_into().ok()?)
             }
             "steps" => {
                 let n = p.integer(1)?;

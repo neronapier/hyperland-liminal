@@ -77,8 +77,11 @@ pub(crate) enum Simple {
     Parent(Arc<List>),
     /// `:host`, with what the host has to be.
     Host(Option<Arc<List>>),
-    /// Valid, but there is nothing here that can be like that.
-    Never,
+    /// `:heading`, or only of some levels.
+    Heading(Box<[i32]>),
+    /// Valid, but there is nothing here that can be like that: how it was written, and if it was after a
+    /// pseudo-element.
+    Never(Box<str>, bool),
 }
 
 crate::keywords::keywords! {
@@ -98,6 +101,14 @@ crate::keywords::keywords! {
     }
 }
 
+/// `::part(…)`: the parts of the selector are those of the host, and this is for what is in its shadow tree.
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) struct PartOf {
+    pub names: Vec<Box<str>>,
+    /// What goes after, as `:hover`.
+    pub simples: Vec<Simple>,
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Compound {
     pub simples: Vec<Simple>,
@@ -112,6 +123,7 @@ pub(crate) struct Complex {
     pub pseudo: Option<Pseudo>,
     /// `::slotted(…)`: the parts are those of the slot, and this is for what is inside.
     pub slotted: Option<Arc<List>>,
+    pub part: Option<Arc<PartOf>>,
     /// Ids, then classes, then tags, 10 bits each.
     pub specificity: u32,
 }
@@ -230,10 +242,11 @@ impl Reader {
         }
         let mut pseudo = None;
         let mut slotted = None;
+        let mut part = None;
         let mut combinator = first;
         loop {
             p.skip_spaces();
-            let simples = self.compound(p, &mut pseudo, &mut slotted)?;
+            let simples = self.compound(p, &mut pseudo, &mut slotted, &mut part)?;
             parts.push((combinator, simples));
             if parts.len() > MAX_PARTS {
                 return None;
@@ -248,7 +261,7 @@ impl Reader {
                 None => return None,
             });
             // Nothing goes after a pseudo-element.
-            if pseudo.is_some() || slotted.is_some() {
+            if pseudo.is_some() || slotted.is_some() || part.is_some() {
                 return None;
             }
         }
@@ -259,7 +272,7 @@ impl Reader {
                 parts.insert(0, (None, vec![Simple::Parent(parent.clone())]));
             }
         }
-        Some(finish(parts, pseudo, slotted))
+        Some(finish(parts, pseudo, slotted, part))
     }
 
     /// Of `:has()`: relative to an element, that is on its left.
@@ -323,14 +336,17 @@ impl Reader {
         p: &mut Parser,
         pseudo: &mut Option<Pseudo>,
         slotted: &mut Option<Arc<List>>,
+        part: &mut Option<Arc<PartOf>>,
     ) -> Option<Vec<Simple>> {
         let mut out = vec![];
+        // What there was before `::part()`, and its names.
+        let mut before_part: Option<(Vec<Simple>, Vec<Box<str>>)> = None;
         let start = p.at;
         // The tag goes first.
         let namespace = self.namespace(p);
         match namespace {
             Some(Ok(Some(n))) => out.push(Simple::Namespace(Some(n))),
-            Some(Err(())) => out.push(Simple::Never),
+            Some(Err(())) => out.push(Simple::Never("".into(), false)),
             Some(Ok(None)) | None => {}
         }
         match p.peek_raw() {
@@ -347,7 +363,10 @@ impl Reader {
         }
         let explicit = p.at > start;
         while let Some(t) = p.peek_raw() {
+            let only_pseudos = slotted.is_some() || before_part.is_some();
+            let from = p.at;
             match t {
+                Token::Hash(_, true) | Token::Delim('.' | '&') | Token::Bracket if only_pseudos => return None,
                 Token::Hash(name, true) => {
                     p.raw();
                     out.push(Simple::Id((&**name).into(), hash(name)));
@@ -375,9 +394,24 @@ impl Reader {
                     p.raw();
                     if p.peek_raw() == Some(&Token::Colon) {
                         p.raw();
+                        if let Some(names) = self.part(p) {
+                            if only_pseudos || pseudo.is_some() || self.in_function {
+                                return None;
+                            }
+                            before_part = Some((std::mem::take(&mut out), names));
+                            continue;
+                        }
                         self.pseudo_element(p, pseudo, slotted, &mut out)?;
                     } else {
+                        if slotted.is_some() {
+                            return None;
+                        }
                         self.pseudo_class(p, pseudo, &mut out)?;
+                    }
+                    if let Some(Simple::Never(text, _)) = out.last_mut().filter(|_| from < p.at)
+                        && text.is_empty()
+                    {
+                        *text = p.slice(from, p.at).into();
                     }
                 }
                 Token::Space | Token::Comma | Token::Delim('>' | '+' | '~') => break,
@@ -386,6 +420,9 @@ impl Reader {
         }
         if p.at == start {
             return None;
+        }
+        if let Some((before, names)) = before_part {
+            *part = Some(Arc::new(PartOf { names, simples: std::mem::replace(&mut out, before) }));
         }
         if let (false, Some(Some(n))) = (explicit && namespace.is_some(), &self.default) {
             // The default namespace also counts for what does not say a tag, but not inside `:is(.a)`.
@@ -435,6 +472,18 @@ impl Reader {
         p.at_end().then(|| Simple::Attribute(Box::new(a)))
     }
 
+    /// The names of `part(…)`, if that is what comes.
+    fn part(&self, p: &mut Parser) -> Option<Vec<Box<str>>> {
+        p.attempt(|p| match p.raw()? {
+            Token::Function(name) if name.eq_ignore_ascii_case("part") => {
+                let mut inner = p.inside();
+                let names = inner.many(|p| p.any_ident().map(Box::from))?;
+                inner.at_end().then_some(names)
+            }
+            _ => None,
+        })
+    }
+
     fn pseudo_element(
         &self,
         p: &mut Parser,
@@ -459,7 +508,7 @@ impl Reader {
                         | "scroll-marker" | "scroll-marker-group" | "checkmark" | "picker-icon" | "column"
                 );
                 // Any other of WebKit is valid, as they were never written down.
-                (known || name.starts_with("-webkit-")).then(|| out.push(Simple::Never))
+                (known || name.starts_with("-webkit-")).then(|| out.push(Simple::Never("".into(), false)))
             }
             Token::Function(name) => {
                 let name = name.to_ascii_lowercase();
@@ -474,13 +523,9 @@ impl Reader {
                         }
                         *slotted = Some(Arc::new(List(vec![c])));
                     }
-                    "part" => {
-                        inner.many(|p| p.any_ident().map(|_| ()))?;
-                        inner.at_end().then(|| out.push(Simple::Never))?;
-                    }
                     "highlight" | "cue" | "view-transition-group" | "view-transition-image-pair"
                     | "view-transition-old" | "view-transition-new" | "picker" | "scroll-button" => {
-                        out.push(Simple::Never);
+                        out.push(Simple::Never("".into(), false));
                     }
                     _ => return None,
                 }
@@ -505,7 +550,7 @@ impl Reader {
                         "horizontal" | "vertical" | "start" | "end" | "increment" | "decrement"
                             | "single-button" | "double-button" | "no-button" | "corner-present" | "window-inactive"
                     );
-                    return (state || bar).then(|| out.push(Simple::Never));
+                    return (state || bar).then(|| out.push(Simple::Never("".into(), true)));
                 }
                 let nth = |from_end, of_type| Nth { step: 0, offset: 1, from_end, of_type, of: None };
                 match &*name {
@@ -525,6 +570,7 @@ impl Reader {
                         out.push(Simple::Nth(Box::new(nth(true, of_type))));
                     }
                     "host" => out.push(Simple::Host(None)),
+                    "heading" => out.push(Simple::Heading([].into())),
                     _ => out.push(Simple::State(PseudoClass::from_keyword(&name)?)),
                 }
                 Some(())
@@ -570,7 +616,7 @@ impl Reader {
                         match () {
                             () if word.eq_ignore_ascii_case("ltr") => Simple::Dir(false),
                             () if word.eq_ignore_ascii_case("rtl") => Simple::Dir(true),
-                            () => Simple::Never,
+                            () => Simple::Never("".into(), false),
                         }
                     }
                     "host" => {
@@ -578,7 +624,18 @@ impl Reader {
                         let c = reader.complex(&mut inner, false)?;
                         (c.parts.len() == 1 && inner.at_end()).then(|| Simple::Host(Some(Arc::new(List(vec![c])))))?
                     }
-                    "host-context" | "state" | "active-view-transition-type" | "heading" => Simple::Never,
+                    "heading" => {
+                        let levels = inner.list(|p| match p.raw()? {
+                            Token::Number(v, true) => Some(*v as i32),
+                            _ => None,
+                        })?;
+                        inner.at_end().then(|| Simple::Heading(levels.into()))?
+                    }
+                    "state" => {
+                        inner.any_ident()?;
+                        inner.at_end().then(|| Simple::Never("".into(), false))?
+                    }
+                    "host-context" | "active-view-transition-type" => Simple::Never("".into(), false),
                     _ => return None,
                 });
                 Some(())
@@ -602,6 +659,7 @@ fn finish(
     parts: Vec<(Option<Combinator>, Vec<Simple>)>,
     pseudo: Option<Pseudo>,
     slotted: Option<Arc<List>>,
+    part: Option<Arc<PartOf>>,
 ) -> Complex {
     let mut parts: Vec<Compound> =
         parts.into_iter().map(|(combinator, simples)| Compound { simples, combinator }).collect();
@@ -622,20 +680,24 @@ fn finish(
     if pseudo.is_some() || slotted.is_some() {
         add(1);
     }
+    if let Some(p) = &part {
+        add(1);
+        p.simples.iter().for_each(|s| add(specificity(s)));
+    }
     if let Some(l) = &slotted {
         add(l.specificity());
     }
     let [a, b, c] = count.map(|c| c.min(0x3ff));
-    Complex { parts, pseudo, slotted, specificity: a << 20 | b << 10 | c }
+    Complex { parts, pseudo, slotted, part, specificity: a << 20 | b << 10 | c }
 }
 
 fn cost(s: &Simple) -> u8 {
     match s {
-        Simple::Never => 0,
+        Simple::Never(..) => 0,
         Simple::Tag { .. } | Simple::Namespace(_) => 1,
         Simple::Id(..) => 2,
         Simple::Class(..) => 3,
-        Simple::State(_) | Simple::Dir(_) | Simple::Host(_) => 4,
+        Simple::State(_) | Simple::Dir(_) | Simple::Host(_) | Simple::Heading(_) => 4,
         Simple::Attribute(_) | Simple::Lang(_) => 5,
         Simple::Nth(_) => 6,
         Simple::Is(_) | Simple::Where(_) | Simple::Not(_) | Simple::Parent(_) => 7,
@@ -648,11 +710,12 @@ fn specificity(s: &Simple) -> u32 {
     match s {
         Simple::Tag { .. } => 1,
         Simple::Id(..) => 1 << 20,
-        Simple::Namespace(_) | Simple::Where(_) | Simple::Never => 0,
+        Simple::Namespace(_) | Simple::Where(_) | Simple::Never(..) => 0,
         Simple::Is(l) | Simple::Not(l) | Simple::Has(l) | Simple::Parent(l) => l.specificity(),
         Simple::Nth(n) => CLASS + n.of.as_ref().map_or(0, |l| l.specificity()),
         Simple::Host(l) => CLASS + l.as_ref().map_or(0, |l| l.specificity()),
-        Simple::Class(..) | Simple::Attribute(_) | Simple::State(_) | Simple::Lang(_) | Simple::Dir(_) => CLASS,
+        Simple::Class(..) | Simple::Attribute(_) | Simple::State(_) | Simple::Lang(_) | Simple::Dir(_)
+        | Simple::Heading(_) => CLASS,
     }
 }
 
@@ -749,27 +812,21 @@ impl Complex {
         for (n, part) in self.parts.iter().enumerate().rev() {
             let implicit = relative && n + 1 == count;
             if !implicit {
-                let alone = part.simples.is_empty() && (n > 0 || (self.pseudo.is_none() && self.slotted.is_none()));
+                let bare = self.pseudo.is_none() && self.slotted.is_none() && self.part.is_none();
+                let alone = part.simples.is_empty() && (n > 0 || bare);
                 if alone {
                     out.push('*');
                 }
                 write_compound(&part.simples, out);
             }
             if n > 0 {
-                match self.parts[n - 1].combinator {
-                    Some(Combinator::Child) => out.push_str(" > "),
-                    Some(Combinator::Next) => out.push_str(" + "),
-                    Some(Combinator::Later) => out.push_str(" ~ "),
-                    _ => out.push(' '),
-                }
-                if implicit {
-                    *out = out.trim_end_matches(' ').to_owned();
-                    let trimmed = out.trim_end().len();
-                    out.truncate(trimmed);
-                    if out.ends_with(['>', '+', '~']) {
-                        out.push(' ');
-                    }
-                }
+                let combinator = match self.parts[n - 1].combinator {
+                    Some(Combinator::Child) => " > ",
+                    Some(Combinator::Next) => " + ",
+                    Some(Combinator::Later) => " ~ ",
+                    _ => " ",
+                };
+                out.push_str(if implicit { combinator.trim_start() } else { combinator });
             }
         }
         if let Some(l) = &self.slotted {
@@ -777,9 +834,25 @@ impl Complex {
             l.write(out);
             out.push(')');
         }
+        if let Some(p) = &self.part {
+            out.push_str("::part(");
+            for (n, name) in p.names.iter().enumerate() {
+                if n > 0 {
+                    out.push(' ');
+                }
+                write_ident(name, out);
+            }
+            out.push(')');
+            write_compound(&p.simples, out);
+        }
         if let Some(p) = self.pseudo {
             out.push_str("::");
             out.push_str(p.keyword());
+        }
+        for s in self.parts.first().iter().flat_map(|p| &p.simples) {
+            if let Simple::Never(text, true) = s {
+                out.push_str(text);
+            }
         }
     }
 }
@@ -858,7 +931,15 @@ fn write_compound(simples: &[Simple], out: &mut String) {
             Simple::Parent(_) => out.push('&'),
             Simple::Host(None) => out.push_str(":host"),
             Simple::Host(Some(l)) => list(":host(", l, out),
-            Simple::Never => out.push_str(":not(*)"),
+            Simple::Heading(levels) => {
+                out.push_str(":heading");
+                if !levels.is_empty() {
+                    let levels: Vec<String> = levels.iter().map(i32::to_string).collect();
+                    out.push_str(&format!("({})", levels.join(", ")));
+                }
+            }
+            Simple::Never(_, true) => {}
+            Simple::Never(text, _) => out.push_str(if text.is_empty() { ":not(*)" } else { text }),
         }
     }
 }

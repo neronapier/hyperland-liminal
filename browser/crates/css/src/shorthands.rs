@@ -499,7 +499,7 @@ fn columns(p: &mut Parser, parts: &'static [Property], out: &mut Out) -> Option<
 }
 
 fn flex(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
-    let zero = Size::Length(Length::px(0.0));
+    let zero = Size::Length(Length::percent(0.0));
     let (grow, shrink, basis) = if p.ident("none") {
         (0.0, 0.0, Size::Auto)
     } else {
@@ -600,7 +600,7 @@ fn grid_area(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()
 }
 
 fn grid_template_all(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
-    if p.ident("none") {
+    if p.attempt(|p| (p.ident("none") && p.at_end()).then_some(())).is_some() {
         return Some(());
     }
     let plain = p.attempt(|p| {
@@ -825,7 +825,7 @@ shorthands! {
         BorderBottomLeftRadius];
     "border-image" Special border_image, [BorderImageSource BorderImageSlice BorderImageWidth BorderImageOutset
         BorderImageRepeat];
-    "outline" Words any, [OutlineColor OutlineStyle OutlineWidth];
+    "outline" Words any, [OutlineWidth OutlineStyle OutlineColor];
     "background" Layers background, [BackgroundImage BackgroundPositionX BackgroundPositionY BackgroundSize
         BackgroundRepeat BackgroundAttachment BackgroundOrigin BackgroundClip BackgroundColor];
     "background-position" Special background_position, [BackgroundPositionX BackgroundPositionY];

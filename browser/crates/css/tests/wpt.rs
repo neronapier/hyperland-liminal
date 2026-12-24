@@ -229,6 +229,12 @@ impl Page {
     }
     fn computed(&mut self, id: NodeId, property: &str) -> Option<String> {
         self.engine.update(&self.document, &self.state);
+        // There is no layout: the containers of these pages end up being this wide.
+        let all = self.document.subtree(self.document.root());
+        let all = all.filter(|n| self.document.element(*n).and_then(|e| e.attribute("id")) == Some("container"));
+        if self.engine.set_container_sizes(all.map(|n| (n, (100.0, 100.0))).collect()) {
+            self.engine.update(&self.document, &self.state);
+        }
         let s: Arc<ComputedStyle> = self.engine.styles().get(id)?.clone();
         s.property_with_size(property, (0.0, 0.0))
     }
