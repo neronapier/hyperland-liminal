@@ -70,7 +70,7 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: /home/builder/p
         run: |
-          for i in 1 2 3; do runuser -u builder -- makepkg -d --verifysource && exit; sleep 30; done
+          for _ in 1 2 3; do runuser -u builder -- makepkg -d --verifysource && exit; sleep 30; done
           echo "::error title=No se pudo descargar el código de $P::Puede ser un corte del servidor: repite el trabajo antes de cambiar nada."
           exit 1
       - name: Compila y arranca con el Arch de hoy
@@ -104,7 +104,7 @@ jobs:
       - name: Descarga
         working-directory: /home/builder/p
         run: |
-          for i in 1 2 3; do runuser -u builder -- makepkg -d --verifysource && exit; sleep 30; done
+          for _ in 1 2 3; do runuser -u builder -- makepkg -d --verifysource && exit; sleep 30; done
           echo "::error title=No se pudo descargar el controlador 580::Puede ser un corte del servidor de NVIDIA: repite el trabajo antes de cambiar nada."
           exit 1
       - name: El módulo 580 compila con este núcleo, igual que en cada equipo
