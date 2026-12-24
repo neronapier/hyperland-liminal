@@ -1,6 +1,7 @@
 //! From a document and its sheets to the style of each element.
 use crate::sheet::Stylesheet;
 use crate::style::{Atom, ComputedStyle, Font, Image};
+use crate::values::Url;
 use lb_dom::{Document, NodeId};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -150,14 +151,15 @@ pub enum Piece {
 /// have one.
 #[derive(Default)]
 pub struct Styles {
-    pub(crate) elements: Vec<Option<Arc<ComputedStyle>>>,
+    /// By place in the document; places are used again, so each one with its whole id.
+    pub(crate) elements: Vec<Option<(NodeId, Arc<ComputedStyle>)>>,
     pub(crate) pseudos: HashMap<(NodeId, Pseudo), Arc<ComputedStyle>>,
     pub(crate) generated: HashMap<(NodeId, Pseudo), Vec<Piece>>,
 }
 
 impl Styles {
     pub fn get(&self, element: NodeId) -> Option<&Arc<ComputedStyle>> {
-        self.elements.get(element.index())?.as_ref()
+        self.elements.get(element.index())?.as_ref().filter(|e| e.0 == element).map(|e| &e.1)
     }
     /// `None` if it generates nothing: there is no rule for it, or its `content` or `display` is `none`. A list item
     /// always has a `Marker`.
@@ -169,6 +171,29 @@ impl Styles {
         self.generated
             .get(&(element, pseudo))
             .map_or(&[], Vec::as_slice)
+    }
+}
+
+impl Styles {
+    /// The addresses of the images that the styles ask for, with who asks. The same one can come many times.
+    pub fn images(&self) -> Vec<(NodeId, Option<Pseudo>, Url)> {
+        let mut out = vec![];
+        // Elements that share a style ask for the same.
+        let mut add = |id: NodeId, pseudo: Option<Pseudo>, s: &ComputedStyle| {
+            s.visit_images(&mut |u| out.push((id, pseudo, u.clone())));
+        };
+        for (id, s) in self.all() {
+            add(id, None, s);
+        }
+        for ((id, p), s) in &self.pseudos {
+            add(*id, Some(*p), s);
+        }
+        out
+    }
+
+    /// The elements that have a style.
+    pub fn all(&self) -> impl Iterator<Item = (NodeId, &Arc<ComputedStyle>)> {
+        self.elements.iter().flatten().map(|(id, s)| (*id, s))
     }
 }
 
@@ -217,7 +242,7 @@ impl Engine {
             if self.styles.elements.len() <= id.index() {
                 self.styles.elements.resize(id.index() + 1, None);
             }
-            self.styles.elements[id.index()] = Some(style);
+            self.styles.elements[id.index()] = Some((id, style));
             changes.elements.push((id, Damage::Boxes));
         }
         changes.computed = changes.elements.len();

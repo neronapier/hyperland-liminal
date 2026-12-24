@@ -1,0 +1,55 @@
+//! A computed style as text: `getComputedStyle()`.
+use crate::css::Writer;
+use crate::declaration::{Property, join, lookup};
+use crate::images::write_matrix;
+use crate::properties::Id;
+use crate::style::ComputedStyle;
+
+impl ComputedStyle {
+    /// The value of a property or of a shorthand, with its colors resolved. Percentages stay as such: what a script
+    /// expects of `width`, `height`, `top` or the margins of something that has a box is its size, and that is for
+    /// layout to say. `None` if there is no such property.
+    pub fn property(&self, name: &str) -> Option<String> {
+        self.property_with_size(name, (0.0, 0.0))
+    }
+
+    /// `size` is the one of the border box: `transform` comes out as a matrix.
+    pub fn property_with_size(&self, name: &str, size: (f32, f32)) -> Option<String> {
+        let (longhand, shorthand) = lookup(name);
+        if let Some(p) = longhand {
+            return match p {
+                Property::Custom(n) => self.custom.get(&n).map(str::to_owned),
+                p => Some(self.longhand(&p, size)),
+            };
+        }
+        let s = shorthand?;
+        let texts: Vec<String> = s.parts.iter().map(|p| self.longhand(p, size)).collect();
+        Some(join(s, &texts).unwrap_or_default())
+    }
+
+    /// The names of all of them, as `getComputedStyle()` lists them.
+    pub fn property_names() -> impl Iterator<Item = &'static str> {
+        Id::ALL.iter().map(|id| id.name())
+    }
+
+    fn longhand(&self, p: &Property, size: (f32, f32)) -> String {
+        let id = match p.logical() {
+            Some(l) => l.resolve(self.text.writing_mode, self.text.direction),
+            None => p.any_id(),
+        };
+        let mut w = Writer {
+            current: Some(self.text.color.absolute(&crate::color::Absolute::BLACK, self.text.dark)),
+            ..Default::default()
+        };
+        match id {
+            Id::Transform if !self.effects.transform.is_empty() => {
+                let m = self.effects.transform.iter().fold(crate::images::IDENTITY, |m, op| {
+                    crate::images::multiply(&m, &op.matrix(size.0, size.1))
+                });
+                write_matrix(&m, &mut w);
+            }
+            id => id.write(self, &mut w),
+        }
+        w.out
+    }
+}
