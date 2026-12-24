@@ -287,6 +287,60 @@ struct ReuseKey {
 const RULE_STEPS: u64 = 4_000_000;
 const ALL_STEPS: u64 = 400_000_000;
 
+/// The last ones of a group of properties: different rules often end up in the same.
+struct Recent<T>(Vec<Arc<T>>);
+
+impl<T> Default for Recent<T> {
+    fn default() -> Self {
+        Self(vec![])
+    }
+}
+
+impl<T: PartialEq> Recent<T> {
+    const MANY: usize = 12;
+
+    fn share(&mut self, new: &mut Arc<T>) {
+        if Arc::strong_count(new) > 1 {
+            return;
+        }
+        match self.0.iter().position(|old| **old == **new) {
+            Some(n) => {
+                *new = self.0[n].clone();
+                self.0[..=n].rotate_right(1);
+            }
+            None => {
+                self.0.truncate(Self::MANY - 1);
+                self.0.insert(0, new.clone());
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct Groups {
+    font: Recent<crate::style::Font>,
+    text: Recent<crate::style::Text>,
+    layout: Recent<crate::style::Layout>,
+    border: Recent<crate::style::Border>,
+    background: Recent<crate::style::Background>,
+    effects: Recent<crate::style::Effects>,
+    content: Recent<crate::style::Generated>,
+    motion: Recent<crate::style::Motion>,
+}
+
+impl Groups {
+    fn share(&mut self, s: &mut ComputedStyle) {
+        self.font.share(&mut s.font);
+        self.text.share(&mut s.text);
+        self.layout.share(&mut s.layout);
+        self.border.share(&mut s.border);
+        self.background.share(&mut s.background);
+        self.effects.share(&mut s.effects);
+        self.content.share(&mut s.content);
+        self.motion.share(&mut s.motion);
+    }
+}
+
 struct Updater<'a> {
     document: &'a Document,
     state: &'a State,
@@ -298,6 +352,7 @@ struct Updater<'a> {
     spent: RefCell<HashMap<RuleRef, u64>>,
     total: Cell<u64>,
     reusable: HashMap<ReuseKey, Reusable>,
+    groups: Groups,
     root: Option<Root>,
     round: u32,
     quirks: bool,
@@ -419,6 +474,7 @@ impl Engine {
             spent: Default::default(),
             total: Cell::new(0),
             reusable: HashMap::new(),
+            groups: Groups::default(),
             root: None,
             round: self.kept.round,
             quirks,
@@ -1796,6 +1852,7 @@ impl<'a> Updater<'a> {
             uses.parent = true;
         }
         let _ = kept;
+        self.groups.share(&mut style);
         let style = Arc::new(style);
         if let Some(key) = key {
             let r = Reusable {
