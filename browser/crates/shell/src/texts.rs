@@ -21,6 +21,86 @@ texts! {
         "Usage: liminal-browser [address or file]\n       liminal-browser --captura out.png [--ancho WIDTH] [--alto HEIGHT] [--escala SCALE] [--oscuro] address or file";
     BadOption: "Opción desconocida o sin su valor", "Unknown option, or its value is missing";
     BadAddress: "No es una dirección ni un archivo", "Not an address or a file";
+    NewTab: "Pestaña nueva", "New tab";
+    CloseTab: "Cerrar pestaña", "Close tab";
+    ReopenTab: "Volver a abrir la pestaña cerrada", "Reopen closed tab";
+    Back: "Atrás", "Back";
+    Forward: "Adelante", "Forward";
+    Reload: "Volver a cargar", "Reload";
+    Stop: "Detener", "Stop";
+    AddressHint: "Busca o escribe una dirección", "Search or enter an address";
+    SearchFor: "Buscar «{}»", "Search for “{}”";
+    GoTo: "Ir a {}", "Go to {}";
+    Bookmark: "Guardar en marcadores", "Bookmark this page";
+    Unbookmark: "Quitar de marcadores", "Remove bookmark";
+    Bookmarks: "Marcadores", "Bookmarks";
+    History: "Historial", "History";
+    Downloads: "Descargas", "Downloads";
+    Menu: "Menú", "Menu";
+    FindInPage: "Buscar en la página", "Find in page";
+    NoMatches: "Sin resultados", "No matches";
+    MatchOf: "{} de {}", "{} of {}";
+    Previous: "Anterior", "Previous";
+    Next: "Siguiente", "Next";
+    Close: "Cerrar", "Close";
+    Zoom: "Tamaño", "Zoom";
+    ZoomIn: "Aumentar", "Zoom in";
+    ZoomOut: "Reducir", "Zoom out";
+    ClearData: "Borrar datos de navegación…", "Clear browsing data…";
+    ClearAsk: "¿Borrar el historial, las cookies y los archivos guardados?", "Clear history, cookies and stored files?";
+    ClearHelp: "Se cerrarán tus sesiones en los sitios. Los marcadores y las descargas se quedan.", "You will be signed out of sites. Bookmarks and downloads stay.";
+    Clear: "Borrar", "Clear";
+    Cancel: "Cancelar", "Cancel";
+    Accept: "Aceptar", "OK";
+    Quit: "Salir", "Quit";
+    Notice: "Versión en pruebas: no escribas contraseñas importantes. Tu navegador sigue siendo Firefox.", "Test version: do not type important passwords. Your browser is still Firefox.";
+    Secure: "Conexión segura", "Secure connection";
+    SecureHelp: "Nadie más puede leer lo que envías a {}.", "No one else can read what you send to {}.";
+    NotSecure: "Conexión no segura", "Not secure";
+    NotSecureShort: "No segura", "Not secure";
+    NotSecureHelp: "Otras personas podrían leer lo que envías a {}. No escribas contraseñas ni datos de pago.", "Others could read what you send to {}. Do not type passwords or payment details.";
+    LocalPage: "Página de este equipo", "Page of this computer";
+    LocalHelp: "No viene de internet.", "It does not come from the internet.";
+    OwnPage: "Página de Liminal Browser", "Liminal Browser page";
+    Issuer: "Certificado de {}", "Certificate by {}";
+    ValidUntil: "Válido hasta el {}", "Valid until {}";
+    SiteSays: "{} dice", "{} says";
+    OpenLinkTab: "Abrir en una pestaña nueva", "Open in new tab";
+    CopyLink: "Copiar la dirección del enlace", "Copy link address";
+    SaveLink: "Guardar el enlace", "Save link";
+    OpenImage: "Abrir la imagen en una pestaña", "Open image in new tab";
+    SaveImage: "Guardar la imagen", "Save image";
+    CopyImage: "Copiar la dirección de la imagen", "Copy image address";
+    Undo: "Deshacer", "Undo";
+    Redo: "Rehacer", "Redo";
+    Cut: "Cortar", "Cut";
+    Copy: "Copiar", "Copy";
+    Paste: "Pegar", "Paste";
+    Delete: "Eliminar", "Delete";
+    SelectAll: "Seleccionar todo", "Select all";
+    SearchSelection: "Buscar «{}»", "Search for “{}”";
+    Crashed: "Esta página se cerró", "This page closed";
+    CrashedHelp: "Tuvo un fallo o usó demasiada memoria. Las demás pestañas siguen igual.", "It failed or used too much memory. The other tabs are fine.";
+    TryAgain: "Volver a intentarlo", "Try again";
+    CannotStart: "No se pudo abrir la página en su propio proceso aislado", "The page could not be opened in its own isolated process";
+    NoDownloads: "Aquí verás lo que descargues.", "What you download will show here.";
+    AllDownloads: "Ver todas", "See all";
+    OpenFolder: "Abrir la carpeta", "Open folder";
+    DownloadDone: "Descargado", "Downloaded";
+    DownloadStopped: "Cancelado", "Cancelled";
+    DownloadOf: "{} de {}", "{} of {}";
+    HomeTitle: "Pestaña nueva", "New tab";
+    Frequent: "Lo que más visitas", "Most visited";
+    NoHistory: "Aquí verás las páginas que visites.", "The pages you visit will show here.";
+    NoHistoryFound: "Nada coincide con «{}».", "Nothing matches “{}”.";
+    SearchHistory: "Buscar en el historial", "Search history";
+    Search: "Buscar", "Search";
+    Forget: "Olvidar", "Forget";
+    Remove: "Quitar", "Remove";
+    NoBookmarks: "Aún no hay marcadores. Guarda una página con la estrella de la barra o con Ctrl+D.", "No bookmarks yet. Save a page with the star in the bar or with Ctrl+D.";
+    Today: "Hoy", "Today";
+    Yesterday: "Ayer", "Yesterday";
+    Loading: "Cargando", "Loading";
     Blank: "La página no llegó a mostrarse", "The page was never shown";
     Slow: "La página no terminó de cargar a tiempo; la imagen es de lo que había", "The page did not finish loading in time; the image is of what there was";
 }
@@ -40,6 +120,65 @@ pub fn language() -> &'static str {
 
 pub fn t(key: T) -> &'static str {
     pick(key.pair())
+}
+
+/// With each `{}` changed for its value, in order.
+pub fn with(key: T, values: &[&str]) -> String {
+    let mut out = String::new();
+    let mut values = values.iter();
+    for (i, piece) in t(key).split("{}").enumerate() {
+        if i > 0 {
+            out += values.next().unwrap_or(&"");
+        }
+        out += piece;
+    }
+    out
+}
+
+const MONTHS: [(&str, &str); 12] = [
+    ("enero", "January"),
+    ("febrero", "February"),
+    ("marzo", "March"),
+    ("abril", "April"),
+    ("mayo", "May"),
+    ("junio", "June"),
+    ("julio", "July"),
+    ("agosto", "August"),
+    ("septiembre", "September"),
+    ("octubre", "October"),
+    ("noviembre", "November"),
+    ("diciembre", "December"),
+];
+
+/// Year, month and day of a number of days since 1970, by the algorithm of Howard Hinnant.
+fn civil(days: i64) -> (i64, usize, i64) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + i64::from(month <= 2), month as usize, doy - (153 * mp + 2) / 5 + 1)
+}
+
+/// From seconds since 1970.
+pub fn date(seconds: i64) -> String {
+    let (y, m, d) = civil(seconds.div_euclid(86_400));
+    let month = pick(MONTHS[m - 1]);
+    if language() == "es" { format!("{d} de {month} de {y}") } else { format!("{month} {d}, {y}") }
+}
+
+pub fn size(bytes: u64) -> String {
+    let units = ["B", "kB", "MB", "GB", "TB"];
+    let (mut n, mut u) = (bytes as f64, 0);
+    while n >= 999.5 && u + 1 < units.len() {
+        n /= 1000.0;
+        u += 1;
+    }
+    let text = if u == 0 || n >= 99.5 { format!("{n:.0}") } else { format!("{n:.1}") };
+    let text = if language() == "es" { text.replace('.', ",") } else { text };
+    format!("{text} {}", units[u])
 }
 
 fn pick(pair: (&'static str, &'static str)) -> &'static str {
@@ -206,6 +345,15 @@ pub fn error(e: &Error) -> (&'static str, &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dates_and_sizes() {
+        assert_eq!(civil(0), (1970, 1, 1));
+        assert_eq!(civil(20_445), (2025, 12, 23));
+        assert_eq!(civil(11_016), (2000, 2, 29));
+        assert_eq!((size(999), size(1_250_000).replace(',', ".")), ("999 B".into(), "1.2 MB".into()));
+        assert_eq!(with(T::MatchOf, &["1", "3"]).matches(['1', '3']).count(), 2);
+    }
 
     #[test]
     fn all_texts_are_in_both_languages() {

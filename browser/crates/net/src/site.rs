@@ -10,6 +10,11 @@ pub fn is_public_suffix(name: &str) -> bool {
     psl::suffix_str(name).is_some_and(|s| s == name)
 }
 
+/// Whether its ending exists. `archivo.txt` looks like a name, but nobody can have it.
+pub fn has_known_suffix(name: &str) -> bool {
+    psl::suffix(name.as_bytes()).is_some_and(|s| s.is_known()) && registrable_domain(name).is_some()
+}
+
 /// Scheme and domain with owner: the unit that gets its own process, cookies and storage.
 pub fn of(url: &Url) -> String {
     match url.host() {

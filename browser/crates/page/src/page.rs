@@ -223,6 +223,7 @@ impl Run<'_> {
                 }
                 self.media_changed();
             }
+            ToPage::Redraw => self.w.state.borrow_mut().redraw(),
             ToPage::Input { input } => self.input(input),
             ToPage::Edit { edit } => self.edit(edit),
             ToPage::Traverse { url, state, scroll } => {

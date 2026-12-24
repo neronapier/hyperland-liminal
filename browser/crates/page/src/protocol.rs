@@ -80,6 +80,8 @@ wire! {
         Stop,
         /// The last frame has been seen: there can be another one.
         Shown,
+        /// What was drawn before is no longer kept: everything has to be drawn again.
+        Redraw,
         Answer { answer: Answer },
         /// Another document of the same site has changed its `localStorage`.
         StorageChanged { key: Option<String>, old: Option<String>, new: Option<String>, url: String },
@@ -149,7 +151,8 @@ wire! {
         Policy { document: u64, text: String },
         Referrer { document: u64, policy: ReferrerPolicy },
         Title { title: String },
-        Icon { url: Url },
+        /// 32 by 32, with the colors multiplied by their alpha. Empty: it has none.
+        Icon { pixels: Blob },
         /// From 0 to 1; 1 is everything.
         Progress { value: f32 },
         /// There is a frame in the shared memory: its size and what has changed. It is not touched again until `Shown`.

@@ -46,6 +46,8 @@ pub enum Purpose {
     Script {
         node: NodeId,
     },
+    /// That of the tab. Nothing waits for it.
+    Icon,
     /// Something of a script: `fetch`, `XMLHttpRequest`, a module.
     Script2 {
         ticket: u64,
@@ -451,7 +453,7 @@ impl State {
     pub fn is_loading(&self) -> bool {
         self.pending
             .values()
-            .any(|p| !matches!(p, Purpose::Script2 { .. }))
+            .any(|p| !matches!(p, Purpose::Script2 { .. } | Purpose::Icon))
     }
 
     /// Whether what there is can already be shown without everything jumping afterwards.
@@ -551,12 +553,53 @@ impl State {
             self.title.clone_from(&title);
             self.host.send(ToShell::Title { title });
         }
-        if icon.is_some() && icon != self.icon {
-            self.icon.clone_from(&icon);
-            if let Some(url) = icon {
-                self.host.send(ToShell::Icon { url });
+        if let Some(url) = icon
+            && self.icon.as_ref() != Some(&url)
+        {
+            self.ask_icon(url);
+        }
+    }
+
+    pub fn ask_icon(&mut self, url: Url) {
+        self.icon = Some(url.clone());
+        let f = self.request(url, Destination::Image, None);
+        self.fetch(f, Purpose::Icon);
+    }
+
+    pub fn icon_arrived(&mut self, result: Option<(&Head, &[u8])>) {
+        const SIDE: u32 = 32;
+        let Some(p) = result
+            .filter(|(h, b)| (h.ok() || h.url.scheme() != "http") && !b.is_empty())
+            .and_then(|(h, b)| images::decode(b, &mime::of(&h.headers, b).essence, 1.0, &self.fonts))
+        else {
+            return;
+        };
+        let side = SIDE as f32;
+        let full = lb_gfx::Rect::new(0.0, 0.0, side, side);
+        let mut list = DisplayList::default();
+        match p.content {
+            lb_layout::Content::Pixels(image) => list.items.push(lb_gfx::Item::Image {
+                rect: full,
+                source: lb_gfx::Rect::new(0.0, 0.0, image.width as f32, image.height as f32),
+                image,
+                sampling: lb_gfx::Sampling::Smooth,
+            }),
+            lb_layout::Content::Drawing(d, size) => {
+                let k = side / size.width.max(size.height).max(1.0);
+                list.items.push(lb_gfx::Item::PushLayer {
+                    opacity: 1.0,
+                    transform: lb_gfx::Transform::scale(k, k),
+                    blend: lb_gfx::Blend::Normal,
+                    filters: vec![],
+                });
+                list.items.extend(d.items.iter().cloned());
+                list.items.push(lb_gfx::Item::Pop);
             }
         }
+        let mut out = Pixmap::new(SIDE, SIDE);
+        self.renderer.draw(&list, &mut out, 1.0, None);
+        let pixels: Vec<u8> = out.pixels.iter().flat_map(|p| p.to_le_bytes()).collect();
+        self.host.send(ToShell::Icon { pixels: Blob(pixels.into()) });
     }
 
     fn sync_style(&mut self, n: NodeId) -> Option<Sheet> {
@@ -942,6 +985,11 @@ impl State {
         }
         self.list = list;
         (!damage.is_empty()).then_some(damage)
+    }
+
+    pub fn redraw(&mut self) {
+        self.pixmap = Pixmap::default();
+        self.stale_paint = true;
     }
 
     /// Behind everything: white, or dark if the page says that it knows how to be.

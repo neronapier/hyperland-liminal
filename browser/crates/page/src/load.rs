@@ -285,6 +285,13 @@ impl Run<'_> {
         self.set_phase(Phase::Complete);
         self.fire(Target::Window, Event::plain("load"));
         self.fire(Target::Window, Event::plain("pageshow"));
+        let mut s = self.w.state.borrow_mut();
+        if s.icon.is_none()
+            && matches!(s.url.scheme(), "http" | "https")
+            && let Ok(u) = s.url.join("/favicon.ico")
+        {
+            s.ask_icon(u);
+        }
         true
     }
 
@@ -509,6 +516,7 @@ impl Run<'_> {
                 );
             }
             Purpose::Script { node } => self.script_arrived(node, good),
+            Purpose::Icon => self.w.state.borrow_mut().icon_arrived(good),
             Purpose::Script2 { ticket } => self.ticket_arrived(ticket, result),
         }
     }
