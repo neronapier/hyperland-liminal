@@ -44,6 +44,7 @@ fn a_page_that_fails_does_not_take_the_window() {
     w.loaded();
     w.app.open_text(&page("basica.html"), true);
     w.loaded();
+    assert!(!w.app.can_go(-1), "una pestaña nueva no tiene adónde volver");
     let id = w.app.tab().unwrap().process().unwrap().id();
     rustix::process::kill_process(rustix::process::Pid::from_raw(id as i32).unwrap(), rustix::process::Signal::KILL).unwrap();
     w.until("el aviso", |a| a.tab().unwrap().crashed);

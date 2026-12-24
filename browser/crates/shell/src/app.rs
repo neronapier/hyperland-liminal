@@ -266,6 +266,22 @@ impl App {
 
     /// `None`: the page with the bookmarks.
     pub fn new_tab(&mut self, url: Option<Url>, show: bool) -> usize {
+        let i = self.empty_tab(show);
+        match url {
+            Some(u) => self.go(i, Request::navigate(u), How::New, false),
+            None => {
+                if self.active == i {
+                    self.focus_address();
+                }
+                if let Ok(u) = pages::HOME.parse() {
+                    self.go(i, Request::navigate(u), How::New, false);
+                }
+            }
+        }
+        i
+    }
+
+    fn empty_tab(&mut self, show: bool) -> usize {
         let id = self.number();
         let after = (self.active + 1).min(self.tabs.len());
         self.tabs.insert(
@@ -294,16 +310,8 @@ impl App {
                 draft: None,
             },
         );
-        let home = url.is_none();
-        let url = url.or_else(|| pages::HOME.parse().ok());
         if show || self.tabs.len() == 1 {
             self.show_tab(after);
-            if home {
-                self.focus_address();
-            }
-        }
-        if let Some(u) = url {
-            self.go(after, Request::navigate(u), How::New, false);
         }
         after
     }
@@ -368,7 +376,7 @@ impl App {
         let Some(wanted) = address::read(text) else { return };
         let guessed = matches!(wanted, Wanted::Address { guessed: true, .. });
         let url = wanted.url().clone();
-        let i = if new_tab { self.new_tab(None, true) } else { self.active };
+        let i = if new_tab { self.empty_tab(true) } else { self.active };
         self.leave_address();
         self.ui.focus_page();
         if let Some(t) = self.tabs.get_mut(i) {

@@ -1265,12 +1265,13 @@ impl App {
         let url = self.tab().and_then(|t| t.shown_url()).cloned();
         let own = url.as_ref().is_none_or(|u| u.scheme() == "liminal");
         let plain = url.as_ref().is_some_and(|u| u.scheme() == "http" && !u.origin().is_trustworthy());
-        let failed = self.tab().is_some_and(|t| t.security.is_none()) && url.as_ref().is_some_and(|u| u.scheme() == "https");
+        // It did not open, or it is of this same computer.
+        let unknown = self.tab().is_some_and(|t| t.security.is_none());
         let icon = match &url {
             _ if editing || own => Icon::Search,
             Some(u) if u.scheme() == "file" => Icon::File,
             _ if plain => Icon::Warning,
-            _ if failed => Icon::Info,
+            _ if unknown => Icon::Info,
             _ => Icon::Lock,
         };
         let mut left = r.x + 8.0;

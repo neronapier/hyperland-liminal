@@ -1,15 +1,15 @@
 //! Whole pages, from the file to the drawing, in the same process.
+#[path = "../examples/servir.rs"]
+#[allow(dead_code)]
+mod servir;
 use lb_page::protocol::{Input, Mods, ToPage, ToShell};
 use lb_shell::{
     capture::{Options, Session, capture},
     service::Service,
 };
 use lb_text::Fonts;
-use std::{
-    io::{BufRead, BufReader, Write},
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use servir::serve;
+use std::{path::Path, sync::Arc};
 
 fn service() -> Arc<Service> {
     Service::new(lb_net::Config {
@@ -107,44 +107,6 @@ fn containers_and_shadow_trees_have_their_styles() {
     assert!(height("fuera") < 30.0);
 }
 
-/// The web of the project uses addresses from the root: it has to be served.
-fn serve(folder: PathBuf) -> std::net::SocketAddr {
-    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let at = l.local_addr().unwrap();
-    std::thread::spawn(move || {
-        for c in l.incoming().map_while(Result::ok) {
-            let folder = folder.clone();
-            std::thread::spawn(move || {
-                let mut out = c.try_clone().unwrap();
-                let mut lines = BufReader::new(c).lines().map_while(Result::ok);
-                while let Some(first) = lines.next() {
-                    while lines.next().is_some_and(|l| !l.is_empty()) {}
-                    let path = first.split(' ').nth(1).unwrap_or("/").trim_start_matches('/').to_string();
-                    let body = std::fs::read(folder.join(&path));
-                    let kind = match path.rsplit('.').next().unwrap_or_default() {
-                        "html" => "text/html; charset=utf-8",
-                        "css" => "text/css",
-                        "js" => "text/javascript",
-                        "svg" => "image/svg+xml",
-                        "woff2" => "font/woff2",
-                        "webp" => "image/webp",
-                        "avif" => "image/avif",
-                        "png" => "image/png",
-                        "jpg" => "image/jpeg",
-                        _ => "application/octet-stream",
-                    };
-                    let (status, body) = body.map_or((404, vec![]), |b| (200, b));
-                    let head = format!("HTTP/1.1 {status} X\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\r\n", body.len());
-                    if out.write_all(head.as_bytes()).and_then(|()| out.write_all(&body)).is_err() {
-                        break;
-                    }
-                }
-            });
-        }
-    });
-    at
-}
-
 /// To be looked at: the pages of the tests and the web of the project, that is in this same repository.
 #[test]
 fn photos() {
@@ -153,7 +115,7 @@ fn photos() {
     std::fs::create_dir_all(&out).unwrap();
     for folder in ["tests/paginas", "../web"] {
         let folder = root.join(folder).canonicalize().unwrap();
-        let at = serve(folder.clone());
+        let at = serve(folder.clone(), 0);
         for f in std::fs::read_dir(&folder).unwrap() {
             let path = f.unwrap().path();
             if path.extension().is_none_or(|e| e != "html") {
