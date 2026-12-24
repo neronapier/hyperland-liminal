@@ -274,6 +274,7 @@ impl Run<'_> {
             };
             self.fire(Target::Node(t.node), Event::bubbling(t.event).with(detail));
         }
+        self.tell_animations();
     }
 
     fn receive(&mut self, message: ToPage) {

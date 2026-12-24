@@ -259,6 +259,7 @@ pub fn classes(t: &mut Table) {
     carrier!(t, "SubmitEvent", "Event", [], { "submitter" = NULL });
     carrier!(t, "FormDataEvent", "Event", [], { "formData" = NULL });
     carrier!(t, "ProgressEvent", "Event", [], { "lengthComputable" = NO, "loaded" = ZERO, "total" = ZERO });
+    carrier!(t, "AnimationPlaybackEvent", "Event", [], { "currentTime" = NULL, "timelineTime" = NULL });
     carrier!(t, "PopStateEvent", "Event", [], { "state" = NULL });
     carrier!(t, "HashChangeEvent", "Event", [], { "oldURL" = NULL, "newURL" = NULL });
     carrier!(t, "PageTransitionEvent", "Event", [], { "persisted" = NO });

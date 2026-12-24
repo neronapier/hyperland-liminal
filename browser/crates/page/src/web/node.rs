@@ -831,7 +831,12 @@ pub fn classes(t: &mut Table) {
         }
         fun "hasPointerCapture" 1 { let (n, i) = (c.node()?, c.int(0)?); i == 1 && c.w.web.pointer.borrow().wanted == Some(n) }
         fun "requestFullscreen" 0 { super::window::refused(c, "NotAllowedError", "Fullscreen is not available")? }
-        fun "getAnimations" 0 { Vec::<bool>::new() }
+        fun "animate" 1 { super::animation::animate(c)? }
+        fun "getAnimations" 0 {
+            let (n, deep) = (c.node()?, c.option(0, "subtree")?);
+            let deep = c.cx.truthy(deep);
+            super::animation::all_of(c, Some(n), deep)?
+        }
         text "role" = "role", "ariaLabel" = "aria-label", "ariaHidden" = "aria-hidden", "ariaExpanded" = "aria-expanded",
             "ariaDisabled" = "aria-disabled", "ariaSelected" = "aria-selected", "ariaChecked" = "aria-checked",
             "ariaCurrent" = "aria-current", "ariaLive" = "aria-live", "ariaPressed" = "aria-pressed";

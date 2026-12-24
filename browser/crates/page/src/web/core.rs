@@ -48,6 +48,9 @@ pub enum Data {
     Observer(super::observer::Observer),
     /// `DataTransfer`.
     Clip(crate::events::Clip),
+    Animation(crate::motion::Scripted),
+    /// `KeyframeEffect`.
+    Effect(Rc<std::cell::RefCell<crate::motion::Effect>>),
 }
 
 /// The data of every object of the web.
@@ -98,6 +101,11 @@ impl HostData for Obj {
             }
             Data::Observer(o) => o.trace(t),
             Data::Canvas(c) => c.borrow().trace(t),
+            Data::Animation(crate::motion::Scripted { effect: e, .. }) | Data::Effect(e) => {
+                if let Some(n) = e.borrow().target {
+                    super::node::trace_tree(&self.w, n, t);
+                }
+            }
             Data::Plain
             | Data::Ink(_)
             | Data::Path(_)

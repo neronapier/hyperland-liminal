@@ -21,6 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub mod animation;
 pub mod blobs;
 pub mod canvas;
 pub mod change;
@@ -94,6 +95,7 @@ pub struct Web {
     pub modals: RefCell<Vec<NodeId>>,
     pub referrer: RefCell<String>,
 
+    pub animations: RefCell<Vec<animation::Given>>,
     pub custom: RefCell<HashMap<String, change::Definition>>,
     pub upgraded: RefCell<HashSet<NodeId>>,
     pub building: RefCell<Vec<Option<NodeId>>>,
@@ -158,6 +160,7 @@ impl Default for Web {
             popovers: RefCell::default(),
             modals: RefCell::default(),
             referrer: RefCell::default(),
+            animations: RefCell::default(),
             custom: RefCell::default(),
             upgraded: RefCell::default(),
             building: RefCell::default(),
@@ -425,6 +428,7 @@ fn define(cx: &mut Cx, w: &Rc<World>) -> Result<(), Thrown> {
     observer::classes(&mut t);
     range::classes(&mut t);
     net::classes(&mut t);
+    animation::classes(&mut t);
     canvas::classes(&mut t);
     node::classes(&mut t);
     let all: Vec<(&'static str, ClassId)> = w

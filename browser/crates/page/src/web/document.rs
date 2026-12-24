@@ -291,6 +291,15 @@ pub fn classes(t: &mut Table) {
                 change::insert(c.cx, &c.w, h, new, None)?;
             }
         }
+        fun "getAnimations" 0 { super::animation::all_of(c, None, true)? }
+        get "timeline" {
+            let old = c.field("timeline")?;
+            if old.is_undefined() {
+                let o = c.make("DocumentTimeline", Data::Plain)?;
+                c.set_field("timeline", o)?;
+                o.into()
+            } else { old }
+        }
         get "doctype" { let n = c.root()?; let s = c.s(); s.doc.children(n).find(|x| matches!(s.doc.node(*x).data, NodeData::Doctype { .. })) }
         rw "title" {
             let n = c.root()?;
@@ -328,7 +337,6 @@ pub fn classes(t: &mut Table) {
         get "location" { let g = c.cx.global(); c.cx.get_str(g, "location")? }
         get "implementation" { c.make("DOMImplementation", Data::Plain)? }
         get "fonts" { c.w.web.single(c.cx, "FontFaceSet")? }
-        get "timeline" { None::<bool> }
         get "fullscreenElement" { None::<NodeId> }
         get "fullscreenEnabled" { false }
         get "pointerLockElement" { None::<NodeId> }

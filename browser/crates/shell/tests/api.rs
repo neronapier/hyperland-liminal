@@ -194,6 +194,10 @@ fn motion() {
     run("api/movimiento.html");
 }
 #[test]
+fn scripted_motion() {
+    run("api/animar.html");
+}
+#[test]
 fn trusted_scripts() {
     run("api/confianza.html");
 }
