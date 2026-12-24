@@ -164,6 +164,8 @@ pub struct Cx {
     pub(crate) stack_base: usize,
     /// Where the exception on its way was thrown, for those that are not errors.
     pub(crate) thrown: Option<(Value, Trace)>,
+    /// The last syntax error, and where it is: file, line and column.
+    pub(crate) syntax_at: Option<(Value, String, u32, u32)>,
     pub(crate) sources: u32,
     pub(crate) gc_epoch: u32,
     pub(crate) async_order: u64,
@@ -533,6 +535,9 @@ impl Cx {
         if let Some((v, tr)) = &self.thrown {
             t.value(*v);
             tr.0.iter().for_each(|f| t.code(&f.0));
+        }
+        if let Some(s) = &self.syntax_at {
+            t.value(s.0);
         }
         for c in &self.classes {
             c.trace(&mut t);

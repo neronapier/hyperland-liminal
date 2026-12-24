@@ -280,6 +280,8 @@ pub struct Func {
     pub body: Vec<N>,
     /// The body of an arrow without braces.
     pub concise: bool,
+    /// A constructor that nobody wrote.
+    pub is_default: bool,
     pub is_async: bool,
     pub generator: bool,
     pub strict: bool,

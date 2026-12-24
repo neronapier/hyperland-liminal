@@ -65,3 +65,7 @@ impl Cx {
         &mut self.realms[self.realm.0 as usize]
     }
 }
+impl Cx {
+    pub fn parse_json(&mut self, _text: &str) -> JsResult { Ok(Value::NULL) }
+    pub fn stringify_json(&mut self, _v: Value) -> JsResult<Option<String>> { Ok(None) }
+}
