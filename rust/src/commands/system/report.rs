@@ -229,8 +229,17 @@ fn private() -> Private {
         }
     }
     out.extend(monitors().iter().filter_map(|m| Some((m["serial"].as_str()?.to_owned(), SERIAL))));
+    let kernel = file("/proc/sys/kernel/osrelease");
     out.retain(|(word, what)| *what == USER || !USUAL.contains(&word.trim().to_lowercase().as_str()));
+    out.retain(|(word, what)| *what != SERIAL || is_serial(word.trim(), &kernel));
     out
+}
+
+/// The kernel gives its version, or the place where the card is, as the serial number of what it makes up itself, such as the
+/// USB controllers. Both are needed to understand a failure.
+fn is_serial(word: &str, kernel: &str) -> bool {
+    let place = Regex::new(r"^[0-9a-f]{4,}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]$").expect("expresión fija");
+    word != kernel && !place.is_match(word)
 }
 
 fn bluetooth(bus: &Bus) -> Vec<String> {
@@ -480,6 +489,13 @@ ghp_abcdefghijklmnopqrstuvwxyz eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9 Ñuñez
         ] {
             assert_eq!(clean(t, &vec![("ana".into(), USER), ("[x".into(), USER)]), t);
         }
+    }
+
+    #[test]
+    fn what_the_kernel_makes_up_is_no_serial() {
+        let kernel = "7.3.9-arch1-1";
+        assert!(!is_serial(kernel, kernel) && !is_serial("0000:71:00.0", kernel));
+        assert!(is_serial("S6Z1NF0W123456", kernel) && is_serial("0123456789ab", kernel));
     }
 
     #[test]
