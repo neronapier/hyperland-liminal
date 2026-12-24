@@ -39,3 +39,7 @@ fn language() {
 fn intl() {
     check("intl.js", include_str!("suite/intl.js"));
 }
+#[test]
+fn temporal() {
+    check("temporal.js", include_str!("suite/temporal.js"));
+}

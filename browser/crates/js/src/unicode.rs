@@ -278,3 +278,44 @@ const BINARY: &[(&str, &str)] = &[
     ("XID_Start", "XIDS"),
 ];
 include!("scripts.rs");
+
+/// Characters, and sequences of several of them.
+pub type Strings = (Ranges, Vec<Vec<u32>>);
+/// The properties that sequences have, and not only characters: those of the emoji.
+pub fn strings(name: &str) -> Option<Rc<Strings>> {
+    const DATA: &str = include_str!("emoji.txt");
+    thread_local! {
+        static KNOWN: RefCell<FxMap<String, Rc<Strings>>> = RefCell::default();
+    }
+    if let Some(x) = KNOWN.with(|k| k.borrow().get(name).cloned()) {
+        return Some(x);
+    }
+    let all = name == "RGI_Emoji";
+    let (mut ranges, mut out) = (vec![], vec![]);
+    let hex = |s: &str| u32::from_str_radix(s, 16).ok();
+    for l in DATA.lines().filter(|l| !l.starts_with('#')) {
+        let mut words = l.split(' ');
+        if !words.next().is_some_and(|n| all || n == name) {
+            continue;
+        }
+        for w in words {
+            if let Some((a, b)) = w.split_once('-') {
+                ranges.push((hex(a)?, hex(b)?));
+                continue;
+            }
+            let w = w.replace('v', "_FE0F").replace('z', "_200D_");
+            let s = w.split('_').map(hex).collect::<Option<Vec<u32>>>()?;
+            match s[..] {
+                [c] => ranges.push((c, c)),
+                _ => out.push(s),
+            }
+        }
+    }
+    if ranges.is_empty() && out.is_empty() {
+        return None;
+    }
+    ranges.sort();
+    let x = Rc::new((ranges, out));
+    KNOWN.with(|k| k.borrow_mut().insert(name.into(), x.clone()));
+    Some(x)
+}

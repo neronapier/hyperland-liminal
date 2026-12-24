@@ -3,6 +3,7 @@ use crate::api::{ClassInfo, Hooks};
 use crate::atoms::atom;
 use crate::heap::*;
 use crate::kinds::*;
+use crate::small::{Items, Slots};
 use crate::text::Text;
 use crate::value::*;
 use crate::vm::Frame;
@@ -35,7 +36,8 @@ intrinsics! {
     TypedProto, I8Proto, U8Proto, U8CProto, I16Proto, U16Proto, I32Proto, U32Proto, F16Proto, F32Proto, F64Proto,
     I64Proto, U64Proto, DisposerProto, AsyncDisposerProto, NumberFormatProto, DateTimeFormatProto, CollatorProto,
     PluralRulesProto, ListFormatProto, RelativeTimeFormatProto, LocaleProto, SegmenterProto, SegmentsProto,
-    SegmentIteratorProto,
+    SegmentIteratorProto, InstantProto, PlainDateProto, PlainTimeProto, PlainDateTimeProto, ZonedDateTimeProto,
+    PlainYearMonthProto, PlainMonthDayProto, DurationProto,
     Object, Function, Array, Promise, RegExp, Map, Set, Buffer, SharedBuffer, Typed, Symbol, Iterator,
     I8, U8, U8C, I16, U16, I32, U32, F16, F32, F64, I64, U64,
     HasInstance, ThrowTypeError, ArrayValues, ArrayIteratorNext, MapIteratorNext, SetIteratorNext, GeneratorNext, PromiseThen,
@@ -162,7 +164,6 @@ pub struct Cx {
     pub(crate) modules: Vec<crate::module::Module>,
     pub(crate) stop: Arc<AtomicBool>,
     pub(crate) deadline: Option<Instant>,
-    pub(crate) polls: u32,
     pub(crate) memory_limit: usize,
     pub(crate) stack_limit: usize,
     pub(crate) stack_base: usize,
@@ -175,7 +176,10 @@ pub struct Cx {
     /// The last expressions compiled, by the hash of their text.
     pub(crate) regexps: FxMap<u64, (Text, Text, Rc<crate::regexp::Program>)>,
     pub(crate) sources: u32,
+    /// The time zones that have been used, by their name.
+    pub(crate) zones: FxMap<String, Rc<crate::builtins::date::TimeZone>>,
     pub(crate) gc_epoch: u32,
+    pub(crate) memo: Vec<crate::object::Memo>,
     pub(crate) async_order: u64,
     pub(crate) locale: String,
     pub(crate) time_zone: Option<Rc<crate::builtins::date::TimeZone>>,
@@ -326,12 +330,12 @@ impl Cx {
 
     // --- Objects.
     pub(crate) fn alloc_obj(&mut self, shape: ShapeId, kind: Kind, flags: u16) -> Object {
-        self.heap.bytes += 96 + kind.heap_size();
+        self.heap.bytes += std::mem::size_of::<ObjCell>() + kind.heap_size();
         self.heap.objs.alloc(ObjCell {
             shape,
             flags: flags | EXTENSIBLE,
-            slots: Vec::new(),
-            elems: Elems::Dense(Vec::new()),
+            slots: Slots::new(),
+            elems: Elems::Dense(Items::new()),
             kind,
         })
     }
@@ -358,14 +362,14 @@ impl Cx {
         let shape = self.r().shapes[1];
         self.heap.bytes += items.len() * 8;
         let o = self.alloc_obj(shape, Kind::Array(items.len() as u32), 0);
-        self.om(o).elems = Elems::Dense(items);
+        self.om(o).elems = Elems::Dense(items.into());
         self.root(o);
         o
     }
     pub(crate) fn iter_result(&mut self, value: Value, done: bool) -> Value {
         let shape = self.r().shapes[4];
         let o = self.alloc_obj(shape, Kind::Ordinary, 0);
-        self.om(o).slots = vec![value, Value::bool(done)];
+        self.om(o).slots = [value, Value::bool(done)][..].into();
         self.root(o);
         o.into()
     }
@@ -381,7 +385,7 @@ impl Cx {
         shape = self.heap.extend_shape(shape, PropKey::Str(atom::length), C);
         shape = self.heap.extend_shape(shape, PropKey::Str(atom::name), C);
         let o = self.alloc_obj(shape, Kind::Native(Box::new(n)), CALLABLE | flags);
-        self.om(o).slots = vec![Value::from(len), name];
+        self.om(o).slots = [Value::from(len), name][..].into();
         self.root(o);
         o
     }
@@ -403,6 +407,7 @@ impl Cx {
             len,
             Native {
                 f,
+                quick: Quick::No,
                 rust: None,
                 captures,
                 realm: self.realm,
@@ -432,6 +437,7 @@ impl Cx {
         let proto = self.intr(Intr::FunctionProto);
         let n = Native {
             f: run,
+            quick: Quick::No,
             rust: Some(Rc::new(f)),
             captures: vec![],
             realm: self.realm,
@@ -501,14 +507,15 @@ impl Cx {
     /// Whether the script has to stop: for native loops that may take long.
     #[inline]
     pub fn poll(&mut self) -> JsResult<()> {
-        self.polls = self.polls.wrapping_add(1);
-        if self.polls & 0x3FF == 0 || self.stop.load(Ordering::Relaxed) {
+        self.heap.fuel = self.heap.fuel.saturating_sub(1);
+        if self.heap.fuel == 0 {
             return self.poll_slow();
         }
         Ok(())
     }
     #[cold]
     fn poll_slow(&mut self) -> JsResult<()> {
+        self.heap.fuel = 1024;
         if self.stop.load(Ordering::Relaxed) || self.deadline.is_some_and(|d| Instant::now() >= d) {
             return Err(Error::Fatal(Fatal::Interrupted));
         }
@@ -517,6 +524,32 @@ impl Cx {
             return Err(self.range_error("Out of memory"));
         }
         Ok(())
+    }
+    /// Notes that a native function is going to go through all of `v`, perhaps: time is looked at sooner.
+    #[inline]
+    pub(crate) fn work(&mut self, v: Value) {
+        let n = if let Some(s) = v.as_string() {
+            self.heap.strs[s].len as usize
+        } else if let Some(o) = v.as_object() {
+            let c = &self.heap.objs[o];
+            let inside = match &c.kind {
+                Kind::Typed(_) => 1 << 16,
+                Kind::Map(m) | Kind::Set(m) => m.entries.len(),
+                _ => 0,
+            };
+            let elems = match &c.elems {
+                Elems::Dense(d) => d.len(),
+                Elems::Sparse(m) => m.len(),
+            };
+            inside + c.slots.len() + elems
+        } else if let Some(b) = v.as_bigint() {
+            self.heap.bigs[b]
+                .as_ref()
+                .map_or(0, |b| b.bits().saturating_mul(8))
+        } else {
+            return;
+        };
+        self.heap.work(n);
     }
     /// Asks for room for a big block before creating it.
     pub(crate) fn reserve(&mut self, bytes: usize) -> JsResult<()> {
@@ -550,6 +583,7 @@ impl Cx {
 
     // --- Collector.
     pub(crate) fn collect(&mut self) {
+        let began = Instant::now();
         self.gc_epoch += 1;
         let mut t = Tracer::default();
         self.heap.begin_mark();
@@ -681,6 +715,7 @@ impl Cx {
             }
         }
         self.tmp.shrink_to(1 << 12);
+        self.heap.longest_pause = self.heap.longest_pause.max(began.elapsed());
     }
     fn sweep_weak(&mut self, weak: &[Object]) {
         let mut moved: FxMap<Object, Vec<u32>> = FxMap::default();
@@ -735,6 +770,7 @@ impl MapData {
         if self.entries.len() < 16 || self.live() * 2 > self.entries.len() {
             return vec![];
         }
+        self.first = 0;
         let mut to = Vec::with_capacity(self.entries.len() + 1);
         let mut n = 0;
         for e in &self.entries {

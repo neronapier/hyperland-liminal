@@ -1,8 +1,8 @@
 //! `Array`.
 use super::base::is_array;
 use super::*;
+use crate::small::Items;
 use crate::text::Text;
-use std::cmp::Ordering;
 
 const MAX_SAFE: u64 = (1 << 53) - 1;
 
@@ -110,7 +110,7 @@ impl Cx {
     }
 
     /// The items of an array when they are all there, in one piece, and nothing watches it.
-    pub(crate) fn packed(&self, o: Object) -> Option<&Vec<Value>> {
+    pub(crate) fn packed(&self, o: Object) -> Option<&Items> {
         let ObjCell {
             kind: Kind::Array(n),
             elems: Elems::Dense(d),
@@ -125,9 +125,25 @@ impl Cx {
             && !d.iter().any(|v| v.is_hole()))
         .then_some(d)
     }
-    /// The same, to change it. The caller keeps the length right with `packed_len`.
-    fn packed_mut(&mut self, o: Object) -> Option<&mut Vec<Value>> {
-        self.packed(o)?;
+    /// The same, with holes perhaps, which nothing in the prototypes fills: they move and are copied as the rest.
+    fn dense(&self, o: Object) -> Option<&Items> {
+        let ObjCell {
+            kind: Kind::Array(n),
+            elems: Elems::Dense(d),
+            flags,
+            ..
+        } = self.o(o)
+        else {
+            return None;
+        };
+        (flags & (EXOTIC | EXTENSIBLE | LENGTH_RO) == EXTENSIBLE
+            && d.len() == *n as usize
+            && self.plain_protos(o))
+        .then_some(d)
+    }
+    /// To change it. The caller keeps the length right with `packed_len`.
+    fn dense_mut(&mut self, o: Object) -> Option<&mut Items> {
+        self.dense(o)?;
         match &mut self.om(o).elems {
             Elems::Dense(d) => Some(d),
             _ => None,
@@ -240,64 +256,171 @@ impl Cx {
             .map(|o| (o, false))
             .ok_or(Error::Fatal(Fatal::Interrupted))
     }
-    /// A stable sort whose comparison may throw.
-    pub(crate) fn merge_sort(
-        &mut self,
-        v: &mut Vec<Value>,
-        cmp: &mut dyn FnMut(&mut Cx, Value, Value) -> JsResult<Ordering>,
-    ) -> JsResult<()> {
-        const RUN: usize = 8;
-        for r in v.chunks_mut(RUN) {
-            for i in 1..r.len() {
-                let x = r[i];
-                let mut j = i;
-                while j > 0 && cmp(self, r[j - 1], x)? == Ordering::Greater {
-                    r[j] = r[j - 1];
-                    j -= 1;
-                }
-                r[j] = x;
-            }
-        }
-        let mut size = RUN;
-        while size < v.len() {
-            let mut out = Vec::with_capacity(v.len());
-            for pair in v.chunks(size * 2) {
-                let (a, b) = pair.split_at(size.min(pair.len()));
-                let (mut i, mut j) = (0, 0);
-                while i < a.len() && j < b.len() {
-                    if cmp(self, a[i], b[j])? == Ordering::Greater {
-                        out.push(b[j]);
-                        j += 1;
-                    } else {
-                        out.push(a[i]);
-                        i += 1;
-                    }
-                }
-                out.extend_from_slice(&a[i..]);
-                out.extend_from_slice(&b[j..]);
-            }
-            *v = out;
-            size *= 2;
-        }
-        Ok(())
-    }
     /// The comparison of `sort` with the function of a script.
-    pub(crate) fn sort_by_function(&mut self, v: &mut Vec<Value>, f: Value) -> JsResult<()> {
-        self.merge_sort(v, &mut |cx, a, b| {
-            let n = cx.tmp.len();
-            let r = cx.call(f, Value::UNDEFINED, &[a, b])?;
+    pub(crate) fn sort_by_function(&mut self, v: &mut [Value], f: Value) -> JsResult<()> {
+        // Always asked in this order, like other engines: there are functions that only say one of the two.
+        tim_sort(v, &mut |later, before| {
+            let n = self.tmp.len();
+            let r = self.call(f, Value::UNDEFINED, &[later, before])?;
             let r = match r.as_int() {
                 Some(i) => i as f64,
-                None => cx.to_number(r)?,
+                None => self.to_number(r)?,
             };
-            cx.tmp.truncate(n);
-            Ok(if r > 0.0 {
-                Ordering::Greater
-            } else {
-                Ordering::Less
-            })
+            self.tmp.truncate(n);
+            Ok(r < 0.0)
         })
     }
+}
+
+/// Whether the first one, which comes later in the list, has to go before the second one.
+type Before<'a> = dyn FnMut(Value, Value) -> JsResult<bool> + 'a;
+
+/// How many of the first ones say yes, when those that do are together. Cheap if they are few.
+fn gallop(n: usize, says: &mut dyn FnMut(usize) -> JsResult<bool>) -> JsResult<usize> {
+    let (mut lo, mut step) = (0, 1);
+    while lo + step <= n && says(lo + step - 1)? {
+        lo += step;
+        step *= 2;
+    }
+    let mut hi = (lo + step - 1).min(n);
+    while lo < hi {
+        let m = lo + (hi - lo) / 2;
+        if says(m)? {
+            lo = m + 1;
+        } else {
+            hi = m;
+        }
+    }
+    Ok(lo)
+}
+/// The stable sort of Tim Peters, whose comparison may throw or make no sense: it uses what is already in order.
+fn tim_sort(v: &mut [Value], before: &mut Before) -> JsResult<()> {
+    let mut least = v.len();
+    let mut odd = 0;
+    while least >= 64 {
+        odd |= least & 1;
+        least /= 2;
+    }
+    least += odd;
+    // Where the pieces in order start.
+    let mut runs: Vec<usize> = vec![];
+    let mut at = 0;
+    while at < v.len() {
+        let rest = &mut v[at..];
+        let mut n = 1;
+        if rest.len() > 1 {
+            let down = before(rest[1], rest[0])?;
+            n = 2;
+            while n < rest.len() && before(rest[n], rest[n - 1])? == down {
+                n += 1;
+            }
+            if down {
+                rest[..n].reverse();
+            }
+        }
+        let end = least.min(rest.len()).max(n);
+        for i in n..end {
+            let x = rest[i];
+            let (mut lo, mut hi) = (0, i);
+            while lo < hi {
+                let m = lo + (hi - lo) / 2;
+                if before(x, rest[m])? {
+                    hi = m;
+                } else {
+                    lo = m + 1;
+                }
+            }
+            rest[lo..=i].rotate_right(1);
+        }
+        runs.push(at);
+        at += end;
+        // Pieces of similar sizes are joined.
+        while let [.., b, c] = runs[..] {
+            let last = at - c;
+            let a = runs.len().checked_sub(3).map(|i| b - runs[i]);
+            let older = runs.len().checked_sub(4).map(|i| runs[i + 1] - runs[i]);
+            let small = a.is_some_and(|a| a <= c - b + last);
+            if small && a.is_some_and(|a| a < last) {
+                merge(v, runs[runs.len() - 3], b, c, before)?;
+                runs.remove(runs.len() - 2);
+            } else if small
+                || c - b <= last
+                || older.is_some_and(|o| a.is_some_and(|a| o <= a + c - b))
+            {
+                merge(v, b, c, at, before)?;
+                runs.pop();
+            } else {
+                break;
+            }
+        }
+    }
+    while let [.., b, c] = runs[..] {
+        merge(v, b, c, v.len(), before)?;
+        runs.pop();
+    }
+    Ok(())
+}
+/// Joins two pieces in order that are together.
+fn merge(
+    v: &mut [Value],
+    from: usize,
+    mid: usize,
+    end: usize,
+    before: &mut Before,
+) -> JsResult<()> {
+    // What is already in its place.
+    let first = v[mid];
+    let from = from + gallop(mid - from, &mut |i| Ok(!before(first, v[from + i])?))?;
+    if from == mid {
+        return Ok(());
+    }
+    let last = v[mid - 1];
+    let end = end - gallop(end - mid, &mut |i| Ok(!before(v[end - 1 - i], last)?))?;
+    let left = v[from..mid].to_vec();
+    let (mut i, mut j, mut to) = (0, mid, from);
+    // How many in a row of one side make it worth looking further at once.
+    let mut enough = 7;
+    'all: while i < left.len() && j < end {
+        let (mut a, mut b) = (0, 0);
+        while a < enough && b < enough {
+            if before(v[j], left[i])? {
+                v[to] = v[j];
+                j += 1;
+                (a, b) = (0, b + 1);
+            } else {
+                v[to] = left[i];
+                i += 1;
+                (a, b) = (a + 1, 0);
+            }
+            to += 1;
+            if i == left.len() || j == end {
+                break 'all;
+            }
+        }
+        loop {
+            let y = v[j];
+            let n = gallop(left.len() - i, &mut |k| Ok(!before(y, left[i + k])?))?;
+            v[to..to + n].copy_from_slice(&left[i..i + n]);
+            (i, to) = (i + n, to + n);
+            if i == left.len() {
+                break 'all;
+            }
+            let x = left[i];
+            let m = gallop(end - j, &mut |k| before(v[j + k], x))?;
+            v.copy_within(j..j + m, to);
+            (j, to) = (j + m, to + m);
+            if j == end {
+                break 'all;
+            }
+            if n < 7 && m < 7 {
+                enough += 2;
+                break;
+            }
+            enough = (enough - 1).max(1);
+        }
+    }
+    v[to..to + left.len() - i].copy_from_slice(&left[i..]);
+    Ok(())
 }
 
 fn sort_items(cx: &mut Cx, mut v: Vec<Value>, f: Value) -> JsResult<Vec<Value>> {
@@ -532,14 +655,14 @@ fn concat(cx: &mut Cx, a: &Args) -> JsResult {
             return Err(cx.type_error("The array is too large"));
         }
         if plain
-            && let Some(d) = cx.packed(x)
-            && cx.packed(r).is_some_and(|d| d.len() as u64 == n)
+            && let Some(d) = cx.dense(x)
+            && cx.dense(r).is_some_and(|d| d.len() as u64 == n)
         {
             let d = d.clone();
             cx.reserve(d.len() * 8)?;
             cx.heap.bytes += d.len() * 8;
-            if let Some(to) = cx.packed_mut(r) {
-                to.extend(d);
+            if let Some(to) = cx.dense_mut(r) {
+                to.vec().extend_from_slice(&d);
             }
             cx.packed_len(r);
             n += len;
@@ -603,7 +726,7 @@ fn fill(cx: &mut Cx, a: &Args) -> JsResult {
     {
         cx.reserve(n as usize * 8)?;
         cx.heap.bytes += n as usize * 8;
-        cx.om(o).elems = Elems::Dense(vec![a.get(0); n as usize]);
+        cx.om(o).elems = Elems::Dense(vec![a.get(0); n as usize].into());
         return Ok(o.into());
     }
     for i in from..end {
@@ -645,7 +768,7 @@ pub(super) fn index_of(cx: &mut Cx, a: &Args) -> JsResult {
     let x = a.get(0);
     if !x.is_string()
         && x.as_bigint().is_none()
-        && let Some(d) = cx.packed(o)
+        && let Some(d) = cx.dense(o)
     {
         // Numbers may be written in two ways; the rest are equal if they are the same.
         let rest = d.iter().skip(from as usize);
@@ -720,7 +843,8 @@ fn pop(cx: &mut Cx, a: &Args) -> JsResult {
     } = cx.om(o)
         && *flags & (EXOTIC | EXTENSIBLE | LENGTH_RO) == EXTENSIBLE
         && d.len() == *n as usize
-        && let Some(v) = d.pop_if(|v| !v.is_hole())
+        && d.last().is_some_and(|v| !v.is_hole())
+        && let Some(v) = d.pop()
     {
         *n -= 1;
         return Ok(v);
@@ -769,7 +893,7 @@ fn push(cx: &mut Cx, a: &Args) -> JsResult {
 }
 fn reverse(cx: &mut Cx, a: &Args) -> JsResult {
     let o = this(cx, a)?;
-    if let Some(d) = cx.packed_mut(o) {
+    if let Some(d) = cx.dense_mut(o) {
         d.reverse();
         return Ok(o.into());
     }
@@ -831,7 +955,7 @@ fn shift(cx: &mut Cx, a: &Args) -> JsResult {
         && !d.is_empty()
     {
         *n -= 1;
-        let v = d.remove(0);
+        let v = d.pop_front().unwrap_or_default();
         return Ok(if v.is_hole() { Value::UNDEFINED } else { v });
     }
     let n = cx.length_of(o)?;
@@ -849,10 +973,10 @@ fn shift(cx: &mut Cx, a: &Args) -> JsResult {
 fn unshift(cx: &mut Cx, a: &Args) -> JsResult {
     let o = this(cx, a)?;
     let extra = a.len();
-    if cx.packed(o).is_some() && cx.plain_protos(o) {
+    if cx.dense(o).is_some() {
         cx.heap.bytes += extra * 8;
-        if let Some(d) = cx.packed_mut(o) {
-            d.splice(0..0, a.slice().iter().copied());
+        if let Some(d) = cx.dense_mut(o) {
+            d.vec().splice(0..0, a.slice().iter().copied());
         }
         cx.packed_len(o);
         return Ok(Value::number(cx.length_of(o)? as f64));
@@ -879,12 +1003,12 @@ fn slice(cx: &mut Cx, a: &Args) -> JsResult {
     let (r, plain) = cx.array_like(o, end - from)?;
     if plain
         && let Some(d) = cx
-            .packed(o)
-            .and_then(|d| d.get(from as usize..end as usize))
+            .dense(o)
+            .and_then(|d| d[..].get(from as usize..end as usize))
     {
         let d = d.to_vec();
         cx.heap.bytes += d.len() * 8;
-        cx.om(r).elems = Elems::Dense(d);
+        cx.om(r).elems = Elems::Dense(d.into());
         cx.packed_len(r);
         return Ok(r.into());
     }
@@ -910,16 +1034,16 @@ fn sort(cx: &mut Cx, a: &Args) -> JsResult {
     need_comparer(cx, a.get(0))?;
     let o = this(cx, a)?;
     if let Some(d) = cx.packed(o) {
-        let v = d.clone();
+        let v = d.to_vec();
         let count = v.len();
         if count < 2 {
             return Ok(o.into());
         }
         let v = sort_items(cx, v, a.get(0))?;
-        if let Some(d) = cx.packed_mut(o)
+        if let Some(d) = cx.dense_mut(o)
             && d.len() == count
         {
-            *d = v;
+            *d = v.into();
             return Ok(o.into());
         }
         for (i, v) in v.into_iter().enumerate() {
@@ -970,13 +1094,14 @@ fn splice(cx: &mut Cx, a: &Args) -> JsResult {
         return Err(cx.type_error("The array is too large"));
     }
     let (r, plain) = cx.array_like(o, count)?;
-    if plain && cx.packed(o).is_some_and(|d| d.len() as u64 == n) && cx.plain_protos(o) {
+    if plain && cx.dense(o).is_some_and(|d| d.len() as u64 == n) {
         cx.heap.bytes += (count as usize + new.len()) * 8;
-        if let Some(d) = cx.packed_mut(o) {
+        if let Some(d) = cx.dense_mut(o) {
             let out: Vec<Value> = d
+                .vec()
                 .splice(from as usize..(from + count) as usize, new.iter().copied())
                 .collect();
-            cx.om(r).elems = Elems::Dense(out);
+            cx.om(r).elems = Elems::Dense(out.into());
         }
         cx.packed_len(o);
         cx.packed_len(r);
@@ -1176,8 +1301,10 @@ fn flatten(cx: &mut Cx, r: Object, to: &mut u64, o: Object, n: u64, depth: f64) 
     for i in 0..n {
         cx.poll()?;
         let Some(v) = cx.item_if(o, i)? else { continue };
+        let top = cx.tmp.len();
         cx.root(v);
         add_flat(cx, r, to, v, depth)?;
+        cx.tmp.truncate(top);
     }
     Ok(())
 }

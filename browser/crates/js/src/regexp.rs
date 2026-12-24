@@ -1,10 +1,11 @@
 //! Regular expressions: our own parser and a matcher that goes back when it fails, with limits of steps and
 //! memory. It knows nothing of objects.
+use crate::heap::FxSet;
 use crate::text::Text;
 use crate::unicode::{
     self, Ranges, contains, fold, invert, is_id_continue, is_id_start, normalize,
 };
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
 pub const HAS_INDICES: u8 = 1;
@@ -32,6 +33,8 @@ type R<T> = Result<T, String>;
 const INF: u32 = u32::MAX;
 /// How deep groups may go.
 const MAX_DEPTH: u32 = 700;
+/// Ranges in the classes of one expression. One with all the letters has 650.
+const MAX_WEIGHT: usize = 4_000_000;
 const MAX_STEPS: u64 = 300_000_000;
 const MAX_BACK: usize = 6_000_000;
 const NONE: u32 = u32::MAX;
@@ -170,6 +173,8 @@ struct Parser<'a> {
     names: Vec<(Vec<u32>, u32)>,
     refs: Vec<Vec<u32>>,
     depth: u32,
+    /// The ranges of all the classes so far.
+    weight: std::cell::Cell<usize>,
     /// Inside a `v` class: more than one thing has been joined, and no other operation may come.
     union_started: bool,
 }
@@ -254,7 +259,7 @@ impl Parser<'_> {
     }
     fn alternatives(&mut self, names: &mut Vec<Vec<u32>>) -> R<Node> {
         self.depth += 1;
-        if self.depth > MAX_DEPTH {
+        if self.depth > MAX_DEPTH || self.weight.get() > MAX_WEIGHT {
             return Err("Regular expression too large".into());
         }
         let mut alts = vec![];
@@ -284,6 +289,9 @@ impl Parser<'_> {
         while let Some(c) = self.peek() {
             if c == ch('|') || c == ch(')') {
                 break;
+            }
+            if self.weight.get() > MAX_WEIGHT {
+                return Err("Regular expression too large".into());
             }
             let first = self.groups;
             let mut mine = vec![];
@@ -615,6 +623,18 @@ impl Parser<'_> {
                     .filter_map(|&c| char::from_u32(c))
                     .collect();
                 self.i += 1;
+                if self.v
+                    && let Some(set) = unicode::strings(&text)
+                {
+                    if c == 'P' {
+                        return Err(bad());
+                    }
+                    self.weight.set(self.weight.get() + set.1.len() * 4);
+                    return Ok(Some(Content {
+                        ranges: set.0.clone(),
+                        strings: set.1.clone(),
+                    }));
+                }
                 let r = match text.split_once('=') {
                     Some((n, v)) => unicode::property(n, Some(v)),
                     None => unicode::property(&text, None),
@@ -755,6 +775,7 @@ impl Parser<'_> {
         if neg {
             r = invert(&r);
         }
+        self.weight.set(self.weight.get() + r.len());
         let node = Node::Set(Rc::new(Set::new(r)));
         if set.strings.is_empty() {
             return node;
@@ -857,7 +878,7 @@ impl Parser<'_> {
     /// The inside of a class with the flag `v`, up to its `]`.
     fn class_v(&mut self) -> R<Content> {
         self.depth += 1;
-        if self.depth > MAX_DEPTH {
+        if self.depth > MAX_DEPTH || self.weight.get() > MAX_WEIGHT {
             return Err("Regular expression too large".into());
         }
         let bad = || "Invalid set operation in character class".to_string();
@@ -922,7 +943,7 @@ impl Parser<'_> {
                             s.clone()
                         }
                     };
-                    let there: Vec<Vec<u32>> = x.strings.iter().map(key).collect();
+                    let there: FxSet<Vec<u32>> = x.strings.iter().map(key).collect();
                     out.strings.retain(|s| there.contains(&key(s)) == (op == 3));
                     let not_b = invert(&b);
                     // The common part of A and B is what is in neither of their complements.
@@ -1061,6 +1082,8 @@ enum Op {
         min: u32,
         max: u32,
         greedy: bool,
+        /// What comes next cannot begin with any of these characters: there is no use in giving them back.
+        keep: bool,
     },
     SetReg(u32),
     /// `reg` has the number of turns and `reg + 1` where the last one began.
@@ -1115,6 +1138,10 @@ pub struct Program {
     pub names: Vec<(Text, Vec<u32>)>,
     pub flags: u8,
     regs: u32,
+    /// It begins with `^`: only the start of the text will do.
+    anchored: bool,
+    /// The memory of the last search, for the next one.
+    scratch: Cell<Vec<Back>>,
     /// What a match can start with, if that is known.
     first: Option<Set>,
     words: Set,
@@ -1188,6 +1215,88 @@ impl Compiler {
             }
             _ => return None,
         })
+    }
+    /// Whether no character is good for both instructions, which read one.
+    fn disjoint(&self, a: Op, b: Op) -> bool {
+        fn has(c: &Compiler, op: Op, x: u32) -> bool {
+            match op {
+                Op::Char(y) => x == y,
+                Op::Char2(y, z) => x == y || x == z,
+                Op::Set(s) => c.sets[s as usize].has(x),
+                Op::AnyLine => !is_line(x),
+                _ => true,
+            }
+        }
+        match (a, b) {
+            (Op::Char(x), o) | (o, Op::Char(x)) => !has(self, o, x),
+            (Op::Char2(x, y), o) | (o, Op::Char2(x, y)) => !has(self, o, x) && !has(self, o, y),
+            (Op::Set(x), Op::Set(y)) => {
+                let (x, y) = (&self.sets[x as usize].ranges, &self.sets[y as usize].ranges);
+                let (mut i, mut j) = (0, 0);
+                while i < x.len() && j < y.len() {
+                    if x[i].1 < y[j].0 {
+                        i += 1;
+                    } else if y[j].1 < x[i].0 {
+                        j += 1;
+                    } else {
+                        return false;
+                    }
+                }
+                true
+            }
+            (Op::Set(s), Op::AnyLine) | (Op::AnyLine, Op::Set(s)) => {
+                let r = &self.sets[s as usize].ranges;
+                r.iter().all(|&(a, b)| b - a < 4 && (a..=b).all(is_line))
+            }
+            _ => false,
+        }
+    }
+    /// Whether what comes from `pc` on fails for sure in front of a character that `op` accepts.
+    fn fails(&self, op: Op, mut pc: usize, depth: u32) -> bool {
+        for _ in 0..12 {
+            match self.ops[pc] {
+                Op::Save(_) | Op::Clear(..) | Op::SetReg(_) | Op::Turn { .. } => pc += 1,
+                Op::Jump(a) => pc = a as usize,
+                Op::Run { min: 0, .. } => {
+                    if !self.disjoint(op, self.ops[pc + 1]) {
+                        return false;
+                    }
+                    pc += 2;
+                }
+                Op::Run { .. } => return self.disjoint(op, self.ops[pc + 1]),
+                Op::Split(a, b) => {
+                    return depth < 6
+                        && self.fails(op, a as usize, depth + 1)
+                        && self.fails(op, b as usize, depth + 1);
+                }
+                Op::Loop { at, .. } => {
+                    let exit = self.loops[at as usize].exit as usize;
+                    return depth < 6
+                        && self.fails(op, pc + 1, depth + 1)
+                        && self.fails(op, exit, depth + 1);
+                }
+                Op::End => return true,
+                Op::EndLine => {
+                    return [10, 13, 0x2028, 0x2029]
+                        .iter()
+                        .all(|&c| self.disjoint(op, Op::Char(c)));
+                }
+                o => return self.disjoint(op, o),
+            }
+        }
+        false
+    }
+    fn anchored(&self, mut pc: usize, depth: u32) -> bool {
+        while let Op::Save(_) = self.ops[pc] {
+            pc += 1;
+        }
+        match self.ops[pc] {
+            Op::Start => true,
+            Op::Split(a, b) if depth < 40 => {
+                self.anchored(a as usize, depth + 1) && self.anchored(b as usize, depth + 1)
+            }
+            _ => false,
+        }
     }
     fn node(&mut self, n: &Node, back: bool) -> R<()> {
         if self.ops.len() > 2_000_000 {
@@ -1273,7 +1382,12 @@ impl Compiler {
                 }
                 if !back && let Some(op) = self.single(node, false) {
                     if (min, max) != (1, 1) {
-                        self.emit(Op::Run { min, max, greedy });
+                        self.emit(Op::Run {
+                            min,
+                            max,
+                            greedy,
+                            keep: false,
+                        });
                     }
                     self.emit(op);
                     return Ok(());
@@ -1390,6 +1504,7 @@ fn parse(pattern: &Text, flags: &Text) -> R<Parsed> {
         names: vec![],
         refs: vec![],
         depth: 0,
+        weight: Default::default(),
         union_started: false,
     };
     ps.scan();
@@ -1443,6 +1558,14 @@ pub fn compile(pattern: &Text, flags: &Text) -> R<Program> {
     };
     c.node(&p.node, false)?;
     c.emit(Op::Match);
+    for i in 0..c.ops.len() {
+        let next = c.ops.get(i + 1).copied().unwrap_or(Op::Match);
+        let sure = matches!(c.ops[i], Op::Run { greedy: true, .. }) && c.fails(next, i + 2, 0);
+        if let Op::Run { keep, .. } = &mut c.ops[i] {
+            *keep = sure;
+        }
+    }
+    let anchored = c.anchored(0, 0);
     let mut starts = vec![];
     let first = match first(&p.node, u, &mut starts) {
         Some(false) => Some(Set::new(normalize(starts))),
@@ -1463,6 +1586,8 @@ pub fn compile(pattern: &Text, flags: &Text) -> R<Program> {
         names: p.names,
         flags: p.flags,
         regs: c.regs,
+        anchored,
+        scratch: Default::default(),
         first,
         words,
     })
@@ -1539,6 +1664,8 @@ struct Matcher<'a, I> {
     regs: Vec<u32>,
     back: Vec<Back>,
     steps: u64,
+    /// When to look at the limits again.
+    next_look: u64,
     poll: &'a mut dyn FnMut() -> bool,
 }
 
@@ -1596,6 +1723,24 @@ impl<I: Input> Matcher<'_, I> {
             _ => !is_line(c),
         };
         hit.then_some(n)
+    }
+    /// Whether going on from `pc` fails at once, as far as one glance can tell.
+    #[inline]
+    fn dead(&self, mut pc: usize, pos: usize) -> bool {
+        for _ in 0..4 {
+            match self.p.ops[pc] {
+                Op::Save(_) | Op::Clear(..) | Op::SetReg(_) => pc += 1,
+                Op::Jump(a) => pc = a as usize,
+                op @ (Op::Char(_) | Op::Char2(..) | Op::Set(_) | Op::Any | Op::AnyLine) => {
+                    return self.one(op, pos).is_none();
+                }
+                Op::Run { min: 1.., .. } => return self.one(self.p.ops[pc + 1], pos).is_none(),
+                Op::End => return pos != self.s.len(),
+                Op::Start => return pos != 0,
+                _ => return false,
+            }
+        }
+        false
     }
     fn word_at(&self, i: Option<usize>) -> bool {
         i.is_some_and(|i| i < self.s.len() && self.p.words.has(self.s.unit(i)))
@@ -1666,9 +1811,18 @@ impl<I: Input> Matcher<'_, I> {
                 }
                 Back::Less { pc, min, pos } => {
                     if pos > min {
-                        let to = self.prev(pos as usize).map_or(0, |p| p.1) as u32;
-                        // In the middle of a pair there is nothing to give back.
-                        let to = to.max(min);
+                        let mut to = pos;
+                        let mut dead = true;
+                        while dead && to > min {
+                            // In the middle of a pair there is nothing to give back.
+                            to = (self.prev(to as usize).map_or(0, |p| p.1) as u32).max(min);
+                            dead = self.dead(pc as usize, to as usize);
+                        }
+                        self.steps += (pos - to) as u64 >> 3;
+                        if dead {
+                            self.back.pop();
+                            continue;
+                        }
                         if to == min {
                             self.back.pop();
                         } else {
@@ -1701,7 +1855,8 @@ impl<I: Input> Matcher<'_, I> {
         let bottom = self.back.len();
         loop {
             self.steps += 1;
-            if self.steps & 0xFFFF == 0 {
+            if self.steps >= self.next_look {
+                self.next_look = self.steps + (1 << 16);
                 if self.steps > MAX_STEPS || self.back.len() > MAX_BACK {
                     return Err(Stop::Limit);
                 }
@@ -1733,10 +1888,16 @@ impl<I: Input> Matcher<'_, I> {
                     None => false,
                 },
                 Op::Split(a, b) => {
-                    self.back.push(Back::Branch {
-                        pc: b,
-                        pos: pos as u32,
-                    });
+                    if self.dead(a as usize, pos) {
+                        pc = b as usize;
+                        continue;
+                    }
+                    if !self.dead(b as usize, pos) {
+                        self.back.push(Back::Branch {
+                            pc: b,
+                            pos: pos as u32,
+                        });
+                    }
                     pc = a as usize;
                     true
                 }
@@ -1752,7 +1913,12 @@ impl<I: Input> Matcher<'_, I> {
                     (a..b).for_each(|i| self.set_cap(i, NONE));
                     true
                 }
-                Op::Run { min, max, greedy } => {
+                Op::Run {
+                    min,
+                    max,
+                    greedy,
+                    keep,
+                } => {
                     let op = self.p.ops[pc];
                     pc += 1;
                     let mut n = 0;
@@ -1770,7 +1936,7 @@ impl<I: Input> Matcher<'_, I> {
                     if n < min {
                         false
                     } else {
-                        if greedy && pos > least {
+                        if greedy && !keep && pos > least {
                             self.back.push(Back::Less {
                                 pc: pc as u32,
                                 min: least as u32,
@@ -1807,10 +1973,16 @@ impl<I: Input> Matcher<'_, I> {
                                 pc = l.exit as usize;
                                 continue;
                             }
-                            self.back.push(Back::Branch {
-                                pc: l.exit,
-                                pos: pos as u32,
-                            });
+                            if self.dead(pc, pos) {
+                                pc = l.exit as usize;
+                                continue;
+                            }
+                            if !self.dead(l.exit as usize, pos) {
+                                self.back.push(Back::Branch {
+                                    pc: l.exit,
+                                    pos: pos as u32,
+                                });
+                            }
                         }
                         self.set_reg(reg + 1, pos as u32);
                     }
@@ -1915,22 +2087,38 @@ impl Program {
         sticky: bool,
         poll: &mut dyn FnMut() -> bool,
     ) -> Result<Option<Captures>, Stop> {
+        if self.anchored && at > 0 {
+            return Ok(None);
+        }
         let mut m = Matcher {
             p: self,
             s,
             u: self.flags & (UNICODE | SETS) != 0,
             caps: vec![NONE; self.groups as usize * 2],
             regs: vec![0; self.regs as usize],
-            back: vec![],
+            back: self.scratch.take(),
             steps: 0,
+            next_look: 1 << 16,
             poll,
         };
+        let r = m.search(at, sticky || self.anchored);
+        if m.back.capacity() <= 4096 {
+            m.back.clear();
+            self.scratch.set(m.back);
+        }
+        r
+    }
+}
+impl<I: Input> Matcher<'_, I> {
+    fn search(&mut self, at: usize, sticky: bool) -> Result<Option<Captures>, Stop> {
+        let m = self;
+        let s = m.s;
         let mut i = at;
         if m.u && i > 0 && i < s.len() && m.next(i - 1).is_some_and(|n| n.1 == i + 1) {
             i -= 1;
         }
         loop {
-            if let Some(f) = &self.first {
+            if let Some(f) = &m.p.first {
                 loop {
                     let Some((c, n)) = m.next(i) else {
                         return Ok(None);

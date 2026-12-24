@@ -84,38 +84,38 @@ pub struct Scope {
     pub parent: Option<u32>,
     pub func: u32,
     pub vars: Vec<Var>,
-    index: FxMap<Str, u32>,
+    index: Option<Box<FxMap<Str, u32>>>,
     pub slots: u32,
     /// There is a direct `eval` inside: everything has to be found by name.
     pub eval: bool,
     /// A sloppy `eval` may add variables here.
     pub var_object: bool,
+}
+/// What a scope needs only until it is closed.
+#[derive(Default)]
+struct Pending {
     uses: FxMap<Str, Use>,
     /// Names of the `var` that have passed through.
     var_names: FxSet<Str>,
 }
 impl Scope {
     pub fn find(&self, s: Str) -> Option<u32> {
-        if self.index.is_empty() {
-            return self.vars.iter().position(|v| v.name == s).map(|i| i as u32);
+        match &self.index {
+            Some(x) => x.get(&s).copied(),
+            None => self.vars.iter().position(|v| v.name == s).map(|i| i as u32),
         }
-        self.index.get(&s).copied()
     }
     pub fn needs_env(&self) -> bool {
         self.slots > 0 || self.var_object || self.kind == ScopeKind::With
     }
     fn add(&mut self, v: Var) -> u32 {
         let i = self.vars.len() as u32;
-        if !self.index.is_empty() {
-            self.index.insert(v.name, i);
+        if let Some(x) = &mut self.index {
+            x.insert(v.name, i);
         } else if i == 8 {
-            self.index = self
-                .vars
-                .iter()
-                .enumerate()
-                .map(|(i, v)| (v.name, i as u32))
-                .collect();
-            self.index.insert(v.name, i);
+            let all = self.vars.iter().chain([&v]).enumerate();
+            let x = all.map(|(i, v)| (v.name, i as u32)).collect();
+            self.index = Some(Box::new(x));
         }
         self.vars.push(v);
         i
@@ -131,6 +131,8 @@ struct Candidate {
 pub struct Analyzer<'a> {
     cx: &'a mut Cx,
     ast: Ast,
+    /// One for each scope.
+    pending: Vec<Pending>,
     cur: u32,
     time: u32,
     outer: &'a Outer,
@@ -143,6 +145,7 @@ pub fn analyze(cx: &mut Cx, ast: Ast, outer: &Outer) -> P<Ast> {
     let mut a = Analyzer {
         cx,
         ast,
+        pending: vec![],
         cur: 0,
         time: 1,
         outer,
@@ -159,17 +162,16 @@ impl Analyzer<'_> {
     }
     fn open(&mut self, kind: ScopeKind, func: u32) -> u32 {
         let parent = (!self.ast.scopes.is_empty()).then_some(self.cur);
+        self.pending.push(Pending::default());
         self.ast.scopes.push(Scope {
             kind,
             parent,
             func,
             vars: vec![],
-            index: FxMap::default(),
+            index: None,
             slots: 0,
             eval: false,
             var_object: false,
-            uses: FxMap::default(),
-            var_names: FxSet::default(),
         });
         self.cur = self.ast.scopes.len() as u32 - 1;
         self.cur
@@ -250,8 +252,9 @@ impl Analyzer<'_> {
                     s.add(var);
                     return Ok(at);
                 }
-                s.var_names.insert(name);
-                at = s.parent.unwrap_or(0);
+                let up = s.parent.unwrap_or(0);
+                self.pending[at as usize].var_names.insert(name);
+                at = up;
             }
         }
         let func = self.s().func;
@@ -291,7 +294,7 @@ impl Analyzer<'_> {
             }
             return self.redeclared(name, pos);
         }
-        if s.var_names.contains(&name) {
+        if self.pending[self.cur as usize].var_names.contains(&name) {
             return self.redeclared(name, pos);
         }
         // The names of a `catch` and the parameters are taken for the block of the body.
@@ -432,7 +435,7 @@ impl Analyzer<'_> {
         );
     }
     fn merge(&mut self, name: Str, u: Use) {
-        self.s()
+        self.pending[self.cur as usize]
             .uses
             .entry(name)
             .and_modify(|o| {
@@ -447,7 +450,7 @@ impl Analyzer<'_> {
     /// Settles the names of the scope and passes on the others.
     fn close(&mut self) -> P<()> {
         let at = self.cur as usize;
-        let uses = std::mem::take(&mut self.ast.scopes[at].uses);
+        let uses = std::mem::take(&mut self.pending[at].uses);
         let (kind, eval, func, parent) = {
             let s = &self.ast.scopes[at];
             (s.kind, s.eval, s.func, s.parent)
@@ -487,7 +490,8 @@ impl Analyzer<'_> {
             self.ast.scopes[p as usize].eval = true;
         }
         let s = &mut self.ast.scopes[at];
-        s.var_names = FxSet::default();
+        self.pending[at].var_names = FxSet::default();
+        s.vars.shrink_to_fit();
         let all = eval || kind == ScopeKind::Module;
         let global = kind == ScopeKind::Global;
         for v in &mut s.vars {
@@ -581,7 +585,7 @@ impl Analyzer<'_> {
                     dynamic: false,
                     assigned: false,
                 };
-                self.ast.scopes[up as usize]
+                self.pending[up as usize]
                     .uses
                     .entry(atom::arguments)
                     .or_insert(u);
@@ -607,7 +611,9 @@ impl Analyzer<'_> {
                 v.kind = VarKind::Pseudo;
             }
             for n in names {
-                if (eval || self.s().uses.contains_key(&n)) && self.s().find(n).is_none() {
+                if (eval || self.pending[self.cur as usize].uses.contains_key(&n))
+                    && self.s().find(n).is_none()
+                {
                     let live = if n == atom::p_this && kind == FuncKind::DerivedCtor {
                         u32::MAX
                     } else {
@@ -665,29 +671,39 @@ impl Analyzer<'_> {
         v.iter().try_for_each(|&n| self.visit(n))
     }
     fn function(&mut self, i: u32) -> P<()> {
-        let f = self.ast.funcs[i as usize].clone();
+        // Taken out while it is visited: nobody else looks at them.
+        let f = &mut self.ast.funcs[i as usize];
+        let (params, body) = (std::mem::take(&mut f.params), std::mem::take(&mut f.body));
+        let r = self.function_parts(i, &params, &body);
+        let f = &mut self.ast.funcs[i as usize];
+        (f.params, f.body) = (params, body);
+        r
+    }
+    fn function_parts(&mut self, i: u32, params: &[N], body: &[N]) -> P<()> {
+        let f = &self.ast.funcs[i as usize];
+        let (param_exprs, concise) = (f.param_exprs, f.concise);
         let s = self.open(ScopeKind::Function, i);
         self.ast.funcs[i as usize].scope = s;
         self.ast.funcs[i as usize].body_scope = s;
-        for &p in &f.params {
+        for &p in params {
             self.declare_pattern(p, VarKind::Param)?;
         }
-        if f.param_exprs {
+        if param_exprs {
             // A parameter seen before its turn has no value yet.
             for v in &mut self.s().vars {
                 v.live = u32::MAX;
             }
-            for &p in &f.params {
+            for &p in params {
                 self.pattern_exprs(p)?;
                 self.enliven(p);
             }
             let b = self.open(ScopeKind::Body, i);
             self.ast.funcs[i as usize].body_scope = b;
         }
-        if !f.concise {
-            self.hoist_items(&f.body)?;
+        if !concise {
+            self.hoist_items(body)?;
         }
-        self.list(&f.body)?;
+        self.list(body)?;
         self.close_function(i)
     }
     /// The expressions inside a pattern of a declaration: defaults and computed keys.
@@ -834,9 +850,47 @@ impl Analyzer<'_> {
         }
         self.close()
     }
+    fn visit_list(&mut self, n: N, pos: u32, list: &[N]) -> P<()> {
+        if let Node::Call { callee: c, .. } | Node::New(c, _) = self.ast.nodes[n as usize] {
+            if let Node::Super = self.ast.nodes[c as usize] {
+                self.used(atom::p_this, pos, true);
+                self.used(atom::p_new_target, pos, false);
+                self.used(atom::p_callee, pos, false);
+            } else {
+                self.visit(c)?;
+            }
+        }
+        self.list(list)?;
+        if let Node::Call { mut callee, .. } = self.ast.nodes[n as usize] {
+            while let Node::Paren(x) = self.ast.nodes[callee as usize] {
+                callee = x;
+            }
+            if let Node::Ident(atom::eval) = self.ast.nodes[callee as usize] {
+                self.direct_eval();
+            }
+        }
+        Ok(())
+    }
     fn visit(&mut self, n: N) -> P<()> {
         self.deep(n)?;
         let pos = self.ast.pos[n as usize];
+        fn list_of(n: &mut Node) -> Option<&mut Vec<N>> {
+            match n {
+                Node::Template(t) => Some(&mut t.1),
+                Node::Array(v) | Node::Object(v) | Node::Seq(v) => Some(v),
+                Node::Call { args, .. } | Node::New(_, args) => Some(args),
+                _ => None,
+            }
+        }
+        // The lists are taken out instead of copied.
+        if let Some(v) = list_of(&mut self.ast.nodes[n as usize]) {
+            let v = std::mem::take(v);
+            let r = self.visit_list(n, pos, &v);
+            if let Some(x) = list_of(&mut self.ast.nodes[n as usize]) {
+                *x = v;
+            }
+            return r;
+        }
         match self.ast.nodes[n as usize].clone() {
             Node::Ident(s) => self.used(s, pos, false),
             Node::This => self.used(atom::p_this, pos, false),
@@ -858,9 +912,6 @@ impl Analyzer<'_> {
                     let t = self.tick();
                     self.enliven_name(name, t);
                 }
-            }
-            Node::Template(_, v) | Node::Array(v) | Node::Object(v) | Node::Seq(v) => {
-                self.list(&v)?
             }
             Node::Tagged(a, b) => {
                 self.visit(a)?;
@@ -934,27 +985,6 @@ impl Analyzer<'_> {
                 self.visit(a)?;
                 self.visit(b)?;
                 self.visit(c)?;
-            }
-            Node::Call { callee, args, .. } => {
-                if let Node::Super = self.ast.nodes[callee as usize] {
-                    self.used(atom::p_this, pos, true);
-                    self.used(atom::p_new_target, pos, false);
-                    self.used(atom::p_callee, pos, false);
-                } else {
-                    self.visit(callee)?;
-                }
-                self.list(&args)?;
-                let mut plain = callee;
-                while let Node::Paren(x) = self.ast.nodes[plain as usize] {
-                    plain = x;
-                }
-                if let Node::Ident(atom::eval) = self.ast.nodes[plain as usize] {
-                    self.direct_eval();
-                }
-            }
-            Node::New(c, args) => {
-                self.visit(c)?;
-                self.list(&args)?;
             }
             Node::Index { obj, index, .. } => {
                 self.visit(obj)?;

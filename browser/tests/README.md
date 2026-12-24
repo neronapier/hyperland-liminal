@@ -100,17 +100,18 @@ Resultado del 2026-12-24, sin caídas ni pruebas que pasen del tiempo:
 | Carpeta | Pasan | Total | % |
 |---|---|---|---|
 | `annexB` | 1071 | 1074 | 99,72 |
-| `built-ins` | 19005 | 24008 | 79,16 |
+| `built-ins` | 23687 | 24008 | 98,66 |
 | `harness` | 119 | 119 | 100,00 |
 | `language` | 23814 | 23987 | 99,28 |
-| `staging` | 1463 | 1487 | 98,39 |
-| **Todo lo anterior** | **45472** | **50675** | **89,73** |
-| `intl402`, aparte | 963 | 3436 | 28,03 |
+| `staging` | 1467 | 1487 | 98,66 |
+| **Todo lo anterior** | **50158** | **50675** | **98,98** |
+| `intl402`, aparte | 1900 | 3436 | 55,30 |
 
-`Temporal` no está hecho y suma 4630 de esos fallos (2071 en `intl402`). Tampoco están: `Atomics.waitAsync` y los
-agentes de prueba, `ShadowRealm`, las propiedades de Unicode 17 y las de cadenas en expresiones regulares,
-`import defer`, los módulos de fuente y de bytes, los decoradores y las llamadas de cola. `Intl` solo sabe inglés y
-español, con calendario gregoriano, y no tiene `DisplayNames` ni `DurationFormat`.
+`Temporal` pasa entero en `built-ins`; de los calendarios solo tiene los que siguen los meses del gregoriano (ISO,
+gregoriano, japonés, budista y de la República de China), y los demás son casi todo lo que falla en `intl402`.
+No están: `Atomics.waitAsync` y los agentes de prueba, `ShadowRealm`, las letras nuevas de Unicode 17, `import defer`,
+los módulos de fuente y de bytes, los decoradores y las llamadas de cola. `Intl` solo sabe inglés y español, con
+calendario gregoriano, y no tiene `DisplayNames` ni `DurationFormat`.
 
 ## URL: web-platform-tests
 
