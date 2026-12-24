@@ -7,13 +7,14 @@
 //! ```
 //! All points and rectangles are CSS pixels. Those that say *page* count from the top left of the document; those that
 //! say *view*, from that of the window, with the scroll already applied.
+use lb_css::{Styles, Url};
 use lb_dom::{Document, NodeId};
-use lb_gfx::{DisplayList, Image, Point, Rect};
+use lb_gfx::{Color, DisplayList, Image, Point, Rect};
 use lb_text::Fonts;
 use std::{collections::HashMap, sync::Arc};
 
-/// Until `lb-css` publishes its own.
-pub struct ComputedStyle;
+mod svg;
+pub use svg::svg_picture;
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Size {
@@ -21,11 +22,35 @@ pub struct Size {
     pub height: f32,
 }
 
-/// An image that has arrived, with its size in CSS pixels (that of the file divided by the density of `srcset`).
+#[derive(Clone, Debug)]
+pub enum Content {
+    Pixels(Arc<Image>),
+    /// It is drawn from (0, 0) to this size, and stretched from there to wherever it goes, always sharp.
+    Drawing(Arc<DisplayList>, Size),
+}
+
+/// An image that has arrived, with its natural size in CSS pixels. An SVG may not have one, or only its proportion.
 #[derive(Clone, Debug)]
 pub struct Picture {
-    pub image: Arc<Image>,
-    pub size: Size,
+    pub content: Content,
+    pub width: Option<f32>,
+    pub height: Option<f32>,
+    /// Width divided by height.
+    pub ratio: Option<f32>,
+}
+
+impl Picture {
+    /// `density` is the one of `srcset`, 1 if it says nothing. For an SVG, `svg_picture`.
+    pub fn pixels(image: Arc<Image>, density: f32) -> Self {
+        let d = if density > 0.0 { density } else { 1.0 };
+        let (w, h) = (image.width as f32 / d, image.height as f32 / d);
+        Self {
+            content: Content::Pixels(image),
+            width: Some(w),
+            height: Some(h),
+            ratio: (w > 0.0 && h > 0.0).then_some(w / h),
+        }
+    }
 }
 
 /// What the page knows and the document does not say. All of it is optional: what is missing is drawn as not loaded.
@@ -35,17 +60,17 @@ pub trait Resources {
         let _ = node;
         None
     }
-    /// That of a `url()` in a style, as it is written in the computed style.
-    fn picture_at(&self, url: &str) -> Option<Picture> {
+    /// That of a `url()` in a style, as it is in the computed style: with the address of its sheet if it is relative.
+    fn picture_at(&self, url: &Url) -> Option<Picture> {
         let _ = url;
         None
     }
-    /// What is written now in a field, if it is not that of its attribute or content.
+    /// What is written now in an `<input>` or a `<textarea>`, if it is not that of its attribute or content.
     fn value(&self, node: NodeId) -> Option<String> {
         let _ = node;
         None
     }
-    /// Whether a box or a radio button is marked now, if it is not what its attribute says.
+    /// Whether a box or a radio button is marked now, or an `<option>` chosen, if it is not what its attribute says.
     fn checked(&self, node: NodeId) -> Option<bool> {
         let _ = node;
         None
@@ -55,14 +80,10 @@ pub trait Resources {
 /// No images and no changes in the forms.
 impl Resources for () {}
 
-pub trait Styles {
-    /// `None` for what is not an element or is not drawn.
-    fn style(&self, node: NodeId) -> Option<&ComputedStyle>;
-}
-
 pub struct Input<'a> {
     pub document: &'a Document,
-    pub styles: &'a dyn Styles,
+    /// Up to date with the document.
+    pub styles: &'a Styles,
     pub fonts: &'a Fonts,
     pub resources: &'a dyn Resources,
     pub viewport: Size,
@@ -73,6 +94,16 @@ pub struct Input<'a> {
 pub struct Scroll {
     pub page: Point,
     pub nodes: HashMap<NodeId, Point>,
+}
+
+/// What is drawn over the page and does not change where anything is.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Marks {
+    pub selection: Option<(TextPosition, TextPosition)>,
+    /// Behind the selected text. `None` is the usual blue.
+    pub selection_color: Option<Color>,
+    /// Only while it has to be seen: whoever makes it blink takes it away and puts it back.
+    pub caret: Option<TextPosition>,
 }
 
 /// Between two letters: `offset` counts bytes in the text of `node`, that is a text node or a form field (then, in its
@@ -113,6 +144,12 @@ impl Layout {
     pub fn display_list(&self, scroll: &Scroll) -> DisplayList {
         let _ = scroll;
         DisplayList::default()
+    }
+
+    /// The same, with the selection behind its text and the caret.
+    pub fn display_list_with(&self, scroll: &Scroll, marks: &Marks) -> DisplayList {
+        let _ = marks;
+        self.display_list(scroll)
     }
 
     /// At a *view* point (`elementFromPoint`).
