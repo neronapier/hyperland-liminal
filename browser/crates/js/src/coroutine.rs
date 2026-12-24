@@ -500,7 +500,7 @@ impl Cx {
                 else {
                     return Ok(None);
                 };
-                let mut i = at;
+                let mut i = at.max(m.first);
                 while m.entries.get(i).is_some_and(|e| e.0.is_hole()) {
                     i += 1;
                 }
@@ -632,7 +632,7 @@ impl Cx {
             return None;
         }
         match &self.o(o).elems {
-            Elems::Dense(d) => Some(d.clone()),
+            Elems::Dense(d) => Some(d.to_vec()),
             _ => None,
         }
     }

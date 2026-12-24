@@ -5,7 +5,7 @@
 //! new objects and the results of `Cx::get` and `Cx::call` are, until the native function returns.
 use crate::atoms::{atom, sym};
 use crate::kinds::Kind;
-use crate::small::Slots;
+use crate::small::{Items, Slots};
 use crate::text::{Builder, Text};
 use crate::value::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -202,7 +202,7 @@ impl Cell for Option<Rc<crate::bigint::BigInt>> {
 
 pub enum Elems {
     /// Every property is writable, enumerable and configurable; `HOLE` where there is none.
-    Dense(Vec<Value>),
+    Dense(Items),
     Sparse(Box<BTreeMap<u32, (Value, u8)>>),
 }
 
@@ -234,7 +234,7 @@ impl Cell for ObjCell {
             shape: ShapeId::from_index(1),
             flags: 0,
             slots: Slots::new(),
-            elems: Elems::Dense(vec![]),
+            elems: Elems::Dense(Items::new()),
             kind: Kind::Vacant,
         }
     }

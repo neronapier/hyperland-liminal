@@ -192,6 +192,7 @@ impl Cx {
         let c = self.om(o);
         if let Elems::Dense(v) = &mut c.elems {
             let m = v
+                .vec()
                 .drain(..)
                 .enumerate()
                 .filter(|v| !v.1.is_hole())
@@ -218,6 +219,7 @@ impl Cx {
                     if i < d.len() {
                         d[i] = v;
                     } else {
+                        let d = d.vec();
                         d.resize(i, Value::HOLE);
                         d.push(v);
                     }
@@ -842,6 +844,7 @@ impl Cx {
         let mut to = n;
         match &mut c.elems {
             Elems::Dense(d) => {
+                let d = d.vec();
                 d.truncate(n as usize);
                 if d.capacity() > 64 && d.len() * 4 < d.capacity() {
                     d.shrink_to(d.len() * 2);
@@ -1729,7 +1732,7 @@ impl Cx {
             && d.len() as u64 == n
             && !d.contains(&Value::HOLE)
         {
-            return Ok(d.clone());
+            return Ok(d.to_vec());
         }
         if n > MAX_STACK as u64 * 16 {
             return Err(self.range_error("Invalid array length"));

@@ -1648,7 +1648,7 @@ impl Cx {
                 if cap > 0 {
                     let cap = cap.min(1 << 16) as usize;
                     self.heap.bytes += cap * 8;
-                    self.om(o).elems = Elems::Dense(Vec::with_capacity(cap));
+                    self.om(o).elems = Elems::Dense(Vec::with_capacity(cap).into());
                 }
                 r!(to) = o.into();
             }
@@ -1800,7 +1800,7 @@ impl Cx {
                 let args = args.unwrap_or_default();
                 let o = self.alloc_obj(shape, Kind::Array(args.len() as u32), 0);
                 self.heap.bytes += args.len() * 8;
-                self.om(o).elems = Elems::Dense(args);
+                self.om(o).elems = Elems::Dense(args.into());
                 r!(to) = o.into();
             }
             Op::CtorReturn { a, this } => {
@@ -3003,7 +3003,7 @@ impl Cx {
         let o = self.new_kind(Some(proto), Kind::Arguments(map), flags);
         let n = args.len();
         self.heap.bytes += n * 8;
-        self.om(o).elems = Elems::Dense(args);
+        self.om(o).elems = Elems::Dense(args.into());
         self.add_prop(o, PropKey::Str(atom::length), Value::from(n), WC);
         if mapped {
             self.add_prop(o, PropKey::Str(atom::callee), callee.into(), WC);

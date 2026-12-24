@@ -80,12 +80,42 @@ impl Text {
             let first = *n.first()?;
             let last = h.len().checked_sub(n.len())?;
             let mut i = from;
+            // What failed comparisons have cost. Nearly always, nothing.
+            let mut lost = 0;
             while i <= last {
                 i += h[i..=last].iter().position(|&c| c == first)?;
-                if h[i..i + n.len()] == *n {
+                let same = h[i..].iter().zip(n).take_while(|(a, b)| a == b).count();
+                if same == n.len() {
                     return Some(i);
                 }
+                lost += same;
+                if lost > 4 * (i - from) + 1000 {
+                    return find_slow(h, n, i);
+                }
                 i += 1;
+            }
+            None
+        }
+        /// The algorithm of Knuth, Morris and Pratt, for texts that nearly match everywhere.
+        fn find_slow<T: PartialEq + Copy>(h: &[T], n: &[T], from: usize) -> Option<usize> {
+            let mut back = vec![0usize; n.len()];
+            let mut k = 0;
+            for i in 1..n.len() {
+                while k > 0 && n[i] != n[k] {
+                    k = back[k - 1];
+                }
+                k += (n[i] == n[k]) as usize;
+                back[i] = k;
+            }
+            k = 0;
+            for (i, &c) in h.iter().enumerate().skip(from) {
+                while k > 0 && c != n[k] {
+                    k = back[k - 1];
+                }
+                k += (c == n[k]) as usize;
+                if k == n.len() {
+                    return Some(i + 1 - k);
+                }
             }
             None
         }

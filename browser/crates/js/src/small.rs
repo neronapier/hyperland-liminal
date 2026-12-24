@@ -155,3 +155,83 @@ impl std::fmt::Debug for Bytes {
         self[..].fmt(f)
     }
 }
+
+/// The elements of an array. Taking the first one only moves the start: queues are common.
+#[derive(Clone, Default)]
+pub struct Items {
+    all: Vec<Value>,
+    /// The ones before it have gone.
+    start: u32,
+}
+impl Items {
+    pub const fn new() -> Items {
+        Items {
+            all: Vec::new(),
+            start: 0,
+        }
+    }
+    #[inline(always)]
+    pub fn get(&self, i: usize) -> Option<&Value> {
+        self.all.get(self.start as usize + i)
+    }
+    #[inline(always)]
+    pub fn get_mut(&mut self, i: usize) -> Option<&mut Value> {
+        self.all.get_mut(self.start as usize + i)
+    }
+    #[inline(always)]
+    pub fn len(&self) -> usize {
+        self.all.len() - self.start as usize
+    }
+    #[inline]
+    pub fn push(&mut self, v: Value) {
+        self.all.push(v);
+    }
+    #[inline]
+    pub fn pop(&mut self) -> Option<Value> {
+        if self.is_empty() {
+            return None;
+        }
+        self.all.pop()
+    }
+    pub fn capacity(&self) -> usize {
+        self.all.capacity()
+    }
+    pub fn pop_front(&mut self) -> Option<Value> {
+        let v = *self.get(0)?;
+        self.start += 1;
+        // Each one is moved once at most for every one that goes.
+        if self.start as usize * 2 > self.all.len() {
+            self.vec();
+        }
+        Some(v)
+    }
+    /// The vector, with nothing before the first one.
+    pub fn vec(&mut self) -> &mut Vec<Value> {
+        if self.start > 0 {
+            self.all.drain(..self.start as usize);
+            self.start = 0;
+            if self.all.capacity() > 64 && self.all.len() * 4 < self.all.capacity() {
+                self.all.shrink_to(self.all.len() * 2);
+            }
+        }
+        &mut self.all
+    }
+}
+impl From<Vec<Value>> for Items {
+    fn from(all: Vec<Value>) -> Items {
+        Items { all, start: 0 }
+    }
+}
+impl Deref for Items {
+    type Target = [Value];
+    #[inline(always)]
+    fn deref(&self) -> &[Value] {
+        self.all.get(self.start as usize..).unwrap_or_default()
+    }
+}
+impl DerefMut for Items {
+    #[inline(always)]
+    fn deref_mut(&mut self) -> &mut [Value] {
+        self.all.get_mut(self.start as usize..).unwrap_or_default()
+    }
+}

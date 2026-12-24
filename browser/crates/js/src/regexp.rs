@@ -1,5 +1,6 @@
 //! Regular expressions: our own parser and a matcher that goes back when it fails, with limits of steps and
 //! memory. It knows nothing of objects.
+use crate::heap::FxSet;
 use crate::text::Text;
 use crate::unicode::{
     self, Ranges, contains, fold, invert, is_id_continue, is_id_start, normalize,
@@ -622,6 +623,18 @@ impl Parser<'_> {
                     .filter_map(|&c| char::from_u32(c))
                     .collect();
                 self.i += 1;
+                if self.v
+                    && let Some(set) = unicode::strings(&text)
+                {
+                    if c == 'P' {
+                        return Err(bad());
+                    }
+                    self.weight.set(self.weight.get() + set.1.len() * 4);
+                    return Ok(Some(Content {
+                        ranges: set.0.clone(),
+                        strings: set.1.clone(),
+                    }));
+                }
                 let r = match text.split_once('=') {
                     Some((n, v)) => unicode::property(n, Some(v)),
                     None => unicode::property(&text, None),
@@ -930,7 +943,7 @@ impl Parser<'_> {
                             s.clone()
                         }
                     };
-                    let there: Vec<Vec<u32>> = x.strings.iter().map(key).collect();
+                    let there: FxSet<Vec<u32>> = x.strings.iter().map(key).collect();
                     out.strings.retain(|s| there.contains(&key(s)) == (op == 3));
                     let not_b = invert(&b);
                     // The common part of A and B is what is in neither of their complements.

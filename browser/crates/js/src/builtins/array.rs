@@ -1,6 +1,7 @@
 //! `Array`.
 use super::base::is_array;
 use super::*;
+use crate::small::Items;
 use crate::text::Text;
 use std::cmp::Ordering;
 
@@ -110,7 +111,7 @@ impl Cx {
     }
 
     /// The items of an array when they are all there, in one piece, and nothing watches it.
-    pub(crate) fn packed(&self, o: Object) -> Option<&Vec<Value>> {
+    pub(crate) fn packed(&self, o: Object) -> Option<&Items> {
         let ObjCell {
             kind: Kind::Array(n),
             elems: Elems::Dense(d),
@@ -125,9 +126,25 @@ impl Cx {
             && !d.iter().any(|v| v.is_hole()))
         .then_some(d)
     }
-    /// The same, to change it. The caller keeps the length right with `packed_len`.
-    fn packed_mut(&mut self, o: Object) -> Option<&mut Vec<Value>> {
-        self.packed(o)?;
+    /// The same, with holes perhaps, which nothing in the prototypes fills: they move and are copied as the rest.
+    fn dense(&self, o: Object) -> Option<&Items> {
+        let ObjCell {
+            kind: Kind::Array(n),
+            elems: Elems::Dense(d),
+            flags,
+            ..
+        } = self.o(o)
+        else {
+            return None;
+        };
+        (flags & (EXOTIC | EXTENSIBLE | LENGTH_RO) == EXTENSIBLE
+            && d.len() == *n as usize
+            && self.plain_protos(o))
+        .then_some(d)
+    }
+    /// To change it. The caller keeps the length right with `packed_len`.
+    fn dense_mut(&mut self, o: Object) -> Option<&mut Items> {
+        self.dense(o)?;
         match &mut self.om(o).elems {
             Elems::Dense(d) => Some(d),
             _ => None,
@@ -539,14 +556,14 @@ fn concat(cx: &mut Cx, a: &Args) -> JsResult {
             return Err(cx.type_error("The array is too large"));
         }
         if plain
-            && let Some(d) = cx.packed(x)
-            && cx.packed(r).is_some_and(|d| d.len() as u64 == n)
+            && let Some(d) = cx.dense(x)
+            && cx.dense(r).is_some_and(|d| d.len() as u64 == n)
         {
             let d = d.clone();
             cx.reserve(d.len() * 8)?;
             cx.heap.bytes += d.len() * 8;
-            if let Some(to) = cx.packed_mut(r) {
-                to.extend(d);
+            if let Some(to) = cx.dense_mut(r) {
+                to.vec().extend_from_slice(&d);
             }
             cx.packed_len(r);
             n += len;
@@ -610,7 +627,7 @@ fn fill(cx: &mut Cx, a: &Args) -> JsResult {
     {
         cx.reserve(n as usize * 8)?;
         cx.heap.bytes += n as usize * 8;
-        cx.om(o).elems = Elems::Dense(vec![a.get(0); n as usize]);
+        cx.om(o).elems = Elems::Dense(vec![a.get(0); n as usize].into());
         return Ok(o.into());
     }
     for i in from..end {
@@ -652,7 +669,7 @@ pub(super) fn index_of(cx: &mut Cx, a: &Args) -> JsResult {
     let x = a.get(0);
     if !x.is_string()
         && x.as_bigint().is_none()
-        && let Some(d) = cx.packed(o)
+        && let Some(d) = cx.dense(o)
     {
         // Numbers may be written in two ways; the rest are equal if they are the same.
         let rest = d.iter().skip(from as usize);
@@ -727,7 +744,8 @@ fn pop(cx: &mut Cx, a: &Args) -> JsResult {
     } = cx.om(o)
         && *flags & (EXOTIC | EXTENSIBLE | LENGTH_RO) == EXTENSIBLE
         && d.len() == *n as usize
-        && let Some(v) = d.pop_if(|v| !v.is_hole())
+        && d.last().is_some_and(|v| !v.is_hole())
+        && let Some(v) = d.pop()
     {
         *n -= 1;
         return Ok(v);
@@ -776,7 +794,7 @@ fn push(cx: &mut Cx, a: &Args) -> JsResult {
 }
 fn reverse(cx: &mut Cx, a: &Args) -> JsResult {
     let o = this(cx, a)?;
-    if let Some(d) = cx.packed_mut(o) {
+    if let Some(d) = cx.dense_mut(o) {
         d.reverse();
         return Ok(o.into());
     }
@@ -838,7 +856,7 @@ fn shift(cx: &mut Cx, a: &Args) -> JsResult {
         && !d.is_empty()
     {
         *n -= 1;
-        let v = d.remove(0);
+        let v = d.pop_front().unwrap_or_default();
         return Ok(if v.is_hole() { Value::UNDEFINED } else { v });
     }
     let n = cx.length_of(o)?;
@@ -856,10 +874,10 @@ fn shift(cx: &mut Cx, a: &Args) -> JsResult {
 fn unshift(cx: &mut Cx, a: &Args) -> JsResult {
     let o = this(cx, a)?;
     let extra = a.len();
-    if cx.packed(o).is_some() && cx.plain_protos(o) {
+    if cx.dense(o).is_some() {
         cx.heap.bytes += extra * 8;
-        if let Some(d) = cx.packed_mut(o) {
-            d.splice(0..0, a.slice().iter().copied());
+        if let Some(d) = cx.dense_mut(o) {
+            d.vec().splice(0..0, a.slice().iter().copied());
         }
         cx.packed_len(o);
         return Ok(Value::number(cx.length_of(o)? as f64));
@@ -886,12 +904,12 @@ fn slice(cx: &mut Cx, a: &Args) -> JsResult {
     let (r, plain) = cx.array_like(o, end - from)?;
     if plain
         && let Some(d) = cx
-            .packed(o)
-            .and_then(|d| d.get(from as usize..end as usize))
+            .dense(o)
+            .and_then(|d| d[..].get(from as usize..end as usize))
     {
         let d = d.to_vec();
         cx.heap.bytes += d.len() * 8;
-        cx.om(r).elems = Elems::Dense(d);
+        cx.om(r).elems = Elems::Dense(d.into());
         cx.packed_len(r);
         return Ok(r.into());
     }
@@ -917,16 +935,16 @@ fn sort(cx: &mut Cx, a: &Args) -> JsResult {
     need_comparer(cx, a.get(0))?;
     let o = this(cx, a)?;
     if let Some(d) = cx.packed(o) {
-        let v = d.clone();
+        let v = d.to_vec();
         let count = v.len();
         if count < 2 {
             return Ok(o.into());
         }
         let v = sort_items(cx, v, a.get(0))?;
-        if let Some(d) = cx.packed_mut(o)
+        if let Some(d) = cx.dense_mut(o)
             && d.len() == count
         {
-            *d = v;
+            *d = v.into();
             return Ok(o.into());
         }
         for (i, v) in v.into_iter().enumerate() {
@@ -977,13 +995,14 @@ fn splice(cx: &mut Cx, a: &Args) -> JsResult {
         return Err(cx.type_error("The array is too large"));
     }
     let (r, plain) = cx.array_like(o, count)?;
-    if plain && cx.packed(o).is_some_and(|d| d.len() as u64 == n) && cx.plain_protos(o) {
+    if plain && cx.dense(o).is_some_and(|d| d.len() as u64 == n) {
         cx.heap.bytes += (count as usize + new.len()) * 8;
-        if let Some(d) = cx.packed_mut(o) {
+        if let Some(d) = cx.dense_mut(o) {
             let out: Vec<Value> = d
+                .vec()
                 .splice(from as usize..(from + count) as usize, new.iter().copied())
                 .collect();
-            cx.om(r).elems = Elems::Dense(out);
+            cx.om(r).elems = Elems::Dense(out.into());
         }
         cx.packed_len(o);
         cx.packed_len(r);

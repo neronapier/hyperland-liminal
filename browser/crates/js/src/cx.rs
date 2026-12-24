@@ -3,7 +3,7 @@ use crate::api::{ClassInfo, Hooks};
 use crate::atoms::atom;
 use crate::heap::*;
 use crate::kinds::*;
-use crate::small::Slots;
+use crate::small::{Items, Slots};
 use crate::text::Text;
 use crate::value::*;
 use crate::vm::Frame;
@@ -335,7 +335,7 @@ impl Cx {
             shape,
             flags: flags | EXTENSIBLE,
             slots: Slots::new(),
-            elems: Elems::Dense(Vec::new()),
+            elems: Elems::Dense(Items::new()),
             kind,
         })
     }
@@ -362,7 +362,7 @@ impl Cx {
         let shape = self.r().shapes[1];
         self.heap.bytes += items.len() * 8;
         let o = self.alloc_obj(shape, Kind::Array(items.len() as u32), 0);
-        self.om(o).elems = Elems::Dense(items);
+        self.om(o).elems = Elems::Dense(items.into());
         self.root(o);
         o
     }
@@ -770,6 +770,7 @@ impl MapData {
         if self.entries.len() < 16 || self.live() * 2 > self.entries.len() {
             return vec![];
         }
+        self.first = 0;
         let mut to = Vec::with_capacity(self.entries.len() + 1);
         let mut n = 0;
         for e in &self.entries {

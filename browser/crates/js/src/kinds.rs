@@ -99,6 +99,8 @@ pub struct RegExpData {
 #[derive(Default)]
 pub struct MapData {
     pub entries: Vec<(Value, Value)>,
+    /// Every entry before this one is a hole.
+    pub first: usize,
     /// From the normalised key: strings by their interned form, numbers by value.
     pub index: FxMap<Value, u32>,
 }
@@ -123,11 +125,15 @@ impl MapData {
             return false;
         };
         self.entries[i as usize] = (Value::HOLE, Value::UNDEFINED);
+        while self.entries.get(self.first).is_some_and(|e| e.0.is_hole()) {
+            self.first += 1;
+        }
         true
     }
     pub fn clear(&mut self) {
         self.index.clear();
-        self.entries.fill((Value::HOLE, Value::UNDEFINED));
+        self.entries[self.first..].fill((Value::HOLE, Value::UNDEFINED));
+        self.first = self.entries.len();
     }
 }
 pub struct Finalizer {
