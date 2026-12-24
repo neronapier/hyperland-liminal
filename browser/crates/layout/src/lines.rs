@@ -1,11 +1,11 @@
 //! Lines: how much fits in each one, how high its things go and in which order.
 use crate::{
     Size,
-    block::{relative, wants_left},
+    block::{Clamp, relative, wants_left},
     floats::SharedFloats,
     flow::{BOTTOM, Flow, LEFT, MinMax, Out, Pending, RIGHT, Space, TOP, across, down, moved},
     fragment::{Body, FragId, Fragment, TextPiece, spaces},
-    inline::{Inline, Item, TextItem, Unit, Units, cuts_words, wraps},
+    inline::{FirstLine, Inline, Item, TextItem, Unit, Units, cuts_words, wraps},
     task::Calls,
     tree::{BoxId, Kind},
 };
@@ -21,6 +21,7 @@ use lb_text::Shaped;
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,
+    rc::Rc,
     sync::Arc,
 };
 
@@ -31,6 +32,7 @@ pub struct Lines {
     pub floats: SharedFloats,
     /// The corner of the content in the coordinates of the floats.
     pub at: Point,
+    pub clamp: Option<Rc<Clamp>>,
 }
 
 pub struct LinesOut {
@@ -56,6 +58,8 @@ struct Piece {
     unit: usize,
     kind: PieceKind,
     width: f32,
+    /// Its place is taken by the mark that says that there is more.
+    gone: bool,
 }
 
 struct Line {
@@ -78,6 +82,7 @@ struct Breaker<'a> {
     base: f32,
     /// Only to know how narrow it can be.
     narrowest: bool,
+    first: Option<&'a FirstLine>,
 }
 
 /// They are not drawn at the end of a line, and do not take up room.
@@ -96,6 +101,10 @@ fn trimmed(text: &str) -> usize {
 }
 
 impl<'a> Breaker<'a> {
+    fn style<'s>(&'s self, t: &'s TextItem) -> &'s ComputedStyle {
+        self.first.map_or(&t.style, |f| f.of(&t.style))
+    }
+
     fn item(&self, unit: &Unit) -> &'a Item {
         match unit {
             Unit::Text { item, .. } | Unit::Item(item, _) => &self.inline.items[*item],
@@ -164,6 +173,7 @@ impl<'a> Breaker<'a> {
                                 unit: u,
                                 kind: PieceKind::Item,
                                 width: w,
+                                gone: false,
                             });
                         }
                         Item::Close { id, edge, .. } => {
@@ -182,6 +192,7 @@ impl<'a> Breaker<'a> {
                                 unit: u,
                                 kind: PieceKind::Item,
                                 width: w,
+                                gone: false,
                             });
                         }
                         Item::Atomic { id, at } => {
@@ -202,6 +213,7 @@ impl<'a> Breaker<'a> {
                                 unit: u,
                                 kind: PieceKind::Item,
                                 width: w,
+                                gone: false,
                             });
                         }
                         Item::Moved { id, float: f, .. } => {
@@ -212,6 +224,7 @@ impl<'a> Breaker<'a> {
                                 unit: u,
                                 kind: PieceKind::Item,
                                 width: 0.0,
+                                gone: false,
                             });
                         }
                         Item::Break { clear, .. } => {
@@ -219,6 +232,7 @@ impl<'a> Breaker<'a> {
                                 unit: u,
                                 kind: PieceKind::Item,
                                 width: 0.0,
+                                gone: false,
                             });
                             line.end = Cursor {
                                 unit: u + 1,
@@ -250,7 +264,7 @@ impl<'a> Breaker<'a> {
                         last_at = from;
                     }
                     if *tab {
-                        let w = self.tab(&t.style, used);
+                        let w = self.tab(self.style(t), used);
                         if used + w > room + 0.01
                             && !hangs(&t.style)
                             && let Some(l) = last
@@ -263,6 +277,7 @@ impl<'a> Breaker<'a> {
                             unit: u,
                             kind: PieceKind::Tab,
                             width: w,
+                            gone: false,
                         });
                         u += 1;
                         continue;
@@ -290,6 +305,7 @@ impl<'a> Breaker<'a> {
                                     hyphen: false,
                                 },
                                 width: w,
+                                gone: false,
                             });
                             if !forced && let Some(b) = self.last_break(t, from, range.end) {
                                 let to = Cursor { unit: u, byte: b };
@@ -327,6 +343,7 @@ impl<'a> Breaker<'a> {
                                     hyphen,
                                 },
                                 width: w,
+                                gone: false,
                             });
                             line.end = if end == range.end {
                                 Cursor {
@@ -392,7 +409,7 @@ impl<'a> Breaker<'a> {
     /// What the hyphen takes, if the break that ends there shows it.
     fn hyphen(&self, t: &TextItem, end: usize) -> f32 {
         if self.inline.text[..end].ends_with('\u{ad}') {
-            self.e.font(&t.style).width("‐")
+            self.e.font(self.style(t)).width("‐")
         } else {
             0.0
         }
@@ -562,6 +579,7 @@ pub async fn sizes<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId) -> MinMax {
             sizes: &of,
             base: 0.0,
             narrowest,
+            first: None,
         };
         let room = if narrowest { 0.0 } else { f32::INFINITY };
         let mut at = Cursor { unit: 0, byte: 0 };
@@ -626,6 +644,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, l: Lines) -> LinesOut {
         sizes: &of,
         base: l.width,
         narrowest: false,
+        first: None,
     };
     let (up, below) = e.line_box(style);
     let usual = up + below;
@@ -636,7 +655,9 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, l: Lines) -> LinesOut {
     let mut placed: HashSet<BoxId> = HashSet::new();
     let mut new_line = true;
     let mut count = 0;
-    let clamp = e.style(l.id).layout.line_clamp;
+    let clamp = l.clamp.as_deref();
+    let first = inline.first.as_deref();
+    let first_units = first.map(|_| inline.first_units(e));
     while at.unit < units.list.len() {
         // A last break has nothing below.
         let indent = if (new_line && (at.unit == 0 && at.byte == 0 || style.text.indent.each_line))
@@ -646,6 +667,18 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, l: Lines) -> LinesOut {
         } else {
             0.0
         };
+        // The other ones have the same number, so where one ends is the same place in all.
+        let first = first.filter(|_| count == 0);
+        let units = first.and(first_units).unwrap_or(units);
+        let breaker = Breaker {
+            units,
+            first,
+            ..breaker
+        };
+        let usual = first.map_or(usual, |f| {
+            let (a, b) = e.line_box(&f.style);
+            a + b
+        });
         let mut height = usual;
         let mut tries = 0;
         let (line, bounds) = loop {
@@ -736,7 +769,8 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, l: Lines) -> LinesOut {
         let start = bounds.0 - left;
         let room = (bounds.1 - bounds.0).max(0.0);
         count += 1;
-        let cut = clamp.is_some_and(|n| count >= n) && end.unit < units.list.len();
+        let before = clamp.map_or(0, |c| c.lines.get());
+        let cut = clamp.filter(|c| before + 1 == c.most).map(|c| &c.mark);
         let made = Maker {
             e,
             id: l.id,
@@ -745,19 +779,19 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, l: Lines) -> LinesOut {
             sizes: &sizes,
             base: l.width,
             base_height: l.height,
+            first,
         }
         .line(line, room, indent, last, cut);
         if let Some((frag, h, baseline, pending)) = made {
             let p = Point { x: start, y };
             out.children.push((frag, p));
             out.pending.extend(pending.into_iter().map(|q| moved(q, p)));
-            if clamp.is_none_or(|n| count <= n) {
-                out.baselines.0.get_or_insert(y + baseline);
-                out.baselines.1 = Some(y + baseline);
-                y += h;
-                out.height = y;
-            } else {
-                out.children.pop();
+            out.baselines.0.get_or_insert(y + baseline);
+            out.baselines.1 = Some(y + baseline);
+            y += h;
+            out.height = y;
+            if let Some(c) = clamp.filter(|_| h > 0.0) {
+                c.lines.set(before + 1);
             }
         }
         if let Some(v) = l.floats.borrow().clear(clear, inline.rtl, l.at.y + y) {
@@ -766,7 +800,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, l: Lines) -> LinesOut {
         }
         new_line = last;
         at = end;
-        if cut {
+        if clamp.is_some_and(Clamp::is_over) {
             break;
         }
     }
@@ -804,6 +838,7 @@ struct Maker<'a, 'b> {
     sizes: &'b Sizes,
     base: f32,
     base_height: Option<f32>,
+    first: Option<&'a FirstLine>,
 }
 
 /// An open inline while the line is made.
@@ -858,10 +893,11 @@ impl Maker<'_, '_> {
         room: f32,
         indent: f32,
         last: bool,
-        cut: bool,
+        cut: Option<&TextOverflow>,
     ) -> Option<(FragId, f32, f32, Vec<Pending>)> {
         let e = self.e;
-        let style = e.style(self.id);
+        let block = e.style(self.id);
+        let style = self.first.map_or(block, |f| &*f.style);
         let mut line = line;
         let mut pending: Vec<(BoxId, usize)> = vec![];
         let solid = self.trim_end(&mut line);
@@ -906,6 +942,9 @@ impl Maker<'_, '_> {
             index: usize::MAX,
         }];
         let mut inlines: Vec<InlineBox> = vec![];
+        if let Some(f) = self.first {
+            self.open(f.id, true, 0, &mut levels, &mut groups, &mut inlines);
+        }
         // Those that come open from the line above.
         for id in self.open_before(line.pieces.first().map_or(0, |p| p.unit)) {
             self.open(id, false, 0, &mut levels, &mut groups, &mut inlines);
@@ -924,9 +963,9 @@ impl Maker<'_, '_> {
                 Unit::Text { item, shaped, .. } => {
                     // A letter from another font can be taller than those of its own.
                     if let Some(t) = self.inline.text_item(*item)
-                        && crate::flow::line_height(&t.style).is_none()
+                        && crate::flow::line_height(self.dress(&t.style)).is_none()
                     {
-                        let font = e.font(&t.style);
+                        let font = e.font(self.dress(&t.style));
                         for r in &shaped.runs {
                             if font.primary().is_some_and(|f| f.gfx_id() == r.font().id) {
                                 continue;
@@ -956,7 +995,7 @@ impl Maker<'_, '_> {
                             continue;
                         };
                         let (above, under) = atomic_extent(e, *id, o, m);
-                        let parent = top.id.map_or(style, |b| e.style(b));
+                        let parent = top.id.map_or(style, |b| self.style(b));
                         let (shift, group) = self.align(
                             &e.style(*id).layout.vertical_align,
                             parent,
@@ -1016,8 +1055,28 @@ impl Maker<'_, '_> {
 
         // Widths: alignment and justification.
         let rtl = self.units.rtl;
+        let overflow = &block.layout.text_overflow;
+        // An anonymous block has it only if its container cuts.
+        let cuts = !matches!(block.layout.overflow_x, Overflow::Visible)
+            || (e.get(self.id).node.is_none() && e.get(self.id).pseudo.is_none());
+        let spills = *overflow != TextOverflow::Clip && cuts && solid + indent > room + 0.02;
+        let mark = match (spills, cut) {
+            (true, _) => Some(overflow),
+            (_, Some(m)) if *m != TextOverflow::Clip => Some(m),
+            _ => None,
+        };
+        // It is of the block, also in a line with another style.
+        let mark = mark.map(|m| self.mark(m, block));
+        let mut solid = solid;
+        if let Some(m) = &mark {
+            solid = m.width + self.shorten(&mut line, room - indent - m.width, solid);
+        }
         let free = room - solid - indent;
-        let align = self.alignment(style, last, rtl);
+        let align = if spills {
+            if rtl { Side::Right } else { Side::Left }
+        } else {
+            self.alignment(style, last, rtl)
+        };
         let mut stretch = 0.0;
         if align == Side::Justify && free > 0.0 {
             let gaps: usize = line.pieces.iter().map(|p| self.gaps(p)).sum();
@@ -1044,10 +1103,18 @@ impl Maker<'_, '_> {
         }
         let order = self.order(&line);
         let mut xs = vec![0.0; count];
+        if let (true, Some(m)) = (rtl, &mark) {
+            x += m.width;
+        }
+        let from = x;
         for i in order {
             xs[i] = x;
             x += line.pieces[i].width;
         }
+        let mark_at = match &mark {
+            Some(m) if rtl => from - m.width,
+            _ => x,
+        };
 
         // Fragments: those of the inlines first, in the order of the document, and each one inside the closest one that
         // is painted apart.
@@ -1076,7 +1143,7 @@ impl Maker<'_, '_> {
         for (_, is_piece, n) in sequence {
             if !is_piece {
                 let b = &inlines[n];
-                let s = e.style(b.id);
+                let s = self.style(b.id);
                 let f = e.frame(b.id, self.base);
                 let m = *e.font(s).metrics();
                 let base = base_of(b.group) + b.shift;
@@ -1154,6 +1221,9 @@ impl Maker<'_, '_> {
             }
             let d = &drawn[n];
             let piece = &line.pieces[d.piece];
+            if piece.gone {
+                continue;
+            }
             let base = base_of(d.group) + d.shift;
             let offset = d.parent.map_or(Point::default(), |p| offsets[p]);
             let x = xs[d.piece] + offset.x;
@@ -1171,9 +1241,10 @@ impl Maker<'_, '_> {
                     let Some(t) = self.inline.text_item(*item) else {
                         continue;
                     };
-                    let font = e.font(&t.style);
+                    let font = e.font(self.dress(&t.style));
                     let m = font.metrics();
                     let text = TextPiece {
+                        first: self.first.is_some(),
                         owner: self.id,
                         item: *item,
                         shaped: shaped.clone(),
@@ -1188,7 +1259,7 @@ impl Maker<'_, '_> {
                         width: piece.width,
                         height: m.ascent + m.descent,
                     };
-                    let id = t.parent.unwrap_or(self.id);
+                    let id = t.parent.or(self.first.map(|f| f.id)).unwrap_or(self.id);
                     let f = Fragment::new(id, Body::Text(Arc::new(text)), size);
                     let y = base - m.ascent + offset.y;
                     (e.add(f), Point { x, y })
@@ -1231,7 +1302,7 @@ impl Maker<'_, '_> {
         }
         // An atomic is laid out once, but what waited in it hangs from the line.
         let mut waiting = vec![];
-        for d in &drawn {
+        for d in drawn.iter().filter(|d| !line.pieces[d.piece].gone) {
             if let Unit::Item(n, _) = &self.units.list[line.pieces[d.piece].unit]
                 && let Item::Atomic { id, .. } = &self.inline.items[*n]
                 && let Some((o, m)) = self.sizes.get(id)
@@ -1266,12 +1337,13 @@ impl Maker<'_, '_> {
         if !has_line && children.is_empty() && waiting.is_empty() {
             return None;
         }
-        let ellipsis = cut
-            || (style.layout.text_overflow != TextOverflow::Clip
-                && !matches!(style.layout.overflow_x, Overflow::Visible)
-                && solid + indent > room + 0.5);
-        if ellipsis {
-            self.shorten(&mut children, room, style, baseline);
+        if let Some(m) = mark {
+            let up = e.font(block).metrics().ascent;
+            let at = Point {
+                x: mark_at,
+                y: baseline - up,
+            };
+            children.push((self.mark_fragment(m, block), at));
         }
         let size = Size {
             width: room,
@@ -1280,6 +1352,14 @@ impl Maker<'_, '_> {
         let mut frag = Fragment::new(self.id, Body::Line, size);
         frag.children = children;
         Some((e.add(frag), height, baseline, waiting))
+    }
+
+    /// With `::first-line`, what a style is in it.
+    fn dress<'s>(&'s self, s: &'s Arc<ComputedStyle>) -> &'s ComputedStyle {
+        self.first.map_or(s, |f| f.of(s))
+    }
+    fn style(&self, id: BoxId) -> &ComputedStyle {
+        self.dress(&self.e.get(id).style)
     }
 
     /// Takes away the spaces at the end, and says how wide what is left is.
@@ -1354,8 +1434,12 @@ impl Maker<'_, '_> {
     ) {
         let Some(top) = levels.last() else { return };
         let e = self.e;
-        let s = e.style(id);
-        let parent = top.id.map_or(e.style(self.id), |b| e.style(b));
+        let s = self.style(id);
+        let parent = top
+            .id
+            .map_or(self.first.map_or(e.style(self.id), |f| &f.style), |b| {
+                self.style(b)
+            });
         let (up, below) = e.line_box(s);
         let (shift, group) = self.align(
             &s.layout.vertical_align,
@@ -1478,90 +1562,127 @@ impl Maker<'_, '_> {
         lb_text::reorder(&levels)
     }
 
-    /// `text-overflow`: takes out what does not fit with the points, and puts them.
-    fn shorten(
-        &self,
-        children: &mut Vec<(FragId, Point)>,
-        room: f32,
-        style: &ComputedStyle,
-        baseline: f32,
-    ) {
-        let e = self.e;
-        let mark = match &style.layout.text_overflow {
-            TextOverflow::Text(t) => t.clone(),
+    /// What says that there is more.
+    fn mark(&self, what: &TextOverflow, style: &ComputedStyle) -> Arc<Shaped> {
+        let text = match what {
+            // Its line breaks are spaces, as in any other line.
+            TextOverflow::Text(t) => t
+                .split(['\n', '\r', '\u{2028}', '\u{2029}'])
+                .collect::<Vec<_>>()
+                .join(" "),
             _ => "…".into(),
         };
-        let font = e.font(style);
-        let shaped = font.shape(&mark, false);
-        let limit = (room - shaped.width).max(0.0);
-        let mut end = 0.0f32;
-        let mut keep = vec![];
-        for (id, p) in children.iter() {
-            let (is_text, width) = {
-                let f = e.frag(*id);
-                (matches!(f.body, Body::Text(_)), f.size.width)
-            };
-            if p.x + width <= limit + 0.01 {
-                end = end.max(p.x + width);
-                keep.push((*id, *p));
-            } else if is_text && p.x < limit {
-                let mut right = p.x;
-                e.change(*id, |f| {
-                    let w = f.size.width;
-                    if let Body::Text(t) = &mut f.body
-                        && !t.rtl
-                    {
-                        let t = Arc::make_mut(t);
-                        use lb_text::unicode_segmentation::UnicodeSegmentation;
-                        let text = &self.inline.text;
-                        let r = t.range.clone();
-                        let mut to = r.start;
-                        for (i, g) in text[r.clone()].grapheme_indices(true) {
-                            let b = r.start + i + g.len();
-                            if p.x + t.x_of(b, text, w) > limit {
-                                break;
-                            }
-                            to = b;
-                        }
-                        let x = t.x_of(to, text, w);
-                        t.range.end = to;
-                        t.tail = None;
-                        f.size.width = x;
-                        right = p.x + x;
-                    }
-                });
-                end = end.max(right);
-                keep.push((*id, *p));
-            } else if !is_text && matches!(e.frag(*id).body, Body::Inline { .. }) {
-                e.change(*id, |f| {
-                    f.size.width = f.size.width.min((limit - p.x).max(0.0))
-                });
-                keep.push((*id, *p));
-            }
-        }
-        let m = font.metrics();
+        self.e.font(style).shape(&text, false)
+    }
+
+    fn mark_fragment(&self, mark: Arc<Shaped>, style: &ComputedStyle) -> FragId {
+        let m = *self.e.font(style).metrics();
+        let size = Size {
+            width: mark.width,
+            height: m.ascent + m.descent,
+        };
         let text = TextPiece {
             owner: self.id,
             item: usize::MAX,
-            shaped: font.shape("", false),
+            shaped: self.e.font(style).shape("", false),
             base: 0,
             range: 0..0,
             rtl: false,
             stretch: 0.0,
             baseline: m.ascent,
-            tail: Some(shaped.clone()),
+            tail: Some(mark),
+            first: false,
         };
-        let size = Size {
-            width: shaped.width,
-            height: m.ascent + m.descent,
-        };
-        let f = Fragment::new(self.id, Body::Text(Arc::new(text)), size);
-        let at = Point {
-            x: end,
-            y: baseline - m.ascent,
-        };
-        keep.push((e.add(f), at));
-        *children = keep;
+        let body = Body::Text(Arc::new(text));
+        self.e.add(Fragment::new(self.id, body, size))
+    }
+
+    /// Takes away what does not fit in `room` from the side where the line ends, letter by letter as they are seen.
+    /// Returns how wide what is left is.
+    fn shorten(&self, line: &mut Line, room: f32, solid: f32) -> f32 {
+        use lb_text::unicode_segmentation::UnicodeSegmentation;
+        if solid <= room + 0.01 {
+            return solid;
+        }
+        let rtl = self.units.rtl;
+        let mut order = self.order(line);
+        if rtl {
+            order.reverse();
+        }
+        let mut used = 0.0;
+        // The first letter or box is never taken away: the edge of the box cuts it.
+        let mut any = false;
+        let mut full = false;
+        for i in order {
+            let p = &mut line.pieces[i];
+            match (&mut p.kind, &self.units.list[p.unit]) {
+                (
+                    PieceKind::Text { range, hyphen },
+                    Unit::Text {
+                        range: unit,
+                        shaped,
+                        level,
+                        ..
+                    },
+                ) => {
+                    if full {
+                        (p.gone, p.width) = (true, 0.0);
+                        continue;
+                    }
+                    if used + p.width <= room + 0.01 {
+                        used += p.width;
+                        any |= range.start < range.end;
+                        continue;
+                    }
+                    full = true;
+                    let same = (level % 2 == 1) == rtl;
+                    let text = &self.inline.text[range.clone()];
+                    let edges = text.grapheme_indices(true).map(|(i, _)| range.start + i);
+                    let mut edges: Vec<usize> = edges.chain([range.end]).collect();
+                    if !same {
+                        edges.reverse();
+                    }
+                    let near = edges[0];
+                    let wide = |e: usize| {
+                        let at = |b: usize| shaped.advance_to(b - unit.start);
+                        (at(e) - at(near)).abs()
+                    };
+                    let mut fit = edges
+                        .partition_point(|e| used + wide(*e) <= room + 0.01)
+                        .max(1)
+                        - 1;
+                    if fit == 0 && !any {
+                        fit = 1.min(edges.len() - 1);
+                    }
+                    any |= fit > 0;
+                    let far = edges[fit];
+                    p.width = wide(far);
+                    used += p.width;
+                    *range = near.min(far)..near.max(far);
+                    *hyphen = false;
+                    p.gone = fit == 0;
+                }
+                (_, Unit::Item(n, _)) => {
+                    let atomic = matches!(self.inline.items[*n], Item::Atomic { .. });
+                    let over = used + p.width > room + 0.01 && (any || !atomic);
+                    if full || (over && p.width > 0.0) {
+                        (p.gone, p.width) = (true, 0.0);
+                        full |= atomic;
+                        continue;
+                    }
+                    used += p.width;
+                    any |= atomic;
+                    full |= used > room;
+                }
+                _ => {
+                    if full || used + p.width > room + 0.01 {
+                        (p.gone, p.width, full) = (true, 0.0, true);
+                    }
+                    used += p.width;
+                }
+            }
+        }
+        used
     }
 }
 

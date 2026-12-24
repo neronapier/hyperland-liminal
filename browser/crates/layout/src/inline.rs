@@ -13,6 +13,7 @@ use lb_css::{
 use lb_dom::NodeId;
 use lb_text::{Break, BreakRules, Shaped};
 use std::{
+    collections::HashMap,
     ops::Range,
     sync::{Arc, OnceLock},
 };
@@ -91,6 +92,47 @@ pub struct Inline {
     plaintext: bool,
     needs_bidi: bool,
     units: OnceLock<Units>,
+    pub first: Option<Box<FirstLine>>,
+}
+
+/// How the first line is, with `::first-line`.
+pub struct FirstLine {
+    /// Goes around everything in the line.
+    pub id: BoxId,
+    pub style: Arc<ComputedStyle>,
+    /// By the address of the one that the same thing has in the other lines.
+    styles: HashMap<usize, Arc<ComputedStyle>>,
+    units: OnceLock<Units>,
+}
+
+impl FirstLine {
+    pub fn of<'a>(&'a self, s: &'a Arc<ComputedStyle>) -> &'a Arc<ComputedStyle> {
+        self.styles.get(&(Arc::as_ptr(s) as usize)).unwrap_or(s)
+    }
+}
+
+/// `s`, that inherits from `from`, once `::first-line` is between them: what it has the same as `from` changes with what
+/// it says, that is where `line` is not like `block`, its element.
+pub fn inherit(
+    s: &ComputedStyle,
+    from: &ComputedStyle,
+    block: &ComputedStyle,
+    line: &ComputedStyle,
+) -> ComputedStyle {
+    let mut out = s.clone();
+    macro_rules! each {
+        ($group:ident: $($f:ident)+) => {
+            let (a, b, c) = (&s.$group, &from.$group, &line.$group);
+            let t = Arc::make_mut(&mut out.$group);
+            $(if a.$f == b.$f && c.$f != block.$group.$f { t.$f.clone_from(&c.$f); })+
+        };
+    }
+    each!(font: family size weight stretch style line_height letter_spacing word_spacing caps);
+    each!(text: color fill_color shadow);
+    if s.visited == from.visited && line.visited != block.visited {
+        out.visited.clone_from(&line.visited);
+    }
+    out
 }
 
 pub struct Units {
@@ -194,6 +236,7 @@ impl Builder {
             plaintext: self.plaintext,
             needs_bidi: self.needs_bidi,
             units: OnceLock::new(),
+            first: None,
         }
     }
 
@@ -446,7 +489,7 @@ fn rules(s: &ComputedStyle) -> BreakRules {
 impl Inline {
     /// The letters of all the text, and where it can be broken. It is done once.
     pub fn units(&self, e: &Flow) -> &Units {
-        self.units.get_or_init(|| self.prepare(e))
+        self.units.get_or_init(|| self.prepare(e, None))
     }
 
     pub fn same_direction(&self, o: &Self) -> bool {
@@ -458,9 +501,49 @@ impl Inline {
         if let Some(u) = o.units.take() {
             let _ = self.units.set(u);
         }
+        if let (Some(a), Some(b)) = (&self.first, &mut o.first)
+            && let Some(u) = b.units.take()
+        {
+            let _ = a.units.set(u);
+        }
     }
 
-    fn prepare(&self, e: &Flow) -> Units {
+    /// Those of the first line: the same ones, with other letters.
+    pub fn first_units(&self, e: &Flow) -> &Units {
+        match &self.first {
+            Some(f) => f.units.get_or_init(|| self.prepare(e, Some(f))),
+            None => self.units(e),
+        }
+    }
+
+    /// The first line goes with `style`, and what is in it with what `dress` makes of its own.
+    pub fn set_first(
+        &mut self,
+        id: BoxId,
+        style: &Arc<ComputedStyle>,
+        of: &dyn Fn(BoxId) -> Arc<ComputedStyle>,
+        dress: &dyn Fn(&ComputedStyle) -> ComputedStyle,
+    ) {
+        let mut styles = HashMap::new();
+        for i in &self.items {
+            let s = match i {
+                Item::Text(t) => t.style.clone(),
+                Item::Open { id, .. } => of(*id),
+                _ => continue,
+            };
+            styles
+                .entry(Arc::as_ptr(&s) as usize)
+                .or_insert_with(|| Arc::new(dress(&s)));
+        }
+        self.first = Some(Box::new(FirstLine {
+            id,
+            style: style.clone(),
+            styles,
+            units: OnceLock::new(),
+        }));
+    }
+
+    fn prepare(&self, e: &Flow, first: Option<&FirstLine>) -> Units {
         let (levels, rtl) = if self.needs_bidi {
             lb_text::levels(&self.text, (!self.plaintext).then_some(self.rtl))
         } else {
@@ -472,7 +555,7 @@ impl Inline {
         for (n, item) in self.items.iter().enumerate() {
             match item {
                 Item::Text(t) => {
-                    let font = e.font(&t.style);
+                    let font = e.font(first.map_or(&t.style, |f| f.of(&t.style)));
                     let mut start = t.range.start;
                     // Same direction and without tabs in the middle.
                     for (i, c) in self.text[t.range.clone()].char_indices() {

@@ -253,6 +253,11 @@ fn same_lines(a: &Inline, b: &Inline, was: &dyn Fn(BoxId) -> u32) -> bool {
     a.text == b.text
         && a.has_content == b.has_content
         && a.same_direction(b)
+        && match (&a.first, &b.first) {
+            (None, None) => true,
+            (Some(a), Some(b)) => was(a.id) == b.id.0 && same_style(&a.style, &b.style),
+            _ => false,
+        }
         && a.items.len() == b.items.len()
         && a.items.iter().zip(&b.items).all(|(a, b)| match (a, b) {
             (Item::Text(a), Item::Text(b)) => {

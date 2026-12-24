@@ -56,6 +56,8 @@ pub struct TextPiece {
     pub tail: Option<Arc<Shaped>>,
     /// From its top.
     pub baseline: f32,
+    /// With the style of `::first-line`.
+    pub first: bool,
 }
 
 impl TextPiece {

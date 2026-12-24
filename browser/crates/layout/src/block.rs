@@ -3,8 +3,8 @@ use crate::{
     Size,
     floats::SharedFloats,
     flow::{
-        BOTTOM, Finished, Flow, Frame, LEFT, Out, Pending, RIGHT, Space, Strut, TOP, across, down,
-        is_rtl, moved,
+        BOTTOM, Finished, Flow, Frame, LEFT, Out, Pending, RIGHT, Space, Strut, TOP, across,
+        clamp_of, down, is_rtl, moved,
     },
     fragment::FragId,
     lines,
@@ -12,8 +12,9 @@ use crate::{
     task::Calls,
     tree::{BoxId, Kind},
 };
-use lb_css::style::{self, Clear, Float, Position, TextAlign};
+use lb_css::style::{self, Clear, Float, Position, TextAlign, TextOverflow};
 use lb_gfx::{Point, Rect};
+use std::{cell::Cell, rc::Rc};
 
 /// A box that starts a formatting context of its own.
 pub async fn layout_root<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) -> Out {
@@ -25,21 +26,48 @@ pub async fn layout_root<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Sp
             .call(crate::columns::layout(e, c.clone(), id, space, width))
             .await;
     }
-    let floats = SharedFloats::default();
-    c.call(layout(
-        e,
-        c.clone(),
-        Block {
-            id,
-            space,
-            width,
-            floats,
-            at: Point::default(),
-            root: true,
-            part: None,
-        },
-    ))
-    .await
+    let whole = |clamp| Block {
+        id,
+        space,
+        width,
+        floats: SharedFloats::default(),
+        at: Point::default(),
+        root: true,
+        part: None,
+        clamp,
+    };
+    let Some((most, mark)) = clamp_of(e.style(id)) else {
+        return c.call(layout(e, c.clone(), whole(None))).await;
+    };
+    // How many there are has to be known before, or the last one could not say that there are more.
+    let all = Rc::new(Clamp::new(usize::MAX, mark));
+    let out = c.call(layout(e, c.clone(), whole(Some(all.clone())))).await;
+    if all.lines.get() <= most {
+        return out;
+    }
+    let some = Rc::new(Clamp::new(most, mark));
+    c.call(layout(e, c.clone(), whole(Some(some)))).await
+}
+
+/// The lines of a box with `line-clamp`, also those of the blocks inside.
+pub struct Clamp {
+    pub most: usize,
+    pub mark: TextOverflow,
+    pub lines: Cell<usize>,
+}
+
+impl Clamp {
+    fn new(most: usize, mark: &TextOverflow) -> Self {
+        Self {
+            most,
+            mark: mark.clone(),
+            lines: Cell::new(0),
+        }
+    }
+    /// Nothing else is seen.
+    pub fn is_over(&self) -> bool {
+        self.lines.get() >= self.most
+    }
 }
 
 pub struct Block {
@@ -53,6 +81,7 @@ pub struct Block {
     pub root: bool,
     /// Only these children, as the content of a column: without its edges, and with what is out of flow still waiting.
     pub part: Option<std::ops::Range<usize>>,
+    pub clamp: Option<Rc<Clamp>>,
 }
 
 /// The moved position of something with `position: relative`.
@@ -193,7 +222,7 @@ pub fn wants_left(e: &Flow, id: BoxId, container: BoxId) -> bool {
 /// A block among the floats of others. If it was already laid out with the same ones around, it is not again.
 async fn shared<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
     let (id, at, width, floats) = (b.id, b.at, b.width, b.floats.clone());
-    if e.is_split(id) {
+    if e.is_split(id) || b.clamp.is_some() {
         return c.call(layout(e, c.clone(), b)).await;
     }
     let key = e.key(id, b.space);
@@ -235,6 +264,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
         at,
         root,
         part,
+        clamp,
     } = b;
     let it = e.get(id);
     let style = &*it.style;
@@ -287,6 +317,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
                         x: at.x + x,
                         y: at.y + y,
                     },
+                    clamp: clamp.clone(),
                 },
             ))
             .await;
@@ -313,6 +344,9 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
         None => &it.children,
     };
     for &child in list {
+        if clamp.as_ref().is_some_and(|c| c.is_over()) {
+            break;
+        }
         let k = e.get(child);
         let s = &*k.style;
         let l = &s.layout;
@@ -448,6 +482,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
                 },
                 root: false,
                 part: None,
+                clamp: clamp.clone(),
             };
             (c.call(shared(e, c.clone(), block)).await, dx)
         };

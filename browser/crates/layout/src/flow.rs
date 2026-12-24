@@ -330,6 +330,7 @@ impl<'a> Flow<'a> {
             || l.contain.layout
             || l.contain.paint
             || l.contain.size
+            || clamp_of(&b.style).is_some()
             || l.columns.count.is_some()
             || l.columns.width.is_some()
             || l.container_type != style::ContainerType::Normal
@@ -598,6 +599,17 @@ pub struct Finished {
     pub frame: Frame,
     pub children: Vec<(FragId, Point)>,
     pub pending: Vec<Pending>,
+}
+
+/// After how many lines it ends, and what is put there.
+pub fn clamp_of(s: &ComputedStyle) -> Option<(usize, &style::TextOverflow)> {
+    let l = &s.layout;
+    match (l.max_lines.lines, l.line_clamp) {
+        (Some(n), _) => Some((n as usize, &l.max_lines.mark)),
+        (_, Some(n)) => Some((n as usize, &style::TextOverflow::Ellipsis)),
+        _ => None,
+    }
+    .filter(|c| c.0 > 0)
 }
 
 pub fn border_widths(s: &ComputedStyle) -> Edges {
