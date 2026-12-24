@@ -82,7 +82,7 @@ jobs:
           pacman -Syyuu --noconfirm --needed base-devel git rust quickshell hyprland sway grim at-spi2-core dbus mesa \
             qt6-5compat qt6-imageformats qt6-multimedia qt6-multimedia-ffmpeg qt6-positioning qt6-svg qt6-translations \
             qt6-wayland kirigami syntax-highlighting ttf-material-symbols-variable adwaita-fonts xkeyboard-config \
-            procps-ng libqalculate imagemagick cliphist networkmanager libnotify libxkbcommon
+            procps-ng libqalculate imagemagick cliphist networkmanager libnotify libxkbcommon wtype pipewire pipewire-audio wireplumber
           # Con privilegios de archivo, sway no arranca en un contenedor
           setcap -r /usr/bin/sway || true
       - uses: actions/checkout@v4

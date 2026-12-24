@@ -27,20 +27,33 @@ pub const COMMANDS: &[Command] = &[Command {
     ..Command::BASE
 }];
 
-pub const RECORDER: &str = "wf-recorder";
+const RECORDER: &str = "wf-recorder";
 
 /// While something is being recorded: what, since when and by which process. `privacy watch` reads it.
 pub fn state_file() -> PathBuf {
     runtime_file("recording")
 }
 
+/// Our recording in progress: its process and what the file says. The file may have been left behind.
+pub fn current() -> Option<(i32, Value)> {
+    let state = read_json(&state_file())?;
+    let pid = i32::try_from(state["pid"].as_i64()?).ok()?;
+    let read = |what: &str| fs::read_to_string(format!("/proc/{pid}/{what}")).unwrap_or_default();
+    // Without arguments it has ended, and only waits for its parent to notice.
+    (read("comm").trim_end() == RECORDER && !read("cmdline").is_empty()).then_some((pid, state))
+}
+
 fn record(a: Args) -> Res<i32> {
     if a.flag("--fullscreen") && a.flag("--region") {
         return Err("--region y --fullscreen no se pueden usar juntas".into());
     }
+    // Whoever started it waits for the file to be complete, and says so.
+    if a.flag("--stop") {
+        current().into_iter().for_each(|(p, _)| signal(p, libc::SIGTERM));
+        return Ok(0);
+    }
     let running = pids_of(RECORDER);
-    if !running.is_empty() || a.flag("--stop") {
-        // Whoever started it waits for the file to be complete, and says so.
+    if !running.is_empty() {
         running.into_iter().for_each(|p| signal(p, libc::SIGTERM));
         return Ok(0);
     }

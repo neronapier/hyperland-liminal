@@ -30,7 +30,7 @@ GridLayout {
     readonly property real spare: root.room - recordingLength - usesLength - 4
     // On small screens, with both notices at once
     readonly property bool tight: spare < 0
-    readonly property bool withName: !root.vertical && Privacy.programs.length > 0 && spare >= nameWidth + 5
+    readonly property bool withName: !root.vertical && usesArea.programs.length > 0 && spare >= nameWidth + 5
     readonly property bool withStop: !root.vertical && spare - (Privacy.programs.length > 0 ? nameWidth + 5 : 0) >= stopText.implicitWidth + 6
 
     columns: root.vertical ? 1 : -1

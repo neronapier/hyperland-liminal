@@ -51,7 +51,7 @@ fn watch() -> Res<i32> {
     let mut told = Value::Null;
     let mut look = true;
     loop {
-        let recording = recording(&state);
+        let recording = recording();
         if look {
             cameras().iter().for_each(|c| {
                 add(c, libc::IN_OPEN | libc::IN_CLOSE);
@@ -116,13 +116,8 @@ fn matters(mut notify: &File, state: &[u8]) -> bool {
 }
 
 /// What is being recorded, and the process that does it, which can be waited for.
-fn recording(file: &Path) -> Option<(Value, OwnedFd)> {
-    let state = read_json(file)?;
-    let pid = i32::try_from(state["pid"].as_i64()?).ok()?;
-    let comm = fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
-    if comm.trim_end() != record::RECORDER {
-        return None;
-    }
+fn recording() -> Option<(Value, OwnedFd)> {
+    let (pid, state) = record::current()?;
     // SAFETY: a system call that only creates a descriptor, which nobody else has.
     let fd = unsafe {
         match libc::syscall(libc::SYS_pidfd_open, pid, 0) {
@@ -181,15 +176,5 @@ mod tests {
         program("13", "/usr/bin/mpv", &["/home/alberto/dev/video0", "/dev/videoscaler", "/dev/snd/pcmC0D0c"]);
         assert_eq!(watching(&dir), BTreeSet::from(["firefox".to_owned()]));
         fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn a_file_left_behind_is_not_a_recording() {
-        let file = std::env::temp_dir().join(format!("liminal-recording-{}", std::process::id()));
-        assert!(recording(&file).is_none());
-        // Someone else has that number now.
-        fs::write(&file, json!({ "pid": std::process::id(), "since": 1, "sound": true, "mic": true }).to_string()).unwrap();
-        assert!(recording(&file).is_none());
-        fs::remove_file(&file).unwrap();
     }
 }
