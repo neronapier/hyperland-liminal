@@ -76,6 +76,8 @@ t('switch',()=>{const f=x=>{switch(x){case 1:return 'a';case 'uno':return 'b';ca
 t('switchfall',()=>{let l=[];for(const x of [3,1,9]){switch(x){case 1:l.push(1);default:l.push('d');case 2:l.push(2);break;case 3:l.push(3)}}return l},[3,1,'d',2,'d',2]);
 t('literals',()=>{const f=x=>[x===0?1:0,x!==null?1:0,x==null?1:0,x===undefined?1:0,x==='ab'?1:0,x===1.5?1:0].join('');return [-0,null,undefined,'a'+'b'.slice(0),3/2].map(f)},['110000','001000','011100','010010','010001']);
 t('looseret',()=>{let n=0;const f=x=>{x&&(n+=x);x||n++;x?n+=2:n--;return x,n};return [f(1),f(0),(()=>{for(let i=0;;i++){if(i>3)return i}})()]},[3,3,4]);
+t('proxyshape',()=>{const l=[],s=o=>{o.x=1},g=o=>o.y,n=()=>Object.create(null);s(n());s(n());g(n());g(n());const p=new Proxy({},{set(t,k){l.push(k);return true},get(){return 7}});s(p);l.push(g(p));return l},['x',7]);
+t('memory',()=>{class A{get g(){return 1}}class B extends A{}const l=[],r=o=>o.v,k='v';const a=new B,b={v:2},c=Object.create(b);l.push(r(a),a[k],r(c),c[k]);A.prototype.v=5;l.push(r(a),a[k]);b.v=3;l.push(r(c));delete b.v;l.push(r(c),c[k]);c.v=9;l.push(r(c),c[k]);return l},[undefined,undefined,2,2,5,5,3,undefined,undefined,9,9]);
 t('using',()=>{let l=[];{using a={[Symbol.dispose](){l.push('a')}},b={[Symbol.dispose](){l.push('b')}};l.push('in')}return l},['in','b','a']);
 var log=[];
 Promise.resolve(1).then(v=>{log.push('t'+v);throw 2}).catch(e=>log.push('c'+e)).finally(()=>log.push('f'));

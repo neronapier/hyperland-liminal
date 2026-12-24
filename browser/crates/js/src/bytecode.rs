@@ -806,6 +806,8 @@ pub struct Code {
 /// A function of the source. Its code is made the first time it is called.
 pub struct FuncProto {
     pub info: Rc<FuncInfo>,
+    /// An async function that is not a generator: calling it makes a promise.
+    pub is_async: bool,
     pub code: OnceCell<Rc<Code>>,
 }
 impl std::ops::Deref for FuncProto {
@@ -820,8 +822,6 @@ pub struct FuncInfo {
     pub index: u32,
     pub name: Option<Str>,
     pub module: Option<u32>,
-    /// An async function that is not a generator: calling it makes a promise.
-    pub is_async: bool,
     pub mark: Cell<u32>,
 }
 impl FuncInfo {

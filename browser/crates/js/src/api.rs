@@ -107,6 +107,7 @@ impl Engine {
                 joining: vec![],
                 sources: 0,
                 gc_epoch: 0,
+                memo: vec![crate::object::Memo::NONE; crate::object::Memo::COUNT],
                 async_order: 0,
                 time_zone: None,
                 locale: config.locale,

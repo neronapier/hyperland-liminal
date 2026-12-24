@@ -23,6 +23,35 @@ enum Own {
 
 const MAX_SHARED: u32 = 128;
 
+const ABSENT: u32 = u32::MAX;
+/// One entry of the memory of lookups that all the accesses share.
+#[derive(Clone, Copy)]
+pub(crate) struct Memo {
+    shape: Option<ShapeId>,
+    key: PropKey,
+    holder: Option<Object>,
+    slot: u32,
+    epoch: u32,
+}
+impl Memo {
+    pub const NONE: Memo = Memo {
+        shape: None,
+        key: PropKey::Index(0),
+        holder: None,
+        slot: 0,
+        epoch: 0,
+    };
+    pub const COUNT: usize = 1024;
+    fn at(shape: ShapeId, key: PropKey) -> usize {
+        let k = match key {
+            PropKey::Str(s) => s.index(),
+            PropKey::Sym(s) => s.index(),
+            PropKey::Index(i) => i as usize,
+        };
+        (shape.index() ^ k.wrapping_mul(7)) % Memo::COUNT
+    }
+}
+
 impl Cx {
     pub(crate) fn proto_of(&self, o: Object) -> Option<Object> {
         self.heap.shapes[self.o(o).shape].proto
@@ -1041,8 +1070,11 @@ impl Cx {
     }
     pub(crate) fn get_from(&mut self, o: Object, key: PropKey, receiver: Value) -> JsResult {
         let mut cur = o;
+        // Only what is ordinary up to where it is found can be remembered.
+        let mut plain = false;
         loop {
             if self.has_flag(cur, EXOTIC) {
+                plain = false;
                 if let Kind::Proxy(p) = self.kind(cur) {
                     let inner = p.inner;
                     return self.proxy_get(inner, key, receiver);
@@ -1063,10 +1095,20 @@ impl Cx {
                     }
                     _ => {}
                 }
+            } else if cur == o {
+                if let Some(v) = self.remembered(o, key) {
+                    return Ok(v);
+                }
+                plain = true;
             }
             if let Some((l, _)) = self.find(cur, key) {
                 let v = self.load(cur, l);
-                let Some(p) = v.as_pair() else { return Ok(v) };
+                let Some(p) = v.as_pair() else {
+                    if let (Loc::Slot(slot), true) = (l, plain) {
+                        self.remember(o, key, cur, slot);
+                    }
+                    return Ok(v);
+                };
                 let g = self.heap.pairs[p].0;
                 return if g.is_undefined() {
                     Ok(g)
@@ -1076,9 +1118,48 @@ impl Cx {
             }
             match self.proto_of(cur) {
                 Some(p) => cur = p,
-                None => return Ok(Value::UNDEFINED),
+                None => {
+                    if plain {
+                        self.remember(o, key, o, ABSENT);
+                    }
+                    return Ok(Value::UNDEFINED);
+                }
             }
         }
+    }
+    /// What a property of an ordinary object was the last time that somebody looked in one with its shape.
+    #[inline]
+    pub(crate) fn remembered(&self, o: Object, key: PropKey) -> Option<Value> {
+        let c = self.o(o);
+        let m = &self.memo[Memo::at(c.shape, key)];
+        if m.shape != Some(c.shape) || m.key != key || m.epoch != self.heap.epoch {
+            return None;
+        }
+        if m.slot == ABSENT {
+            return Some(Value::UNDEFINED);
+        }
+        let v = match m.holder {
+            Some(h) => self.o(h).slots.get(m.slot as usize),
+            None => c.slots.get(m.slot as usize),
+        }?;
+        (*v != Value::LAZY && v.as_pair().is_none()).then_some(*v)
+    }
+    pub(crate) fn remember(&mut self, o: Object, key: PropKey, holder: Object, slot: u32) {
+        if let PropKey::Index(_) = key {
+            return;
+        }
+        if slot == ABSENT && matches!(self.kind(o), Kind::Array(_)) {
+            return;
+        }
+        let shape = self.o(o).shape;
+        self.heap.shapes[shape].cached = true;
+        self.memo[Memo::at(shape, key)] = Memo {
+            shape: Some(shape),
+            key,
+            holder: (holder != o).then_some(holder),
+            slot,
+            epoch: self.heap.epoch,
+        };
     }
     fn proxy_get(
         &mut self,

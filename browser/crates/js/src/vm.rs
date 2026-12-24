@@ -1893,7 +1893,7 @@ impl Cx {
                 None => false,
             },
             Some(next) => {
-                if i.epoch != self.heap.epoch || c.flags & (IS_PROTO | EXTENSIBLE) != EXTENSIBLE {
+                if i.epoch != self.heap.epoch || c.flags & (IS_PROTO | EXTENSIBLE | EXOTIC) != EXTENSIBLE {
                     return false;
                 }
                 c.shape = next;
@@ -1932,6 +1932,12 @@ impl Cx {
                 return Ok(v);
             }
         }
+        if x.is_object()
+            && !self.has_flag(o, EXOTIC)
+            && let Some(v) = self.remembered(o, key)
+        {
+            return Ok(v);
+        }
         let numeric = matches!(self.kind(o), Kind::Typed(_)) && self.typed_key(key).is_some();
         let mut cur = o;
         while self.cacheable(cur) && !numeric {
@@ -1950,6 +1956,9 @@ impl Cx {
                     i.epoch = self.heap.epoch;
                     i.next = None;
                     ic.set(i);
+                    if x.is_object() && !self.has_flag(o, EXOTIC) {
+                        self.remember(o, key, cur, slot);
+                    }
                 }
                 let Some(p) = v.as_pair() else { return Ok(v) };
                 let g = self.heap.pairs[p].0;
@@ -1961,7 +1970,7 @@ impl Cx {
             }
             match self.proto_of(cur) {
                 Some(p) => cur = p,
-                None => return Ok(Value::UNDEFINED),
+                None => break,
             }
         }
         self.get_from(o, key, x)

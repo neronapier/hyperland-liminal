@@ -500,13 +500,13 @@ impl Compiler<'_> {
         let name = f.name.or(name);
         let is_async = f.is_async && !f.generator;
         self.funcs.push(Rc::new(FuncProto {
+            is_async,
             code: OnceCell::new(),
             info: Rc::new(FuncInfo {
                 ast: self.ast.clone(),
                 index: i,
                 name,
                 module: self.module,
-                is_async,
                 mark: Cell::new(0),
             }),
         }));
@@ -1571,7 +1571,10 @@ impl Compiler<'_> {
         self.deep()?;
         let m = self.top;
         if let Node::Binary(op, a, b) = *self.node(n)
-            && matches!(op, BinOp::StrictEq | BinOp::StrictNe | BinOp::Eq | BinOp::Ne)
+            && matches!(
+                op,
+                BinOp::StrictEq | BinOp::StrictNe | BinOp::Eq | BinOp::Ne
+            )
             && !self.wide
             && self.cond_literal(n, op, a, b, want, l)?
         {
@@ -2518,7 +2521,11 @@ impl Compiler<'_> {
                     self.emit(Op::SetHome { f, home: ctor });
                     self.mov(this, ctor);
                     self.emit(Op::Call {
- plain: false, f, n: 0, to: f });
+                        plain: false,
+                        f,
+                        n: 0,
+                        to: f,
+                    });
                     if mem.kind == MemberKind::Field {
                         let body = self.field_body(v);
                         if self.is_anonymous(body) {
@@ -2670,7 +2677,11 @@ impl Compiler<'_> {
         self.mov(this, it);
         self.mov(arg, got);
         self.emit(Op::Call {
- plain: false, f, n: 1, to: res });
+            plain: false,
+            f,
+            n: 1,
+            to: res,
+        });
         if is_async {
             self.emit(Op::Await { to: res, a: res });
         }
@@ -2701,7 +2712,11 @@ impl Compiler<'_> {
         self.mov(this, it);
         self.mov(arg, got);
         self.emit(Op::Call {
- plain: false, f, n: 1, to: res });
+            plain: false,
+            f,
+            n: 1,
+            to: res,
+        });
         if is_async {
             self.emit(Op::Await { to: res, a: res });
         }
@@ -2743,7 +2758,11 @@ impl Compiler<'_> {
         self.emit(Op::Undef { to: it });
         self.jump(skip, Op::JumpUndef { a: f, to: 0 });
         self.emit(Op::Call {
- plain: false, f, n: 0, to: f });
+            plain: false,
+            f,
+            n: 0,
+            to: f,
+        });
         self.emit(Op::Await { to: f, a: f });
         if check {
             self.emit(Op::CheckIterResult { a: f });

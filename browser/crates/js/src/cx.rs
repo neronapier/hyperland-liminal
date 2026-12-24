@@ -176,6 +176,7 @@ pub struct Cx {
     pub(crate) regexps: FxMap<u64, (Text, Text, Rc<crate::regexp::Program>)>,
     pub(crate) sources: u32,
     pub(crate) gc_epoch: u32,
+    pub(crate) memo: Vec<crate::object::Memo>,
     pub(crate) async_order: u64,
     pub(crate) locale: String,
     pub(crate) time_zone: Option<Rc<crate::builtins::date::TimeZone>>,
