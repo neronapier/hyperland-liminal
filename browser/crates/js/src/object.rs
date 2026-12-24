@@ -252,9 +252,9 @@ impl Cx {
     #[inline]
     pub(crate) fn push_slot(&mut self, o: Object, v: Value) {
         let c = self.om(o);
-        let cap = c.slots.capacity();
+        let cap = c.slots.outside();
         c.slots.push(v);
-        let grown = c.slots.capacity() - cap;
+        let grown = c.slots.outside() - cap;
         self.heap.bytes += grown * 8;
     }
     fn set_attrs(&mut self, o: Object, l: Loc, attrs: u8) {

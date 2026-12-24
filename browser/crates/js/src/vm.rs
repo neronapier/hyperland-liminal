@@ -8,6 +8,7 @@ use crate::cx::*;
 use crate::heap::*;
 use crate::kinds::*;
 use crate::object::Loc;
+use crate::small::Slots;
 use crate::value::*;
 use std::cell::Cell;
 use std::cmp::Ordering;
@@ -395,8 +396,8 @@ impl Cx {
         let o = self.alloc_obj(shape, Kind::Ordinary, 0);
         let room = self.frames.last().map_or(0, |f| f.code.made.get()) as usize;
         if room > 0 {
-            self.heap.bytes += room * 8;
-            self.om(o).slots.reserve_exact(room);
+            self.om(o).slots.make_room(room);
+            self.heap.bytes += self.o(o).slots.outside() * 8;
         }
         self.root(o);
         if self.has_fields(f) {
@@ -479,8 +480,9 @@ impl Cx {
         };
         let o = self.alloc_obj(shape, Kind::Closure(Box::new(c)), flags);
         self.heap.bytes += 24;
-        let mut slots = Vec::with_capacity(3);
-        slots.extend([Value::int(len as i32), name.into()]);
+        let mut slots = Slots::new();
+        slots.push(Value::int(len as i32));
+        slots.push(name.into());
         if plain || generator {
             slots.push(Value::LAZY);
         }
@@ -1410,12 +1412,10 @@ impl Cx {
             Op::GetImport { to, i } => r!(to) = self.get_import(code.module, i)?,
             Op::PushEnv { info } => {
                 let info = code.infos[info as usize].clone();
-                let vals = info
-                    .names
-                    .iter()
-                    .map(|n| first_value(n.1))
-                    .collect::<Vec<_>>();
-                self.heap.bytes += 64 + vals.len() * 8;
+                let mut vals = Slots::new();
+                vals.make_room(info.names.len());
+                info.names.iter().for_each(|n| vals.push(first_value(n.1)));
+                self.heap.bytes += 72 + vals.outside() * 8;
                 let f = self.frames.len() - 1;
                 let parent = self.frames[f].env;
                 let e = self.heap.envs.alloc(Env {
@@ -1442,7 +1442,7 @@ impl Cx {
                         obj: e.obj,
                         live: true,
                     };
-                    self.heap.bytes += 64 + copy.vals.len() * 8;
+                    self.heap.bytes += 72 + copy.vals.outside() * 8;
                     self.frames[f].env = Some(self.heap.envs.alloc(copy));
                 }
             }
@@ -1452,7 +1452,7 @@ impl Cx {
                 let parent = self.frames[f].env;
                 let e = Env {
                     parent,
-                    vals: vec![],
+                    vals: Slots::new(),
                     info: None,
                     obj: Some(o),
                     live: true,
@@ -1509,8 +1509,8 @@ impl Cx {
                 let shape = self.r().shapes[0];
                 let o = self.alloc_obj(shape, Kind::Ordinary, 0);
                 if room > 0 {
-                    self.heap.bytes += room as usize * 8;
-                    self.om(o).slots.reserve_exact(room as usize);
+                    self.om(o).slots.make_room(room as usize);
+                    self.heap.bytes += self.o(o).slots.outside() * 8;
                 }
                 r!(to) = o.into();
             }
@@ -2673,7 +2673,7 @@ impl Cx {
         };
         let o = self.alloc_obj(s, Kind::Closure(Box::new(c)), CALLABLE | CONSTRUCTOR);
         self.root(o);
-        self.om(o).slots = vec![Value::int(len as i32), name.into(), proto.into()];
+        self.om(o).slots = [Value::int(len as i32), name.into(), proto.into()][..].into();
         self.put_raw(proto, PropKey::Str(atom::constructor), o.into(), WC);
         Ok((o, proto))
     }

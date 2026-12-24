@@ -6,6 +6,7 @@
 use crate::atoms::{atom, sym};
 use crate::kinds::Kind;
 use crate::text::{Builder, Text};
+use crate::small::Slots;
 use crate::value::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
@@ -157,7 +158,7 @@ impl Cell for StrCell {
     }
     fn extra(&self) -> usize {
         match &self.data {
-            StrData::Flat(Text::L(s)) => s.len() + 16,
+            StrData::Flat(Text::L(s)) => s.outside(),
             StrData::Flat(Text::U(s)) => s.len() * 2 + 16,
             _ => 0,
         }
@@ -208,7 +209,7 @@ pub enum Elems {
 pub struct ObjCell {
     pub shape: ShapeId,
     pub flags: u16,
-    pub slots: Vec<Value>,
+    pub slots: Slots,
     pub elems: Elems,
     pub kind: Kind,
 }
@@ -232,7 +233,7 @@ impl Cell for ObjCell {
         ObjCell {
             shape: ShapeId::from_index(1),
             flags: 0,
-            slots: vec![],
+            slots: Slots::new(),
             elems: Elems::Dense(vec![]),
             kind: Kind::Vacant,
         }
@@ -245,7 +246,7 @@ impl Cell for ObjCell {
             Elems::Dense(v) => v.capacity() * 8,
             Elems::Sparse(m) => m.len() * 28,
         };
-        self.slots.capacity() * 8 + elems + self.kind.heap_size()
+        self.slots.outside() * 8 + elems + self.kind.heap_size()
     }
 }
 
@@ -342,7 +343,7 @@ pub struct ScopeInfo {
 }
 pub struct Env {
     pub parent: Option<EnvId>,
-    pub vals: Vec<Value>,
+    pub vals: Slots,
     pub info: Option<Rc<ScopeInfo>>,
     /// The object of a `with`, or what `eval` has declared in a function.
     pub obj: Option<Object>,
@@ -352,7 +353,7 @@ impl Cell for Env {
     fn vacant() -> Self {
         Env {
             parent: None,
-            vals: vec![],
+            vals: Slots::new(),
             info: None,
             obj: None,
             live: false,
@@ -362,7 +363,7 @@ impl Cell for Env {
         !self.live
     }
     fn extra(&self) -> usize {
-        self.vals.capacity() * 8
+        self.vals.outside() * 8
     }
 }
 /// Getter and setter.
@@ -501,7 +502,7 @@ impl Heap {
     }
     pub fn alloc_text(&mut self, t: Text) -> Str {
         let len = t.len() as u32;
-        self.bytes += 48 + len as usize;
+        self.bytes += 40 + if len > 22 { len as usize + 16 } else { 0 };
         self.strs.alloc(StrCell {
             wide: matches!(t, Text::U(_)),
             data: StrData::Flat(t),

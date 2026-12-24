@@ -4,6 +4,7 @@ use crate::atoms::atom;
 use crate::heap::*;
 use crate::kinds::*;
 use crate::text::Text;
+use crate::small::Slots;
 use crate::value::*;
 use crate::vm::Frame;
 use std::cell::RefCell;
@@ -327,11 +328,11 @@ impl Cx {
 
     // --- Objects.
     pub(crate) fn alloc_obj(&mut self, shape: ShapeId, kind: Kind, flags: u16) -> Object {
-        self.heap.bytes += 96 + kind.heap_size();
+        self.heap.bytes += std::mem::size_of::<ObjCell>() + kind.heap_size();
         self.heap.objs.alloc(ObjCell {
             shape,
             flags: flags | EXTENSIBLE,
-            slots: Vec::new(),
+            slots: Slots::new(),
             elems: Elems::Dense(Vec::new()),
             kind,
         })
@@ -366,7 +367,7 @@ impl Cx {
     pub(crate) fn iter_result(&mut self, value: Value, done: bool) -> Value {
         let shape = self.r().shapes[4];
         let o = self.alloc_obj(shape, Kind::Ordinary, 0);
-        self.om(o).slots = vec![value, Value::bool(done)];
+        self.om(o).slots = [value, Value::bool(done)][..].into();
         self.root(o);
         o.into()
     }
@@ -382,7 +383,7 @@ impl Cx {
         shape = self.heap.extend_shape(shape, PropKey::Str(atom::length), C);
         shape = self.heap.extend_shape(shape, PropKey::Str(atom::name), C);
         let o = self.alloc_obj(shape, Kind::Native(Box::new(n)), CALLABLE | flags);
-        self.om(o).slots = vec![Value::from(len), name];
+        self.om(o).slots = [Value::from(len), name][..].into();
         self.root(o);
         o
     }

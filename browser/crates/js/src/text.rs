@@ -1,10 +1,11 @@
 //! The text of strings: Latin-1 when every unit fits, UTF-16 otherwise. Never the other way round, so two
 //! texts of different width are always different.
+use crate::small::Bytes;
 use std::rc::Rc;
 
 #[derive(Clone, Debug)]
 pub enum Text {
-    L(Rc<[u8]>),
+    L(Bytes),
     U(Rc<[u16]>),
 }
 
@@ -242,7 +243,7 @@ pub(crate) fn push_code_point(out: &mut Vec<u16>, c: u32) {
 impl PartialEq for Text {
     fn eq(&self, o: &Text) -> bool {
         match (self, o) {
-            (Text::L(a), Text::L(b)) => a == b,
+            (Text::L(a), Text::L(b)) => a[..] == b[..],
             (Text::U(a), Text::U(b)) => a == b,
             _ => false,
         }
