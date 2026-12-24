@@ -18,6 +18,7 @@ pub struct World {
     pub state: RefCell<State>,
     pub js: RefCell<Option<(Engine, RealmId)>>,
     pub web: web::Web,
+    pub loader: RefCell<crate::load::Loader>,
     pub activated: Cell<Option<Instant>>,
 }
 
@@ -33,6 +34,7 @@ impl World {
             state: RefCell::new(state),
             js: RefCell::new(None),
             web: web::Web::default(),
+            loader: RefCell::default(),
             activated: Cell::new(None),
         })
     }

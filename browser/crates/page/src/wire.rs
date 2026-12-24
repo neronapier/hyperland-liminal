@@ -1,8 +1,8 @@
 //! How messages become bytes. What comes from a page may have been written by someone who took over its process, so
 //! reading checks everything and never asks for more memory than what has arrived.
 use lb_net::{
-    Blocked, CacheMode, CertificateProblem, Credentials, Destination, Error, Head, Headers, Mode, Redirect,
-    ReferrerPolicy, Security, Tainting, Url,
+    Blocked, CacheMode, CertificateProblem, Credentials, Destination, Error, Head, Headers, Mode,
+    Redirect, ReferrerPolicy, Security, Tainting, Url,
 };
 use std::sync::Arc;
 

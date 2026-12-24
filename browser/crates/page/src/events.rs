@@ -28,16 +28,50 @@ pub enum Detail {
     Mouse(Mouse),
     /// The same, with what a pointer adds.
     Pointer(Mouse),
-    Wheel { mouse: Mouse, dx: f32, dy: f32 },
-    Key { key: String, code: String, repeat: bool, mods: Mods },
-    Input { data: Option<String>, kind: &'static str },
-    Focus { related: Option<NodeId> },
-    Submit { submitter: Option<NodeId> },
-    Progress { loaded: f64, total: f64 },
-    PopState { state: Option<String> },
-    HashChange { old: String, new: String },
-    Storage { key: Option<String>, old: Option<String>, new: Option<String>, url: String },
-    Error { message: String, file: String, line: u32, column: u32 },
+    Wheel {
+        mouse: Mouse,
+        dx: f32,
+        dy: f32,
+    },
+    Key {
+        key: String,
+        code: String,
+        repeat: bool,
+        mods: Mods,
+    },
+    Input {
+        data: Option<String>,
+        kind: &'static str,
+    },
+    Focus {
+        related: Option<NodeId>,
+    },
+    Submit {
+        submitter: Option<NodeId>,
+    },
+    Progress {
+        loaded: f64,
+        total: f64,
+    },
+    PopState {
+        state: Option<String>,
+    },
+    HashChange {
+        old: String,
+        new: String,
+    },
+    Storage {
+        key: Option<String>,
+        old: Option<String>,
+        new: Option<String>,
+        url: String,
+    },
+    Error {
+        message: String,
+        file: String,
+        line: u32,
+        column: u32,
+    },
 }
 
 #[derive(Clone, Debug)]

@@ -1,11 +1,19 @@
 //! Drawing by hand what is not a page: the list of a `<select>`, and all of the window.
-use lb_gfx::{Color, Corners, DisplayList, Glyph, Item, Line, Paint, Path, Point, Rect, Sampling, Segment, Transform};
+use lb_gfx::{
+    Color, Corners, DisplayList, Glyph, Item, Line, Paint, Path, Point, Rect, Sampling, Segment,
+    Transform,
+};
 use lb_text::{Family, Fonts, Generic, Query};
 use std::sync::Arc;
 
 pub fn rgb(hex: u32) -> Color {
     let c = |s: u32| ((hex >> s) & 255) as f32 / 255.0;
-    Color { r: c(16), g: c(8), b: c(0), a: 1.0 }
+    Color {
+        r: c(16),
+        g: c(8),
+        b: c(0),
+        a: 1.0,
+    }
 }
 
 pub fn alpha(c: Color, a: f32) -> Color {
@@ -14,11 +22,21 @@ pub fn alpha(c: Color, a: f32) -> Color {
 
 pub fn mix(a: Color, b: Color, t: f32) -> Color {
     let m = |x: f32, y: f32| x + (y - x) * t;
-    Color { r: m(a.r, b.r), g: m(a.g, b.g), b: m(a.b, b.b), a: m(a.a, b.a) }
+    Color {
+        r: m(a.r, b.r),
+        g: m(a.g, b.g),
+        b: m(a.b, b.b),
+        a: m(a.a, b.a),
+    }
 }
 
 pub fn rect(x: f32, y: f32, width: f32, height: f32) -> Rect {
-    Rect { x, y, width, height }
+    Rect {
+        x,
+        y,
+        width,
+        height,
+    }
 }
 
 pub fn contains(r: Rect, p: Point) -> bool {
@@ -48,17 +66,30 @@ impl Canvas {
         Self {
             list: DisplayList::default(),
             fonts: fonts.clone(),
-            family: vec![Family::Name(family.into()), Family::Generic(Generic::SystemUi), Family::Generic(Generic::SansSerif)],
+            family: vec![
+                Family::Name(family.into()),
+                Family::Generic(Generic::SystemUi),
+                Family::Generic(Generic::SansSerif),
+            ],
         }
     }
 
     pub fn query(&self, size: f32, weight: f32) -> Query {
-        Query { families: self.family.clone(), size, weight, ..Query::default() }
+        Query {
+            families: self.family.clone(),
+            size,
+            weight,
+            ..Query::default()
+        }
     }
 
     pub fn fill(&mut self, r: Rect, radius: f32, color: Color) {
         if color.a > 0.0 && r.width > 0.0 && r.height > 0.0 {
-            self.list.items.push(Item::Fill { rect: r, corners: round(radius), paint: Paint::Solid(color) });
+            self.list.items.push(Item::Fill {
+                rect: r,
+                corners: round(radius),
+                paint: Paint::Solid(color),
+            });
         }
     }
 
@@ -85,7 +116,10 @@ impl Canvas {
     }
 
     pub fn clip(&mut self, r: Rect, radius: f32) {
-        self.list.items.push(Item::PushClip { rect: r, corners: round(radius) });
+        self.list.items.push(Item::PushClip {
+            rect: r,
+            corners: round(radius),
+        });
     }
 
     pub fn layer(&mut self, opacity: f32, transform: Transform) {
@@ -115,7 +149,15 @@ impl Canvas {
     }
 
     /// Text in one line, centered from top to bottom in `r`. What does not fit ends in an ellipsis.
-    pub fn text(&mut self, text: &str, r: Rect, size: f32, weight: f32, color: Color, align: Align) -> f32 {
+    pub fn text(
+        &mut self,
+        text: &str,
+        r: Rect,
+        size: f32,
+        weight: f32,
+        color: Color,
+        align: Align,
+    ) -> f32 {
         let font = self.fonts.select(&self.query(size, weight));
         let mut width = font.width(text);
         let mut cut = None;
@@ -146,12 +188,28 @@ impl Canvas {
         };
         let m = font.metrics();
         let y = r.y + (r.height + m.cap_height) / 2.0;
-        self.glyphs(&font, cut.as_deref().unwrap_or(text), Point { x: x.round(), y: y.round() }, size, color);
+        self.glyphs(
+            &font,
+            cut.as_deref().unwrap_or(text),
+            Point {
+                x: x.round(),
+                y: y.round(),
+            },
+            size,
+            color,
+        );
         width
     }
 
     /// `at` is on the baseline.
-    pub fn glyphs(&mut self, font: &lb_text::Selection, text: &str, at: Point, size: f32, color: Color) {
+    pub fn glyphs(
+        &mut self,
+        font: &lb_text::Selection,
+        text: &str,
+        at: Point,
+        size: f32,
+        color: Color,
+    ) {
         let shaped = font.shape(text, false);
         let mut x = at.x;
         for run in &shaped.runs {
@@ -159,17 +217,32 @@ impl Canvas {
                 .glyphs
                 .iter()
                 .map(|g| {
-                    let glyph = Glyph { id: g.id, at: Point { x: x + g.x, y: at.y + g.y } };
+                    let glyph = Glyph {
+                        id: g.id,
+                        at: Point {
+                            x: x + g.offset.0,
+                            y: at.y + g.offset.1,
+                        },
+                    };
                     x += g.advance;
                     glyph
                 })
                 .collect();
-            self.list.items.push(Item::Glyphs { face: run.font(), size, color, glyphs });
+            self.list.items.push(Item::Glyphs {
+                face: run.font(),
+                size,
+                paint: Paint::Solid(color),
+                glyphs,
+            });
         }
     }
 
     pub fn path(&mut self, path: Path, color: Color) {
-        self.list.items.push(Item::Path { path: Arc::new(path), paint: Paint::Solid(color), even_odd: false });
+        self.list.items.push(Item::Path {
+            path: Arc::new(path),
+            paint: Paint::Solid(color),
+            even_odd: false,
+        });
     }
 }
 
@@ -184,7 +257,10 @@ pub fn stroke_path(points: &[Point], width: f32, closed: bool) -> Path {
         let (dx, dy) = (b.x - a.x, b.y - a.y);
         let len = (dx * dx + dy * dy).sqrt().max(0.001);
         let (nx, ny) = (-dy / len * h, dx / len * h);
-        let p = |p: Point, x: f32, y: f32| Point { x: p.x + x, y: p.y + y };
+        let p = |p: Point, x: f32, y: f32| Point {
+            x: p.x + x,
+            y: p.y + y,
+        };
         out.segments.extend([
             Segment::Move(p(a, nx, ny)),
             Segment::Line(p(a, -nx, -ny)),
@@ -202,7 +278,10 @@ pub fn stroke_path(points: &[Point], width: f32, closed: bool) -> Path {
 pub fn circle(path: &mut Path, c: Point, r: f32) {
     // In the same direction as the lines, so that they add up instead of making holes.
     const K: f32 = 0.552_284_8;
-    let p = |x: f32, y: f32| Point { x: c.x + x * r, y: c.y + y * r };
+    let p = |x: f32, y: f32| Point {
+        x: c.x + x * r,
+        y: c.y + y * r,
+    };
     path.segments.extend([
         Segment::Move(p(1.0, 0.0)),
         Segment::Cubic(p(1.0, -K), p(K, -1.0), p(0.0, -1.0)),

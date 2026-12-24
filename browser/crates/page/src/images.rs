@@ -27,7 +27,9 @@ fn looks_like_svg(data: &[u8]) -> bool {
 }
 
 pub fn pixels(data: &[u8]) -> Option<Image> {
-    let mut reader = ImageReader::new(Cursor::new(data)).with_guessed_format().ok()?;
+    let mut reader = ImageReader::new(Cursor::new(data))
+        .with_guessed_format()
+        .ok()?;
     let mut limits = Limits::default();
     limits.max_image_width = Some(MAX_SIDE);
     limits.max_image_height = Some(MAX_SIDE);
@@ -80,7 +82,11 @@ pub fn choose(
             Some(1.0)
         } else if let Some(x) = d.strip_suffix('x') {
             number(x)
-        } else if let Some(w) = d.split_ascii_whitespace().next().and_then(|d| d.strip_suffix('w')) {
+        } else if let Some(w) = d
+            .split_ascii_whitespace()
+            .next()
+            .and_then(|d| d.strip_suffix('w'))
+        {
             number(w).map(|w| w / source_size(sizes, viewport))
         } else {
             None
@@ -96,7 +102,9 @@ pub fn choose(
         all.push((s.into(), 1.0));
     }
     if all.is_empty() {
-        return src.filter(|s| !s.trim().is_empty()).map(|s| (s.into(), 1.0));
+        return src
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| (s.into(), 1.0));
     }
     all.sort_by(|a, b| a.1.total_cmp(&b.1));
     let enough = all.iter().position(|a| a.1 >= scale * 0.95);
@@ -147,14 +155,23 @@ mod tests {
     #[test]
     fn choosing() {
         let c = |set: &str, sizes, src, w, s| choose(set, sizes, src, w, s).map(|(u, _)| u);
-        assert_eq!(c("a.png 1x, b.png 2x", None, None, 800.0, 2.0).as_deref(), Some("b.png"));
-        assert_eq!(c("b.png 2x", None, Some("a.png"), 800.0, 1.0).as_deref(), Some("a.png"));
+        assert_eq!(
+            c("a.png 1x, b.png 2x", None, None, 800.0, 2.0).as_deref(),
+            Some("b.png")
+        );
+        assert_eq!(
+            c("b.png 2x", None, Some("a.png"), 800.0, 1.0).as_deref(),
+            Some("a.png")
+        );
         let set = "a.png 400w, b.png 800w, c.png 1600w";
         assert_eq!(c(set, None, None, 700.0, 1.0).as_deref(), Some("b.png"));
         let sizes = Some("(max-width: 900px) 50vw, 200px");
         assert_eq!(c(set, sizes, None, 700.0, 1.0).as_deref(), Some("a.png"));
         assert_eq!(c("", None, Some("x"), 1.0, 1.0).as_deref(), Some("x"));
-        assert_eq!(c("data:image/png;base64,AA 1x", None, None, 1.0, 1.0).as_deref(), Some("data:image/png;base64,AA"));
+        assert_eq!(
+            c("data:image/png;base64,AA 1x", None, None, 1.0, 1.0).as_deref(),
+            Some("data:image/png;base64,AA")
+        );
         assert_eq!(c("", None, Some(" "), 1.0, 1.0), None);
     }
 

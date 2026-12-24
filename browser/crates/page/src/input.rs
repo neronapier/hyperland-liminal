@@ -42,9 +42,9 @@ impl State {
     }
 
     pub fn link_of(&self, n: NodeId) -> Option<NodeId> {
-        std::iter::once(n)
-            .chain(self.doc.ancestors(n))
-            .find(|a| matches!(tag(&self.doc, *a), "a" | "area") && has_attribute(&self.doc, *a, "href"))
+        std::iter::once(n).chain(self.doc.ancestors(n)).find(|a| {
+            matches!(tag(&self.doc, *a), "a" | "area") && has_attribute(&self.doc, *a, "href")
+        })
     }
 
     pub fn max_scroll_of(&self, node: Option<NodeId>) -> Point {
@@ -71,7 +71,10 @@ impl State {
         // To whole pixels of the screen: letters stay sharp, and what was drawn can be moved as it is.
         let scale = self.view.scale * self.view.zoom;
         let round = |v: f32, m: f32| ((v.clamp(0.0, m) * scale).round() / scale).min(m);
-        let to = Point { x: round(to.x, max.x), y: round(to.y, max.y) };
+        let to = Point {
+            x: round(to.x, max.x),
+            y: round(to.y, max.y),
+        };
         if to == self.scroll_of(node) || !(to.x.is_finite() && to.y.is_finite()) {
             return false;
         }
@@ -90,7 +93,10 @@ impl State {
 
     pub fn glide_to(&mut self, node: Option<NodeId>, to: Point) {
         let max = self.max_scroll_of(node);
-        let to = Point { x: to.x.clamp(0.0, max.x), y: to.y.clamp(0.0, max.y) };
+        let to = Point {
+            x: to.x.clamp(0.0, max.x),
+            y: to.y.clamp(0.0, max.y),
+        };
         if self.view.reduced_motion {
             self.scroll_to(node, to);
             return;
@@ -150,7 +156,8 @@ impl State {
 
     /// The element that `#fragment` names; for `#top` and the empty one, the start.
     pub fn go_to_fragment(&mut self, fragment: &str) -> bool {
-        let decoded = String::from_utf8_lossy(&lb_net::url::percent_decode(fragment.as_bytes())).into_owned();
+        let decoded =
+            String::from_utf8_lossy(&lb_net::url::percent_decode(fragment.as_bytes())).into_owned();
         let named = |s: &Self, name: &str| {
             s.doc.by_id(name).or_else(|| {
                 s.doc
@@ -158,13 +165,20 @@ impl State {
                     .find(|n| tag(&s.doc, *n) == "a" && attribute(&s.doc, *n, "name") == Some(name))
             })
         };
-        let target = if fragment.is_empty() { None } else { named(self, fragment).or_else(|| named(self, &decoded)) };
+        let target = if fragment.is_empty() {
+            None
+        } else {
+            named(self, fragment).or_else(|| named(self, &decoded))
+        };
         self.style_state.target = target;
         self.stale_style = true;
         if let Some(t) = target {
             self.relayout();
             if let Some(r) = self.layout.bounding_rect(&self.scroll, t) {
-                let to = Point { x: self.scroll.page.x, y: self.scroll.page.y + r.y };
+                let to = Point {
+                    x: self.scroll.page.x,
+                    y: self.scroll.page.y + r.y,
+                };
                 self.scroll_to(None, to);
             }
             return true;
@@ -179,9 +193,14 @@ impl State {
     // --- Selection.
 
     pub fn place_caret(&mut self, n: NodeId) {
-        let Some(f) = self.shown.fields.get(&n) else { return };
+        let Some(f) = self.shown.fields.get(&n) else {
+            return;
+        };
         let (a, b) = f.selection;
-        self.selection = Some((TextPosition { node: n, offset: a }, TextPosition { node: n, offset: b }));
+        self.selection = Some((
+            TextPosition { node: n, offset: a },
+            TextPosition { node: n, offset: b },
+        ));
         self.caret_on = true;
         self.stale_paint = true;
     }
@@ -204,32 +223,62 @@ impl State {
     }
 
     pub fn select_all(&mut self) {
-        if let Some(n) = self.style_state.focus.filter(|n| is_text_field(&self.doc, *n)) {
+        if let Some(n) = self
+            .style_state
+            .focus
+            .filter(|n| is_text_field(&self.doc, *n))
+        {
             let end = self.field(n).value.len();
-            self.select(TextPosition { node: n, offset: 0 }, TextPosition { node: n, offset: end });
+            self.select(
+                TextPosition { node: n, offset: 0 },
+                TextPosition {
+                    node: n,
+                    offset: end,
+                },
+            );
             return;
         }
         let Some(body) = self.body() else { return };
         let texts: Vec<NodeId> = self
             .doc
             .subtree(body)
-            .filter(|n| matches!(&self.doc.node(*n).data, NodeData::Text(t) if !t.trim().is_empty()))
-            .filter(|n| self.doc.parent(*n).is_some_and(|p| self.engine.styles().get(p).is_some()))
+            .filter(
+                |n| matches!(&self.doc.node(*n).data, NodeData::Text(t) if !t.trim().is_empty()),
+            )
+            .filter(|n| {
+                self.doc
+                    .parent(*n)
+                    .is_some_and(|p| self.engine.styles().get(p).is_some())
+            })
             .collect();
         if let (Some(a), Some(b)) = (texts.first(), texts.last()) {
             let end = self.text_at(*b).map_or(0, |t| t.len());
-            self.select(TextPosition { node: *a, offset: 0 }, TextPosition { node: *b, offset: end });
+            self.select(
+                TextPosition {
+                    node: *a,
+                    offset: 0,
+                },
+                TextPosition {
+                    node: *b,
+                    offset: end,
+                },
+            );
         }
     }
 
     pub fn selected_text(&mut self) -> String {
-        let Some((a, b)) = self.selection else { return String::new() };
+        let Some((a, b)) = self.selection else {
+            return String::new();
+        };
         if a.node == b.node && is_text_field(&self.doc, a.node) {
             if input_type(&self.doc, a.node) == "password" {
                 return String::new();
             }
             let v = self.value_of(a.node);
-            let (x, y) = (snap(&v, a.offset.min(b.offset)), snap(&v, a.offset.max(b.offset)));
+            let (x, y) = (
+                snap(&v, a.offset.min(b.offset)),
+                snap(&v, a.offset.max(b.offset)),
+            );
             return v[x..y].into();
         }
         self.layout.selected_text(a, b)
@@ -237,7 +286,9 @@ impl State {
 
     /// The word, or with `line` the whole paragraph, around a place.
     fn select_around(&mut self, at: TextPosition, line: bool) {
-        let Some(t) = self.text_at(at.node) else { return };
+        let Some(t) = self.text_at(at.node) else {
+            return;
+        };
         let at_byte = snap(&t, at.offset);
         let (a, b) = if line {
             (
@@ -251,13 +302,22 @@ impl State {
                 .or_else(|| t.split_word_bound_indices().next_back())
                 .map_or((0, 0), |(i, w)| (i, i + w.len()))
         };
-        self.select(TextPosition { offset: a, ..at }, TextPosition { offset: b, ..at });
+        self.select(
+            TextPosition { offset: a, ..at },
+            TextPosition { offset: b, ..at },
+        );
     }
 
     fn can_select(&self, n: NodeId) -> bool {
         std::iter::once(n)
             .chain(self.doc.ancestors(n))
-            .find_map(|a| self.engine.styles().get(a).map(|s| s.layout.user_select).filter(|u| *u != UserSelect::Auto))
+            .find_map(|a| {
+                self.engine
+                    .styles()
+                    .get(a)
+                    .map(|s| s.layout.user_select)
+                    .filter(|u| *u != UserSelect::Auto)
+            })
             != Some(UserSelect::None)
     }
 
@@ -276,10 +336,15 @@ impl State {
         if total == 0 {
             self.selection = None;
             self.stale_paint = true;
-            self.host.send(ToShell::Found { current: 0, total: 0 });
+            self.host.send(ToShell::Found {
+                current: 0,
+                total: 0,
+            });
             return;
         }
-        let now = self.selection.and_then(|s| self.found.iter().position(|f| *f == s));
+        let now = self
+            .selection
+            .and_then(|s| self.found.iter().position(|f| *f == s));
         let next = match now {
             Some(i) if again && forward => (i + 1) % total,
             Some(i) if again => (i + total - 1) % total,
@@ -288,7 +353,11 @@ impl State {
             None => self
                 .found
                 .iter()
-                .position(|(a, _)| self.layout.caret(&self.scroll, *a).is_some_and(|r| r.y >= 0.0))
+                .position(|(a, _)| {
+                    self.layout
+                        .caret(&self.scroll, *a)
+                        .is_some_and(|r| r.y >= 0.0)
+                })
                 .unwrap_or(0),
         };
         let (a, b) = self.found[next];
@@ -297,7 +366,10 @@ impl State {
         if let Some(r) = self.layout.caret(&self.scroll, a) {
             self.show_rect(r);
         }
-        self.host.send(ToShell::Found { current: next as u32 + 1, total: total as u32 });
+        self.host.send(ToShell::Found {
+            current: next as u32 + 1,
+            total: total as u32,
+        });
     }
 
     /// Also when it is split among several elements, but not across paragraphs.
@@ -310,9 +382,22 @@ impl State {
         let mut flush = |run: &mut Vec<(char, NodeId, usize, usize)>| {
             let mut i = 0;
             while i + wanted.len() <= run.len() && out.len() < MAX {
-                if run[i..i + wanted.len()].iter().zip(wanted).all(|(a, b)| a.0 == *b) {
+                if run[i..i + wanted.len()]
+                    .iter()
+                    .zip(wanted)
+                    .all(|(a, b)| a.0 == *b)
+                {
                     let (a, z) = (run[i], run[i + wanted.len() - 1]);
-                    out.push((TextPosition { node: a.1, offset: a.2 }, TextPosition { node: z.1, offset: z.3 }));
+                    out.push((
+                        TextPosition {
+                            node: a.1,
+                            offset: a.2,
+                        },
+                        TextPosition {
+                            node: z.1,
+                            offset: z.3,
+                        },
+                    ));
                     i += wanted.len();
                 } else {
                     i += 1;
@@ -320,14 +405,28 @@ impl State {
             }
             run.clear();
         };
-        let Some(body) = self.body() else { return vec![] };
+        let Some(body) = self.body() else {
+            return vec![];
+        };
         for n in self.doc.subtree(body) {
-            let NodeData::Text(t) = &self.doc.node(n).data else { continue };
-            let seen = self.doc.parent(n).is_some_and(|p| self.layout.rects(&self.scroll, p).iter().any(|r| r.width > 0.0));
+            let NodeData::Text(t) = &self.doc.node(n).data else {
+                continue;
+            };
+            let seen = self.doc.parent(n).is_some_and(|p| {
+                self.layout
+                    .rects(&self.scroll, p)
+                    .iter()
+                    .any(|r| r.width > 0.0)
+            });
             if !seen {
                 continue;
             }
-            let own = self.doc.ancestors(n).find(|a| self.engine.styles().get(*a).is_some_and(|s| !s.layout.display.is_inline()));
+            let own = self.doc.ancestors(n).find(|a| {
+                self.engine
+                    .styles()
+                    .get(*a)
+                    .is_some_and(|s| !s.layout.display.is_inline())
+            });
             if own != block {
                 flush(&mut run);
                 block = own;
@@ -351,12 +450,19 @@ impl State {
 
     fn cursor_for(&self, hit: Option<Hit>) -> Cursor {
         let Some(h) = hit else { return Cursor::Default };
-        let kind = self.engine.styles().get(h.element).map(|s| s.text.cursor.kind).unwrap_or_default();
+        let kind = self
+            .engine
+            .styles()
+            .get(h.element)
+            .map(|s| s.text.cursor.kind)
+            .unwrap_or_default();
         match kind {
             CursorKind::Auto => {
                 if self.link_of(h.element).is_some() {
                     Cursor::Pointer
-                } else if (h.text.is_some() && self.can_select(h.element)) || is_editable(&self.doc, h.element) {
+                } else if (h.text.is_some() && self.can_select(h.element))
+                    || is_editable(&self.doc, h.element)
+                {
                     Cursor::Text
                 } else {
                     Cursor::Default
@@ -375,8 +481,12 @@ impl State {
             CursorKind::Grabbing => Cursor::Grabbing,
             CursorKind::EResize | CursorKind::WResize | CursorKind::EwResize => Cursor::EwResize,
             CursorKind::NResize | CursorKind::SResize | CursorKind::NsResize => Cursor::NsResize,
-            CursorKind::NeResize | CursorKind::SwResize | CursorKind::NeswResize => Cursor::NeswResize,
-            CursorKind::NwResize | CursorKind::SeResize | CursorKind::NwseResize => Cursor::NwseResize,
+            CursorKind::NeResize | CursorKind::SwResize | CursorKind::NeswResize => {
+                Cursor::NeswResize
+            }
+            CursorKind::NwResize | CursorKind::SeResize | CursorKind::NwseResize => {
+                Cursor::NwseResize
+            }
             CursorKind::ColResize => Cursor::ColResize,
             CursorKind::RowResize => Cursor::RowResize,
             CursorKind::ZoomIn => Cursor::ZoomIn,
@@ -389,7 +499,8 @@ impl State {
         if is_disabled(&self.doc, n) || self.engine.styles().get(n).is_none() {
             return false;
         }
-        let index = attribute(&self.doc, n, "tabindex").is_some_and(|t| t.trim().parse::<i32>().is_ok());
+        let index =
+            attribute(&self.doc, n, "tabindex").is_some_and(|t| t.trim().parse::<i32>().is_ok());
         index
             || match tag(&self.doc, n) {
                 "a" | "area" => has_attribute(&self.doc, n, "href"),
@@ -404,9 +515,16 @@ impl State {
             .doc
             .subtree(self.doc.root())
             .filter(|n| self.is_focusable(*n))
-            .filter(|n| self.layout.rects(&self.scroll, *n).iter().any(|r| r.width > 0.0 || r.height > 0.0))
+            .filter(|n| {
+                self.layout
+                    .rects(&self.scroll, *n)
+                    .iter()
+                    .any(|r| r.width > 0.0 || r.height > 0.0)
+            })
             .filter_map(|n| {
-                let i = attribute(&self.doc, n, "tabindex").and_then(|t| t.trim().parse().ok()).unwrap_or(0);
+                let i = attribute(&self.doc, n, "tabindex")
+                    .and_then(|t| t.trim().parse().ok())
+                    .unwrap_or(0);
                 (i >= 0).then_some((if i == 0 { i32::MAX } else { i }, n))
             })
             .collect();
@@ -418,17 +536,40 @@ impl State {
 impl Run<'_> {
     pub fn input(&mut self, input: Input) {
         let zoom = self.w.state.borrow().view.zoom;
-        let p = |x: f32, y: f32| Point { x: x / zoom, y: y / zoom };
+        let p = |x: f32, y: f32| Point {
+            x: x / zoom,
+            y: y / zoom,
+        };
         match input {
             Input::Move { x, y, mods } => self.pointer_moved(p(x, y), mods),
             Input::Leave => self.pointer_left(),
-            Input::Down { x, y, button, clicks, mods } => {
+            Input::Down {
+                x,
+                y,
+                button,
+                clicks,
+                mods,
+            } => {
                 self.w.activated.set(Some(Instant::now()));
                 self.pointer_down(p(x, y), button, clicks, mods);
             }
             Input::Up { x, y, button, mods } => self.pointer_up(p(x, y), button, mods),
-            Input::Wheel { x, y, dx, dy, smooth, mods } => self.wheel(p(x, y), dx / zoom, dy / zoom, smooth, mods),
-            Input::Key { down, key, code, text, repeat, mods } => {
+            Input::Wheel {
+                x,
+                y,
+                dx,
+                dy,
+                smooth,
+                mods,
+            } => self.wheel(p(x, y), dx / zoom, dy / zoom, smooth, mods),
+            Input::Key {
+                down,
+                key,
+                code,
+                text,
+                repeat,
+                mods,
+            } => {
                 if down {
                     self.w.activated.set(Some(Instant::now()));
                 }
@@ -458,10 +599,22 @@ impl Run<'_> {
     }
 
     /// Both forms of the same event: that of the pointer, and that of the mouse of all life.
-    fn fire_mouse(&mut self, n: NodeId, pointer: &'static str, mouse: &'static str, m: &Mouse) -> bool {
+    fn fire_mouse(
+        &mut self,
+        n: NodeId,
+        pointer: &'static str,
+        mouse: &'static str,
+        m: &Mouse,
+    ) -> bool {
         let a = pointer.is_empty()
-            || self.fire(Target::Node(n), Event::cancelable(pointer).with(Detail::Pointer(m.clone())));
-        a && self.fire(Target::Node(n), Event::cancelable(mouse).with(Detail::Mouse(m.clone())))
+            || self.fire(
+                Target::Node(n),
+                Event::cancelable(pointer).with(Detail::Pointer(m.clone())),
+            );
+        a && self.fire(
+            Target::Node(n),
+            Event::cancelable(mouse).with(Detail::Mouse(m.clone())),
+        )
     }
 
     fn hover(&mut self, hit: Option<Hit>, m: &Mouse) {
@@ -482,21 +635,38 @@ impl Run<'_> {
             let s = self.w.state.borrow();
             let line = |n: Option<NodeId>| -> Vec<NodeId> {
                 n.filter(|n| s.doc.is_alive(*n))
-                    .map(|n| std::iter::once(n).chain(s.doc.ancestors(n)).filter(|a| s.doc.element(*a).is_some()).collect())
+                    .map(|n| {
+                        std::iter::once(n)
+                            .chain(s.doc.ancestors(n))
+                            .filter(|a| s.doc.element(*a).is_some())
+                            .collect()
+                    })
                     .unwrap_or_default()
             };
             let (a, b) = (line(old), line(over));
             (
-                a.iter().copied().filter(|n| !b.contains(n)).collect::<Vec<_>>(),
-                b.iter().copied().filter(|n| !a.contains(n)).collect::<Vec<_>>(),
+                a.iter()
+                    .copied()
+                    .filter(|n| !b.contains(n))
+                    .collect::<Vec<_>>(),
+                b.iter()
+                    .copied()
+                    .filter(|n| !a.contains(n))
+                    .collect::<Vec<_>>(),
             )
         };
-        let with = |related| Mouse { related, ..m.clone() };
+        let with = |related| Mouse {
+            related,
+            ..m.clone()
+        };
         if let Some(o) = old {
             self.fire_mouse(o, "pointerout", "mouseout", &with(over));
         }
         for n in left {
-            for (name, d) in [("pointerleave", Detail::Pointer(with(over))), ("mouseleave", Detail::Mouse(with(over)))] {
+            for (name, d) in [
+                ("pointerleave", Detail::Pointer(with(over))),
+                ("mouseleave", Detail::Mouse(with(over))),
+            ] {
                 self.fire(Target::Node(n), Event::plain(name).with(d));
             }
         }
@@ -504,7 +674,10 @@ impl Run<'_> {
             self.fire_mouse(n, "pointerover", "mouseover", &with(old));
         }
         for n in entered.into_iter().rev() {
-            for (name, d) in [("pointerenter", Detail::Pointer(with(old))), ("mouseenter", Detail::Mouse(with(old)))] {
+            for (name, d) in [
+                ("pointerenter", Detail::Pointer(with(old))),
+                ("mouseenter", Detail::Mouse(with(old))),
+            ] {
                 self.fire(Target::Node(n), Event::plain(name).with(d));
             }
         }
@@ -523,6 +696,9 @@ impl Run<'_> {
             s.scroll_to(None, Point { x, y: to });
             return;
         }
+        if self.popup_over(at) {
+            return;
+        }
         let hit = self.w.state.borrow_mut().hit(at);
         let m = self.mouse(at, 0, 0, mods);
         self.hover(hit, &m);
@@ -533,9 +709,16 @@ impl Run<'_> {
             let mut s = self.w.state.borrow_mut();
             // Beyond an edge, the page follows.
             let view = s.viewport();
-            let out = if at.y < 0.0 { at.y } else { (at.y - view.height).max(0.0) };
+            let out = if at.y < 0.0 {
+                at.y
+            } else {
+                (at.y - view.height).max(0.0)
+            };
             if out != 0.0 {
-                let to = Point { y: s.scroll.page.y + out, ..s.scroll.page };
+                let to = Point {
+                    y: s.scroll.page.y + out,
+                    ..s.scroll.page
+                };
                 s.scroll_to(None, to);
             }
             if let Some((a, _)) = s.selection
@@ -552,7 +735,11 @@ impl Run<'_> {
     fn tell_hover(&mut self, hit: Option<Hit>) {
         let s = self.w.state.borrow();
         let mut p = self.w.web.pointer.borrow_mut();
-        let cursor = if p.selecting { Cursor::Text } else { s.cursor_for(hit) };
+        let cursor = if p.selecting {
+            Cursor::Text
+        } else {
+            s.cursor_for(hit)
+        };
         if cursor != p.cursor {
             p.cursor = cursor;
             s.host.send(ToShell::Cursor { cursor });
@@ -576,7 +763,10 @@ impl Run<'_> {
     }
 
     fn pointer_down(&mut self, at: Point, button: u8, clicks: u8, mods: Mods) {
-        let bit = [1, 4, 2, 8, 16].get(usize::from(button)).copied().unwrap_or(0);
+        let bit = [1, 4, 2, 8, 16]
+            .get(usize::from(button))
+            .copied()
+            .unwrap_or(0);
         self.w.web.pointer.borrow_mut().buttons |= bit;
         self.w.web.pointer.borrow_mut().at = at;
         if button == 0 && self.on_scrollbar(at) {
@@ -605,7 +795,13 @@ impl Run<'_> {
             std::iter::once(h.element)
                 .chain(s.doc.ancestors(h.element))
                 .find(|n| s.is_focusable(*n))
-                .or_else(|| s.doc.ancestors(h.element).chain([h.element]).find(|n| tag(&s.doc, *n) == "label").and_then(|l| s.labelled(l)))
+                .or_else(|| {
+                    s.doc
+                        .ancestors(h.element)
+                        .chain([h.element])
+                        .find(|n| tag(&s.doc, *n) == "label")
+                        .and_then(|l| s.labelled(l))
+                })
         };
         // The right button keeps what was selected if it is pressed over it.
         if button == 2 {
@@ -660,7 +856,9 @@ impl Run<'_> {
         let thumb = thumb_length(view.height, page.height);
         let top = s.scroll.page.y / max.y * (view.height - thumb);
         if (top..top + thumb).contains(&at.y) {
-            self.w.web.pointer.borrow_mut().bar = Some(Bar { grabbed: at.y - top });
+            self.w.web.pointer.borrow_mut().bar = Some(Bar {
+                grabbed: at.y - top,
+            });
         } else {
             let by = view.height * 0.9 * if at.y < top { -1.0 } else { 1.0 };
             let to = s.heading(None);
@@ -670,7 +868,10 @@ impl Run<'_> {
     }
 
     fn pointer_up(&mut self, at: Point, button: u8, mods: Mods) {
-        let bit = [1, 4, 2, 8, 16].get(usize::from(button)).copied().unwrap_or(0);
+        let bit = [1, 4, 2, 8, 16]
+            .get(usize::from(button))
+            .copied()
+            .unwrap_or(0);
         let (pressed, bar) = {
             let mut p = self.w.web.pointer.borrow_mut();
             p.buttons &= !bit;
@@ -693,8 +894,12 @@ impl Run<'_> {
         // A click belongs to the closest element that was both pressed and released.
         let common = {
             let s = self.w.state.borrow();
-            let up: Vec<NodeId> = std::iter::once(h.element).chain(s.doc.ancestors(h.element)).collect();
-            std::iter::once(p).chain(s.doc.ancestors(p)).find(|n| up.contains(n) && s.doc.element(*n).is_some())
+            let up: Vec<NodeId> = std::iter::once(h.element)
+                .chain(s.doc.ancestors(h.element))
+                .collect();
+            std::iter::once(p)
+                .chain(s.doc.ancestors(p))
+                .find(|n| up.contains(n) && s.doc.element(*n).is_some())
         };
         let Some(n) = common else { return };
         match button {
@@ -706,12 +911,18 @@ impl Run<'_> {
                 }
             }
             1 => {
-                if self.fire(Target::Node(n), Event::cancelable("auxclick").with(Detail::Pointer(m.clone()))) {
+                if self.fire(
+                    Target::Node(n),
+                    Event::cancelable("auxclick").with(Detail::Pointer(m.clone())),
+                ) {
                     self.follow(n, true);
                 }
             }
             2 => {
-                if self.fire(Target::Node(n), Event::cancelable("contextmenu").with(Detail::Pointer(m))) {
+                if self.fire(
+                    Target::Node(n),
+                    Event::cancelable("contextmenu").with(Detail::Pointer(m)),
+                ) {
                     self.menu(n, at);
                 }
             }
@@ -722,12 +933,21 @@ impl Run<'_> {
 
     fn menu(&mut self, n: NodeId, at: Point) {
         let mut s = self.w.state.borrow_mut();
-        let link = s.link_of(n).and_then(|l| s.resolve(attribute(&s.doc, l, "href")?));
+        let link = s
+            .link_of(n)
+            .and_then(|l| s.resolve(attribute(&s.doc, l, "href")?));
         let image = s.shown.of_node.get(&n).and_then(|(k, _)| k.parse().ok());
         let editable = is_editable(&s.doc, n);
         let selection = s.selected_text();
         let z = s.view.zoom;
-        s.host.send(ToShell::Menu { x: at.x * z, y: at.y * z, link, image, selection, editable });
+        s.host.send(ToShell::Menu {
+            x: at.x * z,
+            y: at.y * z,
+            link,
+            image,
+            selection,
+            editable,
+        });
     }
 
     /// `click` and what the element does by itself. Also `element.click()`.
@@ -738,11 +958,13 @@ impl Run<'_> {
         // The element that does something: the one pressed or the closest around it.
         let active = {
             let s = self.w.state.borrow();
-            std::iter::once(n).chain(s.doc.ancestors(n)).find(|a| match tag(&s.doc, *a) {
-                "a" | "area" => has_attribute(&s.doc, *a, "href"),
-                "input" | "button" | "label" | "summary" | "select" | "option" => true,
-                _ => false,
-            })
+            std::iter::once(n)
+                .chain(s.doc.ancestors(n))
+                .find(|a| match tag(&s.doc, *a) {
+                    "a" | "area" => has_attribute(&s.doc, *a, "href"),
+                    "input" | "button" | "label" | "summary" | "select" | "option" => true,
+                    _ => false,
+                })
         };
         // Boxes change before asking, and go back if the page says no.
         let mut before = None;
@@ -750,10 +972,14 @@ impl Run<'_> {
             let mut s = self.w.state.borrow_mut();
             let kind = input_type(&s.doc, a);
             if tag(&s.doc, a) == "input" && matches!(kind.as_str(), "checkbox" | "radio") {
-                let old: Vec<(NodeId, bool)> = if kind == "radio" { s.radio_group(a) } else { vec![a] }
-                    .into_iter()
-                    .map(|r| (r, s.is_checked(r)))
-                    .collect();
+                let old: Vec<(NodeId, bool)> = if kind == "radio" {
+                    s.radio_group(a)
+                } else {
+                    vec![a]
+                }
+                .into_iter()
+                .map(|r| (r, s.is_checked(r)))
+                .collect();
                 let on = kind == "radio" || !s.is_checked(a);
                 let changed = on != s.is_checked(a);
                 s.set_checked(a, on);
@@ -761,9 +987,18 @@ impl Run<'_> {
             }
         }
         let clicks = m.clicks.max(1);
-        let go = self.fire(Target::Node(n), Event::cancelable("click").with(Detail::Pointer(Mouse { clicks, ..m.clone() })));
+        let go = self.fire(
+            Target::Node(n),
+            Event::cancelable("click").with(Detail::Pointer(Mouse {
+                clicks,
+                ..m.clone()
+            })),
+        );
         if clicks == 2 {
-            self.fire(Target::Node(n), Event::cancelable("dblclick").with(Detail::Mouse(m.clone())));
+            self.fire(
+                Target::Node(n),
+                Event::cancelable("dblclick").with(Detail::Mouse(m.clone())),
+            );
         }
         if !go {
             if let Some((old, _)) = before {
@@ -786,7 +1021,11 @@ impl Run<'_> {
         }
         let (t, kind, form) = {
             let s = self.w.state.borrow();
-            (tag(&s.doc, a).to_string(), input_type(&s.doc, a), s.doc.form_owner(a))
+            (
+                tag(&s.doc, a).to_string(),
+                input_type(&s.doc, a),
+                s.doc.form_owner(a),
+            )
         };
         match t.as_str() {
             "a" | "area" => self.follow(a, m.mods.ctrl),
@@ -801,7 +1040,9 @@ impl Run<'_> {
             },
             "label" => {
                 let to = self.w.state.borrow().labelled(a);
-                let inside = to.is_some_and(|t| t == n || self.w.state.borrow().doc.ancestors(n).any(|x| x == t));
+                let inside = to.is_some_and(|t| {
+                    t == n || self.w.state.borrow().doc.ancestors(n).any(|x| x == t)
+                });
                 if let Some(t) = to.filter(|_| !inside) {
                     self.click(t, m);
                 }
@@ -832,10 +1073,14 @@ impl Run<'_> {
             return;
         };
         if let Some(name) = attribute(&s.doc, l, "download") {
-            s.host.send(ToShell::Download { url, name: name.into() });
+            s.host.send(ToShell::Download {
+                url,
+                name: name.into(),
+            });
             return;
         }
-        let blank = attribute(&s.doc, l, "target").is_some_and(|t| t.eq_ignore_ascii_case("_blank"));
+        let blank =
+            attribute(&s.doc, l, "target").is_some_and(|t| t.eq_ignore_ascii_case("_blank"));
         drop(s);
         self.navigate(url, new_tab || blank, false);
     }
@@ -853,12 +1098,18 @@ impl Run<'_> {
                 let mut s = self.w.state.borrow_mut();
                 let replace = replace || url == old;
                 s.url = url.clone();
-                s.host.send(ToShell::Entry { url: url.clone(), state: None, replace });
+                s.host.send(ToShell::Entry {
+                    url: url.clone(),
+                    state: None,
+                    replace,
+                });
                 s.go_to_fragment(url.fragment().unwrap_or_default());
             }
             if url != old {
-                let e = Event::plain("hashchange")
-                    .with(Detail::HashChange { old: old.to_string(), new: url.to_string() });
+                let e = Event::plain("hashchange").with(Detail::HashChange {
+                    old: old.to_string(),
+                    new: url.to_string(),
+                });
                 self.fire(Target::Window, e);
             }
             return;
@@ -876,8 +1127,15 @@ impl Run<'_> {
     }
 
     fn wheel(&mut self, at: Point, dx: f32, dy: f32, smooth: bool, mods: Mods) {
+        if self.popup_wheel(dy) {
+            return;
+        }
         let hit = self.w.state.borrow_mut().hit(at);
-        let (dx, dy) = if mods.shift && dx == 0.0 { (dy, 0.0) } else { (dx, dy) };
+        let (dx, dy) = if mods.shift && dx == 0.0 {
+            (dy, 0.0)
+        } else {
+            (dx, dy)
+        };
         if let Some(h) = hit {
             let mouse = self.mouse(at, 0, 0, mods);
             let e = Event::cancelable("wheel").with(Detail::Wheel { mouse, dx, dy });
@@ -893,7 +1151,10 @@ impl Run<'_> {
                 return;
             }
             let from = s.heading(node);
-            let to = Point { x: from.x + dx, y: from.y + dy };
+            let to = Point {
+                x: from.x + dx,
+                y: from.y + dy,
+            };
             if smooth {
                 s.glide_to(node, to);
                 return;
@@ -937,16 +1198,30 @@ impl Run<'_> {
                 let text = is_text_field(&s.doc, o);
                 s.style_state.focus = None;
                 s.stale_style = true;
-                text && s.shown.fields.get(&o).is_some_and(|f| f.dirty && f.value != f.before)
+                text && s
+                    .shown
+                    .fields
+                    .get(&o)
+                    .is_some_and(|f| f.dirty && f.value != f.before)
             };
             if changed {
                 self.fire(Target::Node(o), Event::bubbling("change"));
             }
-            self.fire(Target::Node(o), Event::plain("blur").with(Detail::Focus { related: to }));
-            self.fire(Target::Node(o), Event::bubbling("focusout").with(Detail::Focus { related: to }));
+            self.fire(
+                Target::Node(o),
+                Event::plain("blur").with(Detail::Focus { related: to }),
+            );
+            self.fire(
+                Target::Node(o),
+                Event::bubbling("focusout").with(Detail::Focus { related: to }),
+            );
         }
         let Some(n) = to else {
-            self.w.state.borrow().host.send(ToShell::Caret { rect: None });
+            self.w
+                .state
+                .borrow()
+                .host
+                .send(ToShell::Caret { rect: None });
             return;
         };
         {
@@ -967,8 +1242,14 @@ impl Run<'_> {
             }
             s.stale_style = true;
         }
-        self.fire(Target::Node(n), Event::plain("focus").with(Detail::Focus { related: old }));
-        self.fire(Target::Node(n), Event::bubbling("focusin").with(Detail::Focus { related: old }));
+        self.fire(
+            Target::Node(n),
+            Event::plain("focus").with(Detail::Focus { related: old }),
+        );
+        self.fire(
+            Target::Node(n),
+            Event::bubbling("focusin").with(Detail::Focus { related: old }),
+        );
     }
 
     fn focus_next(&mut self, back: bool) {
@@ -976,7 +1257,10 @@ impl Run<'_> {
             let mut s = self.w.state.borrow_mut();
             s.relayout();
             let all = s.tab_order();
-            let now = s.style_state.focus.and_then(|f| all.iter().position(|n| *n == f));
+            let now = s
+                .style_state
+                .focus
+                .and_then(|f| all.iter().position(|n| *n == f));
             match (now, back) {
                 (Some(i), false) => all.get(i + 1).copied(),
                 (Some(i), true) => i.checked_sub(1).and_then(|i| all.get(i)).copied(),
@@ -995,7 +1279,10 @@ impl Run<'_> {
     fn key(&mut self, down: bool, key: &str, code: &str, text: &str, repeat: bool, mods: Mods) {
         let target = {
             let s = self.w.state.borrow();
-            s.style_state.focus.or_else(|| s.body()).or_else(|| s.document_element())
+            s.style_state
+                .focus
+                .or_else(|| s.body())
+                .or_else(|| s.document_element())
         };
         let Some(n) = target else { return };
         let e = Event::cancelable(if down { "keydown" } else { "keyup" }).with(Detail::Key {
@@ -1070,7 +1357,10 @@ impl Run<'_> {
             let s = self.w.state.borrow();
             match tag(&s.doc, n) {
                 "button" | "summary" => true,
-                "input" => matches!(input_type(&s.doc, n).as_str(), "checkbox" | "radio" | "button" | "submit" | "reset"),
+                "input" => matches!(
+                    input_type(&s.doc, n).as_str(),
+                    "checkbox" | "radio" | "button" | "submit" | "reset"
+                ),
                 _ => false,
             }
         };
@@ -1121,8 +1411,16 @@ impl Run<'_> {
                 let f = s.field(n);
                 let (a, at) = f.selection;
                 let value = f.value.clone();
-                let from = TextPosition { node: n, offset: at };
-                let line = |s: &State, m: Move| s.layout.move_caret(from, m).filter(|p| p.node == n).map(|p| p.offset);
+                let from = TextPosition {
+                    node: n,
+                    offset: at,
+                };
+                let line = |s: &State, m: Move| {
+                    s.layout
+                        .move_caret(from, m)
+                        .filter(|p| p.node == n)
+                        .map(|p| p.offset)
+                };
                 let to = match key {
                     // With something selected and without shift, to its edge.
                     "ArrowLeft" if a != at && !mods.shift => a.min(at),
@@ -1154,17 +1452,28 @@ impl Run<'_> {
         match (t.as_str(), key) {
             ("a" | "area" | "button" | "summary", "Enter") => self.click(n, Mouse::default()),
             ("button" | "summary", " ") => {}
-            ("input", "Enter") if matches!(kind.as_str(), "submit" | "button" | "reset" | "image") => {
+            ("input", "Enter")
+                if matches!(kind.as_str(), "submit" | "button" | "reset" | "image") =>
+            {
                 self.click(n, Mouse::default());
             }
-            ("input", " ") if matches!(kind.as_str(), "checkbox" | "radio" | "submit" | "button" | "reset") => {}
+            ("input", " ")
+                if matches!(
+                    kind.as_str(),
+                    "checkbox" | "radio" | "submit" | "button" | "reset"
+                ) => {}
             ("input", "ArrowDown" | "ArrowRight" | "ArrowUp" | "ArrowLeft") if kind == "radio" => {
                 let back = matches!(key, "ArrowUp" | "ArrowLeft");
                 let next = {
                     let s = self.w.state.borrow();
-                    let g: Vec<NodeId> = s.radio_group(n).into_iter().filter(|r| !is_disabled(&s.doc, *r)).collect();
+                    let g: Vec<NodeId> = s
+                        .radio_group(n)
+                        .into_iter()
+                        .filter(|r| !is_disabled(&s.doc, *r))
+                        .collect();
                     let i = g.iter().position(|r| *r == n).unwrap_or(0);
-                    g.get((i + if back { g.len() - 1 } else { 1 }) % g.len().max(1)).copied()
+                    g.get((i + if back { g.len() - 1 } else { 1 }) % g.len().max(1))
+                        .copied()
                 };
                 if let Some(r) = next {
                     self.focus(Some(r), true);
@@ -1175,9 +1484,20 @@ impl Run<'_> {
             ("select", "ArrowDown" | "ArrowUp") => {
                 let next = {
                     let s = self.w.state.borrow();
-                    let all: Vec<NodeId> = forms::options(&s.doc, n).into_iter().filter(|o| !is_disabled(&s.doc, *o)).collect();
-                    let i = s.selected(n).first().and_then(|o| all.iter().position(|x| x == o)).unwrap_or(0);
-                    let i = if key == "ArrowDown" { i + 1 } else { i.wrapping_sub(1) };
+                    let all: Vec<NodeId> = forms::options(&s.doc, n)
+                        .into_iter()
+                        .filter(|o| !is_disabled(&s.doc, *o))
+                        .collect();
+                    let i = s
+                        .selected(n)
+                        .first()
+                        .and_then(|o| all.iter().position(|x| x == o))
+                        .unwrap_or(0);
+                    let i = if key == "ArrowDown" {
+                        i + 1
+                    } else {
+                        i.wrapping_sub(1)
+                    };
                     all.get(i).copied()
                 };
                 if let Some(o) = next {
@@ -1193,7 +1513,10 @@ impl Run<'_> {
         if self.w.state.borrow().selected(select) == [option] {
             return;
         }
-        self.w.state.borrow_mut().select_option(select, Some(option));
+        self.w
+            .state
+            .borrow_mut()
+            .select_option(select, Some(option));
         self.fire(Target::Node(select), Event::bubbling("input"));
         self.fire(Target::Node(select), Event::bubbling("change"));
     }
@@ -1222,7 +1545,13 @@ impl Run<'_> {
             "End" => (0.0, f32::MAX / 4.0),
             _ => return,
         };
-        s.glide_to(None, Point { x: from.x + dx, y: from.y + dy });
+        s.glide_to(
+            None,
+            Point {
+                x: from.x + dx,
+                y: from.y + dy,
+            },
+        );
     }
 }
 
@@ -1247,8 +1576,10 @@ impl State {
         match attribute(&self.doc, label, "for") {
             Some(id) => self.doc.by_id(id),
             None => self.doc.subtree(label).find(|n| {
-                matches!(tag(&self.doc, *n), "input" | "select" | "textarea" | "button")
-                    && input_type(&self.doc, *n) != "hidden"
+                matches!(
+                    tag(&self.doc, *n),
+                    "input" | "select" | "textarea" | "button"
+                ) && input_type(&self.doc, *n) != "hidden"
             }),
         }
     }
@@ -1264,6 +1595,9 @@ impl State {
 
     /// A place in the tree from one in the text, for `Range`.
     pub fn to_dom(&self, p: TextPosition) -> Position {
-        Position { node: p.node, offset: p.offset }
+        Position {
+            node: p.node,
+            offset: p.offset,
+        }
     }
 }

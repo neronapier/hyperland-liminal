@@ -2,7 +2,7 @@
 //! person has done with it.
 use crate::{
     cssx, images,
-    protocol::{Fetch, Host, Question, Answer, ToShell, View},
+    protocol::{Answer, Fetch, Host, Question, ToShell, View},
     wire::Blob,
 };
 use lb_css::{Engine, Environment, Stylesheet};
@@ -33,12 +33,23 @@ const PATIENCE: Duration = Duration::from_secs(3);
 /// Who asked for what is on its way.
 #[derive(Debug)]
 pub enum Purpose {
-    Sheet { key: String },
-    Image { key: String },
-    Font { info: Box<lb_text::FaceInfo>, rest: Vec<FontSource> },
-    Script { node: NodeId },
+    Sheet {
+        key: String,
+    },
+    Image {
+        key: String,
+    },
+    Font {
+        info: Box<lb_text::FaceInfo>,
+        rest: Vec<FontSource>,
+    },
+    Script {
+        node: NodeId,
+    },
     /// Something of a script: `fetch`, `XMLHttpRequest`, a module.
-    Script2 { ticket: u64 },
+    Script2 {
+        ticket: u64,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -126,7 +137,10 @@ impl Resources for Shown {
         self.images.get(&self.css_key(url)?)?.ready().cloned()
     }
     fn value(&self, node: NodeId) -> Option<String> {
-        self.fields.get(&node).filter(|f| f.dirty).map(|f| f.value.clone())
+        self.fields
+            .get(&node)
+            .filter(|f| f.dirty)
+            .map(|f| f.value.clone())
     }
     fn checked(&self, node: NodeId) -> Option<bool> {
         self.checked.get(&node).copied()
@@ -198,6 +212,9 @@ pub struct State {
     pub pixmap: Pixmap,
     list: DisplayList,
     pub overlay: Option<DisplayList>,
+    /// How far it was when it was left, coming back to it.
+    pub restore: Option<Point>,
+    told_caret: Option<lb_gfx::Rect>,
 }
 
 /// Scrolling on its way to where it has to stop.
@@ -229,7 +246,14 @@ fn mark(parts: &[&str]) -> u64 {
 }
 
 impl State {
-    pub fn new(host: Rc<dyn Host>, id: u64, head: Head, fonts: &Fonts, view: View, scripting: bool) -> Self {
+    pub fn new(
+        host: Rc<dyn Host>,
+        id: u64,
+        head: Head,
+        fonts: &Fonts,
+        view: View,
+        scripting: bool,
+    ) -> Self {
         let mut policies = Policies::default();
         for h in head.headers.all("content-security-policy") {
             policies.add(h, false);
@@ -276,6 +300,8 @@ impl State {
             pixmap: Pixmap::default(),
             list: DisplayList::default(),
             overlay: None,
+            restore: None,
+            told_caret: None,
         };
         s.shown.base = Some(s.base.clone());
         s
@@ -292,7 +318,11 @@ impl State {
         if view == self.view {
             return;
         }
-        let same = View { visible: self.view.visible, focused: self.view.focused, ..view } == self.view;
+        let same = View {
+            visible: self.view.visible,
+            focused: self.view.focused,
+            ..view
+        } == self.view;
         self.view = view;
         if !same {
             self.engine.set_environment(environment(&view, &self.fonts));
@@ -315,7 +345,11 @@ impl State {
         self.next_request += 1;
         let id = self.next_request;
         self.pending.insert(id, purpose);
-        self.host.send(ToShell::Fetch { id, document: self.id, fetch });
+        self.host.send(ToShell::Fetch {
+            id,
+            document: self.id,
+            fetch,
+        });
         Some(id)
     }
 
@@ -324,7 +358,9 @@ impl State {
         let get = |n: &str| node.and_then(|x| attribute(&self.doc, x, n));
         let font = destination == Destination::Font;
         let (mode, credentials) = match get("crossorigin") {
-            Some(c) if c.eq_ignore_ascii_case("use-credentials") => (Mode::Cors, Credentials::Include),
+            Some(c) if c.eq_ignore_ascii_case("use-credentials") => {
+                (Mode::Cors, Credentials::Include)
+            }
             Some(_) => (Mode::Cors, Credentials::SameOrigin),
             None if font => (Mode::Cors, Credentials::SameOrigin),
             None => (Mode::NoCors, Credentials::Include),
@@ -365,9 +401,9 @@ impl State {
     }
 
     pub fn image_arrived(&mut self, key: &str, result: Option<(&Head, &[u8])>) -> bool {
-        let picture = result
-            .filter(|(_, b)| !b.is_empty())
-            .and_then(|(h, b)| images::decode(b, &mime::of(&h.headers, b).essence, 1.0, &self.fonts));
+        let picture = result.filter(|(_, b)| !b.is_empty()).and_then(|(h, b)| {
+            images::decode(b, &mime::of(&h.headers, b).essence, 1.0, &self.fonts)
+        });
         let ok = picture.is_some();
         self.shown
             .images
@@ -458,7 +494,9 @@ impl State {
             match tag(&self.doc, n) {
                 "style" => sheets.extend(self.sync_style(n)),
                 "link" => {
-                    let rel = attribute(&self.doc, n, "rel").unwrap_or_default().to_ascii_lowercase();
+                    let rel = attribute(&self.doc, n, "rel")
+                        .unwrap_or_default()
+                        .to_ascii_lowercase();
                     let has = |w: &str| rel.split_ascii_whitespace().any(|r| r == w);
                     if has("stylesheet") && !has("alternate") {
                         sheets.extend(self.sync_link(n));
@@ -470,18 +508,27 @@ impl State {
                 }
                 "img" => self.sync_image(n),
                 "input" => {
-                    if attribute(&self.doc, n, "type").is_some_and(|t| t.eq_ignore_ascii_case("image")) {
+                    if attribute(&self.doc, n, "type")
+                        .is_some_and(|t| t.eq_ignore_ascii_case("image"))
+                    {
                         self.sync_image(n);
                     }
                 }
                 "video" => {
-                    if let Some(u) = attribute(&self.doc, n, "poster").and_then(|p| self.resolve(p)) {
+                    if let Some(u) = attribute(&self.doc, n, "poster").and_then(|p| self.resolve(p))
+                    {
                         let key = self.load_image(&u, Some(n));
                         self.shown.of_node.insert(n, (key, 1.0));
                     }
                 }
                 "meta" => self.sync_meta(n),
-                "title" if title.is_none() && self.doc.element(n).is_some_and(|e| e.namespace == lb_dom::Namespace::Html) => {
+                "title"
+                    if title.is_none()
+                        && self
+                            .doc
+                            .element(n)
+                            .is_some_and(|e| e.namespace == lb_dom::Namespace::Html) =>
+                {
                     title = Some(self.doc.text(n));
                 }
                 _ => {}
@@ -492,7 +539,11 @@ impl State {
             self.sheets_changed = true;
         }
         self.sheets = sheets;
-        let title = title.unwrap_or_default().split_ascii_whitespace().collect::<Vec<_>>().join(" ");
+        let title = title
+            .unwrap_or_default()
+            .split_ascii_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         if title != self.title {
             self.title.clone_from(&title);
             self.host.send(ToShell::Title { title });
@@ -511,9 +562,15 @@ impl State {
             return None;
         }
         let text = self.doc.text(n);
-        let media = attribute(&self.doc, n, "media").unwrap_or_default().to_string();
+        let media = attribute(&self.doc, n, "media")
+            .unwrap_or_default()
+            .to_string();
         let mark = mark(&[&text, &media]);
-        if let Some(i) = self.sheets.iter().position(|s| s.node == n && s.mark == mark) {
+        if let Some(i) = self
+            .sheets
+            .iter()
+            .position(|s| s.node == n && s.mark == mark)
+        {
             return Some(self.sheets.swap_remove(i));
         }
         let nonce = attribute(&self.doc, n, "nonce").unwrap_or_default();
@@ -564,7 +621,11 @@ impl State {
         let scale = self.view.scale * self.view.zoom;
         let get = |x: NodeId, a: &str| attribute(&self.doc, x, a);
         let mut chosen = None;
-        if let Some(p) = self.doc.parent(n).filter(|p| tag(&self.doc, *p) == "picture") {
+        if let Some(p) = self
+            .doc
+            .parent(n)
+            .filter(|p| tag(&self.doc, *p) == "picture")
+        {
             for s in self.doc.children(p).take_while(|c| *c != n) {
                 if tag(&self.doc, s) != "source" {
                     continue;
@@ -573,9 +634,16 @@ impl State {
                 let known = ["png", "jpeg", "gif", "webp", "svg+xml", "bmp", "x-icon"]
                     .iter()
                     .any(|k| kind.strip_prefix("image/") == Some(k));
-                let media = get(s, "media").is_none_or(|m| cssx::matches_media(m, self.engine.environment()));
+                let media = get(s, "media")
+                    .is_none_or(|m| cssx::matches_media(m, self.engine.environment()));
                 if known && media {
-                    chosen = images::choose(get(s, "srcset").unwrap_or_default(), get(s, "sizes"), None, view, scale);
+                    chosen = images::choose(
+                        get(s, "srcset").unwrap_or_default(),
+                        get(s, "sizes"),
+                        None,
+                        view,
+                        scale,
+                    );
                 }
                 if chosen.is_some() {
                     break;
@@ -583,7 +651,13 @@ impl State {
             }
         }
         let chosen = chosen.or_else(|| {
-            images::choose(get(n, "srcset").unwrap_or_default(), get(n, "sizes"), get(n, "src"), view, scale)
+            images::choose(
+                get(n, "srcset").unwrap_or_default(),
+                get(n, "sizes"),
+                get(n, "src"),
+                view,
+                scale,
+            )
         });
         let Some((url, density)) = chosen.and_then(|(u, d)| Some((self.resolve(&u)?, d))) else {
             self.shown.of_node.remove(&n);
@@ -597,23 +671,37 @@ impl State {
         if !self.seen_meta.insert(n) {
             return;
         }
-        let content = attribute(&self.doc, n, "content").unwrap_or_default().to_string();
+        let content = attribute(&self.doc, n, "content")
+            .unwrap_or_default()
+            .to_string();
         let name = attribute(&self.doc, n, "name").unwrap_or_default();
         if name.eq_ignore_ascii_case("referrer")
             && let Some(policy) = lb_net::ReferrerPolicy::parse(&content)
         {
-            self.host.send(ToShell::Referrer { document: self.id, policy });
+            self.host.send(ToShell::Referrer {
+                document: self.id,
+                policy,
+            });
         }
-        match attribute(&self.doc, n, "http-equiv").unwrap_or_default().to_ascii_lowercase().as_str() {
+        match attribute(&self.doc, n, "http-equiv")
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str()
+        {
             "content-security-policy" => {
                 self.policies.add(&content, true);
-                self.host.send(ToShell::Policy { document: self.id, text: content });
+                self.host.send(ToShell::Policy {
+                    document: self.id,
+                    text: content,
+                });
             }
             "refresh" => {
                 let (time, rest) = content.split_once([';', ',']).unwrap_or((&content, ""));
                 let rest = rest.trim();
                 let target = match rest.split_once('=') {
-                    Some((k, v)) if k.trim().eq_ignore_ascii_case("url") => v.trim().trim_matches(['"', '\'']),
+                    Some((k, v)) if k.trim().eq_ignore_ascii_case("url") => {
+                        v.trim().trim_matches(['"', '\''])
+                    }
                     _ => rest,
                 };
                 if let Ok(t) = time.trim().parse::<f32>()
@@ -621,7 +709,8 @@ impl State {
                     && let Some(u) = self.resolve(target)
                     && u.scheme() != "javascript"
                 {
-                    self.refresh = Some((Instant::now() + Duration::from_secs_f32(t.min(86_400.0)), u));
+                    self.refresh =
+                        Some((Instant::now() + Duration::from_secs_f32(t.min(86_400.0)), u));
                 }
             }
             _ => {}
@@ -636,7 +725,9 @@ impl State {
             .sheets
             .iter()
             .map(|s| {
-                let media = attribute(&self.doc, s.node, "media").unwrap_or_default().to_string();
+                let media = attribute(&self.doc, s.node, "media")
+                    .unwrap_or_default()
+                    .to_string();
                 (s.key.clone(), s.own.clone(), media)
             })
             .collect();
@@ -655,13 +746,24 @@ impl State {
         out
     }
 
-    fn with_imports(&mut self, sheet: Arc<Stylesheet>, out: &mut Vec<Arc<Stylesheet>>, path: &mut Vec<String>) {
+    fn with_imports(
+        &mut self,
+        sheet: Arc<Stylesheet>,
+        out: &mut Vec<Arc<Stylesheet>>,
+        path: &mut Vec<String>,
+    ) {
         if out.len() > MAX_IMPORTS || path.len() > 16 {
             return;
         }
         for import in cssx::imports(&sheet, self.engine.environment()) {
-            let base = sheet.url.as_ref().and_then(|u| u.parse::<Url>().ok()).unwrap_or_else(|| self.base.clone());
-            let Ok(url) = base.join(&import) else { continue };
+            let base = sheet
+                .url
+                .as_ref()
+                .and_then(|u| u.parse::<Url>().ok())
+                .unwrap_or_else(|| self.base.clone());
+            let Ok(url) = base.join(&import) else {
+                continue;
+            };
             let key = url.without_fragment().to_string();
             if path.contains(&key) {
                 continue;
@@ -698,14 +800,25 @@ impl State {
                 }
                 FontSource::Url(u) => {
                     let f = self.request(u, Destination::Font, None);
-                    self.fetch(f, Purpose::Font { info, rest: sources });
+                    self.fetch(
+                        f,
+                        Purpose::Font {
+                            info,
+                            rest: sources,
+                        },
+                    );
                     return;
                 }
             }
         }
     }
 
-    pub fn font_arrived(&mut self, info: Box<lb_text::FaceInfo>, rest: Vec<FontSource>, body: Option<&[u8]>) {
+    pub fn font_arrived(
+        &mut self,
+        info: Box<lb_text::FaceInfo>,
+        rest: Vec<FontSource>,
+        body: Option<&[u8]>,
+    ) {
         let ok = body
             .and_then(|b| lb_text::unwrap_font(b.to_vec()))
             .is_some_and(|d| self.fonts.add((*info).clone(), d));
@@ -717,7 +830,8 @@ impl State {
     }
 
     fn fonts_changed(&mut self) {
-        self.engine.set_environment(environment(&self.view, &self.fonts));
+        self.engine
+            .set_environment(environment(&self.view, &self.fonts));
         self.stale_style = true;
         self.stale_layout = true;
     }
@@ -799,15 +913,26 @@ impl State {
         let view = self.viewport();
         let mut list = DisplayList::default();
         list.items.push(lb_gfx::Item::Fill {
-            rect: lb_gfx::Rect { x: 0.0, y: 0.0, width: view.width + 1.0, height: view.height + 1.0 },
+            rect: lb_gfx::Rect {
+                x: 0.0,
+                y: 0.0,
+                width: view.width + 1.0,
+                height: view.height + 1.0,
+            },
             corners: lb_gfx::Corners::default(),
             paint: lb_gfx::Paint::Solid(self.backdrop()),
         });
-        list.items.extend(self.layout.display_list_with(&self.scroll, &marks).items);
+        list.items
+            .extend(self.layout.display_list_with(&self.scroll, &marks).items);
         if let Some(o) = &self.overlay {
             list.items.extend(o.items.iter().cloned());
         }
-        let whole = PixelRect { x: 0, y: 0, width: w as i32, height: h as i32 };
+        let whole = PixelRect {
+            x: 0,
+            y: 0,
+            width: w as i32,
+            height: h as i32,
+        };
         let damage = if resized {
             self.pixmap = Pixmap::new(w, h);
             vec![whole]
@@ -815,7 +940,8 @@ impl State {
             self.list.damage(&list, scale)
         };
         for zone in &damage {
-            self.renderer.draw(&list, &mut self.pixmap, scale, Some(*zone));
+            self.renderer
+                .draw(&list, &mut self.pixmap, scale, Some(*zone));
         }
         self.list = list;
         (!damage.is_empty()).then_some(damage)
@@ -828,17 +954,97 @@ impl State {
             .and_then(|e| self.engine.styles().get(e))
             .is_some_and(|s| s.text.dark);
         if dark {
-            lb_gfx::Color { r: 0.07, g: 0.07, b: 0.08, a: 1.0 }
+            lb_gfx::Color {
+                r: 0.07,
+                g: 0.07,
+                b: 0.08,
+                a: 1.0,
+            }
         } else {
             lb_gfx::Color::WHITE
         }
     }
 
-    fn caret(&self) -> Option<TextPosition> {
+    fn caret_place(&self) -> Option<TextPosition> {
         let (_, at) = self.selection?;
-        (self.caret_on && self.view.focused && self.shown.fields.contains_key(&at.node)
-            && self.style_state.focus == Some(at.node))
+        (self.view.focused
+            && self.shown.fields.contains_key(&at.node)
+            && self.style_state.focus == Some(at.node)
+            && crate::forms::is_text_field(&self.doc, at.node))
         .then_some(at)
+    }
+    pub fn has_caret(&self) -> bool {
+        self.caret_place().is_some()
+    }
+    fn caret(&self) -> Option<TextPosition> {
+        self.caret_place().filter(|_| self.caret_on)
+    }
+
+    /// For the input method, that puts its window next to it.
+    pub fn tell_caret(&mut self) {
+        let rect = self
+            .caret_place()
+            .and_then(|p| self.layout.caret(&self.scroll, p));
+        if rect != self.told_caret {
+            self.told_caret = rect;
+            let z = self.view.zoom;
+            let rect = rect.map(|r| (r.x * z, (r.y * z, (r.width * z, r.height * z))));
+            self.host.send(ToShell::Caret { rect });
+        }
+    }
+
+    pub fn console(&self, level: u8, text: &str) {
+        self.host.send(ToShell::Console {
+            level,
+            text: text.into(),
+        });
+    }
+
+    pub fn links_to(&self, key: &str) -> Vec<NodeId> {
+        self.sheets
+            .iter()
+            .filter(|s| s.key.as_deref() == Some(key))
+            .map(|s| s.node)
+            .collect()
+    }
+
+    /// The nodes that something here points to, even if they are out of the document.
+    pub fn held(&self) -> Vec<NodeId> {
+        let st = &self.style_state;
+        let mut out: Vec<NodeId> = [st.hover, st.active, st.focus, st.target]
+            .into_iter()
+            .flatten()
+            .collect();
+        out.extend(self.selection.iter().flat_map(|(a, b)| [a.node, b.node]));
+        out.extend(self.pending.values().filter_map(|p| match p {
+            Purpose::Script { node } => Some(*node),
+            _ => None,
+        }));
+        out
+    }
+
+    /// After `Document::collect`: what was known of nodes that no longer exist.
+    pub fn forget_dead(&mut self) {
+        let d = &self.doc;
+        self.shown.of_node.retain(|n, _| d.is_alive(*n));
+        self.shown.drawn.retain(|n, _| d.is_alive(*n));
+        self.shown.fields.retain(|n, _| d.is_alive(*n));
+        self.shown.checked.retain(|n, _| d.is_alive(*n));
+        self.scroll.nodes.retain(|n, _| d.is_alive(*n));
+        self.seen_meta.retain(|n| d.is_alive(*n));
+        let st = &mut self.style_state;
+        st.checked.retain(|n, _| d.is_alive(*n));
+        st.empty_field.retain(|n, _| d.is_alive(*n));
+        for set in [
+            &mut st.visited,
+            &mut st.indeterminate,
+            &mut st.invalid,
+            &mut st.user_touched,
+        ] {
+            set.retain(|n| d.is_alive(*n));
+        }
+        self.found
+            .retain(|(a, b)| d.is_alive(a.node) && d.is_alive(b.node));
     }
 
     // --- Shortcuts to the document.

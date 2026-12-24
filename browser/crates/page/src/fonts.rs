@@ -1,6 +1,8 @@
 //! Between the fonts that a style names and those that `lb-text` finds.
 use crate::{cssx::FontFace, state::FontSource};
-use lb_css::style::{Font, FontCaps, FontFamily, FontStyle, GenericFamily, OpticalSizing, Synthesis};
+use lb_css::style::{
+    Font, FontCaps, FontFamily, FontStyle, GenericFamily, OpticalSizing, Synthesis,
+};
 use lb_net::Url;
 use lb_text::{FaceInfo, Family, Generic, Query};
 

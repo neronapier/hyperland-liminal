@@ -15,7 +15,9 @@ const MAX_UNDO: usize = 200;
 
 /// `type` of an `<input>` or `<button>`, in lower case and with its default value.
 pub fn input_type(doc: &Document, n: NodeId) -> String {
-    let t = attribute(doc, n, "type").unwrap_or_default().to_ascii_lowercase();
+    let t = attribute(doc, n, "type")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     match tag(doc, n) {
         "button" if !matches!(t.as_str(), "reset" | "button") => "submit".into(),
         "input" if t.is_empty() => "text".into(),
@@ -29,17 +31,31 @@ pub fn is_text_field(doc: &Document, n: NodeId) -> bool {
         "textarea" => true,
         "input" => !matches!(
             input_type(doc, n).as_str(),
-            "checkbox" | "radio" | "button" | "submit" | "reset" | "image" | "hidden" | "file" | "color" | "range"
+            "checkbox"
+                | "radio"
+                | "button"
+                | "submit"
+                | "reset"
+                | "image"
+                | "hidden"
+                | "file"
+                | "color"
+                | "range"
         ),
         _ => false,
     }
 }
 
 pub fn is_disabled(doc: &Document, n: NodeId) -> bool {
-    let control = matches!(tag(doc, n), "input" | "button" | "select" | "textarea" | "option" | "optgroup" | "fieldset");
+    let control = matches!(
+        tag(doc, n),
+        "input" | "button" | "select" | "textarea" | "option" | "optgroup" | "fieldset"
+    );
     control
         && (has_attribute(doc, n, "disabled")
-            || doc.ancestors(n).any(|a| tag(doc, a) == "fieldset" && has_attribute(doc, a, "disabled")))
+            || doc
+                .ancestors(n)
+                .any(|a| tag(doc, a) == "fieldset" && has_attribute(doc, a, "disabled")))
 }
 
 pub fn is_editable(doc: &Document, n: NodeId) -> bool {
@@ -47,7 +63,9 @@ pub fn is_editable(doc: &Document, n: NodeId) -> bool {
 }
 
 pub fn options(doc: &Document, select: NodeId) -> Vec<NodeId> {
-    doc.subtree(select).filter(|n| tag(doc, *n) == "option").collect()
+    doc.subtree(select)
+        .filter(|n| tag(doc, *n) == "option")
+        .collect()
 }
 
 /// As the standard asks, by the kind of field: without line breaks, and with the right format.
@@ -57,7 +75,11 @@ fn clean(kind: &str, text: &str) -> String {
         "email" | "url" => text.replace(['\r', '\n'], "").trim().into(),
         "number" => {
             let t = text.trim();
-            if t.parse::<f64>().is_ok_and(f64::is_finite) { t.into() } else { String::new() }
+            if t.parse::<f64>().is_ok_and(f64::is_finite) {
+                t.into()
+            } else {
+                String::new()
+            }
         }
         _ => text.replace(['\r', '\n'], ""),
     }
@@ -65,7 +87,11 @@ fn clean(kind: &str, text: &str) -> String {
 
 impl State {
     fn kind_of_field(&self, n: NodeId) -> String {
-        if tag(&self.doc, n) == "textarea" { "textarea".into() } else { input_type(&self.doc, n) }
+        if tag(&self.doc, n) == "textarea" {
+            "textarea".into()
+        } else {
+            input_type(&self.doc, n)
+        }
     }
 
     /// `value` of any control.
@@ -75,7 +101,11 @@ impl State {
         }
         match tag(&self.doc, n) {
             "textarea" => clean("textarea", &self.doc.text(n)),
-            "select" => self.selected(n).first().map(|o| self.option_value(*o)).unwrap_or_default(),
+            "select" => self
+                .selected(n)
+                .first()
+                .map(|o| self.option_value(*o))
+                .unwrap_or_default(),
             "input" => {
                 let kind = input_type(&self.doc, n);
                 match attribute(&self.doc, n, "value") {
@@ -90,14 +120,28 @@ impl State {
 
     pub fn option_value(&self, o: NodeId) -> String {
         attribute(&self.doc, o, "value").map_or_else(
-            || self.doc.text(o).split_ascii_whitespace().collect::<Vec<_>>().join(" "),
+            || {
+                self.doc
+                    .text(o)
+                    .split_ascii_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            },
             Into::into,
         )
     }
 
     pub fn is_checked(&self, n: NodeId) -> bool {
         self.shown.checked.get(&n).copied().unwrap_or_else(|| {
-            has_attribute(&self.doc, n, if tag(&self.doc, n) == "option" { "selected" } else { "checked" })
+            has_attribute(
+                &self.doc,
+                n,
+                if tag(&self.doc, n) == "option" {
+                    "selected"
+                } else {
+                    "checked"
+                },
+            )
         })
     }
 
@@ -105,10 +149,16 @@ impl State {
     pub fn selected(&self, select: NodeId) -> Vec<NodeId> {
         let all = options(&self.doc, select);
         let multiple = has_attribute(&self.doc, select, "multiple");
-        let mut out: Vec<NodeId> = all.iter().copied().filter(|o| self.is_checked(*o)).collect();
+        let mut out: Vec<NodeId> = all
+            .iter()
+            .copied()
+            .filter(|o| self.is_checked(*o))
+            .collect();
         if !multiple {
             out = out.split_off(out.len().saturating_sub(1));
-            let rows = attribute(&self.doc, select, "size").and_then(|s| s.parse::<u32>().ok()).unwrap_or(1);
+            let rows = attribute(&self.doc, select, "size")
+                .and_then(|s| s.parse::<u32>().ok())
+                .unwrap_or(1);
             if out.is_empty() && rows <= 1 {
                 out.extend(all.iter().copied().find(|o| !is_disabled(&self.doc, *o)));
             }
@@ -139,7 +189,10 @@ impl State {
             f.undo.clear();
             f.redo.clear();
             if self.style_state.focus == Some(n) {
-                let at = TextPosition { node: n, offset: self.shown.fields[&n].value.len() };
+                let at = TextPosition {
+                    node: n,
+                    offset: self.shown.fields[&n].value.len(),
+                };
                 self.selection = Some((at, at));
             }
             self.field_changed(n);
@@ -147,7 +200,11 @@ impl State {
     }
 
     fn is_field(&self, n: NodeId) -> bool {
-        is_text_field(&self.doc, n) || matches!(input_type(&self.doc, n).as_str(), "color" | "range" | "file")
+        is_text_field(&self.doc, n)
+            || matches!(
+                input_type(&self.doc, n).as_str(),
+                "color" | "range" | "file"
+            )
     }
 
     fn field_changed(&mut self, n: NodeId) {
@@ -200,8 +257,10 @@ impl State {
         self.doc
             .subtree(self.doc.tree_root(form))
             .filter(|n| {
-                matches!(tag(&self.doc, *n), "input" | "button" | "select" | "textarea" | "fieldset" | "output" | "object")
-                    && self.doc.form_owner(*n) == Some(form)
+                matches!(
+                    tag(&self.doc, *n),
+                    "input" | "button" | "select" | "textarea" | "fieldset" | "output" | "object"
+                ) && self.doc.form_owner(*n) == Some(form)
             })
             .collect()
     }
@@ -212,18 +271,30 @@ impl State {
         for n in self.controls(form) {
             let t = tag(&self.doc, n);
             let kind = input_type(&self.doc, n);
-            let name = attribute(&self.doc, n, "name").unwrap_or_default().to_string();
-            let button = t == "button" || matches!(kind.as_str(), "submit" | "reset" | "button" | "image");
+            let name = attribute(&self.doc, n, "name")
+                .unwrap_or_default()
+                .to_string();
+            let button =
+                t == "button" || matches!(kind.as_str(), "submit" | "reset" | "button" | "image");
             if is_disabled(&self.doc, n)
                 || (button && Some(n) != submitter)
-                || (matches!(kind.as_str(), "checkbox" | "radio") && t == "input" && !self.is_checked(n))
+                || (matches!(kind.as_str(), "checkbox" | "radio")
+                    && t == "input"
+                    && !self.is_checked(n))
                 || matches!(t, "fieldset" | "output" | "object")
-                || self.doc.ancestors(n).any(|a| tag(&self.doc, a) == "datalist")
+                || self
+                    .doc
+                    .ancestors(n)
+                    .any(|a| tag(&self.doc, a) == "datalist")
             {
                 continue;
             }
             if kind == "image" && t == "input" {
-                let p = if name.is_empty() { String::new() } else { format!("{name}.") };
+                let p = if name.is_empty() {
+                    String::new()
+                } else {
+                    format!("{name}.")
+                };
                 out.extend([(format!("{p}x"), "0".into()), (format!("{p}y"), "0".into())]);
                 continue;
             }
@@ -231,7 +302,12 @@ impl State {
                 continue;
             }
             if t == "select" {
-                out.extend(self.selected(n).into_iter().filter(|o| !is_disabled(&self.doc, *o)).map(|o| (name.clone(), self.option_value(o))));
+                out.extend(
+                    self.selected(n)
+                        .into_iter()
+                        .filter(|o| !is_disabled(&self.doc, *o))
+                        .map(|o| (name.clone(), self.option_value(o))),
+                );
             } else if name == "_charset_" && kind == "hidden" {
                 out.push((name, "UTF-8".into()));
             } else {
@@ -263,7 +339,10 @@ impl State {
         let kind = input_type(doc, n);
         if is_disabled(doc, n)
             || !matches!(t, "input" | "select" | "textarea")
-            || matches!(kind.as_str(), "hidden" | "submit" | "button" | "reset" | "image")
+            || matches!(
+                kind.as_str(),
+                "hidden" | "submit" | "button" | "reset" | "image"
+            )
         {
             return None;
         }
@@ -282,7 +361,9 @@ impl State {
         if value.is_empty() || matches!(kind.as_str(), "checkbox" | "radio") {
             return None;
         }
-        if kind == "email" && !is_email(&value) || kind == "url" && value.parse::<lb_net::Url>().is_err() {
+        if kind == "email" && !is_email(&value)
+            || kind == "url" && value.parse::<lb_net::Url>().is_err()
+        {
             return Some("typeMismatch");
         }
         let length = value.encode_utf16().count() as f64;
@@ -308,9 +389,12 @@ impl State {
 }
 
 fn is_email(s: &str) -> bool {
-    let Some((a, b)) = s.split_once('@') else { return false };
+    let Some((a, b)) = s.split_once('@') else {
+        return false;
+    };
     !a.is_empty()
-        && a.bytes().all(|c| c.is_ascii_alphanumeric() || b".!#$%&'*+/=?^_`{|}~-".contains(&c))
+        && a.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b".!#$%&'*+/=?^_`{|}~-".contains(&c))
         && b.split('.').all(|l| {
             (1..=63).contains(&l.len())
                 && !l.starts_with('-')
@@ -322,24 +406,43 @@ fn is_email(s: &str) -> bool {
 /// What a form sends, as its `enctype` says.
 pub fn encode(kind: &str, entries: &[(String, String)]) -> (String, Vec<u8>) {
     // Each line break, as the standard wants them, no matter how it was written.
-    let lines = |s: &str| s.replace("\r\n", "\n").replace('\r', "\n").replace('\n', "\r\n");
+    let lines = |s: &str| {
+        s.replace("\r\n", "\n")
+            .replace('\r', "\n")
+            .replace('\n', "\r\n")
+    };
     match kind {
         "multipart/form-data" => {
-            let mark = format!("----LiminalForm{:016x}{:016x}", crate::web::random(), crate::web::random());
+            let mark = format!(
+                "----LiminalForm{:016x}{:016x}",
+                crate::web::random(),
+                crate::web::random()
+            );
             let mut out = String::new();
             let name = |s: &str| lines(s).replace("\r\n", "%0D%0A").replace('"', "%22");
             for (k, v) in entries {
-                out += &format!("--{mark}\r\nContent-Disposition: form-data; name=\"{}\"\r\n\r\n{}\r\n", name(k), lines(v));
+                out += &format!(
+                    "--{mark}\r\nContent-Disposition: form-data; name=\"{}\"\r\n\r\n{}\r\n",
+                    name(k),
+                    lines(v)
+                );
             }
             out += &format!("--{mark}--\r\n");
-            (format!("multipart/form-data; boundary={mark}"), out.into_bytes())
+            (
+                format!("multipart/form-data; boundary={mark}"),
+                out.into_bytes(),
+            )
         }
         "text/plain" => {
-            let t: String = entries.iter().map(|(k, v)| format!("{}={}\r\n", lines(k), lines(v))).collect();
+            let t: String = entries
+                .iter()
+                .map(|(k, v)| format!("{}={}\r\n", lines(k), lines(v)))
+                .collect();
             ("text/plain".into(), t.into_bytes())
         }
         _ => {
-            let clean: Vec<(String, String)> = entries.iter().map(|(k, v)| (lines(k), lines(v))).collect();
+            let clean: Vec<(String, String)> =
+                entries.iter().map(|(k, v)| (lines(k), lines(v))).collect();
             let t = form_serialize(clean.iter().map(|(k, v)| (k.as_str(), v.as_str())));
             ("application/x-www-form-urlencoded".into(), t.into_bytes())
         }
@@ -366,11 +469,20 @@ impl Run<'_> {
     pub fn validate(&mut self, form: NodeId, show: bool) -> bool {
         let bad: Vec<NodeId> = {
             let s = self.w.state.borrow();
-            s.controls(form).into_iter().filter(|n| s.problem(*n).is_some()).collect()
+            s.controls(form)
+                .into_iter()
+                .filter(|n| s.problem(*n).is_some())
+                .collect()
         };
         let mut first = None;
         for n in &bad {
-            if self.fire(Target::Node(*n), Event { bubbles: false, ..Event::cancelable("invalid") }) {
+            if self.fire(
+                Target::Node(*n),
+                Event {
+                    bubbles: false,
+                    ..Event::cancelable("invalid")
+                },
+            ) {
                 first = first.or(Some(*n));
             }
         }
@@ -404,11 +516,19 @@ impl Run<'_> {
                 .unwrap_or_default()
                 .to_string()
         };
-        let (action, method) = (get("formaction", "action"), get("formmethod", "method").to_ascii_lowercase());
+        let (action, method) = (
+            get("formaction", "action"),
+            get("formmethod", "method").to_ascii_lowercase(),
+        );
         let kind = get("formenctype", "enctype").to_ascii_lowercase();
         let new_tab = get("formtarget", "target").eq_ignore_ascii_case("_blank");
-        let url = if action.trim().is_empty() { Some(s.url.clone()) } else { s.resolve(&action) };
-        let Some(mut url) = url.filter(|u| s.policies.allows("form-action", u, &s.url, "", false)) else {
+        let url = if action.trim().is_empty() {
+            Some(s.url.clone())
+        } else {
+            s.resolve(&action)
+        };
+        let Some(mut url) = url.filter(|u| s.policies.allows("form-action", u, &s.url, "", false))
+        else {
             return;
         };
         if method == "dialog" {
@@ -440,20 +560,30 @@ impl Run<'_> {
         let Some(n) = self.editable() else { return };
         let (text, range) = {
             let mut s = self.w.state.borrow_mut();
-            let text = if tag(&s.doc, n) == "textarea" { clean("textarea", text) } else { text.replace(['\r', '\n'], "") };
+            let text = if tag(&s.doc, n) == "textarea" {
+                clean("textarea", text)
+            } else {
+                text.replace(['\r', '\n'], "")
+            };
             let max = attribute(&s.doc, n, "maxlength").and_then(|m| m.parse::<usize>().ok());
             let f = s.field(n);
-            let (a, b) = (f.selection.0.min(f.selection.1), f.selection.0.max(f.selection.1));
+            let (a, b) = (
+                f.selection.0.min(f.selection.1),
+                f.selection.0.max(f.selection.1),
+            );
             let range = snap(&f.value, a)..snap(&f.value, b);
             let mut text = text;
             if let Some(m) = max {
-                let there = f.value.encode_utf16().count() - f.value[range.clone()].encode_utf16().count();
+                let there =
+                    f.value.encode_utf16().count() - f.value[range.clone()].encode_utf16().count();
                 let mut left = m.saturating_sub(there);
                 let end = text
                     .grapheme_indices(true)
                     .find(|(_, g)| {
                         let n = g.encode_utf16().count();
-                        if n > left { return true; }
+                        if n > left {
+                            return true;
+                        }
                         left -= n;
                         false
                     })
@@ -465,18 +595,33 @@ impl Run<'_> {
         self.replace(n, range, &text, kind);
     }
 
-    fn replace(&mut self, n: NodeId, range: std::ops::Range<usize>, text: &str, kind: &'static str) {
+    fn replace(
+        &mut self,
+        n: NodeId,
+        range: std::ops::Range<usize>,
+        text: &str,
+        kind: &'static str,
+    ) {
         if range.is_empty() && text.is_empty() {
             return;
         }
-        let detail = Detail::Input { data: (!text.is_empty()).then(|| text.into()), kind };
-        if !self.fire(Target::Node(n), Event::cancelable("beforeinput").with(detail.clone())) {
+        let detail = Detail::Input {
+            data: (!text.is_empty()).then(|| text.into()),
+            kind,
+        };
+        if !self.fire(
+            Target::Node(n),
+            Event::cancelable("beforeinput").with(detail.clone()),
+        ) {
             return;
         }
         {
             let mut s = self.w.state.borrow_mut();
             let f = s.field(n);
-            if range.end > f.value.len() || !f.value.is_char_boundary(range.start) || !f.value.is_char_boundary(range.end) {
+            if range.end > f.value.len()
+                || !f.value.is_char_boundary(range.start)
+                || !f.value.is_char_boundary(range.end)
+            {
                 return;
             }
             f.undo.push((f.value.clone(), f.selection.1));
@@ -506,7 +651,10 @@ impl Run<'_> {
         let range = {
             let mut s = self.w.state.borrow_mut();
             let f = s.field(n);
-            let (a, b) = (f.selection.0.min(f.selection.1), f.selection.0.max(f.selection.1));
+            let (a, b) = (
+                f.selection.0.min(f.selection.1),
+                f.selection.0.max(f.selection.1),
+            );
             if a == b {
                 let to = step(&f.value, a, forward, word);
                 a.min(to)..a.max(to)
@@ -514,7 +662,11 @@ impl Run<'_> {
                 a..b
             }
         };
-        let kind = if forward { "deleteContentForward" } else { "deleteContentBackward" };
+        let kind = if forward {
+            "deleteContentForward"
+        } else {
+            "deleteContentBackward"
+        };
         self.replace(n, range, "", kind);
     }
 
@@ -544,16 +696,29 @@ impl Run<'_> {
                     let mut s = self.w.state.borrow_mut();
                     let f = s.field(n);
                     let now = (f.value.clone(), f.selection.1);
-                    let (from, to) = if e == Edit::Undo { (&mut f.undo, &mut f.redo) } else { (&mut f.redo, &mut f.undo) };
-                    let Some((value, at)) = from.pop() else { return };
+                    let (from, to) = if e == Edit::Undo {
+                        (&mut f.undo, &mut f.redo)
+                    } else {
+                        (&mut f.redo, &mut f.undo)
+                    };
+                    let Some((value, at)) = from.pop() else {
+                        return;
+                    };
                     to.push(now);
                     f.value = value;
                     f.selection = (at.min(f.value.len()), at.min(f.value.len()));
                     s.place_caret(n);
                     s.field_changed(n);
                 }
-                let kind = if e == Edit::Undo { "historyUndo" } else { "historyRedo" };
-                self.fire(Target::Node(n), Event::bubbling("input").with(Detail::Input { data: None, kind }));
+                let kind = if e == Edit::Undo {
+                    "historyUndo"
+                } else {
+                    "historyRedo"
+                };
+                self.fire(
+                    Target::Node(n),
+                    Event::bubbling("input").with(Detail::Input { data: None, kind }),
+                );
             }
         }
     }
@@ -590,7 +755,11 @@ pub fn step(text: &str, at: usize, forward: bool, word: bool) -> usize {
         if !word {
             return at - before.graphemes(true).next_back().map_or(0, str::len);
         }
-        before.split_word_bound_indices().rev().find(|(_, w)| letters(w)).map_or(0, |(i, _)| i)
+        before
+            .split_word_bound_indices()
+            .rev()
+            .find(|(_, w)| letters(w))
+            .map_or(0, |(i, _)| i)
     }
 }
 

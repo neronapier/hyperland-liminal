@@ -1,7 +1,9 @@
 //! What the main process and that of a page tell each other. The page has no network and no disk: it asks.
 use crate::wire;
 use crate::wire::Blob;
-use lb_net::{CacheMode, Credentials, Destination, Error, Head, Headers, Mode, Redirect, ReferrerPolicy, Url};
+use lb_net::{
+    CacheMode, Credentials, Destination, Error, Head, Headers, Mode, Redirect, ReferrerPolicy, Url,
+};
 
 wire! {
     /// How the window is.
@@ -150,8 +152,8 @@ wire! {
         Icon { url: Url },
         /// From 0 to 1; 1 is everything.
         Progress { value: f32 },
-        /// A frame in the shared memory: in which half, its size, and what has changed.
-        Frame { half: u8, width: u32, height: u32, damage: Vec<(i32, (i32, (i32, i32)))> },
+        /// There is a frame in the shared memory: its size and what has changed. It is not touched again until `Shown`.
+        Frame { width: u32, height: u32, damage: Vec<(i32, (i32, (i32, i32)))> },
         Cursor { cursor: Cursor },
         /// The link under the mouse; empty if there is none.
         Hover { url: String },
@@ -235,7 +237,12 @@ mod tests {
         for n in 0..data.len() {
             assert!(decode::<ToPage>(&data[..n]).is_none());
         }
-        let m = ToShell::Ask { question: Question::Prompt { text: "¿?".into(), value: String::new() } };
+        let m = ToShell::Ask {
+            question: Question::Prompt {
+                text: "¿?".into(),
+                value: String::new(),
+            },
+        };
         assert_eq!(decode::<ToShell>(&encode(&m)), Some(m));
         for e in [Error::Offline, Error::Blocked(lb_net::Blocked::Csp)] {
             assert_eq!(decode::<Error>(&encode(&e)), Some(e));

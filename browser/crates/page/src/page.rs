@@ -1,0 +1,278 @@
+//! A page from outside: messages go in, messages and frames come out.
+use crate::{
+    events::{Detail, Event, Target},
+    load::Phase,
+    protocol::{Host, ToPage, View},
+    state::State,
+    world::{Run, World},
+};
+use lb_gfx::{PixelRect, Pixmap, Point};
+use lb_text::Fonts;
+use std::{
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+const FRAME: Duration = Duration::from_millis(16);
+const BLINK: Duration = Duration::from_millis(530);
+/// If nobody writes, the caret stops blinking: a window that is only open must not spend anything.
+const BLINKS: Duration = Duration::from_secs(10);
+/// The styles that keep a page blank are not waited for any longer.
+const PATIENCE: Duration = Duration::from_secs(3);
+
+pub struct Page {
+    host: Rc<dyn Host>,
+    fonts: Fonts,
+    view: View,
+    world: Option<Rc<World>>,
+    blink: Instant,
+    touched: Instant,
+}
+
+impl Page {
+    pub fn new(host: Rc<dyn Host>, fonts: Fonts, view: View) -> Self {
+        let now = Instant::now();
+        Self {
+            host,
+            fonts,
+            view,
+            world: None,
+            blink: now,
+            touched: now,
+        }
+    }
+
+    pub fn world(&self) -> Option<&Rc<World>> {
+        self.world.as_ref()
+    }
+
+    /// Everything that was asked for has arrived and every script that was waiting has run.
+    pub fn is_complete(&self) -> bool {
+        self.world
+            .as_ref()
+            .is_some_and(|w| w.loader.borrow().phase == Phase::Complete)
+    }
+
+    pub fn receive(&mut self, message: ToPage) {
+        if let ToPage::Open {
+            document,
+            head,
+            body,
+            state,
+            scroll,
+            scripts,
+        } = message
+        {
+            self.close();
+            let mut s = State::new(
+                self.host.clone(),
+                document,
+                head.clone(),
+                &self.fonts,
+                self.view,
+                scripts,
+            );
+            s.scroll.page = Point {
+                x: scroll.0,
+                y: scroll.1,
+            };
+            s.restore = Some(s.scroll.page).filter(|p| *p != Point::default());
+            let w = World::new(s);
+            if scripts {
+                w.start_scripts(state);
+            }
+            self.world = Some(w.clone());
+            w.run(|r| {
+                r.load(&head, body);
+                r.advance();
+            });
+            return;
+        }
+        if let ToPage::View { view } = message {
+            self.view = view;
+        }
+        let Some(w) = self.world.clone() else { return };
+        if matches!(message, ToPage::Input { .. } | ToPage::Edit { .. }) {
+            self.touched = Instant::now();
+            self.blink = self.touched + BLINK;
+            w.state.borrow_mut().caret_on = true;
+        }
+        w.run(|r| r.receive(message));
+    }
+
+    fn close(&mut self) {
+        if let Some(w) = self.world.take() {
+            w.run(|r| {
+                r.fire(Target::Window, Event::plain("pagehide"));
+                r.fire(Target::Window, Event::plain("unload"));
+            });
+            w.stop_scripts();
+        }
+    }
+
+    /// Does what is due and says when to come back, if nothing else happens first. `can_draw`: the last frame has
+    /// already been seen, so it makes sense to prepare another one.
+    pub fn turn(&mut self, can_draw: bool) -> Option<Instant> {
+        let w = self.world.clone()?;
+        let now = Instant::now();
+        let mut next: Option<Instant> = None;
+        let mut at = |t: Instant| next = Some(next.map_or(t, |n: Instant| n.min(t)));
+        w.run(|r| {
+            r.advance();
+            r.timers(now);
+            if let Some(u) = r.refresh_due() {
+                r.navigate(u, false, true);
+            }
+            if can_draw && r.w.state.borrow().view.visible {
+                let moved = r.w.state.borrow_mut().glide_step();
+                if let Some(node) = moved {
+                    r.scrolled(node);
+                }
+                r.frame_callbacks();
+            }
+        });
+        w.collect();
+        if let Some(t) = w.web.next_timer() {
+            at(t);
+        }
+        let mut s = w.state.borrow_mut();
+        if let Some((t, _)) = &s.refresh {
+            at(*t);
+        }
+        let animating = s.glide.is_some() || w.web.wants_frame();
+        if animating && can_draw && s.view.visible {
+            at(now + FRAME);
+        }
+        if s.has_caret() {
+            if self.touched.elapsed() > BLINKS {
+                if !s.caret_on {
+                    s.caret_on = true;
+                    s.stale_paint = true;
+                }
+            } else {
+                if self.blink <= now {
+                    s.caret_on = !s.caret_on;
+                    s.stale_paint = true;
+                    self.blink = now + BLINK;
+                }
+                at(self.blink);
+            }
+        }
+        if s.sheets_loading() && s.born.elapsed() < PATIENCE {
+            at(s.born + PATIENCE);
+        }
+        next
+    }
+
+    /// Draws what has changed, if it can be seen already.
+    pub fn paint(&mut self) -> Option<Vec<PixelRect>> {
+        let w = self.world.as_ref()?;
+        let blank = w.loader.borrow().phase == Phase::Empty;
+        let mut s = w.state.borrow_mut();
+        if blank || !s.view.visible || !s.can_paint() || s.body().is_none() {
+            return None;
+        }
+        s.relayout();
+        if let Some(p) = s.restore {
+            // Where it was when it was left, as soon as there is enough page.
+            s.scroll_to(None, p);
+            if s.scroll.page == p || w.loader.borrow().phase == Phase::Complete {
+                s.restore = None;
+            }
+        }
+        let d = s.paint();
+        s.tell_caret();
+        d
+    }
+
+    pub fn with_pixels<R>(&self, f: impl FnOnce(&Pixmap) -> R) -> Option<R> {
+        Some(f(&self.world.as_ref()?.state.borrow().pixmap))
+    }
+}
+
+impl Drop for Page {
+    fn drop(&mut self) {
+        if let Some(w) = self.world.take() {
+            w.stop_scripts();
+        }
+    }
+}
+
+impl Run<'_> {
+    fn receive(&mut self, message: ToPage) {
+        match message {
+            ToPage::Open { .. } | ToPage::Shown | ToPage::Answer { .. } => {}
+            ToPage::Reply { id, result } => {
+                self.arrived_reply(id, result);
+                self.advance();
+            }
+            ToPage::View { view } => {
+                let old = self.w.state.borrow().view;
+                self.w.state.borrow_mut().set_view(view);
+                if (old.width, old.height, old.zoom) != (view.width, view.height, view.zoom) {
+                    self.fire(Target::Window, Event::plain("resize"));
+                }
+                if old.visible != view.visible {
+                    self.fire(Target::Document, Event::bubbling("visibilitychange"));
+                }
+                if old.focused != view.focused {
+                    self.fire(
+                        Target::Window,
+                        Event::plain(if view.focused { "focus" } else { "blur" }),
+                    );
+                }
+                self.media_changed();
+            }
+            ToPage::Input { input } => self.input(input),
+            ToPage::Edit { edit } => self.edit(edit),
+            ToPage::Traverse { url, state, scroll } => {
+                let old = {
+                    let mut s = self.w.state.borrow_mut();
+                    let old = std::mem::replace(&mut s.url, url.clone());
+                    s.relayout();
+                    s.glide = None;
+                    s.scroll_to(
+                        None,
+                        Point {
+                            x: scroll.0,
+                            y: scroll.1,
+                        },
+                    );
+                    old
+                };
+                self.set_history_state(state.clone());
+                self.fire(
+                    Target::Window,
+                    Event::plain("popstate").with(Detail::PopState { state }),
+                );
+                if old.fragment() != url.fragment() {
+                    let d = Detail::HashChange {
+                        old: old.to_string(),
+                        new: url.to_string(),
+                    };
+                    self.fire(Target::Window, Event::plain("hashchange").with(d));
+                }
+            }
+            ToPage::Find {
+                text,
+                forward,
+                again,
+            } => self.w.state.borrow_mut().find(&text, forward, again),
+            ToPage::Stop => {
+                let s = self.w.state.borrow();
+                let ids: Vec<u64> = s.pending.keys().copied().collect();
+                for id in ids {
+                    s.host.send(crate::protocol::ToShell::Cancel { id });
+                }
+            }
+            ToPage::StorageChanged { key, old, new, url } => {
+                self.storage_changed(&key, &new);
+                self.fire(
+                    Target::Window,
+                    Event::plain("storage").with(Detail::Storage { key, old, new, url }),
+                );
+            }
+            ToPage::Internal { text } => self.internal(&text),
+        }
+    }
+}
