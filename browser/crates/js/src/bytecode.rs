@@ -769,6 +769,8 @@ pub struct Code {
     pub derived: bool,
     /// A constructor of a class: it cannot be called without `new`.
     pub is_class: bool,
+    /// How many properties the last object that it built had, to make room for the next.
+    pub made: Cell<u16>,
 }
 
 /// A function of the source. Its code is made the first time it is called.

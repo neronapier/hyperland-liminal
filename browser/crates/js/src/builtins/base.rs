@@ -108,9 +108,18 @@ impl Cx {
                 ("toString", 0, function_to_string),
             ],
         );
+        for (name, flags) in [("call", FORWARD), ("apply", FORWARD | APPLY)] {
+            let k = self.key(name);
+            if let Some((l, _)) = self.find(p, k)
+                && let Some(f) = self.load(p, l).as_object()
+            {
+                self.om(f).flags |= flags;
+            }
+        }
         let name = self.str_const("[Symbol.hasInstance]");
         let f = self.native(name, 1, |cx, a| Ok(cx.has_instance(a.this, a.get(0))?.into()), 0);
         self.put_raw(p, PropKey::Sym(sym::has_instance), f.into(), 0);
+        self.set_intr(Intr::HasInstance, f);
         let t = self.native(atom::empty.into(), 0, |cx, a| {
             // Old code asks a sloppy function who called it: nobody it may know.
             if let Kind::Closure(c) = cx.kind_of(a.this)

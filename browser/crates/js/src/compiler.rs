@@ -145,6 +145,7 @@ pub fn compile(cx: &mut Cx, f: &Rc<FuncProto>) -> P<Rc<Code>> {
             regs: c.max as u16 + 1,
             vars,
             params: params as u16,
+            made: Default::default(),
             keeps_args,
             templates: c.templates,
             module: f.module,

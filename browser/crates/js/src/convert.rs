@@ -223,6 +223,9 @@ impl Cx {
         if v == Value::TRUE {
             return true;
         }
+        if v == Value::FALSE {
+            return false;
+        }
         match v.kind() {
             ValueKind::Undefined | ValueKind::Null => false,
             ValueKind::Bool(b) => b,
@@ -445,6 +448,7 @@ impl Cx {
     }
 
     // --- Comparisons.
+    #[inline(never)]
     pub fn strict_equals(&mut self, a: Value, b: Value) -> bool {
         if a == b {
             return a != Value::NAN;
@@ -471,6 +475,7 @@ impl Cx {
             _ => self.same_value_zero(a, b),
         }
     }
+    #[inline(never)]
     pub fn loose_equals(&mut self, a: Value, b: Value) -> JsResult<bool> {
         use ValueKind::*;
         Ok(match (a.kind(), b.kind()) {
@@ -505,6 +510,7 @@ impl Cx {
         })
     }
     /// `None` when some operand is not a number.
+    #[inline(never)]
     pub(crate) fn compare(&mut self, a: Value, b: Value) -> JsResult<Option<Ordering>> {
         let a = self.to_primitive(a, Hint::Number)?;
         let b = self.to_primitive(b, Hint::Number)?;

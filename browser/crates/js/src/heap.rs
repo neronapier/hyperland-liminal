@@ -222,6 +222,10 @@ pub const HTMLDDA: u16 = 16;
 /// Its own properties are not just `slots` and `elems`.
 pub const EXOTIC: u16 = 32;
 pub const LENGTH_RO: u16 = 64;
+/// `call` or `apply` of `Function.prototype`: the interpreter goes straight to the function.
+pub const FORWARD: u16 = 128;
+/// It is `apply` and not `call`.
+pub const APPLY: u16 = 256;
 
 impl Cell for ObjCell {
     fn vacant() -> Self {

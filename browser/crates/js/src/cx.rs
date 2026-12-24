@@ -38,7 +38,7 @@ intrinsics! {
     SegmentIteratorProto,
     Object, Function, Array, Promise, RegExp, Map, Set, Buffer, SharedBuffer, Typed, Symbol, Iterator,
     I8, U8, U8C, I16, U16, I32, U32, F16, F32, F64, I64, U64,
-    ThrowTypeError, ArrayValues, ArrayIteratorNext, MapIteratorNext, SetIteratorNext, GeneratorNext, PromiseThen,
+    HasInstance, ThrowTypeError, ArrayValues, ArrayIteratorNext, MapIteratorNext, SetIteratorNext, GeneratorNext, PromiseThen,
     PromiseResolve, Eval, ObjectToString, ArrayToString, RegExpExec, MapSet, SetAdd, StringIteratorNext, RegExpSnapshot,
     MapEntries, SetValues, StringIterator,
 }
