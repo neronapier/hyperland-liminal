@@ -52,6 +52,18 @@ impl Window {
 
     /// Saying whether the frames of other sites have a process of their own.
     pub fn with(folder: PathBuf, dark: bool, size: (f32, f32), apart: bool) -> Self {
+        let program = env!("CARGO_BIN_EXE_liminal-browser").into();
+        Self::of(program, folder, dark, size, apart)
+    }
+
+    /// The same, with another program in the place of the pages.
+    pub fn of(
+        program: PathBuf,
+        folder: PathBuf,
+        dark: bool,
+        size: (f32, f32),
+        apart: bool,
+    ) -> Self {
         let (tx, events) = channel();
         let tx = std::sync::Mutex::new(tx);
         let config = lb_net::Config {
@@ -62,7 +74,7 @@ impl Window {
             service: Service::new(config).unwrap(),
             profile: Some(folder.join("perfil")),
             fonts: Fonts::system(),
-            program: env!("CARGO_BIN_EXE_liminal-browser").into(),
+            program,
             theme: Theme::plain(dark),
             tells: false,
             apart,

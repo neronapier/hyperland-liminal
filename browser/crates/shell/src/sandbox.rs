@@ -1,7 +1,8 @@
 //! What a page process cannot do. It is closed from inside, before reading the first byte of the page, and cannot be
 //! opened again. There are three independent walls, in case one is missing in this kernel:
 //!
-//! 1. Its own namespaces: without network cards, nor other processes' memory queues.
+//! 1. Its own namespaces: without network cards, nor other processes' memory queues, and with a disk where there is
+//!    nothing but the fonts and the time zones: not even the names of the rest.
 //! 2. Landlock: of the whole disk, only reading the fonts and the time zones of the system.
 //! 3. A list of the few system calls it needs. Running programs, opening sockets or looking at other processes are not
 //!    in it.
@@ -10,6 +11,7 @@ use landlock::{
     RulesetAttr, RulesetCreatedAttr, Scope,
 };
 use rustix::{
+    mount::{MountFlags, MountPropagationFlags, UnmountFlags},
     process::{DumpableBehavior, Resource, Rlimit, setrlimit},
     thread::UnshareFlags,
 };
@@ -17,7 +19,7 @@ use seccompiler::{
     BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
     SeccompRule,
 };
-use std::{collections::BTreeMap, error::Error};
+use std::{collections::BTreeMap, error::Error, fs, io};
 
 /// The fonts, and the rules of the time zones that a page can name.
 const READABLE: &[&str] = &[
@@ -51,6 +53,8 @@ impl Kind {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Walls {
     pub namespaces: bool,
+    /// The disk that it sees has only what it needs. Without it, it can know which files there are.
+    pub root: bool,
     pub files: bool,
     pub calls: bool,
 }
@@ -70,17 +74,28 @@ pub fn close(kind: Kind) -> Result<Walls, Box<dyn Error>> {
     limit(Resource::Data, kind.memory())?;
     limit(Resource::Nofile, if kind == Kind::Page { 64 } else { 128 })?;
     limit(Resource::Fsize, if kind == Kind::Page { FRAME } else { 0 })?;
-    rustix::process::set_dumpable_behavior(DumpableBehavior::NotDumpable)?;
     rustix::thread::set_no_new_privs(true)?;
+    let who = (
+        rustix::process::getuid().as_raw(),
+        rustix::process::getgid().as_raw(),
+    );
     // Some systems do not let users make them: the other two walls are enough for the same.
     #[expect(
         deprecated,
         reason = "its danger is with several threads, and here there is still only one"
     )]
-    let own = rustix::thread::unshare(
-        UnshareFlags::NEWUSER | UnshareFlags::NEWNET | UnshareFlags::NEWIPC | UnshareFlags::NEWUTS,
-    );
-    w.namespaces = own.is_ok();
+    let own = |more| {
+        let flags = UnshareFlags::NEWUSER | UnshareFlags::NEWNET | UnshareFlags::NEWIPC;
+        rustix::thread::unshare(flags | UnshareFlags::NEWUTS | more).is_ok()
+    };
+    if own(UnshareFlags::NEWNS) {
+        w.namespaces = true;
+        w.root = root(kind, who).is_ok();
+    } else {
+        w.namespaces = own(UnshareFlags::empty());
+    }
+    // From here on, nobody of the same user can look inside. Before, it could not have said who it is.
+    rustix::process::set_dumpable_behavior(DumpableBehavior::NotDumpable)?;
     if w.namespaces {
         // Without its own users, those of all the programs of the person would count.
         limit(Resource::Nproc, 512)?;
@@ -90,6 +105,36 @@ pub fn close(kind: Kind) -> Result<Walls, Box<dyn Error>> {
     seccompiler::apply_filter(&program)?;
     w.calls = true;
     Ok(w)
+}
+
+/// Changes the disk that this process sees for an empty one. If it is left halfway, Landlock still closes the files.
+fn root(kind: Kind, (user, group): (u32, u32)) -> io::Result<()> {
+    // It has to be someone in there, to be able to make folders.
+    fs::write("/proc/self/setgroups", "deny")?;
+    fs::write("/proc/self/uid_map", format!("{user} {user} 1"))?;
+    fs::write("/proc/self/gid_map", format!("{group} {group} 1"))?;
+    // Nothing of what is done here is seen outside.
+    let alone = MountPropagationFlags::REC | MountPropagationFlags::PRIVATE;
+    rustix::mount::mount_change("/", alone)?;
+    // Any folder that is there for sure and that is not needed any more.
+    let new = "/proc";
+    let closed = MountFlags::NOSUID | MountFlags::NODEV | MountFlags::NOEXEC;
+    rustix::mount::mount("tmpfs", new, "tmpfs", closed, c"size=64k,mode=755")?;
+    let seen = if kind == Kind::Page { READABLE } else { &[] };
+    for f in seen.iter().filter(|f| fs::exists(f).unwrap_or(false)) {
+        let to = format!("{new}{f}");
+        fs::create_dir_all(&to)?;
+        rustix::mount::mount_bind_recursive(*f, &to)?;
+        let only = closed | MountFlags::BIND | MountFlags::RDONLY;
+        rustix::mount::mount_remount(&to, only, "")?;
+    }
+    rustix::mount::mount_remount(new, closed | MountFlags::RDONLY, "")?;
+    rustix::process::chdir(new)?;
+    rustix::process::pivot_root(".", ".")?;
+    // The old one was left on top of the new one.
+    rustix::mount::unmount(".", UnmountFlags::DETACH)?;
+    rustix::process::chdir("/")?;
+    Ok(())
 }
 
 fn files(kind: Kind) -> Result<bool, Box<dyn Error>> {
