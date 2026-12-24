@@ -4,7 +4,7 @@ use crate::{
     address::{self, Wanted},
     downloads::{self, Download, Progress, Status},
     line::Line,
-    pages,
+    pages, picker,
     process::{FromPage, Process, zones},
     profile::Profile,
     service::{Service, own_page},
@@ -17,7 +17,7 @@ use lb_net::{
     CacheMode, Cancel, Error, Request, Response, Security, Url, fetch::Opened, site,
     url::form_parse,
 };
-use lb_page::protocol::{Answer, Cursor, Question, ToPage, ToShell, View, Zone};
+use lb_page::protocol::{Answer, Cursor, PickedFile, Question, ToPage, ToShell, View, Zone};
 use lb_text::Fonts;
 use std::{
     path::PathBuf,
@@ -57,6 +57,10 @@ pub enum Event {
         id: u64,
         progress: Progress,
     },
+    /// To `Effect::Pick`, with its number.
+    Picked(u64, std::io::Result<Vec<PathBuf>>),
+    /// What was inside of them.
+    PickedRead(u64, std::io::Result<Vec<PickedFile>>),
     /// What was in the clipboard.
     Pasted(String),
     /// It was launched again, perhaps with something to open.
@@ -75,6 +79,8 @@ pub enum Effect {
     /// The window follows the mouse.
     Move,
     OpenFolder(PathBuf),
+    /// The dialog to choose files. What is chosen comes back in `Event::Picked`.
+    Pick(u64, picker::Wanted),
     Quit,
 }
 
@@ -122,6 +128,17 @@ pub enum DialogFor {
     Confirm,
     Prompt,
     ClearData,
+    /// Of the browser, and with nobody waiting.
+    Notice,
+}
+
+/// Who has asked for files. If it is not there any more when they have been chosen, nobody gets them.
+struct Picking {
+    number: u64,
+    tab: u64,
+    process: u64,
+    document: u64,
+    id: u64,
 }
 
 pub struct Tab {
@@ -224,6 +241,7 @@ pub struct App {
     /// Parts of the page that have changed, in pixels of the page.
     pub(crate) page_damage: Vec<PixelRect>,
     save_at: Option<Instant>,
+    picking: Option<Picking>,
 }
 
 impl App {
@@ -249,6 +267,7 @@ impl App {
             fullscreen: false,
             page_damage: vec![],
             save_at: None,
+            picking: None,
         }
     }
 
@@ -730,6 +749,15 @@ impl App {
     pub fn event(&mut self, e: Event) {
         match e {
             Event::Pasted(text) => self.paste(&text),
+            Event::Picked(n, Ok(paths)) if !paths.is_empty() => {
+                let post = self.post.clone();
+                self.service
+                    .spawn(move || post(Event::PickedRead(n, picker::read(&paths))));
+            }
+            Event::Picked(n, result) => {
+                self.picked(n, result.map(|_| vec![]).map_err(|_| T::NoPicker));
+            }
+            Event::PickedRead(n, result) => self.picked(n, result.map_err(|_| T::NoFiles)),
             Event::Open(text) if text.trim().is_empty() => {
                 self.new_tab(None, true);
             }
@@ -989,6 +1017,12 @@ impl App {
                     self.download(i, url, name);
                 }
             }
+            ToShell::PickFiles {
+                id,
+                document,
+                accept,
+                several,
+            } => self.pick(i, (id, document), &accept, several),
             ToShell::Ask { question } => self.ask(i, question),
             ToShell::Caret { rect } => {
                 if shown {
@@ -1221,6 +1255,10 @@ impl App {
             DialogFor::Prompt => Answer::Text {
                 text: d.field.filter(|_| yes).map(|l| l.text),
             },
+            DialogFor::Notice => {
+                self.ui.focus_page();
+                return;
+            }
             DialogFor::ClearData => {
                 if yes {
                     self.profile.clear_history();
@@ -1235,6 +1273,71 @@ impl App {
         };
         t.send(ToPage::Answer { answer });
         self.ui.focus_page();
+    }
+
+    // --- Files for the pages.
+
+    fn pick(&mut self, i: usize, (id, document): (u64, u64), accept: &str, several: bool) {
+        let (shown, number) = (i == self.active, self.number());
+        let tab = &mut self.tabs[i];
+        let Some(p) = &mut tab.process else { return };
+        let who = p.desk.client_of(document);
+        let may = shown && self.picking.is_none() && who.is_some() && p.may_pick();
+        let Some(who) = who.filter(|_| may) else {
+            p.send(ToPage::Files { id, files: vec![] });
+            return;
+        };
+        self.picking = Some(Picking {
+            number,
+            tab: tab.id,
+            process: tab.process_id,
+            document,
+            id,
+        });
+        let host = Some(who.url.host_and_port()).filter(|h| !h.is_empty());
+        let host = host.unwrap_or_else(|| t(T::LocalPage).into());
+        let (endings, kinds) = picker::accept(accept);
+        let title = if several { T::PickFiles } else { T::PickFile };
+        self.effects.push(Effect::Pick(
+            number,
+            picker::Wanted {
+                title: with(title, &[&host]),
+                several,
+                endings,
+                kinds,
+            },
+        ));
+    }
+
+    fn picked(&mut self, number: u64, result: Result<Vec<PickedFile>, T>) {
+        let Some(who) = self.picking.take_if(|p| p.number == number) else {
+            return;
+        };
+        let Some(i) = self.find(who.tab) else { return };
+        let tab = &mut self.tabs[i];
+        // They were chosen for one document: another one, even of the same site, does not get them.
+        let there = tab.process_id == who.process
+            && (tab.process.as_ref()).is_some_and(|p| p.desk.client_of(who.document).is_some());
+        if !there {
+            return;
+        }
+        let files = result.unwrap_or_else(|why| {
+            if tab.dialog.is_none() {
+                tab.dialog = Some(Dialog {
+                    title: t(T::NotSent).into(),
+                    text: t(why).into(),
+                    field: None,
+                    can_cancel: false,
+                    accept: t(T::Accept),
+                    what: DialogFor::Notice,
+                });
+                if i == self.active {
+                    self.ui.focus_dialog();
+                }
+            }
+            vec![]
+        });
+        self.tabs[i].send(ToPage::Files { id: who.id, files });
     }
 
     // --- Downloads.

@@ -732,11 +732,14 @@ impl Run<'_> {
 
 /// Who asked for this.
 pub fn owner(w: &Rc<World>, message: &ToPage) -> Rc<World> {
-    let ToPage::Reply { id, .. } = message else {
-        return w.clone();
+    let waits = |x: &Rc<World>| match message {
+        ToPage::Reply { id, .. } => x.state.borrow().pending.contains_key(id),
+        ToPage::Files { id, .. } => x.web.files.waits_for(*id),
+        _ => false,
     };
+    if !matches!(message, ToPage::Reply { .. } | ToPage::Files { .. }) {
+        return w.clone();
+    }
     let all = w.family();
-    all.into_iter()
-        .find(|x| x.state.borrow().pending.contains_key(id))
-        .unwrap_or_else(|| w.clone())
+    all.into_iter().find(waits).unwrap_or_else(|| w.clone())
 }

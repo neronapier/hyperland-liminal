@@ -1042,6 +1042,7 @@ impl Run<'_> {
         match t.as_str() {
             "a" | "area" => self.follow(a, m.mods.ctrl),
             "input" | "button" => match (kind.as_str(), form) {
+                ("file", _) => self.ask_files(a),
                 ("submit" | "image", Some(f)) => self.submit(f, Some(a)),
                 ("reset", Some(f)) if self.fire(Target::Node(f), Event::cancelable("reset")) => {
                     self.w.state.borrow_mut().reset_form(f);

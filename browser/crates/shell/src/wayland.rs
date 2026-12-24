@@ -397,6 +397,17 @@ impl Window {
                 Effect::Clipboard(text) => self.copy(text),
                 Effect::Paste => self.paste(),
                 Effect::OpenFolder(f) => downloads::open_folder(&f),
+                Effect::Pick(n, wanted) => {
+                    let post = self.post.clone();
+                    // The person takes as long as they want.
+                    spawn("elegir", move || {
+                        let r = crate::picker::ask(&wanted);
+                        if let Err(e) = &r {
+                            eprintln!("liminal-browser: {e}");
+                        }
+                        post(Event::Picked(n, r));
+                    });
+                }
             }
         }
     }

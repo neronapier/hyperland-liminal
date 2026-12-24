@@ -1,0 +1,8 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>-</title><style>html { height: 100% }</style>
+<input type="file" id="f" accept=".txt,image/*" multiple>
+<script>
+document.onclick = e => { if (e.target !== f) { f.click(); f.click(); } };
+f.onchange = () => document.title = 'elegido';
+f.oncancel = () => document.title = 'nada';
+f.click();
+</script></html>

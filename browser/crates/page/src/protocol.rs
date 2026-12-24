@@ -67,6 +67,19 @@ wire! {
 }
 
 wire! {
+    /// A file that the person has chosen. Where it is, the page does not need to know.
+    #[derive(Clone, PartialEq, Debug)]
+    pub struct PickedFile {
+        pub name: String,
+        /// Empty if it is not known.
+        pub kind: String,
+        /// In milliseconds since 1970.
+        pub modified: u64,
+        pub data: Blob,
+    }
+}
+
+wire! {
     #[derive(Clone, PartialEq, Debug)]
     pub enum ToPage {
         /// A new document. `state` and `scroll` are those it had, when coming back to it.
@@ -88,6 +101,8 @@ wire! {
         Answer { answer: Answer },
         /// Another document of the same site has changed its `localStorage`.
         StorageChanged { key: Option<String>, old: Option<String>, new: Option<String>, url: String },
+        /// To `PickFiles`. Empty: the person did not choose any, or they could not be read.
+        Files { id: u64, files: Vec<PickedFile> },
         /// What an element of the internal pages asked for.
         Internal { text: String },
     }
@@ -172,6 +187,8 @@ wire! {
         Menu { x: f32, y: f32, link: Option<Url>, image: Option<Url>, selection: String, editable: bool },
         Found { current: u32, total: u32 },
         Download { url: Url, name: String },
+        /// The dialog to choose files. It always has an answer, `Files`, even if it is not opened. `accept` as in the element.
+        PickFiles { id: u64, document: u64, accept: String, several: bool },
         /// `document` is part of `of`, but with no rights of its own: an `<iframe sandbox srcdoc>`, or the one of an
         /// answer that has to lose them (`of` is then the same).
         Apart { document: u64, of: u64 },
