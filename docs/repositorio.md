@@ -9,9 +9,59 @@ junto con las de Arch y desde la misma ventana de Programas. Mientras no haya cl
 | `packages/liminal-keyring/` | Paquete con la clave **pública** y la dirección del servidor |
 | `packages/build.sh --repo <huella>` | Firma cada paquete y la lista, y comprueba el resultado solo con la clave pública |
 | `os/build.sh` | Mete `liminal-keyring` en la imagen si está entre los paquetes |
-| `os/setup` (`own_repository`) | Añade `[liminal]` al final de `/etc/pacman.conf`, con `SigLevel = Required` |
+| `os/setup` (`own_repository`) | Pone `[liminal]` en `/etc/pacman.conf`, delante de `[core]`, con `SigLevel = Required` |
+| `.github/workflows/arch.yml` | Cada lunes avisa si algo que ha cambiado en Arch obliga a publicar |
 
-Si el servidor propio no responde, las actualizaciones de Arch siguen llegando.
+## El orden: delante de Arch
+
+Entre dos paquetes con el mismo nombre, pacman usa el del primer repositorio que lo tenga, aunque el otro sea más nuevo. `[liminal]`
+va el primero porque nuestros `quickshell` y `sddm` llevan correcciones que los de Arch no tienen: detrás, el siguiente que publicara
+Arch las quitaría sin avisar.
+
+- **Equipos nuevos**: lo pone el instalador.
+- **Equipos ya instalados**: al instalar `liminal-keyring`, y si `[liminal]` estaba detrás, al actualizarlo. A los que se instalaron
+  antes de que hubiera servidor no les llega solo. Una vez, comprobando antes la firma del paquete con la huella publicada:
+  `sudo pacman -U liminal-keyring-….pkg.tar.zst` y `sudo pacman -Syu`.
+- **Un equipo que ya tiene el de Arch** no vuelve a uno nuestro con un número menor. Por eso la versión es la de Arch con `.1`
+  detrás: si Arch va por `0.3.2-2`, la nuestra es `0.3.2-2.1`.
+
+### Qué puede llevar
+
+Solo lo que sale de `packages/`: un paquete de Arch copiado aquí se quedaría viejo y taparía el suyo, con sus arreglos de seguridad.
+`build.sh --repo` se niega si en `dist/` hay cualquier otro. Hoy solo `quickshell` y `sddm` se llaman igual que uno de Arch.
+
+### Retirar uno cuando Arch traiga el arreglo
+
+1. Comprueba que la versión de Arch lo trae, y que es mayor que la nuestra: `vercmp <la de Arch> <la nuestra>` debe dar `1`. Si es
+   menor, los equipos se quedarían con la nuestra, que ya nadie recompila: espera a la siguiente.
+2. Borra `packages/<paquete>/` y sus archivos de `packages/dist/`. Si es `quickshell` o `sddm`, quítalo también de
+   `.github/workflows/arch.yml`.
+3. Publica. En la actualización siguiente, los equipos pasan al de Arch. No hace falta ninguna orden en ellos.
+
+### Si algo falla
+
+| Qué pasa | Programas | `sudo pacman -Syu` |
+|---|---|---|
+| El servidor no responde | Actualiza Arch y avisa | Actualiza Arch: usa la última lista que bajó |
+| No responde y hay algo nuestro a medio bajar, o falta un paquete de la lista | Actualiza Arch y avisa | Se para hasta que vuelva |
+| Lista o paquete con una firma que no vale | No instala nada nuestro, actualiza Arch y avisa | Se para sin instalar nada |
+
+Mientras tanto, Programas deja nuestros paquetes como están: no los cambia por los de Arch. Si pacman se para, se puede actualizar
+desde Programas.
+
+## El aviso de los lunes
+
+`.github/workflows/arch.yml` compila `quickshell` y `sddm` con el Arch de ese día y falla, diciendo qué hacer, si:
+
+- Arch publica una versión mayor que la nuestra, también cuando solo la ha recompilado: suele ser porque ha cambiado una biblioteca, y
+  hasta que publiquemos la nuestra los equipos pueden no poder actualizar.
+- El Qt de Arch no es el de `_qt` en el `PKGBUILD`. `quickshell` usa partes internas de Qt y hay que recompilarlo con cada versión. Se
+  sube `pkgrel`, se pone el Qt nuevo en `_qt` y se publica.
+- Dejan de compilar o de arrancar, o el módulo 580 de NVIDIA no compila con `linux` o `linux-lts`.
+- Otro de nuestros paquetes ha entrado en Arch, y lo estaríamos tapando.
+
+No tiene claves ni publica nada. GitHub avisa por correo a quien cambió por última vez el horario, y apaga los trabajos con horario a
+los 60 días sin actividad en el repositorio: se vuelven a encender en la pestaña «Actions».
 
 ## El controlador 580 de NVIDIA
 
@@ -21,8 +71,8 @@ admite. Son unos 350 MB: no van en la imagen.
 - **Licencia.** La de NVIDIA (punto 1.1(d)) permite distribuirlo para núcleos libres si los binarios no se modifican y la acompaña. Por
   eso no se les quitan los símbolos (`!strip`), `LICENSE` va en cada paquete y los archivos de código cambiados lo dicen en su primera línea.
 - **Módulo.** Se compila en cada equipo con DKMS. Si no se puede con un núcleo nuevo, `liminal-graphics.service` arranca con nouveau.
-- **Mantenimiento.** NVIDIA solo publica ya arreglos de esa serie, y durante un tiempo limitado. Con cada núcleo de Arch hay que comprobar
-  que compila; con cada versión nueva, cambiar `pkgver` y la suma y revisar los tres parches.
+- **Mantenimiento.** NVIDIA solo publica ya arreglos de esa serie, y durante un tiempo limitado. El aviso de los lunes
+  comprueba que compila con los núcleos de Arch; con cada versión nueva, cambiar `pkgver` y la suma y revisar los tres parches.
 
 ## Crear la clave, una sola vez
 

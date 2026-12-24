@@ -3,7 +3,7 @@
 # - dadf4e0: pedirla cuando ya está delante la dejaba colgada.
 # - dfa5315: volver a la sesión propia si se entró en ella sin contraseña, en vez de abrir otra.
 # - sesion-cortada.patch: tras «loginctl terminate-user» quedaba la pantalla negra. Es nuestra.
-# Cuando Arch publique uno más nuevo, ese lo sustituye y esta carpeta sobra.
+# Tapa al de Arch, aunque sea más nuevo: cómo seguirle el paso y cómo retirarlo, en docs/repositorio.md.
 # Maintainer: Felix Yan <felixonmars@archlinux.org>
 # Maintainer: Antonio Rojas <arojas@archlinux.org>
 # Contributor: Andrea Scarpino <andrea@archlinux.org>
