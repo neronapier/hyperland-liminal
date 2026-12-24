@@ -84,7 +84,8 @@ SettingGroup {
 
     SettingNotice {
         Layout.margins: 8
-        error: true
+        error: !change.denied
+        icon: change.denied ? "lock" : "error"
         text: change.error.length === 0 ? "" : root.reasons[change.error.toLowerCase()] ?? change.error
         SettingButton {
             symbol: "close"
@@ -99,7 +100,7 @@ SettingGroup {
         text: root.broken ? Translation.tr("Part of the startup is not signed and the computer might not start. Sign it before restarting.")
             : root.active && (root.info?.changed ?? 0) > 0 ? Translation.tr("Something of the startup changed while the computer was off, so it has not been signed. If it was not you, someone may have had the computer.") : ""
         SettingButton {
-            enabled: !root.working
+            enabled: visible && !root.working
             primary: true
             buttonText: change.busy ? Translation.tr("Signing…") : Translation.tr("Sign again")
             onClicked: root.sign()
@@ -113,7 +114,7 @@ SettingGroup {
         subtitle: root.info?.tool ? Translation.tr("Nothing changes yet: the computer goes on starting as before")
             : Translation.tr("A small program (sbctl) is installed. Nothing changes yet: the computer goes on starting as before")
         SettingButton {
-            enabled: !root.working
+            enabled: visible && !root.working
             primary: true
             buttonText: change.busy ? Translation.tr("Signing…") : Translation.tr("Create and sign")
             onClicked: root.sign()
@@ -125,7 +126,7 @@ SettingGroup {
         title: Translation.tr("Let the board accept new keys")
         subtitle: Translation.tr("In its settings, under “Secure Boot”, choose “Setup Mode”, “Clear keys” or “Reset to Setup Mode”. Save and come back here.")
         SettingButton {
-            enabled: !root.working
+            enabled: visible && !root.working
             primary: true
             buttonText: Translation.tr("Open its settings…")
             onClicked: entering.open()
@@ -136,7 +137,7 @@ SettingGroup {
         title: Translation.tr("Save the keys in the board")
         subtitle: Translation.tr("Those of Microsoft are saved too: some graphics cards need them to show an image")
         SettingButton {
-            enabled: !root.working && !root.broken
+            enabled: visible && !root.working && !root.broken
             primary: true
             buttonText: change.busy ? Translation.tr("Saving…") : Translation.tr("Save the keys")
             onClicked: root.ask("enroll")
@@ -147,12 +148,12 @@ SettingGroup {
         title: Translation.tr("Restart")
         subtitle: Translation.tr("Most boards turn it on by themselves. If it is still off afterwards, turn on “Secure Boot” in the settings of the board.")
         SettingButton {
-            enabled: !root.working
+            enabled: visible && !root.working
             buttonText: Translation.tr("Open its settings…")
             onClicked: entering.open()
         }
         SettingButton {
-            enabled: !root.working && !root.broken
+            enabled: visible && !root.working && !root.broken
             primary: true
             buttonText: Translation.tr("Restart…")
             onClicked: restarting.open()
@@ -188,7 +189,8 @@ SettingGroup {
         required property int number
         visible: root.guided
         icon: root.step > number ? "check_circle" : root.step === number ? `counter_${number}` : "radio_button_unchecked"
-        opacity: root.step === number ? 1 : 0.65
+        // Hidden, its button would keep the keyboard.
+        opacity: root.step === number ? 1 : 0.8
         Accessible.name: root.step > number ? Translation.tr("%1: done").arg(title) : title
         Component.onCompleted: {
             for (const button of controls) button.visible = Qt.binding(() => root.step === number);
