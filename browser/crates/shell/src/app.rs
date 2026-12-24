@@ -152,6 +152,9 @@ impl Tab {
             None => t(T::NewTab).into(),
         }
     }
+    pub fn scroll(&self) -> (f32, f32) {
+        self.entries.get(self.at).map_or((0.0, 0.0), |e| e.scroll)
+    }
     pub fn process(&self) -> Option<&Process> {
         self.process.as_ref()
     }
@@ -528,6 +531,14 @@ impl App {
             }
             Err(e) => (own_page(l.url.clone(), pages::failure(&self.theme, &l.url, &e)), true),
         };
+        let (response, failed) = match response.head.status {
+            s if s >= 400 && response.body.is_empty() => {
+                let url = response.head.url.clone();
+                let page = pages::refused(&self.theme, &url, s);
+                (own_page(url, page), true)
+            }
+            _ => (response, failed),
+        };
         let mut url = response.head.url.clone();
         if url.fragment().is_none()
             && let Some(f) = l.url.fragment()
@@ -830,6 +841,9 @@ impl App {
         tab.waiting_shown = true;
         if first || before != size {
             self.damage_page();
+            if first {
+                self.point_again();
+            }
         } else {
             let all = damage.iter().map(|&(x, (y, (width, height)))| PixelRect { x, y, width, height });
             self.page_damage.extend(all);

@@ -27,6 +27,7 @@ pub fn serve(folder: PathBuf, port: u16) -> std::net::SocketAddr {
                 while let Some(first) = lines.next() {
                     while lines.next().is_some_and(|l| !l.is_empty()) {}
                     let path = first.split(' ').nth(1).unwrap_or("/").trim_start_matches('/').to_string();
+                    let path = if path.is_empty() { "index.html".into() } else { path };
                     let body = std::fs::read(folder.join(&path));
                     let kind = match path.rsplit('.').next().unwrap_or_default() {
                         "html" => "text/html; charset=utf-8",

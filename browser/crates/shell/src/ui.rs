@@ -623,6 +623,14 @@ impl App {
         }
     }
 
+    /// A new page does not know where the mouse is.
+    pub(crate) fn point_again(&mut self) {
+        if self.ui.over_page {
+            let (q, mods) = (self.in_page(self.ui.pointer), Mods { ctrl: self.ui.ctrl, ..Mods::default() });
+            self.to_page(ToPage::Input { input: Input::Move { x: q.x, y: q.y, mods } });
+        }
+    }
+
     pub fn pointer_leave(&mut self) {
         self.ui.hover = None;
         if std::mem::take(&mut self.ui.over_page) {
@@ -1082,6 +1090,11 @@ impl App {
 
     // --- Drawing.
 
+    /// For the tests: the next time all of it is drawn.
+    pub fn forget_drawing(&mut self) {
+        self.ui.window = Pixmap::default();
+    }
+
     /// What has changed since the last time, in pixels. The result is in `pixels`.
     pub fn draw(&mut self) -> Vec<PixelRect> {
         let scale = self.ui.scale;
@@ -1319,7 +1332,10 @@ impl App {
             c.text(t(T::AddressHint), inside, 14.0, 400.0, th.soft, Align::Left);
         } else if let Some(u) = &url {
             // The name of the site stands out: it is what says where one is.
-            let text = u.without_credentials().to_string();
+            let mut clean = u.clone();
+            clean.set_username("");
+            clean.set_password("");
+            let text = clean.to_string();
             let host = u.host_and_port();
             let shown = short(&text).to_string();
             let host = host.strip_prefix("www.").unwrap_or(&host).to_string();

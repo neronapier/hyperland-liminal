@@ -159,6 +159,20 @@ pub fn downloads(theme: &Theme, all: &[Download]) -> String {
 
 pub fn failure(theme: &Theme, url: &Url, error: &Error) -> String {
     let (title, help) = texts::error(error);
+    notice(theme, url, title, help)
+}
+
+/// An error of the site without a page that explains it.
+pub fn refused(theme: &Theme, url: &Url, status: u16) -> String {
+    let (title, help) = match status {
+        404 | 410 => (T::NotFound, T::NotFoundHelp),
+        401 | 403 => (T::Forbidden, T::ForbiddenHelp),
+        _ => (T::SiteFailed, T::SiteFailedHelp),
+    };
+    notice(theme, url, t(title), &with(help, &[&status.to_string()]))
+}
+
+fn notice(theme: &Theme, url: &Url, title: &str, help: &str) -> String {
     let again = match url.scheme() {
         "http" | "https" | "file" => {
             format!("<p><a class=main href=\"{}\">{}</a></p>", e(&url.to_string()), t(T::TryAgain))

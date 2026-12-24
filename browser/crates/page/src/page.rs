@@ -180,6 +180,12 @@ impl Page {
                 s.restore = None;
             }
         }
+        if let Some(f) = s.aim.take() {
+            s.go_to_fragment(&f);
+            if w.loader.borrow().phase != Phase::Complete {
+                s.aim = Some(f);
+            }
+        }
         let d = s.paint();
         s.tell_caret();
         d

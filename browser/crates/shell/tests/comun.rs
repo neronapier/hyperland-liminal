@@ -109,9 +109,16 @@ impl Window {
         for _ in 0..3 {
             self.pump(Duration::from_millis(30));
         }
+        let by_parts = self.app.pixels().clone();
+        self.app.forget_drawing();
+        self.app.draw();
+        let whole = self.app.pixels();
+        let (w, wrong) = (whole.width as usize, by_parts.pixels.iter().zip(&whole.pixels).position(|(a, b)| a != b));
         let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("fotos");
         std::fs::create_dir_all(&folder).unwrap();
-        capture::save(self.app.pixels(), &folder.join(format!("{name}.png"))).unwrap();
+        capture::save(whole, &folder.join(format!("{name}.png"))).unwrap();
+        println!("{name}: {}", self.app.tab().unwrap().url().unwrap());
+        assert_eq!(wrong.map(|i| (i % w, i / w)), None, "{name}: quedó algo viejo en la ventana");
     }
 
     pub fn url(&self) -> String {

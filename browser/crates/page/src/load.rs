@@ -265,7 +265,7 @@ impl Run<'_> {
                 if s.scroll.page == lb_gfx::Point::default()
                     && let Some(f) = s.url.fragment().map(str::to_string)
                 {
-                    s.go_to_fragment(&f);
+                    s.aim = Some(f);
                 }
             }
         }

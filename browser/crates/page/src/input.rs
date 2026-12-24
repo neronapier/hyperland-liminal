@@ -1,5 +1,6 @@
 //! Mouse, keyboard, focus, selection, scrolling and searching: what the browser does with what the person does.
 use crate::{
+    bars,
     events::{Detail, Event, Mouse, Target},
     forms::{self, input_type, is_disabled, is_editable, is_text_field, snap, step},
     protocol::{Cursor, Edit, Input, Mods, ToShell},
@@ -23,16 +24,10 @@ pub struct Pointer {
     pub over: Option<NodeId>,
     pressed: Option<NodeId>,
     selecting: bool,
-    bar: Option<Bar>,
+    bar: Option<bars::Held>,
     buttons: u16,
     cursor: Cursor,
     hover_link: String,
-}
-
-/// The thumb of a scrollbar being dragged.
-#[derive(Clone, Copy)]
-struct Bar {
-    grabbed: f32,
 }
 
 impl State {
@@ -111,7 +106,7 @@ impl State {
     }
 
     /// Where it was going, to add to it: turning the wheel fast has to add up.
-    fn heading(&self, node: Option<NodeId>) -> Point {
+    pub(crate) fn heading(&self, node: Option<NodeId>) -> Point {
         self.glide
             .filter(|g| g.node == node)
             .map_or_else(|| self.scroll_of(node), |g| g.to)
@@ -175,9 +170,14 @@ impl State {
         if let Some(t) = target {
             self.relayout();
             if let Some(r) = self.layout.bounding_rect(&self.scroll, t) {
+                // `scroll-margin` of the target and `scroll-padding` of the page: room for a bar that stays on top.
+                let styles = self.engine.styles();
+                let margin = styles.get(t).map_or(0.0, |s| s.layout.scroll_margin.top.resolve(0.0));
+                let page = self.document_element().and_then(|e| styles.get(e));
+                let pad = page.and_then(|s| s.layout.scroll_padding.top.resolve(self.viewport().height));
                 let to = Point {
                     x: self.scroll.page.x,
-                    y: self.scroll.page.y + r.y,
+                    y: self.scroll.page.y + r.y - margin - pad.unwrap_or(0.0),
                 };
                 self.scroll_to(None, to);
             }
@@ -540,6 +540,9 @@ impl Run<'_> {
             x: x / zoom,
             y: y / zoom,
         };
+        if matches!(input, Input::Wheel { .. } | Input::Down { .. } | Input::Key { down: true, .. }) {
+            self.w.state.borrow_mut().aim = None;
+        }
         match input {
             Input::Move { x, y, mods } => self.pointer_moved(p(x, y), mods),
             Input::Leave => self.pointer_left(),
@@ -687,13 +690,10 @@ impl Run<'_> {
         self.w.web.pointer.borrow_mut().at = at;
         let bar = self.w.web.pointer.borrow().bar;
         if let Some(b) = bar {
-            let mut s = self.w.state.borrow_mut();
-            let view = s.viewport();
-            let max = s.max_scroll();
-            let thumb = thumb_length(view.height, s.layout.page_size().height);
-            let to = (at.y - b.grabbed) / (view.height - thumb).max(1.0) * max.y;
-            let x = s.scroll.page.x;
-            s.scroll_to(None, Point { x, y: to });
+            let moved = self.w.state.borrow_mut().drag_bar(b, at);
+            if moved {
+                self.scrolled(b.node());
+            }
             return;
         }
         if self.popup_over(at) {
@@ -849,21 +849,8 @@ impl Run<'_> {
     fn on_scrollbar(&mut self, at: Point) -> bool {
         let mut s = self.w.state.borrow_mut();
         s.relayout();
-        let (view, page, max) = (s.viewport(), s.layout.page_size(), s.max_scroll());
-        if max.y <= 0.0 || at.x < view.width - SCROLLBAR {
-            return false;
-        }
-        let thumb = thumb_length(view.height, page.height);
-        let top = s.scroll.page.y / max.y * (view.height - thumb);
-        if (top..top + thumb).contains(&at.y) {
-            self.w.web.pointer.borrow_mut().bar = Some(Bar {
-                grabbed: at.y - top,
-            });
-        } else {
-            let by = view.height * 0.9 * if at.y < top { -1.0 } else { 1.0 };
-            let to = s.heading(None);
-            s.glide_to(None, Point { y: to.y + by, ..to });
-        }
+        let Some(held) = s.press_bar(at) else { return false };
+        self.w.web.pointer.borrow_mut().bar = held;
         true
     }
 
@@ -1555,16 +1542,9 @@ impl Run<'_> {
     }
 }
 
-/// As wide as `lb-layout` draws it.
-pub const SCROLLBAR: f32 = 12.0;
-
-fn thumb_length(view: f32, page: f32) -> f32 {
-    (view * view / page.max(1.0)).clamp(32.0_f32.min(view), view)
-}
-
 impl State {
     /// `overflow: hidden` in the root: a dialog is open, for example.
-    fn page_is_locked(&self) -> bool {
+    pub(crate) fn page_is_locked(&self) -> bool {
         let hidden = |n: Option<NodeId>| {
             n.and_then(|n| self.engine.styles().get(n))
                 .is_some_and(|s| matches!(s.layout.overflow_y, Overflow::Hidden | Overflow::Clip))

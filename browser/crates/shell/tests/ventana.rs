@@ -1,3 +1,7 @@
+#[path = "../examples/servir.rs"]
+#[allow(dead_code)]
+mod servir;
+
 mod comun;
 use comun::*;
 use lb_shell::{app::Effect, pages};
@@ -90,4 +94,36 @@ fn menus_and_panels() {
     w.photo("historial-claro");
     w.app.save();
     assert!(w.folder.join("perfil/historial.json").exists());
+}
+
+#[test]
+fn wheel_keys_and_links_move_the_page() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../web");
+    let at = servir::serve(root, 0);
+    let mut w = Window::new("rueda", true, (1580.0, 850.0));
+    w.app.open_text(&format!("http://{at}/index.html"), true);
+    w.loaded();
+    w.photo("rueda-0");
+    let scroll = |w: &Window| w.app.tab().unwrap().scroll().1;
+    w.app.pointer_move(800.0, 600.0, NONE);
+    for _ in 0..4 {
+        w.app.wheel(0.0, 100.0, false, NONE);
+    }
+    w.until("la rueda", |a| a.tab().unwrap().scroll().1 == 400.0);
+    w.photo("rueda-1");
+    w.key("End", NONE);
+    w.until("el final", |a| a.tab().unwrap().scroll().1 > 5000.0);
+    w.key("Home", CTRL);
+    w.until("el principio", |a| a.tab().unwrap().scroll().1 == 0.0);
+    assert_eq!(scroll(&w), 0.0);
+    w.press(1130.0, 170.0, 0);
+    w.until("ir al enlace", |a| a.tab().unwrap().url().unwrap().fragment() == Some("programas"));
+    w.loaded();
+    w.photo("rueda-2");
+    // The title of that part is seen, not the end of the page.
+    let end = scroll(&w);
+    assert!((2500.0..5000.0).contains(&end), "{end}");
+    w.app.open_text(&format!("http://{at}/no-existe.html"), false);
+    w.loaded();
+    w.photo("sin-pagina");
 }

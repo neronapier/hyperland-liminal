@@ -226,6 +226,9 @@ pub struct State {
     pub overlay: Option<DisplayList>,
     /// How far it was when it was left, coming back to it.
     pub restore: Option<Point>,
+    /// The `#fragment` it was opened with: what loads on top moves it, and it has to go on being seen.
+    pub aim: Option<String>,
+    pub(crate) scrollers: Vec<NodeId>,
     told_caret: Option<lb_gfx::Rect>,
 }
 
@@ -314,6 +317,8 @@ impl State {
             list: DisplayList::default(),
             overlay: None,
             restore: None,
+            aim: None,
+            scrollers: vec![],
             told_caret: None,
         };
         s.shown.base = Some(s.base.clone());
@@ -967,6 +972,7 @@ impl State {
         if std::mem::take(&mut self.stale_layout) {
             self.compose();
         }
+        self.find_scrollers();
         self.stale_paint = true;
         self.clamp_scroll();
     }
@@ -1036,10 +1042,12 @@ impl State {
         }
         let marks = Marks {
             selection: self.selection.filter(|(a, b)| a != b),
-            selection_color: None,
+            // The text keeps its color, so what is behind has to go well with light and with dark.
+            selection_color: Some(lb_gfx::Color { a: 0.45, ..crate::draw::rgb(0x3b_82f6) }),
             caret: self.caret(),
         };
         let mut list = self.layout.display_list_with(&self.scroll, &marks);
+        self.draw_bars(&mut list);
         if let Some(o) = &self.overlay {
             list.items.extend(o.items.iter().cloned());
         }

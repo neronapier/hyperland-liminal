@@ -81,6 +81,12 @@ texts! {
     SearchSelection: "Buscar «{}»", "Search for “{}”";
     Crashed: "Esta página se cerró", "This page closed";
     CrashedHelp: "Tuvo un fallo o usó demasiada memoria. Las demás pestañas siguen igual.", "It failed or used too much memory. The other tabs are fine.";
+    NotFound: "El sitio no tiene esta página", "The site does not have this page";
+    NotFoundHelp: "Puede que la hayan movido o borrado (error {}).", "It may have been moved or deleted (error {}).";
+    Forbidden: "El sitio no te deja ver esta página", "The site does not let you see this page";
+    ForbiddenHelp: "Quizá tengas que iniciar sesión (error {}).", "You may have to sign in (error {}).";
+    SiteFailed: "El sitio tuvo un fallo", "The site had a failure";
+    SiteFailedHelp: "Prueba dentro de un rato (error {}).", "Try again in a while (error {}).";
     TryAgain: "Volver a intentarlo", "Try again";
     CannotStart: "No se pudo abrir la página en su propio proceso aislado", "The page could not be opened in its own isolated process";
     NoDownloads: "Aquí verás lo que descargues.", "What you download will show here.";

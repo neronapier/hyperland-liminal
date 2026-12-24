@@ -101,7 +101,7 @@ struct Wheel {
     dx: f32,
     dy: f32,
     steps: (f32, f32),
-    smooth: bool,
+    fingers: bool,
 }
 
 struct Window {
@@ -533,8 +533,8 @@ impl Window {
         if (dx, dy) == (0.0, 0.0) {
             return;
         }
-        let (dx, dy) = if mods.shift && dx == 0.0 { (dy, 0.0) } else { (dx, dy) };
-        self.app.wheel(dx, dy, w.smooth, mods);
+        // What comes in steps is softened; the fingers already move it little by little.
+        self.app.wheel(dx, dy, !w.fingers, mods);
         self.dirty = true;
     }
 }
@@ -740,7 +740,7 @@ dispatch! {
                 return;
             }
             wl_pointer::Event::AxisSource { axis_source } => {
-                w.wheel.smooth = !matches!(axis_source, WEnum::Value(AxisSource::Wheel | AxisSource::WheelTilt));
+                w.wheel.fingers = matches!(axis_source, WEnum::Value(AxisSource::Finger | AxisSource::Continuous));
                 return;
             }
             wl_pointer::Event::AxisDiscrete { axis: WEnum::Value(a), discrete } => {
