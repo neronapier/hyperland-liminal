@@ -54,8 +54,8 @@ pub use engine::{
     Pseudo, State, Styles,
 };
 pub use flat::{assigned_nodes, assigned_slot, flat_children};
-pub use media::{MediaList, source_size, supports_condition, supports_property};
-pub use motion::{Phase, Transition};
+pub use media::{MediaList, picture_source, source_size, supports_condition, supports_property};
+pub use motion::{Phase, Timing, Transition};
 pub use selectors::Selector;
 pub use sheet::{
     FontDisplay, FontFace, FontSource, Import, Keyframe, Keyframes, Origin, Stylesheet,

@@ -21,6 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub mod animation;
 pub mod base;
 pub mod blobs;
 pub mod canvas;
@@ -31,6 +32,7 @@ pub mod elements;
 pub mod event;
 pub mod far;
 pub mod feed;
+pub mod internals;
 pub mod lists;
 pub mod measure;
 pub mod modules;
@@ -44,6 +46,7 @@ pub mod source;
 pub mod stream;
 pub mod style;
 pub mod subtle;
+pub mod transfer;
 pub mod window;
 pub mod worker;
 
@@ -100,6 +103,7 @@ pub struct Web {
     pub modals: RefCell<Vec<NodeId>>,
     pub referrer: RefCell<String>,
 
+    pub animations: RefCell<Vec<animation::Given>>,
     pub custom: RefCell<HashMap<String, change::Definition>>,
     pub upgraded: RefCell<HashSet<NodeId>>,
     pub building: RefCell<Vec<Option<NodeId>>>,
@@ -171,6 +175,7 @@ impl Default for Web {
             popovers: RefCell::default(),
             modals: RefCell::default(),
             referrer: RefCell::default(),
+            animations: RefCell::default(),
             custom: RefCell::default(),
             upgraded: RefCell::default(),
             building: RefCell::default(),
@@ -453,6 +458,7 @@ fn define(cx: &mut Cx, w: &Rc<World>) -> Result<(), Thrown> {
     observer::classes(&mut t);
     range::classes(&mut t);
     net::classes(&mut t);
+    animation::classes(&mut t);
     source::classes(&mut t);
     socket::classes(&mut t);
     canvas::classes(&mut t);

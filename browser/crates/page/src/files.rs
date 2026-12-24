@@ -2,34 +2,41 @@
 use crate::{
     events::{Event, Target},
     protocol::{PickedFile, ToShell},
-    state::{attribute, has_attribute, next_number},
+    state::{State, attribute, has_attribute, next_number},
     world::Run,
 };
 use lb_dom::NodeId;
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{cell::RefCell, rc::Rc};
 
 #[derive(Default)]
 pub struct Files {
     /// The dialog that is open, and for which element.
     asked: RefCell<Option<(u64, NodeId)>>,
-    chosen: RefCell<HashMap<NodeId, Rc<Vec<PickedFile>>>>,
 }
 
 impl Files {
     pub fn waits_for(&self, id: u64) -> bool {
         self.asked.borrow().is_some_and(|a| a.0 == id)
     }
-    pub fn of(&self, n: NodeId) -> Rc<Vec<PickedFile>> {
-        self.chosen.borrow().get(&n).cloned().unwrap_or_default()
+}
+
+/// The files of a field, and which choice they are: another number each time.
+pub type Chosen = (u64, Rc<Vec<PickedFile>>);
+
+impl State {
+    pub fn files_of(&self, n: NodeId) -> Chosen {
+        self.shown.files.get(&n).cloned().unwrap_or_default()
     }
+
     /// Empty: none, as when the form is reset or a script writes `value = ""`.
-    pub fn set(&self, n: NodeId, files: Vec<PickedFile>) {
-        let mut all = self.chosen.borrow_mut();
+    pub fn set_files(&mut self, n: NodeId, files: Vec<PickedFile>) {
         if files.is_empty() {
-            all.remove(&n);
+            self.shown.files.remove(&n);
         } else {
-            all.insert(n, files.into());
+            self.shown.files.insert(n, (next_number(), files.into()));
         }
+        self.stale_style = true;
+        self.stale_layout = true;
     }
 }
 
@@ -58,8 +65,7 @@ impl Run<'_> {
             self.fire(Target::Node(n), Event::bubbling("cancel"));
             return;
         }
-        self.w.web.files.set(n, files);
-        self.w.state.borrow_mut().stale_layout = true;
+        self.w.state.borrow_mut().set_files(n, files);
         self.fire(Target::Node(n), Event::bubbling("input"));
         self.fire(Target::Node(n), Event::bubbling("change"));
     }

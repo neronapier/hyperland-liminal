@@ -250,6 +250,11 @@ impl<'a> Matcher<'a> {
                 };
                 e.namespace == Namespace::Html && (levels.is_empty() || levels.contains(&own))
             }
+            Simple::Custom(name, _) => self.state.is_some_and(|s| {
+                s.custom
+                    .get(&id)
+                    .is_some_and(|l| l.iter().any(|n| n == name))
+            }),
             Simple::Host(_) | Simple::Never(..) => false,
         }
     }
@@ -428,11 +433,12 @@ impl<'a> Matcher<'a> {
             Namespace::Svg => e.name == "a" && (has("href") || has("xlink:href")),
             Namespace::MathMl => false,
         };
+        let own = || state.is_some_and(|s| s.associated.contains(&id));
         let is_control = || {
             matches!(
                 tag,
                 "button" | "input" | "select" | "textarea" | "optgroup" | "option" | "fieldset"
-            )
+            ) || own()
         };
         let is_field = || matches!(tag, "input" | "select" | "textarea");
         match s {
@@ -508,7 +514,7 @@ impl<'a> Matcher<'a> {
                         })
             }
             Valid => {
-                (is_field() || matches!(tag, "button" | "form" | "fieldset"))
+                (is_field() || matches!(tag, "button" | "form" | "fieldset") || own())
                     && !state.is_some_and(|s| s.invalid.contains(&id))
             }
             Invalid => state.is_some_and(|s| s.invalid.contains(&id)),

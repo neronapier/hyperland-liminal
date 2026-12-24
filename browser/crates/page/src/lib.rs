@@ -2,6 +2,7 @@
 mod bars;
 pub mod data;
 pub mod draw;
+mod edit;
 pub mod events;
 pub mod files;
 pub mod fonts;
@@ -12,6 +13,8 @@ pub mod input;
 mod load;
 pub mod motion;
 pub mod page;
+mod parts;
+mod pickers;
 mod popup;
 pub mod protocol;
 pub mod state;
