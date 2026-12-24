@@ -950,20 +950,7 @@ impl State {
             selection_color: None,
             caret: self.caret(),
         };
-        let view = self.viewport();
-        let mut list = DisplayList::default();
-        list.items.push(lb_gfx::Item::Fill {
-            rect: lb_gfx::Rect {
-                x: 0.0,
-                y: 0.0,
-                width: view.width + 1.0,
-                height: view.height + 1.0,
-            },
-            corners: lb_gfx::Corners::default(),
-            paint: lb_gfx::Paint::Solid(self.backdrop()),
-        });
-        list.items
-            .extend(self.layout.display_list_with(&self.scroll, &marks).items);
+        let mut list = self.layout.display_list_with(&self.scroll, &marks);
         if let Some(o) = &self.overlay {
             list.items.extend(o.items.iter().cloned());
         }
@@ -977,7 +964,11 @@ impl State {
             self.pixmap = Pixmap::new(w, h);
             vec![whole]
         } else {
-            self.list.damage(&list, scale)
+            // What moves can end up partly outside.
+            let all = self.list.damage(&list, scale);
+            all.into_iter()
+                .filter_map(|d| crate::draw::overlap(d, whole))
+                .collect()
         };
         for zone in &damage {
             self.renderer
@@ -992,23 +983,6 @@ impl State {
         self.stale_paint = true;
     }
 
-    /// Behind everything: white, or dark if the page says that it knows how to be.
-    fn backdrop(&self) -> lb_gfx::Color {
-        let dark = self
-            .document_element()
-            .and_then(|e| self.engine.styles().get(e))
-            .is_some_and(|s| s.text.dark);
-        if dark {
-            lb_gfx::Color {
-                r: 0.07,
-                g: 0.07,
-                b: 0.08,
-                a: 1.0,
-            }
-        } else {
-            lb_gfx::Color::WHITE
-        }
-    }
 
     fn caret_place(&self) -> Option<TextPosition> {
         let (_, at) = self.selection?;

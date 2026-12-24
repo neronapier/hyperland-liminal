@@ -180,7 +180,7 @@ pub struct App {
     pub downloads: Vec<Download>,
     downloads_folder: Option<PathBuf>,
     pub(crate) effects: Vec<Effect>,
-    pub(crate) ui: Ui,
+    pub ui: Ui,
     pub(crate) focused: bool,
     pub(crate) visible: bool,
     pub(crate) fullscreen: bool,
@@ -639,7 +639,9 @@ impl App {
 
     fn gone(&mut self, i: usize) {
         let t = &mut self.tabs[i];
-        t.process = None;
+        if let Some(mut p) = t.process.take() {
+            eprintln!("liminal-browser: se cerró el proceso de una página ({})", p.ending());
+        }
         t.crashed = true;
         t.dialog = None;
         t.progress = 1.0;

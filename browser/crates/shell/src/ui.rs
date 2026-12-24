@@ -12,7 +12,7 @@ use crate::{
 use lb_gfx::{Color, DisplayList, PixelRect, Pixmap, Point, Rect, Renderer};
 use lb_net::Url;
 use lb_page::{
-    draw::{Align, Canvas, alpha, contains, mix, rect, rgb},
+    draw::{Align, Canvas, alpha, contains, mix, overlap, rect, rgb},
     protocol::{Cursor, Edit, Input, Mods, ToPage},
 };
 use lb_text::Fonts;
@@ -1099,7 +1099,7 @@ impl App {
             d.extend(self.page_damage.drain(..).map(|r| PixelRect { x: r.x + px, y: r.y + py, ..r }));
             d
         };
-        damage = damage.into_iter().filter_map(|r| clip(r, whole)).collect();
+        damage = damage.into_iter().filter_map(|r| overlap(r, whole)).collect();
         for zone in &damage {
             self.ui.renderer.draw(&under, &mut self.ui.window, scale, Some(*zone));
             if let Some(t) = self.tabs.get(self.active)
@@ -1696,16 +1696,10 @@ impl App {
     }
 }
 
-fn clip(a: PixelRect, b: PixelRect) -> Option<PixelRect> {
-    let (x, y) = (a.x.max(b.x), a.y.max(b.y));
-    let (r, d) = ((a.x + a.width).min(b.x + b.width), (a.y + a.height).min(b.y + b.height));
-    (r > x && d > y).then(|| PixelRect { x, y, width: r - x, height: d - y })
-}
-
 /// Puts the page in its place, only where it has to change.
 fn blit(from: &Pixmap, to: &mut Pixmap, at: (i32, i32), zone: PixelRect) {
     let of_page = PixelRect { x: at.0, y: at.1, width: from.width as i32, height: from.height as i32 };
-    let Some(z) = clip(of_page, zone) else { return };
+    let Some(z) = overlap(of_page, zone) else { return };
     for y in z.y..z.y + z.height {
         let a = ((y - at.1) as usize) * from.width as usize + (z.x - at.0) as usize;
         let b = y as usize * to.width as usize + z.x as usize;

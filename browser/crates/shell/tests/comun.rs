@@ -99,7 +99,13 @@ impl Window {
         self.pump(Duration::from_millis(1));
     }
 
+    /// A photo of a page that has closed would look fine to whoever only counts photos.
     pub fn photo(&mut self, name: &str) {
+        assert!(!self.app.tab().unwrap().crashed, "se cerró la página: {name}");
+        self.photo_anyway(name);
+    }
+
+    pub fn photo_anyway(&mut self, name: &str) {
         for _ in 0..3 {
             self.pump(Duration::from_millis(30));
         }

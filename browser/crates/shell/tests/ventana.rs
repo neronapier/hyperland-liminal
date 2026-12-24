@@ -48,7 +48,7 @@ fn a_page_that_fails_does_not_take_the_window() {
     rustix::process::kill_process(rustix::process::Pid::from_raw(id as i32).unwrap(), rustix::process::Signal::KILL).unwrap();
     w.until("el aviso", |a| a.tab().unwrap().crashed);
     assert!(!w.app.tabs[0].crashed);
-    w.photo("fallo-claro");
+    w.photo_anyway("fallo-claro");
     w.key("r", CTRL);
     w.until("volver a abrirla", |a| !a.tab().unwrap().crashed);
     w.loaded();
@@ -69,6 +69,7 @@ fn menus_and_panels() {
     w.key("Escape", NONE);
     w.key("f", CTRL);
     w.write("párrafo");
+    w.until("encontrarlo", |a| a.ui.found == Some((1, 1)));
     w.photo("buscar-claro");
     w.key("Escape", NONE);
     w.key("l", CTRL);

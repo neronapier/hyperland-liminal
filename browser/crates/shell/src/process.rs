@@ -72,7 +72,10 @@ impl Process {
                         Ok(Some(m)) => post(FromPage::Message(m)),
                         Ok(None) => break,
                         // It does not speak the protocol: someone else is in there.
-                        Err(_) => break 'all,
+                        Err(_) => {
+                            eprintln!("liminal-browser: una página envió un mensaje que no vale");
+                            break 'all;
+                        }
                     }
                 }
             }
@@ -100,6 +103,18 @@ impl Process {
 
     pub fn id(&self) -> u32 {
         self.child.id()
+    }
+
+    /// Why it ended, to say it in the terminal.
+    pub fn ending(&mut self) -> String {
+        let end = Instant::now() + std::time::Duration::from_millis(50);
+        loop {
+            match self.child.try_wait() {
+                Ok(Some(s)) => return s.to_string(),
+                _ if Instant::now() > end => return "seguía en marcha".into(),
+                _ => std::thread::sleep(std::time::Duration::from_millis(2)),
+            }
+        }
     }
 
     pub fn send(&mut self, m: ToPage) {
