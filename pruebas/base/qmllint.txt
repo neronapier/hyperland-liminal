@@ -85,7 +85,7 @@
 1	modules/ii/overview/OverviewWindow.qml	property-override	Property "scale" already exists in base type "QQuickItem", use a different name.
 1	modules/ii/overview/SearchItem.qml	redundant-optional-chaining	Redundant optional chaining for lookup on non-voidable and non-nullable type QString
 1	modules/ii/overview/SearchWidget.qml	Quick.layout-positioning	Detected height on an item that is managed by a layout. This is undefined behavior; use implictHeight or Layout.preferredHeight instead.
-2	modules/ii/polkit/PolkitContent.qml	unresolved-type	Type "" of property "flow" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+1	modules/ii/polkit/PolkitContent.qml	unresolved-type	Type "" of property "flow" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
 2	modules/ii/regionSelector/RegionSelection.qml	incompatible-type	Cannot assign binding of type QList<QVariant> to QList<QJSValue>
 4	modules/ii/regionSelector/RegionSelection.qml	unresolved-type	Type "HyprlandMonitor" of property "hyprlandMonitor" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
 1	modules/ii/screenCorners/ScreenCorners.qml	unresolved-type	Type "HyprlandMonitor" of property "monitor" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
@@ -167,7 +167,7 @@
 2	services/MprisController.qml	missing-property	Member "indexOf" not found on type "UntypedObjectModel"
 1	services/Network.qml	incompatible-type	Cannot assign binding of type QVariantMap to QVariantHash
 1	services/PolkitService.qml	missing-type	Cannot deduce type of alias "flow"
-18	services/PolkitService.qml	unresolved-type	Type "" of property "flow" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
+19	services/PolkitService.qml	unresolved-type	Type "" of property "flow" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
 1	services/ResourceUsage.qml	incompatible-type	Cannot assign binding of type QVariantMap to QVariantHash
 1	services/SongRec.qml	block-scope-var-declaration	var declaration in block scope is hoisted to function scope Replace it with const or let to silence the warning
 1	services/Translation.qml	block-scope-var-declaration	var declaration in block scope is hoisted to function scope Replace it with const or let to silence the warning
