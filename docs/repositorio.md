@@ -168,6 +168,7 @@ entrar en tu servidor: si pudo hacerlo, cambia también esas contraseñas.
 desconocida. Se arregla en ese equipo instalando a mano el `liminal-keyring` más reciente, descargado del servidor con el navegador:
 
 ```bash
+sudo rm -f /var/lib/pacman/sync/liminal.db*   # la lista rechazada: con ella, pacman no instala nada
 sudo pacman -U ~/Descargas/liminal-keyring-*-any.pkg.tar.zst
 ```
 
