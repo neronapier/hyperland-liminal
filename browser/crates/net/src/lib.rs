@@ -1,1 +1,4 @@
-//! See `browser/README.md` for what this crate does and what it offers to the others.
+//! Everything that goes to the network or comes from it. See `browser/README.md`.
+pub mod url;
+
+pub use url::{Origin, Url};
