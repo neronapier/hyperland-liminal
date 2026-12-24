@@ -42,6 +42,8 @@ pub struct Edged {
     pub padding: Edges,
     /// The rectangle, border and padding of all its pieces as if they were in one line: images are placed there.
     pub whole: Option<(Rect, Edges, Edges)>,
+    /// The nearest view, for what is drawn inside of an SVG.
+    pub view: Option<Rect>,
 }
 
 impl Edged {
@@ -65,6 +67,10 @@ impl Edged {
             BackgroundBox::ContentBox | BackgroundBox::FillBox => {
                 (shrunk(self.rect, &inner), self.corners.inset(inner))
             }
+            BackgroundBox::ViewBox => match self.view {
+                Some(v) => (v, Corners::default()),
+                None => (self.rect, self.corners),
+            },
             _ => (self.rect, self.corners),
         }
     }
@@ -109,6 +115,96 @@ pub fn shadows(out: &mut Vec<Item>, s: &ComputedStyle, b: &Edged, inset: bool) {
     }
 }
 
+fn plain_gradient(i: &Image) -> Option<&Gradient> {
+    match i {
+        Image::Gradient(g) => Some(g),
+        Image::Set(all) => all.first().and_then(|i| plain_gradient(&i.0)),
+        _ => None,
+    }
+}
+
+/// What there is to draw of an image that is not a gradient. `room` is the size of one that has none of its own.
+pub fn picture(
+    i: &Image,
+    s: &ComputedStyle,
+    find: &dyn Fn(&Image) -> Option<Picture>,
+    room: (f32, f32),
+) -> Option<Picture> {
+    let all = match i {
+        Image::Url(_) => return find(i),
+        Image::Set(all) => {
+            let (i, x) = all.first()?;
+            let mut p = picture(i, s, find, room)?;
+            if matches!(p.content, Content::Pixels(_)) {
+                p.width = p.width.map(|w| w / x);
+                p.height = p.height.map(|h| h / x);
+            }
+            return Some(p);
+        }
+        Image::Fade(all) => all,
+        _ => return None,
+    };
+    let parts: Vec<_> = (all.iter())
+        .map(|(i, much)| (i, much.unwrap_or(0.0), picture(i, s, find, room)))
+        .collect();
+    // The average of the sizes, as much as there is of each one.
+    let (mut w, mut h, mut sum) = (0.0, 0.0, 0.0);
+    for (_, much, p) in &parts {
+        if let Some((Some(a), Some(b))) = p.as_ref().map(|p| (p.width, p.height)) {
+            w += a * much;
+            h += b * much;
+            sum += much;
+        }
+    }
+    let own = sum > 0.0 && w > 0.0 && h > 0.0;
+    let (w, h) = if own { (w / sum, h / sum) } else { room };
+    let r = Rect::new(0.0, 0.0, w, h);
+    let mut items = vec![];
+    for (i, much, p) in &parts {
+        items.push(Item::PushLayer {
+            opacity: *much,
+            transform: Transform::default(),
+            blend: lb_gfx::Blend::Add,
+            filters: vec![],
+        });
+        match (p, i) {
+            (Some(p), _) => draw_picture(&mut items, p, r, sampling(s)),
+            (None, i) => {
+                if let Some(g) = plain_gradient(i) {
+                    items.push(Item::Fill {
+                        rect: r,
+                        corners: Corners::default(),
+                        paint: gradient(g, r, s),
+                    });
+                }
+            }
+        }
+        items.push(Item::Pop);
+    }
+    // They add up among them, and not with what is behind.
+    items.insert(
+        0,
+        Item::PushLayer {
+            opacity: 1.0,
+            transform: Transform::default(),
+            blend: lb_gfx::Blend::Normal,
+            filters: vec![],
+        },
+    );
+    items.push(Item::Pop);
+    let size = crate::Size {
+        width: w,
+        height: h,
+    };
+    Some(Picture {
+        content: Content::Drawing(Arc::new(lb_gfx::DisplayList { items }), size),
+        width: own.then_some(w),
+        height: own.then_some(h),
+        ratio: own.then(|| w / h),
+        turn: 1,
+    })
+}
+
 /// `find` gives the images that have arrived. `window` is the area of those that do not move with the page.
 pub fn background(
     out: &mut Vec<Item>,
@@ -142,7 +238,12 @@ pub fn image_layer(
     find: &dyn Fn(&Image) -> Option<Picture>,
     window: Rect,
 ) {
-    let (clip, corners) = b.area(l.clip);
+    // `no-clip` is only for masks: then `window` is all that is drawn.
+    let (clip, corners) = if l.clip == BackgroundBox::NoClip {
+        (window, Corners::default())
+    } else {
+        b.area(l.clip)
+    };
     let origin = if l.attachment == Attachment::Fixed {
         window
     } else {
@@ -151,10 +252,10 @@ pub fn image_layer(
     if clip.is_empty() || origin.is_empty() {
         return;
     }
-    let picture = find(l.image);
+    let picture = picture(l.image, s, find, (origin.width, origin.height));
     let natural = match (&picture, l.image) {
         (Some(p), _) => (p.width, p.height, p.ratio),
-        (None, Image::Gradient(_)) => (None, None, None),
+        (None, i) if plain_gradient(i).is_some() => (None, None, None),
         _ => return,
     };
     let (w, h) = tile_size(l.size, origin, natural);
@@ -230,12 +331,11 @@ pub fn image_layer(
         });
     }
     let whole = area == clip;
-    let corners = if whole { corners } else { Corners::default() };
-    let rounded = !whole && !b.corners.is_square();
+    let rounded = !whole && !corners.is_square();
     if rounded {
         out.push(Item::PushClip {
             rect: clip,
-            corners: b.area(l.clip).1,
+            corners,
         });
     }
     let paint = match (&picture, l.image) {
@@ -246,12 +346,12 @@ pub fn image_layer(
                 sampling: sampling(s),
             }),
             Content::Drawing(..) => {
+                let corners = if whole { corners } else { Corners::default() };
                 drawing_tiles(out, p, tile, cell, area, corners);
                 None
             }
         },
-        (None, Image::Gradient(g)) => Some(gradient(g, tile, s)),
-        _ => None,
+        (None, i) => plain_gradient(i).map(|g| gradient(g, tile, s)),
     };
     if let Some(paint) = paint {
         let paint = if repeats {
@@ -264,7 +364,7 @@ pub fn image_layer(
         };
         out.push(Item::Fill {
             rect: area,
-            corners,
+            corners: if whole { corners } else { Corners::default() },
             paint,
         });
     }
@@ -279,11 +379,13 @@ pub fn image_layer(
 /// The rest are ignored.
 pub const MOST_MASKS: usize = 12;
 
-/// What is left of what was drawn just before, in the same layer. `own` are the masks that are elements of the page.
+/// What is left of what was drawn just before, in the same layer. `own` are the masks that are elements of the page,
+/// and `ink` covers all that was drawn.
 pub fn masks(
     out: &mut Vec<Item>,
     s: &ComputedStyle,
     b: &Edged,
+    ink: Rect,
     own: &dyn Fn(usize) -> Option<Vec<Item>>,
     find: &dyn Fn(&Image) -> Option<Picture>,
 ) {
@@ -295,36 +397,54 @@ pub fn masks(
         .zip(m.layers())
         .take(MOST_MASKS)
         .collect();
-    if layers.is_empty() {
-        return;
-    }
     let open = |blend, filters| Item::PushLayer {
         opacity: 1.0,
         transform: Transform::default(),
         blend,
         filters,
     };
+    let light = |on: bool| {
+        let f = lb_gfx::Filter::Matrix(crate::svg::LIGHT);
+        if on { vec![f] } else { vec![] }
+    };
+    let mut border = vec![];
+    if m.border.source != Image::None {
+        border.push(open(
+            lb_gfx::Blend::Normal,
+            light(m.border_mode == style::MaskBorderMode::Luminance),
+        ));
+        border_image(&mut border, &m.border, s, b, find);
+        border.push(Item::Pop);
+    }
+    if layers.is_empty() && border.len() <= 2 {
+        return;
+    }
     let paint = |out: &mut Vec<Item>, k: usize| {
         let (n, (l, mode, _)) = &layers[k];
         if let Some(mut items) = own(*n) {
             // It is already a mask: here it is only something else to draw.
             if let Some(Item::PushLayer {
-                blend, transform, ..
+                blend,
+                transform,
+                filters,
+                ..
             }) = items.first_mut()
             {
+                if *mode != MaskMode::MatchSource {
+                    *filters = light(*mode == MaskMode::Luminance);
+                }
                 *blend = lb_gfx::Blend::Normal;
                 *transform = Transform::translate(b.rect.x, b.rect.y);
             }
             out.append(&mut items);
             return;
         }
-        let light = *mode == MaskMode::Luminance;
-        if light {
-            let f = lb_gfx::Filter::Matrix(crate::svg::LIGHT);
-            out.push(open(lb_gfx::Blend::Normal, vec![f]));
+        let by_light = *mode == MaskMode::Luminance;
+        if by_light {
+            out.push(open(lb_gfx::Blend::Normal, light(true)));
         }
-        image_layer(out, s, b, l, find, b.rect);
-        if light {
+        image_layer(out, s, b, l, find, ink);
+        if by_light {
             out.push(Item::Pop);
         }
     };
@@ -366,6 +486,7 @@ pub fn masks(
     }
     out.push(open(lb_gfx::Blend::Mask, vec![]));
     out.append(&mut below);
+    out.append(&mut border);
     out.push(Item::Pop);
 }
 
@@ -505,51 +626,6 @@ pub fn blend(b: style::BlendMode) -> lb_gfx::Blend {
     }
 }
 
-fn to_oklab(c: Color) -> [f32; 3] {
-    let l = |v: f32| {
-        if v <= 0.04045 {
-            v / 12.92
-        } else {
-            ((v + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    let (r, g, b) = (l(c.r), l(c.g), l(c.b));
-    let m = [
-        0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b,
-        0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b,
-        0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b,
-    ]
-    .map(f32::cbrt);
-    [
-        0.210_454_26 * m[0] + 0.793_617_8 * m[1] - 0.004_072_047 * m[2],
-        1.977_998_5 * m[0] - 2.428_592_2 * m[1] + 0.450_593_7 * m[2],
-        0.025_904_037 * m[0] + 0.782_771_77 * m[1] - 0.808_675_77 * m[2],
-    ]
-}
-
-fn from_oklab([l, a, b]: [f32; 3], alpha: f32) -> Color {
-    let m = [
-        l + 0.396_337_78 * a + 0.215_803_76 * b,
-        l - 0.105_561_346 * a - 0.063_854_17 * b,
-        l - 0.089_484_18 * a - 1.291_485_5 * b,
-    ]
-    .map(|v| v * v * v);
-    let e = |v: f32| {
-        let v = v.clamp(0.0, 1.0);
-        if v <= 0.003_130_8 {
-            v * 12.92
-        } else {
-            1.055 * v.powf(1.0 / 2.4) - 0.055
-        }
-    };
-    Color {
-        r: e(4.076_741_7 * m[0] - 3.307_711_6 * m[1] + 0.230_969_94 * m[2]),
-        g: e(-1.268_438 * m[0] + 2.609_757_4 * m[1] - 0.341_319_38 * m[2]),
-        b: e(-0.004_196_086 * m[0] - 0.703_418_6 * m[1] + 1.707_614_7 * m[2]),
-        a: alpha,
-    }
-}
-
 /// With all their places, from 0 to 1 of a line this long; what goes beyond moves the ends, that are also returned.
 fn stops(g: &Gradient, s: &ComputedStyle, length: f32) -> (Vec<Stop>, f32, f32) {
     let n = g.stops.len();
@@ -591,58 +667,42 @@ fn stops(g: &Gradient, s: &ComputedStyle, length: f32) -> (Vec<Stop>, f32, f32) 
         i = to;
     }
     let mut out: Vec<Stop> = vec![];
-    let ok = !g.space.implicit
-        && matches!(
-            g.space.space,
-            lb_css::Space::Oklab | lb_css::Space::Oklch | lb_css::Space::Lab | lb_css::Space::Lch
-        );
-    let mix = |a: Color, b: Color, t: f32| {
-        let alpha = a.a + (b.a - a.a) * t;
-        // With alpha multiplied in, so that transparent has no color of its own.
-        let k = |x: f32, y: f32| {
-            if alpha > 0.0 {
-                (x * a.a * (1.0 - t) + y * b.a * t) / alpha
-            } else {
-                x
-            }
-        };
-        if ok {
-            let (p, q) = (to_oklab(a), to_oklab(b));
-            from_oklab([k(p[0], q[0]), k(p[1], q[1]), k(p[2], q[2])], alpha)
-        } else {
-            Color {
-                r: k(a.r, b.r),
-                g: k(a.g, b.g),
-                b: k(a.b, b.b),
-                a: alpha,
-            }
-        }
+    let current = s.text_color();
+    let plain = g.space.space == lb_css::Space::Srgb && g.space.implicit;
+    let parts = match (plain, g.space.hue) {
+        (true, _) => 16,
+        (_, lb_css::Hue::Shorter) => 24,
+        _ => 64,
     };
+    let mut before: Option<&lb_css::Color> = None;
     let mut hint: Option<f32> = None;
     for (p, at) in g.stops.iter().zip(&at) {
         let at = at.unwrap_or(0.0);
-        let Some(c) = &p.color else {
+        let Some(own) = &p.color else {
             hint = Some(at);
             continue;
         };
-        let color = col(s.color(c));
-        if let Some(last) = out.last().cloned()
-            && (hint.is_some() || ok)
+        let color = col(s.color(own));
+        if let Some((last, from)) = out.last().cloned().zip(before)
+            && (hint.is_some() || !plain)
             && at > last.at
         {
             let h = hint.map_or(0.5, |h| {
                 ((h - last.at) / (at - last.at)).clamp(0.001, 0.999)
             });
-            for k in 1..16 {
-                let t = k as f32 / 16.0;
+            // The ends too: what a color does not say, it takes from the one at each side.
+            let ends = if plain { 1..parts } else { 0..parts + 1 };
+            for k in ends {
+                let t = k as f32 / parts as f32;
                 let c = t.powf(0.5f32.ln() / h.ln());
                 out.push(Stop {
                     at: last.at + (at - last.at) * t,
-                    color: mix(last.color, color, c),
+                    color: col(g.space.mix(current, from, own, c)),
                 });
             }
         }
         hint = None;
+        before = Some(own);
         out.push(Stop { at, color });
     }
     let (a, b) = (
@@ -798,7 +858,7 @@ pub fn border(
     b: &Edged,
     find: &dyn Fn(&Image) -> Option<Picture>,
 ) {
-    if s.border.image.source != Image::None && border_image(out, s, b, find) {
+    if s.border.image.source != Image::None && border_image(out, &s.border.image, s, b, find) {
         return;
     }
     if b.border.iter().all(|w| *w <= 0.0) {
@@ -822,11 +882,11 @@ pub fn border(
 /// `false` if there is no image yet: then the normal border goes.
 fn border_image(
     out: &mut Vec<Item>,
+    i: &style::BorderImage,
     s: &ComputedStyle,
     b: &Edged,
     find: &dyn Fn(&Image) -> Option<Picture>,
 ) -> bool {
-    let i = &s.border.image;
     let of = |v: &NumberOrLength, unit: f32, base: f32| match v {
         NumberOrLength::Number(n) => n * unit,
         NumberOrLength::Length(l) => l.resolve(base),
@@ -834,13 +894,13 @@ fn border_image(
     let outset = i.outset.array();
     let outset = [0, 1, 2, 3].map(|n| of(outset[n], b.border[n], 0.0));
     let area = b.rect.grown(outset);
-    let picture = find(&i.source);
+    let picture = picture(&i.source, s, find, (area.width, area.height));
     let (nw, nh) = match (&picture, &i.source) {
         (Some(p), _) => (
             p.width.unwrap_or(area.width),
             p.height.unwrap_or(area.height),
         ),
-        (None, Image::Gradient(_)) => (area.width, area.height),
+        (None, i) if plain_gradient(i).is_some() => (area.width, area.height),
         _ => return false,
     };
     if nw <= 0.0 || nh <= 0.0 || area.is_empty() {
@@ -948,8 +1008,10 @@ fn border_image(
                         continue;
                     }
                 },
-                (None, Image::Gradient(g)) => gradient(g, whole, s),
-                _ => continue,
+                (None, i) => match plain_gradient(i) {
+                    Some(g) => gradient(g, whole, s),
+                    None => continue,
+                },
             };
             out.push(Item::Fill {
                 rect: to,
@@ -1159,7 +1221,11 @@ pub fn object_rect(s: &ComputedStyle, area: Rect, p: &Picture) -> Rect {
     use style::ObjectFit as O;
     let l = &s.layout;
     let (w, h) = match (p.width, p.height, p.ratio) {
+        _ if l.object_fit == O::Fill => (area.width, area.height),
         (Some(w), Some(h), _) => (w, h),
+        (Some(w), _, r) => (w, r.map_or(area.height, |r| w / r)),
+        (_, Some(h), r) => (r.map_or(area.width, |r| h * r), h),
+        (_, _, Some(r)) if area.width / r <= area.height => (area.width, area.width / r),
         (_, _, Some(r)) => (area.height * r, area.height),
         _ => (area.width, area.height),
     };
@@ -1171,7 +1237,7 @@ pub fn object_rect(s: &ComputedStyle, area: Rect, p: &Picture) -> Rect {
         (area.width / w).max(area.height / h),
     );
     let k = match l.object_fit {
-        O::Fill => return area,
+        O::Fill => 1.0,
         O::Contain => small,
         O::Cover => large,
         O::None => 1.0,

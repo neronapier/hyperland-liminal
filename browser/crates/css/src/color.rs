@@ -747,6 +747,20 @@ impl Absolute {
     }
 }
 
+impl Interpolation {
+    /// The color that is `t` of the way from one to the other.
+    pub fn mix(self, current: Rgba, a: &Color, b: &Color, t: f32) -> Rgba {
+        let current = Absolute {
+            space: Space::Srgb,
+            legacy: true,
+            c: [current.r, current.g, current.b],
+            alpha: current.a,
+        };
+        let [a, b] = [a, b].map(|c| c.absolute(&current, false));
+        mix(self, &a, &b, t).to_rgba()
+    }
+}
+
 /// `t` of `b` and the rest of `a`.
 pub(crate) fn mix(how: Interpolation, a: &Absolute, b: &Absolute, t: f32) -> Absolute {
     let (mut a, mut b) = (

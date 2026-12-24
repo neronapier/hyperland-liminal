@@ -83,34 +83,25 @@ fn data(address: &str) -> Option<Vec<u8>> {
 }
 
 pub fn decode(bytes: &[u8], fonts: &Fonts) -> Option<Picture> {
-    if !bytes.starts_with(b"\x89PNG") {
+    use image::ImageDecoder;
+    let reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format();
+    let reader = reader.ok().filter(|r| r.format().is_some());
+    let Some(mut decoder) = reader.and_then(|r| r.into_decoder().ok()) else {
         let text = String::from_utf8_lossy(bytes);
         text.contains("<svg").then_some(())?;
         let document = lb_html::parse_str(&html_of(&text), &lb_html::Options::default());
         return svg_in(&document, fonts);
-    }
-    let mut d = png::Decoder::new(std::io::Cursor::new(bytes));
-    d.set_transformations(png::Transformations::normalize_to_color8());
-    let mut r = d.read_info().ok()?;
-    let mut buffer = vec![0; r.output_buffer_size()?];
-    let info = r.next_frame(&mut buffer).ok()?;
-    let n = info.color_type.samples();
-    let pixels = buffer[..info.buffer_size()]
-        .chunks(n)
-        .flat_map(|p| match *p {
-            [g] => [g, g, g, 255],
-            [g, a] => [g, g, g, a],
-            [r, g, b] => [r, g, b, 255],
-            [r, g, b, a, ..] => [r, g, b, a],
-            _ => [0; 4],
-        })
-        .collect();
-    let image = Image {
-        width: info.width,
-        height: info.height,
-        pixels,
     };
-    Some(Picture::pixels(Arc::new(image), 1.0))
+    let turn = decoder.orientation().ok()?;
+    let mut all = image::DynamicImage::from_decoder(decoder).ok()?;
+    all.apply_orientation(turn);
+    let all = all.into_rgba8();
+    let image = Image {
+        width: all.width(),
+        height: all.height(),
+        pixels: all.into_raw(),
+    };
+    Some(Picture::pixels(Arc::new(image), 1.0).turned(turn.to_exif()))
 }
 
 /// Without an XML parser, the drawing is taken out of an HTML page.

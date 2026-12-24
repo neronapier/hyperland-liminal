@@ -97,6 +97,7 @@ legend { padding-inline: 2px; }
 
 iframe { border: 2px inset; }
 iframe, canvas, video, audio, img, embed, object, svg|svg { display: inline; }
+img, canvas, video { overflow: clip; overflow-clip-margin: content-box; }
 video { object-fit: contain; }
 audio:not([controls]) { display: none !important; }
 img:is([sizes="auto" i], [sizes^="auto," i]) { contain: size !important; }

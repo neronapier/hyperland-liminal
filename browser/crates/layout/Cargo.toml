@@ -17,4 +17,5 @@ lb-text.workspace = true
 
 [dev-dependencies]
 lb-html.workspace = true
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
 png = "0.18"

@@ -3,12 +3,13 @@
 use crate::{
     Resources, forms,
     inline::{Builder, Inline, inherit},
+    replaced,
 };
 use lb_css::{
     ComputedStyle, Piece, Pseudo, Styles,
     style::{
-        Display, Float, Hyphens, Image, ListPosition, Overflow, Position, TextOverflow,
-        TextWrapMode, WhiteSpaceCollapse,
+        Content, ContentItem, Display, Float, Hyphens, Image, ListPosition, Overflow, Position,
+        TextOverflow, TextWrapMode, WhiteSpaceCollapse,
     },
 };
 use lb_dom::{Document, Namespace, NodeData, NodeId};
@@ -740,16 +741,35 @@ impl<'a> TreeBuilder<'a> {
             }
             _ => "",
         };
+        let instead = match &style.content.content {
+            Content::Items(items, _) if style.layout.display != Display::Contents => {
+                match &items[..] {
+                    [ContentItem::Image(i)] => replaced::instead(self.resources, i, &style),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
         let inside = match style.layout.display {
             Display::None => return None,
+            _ if instead.is_some() => Some(Replaced::Generated),
             _ => match e.name.as_str() {
-                "object" if self.resources.picture(node).is_some() => Some(Replaced::Image),
+                "object" | "embed" if self.resources.picture(node).is_some() => {
+                    Some(Replaced::Image)
+                }
                 "img" if !alt.is_empty() && self.resources.picture(node).is_none() => None,
                 _ => replaced_kind(self.document, node),
             },
         };
         let has_children = inside.is_none();
+        let n = self.tree.boxes.len();
         self.open_box(node, None, style, inside);
+        if instead.is_some()
+            && let Some(b) = (self.tree.boxes[n..].iter_mut())
+                .find(|b| b.kind == Kind::Replaced(Replaced::Generated))
+        {
+            b.image = instead;
+        }
         let depth = self.open.len() - 1;
         if e.namespace == Namespace::Html && has_children {
             let label = match e.name.as_str() {

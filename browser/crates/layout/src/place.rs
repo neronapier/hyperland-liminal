@@ -8,7 +8,10 @@ use crate::{
 };
 use lb_css::{
     ComputedStyle, Length,
-    style::{Backface, Overflow, Position, TransformOp, TransformStyle},
+    style::{
+        Backface, BackgroundBox, Overflow, OverflowClipMargin, Position, TransformOp,
+        TransformStyle,
+    },
 };
 use lb_gfx::{Corners, Point, Rect, Transform};
 use std::collections::HashMap;
@@ -261,6 +264,35 @@ fn clips(tree: &Tree, id: BoxId) -> bool {
             || l.contain.paint)
 }
 
+/// How far inside of its edge a box cuts what sticks out of it.
+fn clip_edges(b: &LayoutBox, f: &Fragment) -> Edges {
+    let l = &b.style.layout;
+    let m = &l.overflow_clip_margin;
+    if scrolls(b) || *m == OverflowClipMargin::default() {
+        return f.border;
+    }
+    let away = m.away.resolve(0.0);
+    [0, 1, 2, 3].map(|i| match m.area {
+        BackgroundBox::BorderBox => -away,
+        BackgroundBox::ContentBox => f.border[i] + f.padding[i] - away,
+        _ => f.border[i] - away,
+    })
+}
+
+/// The corners of what is cut there. Outwards, those that are almost square stay that way.
+fn rounder(c: Corners, by: Edges) -> Corners {
+    let mut out = c.inset(by);
+    let sides = [(3, 0), (1, 0), (1, 2), (3, 2)];
+    for ((o, c), (x, y)) in out.0.iter_mut().zip(c.0).zip(sides) {
+        for (o, r, by) in [(&mut o.0, c.0, by[x]), (&mut o.1, c.1, by[y])] {
+            if by < 0.0 && r > 0.0 && r < -by {
+                *o = r - by * (1.0 - (1.0 + r / by).powi(3));
+            }
+        }
+    }
+    out
+}
+
 /// How far shadows, outlines and letters go outside of a box.
 fn ink(s: &ComputedStyle, r: Rect, body: &Body) -> Rect {
     let mut out = r;
@@ -444,8 +476,9 @@ impl Scene {
         }
         if matches!(f.body, Body::Box) && clips(e.tree, f.id) {
             let l = &s.layout;
-            let mut port = shrunk(rect, &f.border);
-            let corners = radii(s, rect).inset(f.border);
+            let by = clip_edges(b, f);
+            let mut port = shrunk(rect, &by);
+            let corners = rounder(radii(s, rect), by);
             // Only in one of the directions.
             if l.overflow_x == Overflow::Visible && !l.contain.paint {
                 (port.x, port.width) = (port.x - 1e6, 2e6);
@@ -524,8 +557,16 @@ impl Scene {
         let (id, layer, ink, parent, rect) = (it.id, it.layer, it.ink, it.parent, it.rect);
         let is_box = matches!(it.body, Body::Box);
         let (clipped, space) = (it.inner_clip != it.clip, it.space);
+        let port = self.clips[it.inner_clip as usize].rect;
         let padding = it.padding;
-        let mut out = if clipped { rect } else { all };
+        let mut out = if !clipped {
+            all
+        } else if self.scrollers.contains_key(&id) {
+            rect
+        } else {
+            // It can cut further out than its edge.
+            rect.union(&all.intersect(&port))
+        };
         if is_box && let Some(sc) = self.scrollers.get_mut(&id) {
             let p = sc.port;
             sc.content = Size {

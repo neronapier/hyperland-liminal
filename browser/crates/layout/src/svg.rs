@@ -64,6 +64,7 @@ pub fn svg_picture(document: &Document, fonts: &Fonts) -> Option<Picture> {
         width: w,
         height: h,
         ratio,
+        turn: 1,
     })
 }
 
@@ -74,6 +75,7 @@ pub(crate) fn inline_picture(e: &crate::flow::Flow, node: NodeId, size: Size) ->
         width: Some(size.width),
         height: Some(size.height),
         ratio: None,
+        turn: 1,
     }
 }
 
@@ -474,6 +476,7 @@ enum Step {
     Children(NodeId, Context),
     Pop(u8),
     /// The mask goes after what it cuts.
+    Masks(NodeId, Context),
     Mask(NodeId, Context, Rect),
 }
 
@@ -513,6 +516,17 @@ fn draw(mut w: Drawer, root: NodeId, size: Size) -> DisplayList {
     };
     if attribute(d, root, "viewBox").is_some_and(|v| disabled(&numbers(v))) {
         return DisplayList::default();
+    }
+    // As an image nobody else paints its box.
+    if w.d.parent(root) == Some(w.d.root()) {
+        let color = col(style.background_color());
+        if color.a > 0.0 {
+            w.out.push(Item::Fill {
+                rect: area,
+                corners: Corners::default(),
+                paint: Paint::Solid(color),
+            });
+        }
     }
     w.steps.push(Step::Children(root, context));
     w.run();
@@ -605,6 +619,7 @@ impl<'a> Drawer<'a> {
                     }
                 }
                 Step::Pop(n) => self.out.extend((0..n).map(|_| Item::Pop)),
+                Step::Masks(n, c) => self.masks(n, &c),
                 Step::Mask(n, c, bounds) => self.mask(n, &c, bounds),
             }
         }
@@ -825,6 +840,17 @@ impl<'a> Drawer<'a> {
             _ => None,
         });
         let mask = mask.filter(|m| self.name(*m) == "mask" && c.nested < MOST_NESTED);
+        // Anything other than one `<mask>` goes as in any other box.
+        let several = c.nested < MOST_NESTED
+            && (e.mask.images.len() > 1 && mask.is_some()
+                || e.mask.images.iter().any(|i| match i {
+                    style::Image::None => false,
+                    style::Image::Url(u) => {
+                        self.at_url(u).is_none() && self.resources.picture_at(u).is_some()
+                    }
+                    _ => true,
+                }));
+        let mask = mask.filter(|_| !several);
         let mut list = filters(&e.filter, s);
         for f in &e.filter {
             if let style::Filter::Url(u) = f
@@ -855,6 +881,7 @@ impl<'a> Drawer<'a> {
             || e.blend != style::BlendMode::Normal
             || e.isolation == style::Isolation::Isolate
             || mask.is_some()
+            || several
         {
             let scale = zoom(&c.t);
             for f in &mut list {
@@ -868,7 +895,7 @@ impl<'a> Drawer<'a> {
                     Filter::Matrix(_) => {}
                 }
             }
-            if mask.is_some() && list.is_empty() {
+            if (mask.is_some() || several) && list.is_empty() {
                 // With something to do, or it would not be drawn apart.
                 list.push(Filter::Matrix(SAME));
             }
@@ -882,6 +909,9 @@ impl<'a> Drawer<'a> {
         }
         if pops > 0 {
             self.steps.push(Step::Pop(pops));
+        }
+        if several {
+            self.steps.push(Step::Masks(n, c.clone()));
         }
         if let Some(m) = mask {
             let bounds = self.bounds(n, c);
@@ -904,6 +934,7 @@ impl<'a> Drawer<'a> {
             border: [0.0; 4],
             padding: [0.0; 4],
             whole: None,
+            view: Some(Rect::new(0.0, 0.0, c.view.0, c.view.1)),
         };
         let (p, rule) = crate::background::clip_shape(s, &e)?;
         Some((p.transformed(&c.t), rule))
@@ -957,6 +988,68 @@ impl<'a> Drawer<'a> {
         out
     }
 
+    /// Images and gradients, that are placed in a box of its own and not with a `<mask>`.
+    fn masks(&mut self, n: NodeId, c: &Context) {
+        let Some(s) = self.styles.get(n) else { return };
+        let fill = self.bounds(n, c);
+        let half = match &s.svg.stroke {
+            style::Paint::None => 0.0,
+            _ => s.svg.stroke_width.resolve(c.view.0) / 2.0,
+        };
+        let e = crate::background::Edged {
+            rect: fill.grown([half; 4]),
+            corners: Corners::default(),
+            border: [half; 4],
+            padding: [0.0; 4],
+            whole: None,
+            view: Some(Rect::new(0.0, 0.0, c.view.0, c.view.1)),
+        };
+        let mut given = vec![];
+        for i in s
+            .effects
+            .mask
+            .images
+            .iter()
+            .take(crate::background::MOST_MASKS)
+        {
+            given.push(match i {
+                style::Image::Url(u) => {
+                    (self.at_url(u))
+                        .filter(|m| self.name(*m) == "mask")
+                        .map(|m| {
+                            let mut c = c.clone();
+                            c.nested += 1;
+                            // It is put back in its place by who asks for it.
+                            c.t = Transform::translate(-e.rect.x, -e.rect.y);
+                            let (out, steps) = (
+                                std::mem::take(&mut self.out),
+                                std::mem::take(&mut self.steps),
+                            );
+                            self.mask(m, &c, fill);
+                            self.run();
+                            self.steps = steps;
+                            std::mem::replace(&mut self.out, out)
+                        })
+                }
+                _ => None,
+            });
+        }
+        let own = |k: usize| given.get(k).cloned().flatten();
+        let find = |i: &style::Image| match i {
+            style::Image::Url(u) => self.resources.picture_at(u),
+            _ => None,
+        };
+        // All that could be seen, in these coordinates.
+        let all = e.area(style::BackgroundBox::ViewBox).0;
+        let far = all.width.max(all.height).max(1000.0);
+        let mut out = vec![];
+        crate::background::masks(&mut out, s, &e, all.grown([far; 4]), &own, &find);
+        if let Some(Item::PushLayer { transform, .. }) = out.first_mut() {
+            *transform = c.t;
+        }
+        self.out.append(&mut out);
+    }
+
     fn mask(&mut self, m: NodeId, c: &Context, bounds: Rect) {
         let Some((s, mut inner)) = self.enter(m, c) else {
             return;
@@ -983,7 +1076,7 @@ impl<'a> Drawer<'a> {
                 of("height", 1.2) * bounds.height,
             )
         };
-        let alpha = attribute(self.d, m, "mask-type") == Some("alpha");
+        let alpha = s.effects.mask_type == style::MaskType::Alpha;
         let filters = if alpha {
             vec![]
         } else {
@@ -1004,7 +1097,6 @@ impl<'a> Drawer<'a> {
             inner.t = inner.t.over(&unit(bounds));
             inner.view = (1.0, 1.0);
         }
-        let _ = s;
         self.steps.push(Step::Children(m, inner));
     }
 

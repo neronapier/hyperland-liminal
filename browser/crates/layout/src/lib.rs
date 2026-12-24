@@ -64,6 +64,8 @@ pub struct Picture {
     pub height: Option<f32>,
     /// Width divided by height.
     pub ratio: Option<f32>,
+    /// How the file said that it had to be turned, as Exif counts it. It is already turned: 1 is as it was.
+    pub turn: u8,
 }
 
 impl Picture {
@@ -76,6 +78,67 @@ impl Picture {
             width: Some(w),
             height: Some(h),
             ratio: (w > 0.0 && h > 0.0).then_some(w / h),
+            turn: 1,
+        }
+    }
+
+    /// The `Orientation` of its Exif, from 1 to 8, that has already been applied to its pixels.
+    pub fn turned(mut self, exif: u8) -> Self {
+        self.turn = exif;
+        self
+    }
+
+    /// For `image-orientation: none`: as it was in the file.
+    pub(crate) fn as_stored(self) -> Self {
+        let Content::Pixels(image) = &self.content else {
+            return self;
+        };
+        if !(2..=8).contains(&self.turn) {
+            return self;
+        }
+        let across = self.turn >= 5;
+        let (w, h) = (image.width as usize, image.height as usize);
+        let (a, b) = if across { (h, w) } else { (w, h) };
+        let mut pixels = Vec::with_capacity(a * b * 4);
+        for v in 0..b {
+            for u in 0..a {
+                let (x, y) = match self.turn {
+                    2 => (w - 1 - u, v),
+                    3 => (w - 1 - u, h - 1 - v),
+                    4 => (u, h - 1 - v),
+                    5 => (v, u),
+                    6 => (w - 1 - v, u),
+                    7 => (w - 1 - v, h - 1 - u),
+                    _ => (v, h - 1 - u),
+                };
+                let at = (y * w + x) * 4;
+                pixels.extend_from_slice(image.pixels.get(at..at + 4).unwrap_or(&[0; 4]));
+            }
+        }
+        let image = Image {
+            width: a as u32,
+            height: b as u32,
+            pixels,
+        };
+        self.with_size_of_stored(Content::Pixels(Arc::new(image)))
+    }
+
+    /// Only its size, that is what layout wants.
+    pub(crate) fn size_as_stored(self) -> Self {
+        let content = self.content.clone();
+        self.with_size_of_stored(content)
+    }
+
+    fn with_size_of_stored(self, content: Content) -> Self {
+        if self.turn < 5 {
+            return Self { content, ..self };
+        }
+        Self {
+            content,
+            width: self.height,
+            height: self.width,
+            ratio: self.ratio.map(|r| 1.0 / r),
+            turn: self.turn,
         }
     }
 }
@@ -173,6 +236,8 @@ pub struct Layout {
     pub(crate) viewport: Size,
     pub(crate) pictures: HashMap<BoxId, Picture>,
     urls: HashMap<Url, Picture>,
+    /// Those that some style wants without being turned.
+    stored: HashMap<Url, Picture>,
     /// `clip-path` and `mask` that are an element of the page, from the corner of their box.
     pub(crate) cuts: HashMap<BoxId, (Arc<lb_gfx::Path>, bool)>,
     pub(crate) masks: HashMap<(BoxId, usize), Vec<lb_gfx::Item>>,
@@ -255,7 +320,7 @@ impl Layout {
         for (n, b) in e.tree.boxes.iter().enumerate() {
             let id = BoxId(n as u32);
             if let Kind::Replaced(kind) = b.kind {
-                if let Some(p) = replaced::picture(e, id) {
+                if let Some(p) = replaced::picture(e, id, false) {
                     self.pictures.insert(id, p);
                 }
                 if let (tree::Replaced::Svg, Some(node)) = (kind, b.node)
@@ -281,13 +346,24 @@ impl Layout {
             self.references(e, id);
             let images = b.style.background.images.iter();
             let images = images.chain(&b.style.effects.mask.images);
-            for i in images.chain([&b.style.border.image.source]) {
-                if let lb_css::style::Image::Url(u) = i
-                    && !self.urls.contains_key(u)
-                    && let Some(p) = e.resources.picture_at(u)
-                {
-                    self.urls.insert(u.clone(), p);
-                }
+            let edges = [
+                &b.style.border.image.source,
+                &b.style.effects.mask.border.source,
+            ];
+            for i in images.chain(edges) {
+                i.urls(&mut |u| {
+                    if !self.urls.contains_key(u)
+                        && let Some(p) = e.resources.picture_at(u)
+                    {
+                        self.urls.insert(u.clone(), p);
+                    }
+                    if b.style.text.image_orientation == lb_css::style::ImageOrientation::None
+                        && !self.stored.contains_key(u)
+                        && let Some(p) = self.urls.get(u).filter(|p| p.turn > 1)
+                    {
+                        self.stored.insert(u.clone(), p.clone().as_stored());
+                    }
+                });
             }
             let line = b.style.content.decoration.line;
             // Not into what is placed apart, nor into something that is a single piece.
@@ -360,9 +436,16 @@ impl Layout {
         }
     }
 
-    pub(crate) fn find(&self, i: &lb_css::style::Image) -> Option<Picture> {
+    pub(crate) fn find(
+        &self,
+        s: &lb_css::ComputedStyle,
+        i: &lb_css::style::Image,
+    ) -> Option<Picture> {
+        let stored = s.text.image_orientation == lb_css::style::ImageOrientation::None;
         match i {
-            lb_css::style::Image::Url(u) => self.urls.get(u).cloned(),
+            lb_css::style::Image::Url(u) => (self.stored.get(u).filter(|_| stored))
+                .or_else(|| self.urls.get(u))
+                .cloned(),
             _ => None,
         }
     }

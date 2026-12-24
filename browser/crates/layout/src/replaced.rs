@@ -1,6 +1,6 @@
 //! Things whose content is not laid out by CSS: images, drawings and form fields.
 use crate::{
-    Picture, Size,
+    Picture, Size, background,
     flow::{Finished, Flow, Frame, LEFT, Out, Space, Strut, TOP, across, down, is_rtl},
     task::Calls,
     tree::{BoxId, Kind, Replaced},
@@ -15,13 +15,37 @@ use lb_gfx::{Point, Rect};
 /// Width, height and proportion of its own, if it has them.
 type Natural = (Option<f32>, Option<f32>, Option<f32>);
 
-pub fn picture(e: &Flow, id: BoxId) -> Option<Picture> {
+/// `content: url()` in an element takes the place of all that it has, once the image is here.
+pub fn instead(r: &dyn crate::Resources, i: &Image, s: &lb_css::ComputedStyle) -> Option<Image> {
+    let find = |i: &Image| match i {
+        Image::Url(u) => r.picture_at(u),
+        _ => None,
+    };
+    background::picture(i, s, &find, (300.0, 150.0)).map(|_| i.clone())
+}
+
+/// `size`: only that matters, and not how it looks.
+pub fn picture(e: &Flow, id: BoxId, size: bool) -> Option<Picture> {
     let b = e.get(id);
+    let oriented = |p: Picture| match b.style.text.image_orientation {
+        style::ImageOrientation::FromImage => p,
+        style::ImageOrientation::None if size => p.size_as_stored(),
+        style::ImageOrientation::None => p.as_stored(),
+    };
     match (b.kind, b.node) {
-        (Kind::Replaced(Replaced::Image), Some(n)) => e.resources.picture(n),
+        (Kind::Replaced(Replaced::Image), Some(n)) => {
+            let p = e.resources.picture(n)?;
+            Some(oriented(p))
+        }
         (Kind::Replaced(Replaced::Generated), _) => match &b.image {
-            Some(Image::Url(u)) => e.resources.picture_at(u),
-            _ => None,
+            Some(i) => {
+                let find = |i: &Image| match i {
+                    Image::Url(u) => e.resources.picture_at(u).map(oriented),
+                    _ => None,
+                };
+                background::picture(i, &b.style, &find, (300.0, 150.0))
+            }
+            None => None,
         },
         _ => None,
     }
@@ -52,7 +76,7 @@ pub fn natural(e: &Flow, id: BoxId) -> Natural {
     let zero = || e.font(s).metrics().zero;
     let fixed = |w: f32, h: f32| (Some(w), Some(h), None);
     match kind {
-        Replaced::Image | Replaced::Generated => match picture(e, id) {
+        Replaced::Image | Replaced::Generated => match picture(e, id, true) {
             Some(p) => (p.width, p.height, p.ratio),
             None => match b.tag.as_deref() {
                 Some(t @ ("canvas" | "video")) => {

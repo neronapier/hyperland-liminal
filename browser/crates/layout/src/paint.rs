@@ -243,7 +243,9 @@ impl<'a> Painter<'a> {
             let to = Transform::translate(edged.rect.x, edged.rect.y);
             Some((p.transformed(&to), *rule))
         });
-        let masked = !self.hitting && e.mask.images.iter().any(|i| *i != Image::None);
+        let masked = !self.hitting
+            && (e.mask.border.source != Image::None
+                || e.mask.images.iter().any(|i| *i != Image::None));
         let grouped = e.opacity < 1.0
             || !e.filter.is_empty()
             || masked
@@ -321,8 +323,10 @@ impl<'a> Painter<'a> {
         let s = self.style(it.id);
         let edged = self.edged(it);
         let own = |k: usize| self.l.masks.get(&(it.id, k)).cloned();
-        let find = |i: &Image| self.l.find(i);
-        background::masks(&mut self.out, s, &edged, &own, &find);
+        let find = |i: &Image| self.l.find(s, i);
+        // And something more, that a filter could bring in.
+        let all = self.view().grown([200.0; 4]).union(&edged.rect);
+        background::masks(&mut self.out, s, &edged, all, &own, &find);
     }
 
     fn passes(&self, mut c: u32, p: Point) -> bool {
@@ -444,6 +448,7 @@ impl<'a> Painter<'a> {
             border: it.border,
             padding: it.padding,
             whole: self.whole(it, rect),
+            view: None,
         }
     }
 
@@ -452,7 +457,8 @@ impl<'a> Painter<'a> {
             return None;
         };
         let s = self.style(it.id);
-        if first && last || s.background.layers().next().is_none() {
+        let masked = s.effects.mask.images.iter().any(|i| *i != Image::None);
+        if first && last || s.background.layers().next().is_none() && !masked {
             return None;
         }
         let list = self.l.scene.of_box.get(&it.id)?;
@@ -522,7 +528,7 @@ impl<'a> Painter<'a> {
         else {
             return;
         };
-        let find = |i: &Image| self.l.find(i);
+        let find = |i: &Image| self.l.find(s, i);
         let origin = self.edged(root);
         let mut out = vec![];
         for l in s.background.layers().rev() {
@@ -542,6 +548,7 @@ impl<'a> Painter<'a> {
                 ],
                 padding: [0.0; 4],
                 whole: None,
+                view: None,
             };
             background::image_layer(&mut out, s, &edged, &l, &find, v);
         }
@@ -585,7 +592,7 @@ impl<'a> Painter<'a> {
             let joined = matches!(b.kind, Kind::Cell | Kind::Table)
                 && s.text.border_collapse == lb_css::style::BorderCollapse::Collapse;
             if !joined {
-                background::border(&mut out, s, &e, &|i| l.find(i));
+                background::border(&mut out, s, &e, &|i| l.find(s, i));
             }
         }
         if let Kind::Replaced(kind) = b.kind {
@@ -667,7 +674,7 @@ impl<'a> Painter<'a> {
 
     fn background(&self, out: &mut Vec<Item>, n: u32, s: &ComputedStyle, e: &Edged) {
         let window = Rect::new(0.0, 0.0, self.l.viewport.width, self.l.viewport.height);
-        let find = |i: &Image| self.l.find(i);
+        let find = |i: &Image| self.l.find(s, i);
         if !s.background.clip.contains(&BackgroundBox::Text) {
             background::background(out, s, e, &find, window, true);
             return;
@@ -731,15 +738,28 @@ impl<'a> Painter<'a> {
                     || r.right() > area.right() + 0.01
                     || r.bottom() > area.bottom() + 0.01;
                 let round = !e.corners.is_square();
-                if sticks || round {
-                    let inner = [0, 1, 2, 3].map(|i| it.border[i] + it.padding[i]);
+                let inner = [0, 1, 2, 3].map(|i| it.border[i] + it.padding[i]);
+                let mut port = (area, e.corners.inset(inner));
+                // Something of a style that asks for it can go out of its box.
+                let l = &s.layout;
+                let is = |o| l.overflow_x == o && l.overflow_y == o;
+                let tag = self.l.tree.get(it.id).tag.as_deref();
+                let own = kind == Replaced::Image && !matches!(tag, Some("object" | "embed"));
+                let free = own && is(lb_css::style::Overflow::Visible);
+                if own && is(lb_css::style::Overflow::Clip) {
+                    let k = &self.l.scene.clips[it.inner_clip as usize];
+                    let o = self.offset(k.space);
+                    port = (k.rect.moved(o.x, o.y), k.corners);
+                }
+                let cut = (sticks || round) && !free;
+                if cut {
                     out.push(Item::PushClip {
-                        rect: area,
-                        corners: e.corners.inset(inner),
+                        rect: port.0,
+                        corners: port.1,
                     });
                 }
                 background::draw_picture(out, p, r, background::sampling(s));
-                if sticks || round {
+                if cut {
                     out.push(Item::Pop);
                 }
             }
@@ -757,6 +777,7 @@ impl<'a> Painter<'a> {
                         width: None,
                         height: None,
                         ratio: None,
+                        turn: 1,
                     };
                     let round = !e.corners.is_square();
                     if round {
@@ -839,7 +860,7 @@ impl<'a> Painter<'a> {
                 background::shadows(&mut out, s, &e, false);
                 self.background(&mut out, n, s, &e);
                 background::shadows(&mut out, s, &e, true);
-                background::border(&mut out, s, &e, &|i| l.find(i));
+                background::border(&mut out, s, &e, &|i| l.find(s, i));
             }
             Body::Text(t) => self.text(&mut out, it, t),
             Body::Collapsed(list) => {
