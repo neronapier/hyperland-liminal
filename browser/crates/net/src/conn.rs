@@ -1,12 +1,13 @@
 //! Connections: names, TCP, TLS, and those left open to be used again.
 use crate::{Cancel, CertificateProblem, Error, Result, Security, h2, x509};
+use dns_lookup::{AddrInfoHints, LookupErrorKind, SockType, getaddrinfo};
 use rustls::{
     CertificateError, ClientConfig, ClientConnection, RootCertStore, pki_types::ServerName,
 };
 use std::{
     collections::HashMap,
     io::{self, Read, Write},
-    net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs},
+    net::{IpAddr, SocketAddr, TcpStream},
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc},
     thread,
     time::{Duration, Instant},
@@ -15,6 +16,8 @@ use std::{
 const CONNECT: Duration = Duration::from_secs(20);
 /// To find out where a name is. Whoever knows takes much less.
 const NAMES: Duration = Duration::from_secs(10);
+const REMEMBER: Duration = Duration::from_secs(60);
+const MAX_REMEMBERED: usize = 1000;
 /// Before trying the next address of the same name, without giving up on the first (RFC 8305).
 const STAGGER: Duration = Duration::from_millis(250);
 const TICK: Duration = Duration::from_millis(100);
@@ -210,6 +213,8 @@ pub struct Pool {
     tls: Arc<ClientConfig>,
     /// For the tests: names that do not exist outside.
     names: HashMap<String, SocketAddr>,
+    /// What the servers of names said, for a while. Each site has its own: how long one takes would tell what others visit.
+    found: Mutex<HashMap<(String, String), (Instant, Vec<IpAddr>)>>,
 }
 
 pub enum Turn {
@@ -268,6 +273,7 @@ impl Pool {
             freed: Condvar::new(),
             tls: Arc::new(tls),
             names,
+            found: Mutex::default(),
         }))
     }
 
@@ -337,14 +343,21 @@ impl Pool {
                 SocketAddr::new(IpAddr::from([0, 0, 0, 0, 0, 0, 0, 1]), key.port),
             ]);
         }
+        let known = (key.partition.clone(), name.to_string());
+        let old = lock(&self.found).get(&known).cloned();
+        if let Some((_, ips)) = old.filter(|o| o.0.elapsed() < REMEMBER) {
+            return Ok(ips
+                .into_iter()
+                .map(|i| SocketAddr::new(i, key.port))
+                .collect());
+        }
         // The library of the system does not know how to stop: it is left behind in its thread.
         let (send, receive) = mpsc::channel();
-        let target = (key.host.clone(), key.port);
+        let host = key.host.clone();
         thread::Builder::new()
             .name("nombres".into())
             .spawn(move || {
-                let r = target.to_socket_addrs().map(Iterator::collect::<Vec<_>>);
-                let _ = send.send(r);
+                let _ = send.send(look_up(&host));
             })
             .map_err(|_| Error::Offline)?;
         let start = Instant::now();
@@ -352,15 +365,8 @@ impl Pool {
             cancel.check()?;
             match receive.recv_timeout(TICK) {
                 Ok(Ok(a)) => break a,
-                Ok(Err(e)) => {
-                    return Err(if is_offline() {
-                        Error::Offline
-                    } else if e.to_string().contains("Temporary failure") {
-                        Error::NamesSilent
-                    } else {
-                        Error::NameNotFound
-                    });
-                }
+                Ok(Err(_)) if is_offline() => return Err(Error::Offline),
+                Ok(Err(e)) => return Err(e),
                 Err(_) if start.elapsed() > NAMES => {
                     return Err(if is_offline() {
                         Error::Offline
@@ -372,7 +378,7 @@ impl Pool {
             }
         };
         // One of each family in turns, so that a network with a broken IPv6 is not noticed.
-        let (six, four): (Vec<_>, Vec<_>) = found.into_iter().partition(SocketAddr::is_ipv6);
+        let (six, four): (Vec<_>, Vec<_>) = found.into_iter().partition(IpAddr::is_ipv6);
         let mut out = vec![];
         let (mut six, mut four) = (six.into_iter(), four.into_iter());
         loop {
@@ -386,7 +392,17 @@ impl Pool {
             return Err(Error::NameNotFound);
         }
         out.truncate(8);
-        Ok(out)
+        let mut all = lock(&self.found);
+        if all.len() >= MAX_REMEMBERED {
+            all.retain(|_, f| f.0.elapsed() < REMEMBER);
+        }
+        if all.len() < MAX_REMEMBERED {
+            all.insert(known, (Instant::now(), out.clone()));
+        }
+        Ok(out
+            .into_iter()
+            .map(|i| SocketAddr::new(i, key.port))
+            .collect())
     }
 
     fn connect(&self, key: &Key, cancel: &Cancel) -> Result<TcpStream> {
@@ -433,7 +449,10 @@ impl Pool {
     }
 
     pub fn open(&self, key: &Key, limits: &Limits) -> Result<Connection> {
-        let socket = self.connect(key, &limits.cancel)?;
+        let socket = self.connect(key, &limits.cancel).inspect_err(|_| {
+            // It may have moved.
+            lock(&self.found).retain(|k, _| k.0 != key.partition || k.1 != key.host);
+        })?;
         let io = |e: io::Error| unwrap(&e);
         socket.set_nodelay(true).map_err(io)?;
         socket.set_read_timeout(Some(TICK)).map_err(io)?;
@@ -488,6 +507,23 @@ fn describe(tls: &ClientConnection) -> Security {
         issuer,
         valid_from,
         valid_until,
+    }
+}
+
+/// Without IPv6 in this computer its addresses are not asked for: many servers of names are slow to say that there are
+/// none, and the library of the system waits for both answers.
+fn look_up(host: &str) -> Result<Vec<IpAddr>> {
+    // `AI_ADDRCONFIG` of the libc of Linux.
+    const ONLY_USABLE: i32 = 0x20;
+    let hints = AddrInfoHints {
+        flags: ONLY_USABLE,
+        socktype: SockType::Stream.into(),
+        ..AddrInfoHints::default()
+    };
+    match getaddrinfo(Some(host), None, Some(hints)) {
+        Ok(all) => Ok(all.flatten().map(|a| a.sockaddr.ip()).collect()),
+        Err(e) if matches!(e.kind(), LookupErrorKind::Again) => Err(Error::NamesSilent),
+        Err(_) => Err(Error::NameNotFound),
     }
 }
 

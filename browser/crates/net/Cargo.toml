@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 base64 = "0.22"
 brotli-decompressor = { version = "6", default-features = false, features = ["std"] }
+dns-lookup = "4.0"
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 idna = "1.1"
 psl = "2.1"

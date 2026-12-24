@@ -143,6 +143,8 @@ pub struct Tab {
     pub pixels: Pixmap,
     /// It has drawn the document that it has now.
     pub drawn: bool,
+    /// When what it shows was asked for.
+    since: Instant,
     waiting_shown: bool,
     sent_view: Option<View>,
     /// What was being written in the address bar when leaving the tab.
@@ -194,6 +196,8 @@ pub struct Setup {
     pub program: PathBuf,
     pub theme: Theme,
     pub post: Arc<dyn Fn(Event) + Send + Sync>,
+    /// Tells in the terminal what the pages write in their console and how long they take.
+    pub tells: bool,
 }
 
 pub struct App {
@@ -202,6 +206,7 @@ pub struct App {
     pub theme: Theme,
     watcher: Option<Watcher>,
     program: PathBuf,
+    tells: bool,
     post: Arc<dyn Fn(Event) + Send + Sync>,
     pub tabs: Vec<Tab>,
     pub active: usize,
@@ -229,6 +234,7 @@ impl App {
             watcher: None,
             program: s.program,
             post: s.post,
+            tells: s.tells,
             tabs: vec![],
             active: 0,
             closed: vec![],
@@ -329,6 +335,7 @@ impl App {
                 cursor: Cursor::Default,
                 pixels: Pixmap::default(),
                 drawn: false,
+                since: Instant::now(),
                 waiting_shown: false,
                 sent_view: None,
                 draft: None,
@@ -533,6 +540,7 @@ impl App {
             guessed,
         });
         tab.progress = 0.1;
+        tab.since = Instant::now();
         let number = tab.id;
         if url.scheme() == "liminal" {
             let result = Ok(self.own(&url));
@@ -864,6 +872,9 @@ impl App {
             ToShell::Progress { value } => {
                 if tab.load.is_none() && value.is_finite() {
                     tab.progress = value.clamp(0.1, 1.0);
+                    if self.tells && value >= 1.0 {
+                        eprintln!("{}: {} ms", t(T::Loaded), tab.since.elapsed().as_millis());
+                    }
                     if shown && value >= 1.0 {
                         // Nothing moves any more: what is under the mouse may be something else.
                         self.point_again();
@@ -974,6 +985,10 @@ impl App {
                     self.ui.page_caret = rect.map(|(x, (y, (w, h)))| lb_gfx::Rect::new(x, y, w, h));
                 }
             }
+            ToShell::Console { level, text } if self.tells => {
+                let text: String = text.chars().take(2000).collect();
+                eprintln!("[{level}] {}", text.replace(char::is_control, " "));
+            }
             ToShell::Console { .. } | ToShell::Internal { .. } => {}
             // `Desk` has already dealt with the rest.
             _ => {}
@@ -1001,6 +1016,10 @@ impl App {
         if first || before != size {
             self.damage_page();
             if first {
+                if self.tells {
+                    let ms = self.tabs[i].since.elapsed().as_millis();
+                    eprintln!("{}: {ms} ms", t(T::Visible));
+                }
                 self.point_again();
             }
         } else {
