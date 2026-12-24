@@ -369,6 +369,9 @@ impl<'a> Flow<'a> {
             return w;
         }
         let b = self.get(id);
+        if b.is_replaced() {
+            return crate::replaced::size(self, id, space, f, false).width;
+        }
         let l = &b.style.layout;
         let inner = across(&f.inner());
         let free = space.available - across(&f.margin);

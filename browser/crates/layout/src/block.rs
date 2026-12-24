@@ -202,6 +202,9 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
     if space.height.is_some() && !space.height_is_definite {
         inner_height = None;
     }
+    if id == BoxId::ROOT {
+        inner_height = space.base_height;
+    }
     // In quirks mode, the percentages go through the boxes with automatic height.
     if inner_height.is_none() && e.tree.quirks && it.is_in_flow() && it.kind == Kind::Block {
         inner_height = space.base_height;
@@ -296,50 +299,76 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
             && v - at.y > top
         {
             top = v - at.y;
+            if through && !alone {
+                // What comes after no longer joins its margin with what there was above.
+                (y, strut, first) = (top - lead.sum(), Strut::default(), false);
+            }
         }
         let (out, dx) = if alone {
             // It cannot be under a float: beside it if it fits, and below if not.
-            let mut cspace = cspace;
             let narrow = matches!(l.width, style::Size::Auto) && !k.is_replaced();
-            let mut room = (left, right);
-            let clear = floats.borrow().is_empty() || at.y + top >= floats.borrow().bottom();
-            if !clear {
-                let least = if narrow {
-                    c.call(crate::sizes::outer(e, c.clone(), child, inner))
-                        .await
-                        .min
-                } else {
-                    c.call(e.width(c.clone(), child, cspace, cf)).await + across(&cf.margin)
-                };
-                loop {
+            let clear = |top: f32| {
+                let f = floats.borrow();
+                f.is_empty() || at.y + top >= f.bottom()
+            };
+            let least = if clear(top) {
+                0.0
+            } else if narrow {
+                let all = c.call(crate::sizes::outer(e, c.clone(), child, inner)).await;
+                all.min - across(&cf.margin)
+            } else {
+                c.call(e.width(c.clone(), child, cspace, cf)).await
+            };
+            // How tall it is is not known until its width is.
+            let mut tall = 1.0;
+            let mut tries = 0;
+            let (out, room) = loop {
+                let mut room = (left, right);
+                while !clear(top) {
                     let fl = floats.borrow();
-                    let (l, r) = fl.free(at.y + top, 1.0, left, right);
-                    room = (
-                        l.max(left + cf.margin[LEFT].max(0.0)),
-                        r.min(right - cf.margin[RIGHT].max(0.0)),
-                    );
-                    if r - l >= least - 0.01 || (l <= left && r >= right) {
-                        room = (l, r);
+                    let (l, r) = fl.free(at.y + top, tall, f32::MIN, f32::MAX);
+                    // Its margins can be under the floats, but not its border.
+                    let start = l.max(left + cf.margin[LEFT]);
+                    let end = r.min(right - cf.margin[RIGHT]);
+                    room = (start - cf.margin[LEFT], end + cf.margin[RIGHT]);
+                    if end - start >= least - 0.01 || (l <= left && r >= right) {
                         break;
                     }
                     match fl.next(at.y + top) {
-                        Some(n) => top = n - at.y,
+                        Some(n) => (top, tall) = (n - at.y, 1.0),
                         None => break,
                     }
                 }
-                cspace.available = room.1 - room.0;
-            }
-            let w = c.call(e.width(c.clone(), child, cspace, cf)).await;
-            let out = c
-                .call(e.layout(
-                    c.clone(),
-                    child,
-                    Space {
-                        width: (k.kind != Kind::Table).then_some(w),
-                        ..cspace
-                    },
-                ))
-                .await;
+                let cspace = Space {
+                    available: room.1 - room.0,
+                    ..cspace
+                };
+                let w = c.call(e.width(c.clone(), child, cspace, cf)).await;
+                let out = c
+                    .call(e.layout(
+                        c.clone(),
+                        child,
+                        Space {
+                            width: (k.kind != Kind::Table).then_some(w),
+                            ..cspace
+                        },
+                    ))
+                    .await;
+                tries += 1;
+                let more = out.size.height > tall && !clear(top) && tries < 20;
+                if more {
+                    let (l, r) =
+                        floats
+                            .borrow()
+                            .free(at.y + top, out.size.height, f32::MIN, f32::MAX);
+                    let x = room.0 + align(e, id, child, room.1 - room.0, out.size.width, cf);
+                    if (l > left && l > x + 0.01) || (r < right && r < x + out.size.width - 0.01) {
+                        tall = out.size.height;
+                        continue;
+                    }
+                }
+                break (out, room);
+            };
             let dx = align(e, id, child, room.1 - room.0, out.size.width, cf);
             (out, x + dx + room.0 - left)
         } else {

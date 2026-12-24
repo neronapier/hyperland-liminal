@@ -413,7 +413,7 @@ impl<'a> TreeBuilder<'a> {
             return;
         };
         for b in self.open[i].inlines.iter().rev() {
-            l.close(*b, false);
+            l.close(*b, &self.tree.get(*b).style, false);
         }
         if !l.is_worth_it() {
             return;
@@ -431,7 +431,8 @@ impl<'a> TreeBuilder<'a> {
             OpenKind::Contents => {}
             OpenKind::Inline(b) => {
                 let i = self.container();
-                self.lines(i).close(b, true);
+                let style = self.tree.get(b).style.clone();
+                self.lines(i).close(b, &style, true);
                 self.open[i].inlines.pop();
             }
             OpenKind::Container => {

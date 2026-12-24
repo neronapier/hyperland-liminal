@@ -161,7 +161,8 @@ fn html_of(text: &str) -> String {
         "source", "track", "wbr",
     ];
     let mut out = String::with_capacity(text.len());
-    let mut rest = text;
+    let text = text.replace("<svg:", "<").replace("</svg:", "</");
+    let mut rest = &*text;
     if rest.trim_start().starts_with("<?xml") {
         rest = &rest[rest.find("?>").map_or(0, |i| i + 2)..];
     }
@@ -204,8 +205,10 @@ impl Page {
             .is_some_and(|e| e == "xht" || e == "xhtml");
         let text;
         let document = if xml {
-            text = html_of(&String::from_utf8_lossy(&bytes));
-            lb_html::parse_str(&text, &lb_html::Options::default())
+            text = html_of(String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}'));
+            let mut d = lb_html::parse_str(&text, &lb_html::Options::default());
+            d.quirks = lb_dom::QuirksMode::NoQuirks;
+            d
         } else {
             let o = lb_html::Options {
                 shadow_roots: true,

@@ -183,17 +183,7 @@ impl Builder {
 
     pub fn open(&mut self, id: BoxId, style: &ComputedStyle, edge: bool) {
         let l = &style.layout;
-        if edge
-            && (!l.padding.left.is_zero()
-                || !l.padding.right.is_zero()
-                || !style.border.width.left.is_zero()
-                || !style.border.width.right.is_zero()
-                || [&l.margin.left, &l.margin.right]
-                    .iter()
-                    .any(|m| m.resolve(1.0).is_some_and(|v| v != 0.0)))
-        {
-            self.content = true;
-        }
+        self.content |= edge && has_edges(style);
         let at = self.text.len();
         self.items.push(Item::Open { id, edge, at });
         self.open.push(id);
@@ -224,7 +214,8 @@ impl Builder {
         self.text.push_str(c);
     }
 
-    pub fn close(&mut self, id: BoxId, edge: bool) {
+    pub fn close(&mut self, id: BoxId, style: &ComputedStyle, edge: bool) {
+        self.content |= edge && has_edges(style);
         let k = self.controls.pop().unwrap_or(0);
         if k & 1 != 0 {
             self.text.push('\u{202c}');
@@ -516,4 +507,15 @@ impl Inline {
             _ => None,
         }
     }
+}
+
+/// It is seen although there is nothing in it.
+fn has_edges(style: &ComputedStyle) -> bool {
+    let (l, w) = (&style.layout, &style.border.width);
+    [&l.padding.left, &l.padding.right, &w.left, &w.right]
+        .iter()
+        .any(|v| !v.is_zero())
+        || [&l.margin.left, &l.margin.right]
+            .iter()
+            .any(|m| m.resolve(1.0).is_some_and(|v| v != 0.0))
 }

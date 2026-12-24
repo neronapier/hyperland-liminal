@@ -62,10 +62,18 @@ impl Floats {
     ) -> Point {
         let mut y = y.max(self.top);
         loop {
-            let (l, r) = self.free(y, size.1, left, right);
-            // With nothing beside it, it goes there even if it sticks out.
-            let alone = l <= left && r >= right;
-            if r - l >= size.0 - 0.01 || alone {
+            // Those on the other side can be further away than the edge of what contains it.
+            let (l, r) = self.free(y, size.1, f32::MIN, f32::MAX);
+            let fits = if to_left {
+                let x = l.max(left);
+                // With nothing before it, it goes there even if it sticks out.
+                x + size.0 <= r + 0.01 && (x + size.0 <= right + 0.01 || l <= left)
+            } else {
+                let x = r.min(right) - size.0;
+                x >= l - 0.01 && (x >= left - 0.01 || r >= right)
+            };
+            let (l, r) = (l.max(left), r.min(right));
+            if fits {
                 let x = if to_left { l } else { r - size.0 };
                 let rect = Rect::new(x, y, size.0, size.1);
                 self.all.push((rect, to_left));
