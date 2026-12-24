@@ -16,7 +16,7 @@ Singleton {
     readonly property var programs: {
         const found = new Map();
         const add = (id, use) => {
-            const name = AppSearch.appName(id) || Translation.tr("Unknown Application");
+            const name = id === "org.quickshell" ? "Umbra" : AppSearch.appName(id) || Translation.tr("Unknown Application");
             found.set(name, [...(found.get(name) ?? []), use]);
         };
         root.links.forEach(link => {
@@ -76,6 +76,9 @@ Singleton {
         return /^(v4l2|libcamera)_/.test(link.source.name) || link.source.properties["media.role"] === "Camera" ? "camera" : "screen";
     }
     function programOf(node): string {
+        // Our own level of the microphone, in the settings
+        if (node.name === "quickshell")
+            return "org.quickshell";
         const program = node.properties["application.process.binary"] ?? "";
         // Many browsers say the name of their sound library, but a language says nothing.
         return (/^(python|node|electron|java)[\d.]*$/.test(program) ? "" : program) || node.properties["application.name"] || node.name;
