@@ -17,7 +17,7 @@ Rectangle {
     
     signal dismiss()
     Accessible.role: Accessible.Dialog
-    Accessible.name: [...contentColumn.children].filter(c => (c instanceof WindowDialogTitle || c instanceof WindowDialogParagraph) && c.visible).map(c => c.text).join("\n")
+    Accessible.name: [...contentColumn.children].find(c => c instanceof WindowDialogTitle)?.text ?? ""
     Keys.onPressed: (event) => {
         if (event.key === Qt.Key_Escape) {
             root.dismiss();

@@ -78,6 +78,8 @@ Item {
             readonly property bool wrong: PolkitService.wrong && PolkitService.interactionAvailable && text.length === 0
             placeholderText: wrong ? Translation.tr("Incorrect password") : PolkitService.cleanPrompt
             echoMode: root.usePasswordChars ? TextInput.Password : TextInput.Normal
+            // What it is asked for goes here: Orca does not always say the dialog
+            Accessible.description: [inputField.placeholderText, PolkitService.cleanMessage].join("\n")
             onAccepted: root.submit();
             Component.onCompleted: forceActiveFocus()
 
