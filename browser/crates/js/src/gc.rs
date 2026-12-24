@@ -31,6 +31,7 @@ pub struct Cycle {
     /// Times that what had changed has been looked at again, and pieces since the last one.
     rounds: u32,
     pieces: u32,
+    took: Duration,
 }
 /// How long the script stops each time, and how much it may allocate until the next one.
 const PIECE: Duration = Duration::from_micros(1500);
@@ -113,12 +114,14 @@ impl Cx {
                 Phase::Sweep => {
                     if self.heap.sweep() {
                         self.cycle.phase = Phase::Rest;
-                        self.heap.rest(self.memory_limit);
+                        let took = self.cycle.took + began.elapsed();
+                        self.heap.rest(took, self.memory_limit);
                     }
                 }
             }
             let took = began.elapsed();
             if self.cycle.phase == Phase::Rest || took >= time {
+                self.cycle.took += took;
                 self.heap.longest_pause = self.heap.longest_pause.max(took);
                 break;
             }

@@ -13,6 +13,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 use std::marker::PhantomData;
 use std::ops::{Index, IndexMut};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 /// The hash of rustc: quick on ids. Tables whose keys a page chooses hold ids given by the engine, not by it.
 #[derive(Default, Clone, Copy)]
@@ -627,7 +628,10 @@ pub struct Heap {
     /// Grows whenever something cached through a prototype may have changed.
     pub epoch: u32,
     pub collections: u32,
-    pub longest_pause: std::time::Duration,
+    pub longest_pause: Duration,
+    /// When the last cycle ended, and how much room it left for the next: from 1 to 4.
+    rested: Option<Instant>,
+    room: usize,
     pub programs: crate::census::Programs,
     /// How much can be done before looking at the time again.
     pub fuel: u32,
@@ -666,7 +670,9 @@ impl Heap {
             epoch: 1,
             collections: 0,
             programs: Default::default(),
-            longest_pause: Default::default(),
+            longest_pause: Duration::ZERO,
+            rested: None,
+            room: 1,
             fuel: 1024,
         };
         for t in atom::TEXTS {
@@ -1174,9 +1180,18 @@ impl Heap {
         self.envs.marking = false;
         self.pairs.marking = false;
     }
-    /// The cycle is over: when the next one starts.
-    pub fn rest(&mut self, limit: usize) {
-        self.threshold = (self.bytes + (self.bytes / 2).max(FIRST_THRESHOLD)).min(limit);
+    /// The cycle is over, after working for so long: when the next one starts. A script that makes the collector work
+    /// a good part of the time gets more room; one that does not, leaves less garbage around.
+    pub fn rest(&mut self, took: Duration, limit: usize) {
+        let now = Instant::now();
+        let since = now.duration_since(self.rested.replace(now).unwrap_or(now));
+        if took * 12 > since {
+            self.room = (self.room * 2).min(4);
+        } else if took * 40 < since {
+            self.room = (self.room / 2).max(1);
+        }
+        let more = (self.bytes / 4 * self.room).max(self.room * (FIRST_THRESHOLD / 2));
+        self.threshold = (self.bytes + more.max(FIRST_THRESHOLD)).min(limit);
     }
     /// Frees some of what is dead. `true`: there is nothing left.
     pub fn sweep(&mut self) -> bool {
