@@ -73,7 +73,7 @@ impl TextItem {
         let d = byte - m.0 as usize;
         // What has been collapsed or changed does not go beyond the next mark.
         let most = self.map.get(i).map_or(usize::MAX, |n| n.1 as usize);
-        (m.1 as usize + d).min(most).min(self.limit)
+        (m.1 as usize).saturating_add(d).min(most).min(self.limit)
     }
     pub fn byte_of(&self, byte: usize) -> usize {
         let i = self.map.partition_point(|m| m.1 as usize <= byte);
@@ -81,7 +81,7 @@ impl TextItem {
             return self.range.start;
         };
         let most = self.map.get(i).map_or(self.range.end, |n| n.0 as usize);
-        (m.0 as usize + byte - m.1 as usize).min(most)
+        (m.0 as usize).saturating_add(byte - m.1 as usize).min(most)
     }
 }
 
