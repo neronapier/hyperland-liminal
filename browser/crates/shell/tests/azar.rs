@@ -335,6 +335,10 @@ fn these_pages_are_drawn() {
 fn pages() {
     let make = |d: &mut Dice| {
         let mut p = format!("<!doctype html><style>{}</style>{}", sheet(d), tree(d));
+        // Without the program: one that doubles the page, many times, has no end.
+        if d.below(12) == 0 {
+            p = p.repeat(1 + d.below(30));
+        }
         if d.below(2) == 0 {
             p += "<script>";
             for _ in 0..1 + d.below(5) {
@@ -346,9 +350,6 @@ fn pages() {
                 );
             }
             p += "</script>";
-        }
-        if d.below(12) == 0 {
-            p = p.repeat(1 + d.below(30));
         }
         let mut p = p.into_bytes();
         if d.below(3) == 0 {
@@ -458,7 +459,7 @@ fn woff(font: &[u8]) -> Vec<u8> {
 fn use_font(b: &[u8]) {
     let info = FaceInfo::new("a");
     let fonts = Fonts::only(&[], &[]);
-    if fonts.add(info, b.to_vec()) {
+    if lb_text::unwrap_font(b.to_vec()).is_some_and(|b| fonts.add(info, b)) {
         let q = Query {
             families: vec![lb_text::Family::Name("a".into())],
             ..Query::default()
