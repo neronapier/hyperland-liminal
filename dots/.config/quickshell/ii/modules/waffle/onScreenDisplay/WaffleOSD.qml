@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import qs
@@ -140,5 +141,33 @@ Scope {
                 }
             }
         }
+    }
+
+    // The same names as in the other family
+    IpcHandler {
+        target: "osdVolume"
+
+        function trigger() {
+            root.triggerVolumeOSD();
+        }
+
+        function hide() {
+            panelLoader.active = false;
+        }
+
+        function toggle() {
+            if (panelLoader.active) panelLoader.active = false;
+            else root.triggerVolumeOSD();
+        }
+    }
+    GlobalShortcut {
+        name: "osdVolumeTrigger"
+        description: "Triggers volume OSD on press"
+        onPressed: root.triggerVolumeOSD()
+    }
+    GlobalShortcut {
+        name: "osdVolumeHide"
+        description: "Hides volume OSD on press"
+        onPressed: panelLoader.active = false
     }
 }
