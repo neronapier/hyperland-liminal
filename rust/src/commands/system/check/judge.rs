@@ -357,7 +357,7 @@ fn cameras(f: &Value) -> Vec<Item> {
     let title = name("camera");
     // The one of infrared that comes with many laptops does not always give a picture: one that does is enough.
     vec![if all.is_empty() {
-        item("camera", "none", title, tr("None is connected."))
+        item("camera", "none", title, tr("There is no camera."))
     } else if all.iter().any(|c| c["ok"] == true) {
         item("camera", "good", title, tr("It gives a picture."))
     } else if all.iter().any(|c| c["busy"] == true) {

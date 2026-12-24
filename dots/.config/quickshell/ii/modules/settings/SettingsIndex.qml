@@ -70,7 +70,9 @@ Singleton {
                     entries: [[Translation.tr("Text size"), "vision"], [Translation.tr("High contrast"), "vision"], [Translation.tr("Magnifier"), "vision"], [Translation.tr("Color filter"), "vision"],
                         [Translation.tr("Screen reader"), "reader"], [Translation.tr("Sticky keys"), "keys"], [Translation.tr("Reduce motion"), "motion"]] },
                 { id: "device", icon: "computer", name: Translation.tr("About this computer"), file: "system/DevicePage.qml",
-                    words: Translation.tr("version hardware processor memory report bug crash log help"), entries: [[Translation.tr("Computer name"), "device"], [Translation.tr("Long-term support kernel (LTS)"), "kernel"], [Translation.tr("Error report"), "report"], [Translation.tr("Copy the summary"), "report"]] }
+                    words: Translation.tr("version hardware processor memory report bug crash log help"), entries: [[Translation.tr("Computer name"), "device"], [Translation.tr("Long-term support kernel (LTS)"), "kernel"], [Translation.tr("Error report"), "report"], [Translation.tr("Copy the summary"), "report"]] },
+                { id: "check", icon: "fact_check", name: Translation.tr("Check this computer"), file: "system/CheckPage.qml",
+                    words: Translation.tr("test diagnosis first day everything works hardware report problem"), entries: [[Translation.tr("Suspend twice"), "sleep"], [Translation.tr("What only you can see"), "questions"], [Translation.tr("Report"), "report"]] }
             ]
         },
         {

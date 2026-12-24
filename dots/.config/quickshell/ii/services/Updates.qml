@@ -37,6 +37,7 @@ Singleton {
         running: Config.ready
         onTriggered: {
             noticeProc.running = true;
+            checkProc.running = true;
             firmwareProc.look(["--result"]);
         }
     }
@@ -61,6 +62,12 @@ Singleton {
     Process {
         id: diskProc
         command: ["liminal", "system", "storage", "notice"]
+    }
+
+    // The computer did not come back from sleeping while it was being checked
+    Process {
+        id: checkProc
+        command: ["liminal", "system", "check", "notice"]
     }
 
     Process {
