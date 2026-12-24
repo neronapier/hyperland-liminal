@@ -5,7 +5,7 @@
 
 pkgname=quickshell
 pkgver=0.3.2
-pkgrel=1.2
+pkgrel=1.3
 pkgdesc='Flexible toolkit for making desktop shells with QtQuick'
 arch=(x86_64)
 url="https://git.outfoxxed.me/$pkgname/$pkgname"
@@ -44,6 +44,12 @@ sha256sums=('f14115a73c9fff6aa6399f924b632e88c3ce2cead2657f814a7825341f35baad'
 
 prepare() {
 	patch -d "$pkgname" -Np1 -i ../closed-window-capture.patch
+	# Tal como viene, jemalloc no devuelve lo que se libera al cerrar los paneles, y la interfaz ocupa más cada hora de uso.
+	cat >> "$pkgname/src/main.cpp" <<-'FIN'
+
+		extern "C" __attribute__((used, visibility("default"))) const char* malloc_conf;
+		const char* malloc_conf = "narenas:4,dirty_decay_ms:1000,muzzy_decay_ms:0,background_thread:true";
+	FIN
 }
 
 build() {
