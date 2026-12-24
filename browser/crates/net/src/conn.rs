@@ -1,5 +1,5 @@
 //! Connections: names, TCP, TLS, and those left open to be used again.
-use crate::{Cancel, CertificateProblem, Error, Result, Security, x509};
+use crate::{Cancel, CertificateProblem, Error, Result, Security, h2, x509};
 use rustls::{
     CertificateError, ClientConfig, ClientConnection, RootCertStore, pki_types::ServerName,
 };
@@ -76,7 +76,7 @@ pub struct Limits {
 }
 
 impl Limits {
-    fn check(&self, since: Instant) -> Result<()> {
+    pub fn check(&self, since: Instant) -> Result<()> {
         self.cancel.check()?;
         if since.elapsed() > self.idle || self.deadline.is_some_and(|d| Instant::now() > d) {
             return Err(Error::Timeout);
@@ -196,6 +196,8 @@ pub struct Connection {
 
 #[derive(Default)]
 struct Slots {
+    /// Serves many at once, so it does not count among the busy ones.
+    shared: Option<Arc<h2::Connection>>,
     idle: Vec<(Instant, Connection)>,
     busy: usize,
 }
@@ -206,6 +208,12 @@ pub struct Pool {
     tls: Arc<ClientConfig>,
     /// For the tests: names that do not exist outside.
     names: HashMap<String, SocketAddr>,
+}
+
+pub enum Turn {
+    /// One of its own: the one that was open, or permission to open another.
+    Own(Permit, Option<Connection>),
+    Shared(Arc<h2::Connection>),
 }
 
 /// Holds the place of a connection of a host while it is used.
@@ -224,6 +232,12 @@ impl Drop for Permit {
 }
 
 impl Permit {
+    pub fn share(self, c: Arc<h2::Connection>) {
+        if let Some(s) = lock(&self.pool.slots).get_mut(&self.key) {
+            s.shared = Some(c);
+        }
+    }
+
     pub fn give_back(self, mut c: Connection) {
         c.reused = true;
         // Something already read and not asked for: the other side does not count as we do.
@@ -246,7 +260,7 @@ impl Pool {
             .map_err(|_| Error::Tls)?
             .with_root_certificates(roots)
             .with_no_client_auth();
-        tls.alpn_protocols = vec![b"http/1.1".to_vec()];
+        tls.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
         Ok(Arc::new(Self {
             slots: Mutex::default(),
             freed: Condvar::new(),
@@ -256,20 +270,24 @@ impl Pool {
     }
 
     /// Waits for its turn, and takes an open one if there is any.
-    pub fn take(
-        self: &Arc<Self>,
-        key: &Key,
-        limits: &Limits,
-        fresh: bool,
-    ) -> Result<(Permit, Option<Connection>)> {
+    pub fn take(self: &Arc<Self>, key: &Key, limits: &Limits, fresh: bool) -> Result<Turn> {
         let mut slots = lock(&self.slots);
         slots.retain(|_, s| {
             s.idle.retain(|(t, _)| t.elapsed() < KEEP);
-            s.busy > 0 || !s.idle.is_empty()
+            if s.shared
+                .as_ref()
+                .is_some_and(|c| !c.is_open() || (c.is_idle() && lock(&c.used).elapsed() > KEEP))
+            {
+                s.shared = None;
+            }
+            s.busy > 0 || !s.idle.is_empty() || s.shared.is_some()
         });
         loop {
             limits.cancel.check()?;
             let s = slots.entry(key.clone()).or_default();
+            if let Some(c) = s.shared.as_ref().filter(|c| !fresh && c.is_open()) {
+                return Ok(Turn::Shared(c.clone()));
+            }
             if s.busy < PER_HOST {
                 s.busy += 1;
                 let mut found = None;
@@ -284,7 +302,7 @@ impl Pool {
                     pool: self.clone(),
                     key: key.clone(),
                 };
-                return Ok((permit, found));
+                return Ok(Turn::Own(permit, found));
             }
             slots = self
                 .freed
@@ -295,7 +313,10 @@ impl Pool {
     }
 
     pub fn close_idle(&self) {
-        lock(&self.slots).values_mut().for_each(|s| s.idle.clear());
+        lock(&self.slots).values_mut().for_each(|s| {
+            s.idle.clear();
+            s.shared = None;
+        });
     }
 
     fn addresses(&self, key: &Key, cancel: &Cancel) -> Result<Vec<SocketAddr>> {

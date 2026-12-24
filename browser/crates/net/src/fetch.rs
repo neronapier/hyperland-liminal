@@ -3,11 +3,11 @@ use crate::{
     Blocked, CacheMode, Cancel, Client, Credentials, Destination, Error, Head, Headers, Mode,
     Origin, Redirect, ReferrerPolicy, Request, Response, Result, Security, Tainting, Url,
     cache::{self, Cache, Entry},
-    conn::{self, Connection, Key, Limits, Permit, Pool, lock},
+    conn::{self, Connection, Key, Limits, Permit, Pool, Turn, lock},
     cookies::{self, Context, Jar},
     cors,
     csp::Policies,
-    data, date, decode,
+    data, date, decode, h2,
     hsts::Hsts,
     http1::{self, Framing},
     mime, site,
@@ -819,6 +819,32 @@ impl Fetcher {
         Ok((head, Body::Stream(x.body), store))
     }
 
+    fn multiplexed(
+        &self,
+        c: &Arc<h2::Connection>,
+        url: &Url,
+        method: &str,
+        headers: &Headers,
+        body: &[u8],
+        limits: &Limits,
+    ) -> Result<Exchange> {
+        let (status, headers, incoming) = c.request(
+            method,
+            &url.host_and_port(),
+            &url.request_target(),
+            headers,
+            body,
+            limits,
+        )?;
+        Ok(Exchange {
+            status,
+            text: String::new(),
+            body: decode::decoder(&headers, Box::new(incoming))?,
+            headers,
+            security: c.security.clone(),
+        })
+    }
+
     /// Asks and reads up to the body.
     fn exchange(
         &self,
@@ -840,13 +866,27 @@ impl Fetcher {
         };
         let mut fresh = false;
         loop {
-            let (permit, found) = self.pool.take(&key, limits, fresh)?;
-            let mut c = match found {
-                Some(mut c) => {
+            let (permit, mut c) = match self.pool.take(&key, limits, fresh)? {
+                Turn::Shared(c) => match self.multiplexed(&c, url, method, headers, body, limits) {
+                    Err(Error::ConnectionLost) if is_repeatable(method) => {
+                        fresh = true;
+                        continue;
+                    }
+                    r => return r,
+                },
+                Turn::Own(permit, Some(mut c)) => {
                     c.stream.get_mut().set_limits(limits.clone());
-                    c
+                    (permit, c)
                 }
-                None => self.pool.open(&key, limits)?,
+                Turn::Own(permit, None) => {
+                    let c = self.pool.open(&key, limits)?;
+                    if c.h2 {
+                        let c = h2::Connection::start(c)?;
+                        permit.share(c.clone());
+                        return self.multiplexed(&c, url, method, headers, body, limits);
+                    }
+                    (permit, c)
+                }
             };
             let sent = http1::write_request(
                 c.stream.get_mut(),
@@ -893,6 +933,11 @@ impl Fetcher {
             });
         }
     }
+}
+
+/// Asking for it twice is the same as asking once.
+fn is_repeatable(method: &str) -> bool {
+    matches!(method, "GET" | "HEAD" | "OPTIONS" | "PUT" | "DELETE")
 }
 
 /// `X-Content-Type-Options: nosniff`, and what can never be a script.

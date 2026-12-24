@@ -185,4 +185,10 @@ impl Authority {
             .unwrap();
         Arc::new(c)
     }
+
+    pub fn server_h2(&self, name: &str) -> Arc<ServerConfig> {
+        let mut c = (*self.server(name, (2020, 2040))).clone();
+        c.alpn_protocols = vec![b"h2".to_vec()];
+        Arc::new(c)
+    }
 }
