@@ -309,6 +309,12 @@ pub struct Text {
     pub skip_ink: SkipInk,
     pub emphasis: TextEmphasis,
     pub emphasis_color: Color,
+    /// `-webkit-text-fill-color`: how the letters are filled, if it is not with `color`. Often transparent, over a
+    /// background cut by the text.
+    pub fill_color: Color,
+    /// `-webkit-text-stroke`: a line on the edge of the letters.
+    pub stroke_width: Length,
+    pub stroke_color: Color,
     pub visibility: Visibility,
     pub pointer_events: PointerEvents,
     pub cursor: Cursor,
@@ -360,6 +366,9 @@ impl Default for Text {
             skip_ink: Default::default(),
             emphasis: Default::default(),
             emphasis_color: Color::CURRENT,
+            fill_color: Color::CURRENT,
+            stroke_width: Length::ZERO,
+            stroke_color: Color::CURRENT,
             visibility: Default::default(),
             pointer_events: Default::default(),
             cursor: Default::default(),
@@ -1816,5 +1825,29 @@ impl ComputedStyle {
 
     pub fn is_positioned(&self) -> bool {
         self.layout.position != Position::Static
+    }
+}
+
+impl ComputedStyle {
+    pub(crate) fn visit_images(&self, f: &mut dyn FnMut(&Url)) {
+        let mut image = |i: &Image| {
+            if let Image::Url(u) = i {
+                f(u);
+            }
+        };
+        self.background.images.iter().for_each(&mut image);
+        image(&self.border.image.source);
+        self.effects.mask.images.iter().for_each(&mut image);
+        if self.layout.display.is_list_item() {
+            image(&self.text.list_image);
+        }
+        self.text.cursor.images.iter().for_each(|i| image(&i.0));
+        if let Content::Items(items, _) = &self.content.content {
+            items.iter().for_each(|i| {
+                if let ContentItem::Image(i) = i {
+                    image(i);
+                }
+            });
+        }
     }
 }
