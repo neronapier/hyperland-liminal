@@ -16,6 +16,11 @@ QtObject {
     readonly property string reboot: words[9]
     readonly property string poweroff: words[10]
 
+    readonly property string dateFormat: ({
+        en: "dddd, MMMM d", es: "dddd, d 'de' MMMM", pt: "dddd, d 'de' MMMM", de: "dddd, d. MMMM", he: "dddd, d 'ב'MMMM",
+        ja: "M月d日 dddd", zh: "M月d日 dddd", tr: "d MMMM dddd", fr: "dddd d MMMM", it: "dddd d MMMM"
+    })[name.split("_")[0]] ?? "dddd, d MMMM"
+
     // In the order of the properties
     readonly property var all: ({
         en: ["Password", "Incorrect password", "Caps Lock is on", "Checking…", "Log in", "Switch user", "Keyboard layout", "Desktop session", "Suspend", "Restart", "Shut down"],

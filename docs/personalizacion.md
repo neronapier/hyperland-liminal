@@ -39,7 +39,7 @@ Con `language.ui` en `auto`, la interfaz busca una traducción con el nombre exa
 "language": { "ui": "es_MX" }
 ```
 
-Hay catorce idiomas. El español y el inglés son los de origen, y se escriben junto con la interfaz. Alemán, chino simplificado, francés, hebreo, indonesio, italiano, japonés, portugués de Brasil, ruso, turco, ucraniano y vietnamita están completos, pero son una traducción automática que no ha revisado ningún hablante nativo: puede haber frases raras. El portugués de Portugal usa el de Brasil, y el chino tradicional, el simplificado.
+Hay catorce idiomas. El español y el inglés son los de origen, y se escriben junto con la interfaz. Alemán, chino simplificado, francés, hebreo, indonesio, italiano, japonés, portugués de Brasil, ruso, turco, ucraniano y vietnamita están completos, pero son una traducción automática que no ha revisado ningún hablante nativo: puede haber frases raras. El portugués de Portugal usa el de Brasil, y el chino tradicional, el simplificado. En hebreo, las ventanas de los programas se leen de derecha a izquierda; la barra y los paneles, todavía no.
 
 En esos doce idiomas sigue en inglés:
 

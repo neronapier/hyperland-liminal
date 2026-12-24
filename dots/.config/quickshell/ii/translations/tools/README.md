@@ -79,6 +79,6 @@ Texts outside these files:
 | vi | không gian làm việc | màn hình nền | Cài đặt | thùng rác | sao lưu | trình điều khiển | phím tắt | bạn, “ ” |
 | zh_CN | 工作区 | 桌面 | 设置 | 回收站 | 备份 | 驱动程序 | 快捷键 | 你, “ ” |
 
-- Hebrew: a text that starts with `%1` or a Latin word needs an invisible U+200F before it. Without it, Qt aligns it to the left.
+- Hebrew: a text that starts with `%1` or a Latin word needs an invisible U+200F before it. Without it, Qt aligns it to the left. `%1` goes between U+2066 and U+2069 (also invisible), so that «38.6 GB» keeps its order; copy them from another text. The windows are mirrored (`Translation.rightToLeft`); the panels, the calculator keys and the files are not.
 - Turkish: no suffixes on `%1`, because they depend on its vowels. Percentages go before the number: `%%1`.
 - Russian and Ukrainian: no nouns that must agree with the number in `%1`; “Damaged sectors: %1” rather than “%1 damaged sectors”.
