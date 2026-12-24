@@ -449,6 +449,17 @@ impl Inline {
         self.units.get_or_init(|| self.prepare(e))
     }
 
+    pub fn same_direction(&self, o: &Self) -> bool {
+        (self.rtl, self.plaintext, self.needs_bidi) == (o.rtl, o.plaintext, o.needs_bidi)
+    }
+
+    /// Those of one that is the same.
+    pub fn take_units(&self, o: &mut Self) {
+        if let Some(u) = o.units.take() {
+            let _ = self.units.set(u);
+        }
+    }
+
     fn prepare(&self, e: &Flow) -> Units {
         let (levels, rtl) = if self.needs_bidi {
             lb_text::levels(&self.text, (!self.plaintext).then_some(self.rtl))

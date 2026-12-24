@@ -148,10 +148,10 @@ impl Tree {
 }
 
 /// If its children are placed with respect to it although they are out of flow.
-fn holds_absolute(s: &ComputedStyle) -> bool {
+pub fn holds_absolute(s: &ComputedStyle) -> bool {
     s.is_positioned() || holds_fixed(s)
 }
-fn holds_fixed(s: &ComputedStyle) -> bool {
+pub fn holds_fixed(s: &ComputedStyle) -> bool {
     let e = &s.effects;
     s.is_transformed()
         || e.perspective.is_some()

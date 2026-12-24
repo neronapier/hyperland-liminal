@@ -30,6 +30,7 @@ mod place;
 mod position;
 mod query;
 mod replaced;
+mod reuse;
 mod sizes;
 mod svg;
 mod table;
@@ -182,10 +183,27 @@ pub struct Layout {
     pub(crate) canvas: Option<BoxId>,
     /// Lines between columns, from the corner of their box.
     pub(crate) rules: HashMap<BoxId, Vec<Rect>>,
+    /// For the next one.
+    kept: reuse::Kept,
 }
 
 impl Layout {
     pub fn new(input: &Input) -> Self {
+        Self::default().after(input)
+    }
+
+    /// The layout of the page as it is now, doing again only what is not as it was in this one. It finds out by
+    /// itself what has changed, and always gives the same as `new`.
+    pub fn after(self, input: &Input) -> Self {
+        let Self {
+            tree: mut old,
+            kept,
+            viewport,
+            scene,
+            ..
+        } = self;
+        // It shares the letters with the fragments that are going to be changed.
+        drop(scene);
         let tree = TreeBuilder::build(input.document, input.styles, input.resources);
         let mut out = Self {
             viewport: input.viewport,
@@ -193,6 +211,7 @@ impl Layout {
         };
         {
             let flow = flow::Flow::new(input, &tree);
+            kept.give(&flow, &mut old, viewport == input.viewport);
             let space = flow::Space::new(input.viewport.width, Some(input.viewport.height));
             let root = task::run(|c| {
                 let flow = &flow;
@@ -202,7 +221,12 @@ impl Layout {
                 out.scene = Scene::new(&flow, root.frag);
             }
             out.collect(&flow);
-            out.rules = flow.rules.take();
+            for (n, m) in flow.memos.borrow().iter().enumerate() {
+                if !m.rules.is_empty() {
+                    out.rules.insert(BoxId(n as u32), m.rules.clone());
+                }
+            }
+            out.kept = reuse::Kept::of(flow);
         }
         out.tree = tree;
         out

@@ -587,7 +587,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space, 
     y += strut.sum();
     let natural = y.max(0.0) + down(&i);
     let height = e.height(id, space, f, Some(natural)).unwrap_or(natural);
-    e.rules.borrow_mut().insert(id, rules);
+    e.memo(id, |m| m.rules = rules);
     let size = Size { width, height };
     let (frag, pending) = c
         .call(e.finish(

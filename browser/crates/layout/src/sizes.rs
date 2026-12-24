@@ -8,14 +8,14 @@ use lb_css::style::{self, BoxSizing, MaxSize};
 
 /// Of the content alone.
 pub async fn content<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId) -> MinMax {
-    if let Some(s) = e.sizes.borrow().get(&id) {
-        return *s;
+    if let Some(s) = e.memo(id, |m| m.sizes) {
+        return s;
     }
     let b = e.get(id);
     let s = &b.style;
     let mut out = MinMax::default();
     if s.layout.contain.size {
-        e.sizes.borrow_mut().insert(id, out);
+        e.memo(id, |m| m.sizes = Some(out));
         return out;
     }
     match b.kind {
@@ -82,7 +82,7 @@ pub async fn content<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId) -> MinMax {
         }
     }
     out.max = out.max.max(out.min);
-    e.sizes.borrow_mut().insert(id, out);
+    e.memo(id, |m| m.sizes = Some(out));
     out
 }
 

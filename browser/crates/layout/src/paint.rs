@@ -810,7 +810,7 @@ impl<'a> Painter<'a> {
             Body::Text(t) => self.text(&mut out, it, t),
             Body::Collapsed(list) => {
                 let o = self.rect(it);
-                for (r, side, id) in list {
+                for (r, side, id) in &**list {
                     let s = self.style(*id);
                     let color = col(*s.border_colors().array()[*side]);
                     let style = *s.border.style.array()[*side];

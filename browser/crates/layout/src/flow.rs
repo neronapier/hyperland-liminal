@@ -2,6 +2,7 @@
 use crate::{
     Resources, Size,
     fragment::{Body, FragId, Fragment},
+    reuse::{Memo, SPLIT, TALL},
     task::Calls,
     tree::{BoxId, Kind, LayoutBox, Tree},
 };
@@ -12,7 +13,7 @@ use lb_css::{
 use lb_gfx::Point;
 use lb_text::{Fonts, Selection};
 use std::{
-    cell::{Ref, RefCell},
+    cell::{Cell, Ref, RefCell},
     collections::HashMap,
     sync::Arc,
 };
@@ -100,7 +101,7 @@ impl Space {
     }
 }
 
-type SpaceKey = ([u32; 2], [Option<u32>; 3], bool, bool, bool);
+pub type SpaceKey = ([u32; 2], [Option<u32>; 3], bool, bool, bool);
 
 /// Something out of flow that waits for the box that places it.
 #[derive(Clone, Copy, Debug)]
@@ -188,16 +189,14 @@ pub struct Flow<'a> {
     pub viewport: Size,
     pub frags: RefCell<Vec<Fragment>>,
     selected: RefCell<HashMap<usize, Arc<Selection>>>,
-    pub(crate) sizes: RefCell<HashMap<BoxId, MinMax>>,
-    done: RefCell<HashMap<BoxId, Vec<(SpaceKey, Out)>>>,
-    /// Lines between columns.
-    pub(crate) rules: RefCell<HashMap<BoxId, Vec<lb_gfx::Rect>>>,
+    /// By box.
+    pub(crate) memos: RefCell<Vec<Memo>>,
+    /// `TALL` and `SPLIT` of each one.
+    pub(crate) traits: Vec<u8>,
+    pub(crate) base: Cell<usize>,
     pub(crate) tables: RefCell<HashMap<BoxId, std::rc::Rc<crate::table::Grid>>>,
-    /// Half of the lines that surround each cell and table with `border-collapse`.
-    pub(crate) collapsed: RefCell<HashMap<BoxId, Edges>>,
     /// What `position: absolute` refers to in a grid, for its own children.
     pub(crate) areas: RefCell<HashMap<BoxId, lb_gfx::Rect>>,
-    pub(crate) struts: RefCell<HashMap<BoxId, (u32, Strut, bool)>>,
 }
 
 impl<'a> Flow<'a> {
@@ -211,13 +210,11 @@ impl<'a> Flow<'a> {
             viewport: input.viewport,
             frags: RefCell::default(),
             selected: RefCell::default(),
-            sizes: RefCell::default(),
-            done: RefCell::default(),
+            memos: RefCell::default(),
+            traits: crate::reuse::traits(tree),
+            base: Cell::new(0),
             areas: RefCell::default(),
-            struts: RefCell::default(),
-            rules: RefCell::default(),
             tables: RefCell::default(),
-            collapsed: RefCell::default(),
         }
     }
 
@@ -226,6 +223,22 @@ impl<'a> Flow<'a> {
     }
     pub fn style(&self, id: BoxId) -> &'a ComputedStyle {
         &self.tree.get(id).style
+    }
+
+    pub fn memo<T>(&self, id: BoxId, f: impl FnOnce(&mut Memo) -> T) -> T {
+        f(&mut self.memos.borrow_mut()[id.index()])
+    }
+
+    /// The same for all the spaces that give the same.
+    pub fn key(&self, id: BoxId, mut space: Space) -> SpaceKey {
+        if id != BoxId::ROOT && self.traits[id.index()] & TALL == 0 {
+            space.base_height = None;
+        }
+        space.key()
+    }
+
+    pub fn is_split(&self, id: BoxId) -> bool {
+        self.traits[id.index()] & SPLIT != 0
     }
 
     pub fn add(&self, f: Fragment) -> FragId {
@@ -289,9 +302,9 @@ impl<'a> Flow<'a> {
             _ => {}
         }
         if matches!(b.kind, Kind::Table | Kind::Cell)
-            && let Some(c) = self.collapsed.borrow().get(&id)
+            && let Some(c) = self.memo(id, |m| m.collapsed)
         {
-            f.border = *c;
+            f.border = c;
         }
         f
     }
@@ -330,14 +343,13 @@ impl<'a> Flow<'a> {
 
     /// Lays out a box that does not depend on what surrounds it. The same question is answered once.
     pub async fn layout(&'a self, c: Calls<'a>, id: BoxId, space: Space) -> Out {
-        let key = space.key();
-        if let Some(o) = self
-            .done
-            .borrow()
-            .get(&id)
-            .and_then(|l| l.iter().find(|(k, _)| *k == key))
-        {
-            return o.1.clone();
+        let key = self.key(id, space);
+        let known = self.memo(id, |m| {
+            let found = m.done.iter().find(|(k, _)| *k == key);
+            found.map(|(_, o)| o.clone())
+        });
+        if let Some(o) = known {
+            return o;
         }
         let out = match self.get(id).kind {
             Kind::Flex => {
@@ -361,12 +373,12 @@ impl<'a> Flow<'a> {
                     .await
             }
         };
-        let mut done = self.done.borrow_mut();
-        let list = done.entry(id).or_default();
-        if list.len() >= 8 {
-            list.remove(0);
-        }
-        list.push((key, out.clone()));
+        self.memo(id, |m| {
+            if m.done.len() >= 8 {
+                m.done.remove(0);
+            }
+            m.done.push((key, out.clone()));
+        });
         out
     }
 

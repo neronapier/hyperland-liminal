@@ -24,6 +24,7 @@ pub struct Fragment {
     pub children: Vec<(FragId, Point)>,
 }
 
+#[derive(Clone)]
 pub enum Body {
     Box,
     Line,
@@ -32,12 +33,13 @@ pub enum Body {
         first: bool,
         last: bool,
     },
-    Text(Box<TextPiece>),
+    Text(Arc<TextPiece>),
     /// The borders of a table with `border-collapse`: rectangles with their side.
-    Collapsed(Vec<(lb_gfx::Rect, usize, BoxId)>),
+    Collapsed(Arc<Vec<(lb_gfx::Rect, usize, BoxId)>>),
 }
 
 /// Letters of a line in one direction and with one style.
+#[derive(Clone)]
 pub struct TextPiece {
     /// The box whose lines it is in, and which of its items.
     pub owner: BoxId,

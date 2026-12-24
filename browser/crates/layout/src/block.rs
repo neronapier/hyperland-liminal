@@ -8,6 +8,7 @@ use crate::{
     },
     fragment::FragId,
     lines,
+    reuse::BlockMemo,
     task::Calls,
     tree::{BoxId, Kind},
 };
@@ -101,10 +102,10 @@ pub fn cut_inlines<'a>(e: &'a Flow, id: BoxId) -> impl Iterator<Item = BoxId> + 
 
 /// The margin above a box together with those of its first children, and if all of it, also below, is the same margin.
 pub async fn leading<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, base: f32) -> (Strut, bool) {
-    if let Some((b, s, t)) = e.struts.borrow().get(&id)
-        && *b == base.to_bits()
+    if let Some((b, s, t)) = e.memo(id, |m| m.strut)
+        && b == base.to_bits()
     {
-        return (*s, *t);
+        return (s, t);
     }
     let f = e.frame(id, base);
     let mut strut = Strut::of(f.margin[TOP]);
@@ -151,9 +152,7 @@ pub async fn leading<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, base: f32) ->
             strut = strut.and(Strut::of(f.margin[BOTTOM]));
         }
     }
-    e.struts
-        .borrow_mut()
-        .insert(id, (base.to_bits(), strut, through));
+    e.memo(id, |m| m.strut = Some((base.to_bits(), strut, through)));
     (strut, through)
 }
 
@@ -189,6 +188,42 @@ pub fn wants_left(e: &Flow, id: BoxId, container: BoxId) -> bool {
         Float::InlineEnd => is_rtl(e.style(container)),
         _ => true,
     }
+}
+
+/// A block among the floats of others. If it was already laid out with the same ones around, it is not again.
+async fn shared<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
+    let (id, at, width, floats) = (b.id, b.at, b.width, b.floats.clone());
+    if e.is_split(id) {
+        return c.call(layout(e, c.clone(), b)).await;
+    }
+    let key = e.key(id, b.space);
+    let known = e.memo(id, |m| {
+        let mut all = m.blocks.iter();
+        let found = all.find(|k| {
+            k.key == key && k.width == width && floats.borrow_mut().repeat(&k.floats, at)
+        });
+        found.map(|k| k.out.clone())
+    });
+    if let Some(o) = known {
+        return o;
+    }
+    let watch = floats.borrow().watch();
+    let out = c.call(layout(e, c.clone(), b)).await;
+    let seen = floats.borrow().watched(&watch, at);
+    if let Some(floats) = seen {
+        e.memo(id, |m| {
+            if m.blocks.len() >= 3 {
+                m.blocks.remove(0);
+            }
+            m.blocks.push(BlockMemo {
+                key,
+                width,
+                floats,
+                out: out.clone(),
+            });
+        });
+    }
+    out
 }
 
 pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
@@ -302,7 +337,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
                 out.size.height + down(&cf.margin),
             );
             let mut top = at.y + y + strut.sum();
-            if let Some(v) = floats.borrow().clear(l.clear, is_rtl(style)) {
+            if let Some(v) = floats.borrow().clear(l.clear, is_rtl(style), top) {
                 top = top.max(v);
             }
             let to_left = wants_left(e, child, id);
@@ -321,8 +356,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
         let (lead, through) = c.call(leading(e, c.clone(), child, inner)).await;
         let mut top = if first { y } else { y + strut.and(lead).sum() };
         if l.clear != Clear::None
-            && let Some(v) = floats.borrow().clear(l.clear, is_rtl(style))
-            && v - at.y > top
+            && let Some(v) = floats.borrow().clear(l.clear, is_rtl(style), at.y + top)
         {
             top = v - at.y;
             if through && !alone {
@@ -333,10 +367,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
         let (out, dx) = if alone {
             // It cannot be under a float: beside it if it fits, and below if not.
             let narrow = matches!(l.width, style::Size::Auto) && !k.is_replaced();
-            let clear = |top: f32| {
-                let f = floats.borrow();
-                f.is_empty() || at.y + top >= f.bottom()
-            };
+            let clear = |top: f32| floats.borrow().passed(at.y + top);
             let least = if clear(top) {
                 0.0
             } else if narrow {
@@ -418,7 +449,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
                 root: false,
                 part: None,
             };
-            (c.call(layout(e, c.clone(), block)).await, dx)
+            (c.call(shared(e, c.clone(), block)).await, dx)
         };
         let r = relative_block(e, child, inner, inner_height);
         let p = Point {

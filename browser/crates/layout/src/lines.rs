@@ -21,6 +21,7 @@ use lb_text::Shaped;
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,
+    sync::Arc,
 };
 
 pub struct Lines {
@@ -660,8 +661,11 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, l: Lines) -> LinesOut {
                     return now.1 - now.0;
                 };
                 let size = (o.size.width + across(m), o.size.height + down(m));
-                let clear = l.floats.borrow().clear(k.style.layout.clear, inline.rtl);
-                let blocked = clear.is_some_and(|v| v > l.at.y + y);
+                let clear = l
+                    .floats
+                    .borrow()
+                    .clear(k.style.layout.clear, inline.rtl, l.at.y + y);
+                let blocked = clear.is_some();
                 if !later.is_empty()
                     || blocked
                     || (used > indent && used + size.0 > now.1 - now.0 + 0.01)
@@ -709,7 +713,11 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, l: Lines) -> LinesOut {
                     let size = (o.size.width + across(m), o.size.height + down(m));
                     let k = e.get(id);
                     let mut top = l.at.y + y + tallest(&sizes, inline, units, &line).max(usual);
-                    if let Some(v) = l.floats.borrow().clear(k.style.layout.clear, inline.rtl) {
+                    if let Some(v) = l
+                        .floats
+                        .borrow()
+                        .clear(k.style.layout.clear, inline.rtl, top)
+                    {
                         top = top.max(v);
                     }
                     let to_left = wants_left(e, id, l.id);
@@ -752,7 +760,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, l: Lines) -> LinesOut {
                 out.children.pop();
             }
         }
-        if let Some(v) = l.floats.borrow().clear(clear, inline.rtl) {
+        if let Some(v) = l.floats.borrow().clear(clear, inline.rtl, l.at.y + y) {
             y = y.max(v - l.at.y);
             out.height = out.height.max(y);
         }
@@ -1181,7 +1189,7 @@ impl Maker<'_, '_> {
                         height: m.ascent + m.descent,
                     };
                     let id = t.parent.unwrap_or(self.id);
-                    let f = Fragment::new(id, Body::Text(Box::new(text)), size);
+                    let f = Fragment::new(id, Body::Text(Arc::new(text)), size);
                     let y = base - m.ascent + offset.y;
                     (e.add(f), Point { x, y })
                 }
@@ -1503,6 +1511,7 @@ impl Maker<'_, '_> {
                     if let Body::Text(t) = &mut f.body
                         && !t.rtl
                     {
+                        let t = Arc::make_mut(t);
                         use lb_text::unicode_segmentation::UnicodeSegmentation;
                         let text = &self.inline.text;
                         let r = t.range.clone();
@@ -1546,7 +1555,7 @@ impl Maker<'_, '_> {
             width: shaped.width,
             height: m.ascent + m.descent,
         };
-        let f = Fragment::new(self.id, Body::Text(Box::new(text)), size);
+        let f = Fragment::new(self.id, Body::Text(Arc::new(text)), size);
         let at = Point {
             x: end,
             y: baseline - m.ascent,

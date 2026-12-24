@@ -66,7 +66,7 @@ pub struct Grid {
     border: Edges,
 }
 
-fn number(e: &Flow, id: BoxId, name: &str) -> Option<usize> {
+pub fn number(e: &Flow, id: BoxId, name: &str) -> Option<usize> {
     let n = e.get(id).node?;
     e.document.element(n)?.attribute(name)?.trim().parse().ok()
 }
@@ -77,10 +77,9 @@ fn grid_of(e: &Flow, id: BoxId) -> Rc<Grid> {
     }
     let g = Rc::new(build(e, id));
     if g.collapse {
-        let mut all = e.collapsed.borrow_mut();
-        all.insert(id, g.border);
+        e.memo(id, |m| m.collapsed = Some(g.border));
         for c in &g.cells {
-            all.insert(c.id, g.around(c));
+            e.memo(c.id, |m| m.collapsed = Some(g.around(c)));
         }
     }
     e.tables.borrow_mut().insert(id, g.clone());
@@ -1016,7 +1015,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
         let lines = collapsed(&g, &|k| flip_line(xs[k].round(), width, rtl), &ys, rtl);
         if !lines.is_empty() {
             let size = Size { width, height };
-            let frag = e.add(Fragment::new(id, Body::Collapsed(lines), size));
+            let frag = e.add(Fragment::new(id, Body::Collapsed(lines.into()), size));
             children.push((frag, Point::default()));
         }
     }
