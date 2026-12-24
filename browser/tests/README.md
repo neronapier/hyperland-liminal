@@ -37,3 +37,23 @@ Resultado del 23 de diciembre de 2026:
 Los 16 errores que no coinciden son de `test3.test`, de `<?a a` a `<?Z Z?`: piden que el final del texto esté en la columna 4, donde no está. En el resto del archivo, el final se cuenta donde acaba el texto, y así se hace aquí.
 
 Cada caso se analiza entero y byte a byte, con scripts y sin ellos si no dice otra cosa.
+
+## CSS: web-platform-tests
+
+Aquí no hay JavaScript que ejecute las pruebas, así que se leen sus tablas de casos (`test_valid_value("color", "red")` y parecidas) y se comprueba cada uno en Rust. La revisión es otra que la de HTML; por eso va en su propia carpeta. `LIMINAL_WPT` dice otra, y `LIMINAL_WPT_FAILS`, dónde escribir la lista de fallos.
+
+```bash
+cd browser/tests/externas
+git clone --filter=blob:none --no-checkout https://github.com/web-platform-tests/wpt wpt-css
+git -C wpt-css sparse-checkout set css
+git -C wpt-css checkout b9c850702a053dab89273929bccb65037bc7d3ba
+
+cd ../..
+cargo test --release -p lb-css --test wpt -- --nocapture   # Escribe el porcentaje de cada zona
+cargo run --release -p lb-css --example rapidez            # 10 000 elementos y 5000 reglas
+LIMINAL_SEEDS=4000 cargo test --release -p lb-css --test pages little   # Actualizar por partes da lo mismo que de cero
+```
+
+Resultado del 23 de diciembre de 2026: **11443 de 14677 (77,97 %)**. `css-align` 83,93 %, `css-animations` 52,54 %, `css-backgrounds` 82,74 %, `css-box` 91,09 %, `css-cascade` 97,12 %, `css-color` 95,24 %, `css-conditional` 95,86 %, `css-content` 79,31 %, `css-display` 70,11 %, `css-easing` 71,79 %, `css-flexbox` 85,11 %, `css-fonts` 69,74 %, `css-grid` 74,62 %, `css-images` 69,01 %, `css-lists` 87,35 %, `css-logical` 93,89 %, `css-masking` 69,53 %, `css-overflow` 61,65 %, `css-position` 87,50 %, `css-properties-values-api` 72,73 %, `css-pseudo` 87,80 %, `css-sizing` 69,97 %, `css-syntax` 100,00 %, `css-text` 66,84 %, `css-transforms` 67,48 %, `css-transitions` 93,85 %, `css-ui` 84,92 %, `css-values` 58,29 %, `css-variables` 58,33 %, `filter-effects` 83,96 %, `selectors` 82,90 %.
+
+Fuera quedan: 317 llamadas cuyos valores calcula JavaScript al momento; los casos escritos con código suelto (`test(() => …)`); los que se comparan por imagen; y los de `@keyframes` y `@counter-style` por capas, que se ven en lo pintado y tienen aquí su propia prueba. Lo que no se admite todavía cuenta como fallo: unos 1350 de los que faltan son de propuestas recientes (`random()`, `calc-size()`, `animation-range`, `grid-lanes`, `text-autospace`…).

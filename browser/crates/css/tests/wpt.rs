@@ -705,7 +705,7 @@ fn green_cases(page_text: &str, script: &str) -> Vec<Result<(), String>> {
 fn tables() {
     let own = PathBuf::from(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../tests/externas/wpt"
+        "/../../tests/externas/wpt-css"
     ));
     let root = std::env::var_os("LIMINAL_WPT").map_or(own, PathBuf::from);
     let mut all = vec![];
