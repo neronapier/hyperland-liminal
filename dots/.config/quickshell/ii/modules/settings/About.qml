@@ -2,170 +2,146 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Widgets
-import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.settings.system
+import qs.services
 
-ContentPage {
-    forceWidth: true
+SettingPage {
+    id: root
+    title: Translation.tr("About Umbra")
 
-    ContentSection {
-        icon: "box"
-        title: Translation.tr("Distro")
-        
-        RowLayout {
-            Layout.alignment: Qt.AlignHCenter
-            spacing: 20
-            Layout.topMargin: 10
-            Layout.bottomMargin: 10
-            IconImage {
-                implicitSize: 80
-                source: Quickshell.iconPath(SystemInfo.logo)
-            }
-            ColumnLayout {
-                Layout.alignment: Qt.AlignVCenter
-                // spacing: 10
-                StyledText {
-                    text: SystemInfo.distroName
-                    font.pixelSize: Appearance.font.pixelSize.title
-                }
-                StyledText {
-                    font.pixelSize: Appearance.font.pixelSize.normal
-                    text: `<a href="${SystemInfo.homeUrl}">${SystemInfo.homeUrl.replace(/^https?:\/\/|\/$/g, "")}</a>`
-                    textFormat: Text.StyledText
-                    onLinkActivated: (link) => {
-                        Qt.openUrlExternally(link)
-                    }
-                    PointingHandLinkHover {}
-                }
-            }
-        }
-
-        Flow {
-            Layout.fillWidth: true
-            spacing: 5
-
-            RippleButtonWithIcon {
-                materialIcon: "auto_stories"
-                mainText: Translation.tr("Documentation")
-                onClicked: {
-                    Qt.openUrlExternally(SystemInfo.documentationUrl)
-                }
-            }
-            RippleButtonWithIcon {
-                materialIcon: "support"
-                mainText: Translation.tr("Help & Support")
-                onClicked: {
-                    Qt.openUrlExternally(SystemInfo.supportUrl)
-                }
-            }
-            RippleButtonWithIcon {
-                materialIcon: "bug_report"
-                mainText: Translation.tr("Report a Bug")
-                onClicked: {
-                    Qt.openUrlExternally(SystemInfo.bugReportUrl)
-                }
-            }
-            RippleButtonWithIcon {
-                materialIcon: "policy"
-                materialIconFill: false
-                mainText: Translation.tr("Privacy Policy")
-                onClicked: {
-                    Qt.openUrlExternally(SystemInfo.privacyPolicyUrl)
-                }
-            }
-            
-        }
-
+    component Link: SettingRow {
+        id: link
+        property string address
+        visible: link.address.length > 0
+        clickable: true
+        onClicked: Qt.openUrlExternally(link.address)
     }
-    ContentSection {
-        icon: "folder_managed"
-        title: Translation.tr("Desktop")
+    component Head: RowLayout {
+        id: head
+        property string name
+        property string about
+        property alias logo: logoPlace.data
+        Layout.margins: 16
+        spacing: 18
+        Item {
+            id: logoPlace
+            implicitWidth: 56
+            implicitHeight: 56
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 2
+            StyledText {
+                Layout.fillWidth: true
+                text: head.name
+                font.family: Appearance.font.family.title
+                font.pixelSize: Appearance.font.pixelSize.title
+                font.variableAxes: Appearance.font.variableAxes.title
+                color: Appearance.colors.colOnLayer1
+                wrapMode: Text.Wrap
+            }
+            StyledText {
+                Layout.fillWidth: true
+                text: head.about
+                color: Appearance.colors.colOnSurfaceVariant
+                wrapMode: Text.Wrap
+            }
+        }
+    }
 
-        RowLayout {
-            Layout.alignment: Qt.AlignHCenter
-            spacing: 20
-            Layout.topMargin: 10
-            Layout.bottomMargin: 10
-            CustomIcon {
-                width: 72
-                height: 72
+    SettingGroup {
+        section: "umbra"
+        Head {
+            name: "Umbra"
+            about: Translation.tr("The desktop: the bar, the panels and these windows")
+            logo: CustomIcon {
+                anchors.fill: parent
                 source: "umbra-symbolic"
                 colorize: true
                 color: Appearance.colors.colPrimary
             }
-            ColumnLayout {
-                Layout.alignment: Qt.AlignVCenter
-                StyledText {
-                    text: "Umbra"
-                    font.pixelSize: Appearance.font.pixelSize.title
-                }
-                StyledText {
-                    text: '<a href="https://liminal.mi-aula.com">liminal.mi-aula.com</a>'
-                    font.pixelSize: Appearance.font.pixelSize.normal
-                    textFormat: Text.StyledText
-                    onLinkActivated: (link) => {
-                        Qt.openUrlExternally(link)
-                    }
-                    PointingHandLinkHover {}
-                }
-            }
         }
-
-        Flow {
-            Layout.fillWidth: true
-            spacing: 5
-
-            RippleButtonWithIcon {
-                materialIcon: "auto_stories"
-                mainText: Translation.tr("Documentation")
-                onClicked: {
-                    Qt.openUrlExternally("https://liminal.mi-aula.com/guia.html")
-                }
-            }
-            RippleButtonWithIcon {
-                materialIcon: "adjust"
-                materialIconFill: false
-                mainText: Translation.tr("Issues")
-                onClicked: {
-                    Qt.openUrlExternally("https://github.com/neronapier/hyperland-liminal/issues")
-                }
-            }
+        Link {
+            icon: "language"
+            title: Translation.tr("Website")
+            subtitle: "liminal.mi-aula.com"
+            address: "https://liminal.mi-aula.com"
+        }
+        Link {
+            icon: "auto_stories"
+            title: Translation.tr("Guide")
+            address: "https://liminal.mi-aula.com/guia.html"
+        }
+        Link {
+            icon: "adjust"
+            title: Translation.tr("Issues")
+            address: "https://github.com/neronapier/hyperland-liminal/issues"
         }
     }
-    ContentSection {
-        icon: "favorite"
-        title: Translation.tr("Credits")
 
+    SettingGroup {
+        section: "system"
+        title: Translation.tr("System")
+        Head {
+            name: SystemInfo.distroName
+            about: Translation.tr("What is below: the kernel, the programs and their updates")
+            logo: IconImage {
+                anchors.fill: parent
+                source: Quickshell.iconPath(SystemInfo.logo, true)
+            }
+        }
+        Link {
+            icon: "language"
+            title: Translation.tr("Website of the system")
+            subtitle: address.replace(/^https?:\/\/|\/$/g, "")
+            address: SystemInfo.homeUrl
+        }
+        Link {
+            icon: "auto_stories"
+            title: Translation.tr("Documentation")
+            address: SystemInfo.documentationUrl
+        }
+        Link {
+            icon: "support"
+            title: Translation.tr("Help & Support")
+            address: SystemInfo.supportUrl
+        }
+        Link {
+            icon: "bug_report"
+            title: Translation.tr("Report a Bug")
+            address: SystemInfo.bugReportUrl
+        }
+        Link {
+            icon: "policy"
+            title: Translation.tr("Privacy Policy")
+            address: SystemInfo.privacyPolicyUrl
+        }
+    }
+
+    SettingGroup {
+        section: "credits"
+        title: Translation.tr("Credits")
         StyledText {
             Layout.fillWidth: true
+            Layout.margins: 16
+            Layout.bottomMargin: 8
             wrapMode: Text.Wrap
-            textFormat: Text.StyledText
+            textFormat: Text.PlainText
             color: Appearance.colors.colOnLayer1
-            linkColor: Appearance.colors.colPrimary
-            text: Translation.tr("Umbra is a modified version of %1, by end-4, who did most of the work. Both are free software under the GPL-3.0 license.").arg("<a href=\"https://github.com/end-4/dots-hyprland\">illogical-impulse</a>")
-            onLinkActivated: link => Qt.openUrlExternally(link)
-            PointingHandLinkHover {}
+            text: Translation.tr("Umbra is a modified version of %1, by end-4, who did most of the work. Both are free software under the GPL-3.0 license.").arg("illogical-impulse")
         }
-
-        Flow {
-            Layout.fillWidth: true
-            spacing: 5
-
-            RippleButtonWithIcon {
-                materialIcon: "forum"
-                mainText: Translation.tr("Original project")
-                onClicked: {
-                    Qt.openUrlExternally("https://github.com/end-4/dots-hyprland")
-                }
-            }
-            RippleButtonWithIcon {
-                materialIcon: "volunteer_activism"
-                mainText: Translation.tr("Donate to end-4")
-                onClicked: {
-                    Qt.openUrlExternally("https://github.com/sponsors/end-4")
-                }
-            }
+        Link {
+            icon: "forum"
+            title: Translation.tr("Original project")
+            subtitle: "github.com/end-4/dots-hyprland"
+            address: "https://github.com/end-4/dots-hyprland"
+        }
+        Link {
+            icon: "volunteer_activism"
+            title: Translation.tr("Donate to end-4")
+            address: "https://github.com/sponsors/end-4"
         }
     }
 }

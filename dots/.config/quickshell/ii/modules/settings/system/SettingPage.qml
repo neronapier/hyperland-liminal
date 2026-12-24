@@ -38,13 +38,12 @@ StyledFlickable {
     property bool pointed: false
     function follow() {
         if (root.wanted.length === 0 || root.loading) return;
-        for (const group of column.children) {
-            if (group.section !== root.wanted || !group.visible) continue;
-            root.contentY = Math.max(0, Math.min(group.y + column.y - 20, root.contentHeight - root.height));
-            if (!root.pointed) group.flash();
-            root.pointed = true;
-            return;
-        }
+        const shown = Array.from(column.children).filter(g => g.visible && g.section !== undefined);
+        const group = shown.find(g => g.section === root.wanted) ?? shown.find(g => g.leadsTo.includes(root.wanted));
+        if (!group) return;
+        root.contentY = Math.max(0, Math.min(group.y + column.y - 20, root.contentHeight - root.height));
+        if (!root.pointed) group.flash();
+        root.pointed = true;
     }
     onContentHeightChanged: Qt.callLater(root.follow)
     onLoadingChanged: Qt.callLater(root.follow)
