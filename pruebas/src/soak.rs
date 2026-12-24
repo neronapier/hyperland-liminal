@@ -18,7 +18,7 @@ fn use_of(pid: u32) -> Option<(u64, u64, usize)> {
     Some(((field("Pss:")? + out) / 1024, (field("Private_Dirty:")? + out) / 1024, files))
 }
 
-fn round(s: &Stage, shell: &Program, settings: &Program, pages: &[&str], turn: usize) {
+fn round(s: &Stage, shell: &Program, settings: &Program, pages: &[&str], turn: usize) -> Res {
     for (target, call) in PANELS {
         s.call(shell, &[target, call]);
         wait(500);
@@ -35,23 +35,12 @@ fn round(s: &Stage, shell: &Program, settings: &Program, pages: &[&str], turn: u
         p.close();
     }
     // Notifications also come and go all day.
-    let id = turn.to_string();
-    let args = [
-        "--session",
-        "--type=method_call",
-        "--dest=org.freedesktop.Notifications",
-        "/org/freedesktop/Notifications",
-        "org.freedesktop.Notifications.Notify",
-        "string:Prueba",
-        "uint32:0",
-        "string:",
-        "string:Aviso de prueba",
-        &format!("string:Vuelta {id}"),
-        "array:string:",
-        "dict:string:string:",
-        "int32:1500",
-    ];
-    s.output("dbus-send", &args);
+    let text = format!("Vuelta {turn}");
+    let place = ["org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications"];
+    let notice = ["Notify", "susssasa{sv}i", "Prueba", "0", "", "Aviso de prueba", &text, "0", "0", "1500"];
+    s.output("busctl", &[&["--user", "call"][..], &place, &notice].concat())
+        .map(drop)
+        .ok_or_else(|| "el aviso no ha llegado al escritorio".into())
 }
 
 pub fn run(args: &[&str]) -> Res<bool> {
@@ -77,7 +66,7 @@ pub fn run(args: &[&str]) -> Res<bool> {
         if !shell.alive() || !settings.alive() {
             return Err(format!("se ha cerrado en la vuelta {turn}"));
         }
-        round(&s, &shell, &settings, &pages, turn);
+        round(&s, &shell, &settings, &pages, turn)?;
         turn += 1;
     }
     Ok(true)
