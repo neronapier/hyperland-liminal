@@ -204,7 +204,8 @@ SettingPage {
         SettingChoice {
             readonly property int after: root.hibernation?.after ?? 0
             visible: root.hibernation?.on ?? false
-            icon: "bedtime"
+            icon: "timer"
+            choiceWidth: 190
             title: Translation.tr("Hibernate after suspending")
             subtitle: Translation.tr("Also when closing the lid. After that time, or before if the battery runs low, everything is saved and the computer turns off.")
             // What is no longer safe can still be turned off.

@@ -319,7 +319,11 @@ Singleton {
                     name: Translation.tr("Open with the NVIDIA card"),
                     iconName: "memory",
                     iconType: LauncherSearchResult.IconType.Material,
-                    execute: () => NvidiaCard.open(entry.id)
+                    execute: () => {
+                        GlobalStates.overviewOpen = false;
+                        GlobalStates.searchOpen = false;
+                        NvidiaCard.open(entry.id);
+                    }
                 })] : []).concat(entry.actions.map(action => {
                     return resultComp.createObject(null, {
                         name: action.name,

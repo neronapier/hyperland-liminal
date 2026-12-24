@@ -636,7 +636,7 @@
   "Stop always using the NVIDIA card": "Stop always using the NVIDIA card",
   "Better for games and 3D. It uses more battery.": "Better for games and 3D. It uses more battery.",
   "Only this time": "Only this time",
-  "These applications always use it. The others use the card of the screen, which saves battery.": "These applications always use it. The others use the card of the screen, which saves battery.",
+  "These applications always use it. The others use the one that saves battery.": "These applications always use it. The others use the card of the screen, which saves battery.",
   "No application always uses it": "No application always uses it",
   "NVIDIA driver": "NVIDIA driver",
   "The one for your %1 is in the Liminal OS repository, which is not available yet. The free one, already included, will be used.": "The one for your %1 is in the Liminal OS repository, which is not available yet. The free one, already included, will be used.",

@@ -125,9 +125,9 @@ SettingPage {
         id: card
         section: "card"
         visible: NvidiaCard.available
-        readonly property var entries: NvidiaCard.programs.map(id => DesktopEntries.byId(id)).filter(e => e)
+        readonly property var entries: DesktopEntries.applications.values.filter(e => NvidiaCard.always(e.id))
         title: Translation.tr("NVIDIA card")
-        description: Translation.tr("These applications always use it. The others use the card of the screen, which saves battery.")
+        description: Translation.tr("These applications always use it. The others use the one that saves battery.")
         actions: SettingButton {
             symbol: "add"
             buttonText: Translation.tr("Add")
