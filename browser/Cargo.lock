@@ -782,11 +782,13 @@ name = "lb-shell"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "flate2",
  "image",
  "kbvm",
  "landlock",
  "lb-gfx",
  "lb-js",
+ "lb-layout",
  "lb-net",
  "lb-page",
  "lb-text",

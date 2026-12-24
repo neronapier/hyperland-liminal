@@ -359,6 +359,8 @@ pub enum Error {
     /// The server does not speak HTTP as it should.
     Protocol,
     TooBig,
+    /// The process that unpacks bodies is not there, or it is not the one that was started.
+    Unpack,
     TooManyRedirects,
     Blocked(Blocked),
     FileNotFound,
@@ -394,6 +396,7 @@ impl fmt::Display for Error {
             Self::Tls => "no se ha podido acordar una conexión segura",
             Self::Protocol => "la respuesta del sitio no se entiende",
             Self::TooBig => "la respuesta es demasiado grande",
+            Self::Unpack => "no se pudo descomprimir la respuesta",
             Self::TooManyRedirects => "el sitio redirige sin parar",
             Self::Blocked(Blocked::MixedContent) => "contenido sin cifrar en una página segura",
             Self::Blocked(Blocked::Csp) => "la política de la página no lo permite",

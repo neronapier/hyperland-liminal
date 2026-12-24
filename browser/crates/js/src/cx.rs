@@ -36,7 +36,7 @@ intrinsics! {
     WeakMapProto, WeakSetProto, WeakRefProto, FinalizerProto, BufferProto, SharedBufferProto, DataViewProto,
     TypedProto, I8Proto, U8Proto, U8CProto, I16Proto, U16Proto, I32Proto, U32Proto, F16Proto, F32Proto, F64Proto,
     I64Proto, U64Proto, DisposerProto, AsyncDisposerProto, NumberFormatProto, DateTimeFormatProto, CollatorProto,
-    PluralRulesProto, ListFormatProto, RelativeTimeFormatProto, LocaleProto, SegmenterProto, SegmentsProto,
+    PluralRulesProto, ListFormatProto, DisplayNamesProto, RelativeTimeFormatProto, LocaleProto, SegmenterProto, SegmentsProto,
     SegmentIteratorProto, InstantProto, PlainDateProto, PlainTimeProto, PlainDateTimeProto, ZonedDateTimeProto,
     PlainYearMonthProto, PlainMonthDayProto, DurationProto,
     Object, Function, Array, Promise, RegExp, Map, Set, Buffer, SharedBuffer, Typed, Symbol, Iterator,

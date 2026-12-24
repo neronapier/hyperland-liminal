@@ -22,6 +22,8 @@ const LINE: f32 = 40.0;
 pub struct Pointer {
     pub at: Point,
     pub over: Option<NodeId>,
+    /// The mouse is on the page, although it can have nothing under it.
+    inside: bool,
     /// The layout with which it was last known what is under it.
     turn: u64,
     pressed: Option<NodeId>,
@@ -42,7 +44,17 @@ pub struct Pointer {
 impl State {
     pub fn hit(&mut self, at: Point) -> Option<Hit> {
         self.relayout();
-        self.layout.hit(&self.scroll, at)
+        let found = self.layout.hit(&self.scroll, at);
+        // Below a short page there is still the page.
+        found.or_else(|| {
+            let view = self.viewport();
+            let inside = (0.0..view.width).contains(&at.x) && (0.0..view.height).contains(&at.y);
+            let element = self.document_element().filter(|_| inside)?;
+            Some(Hit {
+                element,
+                text: None,
+            })
+        })
     }
 
     pub fn link_of(&self, n: NodeId) -> Option<NodeId> {
@@ -781,7 +793,10 @@ impl Run<'_> {
     }
 
     fn pointer_moved(&mut self, at: Point, mods: Mods) {
-        self.w.web.pointer.borrow_mut().at = at;
+        {
+            let mut p = self.w.web.pointer.borrow_mut();
+            (p.at, p.inside) = (at, true);
+        }
         let bar = self.w.web.pointer.borrow().bar;
         if let Some(b) = bar {
             let moved = self.w.state.borrow_mut().drag_bar(b, at);
@@ -857,6 +872,7 @@ impl Run<'_> {
     }
 
     fn pointer_left(&mut self) {
+        self.w.web.pointer.borrow_mut().inside = false;
         let at = self.w.web.pointer.borrow().at;
         let m = self.mouse(at, 0, 0, Mods::default());
         self.hover(None, &m);
@@ -868,8 +884,11 @@ impl Run<'_> {
             .get(usize::from(button))
             .copied()
             .unwrap_or(0);
-        self.w.web.pointer.borrow_mut().buttons |= bit;
-        self.w.web.pointer.borrow_mut().at = at;
+        {
+            let mut p = self.w.web.pointer.borrow_mut();
+            p.buttons |= bit;
+            (p.at, p.inside) = (at, true);
+        }
         if button == 0 && self.on_scrollbar(at) {
             return;
         }
@@ -1315,14 +1334,17 @@ impl Run<'_> {
 
     /// With the mouse still, what is under it can be another thing after scrolling or after a change of the page.
     fn look_under_pointer(&mut self) {
-        let (at, over) = {
+        let (at, inside) = {
             let p = self.w.web.pointer.borrow();
-            (p.at, p.over)
+            (p.at, p.inside)
         };
-        if over.is_some() {
+        if inside {
             let hit = self.w.state.borrow_mut().hit(at);
             let m = self.mouse(at, 0, 0, Mods::default());
             self.hover(hit, &m);
+            if self.w.web.popup.borrow().is_none() {
+                self.tell_hover(hit);
+            }
         }
     }
 

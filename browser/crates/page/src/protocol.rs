@@ -82,9 +82,75 @@ wire! {
     }
 }
 
+/// Frames that are in another process, among the numbers of windows. From here on, no page makes them.
+pub const FRAMES: u64 = 1 << 40;
+/// For a page in a frame of another process: the window it is in, and that of the tab.
+pub const PARENT: u64 = u64::MAX;
+pub const TOP: u64 = u64::MAX - 1;
+
+wire! {
+    /// Where a page that is in a frame of another process is.
+    #[derive(Clone, PartialEq, Debug)]
+    pub struct Within {
+        /// The origin of the page around.
+        pub origin: String,
+        pub depth: u8,
+        /// It cannot take the whole tab somewhere else.
+        pub boxed: bool,
+    }
+}
+
+wire! {
+    /// How the page around sees a frame. The rest of its `View` is not its business.
+    #[derive(Clone, Copy, PartialEq, Debug, Default)]
+    pub struct Hole {
+        pub width: f32,
+        pub height: f32,
+        pub visible: bool,
+        pub focused: bool,
+    }
+}
+
+wire! {
+    /// What a page asks of a frame that is in another process.
+    #[derive(Clone, PartialEq, Debug)]
+    pub enum ToFrame {
+        Hole { hole: Hole },
+        Input { input: Input },
+        Edit { edit: Edit },
+        /// What it drew has been put in its place: there can be more.
+        Shown,
+        /// Its element is not there any more.
+        Leave,
+    }
+}
+
+wire! {
+    /// What is known of one of those frames in the page around.
+    #[derive(Clone, PartialEq, Debug)]
+    pub enum FromFrame {
+        Picture { width: u32, height: u32, damage: Vec<Zone>, pixels: Blob },
+        /// It goes to another place.
+        Loading,
+        Loaded,
+        /// The wheel, that is of no use to it.
+        Unused { input: Input },
+        /// It has gone to the site of the page around, so it is of its process.
+        Here { document: u64, head: Head, body: Blob },
+        Failed { error: Error },
+    }
+}
+
 wire! {
     #[derive(Clone, PartialEq, Debug)]
     pub enum ToPage {
+        /// The document that comes next is in a frame of another process.
+        Within { within: Within },
+        /// To the `Fetch` of a frame: it is in another process, that is called so. It waits for `Settle`.
+        Elsewhere { id: u64, frame: u64 },
+        Frame { frame: u64, news: FromFrame },
+        /// Nothing else comes for this page.
+        Close,
         /// A new document. `state` and `scroll` are those it had, when coming back to it.
         Open { document: u64, head: Head, body: Blob, state: Option<String>, scroll: (f32, f32), scripts: bool },
         /// The document that comes next was opened by another window, that is still there.
@@ -182,6 +248,14 @@ wire! {
 wire! {
     #[derive(Clone, PartialEq, Debug)]
     pub enum ToShell {
+        /// What the element of a frame of another process lets it do. `document` is the one that has it.
+        Settle { frame: u64, document: u64, scripts: bool, sandbox: Option<String>, hole: Hole },
+        Order { frame: u64, order: ToFrame },
+        /// What a page in a frame draws: the parts that have changed, one after the other, as those of an `Image`.
+        Picture { width: u32, height: u32, damage: Vec<Zone>, pixels: Blob },
+        Unused { input: Input },
+        /// Takes a frame, or what is around, to another place, in the name of `document`.
+        Send { document: u64, peer: u64, url: Url, method: String, body: Blob, kind: String },
         Fetch { id: u64, document: u64, fetch: Fetch },
         /// The same, for what is wanted as it arrives. It is answered with `Head`, `Piece` and `End`; or with `Reply`, if it
         /// fails before or it cannot be seen in pieces.
@@ -226,7 +300,8 @@ wire! {
         Cursor { cursor: Cursor },
         /// The link under the mouse; empty if there is none.
         Hover { url: String },
-        Clipboard { text: String },
+        /// `html` is empty if it has no format.
+        Clipboard { text: String, html: String },
         /// Asks for what is in the clipboard, that arrives as `Input::Text`.
         Paste,
         Menu { x: f32, y: f32, link: Option<Url>, image: Option<Url>, media: Option<Url>, selection: String, editable: bool },

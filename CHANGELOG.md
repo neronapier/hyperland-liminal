@@ -189,6 +189,8 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - Liminal Browser gasta menos memoria en las webs con muchos programas y ya no se para un instante mientras la limpia.
 - Liminal Browser gasta menos de la mitad de memoria en las webs con muchas fotos y las carga antes.
 - En Liminal Browser, un vídeo suelto se puede abrir en el reproductor: tiene un botón encima. Los de YouTube y parecidos, no.
+- En Liminal Browser, los anuncios y demás marcos de otras webs van en su propio proceso: si uno falla, la página sigue, y si es malicioso no llega a ella.
+- Liminal Browser rechaza los certificados anulados y abre cifrados, desde la primera visita, los sitios que solo se deben visitar así. No pregunta a nadie: las listas van en el paquete `liminal-browser-datos`.
 - Los otros doce idiomas están completos: interfaz, instalador, pantalla de entrada, nombres de los programas y errores habituales. Son traducciones automáticas sin revisar por hablantes nativos, y Configuración lo dice. En hebreo, las ventanas se leen de derecha a izquierda.
 - Arranque seguro (Secure Boot) en el sistema instalado, en Configuración › Firmware: se crean claves propias del equipo, se guardan en la placa junto a las de Microsoft y cada actualización se firma sola. Funciona con Limine, systemd-boot y GRUB.
 - Si parte del arranque queda sin firmar, se avisa antes de reiniciar, y se arregla con «Firmar otra vez».
@@ -225,6 +227,9 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - Liminal Browser tiene controles propios para fechas, horas, colores y deslizadores, con ratón y con teclado.
 - Las animaciones que las webs hacen con programas se ven en Liminal Browser.
 - Más webs se ven completas en Liminal Browser: hojas de estilo adelantadas, iconos guardados aparte, foros Discourse y tablas con cabeceras fijas.
+- Lo que se copia de una web en Liminal Browser conserva negritas, enlaces, listas y tablas al pegarlo en un documento o un correo.
+- Liminal Browser corta los renglones y parte las palabras según el idioma del texto.
+- En Liminal Browser el puntero cambia al pasar sobre un enlace aunque lo que se mueva sea la página, y lo que una web marca como no copiable, como los números de línea, ya no se copia. Pulsar en lo vacío de una página corta quita lo que estaba elegido.
 - «Reparar un sistema», en el USB de instalación: si tu Liminal OS no arranca, dice qué le pasa y lo arregla con unos clics, también con el disco cifrado, después de cambiar la placa o volviendo a una copia anterior. No formatea nada ni toca tus archivos.
 - Si una instalación o una reparación falla, el registro se guarda en una memoria USB con un botón, sin tu nombre, contraseñas ni direcciones. Antes se perdía al apagar el equipo.
 

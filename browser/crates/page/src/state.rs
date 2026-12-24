@@ -304,6 +304,8 @@ pub struct State {
     renderer: Renderer,
     /// The layout, the place and the moment when the images around were last made ready.
     looked: (u64, f32, Option<Instant>),
+    /// How many broken images there were the last time that they were looked for.
+    broken_seen: u64,
     pub pixmap: Pixmap,
     list: DisplayList,
     pub overlay: Option<DisplayList>,
@@ -412,6 +414,7 @@ impl State {
             refresh: None,
             renderer: Renderer::new(),
             looked: (0, 0.0, None),
+            broken_seen: 0,
             pixmap: Pixmap::default(),
             list: DisplayList::default(),
             overlay: None,
@@ -589,6 +592,23 @@ impl State {
             .insert(key.into(), picture.map_or(Slot::Failed, Slot::Ready));
         self.stale_layout = true;
         ok
+    }
+
+    /// The photos that have turned out to be broken are like those that never came: with their `alt`.
+    pub(crate) fn drop_broken(&mut self) {
+        let now = lb_gfx::broken_images();
+        if std::mem::replace(&mut self.broken_seen, now) == now {
+            return;
+        }
+        for slot in self.shown.images.values_mut() {
+            if let Slot::Ready(p) = slot
+                && let lb_layout::Content::Pixels(i) = &p.content
+                && i.is_broken()
+            {
+                *slot = Slot::Failed;
+                self.stale_layout = true;
+            }
+        }
     }
 
     pub fn sheet_arrived(&mut self, key: &str, result: Option<(&Head, &[u8])>) -> bool {
@@ -785,6 +805,11 @@ impl State {
         else {
             return;
         };
+        if let lb_layout::Content::Pixels(i) = &p.content
+            && i.pixels().is_empty()
+        {
+            return;
+        }
         let side = SIDE as f32;
         let full = lb_gfx::Rect::new(0.0, 0.0, side, side);
         let mut list = DisplayList::default();

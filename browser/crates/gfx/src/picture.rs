@@ -14,21 +14,23 @@ use std::{
 const MOST_BYTES: usize = 96 << 20;
 
 /// RGBA of 8 bits, without the alpha multiplied in, by rows and without gaps.
+#[derive(Clone)]
 pub struct Image {
     pub width: u32,
     pub height: u32,
     from: From,
 }
 
-type Decode = Box<dyn Fn() -> Option<Vec<u8>> + Send + Sync>;
+type Decode = Arc<dyn Fn() -> Option<Vec<u8>> + Send + Sync>;
 
+#[derive(Clone)]
 enum From {
     Here(Arc<Vec<u8>>),
     File {
         id: u64,
         decode: Decode,
         /// It is not asked again and again to one that is broken.
-        failed: AtomicBool,
+        failed: Arc<AtomicBool>,
     },
 }
 
@@ -53,8 +55,8 @@ impl Image {
             height,
             from: From::File {
                 id: NEXT.fetch_add(1, Ordering::Relaxed),
-                decode: Box::new(decode),
-                failed: AtomicBool::new(false),
+                decode: Arc::new(decode),
+                failed: Arc::default(),
             },
         }
     }
@@ -75,6 +77,7 @@ impl Image {
         // Without the lock: it may take a while, and may ask for another image.
         let Some(pixels) = decode() else {
             failed.store(true, Ordering::Relaxed);
+            BROKEN.fetch_add(1, Ordering::Relaxed);
             return Arc::default();
         };
         let pixels = Arc::new(pixels);
@@ -83,7 +86,29 @@ impl Image {
     }
 }
 
+/// How many files have turned out to be broken when their pixels were needed.
+static BROKEN: AtomicU64 = AtomicU64::new(0);
+pub fn broken_images() -> u64 {
+    BROKEN.load(Ordering::Relaxed)
+}
+
 impl Image {
+    /// Its file said its size, but there is nothing to be seen in it. It is not known until its pixels are needed.
+    pub fn is_broken(&self) -> bool {
+        matches!(&self.from, From::File { failed, .. } if failed.load(Ordering::Relaxed))
+    }
+
+    /// To draw on it. Whoever has a copy goes on seeing what there was: use it through `Arc::make_mut`.
+    pub fn pixels_mut(&mut self) -> &mut Vec<u8> {
+        if let From::File { .. } = self.from {
+            self.from = From::Here(self.pixels());
+        }
+        match &mut self.from {
+            From::Here(p) => Arc::make_mut(p),
+            From::File { .. } => unreachable!("just taken out of its file"),
+        }
+    }
+
     /// Lets go of the pixels, if they can be asked for again.
     pub(crate) fn forget(&self) {
         if let From::File { id, .. } = &self.from {
@@ -197,5 +222,11 @@ mod tests {
         assert!(bad.pixels().is_empty() && bad.pixels().is_empty());
         assert_eq!(times.load(Ordering::Relaxed), 1);
         assert!(small == small && small != bad);
+        assert!(bad.is_broken() && !small.is_broken() && broken_images() > 0);
+        // What is drawn over one is not seen by whoever had it before, and is seen to have changed.
+        let before = Arc::new(Image::new(1, 1, vec![0; 4]));
+        let mut now = before.clone();
+        Arc::make_mut(&mut now).pixels_mut()[0] = 9;
+        assert!(before.pixels()[0] == 0 && now.pixels()[0] == 9 && before != now);
     }
 }

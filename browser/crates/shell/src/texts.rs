@@ -72,6 +72,9 @@ texts! {
     LocalHelp: "No viene de internet.", "It does not come from the internet.";
     OwnPage: "Página de Liminal Browser", "Liminal Browser page";
     Issuer: "Certificado de {}", "Certificate by {}";
+    RevokedUntil: "No está entre los certificados anulados que se conocían el {}", "It is not among the certificates known to be revoked on {}";
+    RevokedOld: "La lista de certificados anulados es del {}. Actualiza el sistema para tener la última", "The list of revoked certificates is from {}. Update the system to get the latest";
+    RevokedNone: "No se sabe si lo han anulado: falta el paquete liminal-browser-datos", "It is not known whether it has been revoked: the package liminal-browser-datos is missing";
     ValidUntil: "Válido hasta el {}", "Valid until {}";
     SiteSays: "{} dice", "{} says";
     OpenLinkTab: "Abrir en una pestaña nueva", "Open in new tab";
@@ -314,6 +317,13 @@ pub fn error(e: &Error) -> (&'static str, &'static str) {
                 "The site gave an answer that makes no sense",
             ),
             ("Es un fallo del sitio.", "It is a fault of the site."),
+        ),
+        Error::Unpack => (
+            ("La página no se pudo leer", "The page could not be read"),
+            (
+                "Lo que se encarga de descomprimirla se cerró. Vuelve a intentarlo.",
+                "The part that unpacks it closed. Try again.",
+            ),
         ),
         Error::TooBig => (
             ("La página es demasiado grande", "The page is too big"),

@@ -7,6 +7,7 @@ use super::{
     observer::{self, Record},
 };
 use crate::{
+    ranges::Swap,
     state::{State, attribute, has_attribute, tag},
     world::{Run, World},
 };
@@ -329,6 +330,20 @@ fn attribute_changed(
 
 /// The text of a text or a comment.
 pub fn set_data(cx: &mut Cx, w: &Rc<World>, n: NodeId, text: &str) {
+    let swap = {
+        let s = w.state.borrow();
+        match &s.doc.node(n).data {
+            NodeData::Text(t)
+            | NodeData::Comment(t)
+            | NodeData::ProcessingInstruction { data: t, .. } => Swap::whole(t, text),
+            _ => return,
+        }
+    };
+    swap_data(cx, w, n, text, swap);
+}
+
+/// The same, when only a part of it changes.
+pub fn swap_data(cx: &mut Cx, w: &Rc<World>, n: NodeId, text: &str, swap: Swap) {
     let old = {
         let mut s = w.state.borrow_mut();
         let old = match s.doc.data_mut(n) {
@@ -338,6 +353,7 @@ pub fn set_data(cx: &mut Cx, w: &Rc<World>, n: NodeId, text: &str) {
             _ => return,
         };
         s.selection_follows_text(n, &old);
+        s.ranges_follow_text(n, swap);
         old
     };
     observer::record(cx, w, || Record::text(n, old.clone()));

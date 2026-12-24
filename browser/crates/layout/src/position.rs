@@ -108,7 +108,13 @@ async fn one<'a>(
     let align = side(s.flex.align_self, top.is_some() && bottom.is_some(), false);
     let own_size = b.is_replaced() || b.kind == Kind::Table;
     let mut space = Space::new(area.width, Some(area.height));
-    space.available = room.max(0.0);
+    // A table is never wider than what contains it, also if an end is out of it.
+    let most = if b.kind == Kind::Table {
+        area.width
+    } else {
+        f32::INFINITY
+    };
+    space.available = room.clamp(0.0, most.max(0.0));
     space.shrink = !(left.is_some() && right.is_some()) || own_size || justify.is_some();
     let ratio = e.ratio(id).is_some();
     if let (Some(a), Some(z), style::Size::Auto, false) = (top, bottom, &l.height, own_size)

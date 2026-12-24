@@ -126,7 +126,7 @@ fn compressed_bodies() {
             h.add("content-encoding", all[d.below(all.len())].0);
         }
         let body = std::io::Cursor::new(d.broken(b));
-        if let Ok(r) = decode::decoder(&h, Box::new(body)) {
+        if let Ok(r) = decode::decoder(&h, Box::new(body), None, "") {
             let _ = r.take(1 << 20).read_to_end(&mut vec![]);
         }
     });

@@ -20,7 +20,7 @@ pub fn glyph_outline(face: &FontFace, size: f32, id: u16) -> Option<Path> {
 
 pub use graph::{Composite, Graph, Input, MOST_STEPS, Noise, Op, Primitive};
 pub use path::{Cap, Join, Path, Segment, Stroke};
-pub use picture::{Image, forget_pixels};
+pub use picture::{Image, broken_images, forget_pixels};
 pub use raster::{PixelRect, Pixmap, Renderer};
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]

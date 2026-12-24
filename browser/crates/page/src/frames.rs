@@ -1,13 +1,16 @@
 //! `<iframe>`: a page inside another, with its own document and its own scripts, that is drawn in the hole its element
 //! leaves. The two never touch each other: they only send texts (`postMessage`).
 //!
-//! They share the process. What is of another site is asked for without cookies and has no storage (the main process
-//! sees to it), so there is nothing here of that site but what anybody would get.
+//! Those of the same site share the process. That of another one is in its own: here there is only its picture, and what
+//! is done in it is sent there through the main process, that is who decides (see `SEGURIDAD.md`).
 use crate::{
     draw::contains,
     events::{Event, Target},
     load::Phase,
-    protocol::{Answer, Edit, Fetch, Host, Input, Question, ToPage, ToShell, View},
+    protocol::{
+        Answer, Edit, Fetch, FromFrame, Hole, Host, Input, PARENT, Question, TOP, ToFrame, ToPage,
+        ToShell, View, Zone,
+    },
     state::{Purpose, State, attribute, next_number, tag},
     wire::Blob,
     world::{Run, World},
@@ -43,11 +46,246 @@ pub struct Frames {
     over: Cell<Option<NodeId>>,
 }
 
+#[derive(Default)]
 struct Frame {
     /// What its attributes say, to know when they change.
     key: String,
     child: Option<Rc<World>>,
+    /// Its page is in another process.
+    away: Option<Away>,
     told: bool,
+}
+
+/// What is known of a page of another process.
+#[derive(Default)]
+struct Away {
+    number: u64,
+    hole: Hole,
+    loaded: bool,
+    /// What it has drawn.
+    picture: Option<Arc<lb_gfx::Image>>,
+    /// It has not been put in its place yet.
+    fresh: bool,
+}
+
+/// What an element has inside.
+#[derive(Clone)]
+enum Inner {
+    Here(Rc<World>),
+    Away(u64),
+}
+
+impl World {
+    fn order(&self, frame: u64, order: ToFrame) {
+        let host = self.state.borrow().host.clone();
+        host.send(ToShell::Order { frame, order });
+    }
+
+    /// It is not there any more.
+    fn end_frame(&self, f: Frame) {
+        if let Some(c) = f.child {
+            c.leave();
+        }
+        if let Some(a) = f.away {
+            self.web.windows.drop(a.number);
+            self.order(a.number, ToFrame::Leave);
+        }
+    }
+
+    fn inner(&self, n: NodeId) -> Option<Inner> {
+        let all = self.frames.all.borrow();
+        let f = all.get(&n)?;
+        match (&f.child, &f.away) {
+            (Some(c), _) => Some(Inner::Here(c.clone())),
+            (None, a) => a.as_ref().map(|a| Inner::Away(a.number)),
+        }
+    }
+
+    /// The number of the frame of another process that is in an element.
+    pub fn away(&self, n: NodeId) -> Option<u64> {
+        self.frames
+            .all
+            .borrow()
+            .get(&n)?
+            .away
+            .as_ref()
+            .map(|a| a.number)
+    }
+
+    fn find_away(&self, frame: u64) -> Option<NodeId> {
+        let all = self.frames.all.borrow();
+        let is = |f: &Frame| f.away.as_ref().is_some_and(|a| a.number == frame);
+        all.iter().find(|(_, f)| is(f)).map(|(n, _)| *n)
+    }
+
+    fn give(&self, to: &Inner, input: Input) {
+        match to {
+            Inner::Here(c) => c.run(|r| r.input(input)),
+            Inner::Away(n) => self.order(*n, ToFrame::Input { input }),
+        }
+    }
+
+    /// A wheel there would move something of this page.
+    fn takes_wheel(&self, input: &Input) -> bool {
+        let Input::Wheel { x, y, dx, dy, .. } = input else {
+            return true;
+        };
+        let mut s = self.state.borrow_mut();
+        s.relayout();
+        let zoom = s.view.zoom;
+        let at = Point {
+            x: x / zoom,
+            y: y / zoom,
+        };
+        let (now, max) = (s.scroll_of(None), s.max_scroll_of(None));
+        let page = !s.page_is_locked()
+            && (*dy > 0.0 && now.y < max.y
+                || *dy < 0.0 && now.y > 0.0
+                || *dx > 0.0 && now.x < max.x
+                || *dx < 0.0 && now.x > 0.0);
+        page || s.layout.scrollable_at(&s.scroll, at, *dx, *dy).is_some()
+            || !s.layout.frames().is_empty()
+    }
+
+    /// What was asked for a frame is in another process: this says how it is there.
+    pub fn frame_elsewhere(&self, id: u64, frame: u64) {
+        let purpose = self.state.borrow_mut().pending.remove(&id);
+        let place = match purpose {
+            Some(Purpose::Frame { node, key }) => {
+                let known = |f: &Frame| f.key == key;
+                (self.frames.all.borrow().get(&node).is_some_and(known)).then_some(node)
+            }
+            _ => None,
+        };
+        let Some(n) = place else {
+            return self.order(frame, ToFrame::Leave);
+        };
+        let hole = {
+            let s = self.state.borrow();
+            let sandbox = attribute(&s.doc, n, "sandbox").map(str::to_ascii_lowercase);
+            let hole = hole_of(&s, n, place_size(&s, n).unwrap_or((300.0, 150.0)));
+            s.host.send(ToShell::Settle {
+                frame,
+                document: s.id,
+                scripts: s.scripting,
+                sandbox: match (self.boxed.get(), sandbox) {
+                    // What this one cannot do, neither can those inside.
+                    (true, None) => Some(EVERYTHING_BUT_TOP.into()),
+                    (true, Some(b)) => Some(b.replace("allow-top-navigation", "")),
+                    (false, b) => b,
+                },
+                hole,
+            });
+            hole
+        };
+        let new = Away {
+            number: frame,
+            hole,
+            ..Away::default()
+        };
+        let old = {
+            let mut all = self.frames.all.borrow_mut();
+            let Some(f) = all.get_mut(&n) else { return };
+            f.told = false;
+            Frame {
+                child: f.child.take(),
+                away: f.away.replace(new),
+                ..Frame::default()
+            }
+        };
+        self.end_frame(old);
+        self.state.borrow_mut().layout.set_frame(n, None);
+    }
+
+    /// What it has drawn since the last time.
+    fn picture_arrived(&self, n: NodeId, size: (u32, u32), damage: &[Zone], from: &[u8]) {
+        let mut all = self.frames.all.borrow_mut();
+        let Some(a) = all.get_mut(&n).and_then(|f| f.away.as_mut()) else {
+            return;
+        };
+        let (w, h) = (size.0 as usize, size.1 as usize);
+        let Some(need) = w.checked_mul(h).and_then(|n| n.checked_mul(4)) else {
+            return;
+        };
+        let same = |i: &Arc<lb_gfx::Image>| (i.width, i.height) == size;
+        let picture = match &mut a.picture {
+            Some(i) if same(i) => i,
+            other => other.insert(Arc::new(lb_gfx::Image::new(size.0, size.1, vec![0; need]))),
+        };
+        let pixels = Arc::make_mut(picture).pixels_mut();
+        let mut rest = from;
+        for &(x, (y, (dw, dh))) in damage {
+            let [x, y, dw, dh] = [x, y, dw, dh].map(|v| usize::try_from(v).unwrap_or(usize::MAX));
+            if x.saturating_add(dw) > w || y.saturating_add(dh) > h {
+                return;
+            }
+            for row in y..y + dh {
+                let Some((line, more)) = rest.split_at_checked(dw * 4) else {
+                    return;
+                };
+                rest = more;
+                let at = (row * w + x) * 4;
+                pixels[at..at + dw * 4].copy_from_slice(line);
+            }
+        }
+        a.fresh = true;
+        self.state.borrow_mut().stale_paint = true;
+    }
+
+    /// Puts what a page of another process shows in its place, and tells it if the place has changed.
+    fn draw_away(&self, n: NodeId, size: (f32, f32)) {
+        let hole = hole_of(&self.state.borrow(), n, size);
+        let mut all = self.frames.all.borrow_mut();
+        let Some(a) = all.get_mut(&n).and_then(|f| f.away.as_mut()) else {
+            return;
+        };
+        let number = a.number;
+        let changed = a.hole != hole;
+        a.hole = hole;
+        let fresh = std::mem::take(&mut a.fresh);
+        if fresh && let Some(image) = a.picture.clone() {
+            let (width, height) = (image.width as f32, image.height as f32);
+            let mut s = self.state.borrow_mut();
+            let dots = s.view.scale * s.view.zoom;
+            let whole = |k: f32| Rect::new(0.0, 0.0, width / k, height / k);
+            let item = lb_gfx::Item::Image {
+                rect: whole(dots),
+                source: whole(1.0),
+                image,
+                sampling: lb_gfx::Sampling::Smooth,
+            };
+            let list = lb_gfx::DisplayList { items: vec![item] };
+            s.layout.set_frame(n, Some(Arc::new(list)));
+            s.stale_paint = true;
+        }
+        drop(all);
+        if changed {
+            self.order(number, ToFrame::Hole { hole });
+        }
+        if fresh {
+            self.order(number, ToFrame::Shown);
+        }
+    }
+}
+
+/// Of `sandbox`, for one that is inside another that has it.
+const EVERYTHING_BUT_TOP: &str = "allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock allow-presentation allow-popups-to-escape-sandbox";
+
+fn place_size(s: &State, n: NodeId) -> Option<(f32, f32)> {
+    let all = s.layout.frames();
+    all.iter()
+        .find(|f| f.0 == n)
+        .map(|f| (f.1.width, f.1.height))
+}
+
+fn hole_of(s: &State, n: NodeId, size: (f32, f32)) -> Hole {
+    let v = child_view(s, size, s.style_state.focus == Some(n));
+    Hole {
+        width: v.width,
+        height: v.height,
+        visible: v.visible,
+        focused: v.focused,
+    }
 }
 
 /// What a page inside another may say outside.
@@ -78,6 +316,9 @@ impl Host for Inside {
             | ToShell::SetCookie { .. }
             | ToShell::Store { .. }
             | ToShell::Apart { .. }
+            | ToShell::Settle { .. }
+            | ToShell::Order { .. }
+            | ToShell::Send { .. }
             | ToShell::Gone { .. }
             | ToShell::Console { .. }
             | ToShell::Clipboard { .. }
@@ -172,19 +413,36 @@ impl World {
     /// Whether some of them is still loading.
     pub fn frames_loading(&self) -> bool {
         let all = self.frames.all.borrow();
-        all.values()
-            .filter_map(|f| f.child.as_ref())
-            .any(|c| c.loader.borrow().phase != Phase::Complete)
+        all.values().any(|f| {
+            let here = f.child.as_ref();
+            here.is_some_and(|c| c.loader.borrow().phase != Phase::Complete)
+                || f.away.as_ref().is_some_and(|a| !a.loaded)
+        })
     }
 
     fn depth(&self) -> usize {
-        let mut n = 0;
+        let away = |w: &Self| {
+            w.within
+                .borrow()
+                .as_ref()
+                .map_or(0, |w| usize::from(w.depth))
+        };
+        let mut n = away(self);
         let mut up = self.outer();
         while let Some(w) = up {
-            n += 1;
+            n += 1 + away(&w);
             up = w.outer();
         }
         n
+    }
+
+    /// The outermost of this process.
+    pub fn outermost(self: &Rc<Self>) -> Rc<Self> {
+        let mut top = self.clone();
+        while let Some(x) = top.outer() {
+            top = x;
+        }
+        top
     }
 
     /// The one this is inside of.
@@ -210,7 +468,33 @@ impl World {
                 user: self.user_active(),
             });
         };
+        let send = |peer: u64| {
+            let s = self.state.borrow();
+            s.host.send(ToShell::Send {
+                document: s.id,
+                peer,
+                url: url.clone(),
+                method: method.into(),
+                body: body.clone(),
+                kind: kind.into(),
+            });
+        };
         if t == "_top" || t == "_parent" {
+            let root = {
+                let mut up = self.outer();
+                let mut within = self.within.borrow().is_some();
+                while let Some(w) = up.filter(|_| t == "_top") {
+                    within = w.within.borrow().is_some();
+                    up = w.outer();
+                }
+                within
+            };
+            if root {
+                if self.user_active() && !self.boxed.get() {
+                    send(if t == "_top" { TOP } else { PARENT });
+                }
+                return true;
+            }
             let Some(mut to) = self.outer() else {
                 return false;
             };
@@ -227,24 +511,27 @@ impl World {
         }
         let inside: Vec<_> = {
             let all = self.frames.all.borrow();
-            all.iter().map(|(n, f)| (*n, f.child.clone())).collect()
+            all.keys()
+                .filter_map(|n| Some((*n, self.inner(*n)?)))
+                .collect()
         };
         let s = self.state.borrow();
         let found = inside.into_iter().find(|(n, _)| {
             attribute(&s.doc, *n, "name").is_some_and(|x| x.trim().eq_ignore_ascii_case(&t))
         });
-        let Some((_, Some(c))) = found else {
-            return false;
-        };
-        go(&c);
+        match found {
+            Some((_, Inner::Here(c))) => go(&c),
+            Some((_, Inner::Away(n))) => send(n),
+            None => return false,
+        }
         true
     }
 
     /// The page goes away, with those inside.
     pub fn close(&self) {
         let all = std::mem::take(&mut *self.frames.all.borrow_mut());
-        for f in all.into_values().filter_map(|f| f.child) {
-            f.leave();
+        for f in all.into_values() {
+            self.end_frame(f);
         }
         self.stop_scripts();
     }
@@ -306,9 +593,7 @@ impl World {
             let dead: Vec<NodeId> = all.keys().filter(|n| !here.contains(n)).copied().collect();
             dead.iter().filter_map(|n| all.remove(n)).collect()
         };
-        gone.into_iter()
-            .filter_map(|f| f.child)
-            .for_each(|c| c.leave());
+        gone.into_iter().for_each(|f| self.end_frame(f));
         self.frames.lazy.set(false);
         for (n, key) in found {
             if self
@@ -328,12 +613,11 @@ impl World {
                 n,
                 Frame {
                     key: key.clone(),
-                    child: None,
-                    told: false,
+                    ..Frame::default()
                 },
             );
-            if let Some(c) = old.and_then(|f| f.child) {
-                c.leave();
+            if let Some(f) = old {
+                self.end_frame(f);
             }
             self.start_frame(n, key);
         }
@@ -408,22 +692,25 @@ impl World {
         }
         match result {
             Ok((head, body)) => self.put_frame(n, id, head, body, None),
-            Err(e) => {
-                let es = crate::web::window::language() == "es";
-                let text = if es {
-                    "No se puede mostrar esta parte de la página"
-                } else {
-                    "This part of the page cannot be shown"
-                };
-                self.state.borrow().console(2, &format!("Marco: {e}"));
-                let html = format!(
-                    "<!doctype html><meta name=color-scheme content=\"light dark\"><body style=\"margin:0;display:grid;\
-                     place-items:center;height:100vh;font:14px system-ui;color:GrayText;text-align:center\">{text}"
-                );
-                let head = own_head(&self.state.borrow());
-                self.put_frame(n, id, head, Blob(Arc::new(html.into_bytes())), None);
-            }
+            Err(e) => self.frame_failed(n, id, &e),
         }
+    }
+
+    /// Says in its place that it cannot be seen.
+    fn frame_failed(self: &Rc<Self>, n: NodeId, id: u64, e: &lb_net::Error) {
+        let es = crate::web::window::language() == "es";
+        let text = if es {
+            "No se puede mostrar esta parte de la página"
+        } else {
+            "This part of the page cannot be shown"
+        };
+        self.state.borrow().console(2, &format!("Marco: {e}"));
+        let html = format!(
+            "<!doctype html><meta name=color-scheme content=\"light dark\"><body style=\"margin:0;display:grid;\
+                     place-items:center;height:100vh;font:14px system-ui;color:GrayText;text-align:center\">{text}"
+        );
+        let head = own_head(&self.state.borrow());
+        self.put_frame(n, id, head, Blob(Arc::new(html.into_bytes())), None);
     }
 
     fn put_frame(self: &Rc<Self>, n: NodeId, id: u64, head: Head, body: Blob, base: Option<Url>) {
@@ -483,13 +770,15 @@ impl World {
         let old = match self.frames.all.borrow_mut().get_mut(&n) {
             Some(f) => {
                 f.told = false;
-                f.child.replace(w.clone())
+                Frame {
+                    child: f.child.replace(w.clone()),
+                    away: f.away.take(),
+                    ..Frame::default()
+                }
             }
             None => return,
         };
-        if let Some(o) = old {
-            o.leave();
-        }
+        self.end_frame(old);
         if scripts {
             w.start_scripts(None);
         }
@@ -504,9 +793,10 @@ impl World {
         let mut all = self.frames.all.borrow_mut();
         let done = all.iter_mut().filter(|(_, f)| {
             !f.told
-                && f.child
-                    .as_ref()
-                    .is_some_and(|c| c.loader.borrow().phase == Phase::Complete)
+                && (f.away.as_ref().is_some_and(|a| a.loaded)
+                    || f.child
+                        .as_ref()
+                        .is_some_and(|c| c.loader.borrow().phase == Phase::Complete))
         });
         done.map(|(n, f)| {
             f.told = true;
@@ -517,7 +807,8 @@ impl World {
 
     /// Puts what each one shows in its place. The innermost ones first.
     pub fn draw_frames(&self) {
-        if self.frames.all.borrow().values().all(|f| f.child.is_none()) {
+        let empty = |f: &Frame| f.child.is_none() && f.away.is_none();
+        if self.frames.all.borrow().values().all(empty) {
             return;
         }
         let places = {
@@ -526,7 +817,14 @@ impl World {
             s.layout.frames()
         };
         for (n, size) in places {
-            let Some(c) = self.frame(n) else { continue };
+            let c = match self.inner(n) {
+                Some(Inner::Here(c)) => c,
+                Some(Inner::Away(_)) => {
+                    self.draw_away(n, (size.width, size.height));
+                    continue;
+                }
+                None => continue,
+            };
             let view = {
                 let s = self.state.borrow();
                 child_view(
@@ -608,6 +906,14 @@ fn own_head(s: &State) -> Head {
 impl Run<'_> {
     /// If it is for a page inside, it is given to it and there is nothing else to do.
     pub fn input_to_frame(&mut self, input: &Input) -> bool {
+        // Another process has the page around, that can still use it.
+        if self.w.within.borrow().is_some() && !self.w.takes_wheel(input) {
+            let host = self.w.state.borrow().host.clone();
+            host.send(ToShell::Unused {
+                input: input.clone(),
+            });
+            return true;
+        }
         if self.w.frames.all.borrow().is_empty() {
             return false;
         }
@@ -617,17 +923,17 @@ impl Run<'_> {
             | Input::Up { x, y, .. }
             | Input::Wheel { x, y, .. } => (*x, *y),
             Input::Leave => {
-                if let Some(c) = self.w.frames.over.take().and_then(|n| self.w.frame(n)) {
-                    c.run(|r| r.input(Input::Leave));
+                if let Some(c) = self.w.frames.over.take().and_then(|n| self.w.inner(n)) {
+                    self.w.give(&c, Input::Leave);
                 }
                 return false;
             }
             Input::Key { .. } | Input::Text { .. } | Input::Compose { .. } => {
                 let focus = self.w.state.borrow().style_state.focus;
-                let Some(c) = focus.and_then(|n| self.w.frame(n)) else {
+                let Some(c) = focus.and_then(|n| self.w.inner(n)) else {
                     return false;
                 };
-                c.run(|r| r.input(input.clone()));
+                self.w.give(&c, input.clone());
                 return true;
             }
         };
@@ -639,7 +945,7 @@ impl Run<'_> {
         let busy = self.w.web.pointer.borrow().buttons != 0 || self.w.web.popup.borrow().is_some();
         let under = || {
             let hit = self.w.state.borrow_mut().hit(at)?;
-            self.w.frame(hit.element)?;
+            self.w.inner(hit.element)?;
             self.w.corner(hit.element).filter(|r| contains(*r, at))?;
             Some(hit.element)
         };
@@ -648,12 +954,12 @@ impl Run<'_> {
             .frames
             .held
             .get()
-            .filter(|n| self.w.frame(*n).is_some());
+            .filter(|n| self.w.inner(*n).is_some());
         let to = held.or_else(|| if busy { None } else { under() });
         let old = self.w.frames.over.replace(to);
         if old != to {
-            if let Some(c) = old.and_then(|n| self.w.frame(n)) {
-                c.run(|r| r.input(Input::Leave));
+            if let Some(c) = old.and_then(|n| self.w.inner(n)) {
+                self.w.give(&c, Input::Leave);
             }
             // The one outside sees the mouse get to the edge.
             if to.is_some()
@@ -662,7 +968,7 @@ impl Run<'_> {
                 self.input_here(Input::Move { x, y, mods: *mods });
             }
         }
-        let Some((n, c)) = to.and_then(|n| Some((n, self.w.frame(n)?))) else {
+        let Some((n, c)) = to.and_then(|n| Some((n, self.w.inner(n)?))) else {
             return false;
         };
         let Some(r) = self.w.corner(n) else {
@@ -700,47 +1006,96 @@ impl Run<'_> {
                 mods,
                 ..
             } => {
-                // One that has nothing left to scroll does not stop the page.
-                let mut s = c.state.borrow_mut();
-                s.relayout();
-                let at = Point {
-                    x: x / zoom,
-                    y: y / zoom,
-                };
-                let (now, max) = (s.scroll_of(None), s.max_scroll_of(None));
-                let page = !s.page_is_locked()
-                    && (dy > 0.0 && now.y < max.y
-                        || dy < 0.0 && now.y > 0.0
-                        || dx > 0.0 && now.x < max.x
-                        || dx < 0.0 && now.x > 0.0);
-                if !page
-                    && s.layout.scrollable_at(&s.scroll, at, dx, dy).is_none()
-                    && s.layout.frames().is_empty()
-                {
-                    return false;
-                }
-                Input::Wheel {
+                let input = Input::Wheel {
                     x,
                     y,
                     dx,
                     dy,
                     smooth,
                     mods,
+                };
+                // One that has nothing left to scroll does not stop the page. One of another process says it later.
+                if let Inner::Here(c) = &c
+                    && !c.takes_wheel(&input)
+                {
+                    return false;
                 }
+                input
             }
             i => i,
         };
-        c.run(|r| r.input(input));
+        self.w.give(&c, input);
         true
     }
 
     pub fn edit_in_frame(&mut self, edit: Edit) -> bool {
         let focus = self.w.state.borrow().style_state.focus;
-        let Some(c) = focus.and_then(|n| self.w.frame(n)) else {
-            return false;
-        };
-        c.run(|r| r.edit(edit));
+        match focus.and_then(|n| self.w.inner(n)) {
+            Some(Inner::Here(c)) => c.run(|r| r.edit(edit)),
+            Some(Inner::Away(n)) => self.w.order(n, ToFrame::Edit { edit }),
+            None => return false,
+        }
         true
+    }
+
+    /// Something of a frame that is in another process.
+    pub fn frame_news(&mut self, frame: u64, news: FromFrame) {
+        let Some(n) = self.w.find_away(frame) else {
+            return;
+        };
+        let loaded = |is: bool| {
+            let mut all = self.w.frames.all.borrow_mut();
+            if let Some(f) = all.get_mut(&n) {
+                f.told &= is;
+                f.away.iter_mut().for_each(|a| a.loaded = is);
+            }
+        };
+        match news {
+            FromFrame::Loading => loaded(false),
+            FromFrame::Loaded => loaded(true),
+            FromFrame::Picture {
+                width,
+                height,
+                damage,
+                pixels,
+            } => (self.w).picture_arrived(n, (width, height), &damage, &pixels.0),
+            FromFrame::Unused { input } => {
+                let Some(r) = self.w.corner(n) else { return };
+                let zoom = self.w.state.borrow().view.zoom;
+                if let Input::Wheel {
+                    x,
+                    y,
+                    dx,
+                    dy,
+                    smooth,
+                    mods,
+                } = input
+                {
+                    let input = Input::Wheel {
+                        x: x + r.x * zoom,
+                        y: y + r.y * zoom,
+                        dx,
+                        dy,
+                        smooth,
+                        mods,
+                    };
+                    if self.w.within.borrow().is_some() && !self.w.takes_wheel(&input) {
+                        let host = self.w.state.borrow().host.clone();
+                        host.send(ToShell::Unused { input });
+                    } else {
+                        self.input_here(input);
+                    }
+                }
+            }
+            FromFrame::Here {
+                document,
+                head,
+                body,
+            } => self.w.put_frame(n, document, head, body, None),
+            FromFrame::Failed { error } => {
+                self.w.frame_failed(n, crate::state::next_number(), &error);
+            }
+        }
     }
 }
 
@@ -760,12 +1115,15 @@ pub fn owner(w: &Rc<World>, message: &ToPage) -> Rc<World> {
             | ToPage::Posted { .. }
             | ToPage::WindowGone { .. }
             | ToPage::Files { .. }
+            | ToPage::Elsewhere { .. }
+            | ToPage::Frame { .. }
     );
     if !for_one {
         return w.clone();
     }
     let waits = |x: &Rc<World>| match message {
-        ToPage::Reply { id, .. } | ToPage::Head { id, .. } => {
+        ToPage::Frame { frame, .. } => x.find_away(*frame).is_some(),
+        ToPage::Reply { id, .. } | ToPage::Head { id, .. } | ToPage::Elsewhere { id, .. } => {
             x.state.borrow().pending.contains_key(id)
         }
         ToPage::Piece { id, .. } | ToPage::End { id, .. } => x.web.feeds.borrow().contains_key(id),

@@ -21,6 +21,9 @@ const BLINKS: Duration = Duration::from_secs(10);
 /// The styles that keep a page blank are not waited for any longer.
 const PATIENCE: Duration = Duration::from_secs(3);
 
+/// Each one may uncover more broken photos. What is left is for the next frame.
+const MOST_PASSES: usize = 4;
+
 pub struct Page {
     host: Rc<dyn Host>,
     fonts: Fonts,
@@ -31,6 +34,7 @@ pub struct Page {
     touched: Instant,
     /// Another window opened this one, and the document has not come yet.
     opened: bool,
+    within: Option<crate::protocol::Within>,
 }
 
 impl Page {
@@ -45,6 +49,7 @@ impl Page {
             caret_on: true,
             touched: now,
             opened: false,
+            within: None,
         }
     }
 
@@ -60,6 +65,14 @@ impl Page {
     }
 
     pub fn receive(&mut self, message: ToPage) {
+        let message = match message {
+            ToPage::Within { within } => {
+                self.within = Some(within);
+                return;
+            }
+            ToPage::Close => return self.close(),
+            m => m,
+        };
         self.opened |= message == ToPage::Opened;
         if let ToPage::Open {
             document,
@@ -84,7 +97,13 @@ impl Page {
                 y: scroll.1,
             };
             s.restore = Some(s.scroll.page).filter(|p| *p != Point::default());
+            let within = self.within.take();
             let w = World::new(s);
+            if let Some(x) = within {
+                w.boxed.set(x.boxed);
+                w.web.referrer.borrow_mut().clone_from(&x.origin);
+                *w.within.borrow_mut() = Some(x);
+            }
             (w.web.windows.opened).set(std::mem::take(&mut self.opened));
             if scripts {
                 w.start_scripts(state);
@@ -229,6 +248,24 @@ impl Page {
 
     /// Draws what has changed, if it can be seen already.
     pub fn paint(&mut self) -> Option<Vec<PixelRect>> {
+        let mut damage = None;
+        // That a photo is broken is not known until it is drawn: it is drawn again without it, before anybody sees it.
+        for _ in 0..MOST_PASSES {
+            for w in self.world.as_ref()?.family() {
+                w.state.borrow_mut().drop_broken();
+            }
+            let before = lb_gfx::broken_images();
+            if let Some(d) = self.paint_once() {
+                damage.get_or_insert_with(Vec::new).extend(d);
+            }
+            if lb_gfx::broken_images() == before {
+                break;
+            }
+        }
+        damage
+    }
+
+    fn paint_once(&mut self) -> Option<Vec<PixelRect>> {
         let w = self.world.as_ref()?;
         let blank = w.loader.borrow().phase == Phase::Empty;
         if !blank && w.state.borrow().view.visible {
@@ -295,6 +332,8 @@ impl Run<'_> {
         match message {
             ToPage::Open { .. }
             | ToPage::Opened
+            | ToPage::Within { .. }
+            | ToPage::Close
             | ToPage::Shown
             | ToPage::Memory
             | ToPage::Answer { .. } => {}
@@ -316,6 +355,14 @@ impl Run<'_> {
             }
             ToPage::Reply { id, result } => {
                 self.arrived_reply(id, result);
+                self.advance();
+            }
+            ToPage::Elsewhere { id, frame } => {
+                self.w.frame_elsewhere(id, frame);
+                self.advance();
+            }
+            ToPage::Frame { frame, news } => {
+                self.frame_news(frame, news);
                 self.advance();
             }
             ToPage::Head { id, head } => self.head_arrived(id, head),
