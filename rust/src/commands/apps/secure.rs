@@ -6,7 +6,8 @@
 //!   image. A folder with both replaces the previous one at once: there is no moment with one of each.
 //! - systemd-boot: it checks nothing but signatures, and an image next to a kernel has none. So kernel, image and options go
 //!   together in a signed file (UKI). A kernel alone is never signed: it would start with the image of anyone.
-//! - GRUB: menu, theme and modules inside the signed file, with a public key; kernels and images, with their signature next to them.
+//! - GRUB: menu, theme and modules inside the signed file. It starts the kernels through the firmware, which wants their
+//!   signature, so they are joined as with systemd-boot; and it wants one of its own next to each file that it reads.
 //!
 //! The menus that `menu` writes are the originals, in `FOLDER`, out of the reach of whoever can only write in the EFI partition.
 //! Each change of the menu, of a kernel or of a boot loader calls `seal`, that makes the signed ones from them. What has changed
@@ -191,9 +192,9 @@ pub fn source(loader: &str) -> Option<PathBuf> {
     (c.info["loader"] == loader).then(|| c.dir.join(name))
 }
 
-/// How many times what a kernel takes in `/boot`: systemd-boot needs it apart and joined.
+/// How many times what a kernel takes in `/boot`: those that need it joined with its image also have it apart.
 pub fn times() -> u64 {
-    if matches!(Chain::open(), Ok(Some(c)) if c.info["loader"] == "systemd-boot") { 2 } else { 1 }
+    if matches!(Chain::open(), Ok(Some(c)) if c.info["loader"] != "limine") { 2 } else { 1 }
 }
 
 impl Chain {
@@ -203,6 +204,9 @@ impl Chain {
         let dir = system.join(FOLDER);
         let Some(info) = read_json(&dir.join("info.json")) else { return Ok(None) };
         let notes = read_json(&dir.join("notes.json")).unwrap_or_default();
+        // GRUB sees the whole disk, not the system that is mounted.
+        let whole = disk.is_none() && info["loader"] == "grub" && !copies::separate_boot() && copies::place().is_ok();
+        let disk = if whole { Some(Disk::open()?) } else { disk };
         let map = |k: &str| -> BTreeMap<String, String> {
             let all = notes[k].as_object().cloned().unwrap_or_default();
             all.into_iter().filter_map(|(k, v)| Some((k, v.as_str()?.to_owned()))).collect()
@@ -403,10 +407,7 @@ impl Chain {
                 // The shell of UEFI, that looks for Windows in other disks: signed, it would start anything.
                 continue;
             }
-            // Otherwise the loader of systemd adds the serial ports that it finds, and with them the password of the disk is
-            // asked for in a text console.
-            let console = if options.contains("console=") { "" } else { " console=tty0" };
-            let options = format!("{options}{console}");
+            let options = quiet_console(&options);
             let image = Path::new(IMAGES).join(format!("{id}.efi"));
             let made = self.image(&image, [&linux, &initrd], &options, &stub, fresh);
             if let Err(e) = made {
@@ -443,14 +444,23 @@ impl Chain {
             fresh.insert(name, old.clone());
             return Ok(());
         }
-        let read = |p: &Path| fs::read(p).map_err(|e| fail(p, e));
-        let (kernel, initrd) = (read(&from[0])?, read(&from[1])?);
-        let need = (kernel.len() + initrd.len()) as u64 + SPARE;
+        let need = size(&from) + SPARE;
         if copies::free(Path::new("/boot")) < need && !self.make_room(to, need) {
-            return Err(format!(
-                "/boot: {}",
-                say("no queda sitio para el núcleo firmado", "there is no room for the signed kernel")
-            ));
+            return Err(no_room());
+        }
+        let hash = self.assemble(to, &from, options)?;
+        self.made.insert(name.clone(), key);
+        fresh.insert(name, hash);
+        Ok(())
+    }
+
+    fn assemble(&self, to: &Path, from: &[PathBuf], options: &str) -> Res<String> {
+        let read = |p: &Path| fs::read(p).map_err(|e| fail(p, e));
+        let (kernel, mut initrd) = (read(&from[0])?, vec![]);
+        for f in &from[1..] {
+            // One after another, each one where a number can begin.
+            initrd.resize(initrd.len().next_multiple_of(4), 0);
+            initrd.extend(read(f)?);
         }
         let release = fs::read("/etc/os-release").unwrap_or_default();
         let uname = uname(&kernel).unwrap_or_default();
@@ -462,15 +472,13 @@ impl Chain {
             (".linux", &kernel),
         ];
         let whole = join(read(Path::new(STUB))?, &sections)?;
-        fs::create_dir_all(IMAGES).map_err(|e| fail(Path::new(IMAGES), e))?;
+        let dir = to.parent().unwrap_or(to);
+        fs::create_dir_all(dir).map_err(|e| fail(dir, e))?;
         let next = with(to, ".nuevo");
         let done = fs::write(&next, whole).map_err(|e| fail(&next, e)).and_then(|()| self.sign(&next));
-        let done = done.and_then(|()| settle()).and_then(|()| b2(&next));
+        let done = done.and_then(|()| run("sync", &["-f", &next.to_string_lossy()])).and_then(|_| b2(&next));
         let done = done.and_then(|h| fs::rename(&next, to).map(|()| h).map_err(|e| fail(to, e)));
-        let hash = done.inspect_err(|_| gone(&next))?;
-        self.made.insert(name.clone(), key);
-        fresh.insert(name, hash);
-        Ok(())
+        done.inspect_err(|_| gone(&next))
     }
 
     /// The oldest copies of the system stay out of the menu. They can still be used from the window.
@@ -557,17 +565,60 @@ impl Chain {
 
     /// The path of a kernel as GRUB sees it.
     fn seen_by_grub(&self, path: &str) -> PathBuf {
-        let rest = path.trim_start_matches('/');
-        if copies::separate_boot() {
-            return Path::new("/boot").join(rest);
+        let top = if copies::separate_boot() { Path::new("/boot") } else { self.disk.as_ref().map_or(Path::new("/"), Disk::top) };
+        top.join(path.trim_start_matches('/'))
+    }
+
+    /// Where the signed kernels go, as GRUB sees it. Out of the system, that is replaced whole when going back to a copy.
+    fn grub_images(&self) -> &'static str {
+        match (copies::separate_boot(), &self.disk) {
+            (true, _) => "/liminal/firmado",
+            (false, Some(_)) => "/@liminal/arranque",
+            (false, None) => "/boot/liminal/firmado",
         }
-        match &self.disk {
-            Some(d) => d.top().join(rest),
-            None => match copies::place() {
-                Ok(_) => Disk::open().map_or_else(|_| Path::new("/").join(rest), |d| d.top().join(rest)),
-                Err(_) => Path::new("/").join(rest),
-            },
+    }
+
+    /// Its name says what it has: the menu in use goes on finding the ones it knows while the new one is made.
+    fn grub_image(
+        &mut self,
+        linux: &str,
+        initrd: &[String],
+        options: &str,
+        stub: &str,
+        fresh: &mut BTreeMap<String, String>,
+    ) -> Res<String> {
+        let from: Vec<PathBuf> =
+            [linux].into_iter().chain(initrd.iter().map(String::as_str)).map(|p| self.seen_by_grub(p)).collect();
+        let (mut parts, mut key) = (BTreeMap::new(), vec![]);
+        for f in &from {
+            key.push(self.trusted(f, &mut parts)?);
         }
+        let options = quiet_console(options);
+        let key = mark(&format!("{key:?}{options}{stub}"));
+        let seen = format!("{}/{}.efi", self.grub_images(), &key[..32]);
+        let file = self.seen_by_grub(&seen);
+        let signature = with(&file, ".sig");
+        let names = [&file, &signature].map(|p| p.to_string_lossy().into_owned());
+        let same = |p: &String| self.files.get(p).is_some_and(|h| b2(Path::new(p)).ok().as_ref() == Some(h));
+        if fresh.contains_key(&names[0]) {
+            return Ok(seen);
+        }
+        if !names.iter().all(same) {
+            let at = self.seen_by_grub("/");
+            if copies::free(&at) < size(&from) + SPARE {
+                return Err(no_room());
+            }
+            self.assemble(&file, &from, &options)?;
+            let next = with(&file, ".sig.nuevo");
+            self.gpg(&["--digest-algo", "SHA256", "--output", &next.to_string_lossy(), "--detach-sign", &names[0]])?;
+            fs::rename(&next, &signature).map_err(|e| fail(&signature, e))?;
+        }
+        fresh.extend(parts);
+        for n in names {
+            let hash = b2(Path::new(&n))?;
+            fresh.insert(n, hash);
+        }
+        Ok(seen)
     }
 
     fn gpg(&self, args: &[&str]) -> Res<String> {
@@ -581,52 +632,37 @@ impl Chain {
 
     fn grub(&mut self, fresh: &mut BTreeMap<String, String>) -> Res<Vec<PathBuf>> {
         let folder = if copies::separate_boot() { PathBuf::from("/boot/grub") } else { self.system.join("boot/grub") };
-        let menu = grub_sealed(&text(&folder.join("grub.cfg"))?);
-        let more = grub_sealed(&fs::read_to_string(folder.join("liminal-copias.cfg")).unwrap_or_default());
-        let (first, all) = grub_kernels(&menu, &more);
-        let mut main = vec![];
-        for path in all {
-            let file = self.seen_by_grub(&path);
-            let needed = first.contains(&path);
-            let hash = match self.trusted(&file, fresh) {
-                Ok(h) => h,
-                Err(e) => {
-                    eprintln!("{e}");
-                    fresh.remove(&*file.to_string_lossy());
-                    gone(&with(&file, ".sig"));
-                    continue;
-                }
-            };
-            let signature = with(&file, ".sig");
-            let name = signature.to_string_lossy().into_owned();
-            let right = self.made.get(&name) == Some(&hash)
-                && self.files.get(&name).is_some_and(|h| b2(&signature).ok().as_ref() == Some(h));
-            if !right {
-                let next = with(&file, ".sig.nuevo");
-                self.gpg(&[
-                    "--digest-algo",
-                    "SHA256",
-                    "--output",
-                    &next.to_string_lossy(),
-                    "--detach-sign",
-                    &file.to_string_lossy(),
-                ])?;
-                fs::rename(&next, &signature).map_err(|e| fail(&signature, e))?;
-                self.made.insert(name.clone(), hash);
-            }
-            fresh.insert(name.clone(), b2(&signature)?);
-            if needed {
-                main.extend([file, signature]);
+        let more = fs::read_to_string(folder.join("liminal-copias.cfg")).unwrap_or_default();
+        let menu = grub_joined(&text(&folder.join("grub.cfg"))?, &more);
+        let stub = b2(Path::new(STUB))?;
+        let mut problem = None;
+        let mut image = |linux: &str, initrd: &[String], options: &str| {
+            let made = self.grub_image(linux, initrd, options, &stub, fresh);
+            made.inspect_err(|e| {
+                eprintln!("{e}");
+                problem.get_or_insert_with(|| e.clone());
+            })
+            .ok()
+        };
+        let (menu, made) = grub_sealed(&menu, &mut image);
+        let rescue = more.lines().any(|l| l.starts_with("set default="));
+        let main = made.iter().find(|(header, _)| !rescue || header.contains(RESCUE)).map(|(_, path)| self.seen_by_grub(path));
+        let Some(main) = main else { return Err(problem.unwrap_or_else(|| "grub.cfg".into())) };
+        run("sync", &["-f", &self.seen_by_grub("/").to_string_lossy()])?;
+        self.grub_loader(&menu, &folder, fresh)?;
+        // Only now nobody names the others.
+        let images = self.seen_by_grub(self.grub_images());
+        for f in fs::read_dir(images).into_iter().flatten().flatten().map(|f| f.path()) {
+            if !fresh.contains_key(&*f.to_string_lossy()) {
+                gone(&f);
             }
         }
-        self.made.retain(|p, _| !p.ends_with(".sig") || fresh.contains_key(p));
-        self.grub_loader(&menu, &more, &folder, fresh)?;
-        Ok(main)
+        Ok(vec![with(&main, ".sig"), main])
     }
 
-    fn grub_loader(&mut self, menu: &str, more: &str, folder: &Path, fresh: &mut BTreeMap<String, String>) -> Res {
+    fn grub_loader(&mut self, menu: &str, folder: &Path, fresh: &mut BTreeMap<String, String>) -> Res {
         let (app, name) = (self.app(), self.word("app").to_owned());
-        let mut key = format!("{menu}\0{more}");
+        let mut key = menu.to_owned();
         for f in ["kernel.img", "normal.mod", "moddep.lst"] {
             key += &b2(&Path::new(GRUB_FILES).join(f))?;
         }
@@ -644,26 +680,16 @@ impl Chain {
             let work = self.dir.join("grub");
             gone(&work);
             menu::put(&work.join("grub.cfg"), menu)?;
-            menu::put(&work.join("liminal-copias.cfg"), more)?;
             let out = work.join("grubx64.efi").to_string_lossy().into_owned();
             let public = self.dir.join("grub.pub").to_string_lossy().into_owned();
-            let mut args: Vec<String> = [
-                "-O",
-                "x86_64-efi",
-                "-d",
-                GRUB_FILES,
-                "--disable-shim-lock",
-                "--compress=xz",
-                "--locales=",
-                "--themes=",
-                "--fonts=unicode",
-            ]
-            .map(str::to_owned)
-            .to_vec();
+            let fixed =
+                ["-O", "x86_64-efi", "-d", GRUB_FILES, "--disable-shim-lock", "--compress=xz", "--themes=", "--fonts=unicode"];
+            let mut args: Vec<String> = fixed.map(str::to_owned).to_vec();
+            let language = menu.lines().find_map(|l| l.trim().strip_prefix("set lang=")).unwrap_or_default();
+            let there = Path::new("/usr/share/locale").join(language).join("LC_MESSAGES/grub.mo").is_file();
+            args.push(format!("--locales={}", if there { language } else { "" }));
             args.extend([format!("--pubkey={public}"), format!("--modules={GRUB_FIRST}"), "-o".into(), out.clone()]);
-            for f in ["grub.cfg", "liminal-copias.cfg"] {
-                args.push(format!("boot/grub/{f}={}", work.join(f).display()));
-            }
+            args.push(format!("boot/grub/grub.cfg={}", work.join("grub.cfg").display()));
             for f in &look {
                 let base = f.file_name().unwrap_or_default().to_string_lossy();
                 args.push(format!("boot/grub/themes/liminal/{base}={}", f.display()));
@@ -671,6 +697,7 @@ impl Chain {
             run("grub-mkstandalone", &args.iter().map(String::as_str).collect::<Vec<_>>())?;
             self.sign(Path::new(&out))?;
             copies::replace(Path::new(&out), &app)?;
+            run("sync", &["-f", &app.to_string_lossy()])?;
             gone(&work);
             self.made.insert(name.clone(), key);
         }
@@ -685,6 +712,24 @@ impl Chain {
         fresh.insert(name, b2(&app)?);
         Ok(())
     }
+}
+
+/// How `menu` calls the entry that starts by itself after a cut.
+const RESCUE: &str = "liminal-rescate";
+
+fn size(files: &[PathBuf]) -> u64 {
+    files.iter().filter_map(|f| fs::metadata(f).ok()).map(|m| m.len()).sum()
+}
+
+fn no_room() -> String {
+    format!("/boot: {}", say("no queda sitio para el núcleo firmado", "there is no room for the signed kernel"))
+}
+
+/// The loader of systemd adds the serial ports that it finds, and with them the password of the disk is asked for in a text
+/// console. Not if some console is already chosen.
+fn quiet_console(options: &str) -> String {
+    let console = if options.contains("console=") { "" } else { " console=tty0" };
+    format!("{}{console}", options.trim())
 }
 
 /// What a hook calls to sign everything again.
@@ -753,44 +798,93 @@ fn limine_main(source: &str) -> Vec<String> {
     entry.filter_map(limine_file).map(|(_, p)| p.to_owned()).collect()
 }
 
-/// Nobody can change the menu while it is shown, nor open its console: with it, signatures would stop being looked at.
-fn grub_sealed(menu: &str) -> String {
-    let entry = |l: &str| {
-        let start = l.trim_start();
-        let opens = ["menuentry ", "submenu "].iter().any(|w| start.starts_with(w)) && l.trim_end().ends_with('{');
-        if opens && !l.contains("--unrestricted") {
-            return format!("{} --unrestricted {{\n", l.trim_end().trim_end_matches('{').trim_end());
+/// The list of copies, inside the menu that asks for it.
+fn grub_joined(menu: &str, more: &str) -> String {
+    let mut out = String::new();
+    let mut lines = menu.lines();
+    while let Some(l) = lines.next() {
+        if l.trim_start().starts_with("if ") && l.contains("/liminal-copias.cfg") {
+            lines.by_ref().find(|l| l.trim() == "fi");
+            out += more;
+        } else {
+            out += l;
         }
-        // The theme goes inside the signed file.
-        match (l.find("($root)"), l.find("/grub/themes/")) {
-            (Some(a), Some(b)) if a < b => format!("{}(memdisk)/boot{}\n", &l[..a], &l[b..]),
-            _ => format!("{l}\n"),
-        }
-    };
-    let body: String = menu.lines().map(entry).collect();
-    // A user that does not exist: no password is good.
-    if body.is_empty() { body } else { format!("set superusers=\"liminal\"\nexport superusers\n{body}") }
+        out.push('\n');
+    }
+    out
 }
 
-/// The files that the entries name: those of the one that starts by itself, and all of them.
-fn grub_kernels(menu: &str, more: &str) -> (Vec<String>, Vec<String>) {
-    let named = |l: &str| -> Vec<String> {
-        let mut words = l.split_whitespace();
-        match words.next() {
-            Some("linux") => words.take(1).map(str::to_owned).collect(),
-            Some("initrd") => words.map(str::to_owned).collect(),
-            _ => vec![],
+/// From a kernel, its images and its options, the signed file as GRUB sees it.
+type Joiner<'a> = &'a mut dyn FnMut(&str, &[String], &str) -> Option<String>;
+
+/// Nobody can change the menu while it is shown, nor open its console: with it, signatures would stop being looked at.
+/// Each kernel becomes the signed file that `image` answers, and an entry without it does not go in the menu, nor those of other
+/// systems, whose programs GRUB would not accept. Also returns the entries with their file.
+fn grub_sealed(menu: &str, image: Joiner) -> (String, Vec<(String, String)>) {
+    /// Something between braces, that is dropped whole if it is an entry that starts nothing.
+    #[derive(Default)]
+    struct Block {
+        header: String,
+        text: String,
+        linux: Option<(String, String)>,
+        initrd: Vec<String>,
+        foreign: bool,
+        entries: usize,
+    }
+    let (mut stack, mut made) = (vec![Block::default()], vec![]);
+    for l in menu.lines() {
+        let start = l.trim_start();
+        let depth = stack.len();
+        let Some(top) = stack.last_mut() else { break };
+        if depth > 1 && l.trim() == "}" {
+            let Some(b) = stack.pop() else { break };
+            let mut whole = format!("{}\n{}", b.header, b.text);
+            let mut good = !b.foreign;
+            let entry = b.header.trim_start().starts_with("menuentry ");
+            if let Some((linux, options)) = b.linux.filter(|_| entry) {
+                match image(&linux, &b.initrd, &options) {
+                    Some(path) => {
+                        whole += &format!("    chainloader {path}\n");
+                        made.push((b.header.clone(), path));
+                    }
+                    None => good = false,
+                }
+            }
+            good &= entry || b.entries > 0 || !b.header.trim_start().starts_with("submenu ");
+            if let Some(parent) = stack.last_mut().filter(|_| good) {
+                parent.text += &format!("{whole}{l}\n");
+                parent.entries += 1;
+            }
+            continue;
         }
-    };
-    let first = |t: &str| -> Vec<String> {
-        let entry = t.lines().skip_while(|l| !l.trim_start().starts_with("menuentry ")).take_while(|l| l.trim() != "}");
-        entry.flat_map(named).collect()
-    };
-    let rescue = more.lines().any(|l| l.starts_with("set default="));
-    let mut all: Vec<String> = menu.lines().chain(more.lines()).flat_map(named).collect();
-    let mut seen = HashSet::new();
-    all.retain(|p| seen.insert(p.clone()));
-    (first(if rescue { more } else { menu }), all)
+        if l.trim_end().ends_with('{') {
+            let opens = ["menuentry ", "submenu "].iter().any(|w| start.starts_with(w)) && !l.contains("--unrestricted");
+            let header =
+                if opens { format!("{} --unrestricted {{", l.trim_end().trim_end_matches('{').trim_end()) } else { l.to_owned() };
+            stack.push(Block { header, ..Block::default() });
+            continue;
+        }
+        let (word, rest) = start.split_once(char::is_whitespace).unwrap_or((start, ""));
+        match word {
+            "linux" if depth > 1 => {
+                let (path, options) = rest.trim().split_once(char::is_whitespace).unwrap_or((rest.trim(), ""));
+                top.linux = Some((path.to_owned(), options.split_whitespace().collect::<Vec<_>>().join(" ")));
+            }
+            "initrd" if depth > 1 => top.initrd = rest.split_whitespace().map(str::to_owned).collect(),
+            _ => {
+                top.foreign |= depth > 1 && word == "chainloader";
+                // The theme goes inside the signed file.
+                match (l.find("($root)"), l.find("/grub/themes/")) {
+                    (Some(a), Some(b)) if a < b => top.text += &format!("{}(memdisk)/boot{}\n", &l[..a], &l[b..]),
+                    _ => top.text += &format!("{l}\n"),
+                }
+            }
+        }
+    }
+    let body: String =
+        stack.into_iter().map(|b| if b.header.is_empty() { b.text } else { format!("{}\n{}", b.header, b.text) }).collect();
+    // A user that does not exist: no password is good.
+    (format!("set superusers=\"liminal\"\nexport superusers\n{body}"), made)
 }
 
 /// The same hook with another order.
@@ -1153,6 +1247,7 @@ fn undo() -> Res {
         }
         _ => {
             let hook = get("hook");
+            let images = Chain::open()?.map(|c| (c.seen_by_grub(c.grub_images()), c));
             write(&Path::new("/").join(HOOKS).join(GRUB_HOOK), hook)?;
             let order = hook.lines().find_map(|l| l.strip_prefix("Exec = ")).unwrap_or_default();
             let words: Vec<&str> = order.split_whitespace().collect();
@@ -1165,6 +1260,10 @@ fn undo() -> Res {
             let made = Path::new(own).join("EFI/liminal/grubx64.efi");
             if made != app {
                 copies::replace(&made, app)?;
+            }
+            settle()?;
+            if let Some((dir, _disk)) = images {
+                gone(&dir);
             }
         }
     }
@@ -1249,20 +1348,27 @@ mod tests {
 
     #[test]
     fn the_menu_of_grub() {
-        let menu = "loadfont ($root)/grub/themes/liminal/a.pf2\nset theme=($root)/@/boot/grub/themes/liminal/theme.txt\nmenuentry 'Liminal OS' --class x $menuentry_id_option 'y' {\n\tlinux\t/vmlinuz-linux root=x\n\tinitrd\t/amd-ucode.img /initramfs-linux.img\n}\nsubmenu \"Mas\" {\n menuentry \"b\" {\n  linux /b/vmlinuz-linux rw\n  initrd /b/initramfs-linux.img\n }\n}\n";
-        let new = grub_sealed(menu);
+        let menu = "loadfont ($root)/grub/themes/liminal/a.pf2\nset theme=($root)/@/boot/grub/themes/liminal/theme.txt\nfunction f {\n  true\n}\nmenuentry 'Liminal OS' --class x $menuentry_id_option 'y' {\n\tinsmod fat\n\tlinux\t/vmlinuz-linux root=x  rw\n\tinitrd\t/amd-ucode.img /initramfs-linux.img\n}\nsubmenu \"Mas\" {\n menuentry \"b\" {\n  linux /b/vmlinuz-linux rw\n }\n}\nmenuentry \"Windows\" {\n  chainloader /EFI/x.efi\n}\nif [ -f ${config_directory}/liminal-copias.cfg ]; then\n  source ${config_directory}/liminal-copias.cfg\nfi\n# fin\n";
+        let more = "menuentry \"r\" --id liminal-rescate {\n    linux /r/vmlinuz-linux x\n    initrd /r/i.img\n}\nset default=liminal-rescate\n";
+        let whole = grub_joined(menu, more);
+        assert!(!whole.contains("source") && whole.contains("set default=liminal-rescate\n\n# fin\n"), "{whole}");
+        let mut asked = vec![];
+        let mut image = |l: &str, i: &[String], o: &str| {
+            asked.push(format!("{l} {i:?} {o}"));
+            (!l.starts_with("/b/")).then(|| format!("/s{l}.efi"))
+        };
+        let (new, made) = grub_sealed(&whole, &mut image);
+        assert_eq!(asked[0], "/vmlinuz-linux [\"/amd-ucode.img\", \"/initramfs-linux.img\"] root=x rw");
         assert!(new.starts_with("set superusers=\"liminal\"\n"));
         assert!(new.contains(
             "loadfont (memdisk)/boot/grub/themes/liminal/a.pf2\nset theme=(memdisk)/boot/grub/themes/liminal/theme.txt\n"
         ));
-        assert!(new.contains("menuentry 'Liminal OS' --class x $menuentry_id_option 'y' --unrestricted {\n"));
-        assert!(new.contains("submenu \"Mas\" --unrestricted {\n menuentry \"b\" --unrestricted {\n"), "{new}");
-        assert_eq!(grub_sealed(""), "");
-        let (first, all) = grub_kernels(menu, "");
-        assert_eq!(first, ["/vmlinuz-linux", "/amd-ucode.img", "/initramfs-linux.img"]);
-        assert_eq!(all.len(), 5);
-        let rescue = "menuentry \"r\" --id liminal-rescate {\n    linux /r/vmlinuz-linux x\n    initrd /r/i.img\n}\nset default=liminal-rescate\n";
-        assert_eq!(grub_kernels(menu, rescue).0, ["/r/vmlinuz-linux", "/r/i.img"]);
+        assert!(new.contains("function f {\n  true\n}\n"));
+        let entry = "menuentry 'Liminal OS' --class x $menuentry_id_option 'y' --unrestricted {\n\tinsmod fat\n    chainloader /s/vmlinuz-linux.efi\n}\n";
+        assert!(new.contains(entry), "{new}");
+        assert!(!new.contains("submenu") && !new.contains("Windows") && !new.contains("initrd"), "{new}");
+        assert_eq!((made.len(), made[1].1.as_str(), made[1].0.contains(RESCUE)), (2, "/s/r/vmlinuz-linux.efi", true));
+        assert_eq!((quiet_console(" a b "), quiet_console("console=ttyS0")), ("a b console=tty0".into(), "console=ttyS0".into()));
     }
 
     #[test]
