@@ -230,7 +230,7 @@ ApplicationWindow {
                                 active: Config.ready && root.page === "installed"
                                 visible: !root.searching && root.program === null
                                 sourceComponent: InstalledPage {
-                                    onOpened: program => find.ask(["liminal", "apps", "show", "--id", program.id, "--", program.package], undefined, p => root.show(p))
+                                    onOpened: program => find.ask(["liminal", "apps", "show", ...Programs.from(program), "--id", program.id, "--", program.package], undefined, p => root.show(p))
                                     onRemoveAsked: program => removeDialog.ask(program)
                                 }
                             }
@@ -264,9 +264,10 @@ ApplicationWindow {
                                 sourceComponent: ProgramPage {
                                     program: root.program
                                     onBack: root.program = null
+                                    onOtherAsked: program => root.show(program)
                                     onInstallAsked: program => {
                                         jobBar.program = program;
-                                        installDialog.ask([program.package]);
+                                        installDialog.ask(program);
                                     }
                                     onRemoveAsked: program => removeDialog.ask(program)
                                 }

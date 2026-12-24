@@ -12,11 +12,12 @@ Button {
     required property var program
     /** In a grid, the one that the arrow keys have reached. */
     property bool current: false
+    readonly property bool flathub: root.program.repo === "flathub"
 
     implicitHeight: 84
     padding: 14
     Accessible.name: root.program.name
-    Accessible.description: root.program.summary
+    Accessible.description: root.flathub ? `Flathub. ${root.program.summary}` : root.program.summary
     Keys.onReturnPressed: root.click()
     Keys.onEnterPressed: root.click()
     HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -44,13 +45,22 @@ Button {
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 1
-            StyledText {
-                Layout.fillWidth: true
-                text: root.program.name
-                textFormat: Text.PlainText
-                font.weight: Font.DemiBold
-                color: Appearance.colors.colOnSurface
-                elide: Text.ElideRight
+            RowLayout {
+                spacing: 8
+                StyledText {
+                    Layout.fillWidth: true
+                    text: root.program.name
+                    textFormat: Text.PlainText
+                    font.weight: Font.DemiBold
+                    color: Appearance.colors.colOnSurface
+                    elide: Text.ElideRight
+                }
+                StyledText { // The rest are from the system
+                    visible: root.flathub
+                    text: "Flathub"
+                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    color: Appearance.colors.colOnSurfaceVariant
+                }
             }
             StyledText {
                 Layout.fillWidth: true

@@ -14,7 +14,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        visible: image.status !== Image.Ready && image.status !== Image.Loading
+        visible: image.status !== Image.Ready && (image.status !== Image.Loading || root.icon.startsWith("https://"))
         radius: root.size * 0.26
         color: Appearance.colors.colSecondaryContainer
         StyledText {
@@ -37,7 +37,7 @@ Item {
         id: image
         anchors.fill: parent
         asynchronous: true
-        source: root.icon.length > 0 ? `file://${encodeURI(root.icon)}` : ""
+        source: root.icon.startsWith("https://") ? root.icon : root.icon.length > 0 ? `file://${encodeURI(root.icon)}` : ""
         sourceSize: Qt.size(root.size * 2, root.size * 2)
         fillMode: Image.PreserveAspectFit
         mipmap: true

@@ -173,7 +173,9 @@ fn usage() -> Res<i32> {
     let mut count = Count { seen: HashSet::new() };
     let xdg = |n: &str| output("xdg-user-dir", &[n]).map(PathBuf::from).filter(|p| *p != home() && p.is_dir());
     let mut parts = vec![];
-    let mut skip: Vec<PathBuf> = vec![cache(), trash()];
+    // The programs of Flathub, that are kept there.
+    let programs = crate::commands::apps::flatpak::folder();
+    let mut skip: Vec<PathBuf> = vec![cache(), trash(), programs.clone()];
     let mut own = vec![];
     for (name, dir) in [
         ("documents", "DOCUMENTS"),
@@ -198,7 +200,7 @@ fn usage() -> Res<i32> {
     parts.push(json!({"name": "cache", "size": caches, "path": cache()}));
     parts.push(json!({"name": "trash", "size": trashed, "path": trash()}));
     let apps = ["/usr", "/opt"].iter().map(|d| count.add(Path::new(d), &[])).sum::<u64>();
-    let flatpak = count.add(Path::new("/var/lib/flatpak"), &[]);
+    let flatpak = count.add(Path::new("/var/lib/flatpak"), &[]) + count.add(&programs, &[]);
     parts.push(json!({"name": "apps", "size": apps + flatpak}));
     let packages = count.add(Path::new(PACKAGES), &[]);
     parts.push(json!({"name": "packages", "size": packages}));

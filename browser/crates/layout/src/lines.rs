@@ -760,9 +760,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, l: Lines) -> LinesOut {
             if free == (left, right) {
                 let of = |first| if first { indent } else { rest };
                 let (n, room) = breaker.balanced(at, l.width, of);
-                let left = clamp.map_or(usize::MAX, |c| {
-                    c.most.saturating_sub(c.lines.get())
-                });
+                let left = clamp.map_or(usize::MAX, |c| c.most.saturating_sub(c.lines.get()));
                 if n <= left {
                     narrow = room;
                 }

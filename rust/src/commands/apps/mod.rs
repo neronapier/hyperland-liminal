@@ -2,6 +2,7 @@
 //! What the window reads and the format of the events is explained in the README.
 mod catalog;
 pub mod copies;
+pub mod flatpak;
 mod kernel;
 pub mod menu;
 mod pacman;
@@ -14,7 +15,7 @@ use crate::{
     util::*,
 };
 use catalog::{CATEGORIES, Catalog, Entry};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -34,7 +35,10 @@ const INSTALL: &[Opt] = &[
     flag(&["--update"], "actualiza también el sistema, si lo instalado es antiguo"),
     flag(&["--multilib"], "activa antes el repositorio de 32 bits (Steam); incluye --update"),
     flag(&["--no-copy"], "sin copia para volver atrás"),
+    FLATHUB,
 ];
+const FLATHUB: Opt = flag(&["--flathub"], "es un programa de Flathub, con su identificador; no pide permiso");
+const REMOVE: &[Opt] = &[flag(&["--no-copy"], "sin copia para volver atrás"), FLATHUB];
 const UPDATE: &[Opt] = &[flag(&["--no-copy"], "sin copia para volver atrás")];
 
 pub const COMMANDS: &[Command] = &[
@@ -77,8 +81,25 @@ pub const COMMANDS: &[Command] = &[
         name: "apps show",
         args: "<paquete>",
         about: "Ficha de un programa, en JSON",
-        options: &[LANG, opt(&["--id"], "<id>", "cuál, si el paquete trae varios")],
-        run: |a| show(&a.rest[0], a.value("--id"), &lang(&a)),
+        options: &[LANG, opt(&["--id"], "<id>", "cuál, si el paquete trae varios"), FLATHUB],
+        run: |a| {
+            if a.flag("--flathub") { show_flathub(&a.rest[0], &lang(&a)) } else { show(&a.rest[0], a.value("--id"), &lang(&a)) }
+        },
+        ..Command::BASE
+    },
+    Command {
+        name: "apps flathub",
+        about: "Descarga la lista de programas de Flathub, para buscar también en ella",
+        options: &[LANG],
+        run: |a| flatpak::fetch(&lang(&a)),
+        ..Command::BASE
+    },
+    Command {
+        name: "apps access",
+        args: "<id>",
+        about: "Permisos amplios y tamaño de un programa de Flathub, en JSON",
+        needs: &["flatpak"],
+        run: |a| flatpak::details(&a.rest[0]),
         ..Command::BASE
     },
     Command {
@@ -100,7 +121,8 @@ pub const COMMANDS: &[Command] = &[
         name: "apps plan",
         args: "<install|remove> <paquete...>",
         about: "Qué cambiaría al instalar o quitar, en JSON",
-        run: |a| plan(&a.rest[0], &a.rest[1..]),
+        options: &[FLATHUB],
+        run: |a| if a.flag("--flathub") { plan_flathub(&a.rest[1..]) } else { plan(&a.rest[0], &a.rest[1..]) },
         ..Command::BASE
     },
     Command {
@@ -122,7 +144,7 @@ pub const COMMANDS: &[Command] = &[
         name: "apps remove",
         args: "<paquete...>",
         about: "Quita programas y lo que solo usaban ellos",
-        options: UPDATE,
+        options: REMOVE,
         run: |a| change("remove-packages", &a),
         ..Command::BASE
     },
@@ -154,11 +176,16 @@ pub const COMMANDS: &[Command] = &[
         run: |a| change("forget-copy", &a),
         ..Command::BASE
     },
-    Command { name: "apps watch", about: "Sigue la operación en marcha", run: |_| follow(), ..Command::BASE },
+    Command {
+        name: "apps watch",
+        about: "Sigue la operación en marcha",
+        run: |_| if flatpak::busy() { follow(&FLATHUB_WORK, None) } else { follow(&SYSTEM_WORK, None) },
+        ..Command::BASE
+    },
     Command {
         name: "apps cancel",
         about: "Cancela la operación en marcha, si aún está descargando",
-        run: |_| send("cancel"),
+        run: |_| if flatpak::busy() { flatpak::cancel().map(|()| 0) } else { send("cancel") },
         ..Command::BASE
     },
     Command {
@@ -185,6 +212,14 @@ pub const COMMANDS: &[Command] = &[
         ..Command::BASE
     },
     Command {
+        name: "flathub-work",
+        args: "<install|remove|update> [id...]",
+        about: "Hace el trabajo con los programas de Flathub (lo hace un servicio del usuario)",
+        needs: &["flatpak"],
+        run: |a| flatpak::work(&a.rest[0], &a.rest[1..]),
+        ..Command::BASE
+    },
+    Command {
         name: "root-copies",
         about: "Pone al día la lista de copias (lo hace un servicio)",
         run: |_| root::refresh(),
@@ -192,7 +227,7 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         name: "root-kernel",
-        args: "<packages|begin|end|modules|prove|menu|loader> [de] [a]",
+        args: "<packages|begin|end|modules|graphics|prove|menu|loader> [de] [a]",
         about: "Conserva el núcleo anterior mientras cambia (lo hacen pacman y un servicio)",
         run: |a| kernel::command(&a),
         ..Command::BASE
@@ -222,13 +257,27 @@ fn print(v: &Value) -> Res<i32> {
     Ok(0)
 }
 
+/// Of both places. An identifier of Flathub is never the name of a package.
+fn versions() -> HashMap<String, String> {
+    pacman::versions().into_iter().chain(flatpak::versions()).collect()
+}
+
 fn list(entries: &[&Entry]) -> Vec<Value> {
-    let versions = pacman::versions();
+    let versions = versions();
     entries.iter().map(|e| e.json(&versions)).collect()
 }
 
-fn explore(lang: &str) -> Res<i32> {
+/// With the programs of Flathub, if their list is here.
+fn both(lang: &str) -> Res<Catalog> {
     let c = Catalog::open(lang)?;
+    Ok(match Catalog::flathub(lang) {
+        Some(more) => c.with(more, &versions()),
+        None => c,
+    })
+}
+
+fn explore(lang: &str) -> Res<i32> {
+    let c = both(lang)?;
     let count = |k: &str| c.entries.iter().filter(|e| e.category == k).count();
     let categories: Vec<Value> =
         CATEGORIES.iter().map(|k| json!({ "key": k, "count": count(k) })).filter(|v| v["count"] != 0).collect();
@@ -236,9 +285,10 @@ fn explore(lang: &str) -> Res<i32> {
 }
 
 fn search(text: &str, category: Option<&str>, limit: usize, lang: &str) -> Res<i32> {
-    let c = Catalog::open(lang)?;
+    let c = both(lang)?;
     let found = category.map_or_else(|| c.search(text, limit), |k| c.in_category(k));
-    print(&json!({ "text": text, "items": list(&found) }))
+    // `flathub`: whether its programs are here too.
+    print(&json!({ "text": text, "items": list(&found), "flathub": flatpak::list_there(), "flatpak": flatpak::there() }))
 }
 
 fn show(package: &str, id: Option<&str>, lang: &str) -> Res<i32> {
@@ -265,7 +315,38 @@ fn show(package: &str, id: Option<&str>, lang: &str) -> Res<i32> {
     // The same package may bring several programs: installing or removing one does it with all of them.
     let same = c.entries.iter().filter(|e| e.package == package && e.id != entry.id && !e.id.is_empty());
     v["with"] = same.map(|e| e.name.clone()).collect();
+    if !entry.id.is_empty() {
+        v["other"] = Catalog::flathub(lang).and_then(|h| h.twin(entry).map(|e| e.json(&flatpak::versions()))).into();
+    }
     print(&v)
+}
+
+fn show_flathub(id: &str, lang: &str) -> Res<i32> {
+    let installed = flatpak::installed();
+    let hub = Catalog::flathub(lang);
+    let Some((hub, entry)) = hub.as_ref().and_then(|h| Some((h, h.entries.iter().find(|e| e.id == id)?))) else {
+        // Installed from another place, or without the list.
+        let p = installed.iter().find(|p| p.id == id).ok_or_else(|| format!("no existe el programa {id}"))?;
+        return print(&flathub_basic(p));
+    };
+    let mut v = entry.json(&installed.iter().map(|p| (p.id.clone(), p.version.clone())).collect());
+    if let (Some(v), Value::Object(more)) = (v.as_object_mut(), hub.details(id)) {
+        v.extend(more);
+    }
+    v["other"] = Catalog::open(lang)?.twin(entry).map(|e| e.json(&pacman::versions())).into();
+    print(&v)
+}
+
+fn flathub_basic(p: &flatpak::Program) -> Value {
+    json!({
+        "package": p.id, "id": p.id, "name": p.name, "summary": "", "icon": "", "repo": flatpak::REPO, "version": p.version,
+        "installed": p.version, "download": 0, "size": p.size, "desktop": format!("{}.desktop", p.id),
+    })
+}
+
+fn plan_flathub(ids: &[String]) -> Res<i32> {
+    let size: u64 = flatpak::installed().iter().filter(|p| ids.contains(&p.id)).map(|p| p.size).sum();
+    print(&json!({ "removed": ids, "size": size, "vital": null }))
 }
 
 fn installed(all: bool, lang: &str) -> Res<i32> {
@@ -282,6 +363,15 @@ fn installed(all: bool, lang: &str) -> Res<i32> {
             "summary": entry.map_or(&p.summary, |e| &e.summary), "icon": entry.map_or("", |e| &e.icon),
             "installed": p.version, "size": p.size, "explicit": p.explicit, "vital": root::vital(&p.name), "required": p.required.len(),
         }));
+    }
+    let programs = flatpak::installed();
+    let hub = if programs.is_empty() { None } else { Catalog::flathub(lang) };
+    for p in &programs {
+        let mut v = flathub_basic(p);
+        if let Some(e) = hub.as_ref().and_then(|h| h.entries.iter().find(|e| e.id == p.id)) {
+            (v["name"], v["summary"], v["icon"]) = (e.name.clone().into(), e.summary.clone().into(), e.icon.clone().into());
+        }
+        items.push(v);
     }
     items.sort_by_cached_key(|i| catalog::plain(i["name"].as_str().unwrap_or_default()));
     print(&json!({ "items": items }))
@@ -312,10 +402,23 @@ fn updates(cached: bool, lang: &str) -> Res<i32> {
             "download": t.download, "size": size, "repo": t.repo,
         }));
     }
+    // Without connection, or if its server fails, the rest is not less true.
+    let programs = flatpak::updates(cached || !error.is_empty()).or_else(|_| flatpak::updates(true)).unwrap_or_default();
+    let hub = if programs.is_empty() { None } else { Catalog::flathub(lang) };
+    let had = flatpak::versions();
+    for p in &programs {
+        let e = hub.as_ref().and_then(|h| h.entries.iter().find(|e| e.id == p.id));
+        download += p.download;
+        items.push(json!({
+            "package": p.id, "name": e.map_or(&p.name, |e| &e.name), "summary": e.map_or("", |e| &e.summary), "icon": e.map_or("", |e| &e.icon),
+            "id": if p.program { &p.id } else { "" }, "old": had.get(&p.id), "new": if p.version.is_empty() { e.map_or("", |e| &e.version) } else { &p.version }, "download": p.download, "size": 0,
+            "repo": flatpak::REPO,
+        }));
+    }
     items.sort_by_cached_key(|i| (i["id"] == "", catalog::plain(i["name"].as_str().unwrap_or_default())));
     let names: Vec<String> = targets.into_iter().map(|t| t.name).collect();
     print(&json!({
-        "items": items, "count": names.len(), "download": download, "change": change, "reboot": root::reboot(&names),
+        "items": items, "count": names.len() + programs.len(), "system": names.len(), "download": download, "change": change, "reboot": root::reboot(&names),
         "age": pacman::age(), "error": error, "ours": pacman::ours(),
     }))
 }
@@ -371,7 +474,7 @@ fn status() -> Res<i32> {
     let known: Value =
         fs::read(Path::new(RUN).join("copies.json")).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
     let list = |v: &str| fs::read_to_string(Path::new(RUN).join(v)).unwrap_or_default();
-    let busy = root::busy();
+    let (busy, flathub) = (root::busy(), flatpak::busy());
     // What pacman has left next to a file that someone had changed.
     let mut pacnew = vec![];
     leftovers(Path::new("/etc"), &mut pacnew);
@@ -379,7 +482,7 @@ fn status() -> Res<i32> {
         "supported": place.is_ok(), "filesystem": place.err().unwrap_or_else(|| "btrfs".into()),
         "copies": known["copies"].as_array().cloned().unwrap_or_default(), "session": super::install::outdated(), "limit": known["limit"].as_u64().unwrap_or(0),
         "elsewhere": copies::elsewhere().unwrap_or_default(), "running": copies::running().unwrap_or_default(),
-        "busy": busy, "mine": fs::File::open(root::events_file()).is_ok(), "pending": if busy { None } else { root::pending().or_else(|| known.get("cut").filter(|c| c.is_object()).cloned()) },
+        "busy": busy || flathub, "mine": flathub || fs::File::open(root::events_file()).is_ok(), "pending": if busy { None } else { root::pending().or_else(|| known.get("cut").filter(|c| c.is_object()).cloned()) },
         "reboot": list("reboot").split_whitespace().collect::<Vec<_>>(), "pacnew": pacnew,
         "firmware": super::system::firmware::known(),
     }))
@@ -413,6 +516,17 @@ fn say_error(code: &str, text: &str) -> Res<i32> {
 
 /// Asks for permission, starts the operation and tells how it goes until it ends.
 fn change(command: &'static str, a: &crate::cli::Args) -> Res<i32> {
+    if flatpak::busy() {
+        return say_error("running", "ya hay otra operación en marcha");
+    }
+    if a.has("--flathub") && a.flag("--flathub") {
+        return flathub(if command == "remove-packages" { "remove" } else { "install" }, &a.rest, None);
+    }
+    // Those of Flathub go after the system, and do not need permission.
+    let more = command == "update-system" && flatpak::updates(true).is_ok_and(|u| !u.is_empty());
+    if more && pacman::age().is_some() && pacman::targets(&pacman::database(), "-Su", &[]).is_ok_and(|t| t.is_empty()) {
+        return flathub("update", &[], None);
+    }
     // The same checks as with permissions, before asking for the password in vain.
     let bad = |p: &&String| !pacman::valid(p);
     if let Some(p) = a.rest.iter().find(bad) {
@@ -440,7 +554,14 @@ fn change(command: &'static str, a: &crate::cli::Args) -> Res<i32> {
     // Without a limit: it waits for the password.
     let done = c.output().map_err(|e| format!("pkexec: {e}"))?;
     match done.status.code() {
-        Some(0) => follow(),
+        Some(0) if more => {
+            let mut done = Value::Null;
+            match follow(&SYSTEM_WORK, Some(&mut done))? {
+                0 if done["done"] == true => flathub("update", &[], Some(done)),
+                code => Ok(code),
+            }
+        }
+        Some(0) => follow(&SYSTEM_WORK, None),
         Some(RUNNING) => say_error("running", "ya hay otra operación en marcha"),
         Some(126) => say_error("dismissed", "no se ha dado permiso").map(|_| 126),
         Some(127) => say_error("denied", "no se ha podido pedir permiso").map(|_| 126),
@@ -458,9 +579,60 @@ pub fn other_kernels() -> Vec<(String, String)> {
     kernel::extras(Path::new("/")).into_iter().map(|e| (e.package, e.version)).collect()
 }
 
-/// Repeats the events from the beginning, so a window that has just opened knows everything.
-fn follow() -> Res<i32> {
-    let path = root::events_file();
+/// `system`: how the update of the system ended, if it has gone before. It is told together with this.
+fn flathub(kind: &str, ids: &[String], system: Option<Value>) -> Res<i32> {
+    if !flatpak::there() {
+        return say_error("missing", "falta el paquete flatpak");
+    }
+    let Some(mut all) = system else {
+        return match flatpak::start(kind, ids) {
+            Ok(()) => follow(&FLATHUB_WORK, None),
+            Err(e) => say_error("other", &e),
+        };
+    };
+    let mut done = Value::Null;
+    if let Err(e) = flatpak::start(kind, ids).and_then(|()| follow(&FLATHUB_WORK, Some(&mut done)).map(drop)) {
+        eprintln!("liminal: {e}");
+    }
+    all["system"] = true.into();
+    if done["done"] != true {
+        all["flathub"] = done["code"].as_str().unwrap_or("other").into();
+    }
+    println!("{all}");
+    Ok(0)
+}
+
+/// Where an operation tells how it goes, and whether it is still alive.
+struct Source {
+    events: fn() -> std::path::PathBuf,
+    busy: fn() -> bool,
+    is_flathub: bool,
+}
+const SYSTEM_WORK: Source = Source { events: root::events_file, busy: root::busy, is_flathub: false };
+const FLATHUB_WORK: Source = Source { events: flatpak::events_file, busy: flatpak::busy, is_flathub: true };
+
+/// What the programs of an operation are called: a window that opens in the middle only gets their packages.
+fn names(start: &Value) {
+    let packages: Vec<&str> = start["packages"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    if packages.is_empty() {
+        return;
+    }
+    let Some(all) = (if start["flathub"] == true { Catalog::flathub(&language()) } else { Catalog::open(&language()).ok() })
+    else {
+        return;
+    };
+    let known = all.by_package();
+    let names: Map<String, Value> =
+        packages.iter().filter_map(|p| Some(((*p).to_owned(), known.get(p)?.name.clone().into()))).collect();
+    if !names.is_empty() {
+        println!("{}", json!({ "names": names }));
+    }
+}
+
+/// Repeats the events from the beginning, so a window that has just opened knows everything. The last one, how it ended, is kept
+/// in `end` instead of being told, if there is something else to do.
+fn follow(source: &Source, mut end: Option<&mut Value>) -> Res<i32> {
+    let path = (source.events)();
     let file = match fs::File::open(&path) {
         Ok(f) => f,
         // It belongs to another user.
@@ -473,14 +645,19 @@ fn follow() -> Res<i32> {
     let mut gone = false;
     loop {
         if from.read_line(&mut line).map_err(|e| fail(&path, e))? > 0 && line.ends_with('\n') {
-            print!("{line}");
-            std::io::stdout().flush().map_err(|e| e.to_string())?;
             let v: Value = serde_json::from_str(&line).unwrap_or_default();
-            if v["done"] == true {
-                return Ok(0);
+            let code = if v["done"] == true { Some(0) } else { v["error"].is_string().then_some(1) };
+            // A failure of the system is the end of everything; one of Flathub, not.
+            match end.as_deref_mut().filter(|_| code == Some(0) || (code.is_some() && source.is_flathub)) {
+                Some(end) => *end = v,
+                None => {
+                    print!("{line}");
+                    names(&v);
+                    std::io::stdout().flush().map_err(|e| e.to_string())?;
+                }
             }
-            if v["error"].is_string() {
-                return Ok(1);
+            if let Some(code) = code {
+                return Ok(code);
             }
             line.clear();
             continue;
@@ -490,7 +667,7 @@ fn follow() -> Res<i32> {
         }
         // It may write the last line and end between two readings, so there is one more after seeing it closed.
         if asked.elapsed() > Duration::from_secs(1) {
-            gone = !root::busy();
+            gone = !(source.busy)();
             asked = Instant::now();
         }
         std::thread::sleep(Duration::from_millis(60));
@@ -528,6 +705,7 @@ fn spanish() -> bool {
 /// At the start of the session and after looking for updates. It waits for the answer to the notification.
 fn notice() -> Res<i32> {
     const WEEK: Duration = Duration::from_secs(7 * 86400);
+    flatpak::renew();
     let es = spanish();
     let say = |s: &str, e: &str| if es { s.to_owned() } else { e.to_owned() };
     let known: Value =
@@ -571,7 +749,7 @@ fn notice() -> Res<i32> {
         if recent || pacman::age().is_none() {
             return Ok(0);
         }
-        let n = pacman::targets(&pacman::database(), "-Su", &[])?.len();
+        let n = pacman::targets(&pacman::database(), "-Su", &[])?.len() + flatpak::updates(true).map_or(0, |u| u.len());
         if n == 0 {
             return Ok(0);
         }

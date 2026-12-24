@@ -130,7 +130,11 @@ in_root bash -euc '
   (( ${#failed[@]} == 0 )) || { for p in "${failed[@]}"; do echo "=== $p"; tail -40 "/build/logs/$p.log"; done; exit 1; }
   chmod -R a+rX /build/out /build/logs' _ "$epoch" "${pkgs[@]}"
 
-for p in "${pkgs[@]}"; do rm -f "$dist/$p"-[0-9]*.tar.*; done
+# Un PKGBUILD puede dar varios paquetes.
+for p in "${pkgs[@]}"; do
+  mapfile -t names < <(bash -c 'source "$1"; printf "%s\n" "${pkgname[@]}"' _ "$here/$p/PKGBUILD")
+  for n in "${names[@]}"; do rm -f "$dist/$n"-[0-9]*.tar.*; done
+done
 cp "$root"/build/out/* "$dist/"
 ( cd "$dist"; sha256sum -- *.tar.* > SHA256SUMS )
 echo ":: Listo: $dist"

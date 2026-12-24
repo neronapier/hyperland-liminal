@@ -36,18 +36,7 @@ pub fn valid(name: &str) -> bool {
 /// The settings without our repository, if its list is not there: the server has not answered yet, or what it sent was refused.
 /// Pacman does not install anything from any other while one is missing.
 pub fn without_ours(conf: &str, db: &Path) -> Option<String> {
-    let ours = |l: &&str| l.trim() == "[liminal]";
-    if db.join("sync/liminal.db").exists() || !conf.lines().any(|l| ours(&l)) {
-        return None;
-    }
-    let mut inside = false;
-    let rest = conf.lines().filter(|l| {
-        if l.trim_start().starts_with('[') {
-            inside = ours(l);
-        }
-        !inside
-    });
-    Some(rest.flat_map(|l| [l, "\n"]).collect())
+    if db.join("sync/liminal.db").exists() { None } else { crate::cards::without_ours(conf) }
 }
 
 pub fn ask(db: &Path, args: &[&str]) -> Res<String> {
