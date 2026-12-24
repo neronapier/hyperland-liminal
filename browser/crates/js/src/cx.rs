@@ -506,7 +506,7 @@ impl Cx {
     #[inline]
     pub fn poll(&mut self) -> JsResult<()> {
         self.polls = self.polls.wrapping_add(1);
-        if self.polls & 0x3FF == 0 || self.stop.load(Ordering::Relaxed) {
+        if self.polls & 0x3FF == 0 {
             return self.poll_slow();
         }
         Ok(())

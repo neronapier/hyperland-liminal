@@ -1170,7 +1170,8 @@ impl Cx {
                                             .fill(Value::UNDEFINED);
                                     }
                                     self.realm = c.realm;
-                                    self.frames.push(Frame {
+                                    // `extend` writes it in its place; `push` makes it apart and copies it.
+                                    let frame = Frame {
                                         code: code.clone(),
                                         pc: u32::MAX,
                                         base: first as u32,
@@ -1182,7 +1183,8 @@ impl Cx {
                                         realm: c.realm,
                                         coroutine: None,
                                         args: None,
-                                    });
+                                    };
+                                    self.frames.extend(std::iter::once(frame));
                                     continue 'frame;
                                 }
                                 self.enter_closure(
@@ -1262,19 +1264,21 @@ impl Cx {
                     }
                     Op::Return { a } => {
                         let mut v = r!(a);
-                        let Some(f) = self.frames.pop() else {
+                        let Some(f) = self.frames.last() else {
                             return Ok(Flow::Return(v));
                         };
-                        if !v.is_object() && !f.new_target.is_undefined() && !code.derived {
+                        let (entry, to, new) = (f.entry, f.to, !f.new_target.is_undefined());
+                        self.frames.truncate(self.frames.len() - 1);
+                        if new && !v.is_object() && !code.derived {
                             v = self.stack[base];
                             if let Some(o) = v.as_object() {
                                 code.made.set(self.heap.objs[o].slots.len().min(64) as u16);
                             }
                         }
-                        if f.entry {
+                        if entry {
                             return Ok(Flow::Return(v));
                         }
-                        give!(f.to, v);
+                        give!(to, v);
                     }
                     _ => match self.step_slow(op, &code, base, tmp)? {
                         Next::On => env = self.frames.last().and_then(|f| f.env),
