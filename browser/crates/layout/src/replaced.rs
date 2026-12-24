@@ -38,7 +38,7 @@ fn number(e: &Flow, n: NodeId, name: &str) -> Option<f32> {
         .map(|v| v as f32)
 }
 
-fn natural(e: &Flow, id: BoxId) -> Natural {
+pub fn natural(e: &Flow, id: BoxId) -> Natural {
     let b = e.get(id);
     let Kind::Replaced(kind) = b.kind else {
         return (None, None, None);

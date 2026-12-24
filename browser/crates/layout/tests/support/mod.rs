@@ -186,13 +186,19 @@ fn html_of(text: &str) -> String {
 }
 
 pub fn test_fonts() -> Fonts {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fonts");
+    fonts_with(None)
+}
+
+/// `mono` is the folder of a font where all the letters are as wide, and its name: there is none in the repository.
+pub fn fonts_with(mono: Option<(&str, &str)>) -> Fonts {
+    let mut folders = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fonts")];
+    folders.extend(mono.map(|m| m.0.into()));
     Fonts::only(
-        &[folder],
+        &folders,
         &[
             (Generic::Serif, "Noto Sans"),
             (Generic::SansSerif, "Noto Sans"),
-            (Generic::Monospace, "Noto Sans"),
+            (Generic::Monospace, mono.map_or("Noto Sans", |m| m.1)),
         ],
     )
 }
@@ -310,17 +316,125 @@ impl Page {
     }
 
     pub fn layout(&self) -> Layout {
-        Layout::new(&Input {
+        Layout::new(&self.input())
+    }
+
+    /// The one after `old`, once the styles know of the changes of the document.
+    pub fn layout_after(&mut self, old: Layout) -> Layout {
+        self.engine.update(&self.document, &State::default());
+        old.after(&self.input())
+    }
+
+    /// Changes things here and there, and each time the layout made from the one before has to be the same as one made
+    /// from nothing.
+    pub fn shake(&mut self, times: usize, mut seed: u64) -> Result<(), String> {
+        const STYLES: [&str; 16] = [
+            "display:none",
+            "float:left",
+            "padding:7px",
+            "position:absolute",
+            "height:50%",
+            "color:red",
+            "overflow:hidden",
+            "position:relative;filter:grayscale(1)",
+            "display:flex",
+            "margin-top:-10px",
+            "clear:both",
+            "width:50px",
+            "display:inline",
+            "font-size:30px",
+            "min-height:100%",
+            "columns:2",
+        ];
+        let mut any = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 20) as usize % n.max(1)
+        };
+        let mut layout = self.layout();
+        let mut told = vec![];
+        for _ in 0..times {
+            let d = &mut self.document;
+            let all: Vec<NodeId> = d
+                .subtree(d.root())
+                .filter(|n| {
+                    d.element(*n).is_some_and(|e| {
+                        !["html", "head", "body", "style", "link", "title", "meta"]
+                            .contains(&e.name.as_str())
+                    })
+                })
+                .collect();
+            if all.is_empty() {
+                return Ok(());
+            }
+            let (a, b) = (all[any(all.len())], all[any(all.len())]);
+            let what = any(6);
+            let parent = d.parent(b);
+            let inside = b == a || d.ancestors(b).any(|n| n == a);
+            let name = d.element(a).map(|e| e.name.as_str().to_owned());
+            told.push(format!("{what} {name:?}"));
+            match (what, parent) {
+                (0, _) => d.detach(a),
+                (1, Some(p)) if !inside => _ = d.insert(p, a, Some(b)),
+                (2, Some(p)) if all.len() < 3000 => {
+                    let c = d.clone_node(a, true);
+                    d.insert(p, c, Some(b));
+                }
+                (3, _) => d.insert_text(a, None, " palabras nuevas "),
+                _ => {
+                    let s = STYLES[any(STYLES.len())];
+                    let old = d.element(a).and_then(|e| e.attribute("style"));
+                    let new = format!("{};{s}", old.unwrap_or_default());
+                    told.push(s.into());
+                    d.set_attribute(a, "style", &new);
+                }
+            }
+            layout = self.layout_after(layout);
+            let fresh = self.layout();
+            for n in self.document.subtree(self.document.root()) {
+                let (x, y) = (layout.metrics(n), fresh.metrics(n));
+                let near = match (&x, &y) {
+                    (Some(x), Some(y)) => {
+                        let (a, b) = (x.border, y.border);
+                        let v = [a.x, a.y, a.width, a.height];
+                        let w = [b.x, b.y, b.width, b.height];
+                        v.iter()
+                            .zip(w)
+                            .all(|(v, w)| (v - w).abs() <= 0.02 + w.abs() * 1e-5)
+                    }
+                    (None, None) => true,
+                    _ => false,
+                };
+                if !near {
+                    let name = self.document.element(n).map(|e| e.name.as_str().to_owned());
+                    return Err(format!("{told:?}: {name:?} {x:?} {y:?}"));
+                }
+            }
+            let (x, y) = (self.paint(&layout), self.paint(&fresh));
+            let (most, count) = differ(&x, &y);
+            if count > 0 && most > 40 {
+                return Err(format!("{told:?}: {count} points, up to {most}"));
+            }
+        }
+        Ok(())
+    }
+
+    fn input(&self) -> Input<'_> {
+        Input {
             document: &self.document,
             styles: self.engine.styles(),
             fonts: &self.fonts,
             resources: &self.files,
             viewport: self.viewport,
-        })
+        }
     }
 
     pub fn draw(&self) -> Pixmap {
-        let layout = self.layout();
+        self.paint(&self.layout())
+    }
+
+    pub fn paint(&self, layout: &Layout) -> Pixmap {
         let list = layout.display_list(&Scroll::default());
         let mut p = Pixmap::new(self.viewport.width as u32, self.viewport.height as u32);
         Renderer::new().draw(&list, &mut p, 1.0, None);

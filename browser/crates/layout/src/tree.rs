@@ -2,15 +2,17 @@
 //! standards ask for. Nothing is measured here.
 use crate::{
     Resources, forms,
-    inline::{Builder, Inline},
+    inline::{Builder, Inline, inherit},
 };
 use lb_css::{
     ComputedStyle, Piece, Pseudo, Styles,
     style::{
-        Display, Float, Image, ListPosition, Overflow, Position, TextWrapMode, WhiteSpaceCollapse,
+        Display, Float, Hyphens, Image, ListPosition, Overflow, Position, TextOverflow,
+        TextWrapMode, WhiteSpaceCollapse,
     },
 };
 use lb_dom::{Document, Namespace, NodeData, NodeId};
+use lb_text::Language;
 use std::{collections::HashMap, sync::Arc};
 
 /// In the order of the document, that is the one in which things are painted when nothing else decides.
@@ -148,10 +150,10 @@ impl Tree {
 }
 
 /// If its children are placed with respect to it although they are out of flow.
-fn holds_absolute(s: &ComputedStyle) -> bool {
+pub fn holds_absolute(s: &ComputedStyle) -> bool {
     s.is_positioned() || holds_fixed(s)
 }
-fn holds_fixed(s: &ComputedStyle) -> bool {
+pub fn holds_fixed(s: &ComputedStyle) -> bool {
     let e = &s.effects;
     s.is_transformed()
         || e.perspective.is_some()
@@ -203,8 +205,19 @@ enum Step {
 }
 
 impl<'a> TreeBuilder<'a> {
-    pub fn build(document: &'a Document, styles: &'a Styles, resources: &'a dyn Resources) -> Tree {
-        let initial = Arc::new(ComputedStyle::initial().anonymous(Display::Block));
+    /// `inside` is the `<foreignObject>` whose content is laid out by itself, instead of the whole document.
+    pub fn build(
+        document: &'a Document,
+        styles: &'a Styles,
+        resources: &'a dyn Resources,
+        inside: Option<NodeId>,
+    ) -> Tree {
+        let given = inside.and_then(|n| styles.get(n));
+        let initial = match given {
+            Some(s) => s.anonymous(Display::Block),
+            None => ComputedStyle::initial().anonymous(Display::Block),
+        };
+        let initial = Arc::new(initial);
         let mut b = Self {
             document,
             styles,
@@ -233,7 +246,7 @@ impl<'a> TreeBuilder<'a> {
             let all = lb_css::flat_children(document, n);
             steps.extend(all.into_iter().rev().map(Step::Enter));
         };
-        children(&mut steps, document.root());
+        children(&mut steps, inside.unwrap_or(document.root()));
         while let Some(s) = steps.pop() {
             match s {
                 Step::Enter(n) => match &document.node(n).data {
@@ -253,8 +266,69 @@ impl<'a> TreeBuilder<'a> {
             }
         }
         b.close_to(0);
-        b.tree.free_viewport();
+        b.first_lines();
+        if inside.is_none() {
+            b.tree.free_viewport();
+        }
         b.tree
+    }
+
+    /// `::first-line` goes to the lines where it is seen, that can be those of a block inside.
+    fn first_lines(&mut self) {
+        for n in 0..self.tree.boxes.len() {
+            let b = &self.tree.boxes[n];
+            let field = b.parent.is_some_and(|p| self.tree.get(p).is_replaced());
+            let block = matches!(b.kind, Kind::Block | Kind::Cell | Kind::Caption);
+            if !block || b.pseudo.is_some() || field {
+                continue;
+            }
+            let Some(style) = b
+                .node
+                .and_then(|n| self.styles.pseudo(n, Pseudo::FirstLine))
+            else {
+                continue;
+            };
+            let mut at = BoxId(n as u32);
+            let found = loop {
+                let b = self.tree.get(at);
+                if let Some(i) = &b.inline {
+                    break i.has_content;
+                }
+                let mut inside = b
+                    .children
+                    .iter()
+                    .filter(|c| self.tree.get(**c).is_in_flow());
+                match inside.next() {
+                    Some(c) if self.tree.get(*c).kind == Kind::Block => at = *c,
+                    _ => break false,
+                }
+            };
+            if !found {
+                continue;
+            }
+            let block = self.tree.boxes[n].style.clone();
+            let inner = self.tree.get(at).style.clone();
+            let dress = |s: &ComputedStyle| inherit(s, &inner, &block, style);
+            let mut line = dress(&inner).anonymous(Display::Inline);
+            line.background = style.background.clone();
+            line.content = style.content.clone();
+            let line = Arc::new(line);
+            let Some(mut inline) = self.tree.boxes[at.index()].inline.take() else {
+                continue;
+            };
+            let id = match &inline.first {
+                Some(f) => {
+                    self.tree.boxes[f.id.index()].style = line.clone();
+                    f.id
+                }
+                None => {
+                    let pseudo = Some(Pseudo::FirstLine);
+                    self.push_box(None, pseudo, line.clone(), Kind::Inline, Some(at))
+                }
+            };
+            inline.set_first(id, &line, &|b| self.tree.get(b).style.clone(), &dress);
+            self.tree.boxes[at.index()].inline = Some(inline);
+        }
     }
 
     fn push_box(
@@ -468,7 +542,17 @@ impl<'a> TreeBuilder<'a> {
         if !l.is_worth_it() || (items && l.is_blank()) {
             return;
         }
-        let style = Arc::new(self.tree.get(target).style.anonymous(Display::Block));
+        let around = &self.tree.get(target).style;
+        let mut style = around.anonymous(Display::Block);
+        // It does not inherit, but it is there where the lines of its container are cut.
+        if around.layout.text_overflow != TextOverflow::Clip
+            && around.layout.overflow_x != Overflow::Visible
+            && !items
+        {
+            let l = Arc::make_mut(&mut style.layout);
+            l.text_overflow = around.layout.text_overflow.clone();
+        }
+        let style = Arc::new(style);
         let id = self.push_box(None, None, style, Kind::Block, Some(target));
         self.tree.boxes[id.index()].inline = Some(Box::new(l.finish()));
         self.tree.boxes[target.index()].children.push(id);
@@ -534,6 +618,19 @@ impl<'a> TreeBuilder<'a> {
         self.write(Some(node), text, &style);
     }
 
+    /// Of the text of a node, if its words can be cut by themselves.
+    fn language(&self, node: Option<NodeId>, style: &ComputedStyle) -> Option<Language> {
+        if style.text.hyphens != Hyphens::Auto {
+            return None;
+        }
+        let d = self.document;
+        let tag = d.ancestors(node?).find_map(|n| {
+            let e = d.element(n)?;
+            e.attribute("lang").or_else(|| e.attribute("xml:lang"))
+        });
+        Language::from_tag(tag?)
+    }
+
     /// Text in the current lines, with its first letter apart if somebody wants it.
     fn write(&mut self, node: Option<NodeId>, text: &str, style: &Arc<ComputedStyle>) {
         let mut from = 0;
@@ -556,10 +653,11 @@ impl<'a> TreeBuilder<'a> {
             from = range.end;
         }
         let i = self.container();
+        let language = self.language(node, style);
         let l = self.lines(i);
-        l.before = from;
+        (l.before, l.language) = (from, language);
         l.text(node, &text[from..], style);
-        l.before = 0;
+        (l.before, l.language) = (0, None);
     }
 
     /// If what is written now is in the first line of what was open at that depth: not in a float or in something

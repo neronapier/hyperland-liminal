@@ -993,7 +993,7 @@ impl State {
     fn compose(&mut self) {
         self.stale_layout = false;
         self.layout_turn += 1;
-        self.layout = Layout::new(&Input {
+        self.layout = std::mem::take(&mut self.layout).after(&Input {
             document: &self.doc,
             styles: self.engine.styles(),
             fonts: &self.fonts,

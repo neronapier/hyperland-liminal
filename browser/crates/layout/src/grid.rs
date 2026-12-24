@@ -863,7 +863,9 @@ fn gap(g: &Option<Length>, base: f32) -> f32 {
 async fn column_wishes<'a>(e: &'a Flow<'a>, c: Calls<'a>, plan: Rc<Plan>) -> Vec<Wish> {
     let mut out = vec![];
     for i in &plan.items {
-        let s = c.call(crate::sizes::outer(e, c.clone(), i.id, 0.0)).await;
+        let s = c
+            .call(crate::sizes::outer(e, c.clone(), i.id, 0.0, None))
+            .await;
         let b = e.get(i.id);
         let l = &b.style.layout;
         let (from, to) = (i.col as usize, (i.col + i.cols) as usize);

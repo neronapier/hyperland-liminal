@@ -66,9 +66,16 @@ pub struct Grid {
     border: Edges,
 }
 
-fn number(e: &Flow, id: BoxId, name: &str) -> Option<usize> {
+pub fn number(e: &Flow, id: BoxId, name: &str) -> Option<usize> {
     let n = e.get(id).node?;
     e.document.element(n)?.attribute(name)?.trim().parse().ok()
+}
+
+/// With `border-collapse`, half of the lines are of the cells and of the table.
+pub fn share_lines(e: &Flow, id: BoxId) {
+    if e.style(id).text.border_collapse == BorderCollapse::Collapse {
+        grid_of(e, id);
+    }
 }
 
 fn grid_of(e: &Flow, id: BoxId) -> Rc<Grid> {
@@ -77,10 +84,9 @@ fn grid_of(e: &Flow, id: BoxId) -> Rc<Grid> {
     }
     let g = Rc::new(build(e, id));
     if g.collapse {
-        let mut all = e.collapsed.borrow_mut();
-        all.insert(id, g.border);
+        e.memo(id, |m| m.collapsed = Some(g.border));
         for c in &g.cells {
-            all.insert(c.id, g.around(c));
+            e.memo(c.id, |m| m.collapsed = Some(g.around(c)));
         }
     }
     e.tables.borrow_mut().insert(id, g.clone());
@@ -416,10 +422,12 @@ async fn columns<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, g: Rc<Grid>) -> V
     }
     let mut wide: Vec<(Cell, MinMax, Option<f32>)> = vec![];
     for k in &g.cells {
-        let size = c.call(crate::sizes::outer(e, c.clone(), k.id, 0.0)).await;
+        let size = c
+            .call(crate::sizes::outer(e, c.clone(), k.id, 0.0, None))
+            .await;
         let inner = across(&e.frame(k.id, 0.0).inner());
         let content = c
-            .call(crate::sizes::content(e, c.clone(), k.id))
+            .call(crate::sizes::content(e, c.clone(), k.id, None))
             .await
             .plus(inner);
         let (fixed, percent) = asked(e, k.id, inner);
@@ -544,7 +552,9 @@ pub async fn sizes<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId) -> MinMax {
     let gaps = spacing(e, id, &g).0 * (list.len() + usize::from(!list.is_empty())) as f32;
     let mut out = total(&list, gaps);
     for k in &g.captions {
-        let w = c.call(crate::sizes::outer(e, c.clone(), *k, 0.0)).await;
+        let w = c
+            .call(crate::sizes::outer(e, c.clone(), *k, 0.0, None))
+            .await;
         let inner = across(&e.frame(id, 0.0).inner());
         out.min = out.min.max(w.min - inner);
         out.max = out.max.max(out.min);
@@ -1016,7 +1026,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
         let lines = collapsed(&g, &|k| flip_line(xs[k].round(), width, rtl), &ys, rtl);
         if !lines.is_empty() {
             let size = Size { width, height };
-            let frag = e.add(Fragment::new(id, Body::Collapsed(lines), size));
+            let frag = e.add(Fragment::new(id, Body::Collapsed(lines.into()), size));
             children.push((frag, Point::default()));
         }
     }

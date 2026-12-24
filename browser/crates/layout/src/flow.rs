@@ -2,6 +2,7 @@
 use crate::{
     Resources, Size,
     fragment::{Body, FragId, Fragment},
+    reuse::{Memo, SPLIT, TALL, Users},
     task::Calls,
     tree::{BoxId, Kind, LayoutBox, Tree},
 };
@@ -12,7 +13,7 @@ use lb_css::{
 use lb_gfx::Point;
 use lb_text::{Fonts, Selection};
 use std::{
-    cell::{Ref, RefCell},
+    cell::{Cell, Ref, RefCell},
     collections::HashMap,
     sync::Arc,
 };
@@ -100,7 +101,7 @@ impl Space {
     }
 }
 
-type SpaceKey = ([u32; 2], [Option<u32>; 3], bool, bool, bool);
+pub type SpaceKey = ([u32; 2], [Option<u32>; 3], bool, bool, bool);
 
 /// Something out of flow that waits for the box that places it.
 #[derive(Clone, Copy, Debug)]
@@ -186,22 +187,24 @@ pub struct Flow<'a> {
     pub document: &'a lb_dom::Document,
     pub styles: &'a lb_css::Styles,
     pub viewport: Size,
+    /// How many `<foreignObject>` it is inside of.
+    pub depth: u8,
     pub frags: RefCell<Vec<Fragment>>,
     selected: RefCell<HashMap<usize, Arc<Selection>>>,
-    pub(crate) sizes: RefCell<HashMap<BoxId, MinMax>>,
-    done: RefCell<HashMap<BoxId, Vec<(SpaceKey, Out)>>>,
-    /// Lines between columns.
-    pub(crate) rules: RefCell<HashMap<BoxId, Vec<lb_gfx::Rect>>>,
+    /// By box.
+    pub(crate) memos: RefCell<Vec<Memo>>,
+    /// `TALL` and `SPLIT` of each one.
+    pub(crate) traits: Vec<u8>,
+    pub(crate) users: Users,
+    pub(crate) base: Cell<usize>,
     pub(crate) tables: RefCell<HashMap<BoxId, std::rc::Rc<crate::table::Grid>>>,
-    /// Half of the lines that surround each cell and table with `border-collapse`.
-    pub(crate) collapsed: RefCell<HashMap<BoxId, Edges>>,
     /// What `position: absolute` refers to in a grid, for its own children.
     pub(crate) areas: RefCell<HashMap<BoxId, lb_gfx::Rect>>,
-    pub(crate) struts: RefCell<HashMap<BoxId, (u32, Strut, bool)>>,
 }
 
 impl<'a> Flow<'a> {
-    pub fn new(input: &crate::Input<'a>, tree: &'a Tree) -> Self {
+    pub fn new(input: &crate::Input<'a>, tree: &'a Tree, depth: u8) -> Self {
+        let users = Users::new(tree);
         Self {
             tree,
             fonts: input.fonts,
@@ -209,15 +212,15 @@ impl<'a> Flow<'a> {
             document: input.document,
             styles: input.styles,
             viewport: input.viewport,
+            depth,
             frags: RefCell::default(),
             selected: RefCell::default(),
-            sizes: RefCell::default(),
-            done: RefCell::default(),
+            memos: RefCell::default(),
+            traits: crate::reuse::traits(tree, &users),
+            users,
+            base: Cell::new(0),
             areas: RefCell::default(),
-            struts: RefCell::default(),
-            rules: RefCell::default(),
             tables: RefCell::default(),
-            collapsed: RefCell::default(),
         }
     }
 
@@ -226,6 +229,27 @@ impl<'a> Flow<'a> {
     }
     pub fn style(&self, id: BoxId) -> &'a ComputedStyle {
         &self.tree.get(id).style
+    }
+
+    pub fn memo<T>(&self, id: BoxId, f: impl FnOnce(&mut Memo) -> T) -> T {
+        f(&mut self.memos.borrow_mut()[id.index()])
+    }
+
+    /// The same for all the spaces that give the same.
+    pub fn key(&self, id: BoxId, mut space: Space) -> SpaceKey {
+        if id != BoxId::ROOT && self.traits[id.index()] & TALL == 0 {
+            space.base_height = None;
+        }
+        space.key()
+    }
+
+    /// If the height of its container matters to it, or to what is inside.
+    pub fn is_tall(&self, id: BoxId) -> bool {
+        self.traits[id.index()] & TALL != 0
+    }
+
+    pub fn is_split(&self, id: BoxId) -> bool {
+        self.traits[id.index()] & SPLIT != 0
     }
 
     pub fn add(&self, f: Fragment) -> FragId {
@@ -289,9 +313,9 @@ impl<'a> Flow<'a> {
             _ => {}
         }
         if matches!(b.kind, Kind::Table | Kind::Cell)
-            && let Some(c) = self.collapsed.borrow().get(&id)
+            && let Some(c) = self.memo(id, |m| m.collapsed)
         {
-            f.border = *c;
+            f.border = c;
         }
         f
     }
@@ -314,6 +338,7 @@ impl<'a> Flow<'a> {
             || l.contain.layout
             || l.contain.paint
             || l.contain.size
+            || clamp_of(&b.style).is_some()
             || l.columns.count.is_some()
             || l.columns.width.is_some()
             || l.container_type != style::ContainerType::Normal
@@ -330,14 +355,13 @@ impl<'a> Flow<'a> {
 
     /// Lays out a box that does not depend on what surrounds it. The same question is answered once.
     pub async fn layout(&'a self, c: Calls<'a>, id: BoxId, space: Space) -> Out {
-        let key = space.key();
-        if let Some(o) = self
-            .done
-            .borrow()
-            .get(&id)
-            .and_then(|l| l.iter().find(|(k, _)| *k == key))
-        {
-            return o.1.clone();
+        let key = self.key(id, space);
+        let known = self.memo(id, |m| {
+            let found = m.done.iter().find(|(k, _)| *k == key);
+            found.map(|(_, o)| o.clone())
+        });
+        if let Some(o) = known {
+            return o;
         }
         let out = match self.get(id).kind {
             Kind::Flex => {
@@ -361,12 +385,12 @@ impl<'a> Flow<'a> {
                     .await
             }
         };
-        let mut done = self.done.borrow_mut();
-        let list = done.entry(id).or_default();
-        if list.len() >= 8 {
-            list.remove(0);
-        }
-        list.push((key, out.clone()));
+        self.memo(id, |m| {
+            if m.done.len() >= 8 {
+                m.done.remove(0);
+            }
+            m.done.push((key, out.clone()));
+        });
         out
     }
 
@@ -406,7 +430,9 @@ impl<'a> Flow<'a> {
             MaxSize::MinContent | MaxSize::MaxContent | MaxSize::FitContent(_)
         );
         let sizes = if needs(&l.width) || needs(&l.min_width) || needs_max {
-            c.call(crate::sizes::content(self, c.clone(), id)).await
+            let tall = self.inner_height(id, space, f);
+            c.call(crate::sizes::content(self, c.clone(), id, tall))
+                .await
         } else {
             MinMax::default()
         }
@@ -511,6 +537,20 @@ impl<'a> Flow<'a> {
         }
     }
 
+    /// The height that the percentages of what is inside refer to, if it is known before laying it out.
+    pub fn inner_height(&self, id: BoxId, space: Space, f: Frame) -> Option<f32> {
+        if space.height.is_some() && !space.height_is_definite {
+            return None;
+        }
+        let known = self.height(id, space, f, None);
+        let b = self.get(id);
+        let through = self.tree.quirks || (b.node.is_none() && b.pseudo.is_none());
+        known.map(|h| (h - down(&f.inner())).max(0.0)).or_else(|| {
+            let goes = through && b.is_in_flow() && b.kind == Kind::Block;
+            space.base_height.filter(|_| goes)
+        })
+    }
+
     /// The height with border and padding, if it does not depend on the content or if the content is given (`auto`,
     /// also with border and padding).
     pub fn height(&self, id: BoxId, space: Space, f: Frame, auto: Option<f32>) -> Option<f32> {
@@ -583,6 +623,17 @@ pub struct Finished {
     pub frame: Frame,
     pub children: Vec<(FragId, Point)>,
     pub pending: Vec<Pending>,
+}
+
+/// After how many lines it ends, and what is put there.
+pub fn clamp_of(s: &ComputedStyle) -> Option<(usize, &style::TextOverflow)> {
+    let l = &s.layout;
+    match (l.max_lines.lines, l.line_clamp) {
+        (Some(n), _) => Some((n as usize, &l.max_lines.mark)),
+        (_, Some(n)) => Some((n as usize, &style::TextOverflow::Ellipsis)),
+        _ => None,
+    }
+    .filter(|c| c.0 > 0)
 }
 
 pub fn border_widths(s: &ComputedStyle) -> Edges {

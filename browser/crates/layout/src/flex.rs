@@ -37,6 +37,8 @@ struct Item {
     main: f32,
     align: Align,
     safe: bool,
+    /// The size from which it starts does not come from laying it out.
+    definite: bool,
     out: Option<Out>,
 }
 
@@ -124,9 +126,12 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
     let width = c.call(e.width(c.clone(), id, space, f)).await;
     let inner_w = (width - across(&i)).max(0.0);
     let mut known = e.height(id, space, f, None);
+    // With a proportion the content can still make it grow, unless it is cut.
+    let mut grows = false;
     if known.is_none()
         && let Some(r) = e.ratio(id)
     {
+        grows = s.layout.min_height == style::Size::Auto && !scrolls(b);
         known = e.height(id, space, f, Some(e.height_from(id, width, r, f)));
     }
     let known = known.map(|h| (h - down(&i)).max(0.0));
@@ -210,8 +215,8 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
         lines.push(from..items.len());
     }
     let main = match main_known {
-        Some(m) => m,
-        None => {
+        Some(m) if row || !grows => m,
+        _ => {
             let longest = lines
                 .iter()
                 .map(|l| {
@@ -224,14 +229,15 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
                 })
                 .fold(0.0, f32::max);
             let h = longest + down(&i);
-            e.height(id, space, f, Some(h)).unwrap_or(h) - down(&i)
+            let h = e.height(id, space, f, Some(h)).unwrap_or(h) - down(&i);
+            h.max(main_known.unwrap_or(0.0))
         }
     };
     let main_definite = row || definite.is_some();
 
     // §9.7 and §9.4: how much each one grows or shrinks, and how thick it is then.
     let mut crosses: Vec<(f32, f32)> = vec![];
-    let cross_known = if row { known } else { Some(inner_w) };
+    let mut cross_known = if row { known } else { Some(inner_w) };
     for l in &lines {
         flexible(
             e,
@@ -253,7 +259,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
                     k.bound(e, row),
                     item_space,
                     row,
-                    main_definite,
+                    main_definite || (k.definite && known.is_none()),
                     thickness,
                 ))
                 .await;
@@ -274,6 +280,14 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
             k.out = Some(out);
         }
         crosses.push((thick.max(above + below), above));
+    }
+    if row && grows {
+        let gaps = cross_gap * lines.len().saturating_sub(1) as f32;
+        let h = crosses.iter().map(|c| c.0).sum::<f32>() + gaps + down(&i);
+        let h = e.height(id, space, f, Some(h)).unwrap_or(h) - down(&i);
+        if cross_known.is_some_and(|c| h > c) {
+            cross_known = None;
+        }
     }
     if !wrap && let (Some(c), Some(first)) = (cross_known, crosses.first_mut()) {
         first.0 = c;
@@ -323,7 +337,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
                         k.bound(e, row),
                         item_space,
                         row,
-                        main_definite,
+                        main_definite || (k.definite && known.is_none()),
                         Some(*thick),
                     ))
                     .await;
@@ -563,6 +577,7 @@ async fn measure<'a>(
         main: 0.0,
         align: a.at,
         safe: a.overflow == AlignOverflow::Safe,
+        definite: false,
         out: None,
     };
     let (size, min, max) = if row {
@@ -611,27 +626,39 @@ async fn measure<'a>(
         _ => None,
     };
     let needs_min = *min == style::Size::Auto && !scroll;
+    item.definite = fixed.is_some() || (!row && by_ratio().is_some());
     let content = if row {
         let from_ratio = by_ratio();
+        let mut sp = space;
+        if cross_stretch && let Some(h) = space.base_height {
+            sp.height = Some(h - down(&frame.margin));
+        }
+        let tall = if b.is_replaced() {
+            space.base_height
+        } else {
+            e.inner_height(id, sp, frame)
+        };
         let s = c
-            .call(crate::sizes::content(e, c.clone(), id))
+            .call(crate::sizes::content(e, c.clone(), id, tall))
             .await
             .plus(inner);
         match from_ratio {
             Some(v) => MinMax {
-                min: s.min.min(v),
+                min: s.min.max(v),
                 max: v,
             },
             None if b.is_replaced() => {
-                let mut sp = space;
-                if cross_stretch && let Some(h) = space.base_height {
-                    sp.height = Some(h - down(&frame.margin));
-                }
                 sp.shrink = true;
                 let w = crate::replaced::size(e, id, sp, frame, Ask::FreeWidth).width;
                 MinMax { min: w, max: w }
             }
-            None => s,
+            None => {
+                let (least, most) = e.through_ratio(id, sp, frame);
+                MinMax {
+                    min: s.min.min(most).max(least),
+                    max: s.max.min(most).max(least),
+                }
+            }
         }
     } else if fixed.is_none()
         || needs_min
@@ -647,11 +674,15 @@ async fn measure<'a>(
             );
         }
         // Its content, as if it said nothing of its height.
-        let v = match by_ratio() {
-            Some(v) => v,
-            None => c.call(content_height(e, c.clone(), id, sp)).await,
+        let from_ratio = by_ratio();
+        let v = match from_ratio {
+            Some(v) if !needs_min => v,
+            _ => c.call(content_height(e, c.clone(), id, sp)).await,
         };
-        MinMax::both(v)
+        MinMax {
+            min: v.max(from_ratio.unwrap_or(0.0)),
+            max: from_ratio.unwrap_or(v),
+        }
     } else {
         MinMax::default()
     };
@@ -742,14 +773,11 @@ async fn stretch_width<'a>(
 }
 
 /// How narrow and how wide the content of a container wants to be.
-pub async fn sizes<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId) -> MinMax {
+pub async fn sizes<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, height: Option<f32>) -> MinMax {
     let b = e.get(id);
     let s = &*b.style;
-    let f = e.frame(id, 0.0);
     let gap = |g: &Option<Length>| g.as_ref().map_or(0.0, |g| g.resolve(0.0)).max(0.0);
     let (across_gap, down_gap) = (gap(&s.flex.column_gap), gap(&s.flex.row_gap));
-    let height = e.height(id, Space::new(0.0, None), f, None);
-    let height = height.map(|h| (h - down(&f.inner())).max(0.0));
     let wrap = s.flex.wrap != FlexWrap::NoWrap;
     let row = is_row(s);
     let mut out = MinMax::default();
@@ -763,7 +791,26 @@ pub async fn sizes<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId) -> MinMax {
         }
         let l = &kb.style.layout;
         let kf = e.frame(k, 0.0);
-        let mut m = c.call(crate::sizes::outer(e, c.clone(), k, 0.0)).await;
+        let item = item_stretches(e, k, s);
+        let stretched = height.filter(|_| row && !wrap && item && !kb.is_replaced());
+        let mut m = match stretched {
+            // Its height is known: that of the container.
+            Some(h) if e.is_tall(k) && l.width == style::Size::Auto => {
+                let mut sp = Space::new(0.0, height);
+                sp.height = Some(h - down(&kf.margin));
+                let inside = e.inner_height(k, sp, kf);
+                let own = c.call(crate::sizes::content(e, c.clone(), k, inside)).await;
+                let limits = crate::sizes::outer(e, c.clone(), k, 0.0, height);
+                let limits = c.call(limits).await;
+                let own = own.plus(across(&kf.inner()) + across(&kf.margin));
+                let free = l.max_width == MaxSize::None && l.min_width == style::Size::Auto;
+                if free { own } else { limits }
+            }
+            _ => {
+                c.call(crate::sizes::outer(e, c.clone(), k, 0.0, height))
+                    .await
+            }
+        };
         n += 1;
         if !row {
             out = out.union(m);
@@ -787,7 +834,6 @@ pub async fn sizes<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId) -> MinMax {
             }
             continue;
         }
-        let item = item_stretches(e, k, s);
         // What has a proportion follows the height that it is going to have.
         if let Some(h) = height.filter(|_| !wrap && item && l.width == style::Size::Auto) {
             let h = h - down(&kf.margin);
