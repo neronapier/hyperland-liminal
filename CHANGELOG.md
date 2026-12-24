@@ -192,6 +192,9 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - El primer clic en una ventana o un panel recién abiertos ya no se pierde.
 - El menú de inicio de Waffle se abre siempre con Super, aunque se pulse mientras se está cerrando.
 - Al recorrer una lista desplegable con el teclado se ve la opción en la que se está.
+- **Comprobar este equipo:** página nueva en Configuración, también desde la bienvenida, que mira tarjetas gráficas, red, sonido, cámara, disco y lo demás, prueba a suspender dos veces y a hibernar, y pregunta lo que solo puede ver una persona. Se puede parar y sigue tras un reinicio.
+- El resultado de esa comprobación se lee antes de guardarlo, no lleva datos personales y no se envía a ningún sitio.
+- El informe de errores oculta también los números de serie de discos NVMe y los nombres de carpetas personales que aparecen en los servicios.
 
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 

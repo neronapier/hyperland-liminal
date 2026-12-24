@@ -200,6 +200,10 @@ pub(super) fn private() -> Private {
         if !uid.parse::<u32>().is_ok_and(|u| (1000..60_000).contains(&u)) {
             continue;
         }
+        // That of the USB stick has the name of the system, and it is nobody.
+        if account == "liminal" {
+            continue;
+        }
         out.push((account.to_owned(), USER));
         let name = name.split(',').next().unwrap_or_default();
         out.push((name.to_owned(), USER));
