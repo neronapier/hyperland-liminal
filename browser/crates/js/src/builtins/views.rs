@@ -107,7 +107,14 @@ impl Cx {
                     let r = make(cx, from.ty, n as u64)?;
                     let to = view(cx, r);
                     for k in 0..n {
-                        let raw = if k as f64 == i { v } else { raw(cx, &from, k) };
+                        let raw = if k as f64 == i {
+                            v
+                        } else if k < cx.typed_len(o).unwrap_or(0) {
+                            raw(cx, &from, k)
+                        } else {
+                            // Converting the value has shortened the buffer: there is nothing here.
+                            cx.typed_encode(from.ty, Value::UNDEFINED)?
+                        };
                         cx.typed_write(&to, k, raw);
                     }
                     Ok(r.into())

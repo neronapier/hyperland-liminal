@@ -343,6 +343,16 @@ impl Parser<'_> {
             '.' => (Node::Any(mode), true),
             '[' => (self.class()?, true),
             '(' => return self.group(names),
+            '\\' if self.u && self.eat("A") => (Node::Start(Mode { multiline: false, ..mode }), false),
+            '\\' if self.u && self.eat("z") => (Node::End(Mode { multiline: false, ..mode }), false),
+            '\\' if self.u && self.eat("Z") => {
+                // The end, or before the line terminator that ends the text.
+                let line = |c: char| Node::Char(c as u32, mode);
+                let pair = Node::Seq(vec![line('\r'), line('\n')]);
+                let ends = vec![pair, line('\n'), line('\r'), line('\u{2028}'), line('\u{2029}'), Node::Empty];
+                let node = Box::new(Node::Seq(vec![Node::Alt(ends), Node::End(Mode { multiline: false, ..mode })]));
+                (Node::Look { behind: false, neg: false, node }, false)
+            }
             '\\' => return self.escape(),
             '*' | '+' | '?' => return Err("Nothing to repeat".into()),
             '{' => {

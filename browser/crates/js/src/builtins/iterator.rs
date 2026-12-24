@@ -22,6 +22,10 @@ impl Cx {
                 ("flatMap", 1, |cx, a| with_function(cx, a, HelperKind::FlatMap)),
                 ("take", 1, |cx, a| with_limit(cx, a, HelperKind::Take)),
                 ("drop", 1, |cx, a| with_limit(cx, a, HelperKind::Drop)),
+                ("chunks", 1, |cx, a| with_size(cx, a, HelperKind::Chunks)),
+                ("windows", 1, |cx, a| with_size(cx, a, HelperKind::Windows)),
+                ("includes", 1, includes),
+                ("join", 1, join),
                 ("reduce", 1, reduce),
                 ("toArray", 0, |cx, a| {
                     let it = this_iter(cx, a)?;
@@ -158,7 +162,7 @@ fn async_dispose(cx: &mut Cx, a: &Args) -> JsResult {
     let p = cx.new_promise();
     let r = (|| {
         let Some(m) = cx.get_method(a.this, PropKey::Str(atom::return_))? else { return Ok(None) };
-        let r = cx.call(m, a.this, &[Value::UNDEFINED])?;
+        let r = cx.call(m, a.this, &[])?;
         cx.promise_resolve_value(r).map(Some)
     })();
     match r {
@@ -194,6 +198,7 @@ fn generator(cx: &mut Cx, a: &Args, how: Resume) -> JsResult {
 }
 
 // --- Helpers.
+const MAX_SAFE: f64 = 9007199254740991.0;
 fn this_iter(cx: &mut Cx, a: &Args) -> JsResult {
     if a.this.is_object() { Ok(a.this) } else { Err(cx.wrong_this(a, "Iterator")) }
 }
@@ -216,7 +221,7 @@ fn with_function(cx: &mut Cx, a: &Args, kind: HelperKind) -> JsResult {
 fn with_limit(cx: &mut Cx, a: &Args, kind: HelperKind) -> JsResult {
     let it = this_iter(cx, a)?;
     let n = match cx.to_number(a.get(0)) {
-        Ok(n) if n.is_nan() || n.trunc() < 0.0 => {
+        Ok(n) if n.is_nan() || n.trunc() < 0.0 || n.is_finite() && n > MAX_SAFE => {
             let e = cx.range_error("The limit must be a non-negative number");
             return close_and_fail(cx, it, e);
         }
@@ -229,6 +234,134 @@ fn with_limit(cx: &mut Cx, a: &Args, kind: HelperKind) -> JsResult {
         x.limit = n;
     }
     Ok(h.into())
+}
+/// `chunks` and `windows`: `limit` is the size, `func` the items so far and `inner` says if the last may be short.
+fn with_size(cx: &mut Cx, a: &Args, kind: HelperKind) -> JsResult {
+    let it = this_iter(cx, a)?;
+    let n = a.get(0).as_number();
+    let wrong = match n {
+        Some(n) if n.is_finite() && n.fract() == 0.0 => {
+            (!(1.0..=4294967295.0).contains(&n)).then(|| cx.range_error("The size must be between 1 and 4294967295"))
+        }
+        _ => Some(cx.type_error("The size must be an integer")),
+    };
+    if let Some(e) = wrong {
+        return close_and_fail(cx, it, e);
+    }
+    let mut partial = kind == HelperKind::Chunks;
+    if kind == HelperKind::Windows && !a.get(1).is_undefined() {
+        let t = if a.get(1).is_string() { cx.to_rust_string(a.get(1))? } else { String::new() };
+        partial = t == "allow-partial";
+        if !partial && t != "only-full" {
+            let e = cx.type_error("The second argument must be 'only-full' or 'allow-partial'");
+            return close_and_fail(cx, it, e);
+        }
+    }
+    let (it, next) = cx.direct_iterator(it)?;
+    let items = cx.new_array(vec![]);
+    let h = cx.new_helper(kind, it, next, Intr::IteratorHelperProto);
+    if let Some(x) = cx.helper(h) {
+        x.limit = n.unwrap_or(1.0);
+        x.func = items.into();
+        x.count = if partial { 1.0 } else { 0.0 };
+    }
+    Ok(h.into())
+}
+fn group_step(cx: &mut Cx, o: Object) -> JsResult<Option<Value>> {
+    loop {
+        cx.poll()?;
+        let Some(h) = cx.helper(o) else { return Ok(None) };
+        let (it, next, size, partial, windows) = (h.iter, h.next, h.limit, h.count == 1.0, h.kind == HelperKind::Windows);
+        let Some(items) = h.func.as_object() else { return Ok(None) };
+        let Some(v) = cx.iter_next(it, next)? else {
+            let n = cx.length_of(items)? as f64;
+            if let Some(h) = cx.helper(o) {
+                h.func = Value::UNDEFINED;
+            }
+            return Ok((partial && n > 0.0 && n < size).then(|| items.into()));
+        };
+        cx.root(v);
+        let full = cx.length_of(items)? as f64 >= size;
+        let items = if full && windows {
+            let mut all = cx.list_from(items.into())?;
+            all.remove(0);
+            all.push(v);
+            cx.new_array(all)
+        } else {
+            cx.push_raw(items, v);
+            items
+        };
+        let full = cx.length_of(items)? as f64 >= size;
+        let out = if full && windows {
+            let all = cx.list_from(items.into())?;
+            cx.new_array(all)
+        } else {
+            items
+        };
+        let kept = if full && !windows { cx.new_array(vec![]) } else { items };
+        if let Some(h) = cx.helper(o) {
+            h.func = kept.into();
+        }
+        if full {
+            return Ok(Some(out.into()));
+        }
+    }
+}
+fn includes(cx: &mut Cx, a: &Args) -> JsResult {
+    let it = this_iter(cx, a)?;
+    let skip = if a.get(1).is_undefined() { Some(0.0) } else { a.get(1).as_number() };
+    let skip = match skip {
+        Some(n) if n.is_infinite() || n.fract() == 0.0 => n,
+        _ => {
+            let e = cx.type_error("The number of skipped elements must be an integer");
+            return close_and_fail(cx, it, e);
+        }
+    };
+    if skip < 0.0 || skip.is_finite() && skip > MAX_SAFE {
+        let e = cx.range_error("The number of skipped elements is out of range");
+        return close_and_fail(cx, it, e);
+    }
+    let (it, next) = cx.direct_iterator(it)?;
+    let (mut i, mut found) = (0.0, false);
+    cx.iterate_direct(it, next, &mut |cx, v| {
+        if i < skip {
+            i += 1.0;
+        } else {
+            found = cx.same_value_zero(v, a.get(0));
+        }
+        Ok(!found)
+    })?;
+    Ok(found.into())
+}
+fn join(cx: &mut Cx, a: &Args) -> JsResult {
+    let it = this_iter(cx, a)?;
+    let sep = if a.get(0).is_undefined() {
+        cx.string(",")
+    } else {
+        match cx.to_string(a.get(0)) {
+            Ok(s) => s,
+            Err(e) => return close_and_fail(cx, it, e),
+        }
+    };
+    cx.root(sep);
+    let (it, next) = cx.direct_iterator(it)?;
+    // An array keeps the text so far alive.
+    let keep = cx.new_array(vec![atom::empty.into()]);
+    let mut first = true;
+    cx.iterate_direct(it, next, &mut |cx, v| {
+        let mut s = cx.item(keep, 0)?.as_string().unwrap_or(atom::empty);
+        if !std::mem::take(&mut first) {
+            s = cx.concat(s, sep)?;
+            cx.root(s);
+        }
+        if !v.is_nullish() {
+            let t = cx.to_string(v)?;
+            s = cx.concat(s, t)?;
+        }
+        cx.put_raw(keep, PropKey::Index(0), s.into(), WEC);
+        Ok(true)
+    })?;
+    cx.item(keep, 0)
 }
 /// Calls a function with each item until `f` gives an answer.
 fn walk(
@@ -523,6 +656,7 @@ fn helper_step(cx: &mut Cx, o: Object) -> JsResult<Option<Value>> {
             (h.kind, h.iter, h.next, h.func, h.inner, h.count, h.limit);
         match kind {
             HelperKind::Zip => return zip_step(cx, o),
+            HelperKind::Chunks | HelperKind::Windows => return group_step(cx, o),
             HelperKind::Concat => {
                 let Some((it, next)) = inner else {
                     let at = count as usize * 2;
@@ -570,7 +704,14 @@ fn helper_step(cx: &mut Cx, o: Object) -> JsResult<Option<Value>> {
             HelperKind::Drop => {
                 if count < limit {
                     h.count += 1.0;
-                    if cx.iter_next(it, next)?.is_none() {
+                    // The value of what is dropped is not even read.
+                    let r = cx.call(next, it, &[])?;
+                    if !r.is_object() {
+                        let d = cx.describe(r);
+                        return Err(cx.type_error(format!("Iterator result {d} is not an object")));
+                    }
+                    let done = cx.get_v(r, PropKey::Str(atom::done))?;
+                    if cx.truthy(done) {
                         return Ok(None);
                     }
                     continue;
@@ -700,7 +841,8 @@ fn helper_return(cx: &mut Cx, a: &Args) -> JsResult {
     }
     if !h.done {
         h.done = true;
-        h.running = true;
+        // Before its first step it is not running: it is already over.
+        h.running = h.started;
         let (kind, it, inner, started) = (h.kind, h.iter, h.inner.take(), h.started);
         let list = std::mem::take(&mut h.list);
         let r = match kind {

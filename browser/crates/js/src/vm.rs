@@ -1308,6 +1308,13 @@ impl Cx {
                 }
                 Op::CtorReturn { a, this } => {
                     let v = r!(a);
+                    if !v.is_object()
+                        && (!v.is_undefined() || r!(this).is_hole())
+                        && let Some(n) = self.frames.len().checked_sub(2)
+                    {
+                        // The one that asked for the object gets the error.
+                        self.realm = self.frames[n].realm;
+                    }
                     if v.is_object() {
                     } else if !v.is_undefined() {
                         return Err(self.type_error("Derived constructors may only return object or undefined"));
@@ -1382,7 +1389,10 @@ impl Cx {
                         }
                     }
                 }
-                Op::NextRaw { to, it, v } => r!(to) = self.call(r!(it + 1), r!(it), &[r!(v)])?,
+                Op::NextRaw { to, it, v } => {
+                    let x = r!(v);
+                    r!(to) = self.call(r!(it + 1), r!(it), if x.is_hole() { &[] } else { std::slice::from_ref(&x) })?;
+                }
                 Op::CloseIter { it, quiet } => {
                     let i = std::mem::replace(&mut r!(it), Value::UNDEFINED);
                     if !i.is_undefined() {
@@ -1630,6 +1640,9 @@ impl Cx {
         if let Some(i) = i {
             if let Some(o) = x.as_object() {
                 if let Kind::Typed(t) = &self.heap.objs[o].kind {
+                    if matches!(t.ty, ElemType::I64 | ElemType::U64) {
+                        return Ok(self.typed_get(o, i as usize).unwrap_or_default());
+                    }
                     return Ok(self.typed_read(t, i as usize).unwrap_or_default());
                 }
                 return self.get_from(o, PropKey::Index(i), x);
@@ -1664,8 +1677,8 @@ impl Cx {
             match &c.kind {
                 Kind::Typed(t) => {
                     let t = **t;
-                    let raw = self.typed_encode(t.ty, v)?;
                     if self.typed_mutable(o) {
+                        let raw = self.typed_encode(t.ty, v)?;
                         self.typed_write(&t, i as usize, raw);
                     } else if strict {
                         return Err(self.type_error("Cannot modify an immutable buffer"));

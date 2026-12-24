@@ -318,7 +318,7 @@ fn two(f: f64) -> String {
     format!("{f:02}")
 }
 fn year(y: f64) -> String {
-    if y < 0.0 { format!("-{:06}", -y) } else { format!("{y:04}") }
+    if y < 0.0 { format!("-{:04}", -y) } else { format!("{y:04}") }
 }
 fn iso(t: f64) -> String {
     let p = parts(t);
@@ -366,6 +366,7 @@ fn parse(cx: &mut Cx, s: &str) -> f64 {
     }
     let (t, local) = match parse_iso(s) {
         Some(r) => r,
+        None if s.starts_with("-000000") => return f64::NAN,
         None => match parse_loose(s) {
             Some(r) => r,
             None => return f64::NAN,

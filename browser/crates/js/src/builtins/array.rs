@@ -346,6 +346,7 @@ fn from(cx: &mut Cx, a: &Args) -> JsResult {
 }
 /// The body of `fromAsync`, which is the simplest way to write it: with its own language.
 const FROM_ASYNC: &str = "(async function fromAsync(C, items, f, t, isCtor, asyncIt, syncIt, define, TypeError, call, isObj) {
+  'use strict';
   if (f !== undefined && typeof f !== 'function') throw new TypeError(String(f) + ' is not a function');
   let m = items[asyncIt], sync = false;
   if (m === undefined || m === null) { m = items[syncIt]; sync = true; }
@@ -784,6 +785,9 @@ fn sort(cx: &mut Cx, a: &Args) -> JsResult {
     if let Some(d) = cx.packed(o) {
         let v = d.clone();
         let count = v.len();
+        if count < 2 {
+            return Ok(o.into());
+        }
         let v = sort_items(cx, v, a.get(0))?;
         if let Some(d) = cx.packed_mut(o)
             && d.len() == count
@@ -797,6 +801,9 @@ fn sort(cx: &mut Cx, a: &Args) -> JsResult {
         return Ok(o.into());
     }
     let n = cx.length_of(o)?;
+    if n < 2 {
+        return Ok(o.into());
+    }
     let mut v = vec![];
     for i in 0..n {
         cx.poll()?;
@@ -812,10 +819,7 @@ fn sort(cx: &mut Cx, a: &Args) -> JsResult {
     }
     for i in count..n {
         cx.poll()?;
-        let k = cx.index_key(i);
-        if cx.has_property(o, k)? {
-            cx.delete_item(o, i)?;
-        }
+        cx.delete_item(o, i)?;
     }
     Ok(o.into())
 }
@@ -1020,9 +1024,9 @@ pub(super) fn reduce(cx: &mut Cx, a: &Args, back: bool) -> JsResult {
         None => Err(cx.type_error("Reduce of empty array with no initial value")),
     }
 }
-fn flatten(cx: &mut Cx, r: Object, to: &mut u64, o: Object, depth: f64) -> JsResult<()> {
+fn flatten(cx: &mut Cx, r: Object, to: &mut u64, o: Object, n: u64, depth: f64) -> JsResult<()> {
     cx.check_stack()?;
-    for i in 0..cx.length_of(o)? {
+    for i in 0..n {
         cx.poll()?;
         let Some(v) = cx.item_if(o, i)? else { continue };
         cx.root(v);
@@ -1035,7 +1039,8 @@ fn add_flat(cx: &mut Cx, r: Object, to: &mut u64, v: Value, depth: f64) -> JsRes
         && is_array(cx, v)?
         && let Some(o) = v.as_object()
     {
-        return flatten(cx, r, to, o, depth - 1.0);
+        let n = cx.length_of(o)?;
+        return flatten(cx, r, to, o, n, depth - 1.0);
     }
     let k = cx.index_key(*to);
     cx.create_data_or_throw(r, k, v)?;
@@ -1044,10 +1049,10 @@ fn add_flat(cx: &mut Cx, r: Object, to: &mut u64, v: Value, depth: f64) -> JsRes
 }
 fn flat(cx: &mut Cx, a: &Args) -> JsResult {
     let o = this(cx, a)?;
-    cx.length_of(o)?;
+    let n = cx.length_of(o)?;
     let depth = if a.get(0).is_undefined() { 1.0 } else { cx.to_integer(a.get(0))? };
     let (r, _) = cx.array_like(o, 0)?;
-    flatten(cx, r, &mut 0, o, depth)?;
+    flatten(cx, r, &mut 0, o, n, depth)?;
     Ok(r.into())
 }
 fn flat_map(cx: &mut Cx, a: &Args) -> JsResult {

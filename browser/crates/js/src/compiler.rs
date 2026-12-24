@@ -2954,7 +2954,8 @@ impl Compiler<'_> {
         if is_await {
             let done = self.temp();
             let got = self.temp();
-            self.emit(Op::Undef { to: got });
+            // Nothing: `next()` is called without arguments.
+            self.emit(Op::Hole { to: got });
             self.emit(Op::NextRaw { to: v, it, v: got });
             self.emit(Op::Await { to: v, a: v });
             self.emit(Op::CheckIterResult { a: v });

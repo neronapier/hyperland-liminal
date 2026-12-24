@@ -355,7 +355,15 @@ fn significant(f: f64, n: usize) -> (String, i32) {
     if f == 0.0 {
         return ("0".repeat(n), 0);
     }
-    let mut e = digits(f.abs()).1 - 1;
+    let (shortest, e) = digits(f.abs());
+    let mut e = e - 1;
+    if matches!(shortest[..], [b'1' | 1]) {
+        // What is written 1e-21 may be a little less, and begin with nines.
+        let s = scaled(f, n as i32 - e);
+        if s.len() == n {
+            return (s, e - 1);
+        }
+    }
     let mut s = scaled(f, n as i32 - 1 - e);
     if s.len() > n {
         // Rounding has added a digit.

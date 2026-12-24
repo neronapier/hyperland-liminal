@@ -12,10 +12,12 @@ impl Cx {
         self.methods(
             c,
             &[
-                ("all", 1, |cx, a| combinator(cx, a, Combine::All)),
-                ("allSettled", 1, |cx, a| combinator(cx, a, Combine::AllSettled)),
-                ("any", 1, |cx, a| combinator(cx, a, Combine::Any)),
-                ("race", 1, |cx, a| combinator(cx, a, Combine::Race)),
+                ("all", 1, |cx, a| combinator(cx, a, Combine::All, false)),
+                ("allKeyed", 1, |cx, a| combinator(cx, a, Combine::All, true)),
+                ("allSettled", 1, |cx, a| combinator(cx, a, Combine::AllSettled, false)),
+                ("allSettledKeyed", 1, |cx, a| combinator(cx, a, Combine::AllSettled, true)),
+                ("any", 1, |cx, a| combinator(cx, a, Combine::Any, false)),
+                ("race", 1, |cx, a| combinator(cx, a, Combine::Race, false)),
                 ("reject", 1, |cx, a| {
                     let c = cx.new_capability(a.this)?;
                     cx.call(c.reject, Value::UNDEFINED, &[a.get(0)])?;
@@ -33,13 +35,19 @@ impl Cx {
                     if !a.this.is_object() {
                         return Err(cx.type_error("Promise.try called on non-object"));
                     }
-                    let c = cx.new_capability(a.this)?;
                     match cx.call(a.get(0), Value::UNDEFINED, a.rest(1)) {
-                        Ok(v) => cx.call(c.resolve, Value::UNDEFINED, &[v])?,
-                        Err(Error::Throw(e)) => cx.call(c.reject, Value::UNDEFINED, &[e])?,
-                        Err(e) => return Err(e),
-                    };
-                    Ok(c.promise)
+                        Ok(v) => {
+                            cx.root(v);
+                            cx.promise_resolve(a.this, v)
+                        }
+                        Err(Error::Throw(e)) => {
+                            cx.root(e);
+                            let c = cx.new_capability(a.this)?;
+                            cx.call(c.reject, Value::UNDEFINED, &[e])?;
+                            Ok(c.promise)
+                        }
+                        Err(e) => Err(e),
+                    }
                 }),
             ],
         );
@@ -399,10 +407,10 @@ enum Combine {
     Any,
     Race,
 }
-fn combinator(cx: &mut Cx, a: &Args, how: Combine) -> JsResult {
+fn combinator(cx: &mut Cx, a: &Args, how: Combine, keyed: bool) -> JsResult {
     let c = a.this;
     let cap = cx.new_capability(c)?;
-    match combine(cx, a, how, cap) {
+    match combine(cx, a, how, keyed, cap) {
         Ok(v) => Ok(v),
         Err(Error::Throw(e)) => {
             cx.root(e);
@@ -447,9 +455,18 @@ fn countdown(cx: &mut Cx, left: Object, values: Object, end: Value, what: Value)
         cx.put_raw(e, PropKey::Str(atom::errors), values.into(), WC);
         return cx.call(end, Value::UNDEFINED, &[e.into()]);
     }
+    if let Some(keys) = cx.item(left, 1)?.as_object() {
+        let r = cx.new_object_with_proto(None);
+        let all = cx.list_from(values.into())?;
+        for (k, v) in cx.list_from(keys.into())?.into_iter().zip(all) {
+            let k = cx.to_key(k)?;
+            cx.create_data(r, k, v)?;
+        }
+        return cx.call(end, Value::UNDEFINED, &[r.into()]);
+    }
     cx.call(end, Value::UNDEFINED, &[values.into()])
 }
-fn combine(cx: &mut Cx, a: &Args, how: Combine, cap: Capability) -> JsResult {
+fn combine(cx: &mut Cx, a: &Args, how: Combine, keyed: bool, cap: Capability) -> JsResult {
     let c = a.this;
     let resolve = cx.get_v(c, PropKey::Str(atom::resolve))?;
     if !cx.is_callable(resolve) {
@@ -459,7 +476,7 @@ fn combine(cx: &mut Cx, a: &Args, how: Combine, cap: Capability) -> JsResult {
     let left = cx.new_array(vec![Value::int(1)]);
     let mut i = 0;
     let end = if how == Combine::Any { cap.reject } else { cap.resolve };
-    cx.iterate(a.get(0), |cx, v| {
+    let mut each = |cx: &mut Cx, v: Value| {
         let p = cx.call(resolve, c, &[v])?;
         if how == Combine::Race {
             cx.invoke(p, PropKey::Str(atom::then), &[cap.resolve, cap.reject])?;
@@ -481,7 +498,29 @@ fn combine(cx: &mut Cx, a: &Args, how: Combine, cap: Capability) -> JsResult {
         i += 1;
         cx.invoke(p, PropKey::Str(atom::then), &[ok, err])?;
         Ok(true)
-    })?;
+    };
+    if keyed {
+        let Some(o) = a.get(0).as_object() else {
+            let d = cx.describe(a.get(0));
+            return Err(cx.type_error(format!("{d} is not an object")));
+        };
+        // Next to how many are left, the keys for the object at the end.
+        let keys = cx.new_array(vec![]);
+        cx.put_raw(left, PropKey::Index(1), keys.into(), WEC);
+        for k in cx.own_keys(o)? {
+            let top = cx.tmp.len();
+            if cx.get_own_property(o, k)?.is_some_and(|d| d.enumerable == Some(true)) {
+                let v = cx.get(o, k)?;
+                cx.root(v);
+                let k = cx.key_value(k);
+                cx.push_raw(keys, k);
+                each(cx, v)?;
+            }
+            cx.tmp.truncate(top);
+        }
+    } else {
+        cx.iterate(a.get(0), each)?;
+    }
     if how != Combine::Race {
         let what = if how == Combine::Any { Value::int(3) } else { Value::int(0) };
         if how == Combine::Any && cx.item(left, 0)? == Value::int(1) {

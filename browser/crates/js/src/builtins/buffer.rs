@@ -104,12 +104,12 @@ impl Cx {
                 ("buffer", |cx, a| this_view(cx, a).map(|v| v.buffer.into())),
                 ("byteLength", |cx, a| {
                     let v = this_view(cx, a)?;
-                    view_size(cx, &v).map(Value::from)
+                    Ok(Value::from(cx.view_len(&v).unwrap_or(0)))
                 }),
                 ("byteOffset", |cx, a| {
                     let v = this_view(cx, a)?;
-                    view_size(cx, &v)?;
-                    Ok(Value::from(v.offset))
+                    let n = cx.view_len(&v);
+                    Ok(Value::from(n.map_or(0, |_| v.offset)))
                 }),
             ],
         );
@@ -146,7 +146,7 @@ impl Cx {
                     let mask = u64::MAX >> (64 - v.ty.size() * 8);
                     let expected = cx.typed_encode(v.ty, a.get(2))? & mask;
                     let new = cx.typed_encode(v.ty, a.get(3))?;
-                    still(cx, o)?;
+                    still(cx, o, i)?;
                     let old = raw(cx, &v, i);
                     if old == expected {
                         cx.typed_write(&v, i, new);
@@ -160,7 +160,7 @@ impl Cx {
                 ("load", 2, |cx, a| {
                     let (o, v) = integer_array(cx, a, false, false)?;
                     let i = atomic_index(cx, o, a.get(1))?;
-                    still(cx, o)?;
+                    still(cx, o, i)?;
                     let old = raw(cx, &v, i);
                     Ok(cx.raw_value(v.ty, old))
                 }),
@@ -174,7 +174,7 @@ impl Cx {
                         Value::number(cx.to_integer(a.get(2))? + 0.0)
                     };
                     let new = cx.typed_encode(v.ty, n)?;
-                    still(cx, o)?;
+                    still(cx, o, i)?;
                     cx.typed_write(&v, i, new);
                     Ok(n)
                 }),
@@ -251,10 +251,10 @@ fn construct(cx: &mut Cx, a: &Args, shared: bool) -> JsResult {
         }
     }
     let proto = if shared { Intr::SharedBufferProto } else { Intr::BufferProto };
-    let o = cx.create(a, proto, Kind::Ordinary)?;
     if max.is_some_and(|m| n > m) {
         return Err(cx.range_error("Invalid array buffer max length"));
     }
+    let o = cx.create(a, proto, Kind::Ordinary)?;
     if max.is_some_and(|m| m > 1 << 33) {
         return Err(cx.range_error("Array buffer allocation failed"));
     }
@@ -433,11 +433,18 @@ fn integer_array(cx: &mut Cx, a: &Args, wait: bool, write: bool) -> JsResult<(Ob
     if write && buf(cx, v.buffer).immutable {
         return Err(cx.type_error("The ArrayBuffer is immutable"));
     }
-    still(cx, o)?;
+    if cx.typed_len(o).is_none() {
+        return Err(cx.type_error(GONE));
+    }
     Ok((o, v))
 }
-fn still(cx: &mut Cx, o: Object) -> JsResult<()> {
-    if cx.typed_len(o).is_none() { Err(cx.type_error(GONE)) } else { Ok(()) }
+/// The scripts called in between may have made the buffer smaller.
+fn still(cx: &mut Cx, o: Object, i: usize) -> JsResult<()> {
+    match cx.typed_len(o) {
+        None => Err(cx.type_error(GONE)),
+        Some(n) if i >= n => Err(cx.range_error("Invalid atomic access index")),
+        _ => Ok(()),
+    }
 }
 fn atomic_index(cx: &mut Cx, o: Object, i: Value) -> JsResult<usize> {
     let n = cx.typed_len(o).unwrap_or(0);
@@ -460,7 +467,7 @@ fn modify(cx: &mut Cx, a: &Args, f: fn(u64, u64) -> u64) -> JsResult {
     let (o, v) = integer_array(cx, a, false, true)?;
     let i = atomic_index(cx, o, a.get(1))?;
     let y = cx.typed_encode(v.ty, a.get(2))?;
-    still(cx, o)?;
+    still(cx, o, i)?;
     let old = raw(cx, &v, i);
     cx.typed_write(&v, i, f(old, y));
     Ok(cx.raw_value(v.ty, old))

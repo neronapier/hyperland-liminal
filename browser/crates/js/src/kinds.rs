@@ -274,6 +274,8 @@ pub enum HelperKind {
     FlatMap,
     Concat,
     Zip,
+    Chunks,
+    Windows,
     /// `Iterator.from` over an object that does not inherit from `Iterator`.
     Wrap,
     /// The async view of a sync iterator.

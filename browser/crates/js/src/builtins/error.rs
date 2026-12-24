@@ -106,8 +106,8 @@ fn get_stack(cx: &mut Cx, a: &Args) -> JsResult {
 }
 fn set_stack(cx: &mut Cx, a: &Args) -> JsResult {
     let Some(o) = a.this.as_object() else { return Err(cx.wrong_this(a, "Error")) };
-    if a.is_empty() {
-        return Err(cx.type_error("A value is needed"));
+    if !a.get(0).is_string() {
+        return Err(cx.type_error("The stack must be a string"));
     }
     let key = PropKey::Str(atom::stack);
     if o == cx.intr(Intr::ErrorProto) {

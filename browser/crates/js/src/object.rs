@@ -1199,11 +1199,11 @@ impl Cx {
                     }
                     Kind::Typed(_) => {
                         if let Some(i) = self.typed_key(key) {
+                            if !self.typed_mutable(cur) {
+                                return Ok(false);
+                            }
                             if same {
                                 if let Some(i) = i {
-                                    if !self.typed_mutable(cur) {
-                                        return Ok(false);
-                                    }
                                     self.typed_set(cur, i, v)?;
                                 } else {
                                     self.typed_convert(cur, v)?;
