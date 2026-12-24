@@ -17,11 +17,12 @@ ColumnLayout {
     readonly property var copies: root.report?.copies ?? []
 
     function focusFirst() {
-        if (!choice.visible)
-            return false; // What comes next is the button
-        choice.forceActiveFocus(Qt.TabFocusReason);
-        return true;
+        if (choice.visible)
+            choice.forceActiveFocus(Qt.TabFocusReason);
+        else
+            root.nothingToFocus();
     }
+    signal nothingToFocus()
 
     spacing: 0
 

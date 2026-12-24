@@ -183,6 +183,13 @@ ApplicationWindow {
             Keys.onReturnPressed: root.next()
             Keys.onEnterPressed: root.next()
 
+            Connections { // The page has nothing to choose
+                target: root.page
+                ignoreUnknownSignals: true
+                function onNothingToFocus() {
+                    (nextButton.enabled ? nextButton : backButton).forceActiveFocus(Qt.TabFocusReason);
+                }
+            }
             Loader {
                 id: loader
                 anchors.fill: parent
@@ -190,10 +197,10 @@ ApplicationWindow {
                 source: `modules/instalador/${root.atKey ? "RecoveryPage" : root.at}.qml`
                 onLoaded: Qt.callLater(focusPage)
                 function focusPage() {
-                    if (item?.focusFirst && item.focusFirst() !== false)
-                        return;
-                    if (nextButton.visible)
-                        (nextButton.enabled ? nextButton : backButton).forceActiveFocus(Qt.TabFocusReason);
+                    if (item?.focusFirst)
+                        item.focusFirst();
+                    else if (nextButton.visible)
+                        nextButton.forceActiveFocus(Qt.TabFocusReason);
                     else if (doneButton.visible)
                         doneButton.forceActiveFocus(Qt.TabFocusReason);
                 }
