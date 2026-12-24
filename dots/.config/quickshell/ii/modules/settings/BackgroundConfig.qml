@@ -230,6 +230,7 @@ SettingPage {
             title: Translation.tr("Thickness")
             from: 1
             to: 1000
+            stepSize: 10
             format: v => `${Math.round(v)}`
             value: digits.digital.font.weight
             onPicked: v => digits.digital.font.weight = Math.round(v)
@@ -240,6 +241,7 @@ SettingPage {
             subtitle: Translation.tr("Only in some fonts, such as Google Sans Flex")
             from: 25
             to: 125
+            stepSize: 1
             format: v => `${Math.round(v)} %`
             value: digits.digital.font.width
             onPicked: v => digits.digital.font.width = Math.round(v)
@@ -250,6 +252,7 @@ SettingPage {
             subtitle: Translation.tr("Only in some fonts, such as Google Sans Flex")
             from: 0
             to: 100
+            stepSize: 5
             format: v => `${Math.round(v)} %`
             value: digits.digital.font.roundness
             onPicked: v => digits.digital.font.roundness = Math.round(v)

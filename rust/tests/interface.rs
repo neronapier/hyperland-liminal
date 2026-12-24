@@ -216,3 +216,50 @@ fn foreign_texts_are_plain() {
     });
     assert!(bad.is_empty(), "texto con formato sin revisar: {}", bad.join(", "));
 }
+
+/// The search of the settings leads to a place that exists, and finds every option of Personalization.
+#[test]
+fn the_search_of_the_settings_finds_every_option() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dots/.config/quickshell/ii/modules/settings");
+    let index = fs::read_to_string(dir.join("SettingsIndex.qml")).unwrap();
+    let mut shared = String::new();
+    each(&dir, &mut |p, text| {
+        if p.to_string_lossy().ends_with("Group.qml") {
+            shared += text;
+        }
+    });
+    let page = Regex::new(r#"\{ id: "([a-z]+)"[^{}]*?file: "([^"]+)""#).unwrap();
+    let entry = Regex::new(r#"\[Translation\.tr\("([^"]+)"\), "([a-z-]+)"\]"#).unwrap();
+    let section = Regex::new(r#"^\s+section: "([a-z-]+)""#).unwrap();
+    let option = Regex::new(r#"^ {12}title: Translation\.tr\("([^"]+)"\)$"#).unwrap();
+    let starts: Vec<_> = page.captures_iter(&index).map(|c| (c.get(0).unwrap().start(), c[1].to_owned(), c[2].to_owned())).collect();
+    assert!(starts.len() > 20, "no se reconocen las páginas");
+    let (mut bad, mut options) = (vec![], 0);
+    for (n, (start, id, file)) in starts.iter().enumerate() {
+        let end = starts.get(n + 1).map_or(index.len(), |s| s.0);
+        let entries: Vec<_> = entry.captures_iter(&index[*start..end]).map(|c| (c[1].to_owned(), c[2].to_owned())).collect();
+        let text = fs::read_to_string(dir.join(file)).unwrap();
+        for (name, place) in &entries {
+            let mark = format!("section: \"{place}\"");
+            if !text.contains(&mark) && !shared.contains(&mark) {
+                bad.push(format!("{id}: «{name}» lleva a {place}, que no existe"));
+            }
+        }
+        if file.starts_with("system/") {
+            continue;
+        }
+        let mut here = String::new();
+        for line in text.lines() {
+            if let Some(c) = section.captures(line) {
+                here = c[1].to_owned();
+            } else if let Some(c) = option.captures(line) {
+                options += 1;
+                if !entries.contains(&(c[1].to_owned(), here.clone())) {
+                    bad.push(format!("{id}: el buscador no encuentra «{}» en {here}", &c[1]));
+                }
+            }
+        }
+    }
+    assert!(options > 150, "solo se reconocen {options} opciones");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

@@ -178,9 +178,10 @@ SettingPage {
             onEdited: text => locale.code = text
             SettingButton {
                 buttonText: Translation.tr("Translate")
-                enabled: !sent.running && /^[A-Za-z]{2,3}([_-][A-Za-z0-9]+)*$/.test(locale.code.trim())
-                // On its own: it goes on if the window is closed
+                enabled: /^[A-Za-z]{2,3}([_-][A-Za-z0-9]+)*$/.test(locale.code.trim())
+                // On its own: it goes on if the window is closed. It is not disabled meanwhile, which would lose the keyboard.
                 onClicked: {
+                    if (sent.running) return;
                     Quickshell.execDetached(["liminal", "ai", "translate", locale.code.trim()]);
                     sent.restart();
                 }
@@ -199,7 +200,16 @@ SettingPage {
         title: Translation.tr("Cheat sheet")
         description: Translation.tr("It opens with Super + F1")
         SettingChoice {
-            icon: "keyboard_command_key"
+            leading: Item {
+                implicitWidth: 24
+                implicitHeight: 24
+                KeyboardKey {
+                    anchors.centerIn: parent
+                    key: keys.options.superKey
+                    pixelSize: Appearance.font.pixelSize.normal
+                    Accessible.ignored: true
+                }
+            }
             title: Translation.tr("Super key symbol")
             choiceWidth: 190
             value: keys.options.superKey
@@ -210,11 +220,6 @@ SettingPage {
                 [0x2318, "Command"], [0xf0032, "Android"], [0xf07cd, "Google Assistant"], [0xf268, "Chrome"]
             ].map(([code, name]) => ({ value: String.fromCodePoint(code), name: name }))
             onPicked: value => keys.options.superKey = value
-            KeyboardKey {
-                key: keys.options.superKey
-                pixelSize: Appearance.font.pixelSize.normal
-                Accessible.ignored: true
-            }
         }
         SettingSwitch {
             icon: "keyboard_option_key"

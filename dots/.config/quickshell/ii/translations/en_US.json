@@ -2998,5 +2998,10 @@
   "ai assistant gemini search engine weather folders": "ai assistant gemini search engine weather folders",
   "fonts terminal prefixes symbols language hyprlock polling": "fonts terminal prefixes symbols language hyprlock polling",
   "version credits license website help": "version credits license website help",
-  "Name of the font": "Name of the font"
+  "Name of the font": "Name of the font",
+  "Translation complete": "Translation complete",
+  "Its texts can be corrected in %1": "Its texts can be corrected in %1",
+  "The translation did not work": "The translation did not work",
+  "Translation in progress": "Translation in progress",
+  "It takes about two minutes. Another notification will tell when it is done.": "It takes about two minutes. Another notification will tell when it is done."
 }

@@ -17,6 +17,7 @@ SettingRow {
 
     component Box: SettingField {
         id: box
+        opacity: root.enabled ? 1 : 0.5
         placeholder: root.placeholder
         input.Accessible.name: root.title
         input.Accessible.description: root.subtitle

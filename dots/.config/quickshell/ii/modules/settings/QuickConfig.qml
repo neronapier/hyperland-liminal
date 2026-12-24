@@ -107,6 +107,7 @@ SettingPage {
         SettingChoice {
             icon: "rounded_corner"
             title: Translation.tr("Round the corners of the screen")
+            choiceWidth: 270
             value: Config.options.appearance.fakeScreenRounding
             options: [
                 { value: 0, name: Translation.tr("Never") },

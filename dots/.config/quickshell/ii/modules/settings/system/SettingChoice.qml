@@ -14,6 +14,7 @@ SettingRow {
 
     StyledComboBox {
         id: box
+        opacity: root.enabled ? 1 : 0.5
         Layout.fillWidth: false
         Layout.preferredWidth: root.choiceWidth
         implicitHeight: 36

@@ -2875,7 +2875,7 @@
   "Colors": "Colores",
   "Color style": "Estilo de los colores",
   "How the colors are taken from the wallpaper": "Cómo se sacan los colores del fondo de pantalla",
-  "The wallpaper can be guessed behind the bar and the panels": "El fondo se adivina detrás de la barra y los paneles",
+  "The wallpaper can be guessed behind the bar and the panels": "El fondo se deja ver detrás de la barra y los paneles",
   "Round the corners of the screen": "Redondear las esquinas de la pantalla",
   "With hands": "De agujas",
   "Where you drag it": "Donde lo arrastres",
@@ -3116,5 +3116,10 @@
   "ai assistant gemini search engine weather folders": "ia asistente gemini buscador google clima tiempo carpetas",
   "fonts terminal prefixes symbols language hyprlock polling": "fuentes letra tipografía terminal prefijos símbolos idioma hyprlock",
   "version credits license website help": "versión créditos licencia página web ayuda",
-  "Name of the font": "Nombre del tipo de letra"
+  "Name of the font": "Nombre del tipo de letra",
+  "Translation complete": "Traducción terminada",
+  "Its texts can be corrected in %1": "Sus textos se pueden corregir en %1",
+  "The translation did not work": "La traducción no ha funcionado",
+  "Translation in progress": "Traducción en marcha",
+  "It takes about two minutes. Another notification will tell when it is done.": "Tarda unos dos minutos. Otra notificación dirá cuándo está lista."
 }

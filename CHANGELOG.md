@@ -192,6 +192,8 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - El primer clic en una ventana o un panel recién abiertos ya no se pierde.
 - El menú de inicio de Waffle se abre siempre con Super, aunque se pulse mientras se está cerrando.
 - Al recorrer una lista desplegable con el teclado se ve la opción en la que se está.
+- Las páginas de Personalización tienen el mismo aspecto que las del sistema y se manejan enteras con el teclado. «Interfaz» pasa a llamarse «Paneles y bloqueo», «Avanzado» reúne lo que casi nadie cambia y el buscador encuentra cada opción.
+- Activar o desactivar la ubicación para el clima se nota al momento; antes había que reiniciar la interfaz.
 
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 
