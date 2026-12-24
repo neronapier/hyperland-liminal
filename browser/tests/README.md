@@ -142,6 +142,17 @@ pantalla. El resto, en El País: hojas de estilo 10 MB, distribución 6, fotogra
 En GitHub, IKEA y Genbeta mandan las hojas de estilo, de 24 a 39 MB. RPP sigue por encima: unos 385 MB, la mitad de sus
 programas.
 
+Con la ventana y todos sus procesos: el principal, el de la página y los de los marcos de otros sitios. Memoria anónima
+en MB, con la página quieta y tras bajar por ella; «antes» es el mismo navegador sin las fotos perezosas. Una medida de
+cada una, con la red guardada:
+
+| Página | Procesos | Quieta, antes | Ahora | Tras bajar, antes | Ahora | Ahora, con `--marcos-juntos` |
+|---|---|---|---|---|---|---|
+| El País | 3 | 370 | 152 | 370 | 164 | 168 |
+| RPP | 7 | 546 | 422 | 572 | 461 | 418 |
+| BBC | 2 | 173 | 157 | 182 | 168 | 177 |
+| Genbeta | 4 | 278 | 260 | 282 | 264 | 254 |
+
 Bajar por El País entero a golpes de 160 píxeles: el peor fotograma tarda en dibujarse 4 ms, y ninguno pasa de 16.
 Abriendo cada foto al llegar a ella eran 72 ms.
 
