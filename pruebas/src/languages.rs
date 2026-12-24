@@ -122,6 +122,7 @@ mod tests {
         "VerticalBar.qml",
         "Overlay.qml",
         "Idle.qml",
+        "WaffleTaskView.qml",
     ];
 
     #[test]

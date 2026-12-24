@@ -42,7 +42,7 @@ StyledOverlayWidget {
                     buttonText: Translation.tr("Input")
                 }
             }
-            SwipeView {
+            StyledSwipeView {
                 id: swipeView
                 Layout.fillWidth: true
                 Layout.fillHeight: true

@@ -154,7 +154,7 @@ Scope { // Scope
                         }
                     }
 
-                    SwipeView { // Content pages
+                    StyledSwipeView { // Content pages
                         id: swipeView
                         activeFocusOnTab: false
                         Layout.topMargin: 5

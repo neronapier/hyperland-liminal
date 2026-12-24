@@ -138,7 +138,7 @@ ColumnLayout {
                 height: 26
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
-                text: Qt.locale().dayName((DateTime.firstDayOfWeek + index) % 7, Locale.ShortFormat).replace(".", "").slice(0, 2)
+                text: Qt.locale().dayName((DateTime.firstDayOfWeek + index) % 7, Locale.ShortFormat).split(" ").pop().replace(".", "").slice(0, 2) // In some languages it begins with «day»
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 color: Appearance.colors.colOnSurfaceVariant
             }

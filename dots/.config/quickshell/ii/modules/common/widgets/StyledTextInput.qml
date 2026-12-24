@@ -6,6 +6,7 @@ import QtQuick.Controls
  * Does not include visual layout, but includes the easily neglected colors.
  */
 TextInput {
+    horizontalAlignment: LayoutMirroring.enabled ? TextInput.AlignLeft : undefined // Empty, Qt puts it at the left
     color: Appearance.colors.colOnLayer1
     renderType: Text.NativeRendering
     selectedTextColor: Appearance.m3colors.m3onSecondaryContainer

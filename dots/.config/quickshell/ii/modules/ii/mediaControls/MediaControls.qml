@@ -86,6 +86,7 @@ Scope {
             visible: true
             // Under the player of the bar, which with the horizontal one changes sides
             readonly property bool onRight: Config.options.bar.vertical ? Config.options.bar.bottom : Translation.rightToLeft
+            readonly property real sideMargin: Config.options.bar.vertical ? Appearance.sizes.barHeight : ((panelWindow.screen.width / 2) - (osdWidth / 2) - widgetWidth)
 
             exclusionMode: ExclusionMode.Ignore
             exclusiveZone: 0
@@ -104,8 +105,8 @@ Scope {
             margins {
                 top: Config.options.bar.vertical ? ((panelWindow.screen.height / 2) - widgetHeight * 1.5) : Appearance.sizes.barHeight
                 bottom: Appearance.sizes.barHeight
-                left: Config.options.bar.vertical ? Appearance.sizes.barHeight : ((panelWindow.screen.width / 2) - (osdWidth / 2) - widgetWidth)
-                right: left
+                left: panelWindow.sideMargin
+                right: panelWindow.sideMargin
             }
 
             mask: Region {
