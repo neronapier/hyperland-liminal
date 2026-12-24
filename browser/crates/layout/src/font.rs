@@ -92,3 +92,20 @@ pub fn query(f: &Font) -> Query {
         language: "".into(),
     }
 }
+
+/// The sizes that `ex`, `ch` and the like need, from the real fonts.
+pub struct RealMetrics(pub lb_text::Fonts);
+
+impl lb_css::FontMetrics for RealMetrics {
+    fn measure(&self, font: &Font) -> lb_css::Measures {
+        let f = self.0.select(&query(font));
+        let m = f.metrics();
+        lb_css::Measures {
+            x_height: m.x_height,
+            cap_height: m.cap_height,
+            zero: m.zero,
+            ideograph: m.ideograph,
+            line_height: m.line_height(),
+        }
+    }
+}

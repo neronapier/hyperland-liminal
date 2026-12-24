@@ -35,6 +35,7 @@ mod svg;
 mod table;
 mod task;
 mod tree;
+pub use font::RealMetrics;
 pub use svg::svg_picture;
 
 use paint::{Decoration, Painter};

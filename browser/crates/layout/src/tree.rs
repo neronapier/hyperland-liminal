@@ -3,7 +3,7 @@
 use crate::inline::{Builder, Inline};
 use lb_css::{
     ComputedStyle, Piece, Pseudo, Styles,
-    style::{Display, Float, Image, ListPosition, Position},
+    style::{Display, Float, Image, ListPosition, Position, TextWrapMode, WhiteSpaceCollapse},
 };
 use lb_dom::{Document, Namespace, NodeData, NodeId};
 use std::{collections::HashMap, sync::Arc};
@@ -191,11 +191,8 @@ impl<'a> TreeBuilder<'a> {
         });
         let mut steps: Vec<Step> = vec![];
         let children = |steps: &mut Vec<Step>, n: NodeId| {
-            let mut at = document.last_child(n);
-            while let Some(c) = at {
-                steps.push(Step::Enter(c));
-                at = document.previous_sibling(c);
-            }
+            let all = lb_css::flat_children(document, n);
+            steps.extend(all.into_iter().rev().map(Step::Enter));
         };
         children(&mut steps, document.root());
         while let Some(s) = steps.pop() {
@@ -616,6 +613,7 @@ impl<'a> TreeBuilder<'a> {
         if style.text.list_position == ListPosition::Inside {
             let depth = self.open.len();
             let mut inline = (*s).clone();
+            Arc::make_mut(&mut inline.text).white_space = WhiteSpaceCollapse::Preserve;
             Arc::make_mut(&mut inline.layout).display = Display::Inline;
             self.open_box(node, Some(Pseudo::Marker), Arc::new(inline), None);
             self.pieces(node, Pseudo::Marker);
@@ -623,6 +621,9 @@ impl<'a> TreeBuilder<'a> {
             return;
         }
         let mut block = (*s).clone();
+        // The space after the number is part of it.
+        let text = Arc::make_mut(&mut block.text);
+        (text.white_space, text.wrap) = (WhiteSpaceCollapse::Preserve, TextWrapMode::NoWrap);
         Arc::make_mut(&mut block.layout).display = Display::InlineBlock;
         let block = Arc::new(block);
         let id = self.push_box(
