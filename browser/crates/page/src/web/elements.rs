@@ -12,6 +12,7 @@ use crate::{
 };
 use lb_dom::{NodeId, utf16_to_byte};
 use lb_js::{JsResult, PropKey, Value};
+use lb_layout::dates;
 use lb_net::Url;
 
 impl Call<'_> {
@@ -311,9 +312,30 @@ pub fn classes(t: &mut Table) {
             if v { s.style_state.indeterminate.insert(n); } else { s.style_state.indeterminate.remove(&n); }
             s.stale_style = true;
         }
-        rw "valueAsNumber" { let n = c.node()?; let v = c.s().value_of(n).trim().parse::<f64>(); v.unwrap_or(f64::NAN) } {
-            let (n, v) = (c.node()?, c.str(0)?);
-            c.s().set_value(n, &v);
+        rw "valueAsNumber" { let n = c.node()?; c.s().number_of(n).unwrap_or(f64::NAN) } {
+            let (n, kind) = (c.node()?, kind_of(c)?);
+            let v = c.cx.to_number(c.arg(0))?;
+            if dates::steps(&kind).is_none() { return c.fail("InvalidStateError", "This field is not of numbers"); }
+            c.s().set_value(n, &dates::text(&kind, v));
+        }
+        rw "valueAsDate" {
+            let (n, kind) = (c.node()?, kind_of(c)?);
+            let v = c.s().number_of(n).filter(|_| matches!(kind.as_str(), "date" | "month" | "week" | "time"));
+            match v {
+                None => Value::NULL,
+                Some(v) => {
+                    let v = if kind == "month" { dates::days_of(1970 + (v as i64).div_euclid(12), (v as i64).rem_euclid(12) + 1, 1) as f64 * dates::DAY } else { v };
+                    let g = c.cx.global();
+                    let date = c.cx.get_str(g, "Date")?;
+                    c.cx.construct(date, &[Value::number(v)])?
+                }
+            }
+        } {
+            let (n, kind, v) = (c.node()?, kind_of(c)?, c.arg(0));
+            if !matches!(kind.as_str(), "date" | "month" | "week" | "time") { return c.fail("InvalidStateError", "This field is not of dates"); }
+            let v = if v.is_nullish() { f64::NAN } else { c.cx.to_number(v)? };
+            let v = if kind == "month" && v.is_finite() { let (y, m, _) = dates::date_of((v / dates::DAY).floor() as i64); ((y - 1970) * 12 + m - 1) as f64 } else { v };
+            c.s().set_value(n, &dates::text(&kind, v));
         }
         rw "files" { let n = c.node()?; if kind_of(c)? == "file" { Some(c.files_of(n)?) } else { None } } { if kind_of(c)? == "file" { c.set_files()?; } }
         get "list" {
@@ -323,7 +345,7 @@ pub fn classes(t: &mut Table) {
         }
         fun "stepUp" 0 { step(c, 1.0)?; }
         fun "stepDown" 0 { step(c, -1.0)?; }
-        fun "showPicker" 0 { let n = c.node()?; c.page().focus(Some(n), false); }
+        fun "showPicker" 0 { show_picker(c)?; }
     } + control + writable);
     super::transfer::classes(t);
     class!(t, "HTMLTextAreaElement", "HTMLElement", |c| {
@@ -367,6 +389,7 @@ pub fn classes(t: &mut Table) {
             let o = crate::forms::options(&s.doc, n).into_iter().find(|o| s.option_value(*o) == v);
             s.select_option(n, o);
         }
+        fun "showPicker" 0 { show_picker(c)?; }
         fun "add" 1 { let (n, o, b) = (c.node()?, c.node_arg(0)?, super::core::node_of(c.cx, c.arg(1))); change::insert(c.cx, &c.w, n, o, b)?; }
         fun "item" 1 { let (n, i) = (c.node()?, c.index(0)?); crate::forms::options(&c.s().doc, n).get(i).copied() }
         fun "remove" 0 {
@@ -586,12 +609,36 @@ fn nth_gone(c: &mut Call, kind: Kind, i: i32) -> JsResult<()> {
 fn step(c: &mut Call, sign: f64) -> JsResult<()> {
     let n = c.node()?;
     let k = if c.a.is_empty() { 1.0 } else { c.real(0)? };
-    let by = get_text(c, "step")?.parse::<f64>().unwrap_or(1.0);
+    let kind = kind_of(c)?;
+    let limits = c.s().limits(n).filter(|l| l.step.is_some());
+    let Some(l) = limits else {
+        return c.fail("InvalidStateError", "This field does not have steps");
+    };
     let mut s = c.s();
-    let v = s.value_of(n).trim().parse::<f64>().unwrap_or(0.0) + sign * k * by;
-    // Tenths added many times leave crumbs behind.
-    let t = ((v * 1e9).round() / 1e9).to_string();
-    s.set_value(n, &t);
+    if let Some(v) = l.stepped(s.number_of(n), sign * k) {
+        s.set_value(n, &dates::text(&kind, v));
+    }
+    Ok(())
+}
+
+fn show_picker(c: &mut Call) -> JsResult<()> {
+    let n = c.node()?;
+    if c.s().is_off(n) {
+        return c.fail("InvalidStateError", "The control is disabled");
+    }
+    if !c.w.user_active() {
+        return c.fail(
+            "NotAllowedError",
+            "It can only be opened when the person does something",
+        );
+    }
+    let kind = kind_of(c)?;
+    c.page().focus(Some(n), false);
+    if kind == "file" {
+        c.page().ask_files(n);
+    } else {
+        c.page().open_popup(n);
+    }
     Ok(())
 }
 

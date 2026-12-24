@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><title>Campos</title>
+<script src="prueba.js"></script>
+<style>
+  body { margin: 0; font: 16px/20px sans-serif; }
+  form { position: absolute; left: 20px; top: 20px; display: grid; gap: 10px; justify-items: start; }
+  #r { width: 216px; margin: 0; }
+  #suyo { appearance: none; width: 200px; height: 4px; background: #ccc; margin: 0; }
+  #suyo::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; background: rgb(200, 0, 0); border-radius: 50%; }
+</style>
+<form id="f">
+  <input type="range" id="r" name="r" min="0" max="50" step="5" value="10" aria-label="Volumen">
+  <input type="range" id="suyo">
+  <label for="c">Color del borde</label><input type="color" id="c" name="c" value="#ff0000" list="muestras">
+  <datalist id="muestras"><option value="#2d6a4f"><option value="#0060df"><option value="no"></datalist>
+  <input type="date" id="d" name="d" min="2026-12-10">
+  <input type="time" id="t" name="t">
+  <input type="datetime-local" id="l" value="2026-12-24T09:05">
+  <input type="month" id="m" value="2026-12"><input type="week" id="w" value="2026-W52">
+  <input type="number" id="n" min="1" max="10" step="3">
+</form>
+<script>
+// El día y el mes van en el orden del idioma.
+const es = navigator.language.startsWith('es');
+const dm = (d, m) => es ? d + m : m + d;
+const de = id => document.getElementById(id);
+const oye = e => { const v = []; for (const t of ['input', 'change']) e.addEventListener(t, () => v.push(t + ' ' + e.value)); return v; };
+
+prueba('el deslizador, con el ratón', async () => {
+  const r = de('r'), v = oye(r);
+  // De 16 px el botón: 200 px para 50, y va de cinco en cinco.
+  const y = r.getBoundingClientRect().y + 8;
+  await mano(`mueve 28 ${y}`, `baja 128 ${y}`, `mueve 168 ${y}`, `mueve 169 ${y}`, `mueve 900 ${y}`, `sube 900 ${y}`);
+  igual(v, ['input 25', 'input 35', 'input 50', 'change 50']);
+  igual(document.activeElement.id, 'r');
+});
+prueba('el deslizador, con el teclado', async () => {
+  const r = de('r'); r.value = 22; igual(r.value, '20');
+  const v = oye(r); r.focus();
+  await mano('tecla ArrowLeft', 'tecla ArrowUp', 'tecla Home', 'tecla PageUp', 'tecla End', 'tecla End');
+  igual(v.filter(x => x.startsWith('change')), ['change 15', 'change 20', 'change 0', 'change 5', 'change 50']);
+  r.max = 30; igual(r.value, '30'); r.max = 50;
+  r.stepDown(2); igual(r.value, '40'); r.valueAsNumber = 11; igual(r.value, '10');
+});
+prueba('el de la página se dibuja con su estilo', async () => {
+  const s = de('suyo');
+  const y = s.getBoundingClientRect().y + 2;
+  await mano(`baja 30 ${y}`, `sube 30 ${y}`);
+  igual(s.value, '0');
+  await mano(`baja 210 ${y}`, `sube 210 ${y}`);
+  igual(s.value, '100');
+});
+prueba('el color, con el teclado', async () => {
+  const c = de('c'), v = oye(c); c.focus();
+  await mano('tecla Enter', 'escribe 00ff00', 'tecla Escape');
+  igual(v, ['input #00ff00', 'change #00ff00']);
+  await mano('tecla Enter', 'tecla Tab', 'tecla Tab', 'tecla Tab', 'tecla ArrowRight', 'tecla Enter', 'tecla Escape');
+  igual(c.value, '#0060df');
+  c.value = 'rojo'; igual(c.value, '#000000'); c.value = '#ABCDEF'; igual(c.value, '#abcdef');
+});
+prueba('el color, con el ratón', async () => {
+  const c = de('c'), v = oye(c);
+  await pulsa(c);
+  const r = c.getBoundingClientRect();
+  // La esquina de arriba a la derecha del cuadro: el tono, sin blanco ni negro. Encima va el nombre.
+  const x = r.x + 10 + 215, y = r.bottom + 3 + 24 + 10 + 1;
+  await mano(`baja ${x} ${y}`, `mueve ${x + 300} ${y - 300}`, `sube ${x + 300} ${y - 300}`);
+  igual(v.at(-1), 'input #0080ff');
+  await mano('mueve 600 500', 'baja 600 500', 'sube 600 500');
+  igual(v.at(-1), 'change #0080ff');
+});
+prueba('la fecha se escribe', async () => {
+  const d = de('d'), v = oye(d); d.focus();
+  await mano('escribe ' + dm('15', '12'));
+  igual([d.value, d.validity.badInput, d.matches(':invalid')], ['', true, true]);
+  await mano('escribe 2026');
+  igual([d.value, d.validity.valid], ['2026-12-15', true]);
+  igual(v.at(-1), 'change 2026-12-15');
+  await mano('tecla Home', ...(es ? [] : ['tecla ArrowRight']), 'tecla ArrowDown');
+  igual(d.value, '2026-12-14');
+  await mano('escribe 05');
+  igual([d.value, d.validity.rangeUnderflow], ['2026-12-05', true]);
+  await mano('tecla End', 'tecla Tab'); igual(document.activeElement.id, 't');
+  d.focus(); await mano('tecla Delete'); igual(d.value, '');
+  await mano('pega ' + dm('24/', '12/') + '2026'); igual(d.value, '2026-12-24');
+  await mano('pega 2026-12-11'); igual(d.value, '2026-12-11');
+  igual(d.valueAsDate.toISOString(), '2026-12-11T00:00:00.000Z'); igual(d.valueAsNumber, 1796947200000);
+  d.stepUp(3); igual(d.value, '2026-12-14');
+  d.valueAsDate = new Date(Date.UTC(2027, 0, 2)); igual(d.value, '2027-01-02');
+  d.value = '2027-02-30'; igual(d.value, '');
+});
+prueba('el calendario', async () => {
+  const d = de('d'); d.value = '2026-12-24'; d.focus();
+  await mano('tecla ArrowDown alt', 'tecla ArrowRight', 'tecla ArrowDown', 'tecla Enter');
+  igual(d.value, '2027-01-01');
+  await mano('tecla F4', 'tecla PageUp', 'tecla Enter'); igual(d.value, '2027-01-01', 'antes del mínimo');
+  await mano('tecla Escape');
+  await pulsa(d, .95);
+  const r = d.getBoundingClientRect();
+  // Enero de 2027 empieza en viernes: el 14 es jueves de la tercera semana, que en inglés empieza en domingo.
+  const p = `${r.x + 10 + 34 * (es ? 3.5 : 4.5)} ${r.bottom + 3 + 10 + 34 + 24 + 32 * 2.5}`;
+  await mano(`mueve ${p}`, `baja ${p}`, `sube ${p}`);
+  igual(d.value, '2027-01-14');
+});
+prueba('la hora', async () => {
+  const t = de('t'), v = oye(t); t.focus();
+  await mano('escribe 930'); igual(t.value, '09:30');
+  await mano('tecla ArrowUp'); igual(t.value, '09:31');
+  await mano('tecla F4', 'tecla ArrowDown', 'tecla ArrowRight', 'tecla Home', 'tecla Enter');
+  igual(t.value, '10:00'); igual(v.at(-1), 'change 10:00');
+  t.value = '08:00:30'; igual(t.value, '08:00:30');
+});
+prueba('mes, semana, y fecha con hora', async () => {
+  const m = de('m'), w = de('w'), l = de('l');
+  m.focus(); await mano('tecla F4', 'tecla ArrowRight', 'tecla Enter'); igual(m.value, '2027-01');
+  w.focus(); await mano('tecla F4', 'tecla ArrowDown', 'tecla Enter'); igual(w.value, '2026-W53');
+  l.focus(); await mano('tecla F4', 'tecla ArrowRight', 'tecla Tab', 'tecla ArrowDown', 'tecla Enter');
+  igual(l.value, '2026-12-25T10:05');
+});
+prueba('los números suben y bajan', async () => {
+  const n = de('n'), v = oye(n); n.focus();
+  await mano('tecla ArrowUp', 'tecla ArrowUp', 'tecla ArrowUp', 'tecla ArrowUp', 'tecla ArrowUp');
+  igual(n.value, '10'); igual(v.at(-1), 'change 10');
+  n.value = 5; igual(n.validity.stepMismatch, true); n.stepUp(); igual(n.value, '7');
+});
+prueba('sin que nadie toque, no se abre', () => {
+  lanza('InvalidStateError', () => { de('d').disabled = true; try { de('d').showPicker(); } finally { de('d').disabled = false; } });
+});
+</script>

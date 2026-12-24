@@ -6,10 +6,10 @@ use crate::{
     replaced,
 };
 use lb_css::{
-    ComputedStyle, Piece, Pseudo, Styles,
+    ComputedStyle, Length, Piece, Pseudo, Styles,
     style::{
-        Content, ContentItem, Display, Float, Hyphens, Image, ListPosition, Overflow, Position,
-        TextOverflow, TextWrapMode, WhiteSpaceCollapse,
+        BoxSizing, Content, ContentItem, Direction, Display, Float, Hyphens, Image, LengthOrAuto,
+        ListPosition, Overflow, Position, Size, TextOverflow, TextWrapMode, WhiteSpaceCollapse,
     },
 };
 use lb_dom::{Document, Namespace, NodeData, NodeId};
@@ -879,6 +879,9 @@ impl<'a> TreeBuilder<'a> {
             if matches!(r, Replaced::Field | Replaced::TextArea | Replaced::Select) {
                 self.field(node, id, r, &style);
             }
+            if r == Replaced::Range {
+                self.slider(node, id, &style);
+            }
             return;
         }
         self.open.push(Open {
@@ -897,6 +900,58 @@ impl<'a> TreeBuilder<'a> {
             && let Some(s) = self.styles.pseudo(node, Pseudo::FirstLetter)
         {
             self.letter = Some((node, s.clone(), self.open.len()));
+        }
+    }
+
+    /// The pieces of a `<input type="range">` that a page has given its own styles: the track, with the thumb inside.
+    fn slider(&mut self, node: NodeId, id: BoxId, style: &ComputedStyle) {
+        let piece = |p| self.styles.pseudo(node, p).cloned();
+        let (track, thumb) = (piece(Pseudo::SliderTrack), piece(Pseudo::SliderThumb));
+        if track.is_none() && thumb.is_none() {
+            return;
+        }
+        let block = |s: Option<Arc<ComputedStyle>>| {
+            let mut s = s.map_or_else(|| style.anonymous(Display::FlowRoot), |s| (*s).clone());
+            let l = Arc::make_mut(&mut s.layout);
+            l.display = Display::FlowRoot;
+            l.position = Position::Relative;
+            l.float = Default::default();
+            s
+        };
+        let (track, mut thumb) = (block(track), block(thumb));
+        let px = |v: f32| LengthOrAuto::Length(Length::px(v));
+        let side = |l: &Length| l.resolve(0.0).max(0.0);
+        let width = match &thumb.layout.width {
+            Size::Length(w) => w.resolve(0.0).max(0.0),
+            _ => 16.0,
+        };
+        let edges = if thumb.layout.box_sizing == BoxSizing::BorderBox {
+            0.0
+        } else {
+            side(&thumb.layout.padding.left)
+                + side(&thumb.layout.padding.right)
+                + side(&thumb.border.width.left)
+                + side(&thumb.border.width.right)
+        };
+        let mut at = forms::done(self.document, self.resources, node);
+        if style.text.direction == Direction::Rtl {
+            at = 1.0 - at;
+        }
+        let l = Arc::make_mut(&mut thumb.layout);
+        l.width = Size::Length(Length::px(width));
+        if l.height == Size::Auto {
+            l.height = Size::Length(Length::px(width));
+        }
+        // As far as it can go without coming out by either side.
+        l.inset.left = LengthOrAuto::Length(Length::percent(at));
+        l.inset.right = LengthOrAuto::Auto;
+        l.margin.left = px(-at * (width + edges));
+        l.margin.right = LengthOrAuto::Auto;
+        let mut out = id;
+        for (p, s) in [(Pseudo::SliderTrack, track), (Pseudo::SliderThumb, thumb)] {
+            let b = self.push_box(Some(node), Some(p), Arc::new(s), Kind::Block, Some(out));
+            self.tree.boxes[out.index()].children.push(b);
+            out = b;
         }
     }
 
@@ -951,11 +1006,11 @@ impl<'a> TreeBuilder<'a> {
             {
                 self.open_box(node, Some(Pseudo::FileSelectorButton), b.clone(), None);
                 let i = self.container();
-                self.lines(i).text(None, forms::FILE_BUTTON, &b);
+                self.lines(i).text(None, forms::file_button(d, node), &b);
                 self.close_to(depth + 1);
             }
             let name = self.resources.value(node).filter(|v| !v.is_empty());
-            let name = name.unwrap_or_else(|| forms::NO_FILE.into());
+            let name = name.unwrap_or_else(|| forms::no_file().into());
             self.lines(depth).text(None, &name, &s);
         } else {
             let n = self.tree.text_order.len() as u32;

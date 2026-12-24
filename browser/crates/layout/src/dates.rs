@@ -203,6 +203,145 @@ pub fn is_date(kind: &str) -> bool {
     matches!(kind, "date" | "month" | "week" | "time" | "datetime-local")
 }
 
+/// The language of the window, for what the browser writes by itself.
+pub fn spanish() -> bool {
+    static KNOWN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *KNOWN.get_or_init(|| {
+        let v = std::env::var("LC_ALL").or_else(|_| std::env::var("LANG"));
+        v.is_ok_and(|v| v.starts_with("es"))
+    })
+}
+
+/// One of the numbers that a date or a time is made of.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Unit {
+    Day,
+    Month,
+    Year,
+    Week,
+    Hour,
+    Minute,
+    Second,
+}
+
+impl Unit {
+    pub fn digits(self) -> usize {
+        if self == Self::Year { 4 } else { 2 }
+    }
+
+    pub fn range(self) -> (i64, i64) {
+        match self {
+            Self::Day => (1, 31),
+            Self::Month => (1, 12),
+            Self::Year => (1, 9999),
+            Self::Week => (1, 53),
+            Self::Hour => (0, 23),
+            Self::Minute | Self::Second => (0, 59),
+        }
+    }
+
+    /// What there is in its place while nobody has written it.
+    fn blank(self, spanish: bool) -> &'static str {
+        match self {
+            Self::Day => "dd",
+            Self::Month => "mm",
+            Self::Year if spanish => "aaaa",
+            Self::Year => "yyyy",
+            _ => "--",
+        }
+    }
+}
+
+/// The numbers of each kind of field, in the order of the language, and what goes before each one.
+pub fn units(kind: &str, seconds: bool, spanish: bool) -> Vec<(&'static str, Unit)> {
+    use Unit::*;
+    let mut out = match kind {
+        "date" | "datetime-local" if spanish => vec![("", Day), ("/", Month), ("/", Year)],
+        "date" | "datetime-local" => vec![("", Month), ("/", Day), ("/", Year)],
+        "month" => vec![("", Month), ("/", Year)],
+        "week" if spanish => vec![("Semana ", Week), (", ", Year)],
+        "week" => vec![("Week ", Week), (", ", Year)],
+        _ => vec![],
+    };
+    if matches!(kind, "time" | "datetime-local") {
+        out.push((if out.is_empty() { "" } else { " " }, Hour));
+        out.push((":", Minute));
+        if seconds {
+            out.push((":", Second));
+        }
+    }
+    out
+}
+
+/// The numbers of a value.
+pub fn split(kind: &str, value: &str) -> Option<Vec<(Unit, i64)>> {
+    use Unit::*;
+    let n = number(kind, value)?;
+    let day = (n / DAY).floor() as i64;
+    let mut out = match kind {
+        "month" => {
+            let m = n as i64;
+            vec![
+                (Month, m.rem_euclid(12) + 1),
+                (Year, 1970 + m.div_euclid(12)),
+            ]
+        }
+        "week" => {
+            let (y, w) = week_of(day);
+            vec![(Week, w), (Year, y)]
+        }
+        "time" => vec![],
+        _ => {
+            let (y, m, d) = date_of(day);
+            vec![(Day, d), (Month, m), (Year, y)]
+        }
+    };
+    if matches!(kind, "time" | "datetime-local") {
+        let s = (n.rem_euclid(DAY) / 1000.0) as i64;
+        out.extend([(Hour, s / 3600), (Minute, s / 60 % 60), (Second, s % 60)]);
+    }
+    Some(out)
+}
+
+/// How a field is read: its text, and where each number is in it.
+pub fn written(
+    units: &[(&'static str, Unit)],
+    of: impl Fn(Unit) -> Option<i64>,
+    spanish: bool,
+) -> (String, Vec<std::ops::Range<usize>>) {
+    let (mut out, mut places) = (String::new(), vec![]);
+    for (before, u) in units {
+        out += before;
+        let from = out.len();
+        match of(*u) {
+            Some(v) => out += &format!("{v:0w$}", w = u.digits()),
+            None => out += u.blank(spanish),
+        }
+        places.push(from..out.len());
+    }
+    (out, places)
+}
+
+/// The seconds are only shown if there are any, or if they can be chosen.
+pub fn has_seconds(value: Option<f64>, step: Option<f64>) -> bool {
+    value.is_some_and(|v| v % MINUTE != 0.0) || step.is_none_or(|s| s % MINUTE != 0.0)
+}
+
+/// A value as a person reads it, or nothing if it is wrong.
+pub fn shown(kind: &str, value: &str) -> String {
+    let Some(all) = split(kind, value) else {
+        return String::new();
+    };
+    let seconds = has_seconds(number(kind, value), Some(MINUTE));
+    let of = |u: Unit| all.iter().find(|x| x.0 == u).map(|x| x.1);
+    written(&units(kind, seconds, spanish()), of, spanish()).0
+}
+
+/// What an empty field says.
+pub fn blank(kind: &str) -> String {
+    written(&units(kind, false, spanish()), |_| None, spanish()).0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,6 +366,17 @@ mod tests {
             let (y, m, day) = date_of(d);
             assert_eq!(days_of(y, m, day), d);
         }
+    }
+
+    #[test]
+    fn as_a_person_reads_it() {
+        let all = split("datetime-local", "2026-12-24T09:05").unwrap();
+        let of = |u: Unit| all.iter().find(|x| x.0 == u).map(|x| x.1);
+        let say = |es| written(&units("datetime-local", false, es), of, es).0;
+        assert_eq!(say(true), "24/12/2026 09:05");
+        assert_eq!(say(false), "12/24/2026 09:05");
+        let (t, places) = written(&units("week", false, true), |_| None, true);
+        assert_eq!((t.as_str(), &places[1]), ("Semana --, aaaa", &(11..15)));
     }
 
     #[test]

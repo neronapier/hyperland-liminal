@@ -100,6 +100,15 @@ fn by_hand(s: &mut Session, orders: &str) {
                 button: 0,
                 mods,
             },
+            "foto" => {
+                if let Ok(to) = std::env::var("LB_FOTOS") {
+                    s.settle(Duration::from_millis(50));
+                    let to = Path::new(&to).join(format!("{rest}.png"));
+                    let saved = s.page.with_pixels(|p| lb_shell::capture::save(p, &to));
+                    saved.unwrap().unwrap();
+                }
+                continue;
+            }
             "pega" => Input::Text { text: rest.into() },
             "tecla" => {
                 key(s, words[0], mods);
@@ -119,7 +128,11 @@ fn by_hand(s: &mut Session, orders: &str) {
 }
 
 fn run(name: &str) {
-    let (mut s, mut all) = open(name);
+    let (s, all) = open(name);
+    follow(name, s, all);
+}
+
+fn follow(name: &str, mut s: Session, mut all: Vec<String>) {
     let end = Instant::now() + Duration::from_secs(60);
     let mut read = 0;
     loop {
@@ -146,6 +159,10 @@ fn run(name: &str) {
 #[test]
 fn tree() {
     run("api/arbol.html");
+}
+#[test]
+fn fields() {
+    run("api/campos.html");
 }
 #[test]
 fn files() {
@@ -243,6 +260,24 @@ fn closing_a_page_frees_it_all() {
         drop(s);
         assert_eq!(w.strong_count(), 0, "{name} sigue en la memoria");
     }
+}
+
+/// Any page that uses `mano()`, with its photos: `LB_PAGINA=archivo LB_FOTOS=carpeta [LB_OSCURO=1] cargo test … by_hand`.
+#[test]
+#[ignore = "necesita LB_PAGINA"]
+fn a_page_by_hand() {
+    let page = std::path::PathBuf::from(std::env::var("LB_PAGINA").unwrap());
+    let at = servir::serve(page.parent().unwrap().to_path_buf(), 0);
+    let name = page.file_name().unwrap().to_string_lossy().into_owned();
+    let service = Service::new(lb_net::Config::default()).unwrap();
+    let o = Options {
+        whole: false,
+        dark: std::env::var("LB_OSCURO").is_ok(),
+        ..Options::default()
+    };
+    let url = format!("http://{at}/{name}").parse().unwrap();
+    let (s, _) = capture(service, Fonts::system(), url, &o).unwrap();
+    follow(&name, s, vec![]);
 }
 
 /// React, Vue, jQuery and lodash, that are not in the repository: `tests/README.md` says where they come from.

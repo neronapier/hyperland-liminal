@@ -1050,3 +1050,12 @@ pub struct DynamicImport {
 pub fn load_time_zone() {
     crate::builtins::date::TimeZone::system();
 }
+
+/// Milliseconds since 1970 as the clock on the wall shows them, for whoever draws dates outside of a page.
+pub fn local_now() -> f64 {
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64);
+    let zone = crate::builtins::date::TimeZone::system();
+    (t + zone.offset(t.div_euclid(1000)) as i64 * 1000) as f64
+}

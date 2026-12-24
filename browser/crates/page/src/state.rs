@@ -125,6 +125,8 @@ pub struct Shown {
     pub fields: HashMap<NodeId, Field>,
     pub checked: HashMap<NodeId, bool>,
     pub files: HashMap<NodeId, crate::files::Chosen>,
+    /// The dates that are being written.
+    pub parts: HashMap<NodeId, crate::parts::Parts>,
     pub base: Option<Url>,
     pub focus: Option<NodeId>,
 }
@@ -172,6 +174,9 @@ impl Resources for Shown {
                 }
                 all => format!("{} files", all.len()),
             });
+        }
+        if let Some(p) = self.parts.get(&node) {
+            return Some(p.text());
         }
         self.fields
             .get(&node)
@@ -1372,6 +1377,7 @@ impl State {
         self.shown.drawn.retain(|n, _| d.is_alive(*n));
         self.shown.fields.retain(|n, _| d.is_alive(*n));
         self.shown.files.retain(|n, _| d.is_alive(*n));
+        self.shown.parts.retain(|n, _| d.is_alive(*n));
         self.shown.checked.retain(|n, _| d.is_alive(*n));
         self.scroll.nodes.retain(|n, _| d.is_alive(*n));
         self.seen_meta.retain(|n| d.is_alive(*n));

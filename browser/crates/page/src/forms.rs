@@ -1,6 +1,5 @@
 //! Fields and forms: what is in them, writing, marking and sending.
 use crate::{
-    dates,
     events::{Detail, Event, Target},
     protocol::{Edit, PickedFile, ToShell},
     state::{Field, State, attribute, has_attribute, tag},
@@ -12,7 +11,7 @@ use crate::{
     world::Run,
 };
 use lb_dom::{Document, NodeId};
-use lb_layout::TextPosition;
+use lb_layout::{TextPosition, dates};
 use lb_net::url::form_serialize;
 use lb_text::unicode_segmentation::UnicodeSegmentation;
 
@@ -46,6 +45,11 @@ pub fn is_text_field(doc: &Document, n: NodeId) -> bool {
                 | "file"
                 | "color"
                 | "range"
+                | "date"
+                | "month"
+                | "week"
+                | "time"
+                | "datetime-local"
         ),
         _ => false,
     }
@@ -152,6 +156,44 @@ pub struct Limits {
 }
 
 impl Limits {
+    pub fn allows(&self, v: f64) -> bool {
+        self.min.is_none_or(|m| v >= m) && self.max.is_none_or(|m| v <= m) && self.is_step(v)
+    }
+
+    pub fn is_step(&self, v: f64) -> bool {
+        self.step.is_none_or(|s| {
+            let k = (v - self.base) / s;
+            (k - k.round()).abs() <= 1e-7 * k.abs().max(1.0)
+        })
+    }
+
+    /// `n` steps from a value: first to the closest one that is good, on that side.
+    pub fn stepped(&self, v: Option<f64>, n: f64) -> Option<f64> {
+        let step = self.step.unwrap_or(1.0);
+        let from = v.unwrap_or(0.0);
+        let k = (from - self.base) / step;
+        let to = if self.is_step(from) {
+            from + n * step
+        } else {
+            let near = if n > 0.0 { k.ceil() } else { k.floor() };
+            self.base + (near + n - n.signum()) * step
+        };
+        if let (Some(a), Some(b)) = (self.min, self.max)
+            && a > b
+        {
+            return None;
+        }
+        let mut to = to;
+        if let Some(m) = self.min.filter(|m| to < *m) {
+            to = self.base + ((m - self.base) / step - 1e-7).ceil() * step;
+        }
+        if let Some(m) = self.max.filter(|m| to > *m) {
+            to = self.base + ((m - self.base) / step + 1e-7).floor() * step;
+        }
+        // It never goes to the other side.
+        (n * (to - from) >= 0.0 || v.is_none()).then_some(to)
+    }
+
     /// The closest value that it can have.
     pub fn fit(&self, v: f64) -> f64 {
         let v = v.min(self.max.unwrap_or(f64::MAX));
@@ -315,6 +357,9 @@ impl State {
             return;
         }
         let text = clean(&self.kind_of_field(n), value);
+        if self.shown.parts.remove(&n).is_some() && self.style_state.focus != Some(n) {
+            self.stale_layout = true;
+        }
         if !self.is_field(n) {
             self.doc.set_attribute(n, "value", value);
             return;
@@ -336,10 +381,15 @@ impl State {
             }
             self.field_changed(n);
         }
+        if self.style_state.focus == Some(n) && self.is_date(n) {
+            self.open_parts(n);
+            self.mark_part(n);
+        }
     }
 
     fn is_field(&self, n: NodeId) -> bool {
         is_text_field(&self.doc, n)
+            || self.is_date(n)
             || matches!(input_type(&self.doc, n).as_str(), "color" | "range")
     }
 
@@ -475,6 +525,7 @@ impl State {
             self.shown.fields.remove(&n);
             self.shown.checked.remove(&n);
             self.shown.files.remove(&n);
+            self.shown.parts.remove(&n);
             self.style_state.empty_field.remove(&n);
             if tag(&self.doc, n) == "select" {
                 for o in options(&self.doc, n) {
@@ -532,6 +583,14 @@ impl State {
             return out;
         }
         let value = self.value_of(n);
+        if self
+            .shown
+            .parts
+            .get(&n)
+            .is_some_and(|p| !p.is_empty() && p.value().is_none())
+        {
+            out.push("badInput");
+        }
         let get = |a: &str| attribute(doc, n, a);
         let is_box = matches!(kind.as_str(), "checkbox" | "radio");
         if has_attribute(doc, n, "required") && !matches!(kind.as_str(), "range" | "color") {
@@ -589,11 +648,8 @@ impl State {
                 out.extend(low.then_some("rangeUnderflow"));
                 out.extend(high.then_some("rangeOverflow"));
             }
-            if let Some(step) = l.step {
-                let k = (v - l.base) / step;
-                if (k - k.round()).abs() > 1e-7 * k.abs().max(1.0) {
-                    out.push("stepMismatch");
-                }
+            if !l.is_step(v) {
+                out.push("stepMismatch");
             }
         }
         out
@@ -655,6 +711,8 @@ pub fn problem_text(problem: &str) -> &'static str {
         ("rangeOverflow", _) => "The value is above the maximum.",
         ("patternMismatch", true) => "El valor no tiene el formato que se pide.",
         ("patternMismatch", _) => "The value does not match the requested format.",
+        ("badInput", true) => "Completa la fecha o la hora.",
+        ("badInput", _) => "Complete the date or time.",
         ("stepMismatch", true) => "El valor no es uno de los permitidos.",
         ("stepMismatch", _) => "The value is not one of those allowed.",
         (_, true) => "El valor no es válido.",
