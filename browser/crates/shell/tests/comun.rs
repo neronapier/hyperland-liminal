@@ -93,6 +93,21 @@ impl Window {
         }
     }
 
+    /// Goes on until something arrives that is like that, and gives it without telling the window.
+    /// `None` if there is a second without anything new.
+    #[allow(dead_code)]
+    pub fn hold(&mut self, mut f: impl FnMut(&Event) -> bool) -> Option<Event> {
+        loop {
+            let e = self.events.recv_timeout(Duration::from_secs(1)).ok()?;
+            if f(&e) {
+                return Some(e);
+            }
+            self.app.event(e);
+            self.app.draw();
+            self.app.shown();
+        }
+    }
+
     pub fn pump(&mut self, time: Duration) {
         let mut next = self.events.recv_timeout(time).ok();
         while let Some(e) = next {

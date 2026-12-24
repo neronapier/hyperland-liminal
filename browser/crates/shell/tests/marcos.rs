@@ -230,6 +230,50 @@ fn what_it_takes_to_other_places() {
 }
 
 /// Each site has one, and no page has as many as it wants.
+/// Whatever is on its way when another tab is looked at, the page and its frame are there when coming back.
+#[test]
+fn a_tab_with_frames_can_be_left_at_any_moment() {
+    let at = serve(
+        "dejar",
+        &[
+            ("dentro.html", "<body style='background:#00f'>"),
+            (
+                "fuera.html",
+                "<body style='margin:0;background:lime'><iframe src='OTRO/dentro.html' style='border:0;width:300px;\
+                 height:200px'></iframe>",
+            ),
+        ],
+    );
+    let mut w = window("dejar", true);
+    open(&mut w, at, "dentro.html");
+    for wait in [false, true] {
+        let mut left = 0;
+        loop {
+            let url = format!("http://{at}/fuera.html").parse().unwrap();
+            w.app.new_tab(Some(url), true);
+            let mut n = 0;
+            let late = w.hold(|_| {
+                n += 1;
+                n > left
+            });
+            let Some(late) = late else { break };
+            println!("tras {left} mensajes, sin prisa por volver: {wait}");
+            w.app.show_tab(0);
+            w.app.event(late);
+            if wait {
+                quiet(&mut w);
+            }
+            w.app.show_tab(1);
+            paint(&mut w, (900.0, 600.0), 0x00ff00);
+            paint(&mut w, (150.0, 200.0), 0x0000ff);
+            w.loaded();
+            w.app.close_tab(1);
+            left += 1;
+        }
+        assert!(left > 5, "{left}");
+    }
+}
+
 #[test]
 fn there_is_an_end_to_the_processes() {
     let many: String = (1..=20)

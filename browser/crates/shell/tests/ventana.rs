@@ -4,7 +4,12 @@ mod servir;
 
 mod comun;
 use comun::*;
-use lb_shell::{app::Effect, pages};
+use lb_page::protocol::ToShell;
+use lb_shell::{
+    app::{Effect, Event},
+    pages,
+    process::FromPage,
+};
 
 #[test]
 fn opens_goes_back_and_keeps_tabs_apart() {
@@ -161,10 +166,11 @@ fn the_cursor_follows_the_page() {
     w.loaded();
     w.app.pointer_move(300.0, 300.0, NONE);
     w.until("la mano", |a| a.tab().unwrap().cursor == Cursor::Pointer);
+    // They are two messages: one can be seen without the other for a moment.
     w.until("quitar el enlace", |a| {
-        a.tab().unwrap().cursor == Cursor::Default
+        let t = a.tab().unwrap();
+        t.cursor == Cursor::Default && t.hover.is_empty()
     });
-    assert!(w.app.tab().unwrap().hover.is_empty());
     w.until("ponerlo otra vez", |a| {
         let t = a.tab().unwrap();
         t.cursor == Cursor::Pointer && t.hover.ends_with("basica.html")
@@ -198,6 +204,59 @@ fn a_server_that_is_not_found_does_not_block() {
     println!("{} ms", start.elapsed().as_millis());
     assert!(start.elapsed() < std::time::Duration::from_secs(15));
     w.photo("sin-servidor");
+}
+
+/// What a page has drawn can arrive when another tab is already the one that is seen. When it is seen again it has to be
+/// asked for: the page believes that it has already done it, and would stay blank for ever.
+#[test]
+fn the_first_drawing_can_arrive_late() {
+    let mut w = Window::new("tarde", false, (1000.0, 700.0));
+    w.app.open_text("liminal:nueva", true);
+    let first = w.app.tab().unwrap().id;
+    let late = w.hold(|e| {
+        let Event::Page { tab, what, .. } = e else {
+            return false;
+        };
+        *tab == first && matches!(what, FromPage::Message(ToShell::Frame { .. }))
+    });
+    w.app.new_tab(None, true);
+    w.app.event(late.expect("no dibujó nada"));
+    w.loaded();
+    w.app.show_tab(0);
+    assert_eq!(w.app.tab().unwrap().id, first);
+    w.loaded();
+}
+
+/// The same with anything else that is on its way: whatever it is, nothing is lost by looking at another tab.
+#[test]
+fn a_tab_can_be_left_at_any_moment() {
+    let mut w = Window::new("cualquiera", false, (1000.0, 700.0));
+    w.app.open_text("liminal:nueva", true);
+    w.loaded();
+    for wait in [false, true] {
+        let mut left = 0;
+        loop {
+            w.app
+                .new_tab(Some("liminal:historial".parse().unwrap()), true);
+            let mut n = 0;
+            let late = w.hold(|_| {
+                n += 1;
+                n > left
+            });
+            let Some(late) = late else { break };
+            println!("tras {left} mensajes, sin prisa por volver: {wait}");
+            w.app.show_tab(0);
+            w.app.event(late);
+            for _ in 0..if wait { 20 } else { 0 } {
+                w.pump(std::time::Duration::from_millis(10));
+            }
+            w.app.show_tab(1);
+            w.loaded();
+            w.app.close_tab(1);
+            left += 1;
+        }
+        assert!(left > 3, "{left}");
+    }
 }
 
 /// What pages make by themselves to be saved: "export", "download as".
