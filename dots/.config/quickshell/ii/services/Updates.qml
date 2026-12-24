@@ -47,6 +47,22 @@ Singleton {
         onTriggered: root.refresh()
     }
 
+    // A disk that begins to fail. It is said only once, and it does not depend on looking for updates
+    Timer {
+        property bool first: true
+        interval: first ? 90000 : 6 * 3600000
+        repeat: true
+        running: Config.ready
+        onTriggered: {
+            first = false;
+            diskProc.running = true;
+        }
+    }
+    Process {
+        id: diskProc
+        command: ["liminal", "system", "storage", "notice"]
+    }
+
     Process {
         id: noticeProc
         command: ["liminal", "apps", "notice"]

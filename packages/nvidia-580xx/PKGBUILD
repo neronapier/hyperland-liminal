@@ -1,0 +1,124 @@
+# Basado en los PKGBUILD de AUR nvidia-580xx-utils y lib32-nvidia-580xx-utils, de Vasiliy Stelmachenok, y en los de Arch.
+# Última serie del controlador de NVIDIA para Maxwell, Pascal y Volta (GTX 750, 900 y 1000).
+#
+# Licencia: su punto 1.1(d) permite distribuirlo para núcleos libres si los binarios no se modifican (por eso «!strip») y
+# si la acompaña. El 2.5 pide avisar en cada archivo de código cambiado: lo hace prepare(). El módulo lo compila cada equipo.
+pkgbase=nvidia-580xx
+pkgname=(nvidia-580xx-utils lib32-nvidia-580xx-utils nvidia-580xx-dkms)
+pkgver=580.196.11
+pkgrel=1
+arch=(x86_64)
+url='https://www.nvidia.com/en-us/drivers/unix/'
+license=(LicenseRef-NVIDIA)
+options=(!strip !debug)
+_pkg=NVIDIA-Linux-x86_64-$pkgver
+source=(
+  "https://download.nvidia.com/XFree86/Linux-x86_64/$pkgver/$_pkg.run"
+  0001-Enable-atomic-kernel-modesetting-by-default.patch
+  0002-Fix-hardware-cursor-crash.patch
+  0003-uvm-Guard-bottom-half-queue-flush-on-suspend.patch
+  limit-vram-usage nvidia-580xx.conf nvidia-580xx.rules suspender.conf
+)
+sha256sums=('ffc99e852d31cc0d01d246a35374c8ff18035b4adb328ead4cd06ef878dac57e'
+            '163c57160cc1033020680f638b44ebd94b496152dcd8951e87d5077d4d5c2009'
+            'c1a1cf05dd12efd67858180461ad97a6ebe206b55b56df207854b322ce734613'
+            'e5ed3b47e03065115b1dcb82f45b7f4f64fa7739570e563ceaf1338f5835c564'
+            'b14f7a65359c05c373ddfc750cd4cf086a48e815489d93ad5cbe1dbf84bf8f5a'
+            '8228cf09947dd674104646f9973a88c369faa6618c4cb749aa1cb01bbaa0ccdb'
+            'f4a0858524366b13eda49f319606d6c722fbe2aefd00e0cd2d2448d3b17a769b'
+            '491767d48beefc35ee18a5c876581e28a85c5e99e1279339dd12291d9f0d05b8')
+
+prepare() {
+  rm -rf "$_pkg"
+  sh "$_pkg.run" --extract-only
+  cd "$_pkg/kernel"
+  local p f
+  for p in "$srcdir"/000*.patch; do
+    patch -Np1 -i "$p"
+    for f in $(sed -n 's#^+++ b/*\([^[:space:]]*\).*#\1#p' "$p"); do
+      sed -i "1i /* Modified by Liminal OS, not by NVIDIA: ${p##*/} */" "$f"
+    done
+  done
+  sed -i "s/__VERSION_STRING/$pkgver/; s/__JOBS/\`nproc\`/; s/'__EXCLUDE_MODULES'/''/; /__DKMS_MODULES/d" dkms.conf
+  echo '# Modified by Liminal OS, not by NVIDIA: version and list of modules' >> dkms.conf
+  local i=0
+  for f in nvidia nvidia-uvm nvidia-modeset nvidia-drm; do
+    printf 'BUILT_MODULE_NAME[%d]="%s"\nDEST_MODULE_LOCATION[%d]="/kernel/drivers/video"\n' $i $f $i >> dkms.conf
+    i=$((i + 1))
+  done
+}
+
+# _libs <origen> <destino> <nombre...>: las bibliotecas de esta versión, con los enlaces que buscan los programas.
+_libs() {
+  local from=$1 to=$pkgdir/usr/$2 n file so; shift 2
+  for n; do
+    file=$(basename "$from/$n".so.*)
+    install -Dm755 "$from/$file" -t "$to/"
+    so=$(readelf -d "$to/$file" | sed -n 's/.*SONAME.*\[\(.*\)\]/\1/p')
+    [[ -z $so || -e $to/$so ]] || ln -s "$file" "$to/$so"
+    [[ -e $to/$n.so ]] || ln -s "${so:-$file}" "$to/$n.so"
+  done
+}
+
+_common=(
+  libGLX_nvidia libEGL_nvidia libGLESv1_CM_nvidia libGLESv2_nvidia libnvidia-glcore libnvidia-eglcore libnvidia-glsi
+  libnvidia-tls libnvidia-glvkspirv libnvidia-gpucomp libnvidia-allocator libnvidia-fbc libnvidia-encode libnvidia-ml
+  libcuda libnvcuvid libnvidia-ptxjitcompiler libnvidia-opticalflow
+)
+
+package_nvidia-580xx-utils() {
+  pkgdesc='NVIDIA driver for GTX 750, 900 and 1000 cards (580 series)'
+  depends=(egl-gbm egl-wayland egl-wayland2 egl-x11 libglvnd)
+  provides=(nvidia-utils nvidia-libgl opengl-driver vulkan-driver)
+  conflicts=(nvidia-utils nvidia-libgl)
+  install=nvidia-580xx-utils.install
+  cd "$_pkg"
+
+  # No van el firmware (100 MB), DLSS, Vulkan SC ni nvidia-powerd: son de tarjetas posteriores o de otros usos.
+  _libs . lib "${_common[@]}" libnvidia-cfg libnvidia-api libnvidia-nvvm libnvidia-nvvm70 libnvidia-present libnvoptix \
+    libnvidia-rtcore libcudadebugger libnvidia-sandboxutils libnvidia-pkcs11 libnvidia-pkcs11-openssl3
+  _libs . lib/vdpau libvdpau_nvidia
+  install -d "$pkgdir/usr/lib/gbm"
+  ln -s ../libnvidia-allocator.so.$pkgver "$pkgdir/usr/lib/gbm/nvidia-drm_gbm.so"
+  install -Dm644 nvoptix.bin nvidia-application-profiles-$pkgver-{rc,key-documentation} -t "$pkgdir/usr/share/nvidia/"
+  install -Dm644 "$srcdir/limit-vram-usage" -t "$pkgdir/etc/nvidia/nvidia-application-profiles-rc.d/"
+  install -Dm644 10_nvidia.json -t "$pkgdir/usr/share/glvnd/egl_vendor.d/"
+  install -Dm644 nvidia_icd.json -t "$pkgdir/usr/share/vulkan/icd.d/"
+  install -Dm644 nvidia_layers.json -t "$pkgdir/usr/share/vulkan/implicit_layer.d/"
+
+  install -Dm755 nvidia-smi nvidia-debugdump nvidia-bug-report.sh nvidia-cuda-mps-{server,control} systemd/nvidia-sleep.sh \
+    -t "$pkgdir/usr/bin/"
+  install -Dm4755 nvidia-modprobe -t "$pkgdir/usr/bin/"
+  install -Dm644 nvidia-{smi,modprobe,cuda-mps-control}.1.gz -t "$pkgdir/usr/share/man/man1/"
+  install -Dm644 systemd/system/nvidia-{suspend,resume,hibernate}.service -t "$pkgdir/usr/lib/systemd/system/"
+  install -Dm755 systemd/system-sleep/nvidia -t "$pkgdir/usr/lib/systemd/system-sleep/"
+  local s
+  for s in suspend suspend-then-hibernate hibernate hybrid-sleep; do
+    install -Dm644 "$srcdir/suspender.conf" "$pkgdir/usr/lib/systemd/system/systemd-$s.service.d/10-nvidia.conf"
+  done
+  install -Dm644 "$srcdir/nvidia-580xx.conf" -t "$pkgdir/usr/lib/modprobe.d/"
+  install -Dm644 "$srcdir/nvidia-580xx.rules" "$pkgdir/usr/lib/udev/rules.d/60-nvidia-580xx.rules"
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+}
+
+package_lib32-nvidia-580xx-utils() {
+  pkgdesc='NVIDIA driver for GTX 750, 900 and 1000 cards (580 series, 32-bit)'
+  depends=(lib32-gcc-libs lib32-libglvnd lib32-zlib "nvidia-580xx-utils=$pkgver")
+  provides=(lib32-nvidia-utils lib32-nvidia-libgl lib32-opengl-driver lib32-vulkan-driver)
+  conflicts=(lib32-nvidia-utils lib32-nvidia-libgl)
+  _libs "$_pkg/32" lib32 "${_common[@]}"
+  _libs "$_pkg/32" lib32/vdpau libvdpau_nvidia
+  install -d "$pkgdir/usr/lib32/gbm"
+  ln -s ../libnvidia-allocator.so.$pkgver "$pkgdir/usr/lib32/gbm/nvidia-drm_gbm.so"
+  install -Dm644 "$_pkg/LICENSE" -t "$pkgdir/usr/share/licenses/$pkgname/"
+}
+
+package_nvidia-580xx-dkms() {
+  pkgdesc='NVIDIA kernel modules for GTX 750, 900 and 1000 cards (580 series), built on each computer'
+  depends=(dkms "nvidia-580xx-utils=$pkgver")
+  provides=(NVIDIA-MODULE)
+  conflicts=(NVIDIA-MODULE)
+  install -d "$pkgdir/usr/src"
+  cp -r --no-preserve=ownership "$_pkg/kernel" "$pkgdir/usr/src/nvidia-$pkgver"
+  install -Dm644 "$_pkg/LICENSE" -t "$pkgdir/usr/share/licenses/$pkgname/"
+}

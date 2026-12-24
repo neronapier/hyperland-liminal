@@ -1,6 +1,7 @@
 //! What is out of flow: `absolute` and `fixed`.
 use crate::{
     block::inline_rect,
+    flex::own_side,
     flow::{BOTTOM, Flow, LEFT, Pending, RIGHT, Space, TOP, down, is_rtl, moved},
     fragment::FragId,
     task::Calls,
@@ -91,17 +92,30 @@ async fn one<'a>(
         (None, Some(b)) => area.width - b,
         (None, None) if p.anchor.0 == 0.0 => area.width - static_x,
         (None, None) if p.anchor.0 == 1.0 => static_x,
-        _ => area.width,
+        _ => 2.0 * static_x.min(area.width - static_x),
     };
+    // With both ends, how it is aligned between them.
+    let side = |a: style::Alignment, both: bool, rtl: bool| {
+        let v = own_side(a.at, rtl, is_rtl(s)).filter(|_| both)?;
+        Some((v, a.overflow == style::AlignOverflow::Unsafe))
+    };
+    let holder_rtl = is_rtl(e.style(b.absolute_in));
+    let justify = side(
+        s.flex.justify_self,
+        left.is_some() && right.is_some(),
+        holder_rtl,
+    );
+    let align = side(s.flex.align_self, top.is_some() && bottom.is_some(), false);
     let own_size = b.is_replaced() || b.kind == Kind::Table;
     let mut space = Space::new(area.width, Some(area.height));
     space.available = room.max(0.0);
-    space.shrink = !(left.is_some() && right.is_some()) || own_size;
+    space.shrink = !(left.is_some() && right.is_some()) || own_size || justify.is_some();
     let ratio = e.ratio(id).is_some();
     if let (Some(a), Some(z), style::Size::Auto, false) = (top, bottom, &l.height, own_size)
         && !(ratio && (left.is_none() || right.is_none()))
         && !(ratio && !matches!(l.width, style::Size::Auto))
         && !ratio
+        && align.is_none()
     {
         let h = area.height - a - z - down(&f.margin);
         // Minimum and maximum count as if this was what it asked for.
@@ -118,10 +132,16 @@ async fn one<'a>(
                 area: f32,
                 at: f32,
                 anchor: f32,
-                reverse: bool| {
+                reverse: bool,
+                side: Option<(f32, bool)>| {
         match (start, end) {
             (Some(a), Some(z)) => {
                 let free = area - a - z - size - margins.0 - margins.1;
+                if let (Some((side, any)), (false, false)) = (side, autos)
+                    && (free > 0.0 || any)
+                {
+                    return a + margins.0 + free * side;
+                }
                 match autos {
                     (true, true) if free >= 0.0 || !reverse && anchor == 2.0 => a + free / 2.0,
                     (true, true) if reverse => a + free,
@@ -147,6 +167,7 @@ async fn one<'a>(
         static_x,
         p.anchor.0,
         rtl,
+        justify,
     );
     let y = axis(
         top,
@@ -158,6 +179,7 @@ async fn one<'a>(
         static_y,
         p.anchor.1,
         false,
+        align,
     );
     let at = Point {
         x: area.x + x,

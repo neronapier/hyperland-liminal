@@ -1,5 +1,5 @@
 //! Everything there is to know about a file, for the side panel and the properties.
-use super::{apps, archive, disk, list, mime, trash, uri};
+use super::{apps, archive, disk, list, mime, remote, trash, uri};
 use crate::{graphics::image_ops, util::*};
 use serde_json::{Value, json};
 use std::{
@@ -46,7 +46,19 @@ pub fn of(path: &Path) -> Option<Value> {
     let from = trash::item(path).and_then(|i| i.from);
     v["type"] = mime::describe(&e.mime).into();
     v["path"] = uri::shown(path.as_os_str()).into();
-    v["folder"] = list::short(from.as_deref().unwrap_or(path).parent().unwrap_or(Path::new("/"))).into();
+    let place = from.as_deref().unwrap_or(path).parent().unwrap_or(Path::new("/"));
+    v["folder"] = match remote::mount_name(path) {
+        // Where gvfs puts it says nothing to anybody.
+        Some(m) if place == remote::base() => {
+            if remote::is_phone(path) {
+                String::new()
+            } else {
+                remote::host_of(&m.to_string_lossy())
+            }
+        }
+        _ => list::short(place),
+    }
+    .into();
     v["born"] = born.into();
     v["seen"] = m.atime().into();
     v["mode"] = (m.mode() & 0o7777).into();

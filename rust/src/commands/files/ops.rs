@@ -7,7 +7,7 @@
 //!   copy, and only the files that were copied and have not changed since.
 use super::{
     disk::{self, about, why},
-    trash, uri,
+    network, phone, remote, trash, uri,
 };
 use std::{
     fs::{self, File},
@@ -154,6 +154,8 @@ pub struct Job<'a> {
     delete_all: bool,
     /// Originals already copied to another disk, to delete at the end.
     pending: Vec<Pending>,
+    /// Servers that take part.
+    servers: std::collections::HashSet<std::ffi::OsString>,
 }
 
 struct Pending {
@@ -177,8 +179,10 @@ impl Copied {
     }
 
     fn is_same(&self) -> bool {
+        // Servers don't have numbers for their files, and those that gvfs makes up change.
+        let far = remote::is_remote(&self.path);
         fs::symlink_metadata(&self.path).is_ok_and(|m| {
-            let same = self.id == (m.dev(), m.ino()) && self.dir == m.is_dir();
+            let same = (far || self.id == (m.dev(), m.ino())) && self.dir == m.is_dir();
             same && (self.dir || self.size == m.size() && self.mtime == (m.mtime(), m.mtime_nsec()))
         })
     }
@@ -189,11 +193,15 @@ struct Temp(PathBuf);
 
 impl Drop for Temp {
     fn drop(&mut self) {
+        if remote::is_lost(&self.0) {
+            // It will be removed if the server comes back.
+            return remote::leave(&self.0);
+        }
         remove_quietly(&self.0);
     }
 }
 
-fn remove_quietly(p: &Path) {
+pub(super) fn remove_quietly(p: &Path) {
     let Ok(m) = fs::symlink_metadata(p) else { return };
     if m.is_dir() {
         let _ = fs::set_permissions(p, fs::Permissions::from_mode(0o700));
@@ -234,7 +242,26 @@ impl<'a> Job<'a> {
             skip_errors: false,
             delete_all: false,
             pending: vec![],
+            servers: Default::default(),
         }
+    }
+
+    /// The error of `path`, or that of the server where it was going, which is what matters if it is gone.
+    fn why(&self, path: &Path, e: &io::Error) -> String {
+        let now = if self.servers.is_empty() { Default::default() } else { remote::present() };
+        match self.servers.iter().find(|s| !now.contains(*s)) {
+            Some(s) => remote::why(&remote::base().join(s), e),
+            None => remote::why(path, e),
+        }
+    }
+
+    fn uses<'p>(&mut self, paths: impl IntoIterator<Item = &'p Path>) {
+        self.servers.extend(paths.into_iter().filter_map(remote::mount_name));
+    }
+
+    /// Before trying again: the servers that were lost are connected again.
+    fn revive(&mut self) -> Result<(), String> {
+        self.servers.iter().try_for_each(|s| network::revive(s))
     }
 
     fn tell(&mut self, now: bool) {
@@ -288,8 +315,15 @@ impl<'a> Job<'a> {
                 Err(Fault::Stop(s)) => return Err(s),
                 Err(Fault::Io(e)) => {
                     self.ctl.check()?;
-                    if !self.problem(path, why(&e))? {
-                        return Ok(None);
+                    let mut error = self.why(path, &e);
+                    loop {
+                        if !self.problem(path, error)? {
+                            return Ok(None);
+                        }
+                        match self.revive() {
+                            Ok(()) => break,
+                            Err(e) => error = e,
+                        }
                     }
                 }
             }
@@ -328,6 +362,7 @@ impl<'a> Job<'a> {
 
     /// Same, with the exact destination of each one.
     pub fn transfer_to(&mut self, pairs: &[(PathBuf, PathBuf)], mv: bool, mark: &str) -> R {
+        self.uses(pairs.iter().flat_map(|(a, b)| [&**a, &**b]));
         let guard = disk::Guard::new();
         // Before touching anything, so that a mistake doesn't leave the work half done.
         for (from, to) in pairs {
@@ -341,8 +376,8 @@ impl<'a> Job<'a> {
                 guard.check(from).map_err(Stop::Failed)?;
             }
         }
-        let dev = |p: &Path| fs::symlink_metadata(p).map(|m| m.dev()).ok();
-        let mut need: std::collections::HashMap<u64, (u64, PathBuf)> = Default::default();
+        let dev = |p: &Path| disk::volume(p).ok();
+        let mut need: std::collections::HashMap<_, (u64, PathBuf)> = Default::default();
         self.phase("count");
         for (from, to) in pairs {
             let parent = to.parent().unwrap_or(Path::new("/"));
@@ -418,7 +453,8 @@ impl<'a> Job<'a> {
     fn place(&mut self, from: &Path, mut to: PathBuf, mv: bool, top: bool) -> R {
         let Some(meta) = self.attempt(from, |_| Ok(fs::symlink_metadata(from)?))? else { return Ok(()) };
         let parent = to.parent().unwrap_or(Path::new("/")).to_path_buf();
-        let mut same_disk = mv && fs::metadata(&parent).is_ok_and(|m| m.dev() == meta.dev());
+        let volume = |dev, p: &Path| (dev, remote::mount_name(p));
+        let mut same_disk = mv && fs::metadata(&parent).is_ok_and(|m| volume(m.dev(), &parent) == volume(meta.dev(), from));
         let mut copy: Option<(Temp, Vec<Copied>, bool)> = None;
         loop {
             self.ctl.check()?;
@@ -442,6 +478,29 @@ impl<'a> Job<'a> {
                         return Ok(());
                     }
                 }
+            }
+            // Phones neither let things be renamed nor have a can: what goes there does it with its final name.
+            if !same_disk && remote::is_phone(&parent) {
+                if replace {
+                    self.delete_one(&to)?;
+                    self.progress.files = self.progress.files.saturating_sub(1);
+                }
+                let mut list = vec![];
+                let before = self.skipped;
+                let mut temp = Temp(to.clone());
+                if !self.copy(from, &to, &mut list)? {
+                    return Ok(());
+                }
+                // It is complete: it stays.
+                temp.0 = PathBuf::new();
+                self.steps.push(Step::Created(to.clone()));
+                if mv && self.skipped == before {
+                    self.pending.push(Pending { copy_in: Some(parent), originals: list });
+                }
+                if top {
+                    self.results.push(to);
+                }
+                return Ok(());
             }
             if !same_disk && copy.is_none() {
                 let mut list = vec![];
@@ -507,7 +566,13 @@ impl<'a> Job<'a> {
                     debug_assert!(self.progress.total >= bytes && self.progress.nfiles >= files);
                 }
                 Err(e) => {
-                    if !self.problem(from, why(&e))? {
+                    let error = self.why(from, &e);
+                    if !self.problem(from, error)? {
+                        return Ok(());
+                    }
+                    if let Err(e) = self.revive()
+                        && !self.problem(from, e)?
+                    {
                         return Ok(());
                     }
                 }
@@ -570,6 +635,10 @@ impl<'a> Job<'a> {
         let start = self.progress.bytes;
         let done = self.attempt(from, |job| {
             job.progress.bytes = start;
+            if remote::is_remote(to) {
+                // Half of it may have stayed there when the connection was lost.
+                let _ = fs::remove_file(to);
+            }
             let done = if kind.is_file() {
                 job.copy_file(from, to, &m)
             } else if kind.is_symlink() {
@@ -600,7 +669,33 @@ impl<'a> Job<'a> {
         Ok(true)
     }
 
+    /// Whole, by another program.
+    fn copy_phone(&mut self, from: &Path, to: &Path, size: u64) -> Result<(), Fault> {
+        let start = self.progress.bytes;
+        let ctl = self.ctl;
+        let whole = phone::copy(from, to, |n| {
+            self.progress.bytes = start + n.min(size);
+            self.tell(false);
+            !ctl.is_cancelled()
+        })?;
+        if whole { Ok(()) } else { Err(Fault::Stop(Stop::Cancelled)) }
+    }
+
+    /// Something made here, for a phone.
+    pub fn send_to_phone(&mut self, near: &Path, at: PathBuf) -> R {
+        self.copy_phone(near, &at, 0).map_err(|e| match e {
+            Fault::Io(e) => Stop::Failed(about(&at, &e)),
+            Fault::Stop(s) => s,
+        })?;
+        self.steps.push(Step::Created(at.clone()));
+        self.results.push(at);
+        Ok(())
+    }
+
     fn copy_file(&mut self, from: &Path, to: &Path, meta: &fs::Metadata) -> Result<(), Fault> {
+        if remote::is_phone(from) || remote::is_phone(to) {
+            return self.copy_phone(from, to, meta.size());
+        }
         // Without waiting: it could have just become a pipe.
         let mut src = File::options().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(from)?;
         if !src.metadata()?.is_file() {
@@ -659,7 +754,15 @@ impl<'a> Job<'a> {
                 break;
             }
         }
-        dst.set_len(at)?;
+        // A server does not know about lengths, but what was written is already all there is.
+        match dst.set_len(at) {
+            Err(_) if remote::is_remote(to) => {}
+            r => r?,
+        }
+        close(dst)?;
+        if remote::is_remote(to) && fs::symlink_metadata(to)?.len() != at {
+            return Err(Fault::Io(io::Error::from_raw_os_error(libc::EIO)));
+        }
         Ok(())
     }
 
@@ -743,6 +846,7 @@ impl<'a> Job<'a> {
     pub fn delete(&mut self, paths: &[PathBuf]) -> R {
         let guard = disk::Guard::new();
         paths.iter().try_for_each(|p| guard.check(p)).map_err(Stop::Failed)?;
+        self.uses(paths.iter().map(|p| &**p));
         self.phase("count");
         for p in paths {
             self.count(p)?;
@@ -879,7 +983,11 @@ impl<'a> Job<'a> {
             for (from, to) in done.iter().rev() {
                 let _ = disk::rename_new(to, from);
             }
-            return Err(Stop::Failed(format!("no se pudo cambiar el nombre: {}", why(&e))));
+            let far = plan.first().filter(|p| remote::is_remote(&p.0));
+            return Err(Stop::Failed(format!(
+                "no se pudo cambiar el nombre: {}",
+                far.map_or_else(|| why(&e), |p| remote::why(&p.0, &e))
+            )));
         }
         self.steps.extend(plan.into_iter().map(|(from, to)| Step::Moved { from, to }));
         Ok(())
@@ -931,6 +1039,14 @@ impl<'a> Job<'a> {
     pub fn create(&mut self, at: &Path, like: Option<&Path>, dir: bool) -> R {
         let at = disk::free_name(at, dir, "");
         let parent = at.parent().unwrap_or(Path::new("/")).to_path_buf();
+        if !dir && remote::is_phone(&at) {
+            let near = crate::util::runtime_file(&format!("liminal-nuevo-{}", std::process::id()));
+            let data =
+                like.map_or(Ok(vec![]), fs::read).and_then(|d| fs::write(&near, d)).map_err(|e| Stop::Failed(about(&at, &e)));
+            let done = data.and_then(|()| self.send_to_phone(&near, at));
+            let _ = fs::remove_file(near);
+            return done;
+        }
         let done = if dir {
             fs::create_dir(&at)
         } else if let Some(like) = like {
@@ -939,7 +1055,7 @@ impl<'a> Job<'a> {
         } else {
             File::options().write(true).create_new(true).open(&at).map(drop)
         };
-        done.map_err(|e| Stop::Failed(format!("no se pudo crear «{}»: {}", uri::name(&at), why(&e))))?;
+        done.map_err(|e| Stop::Failed(format!("no se pudo crear «{}»: {}", uri::name(&at), remote::why(&at, &e))))?;
         self.steps.push(Step::Created(at.clone()));
         self.results.push(at);
         Ok(())
@@ -1021,6 +1137,13 @@ impl<'a> Job<'a> {
 pub fn with_temporary<T>(dir: &Path, f: impl FnOnce(&Path) -> R<T>) -> R<T> {
     let temp = Temp(disk::temporary(dir));
     f(&temp.0)
+}
+
+/// Closes it listening to what it says: servers tell there that something could not be written.
+fn close(f: File) -> io::Result<()> {
+    use std::os::fd::IntoRawFd;
+    // SAFETY: the descriptor is ours, and nobody else closes it.
+    if unsafe { libc::close(f.into_raw_fd()) } != 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
 enum Fault {

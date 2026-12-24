@@ -39,6 +39,8 @@ impl Fail {
             "space" => "no caben en el disco",
             "boot-space" => "no queda sitio en la partición de arranque",
             "busy" => "hay otro programa instalando o actualizando",
+            "repository" => "el controlador está en el repositorio de Liminal OS, que no responde o aún no está publicado",
+            "build" => "el controlador no se ha podido preparar para el núcleo de este equipo",
             "card" => "este equipo no tiene ninguna tarjeta que use ese controlador",
             "download" => "no se han podido descargar los programas",
             "cancelled" => "cancelado",
@@ -173,27 +175,47 @@ fn work(what: &str, remove: bool, report: &mut Report) -> Done {
     let root = Path::new("/");
     let cards = cards::read(Path::new(cards::DEVICES));
     let nvidia = what == "nvidia";
-    if nvidia && !remove && !cards::has(&cards, "nvidia") {
-        return Err(Fail("card", String::new()));
+    let wanted = cards::wanted(&cards);
+    let old = wanted == Some("nvidia-580");
+    if nvidia && !remove {
+        if wanted.is_none() {
+            return Err(Fail("card", String::new()));
+        }
+        if old && !cards::own_repository(root) {
+            return Err(Fail("repository", String::new()));
+        }
     }
     let has = |p: &str| cards::installed(root).iter().any(|i| i == p);
-    let had = has("nvidia-utils");
+    let driver = || cards::driver(&cards::installed(root)).map(|d| d.0);
+    let had = driver();
     // Playing needs a Vulkan driver of 32 bits, so if NVIDIA's goes, the free one has to come.
     let packages = match (nvidia, remove) {
         (true, false) => cards::driver_packages(&cards, &cards::kernels(root)),
         (true, true) if !has("steam") => vec![],
         (true, true) => cards::game_packages(&cards, false),
-        (false, _) => cards::game_packages(&cards, had),
+        (false, _) => cards::game_packages(&cards, had == Some("nvidia")),
     };
     if space(Path::new("/boot")).is_some_and(|free| free < BOOT_ROOM) {
         return Err(Fail("boot-space", String::new()));
     }
     let start = SystemTime::now();
-    let done = change(&packages, nvidia, remove, &cards, report);
+    let mut done = change(&packages, nvidia, remove, &cards, report);
+    if nvidia && !remove && old {
+        done = match done {
+            Err(Fail("missing", _)) => Err(Fail("repository", String::new())),
+            Ok(()) if !built() => {
+                // It would only be in the way of the free one.
+                change(&[], true, true, &cards, report)?;
+                Err(Fail("build", String::new()))
+            }
+            done => done,
+        };
+    }
     report.set(&[("step", json!("install")), ("cancellable", json!(false))]);
     // As it has ended up, which is not always as it was asked for.
-    let driver = has("nvidia-utils");
-    let settings = cards::configure(root, &cards, driver).and_then(|()| cards::steam_entry(root, &cards, driver));
+    let driver = driver();
+    let useful = driver.is_some() && driver == wanted;
+    let settings = cards::configure(root, &cards, driver).and_then(|()| cards::steam_entry(root, &cards, useful));
     let changed = driver != had || done.is_ok();
     if nvidia && changed && !images().iter().all(|i| written_since(i, start)) || !healthy() {
         // With another one to start with, if this is cut.
@@ -222,16 +244,28 @@ fn work(what: &str, remove: bool, report: &mut Report) -> Done {
     Ok(())
 }
 
+/// The 580 series is built by a hook of pacman, that only does it when something changes: with everything up to date, repairing it
+/// is asking again.
+fn built() -> bool {
+    if !cards::built(Path::new("/")) {
+        for kernel in fs::read_dir("/usr/lib/modules").into_iter().flatten().flatten() {
+            if kernel.path().join("pkgbase").is_file() {
+                let _ = quiet("/usr/bin/dkms", &["autoinstall", "-k", &kernel.file_name().to_string_lossy()]);
+            }
+        }
+    }
+    cards::built(Path::new("/"))
+}
+
 fn change(packages: &[String], nvidia: bool, remove: bool, cards: &[cards::Card], report: &mut Report) -> Done {
     let root = Path::new("/");
     if nvidia {
         // Before, because the packages make the start image again.
-        cards::configure(root, cards, !remove)?;
+        cards::configure(root, cards, cards::wanted(cards).filter(|_| !remove))?;
     }
     let ours = |p: &String| {
-        let p = p.trim_start_matches("lib32-");
-        p.starts_with("nvidia-open")
-            || ["nvidia-utils", "libva-nvidia-driver", "nvidia-prime", "nvidia-settings", "opencl-nvidia"].contains(&p)
+        cards::of_driver(p)
+            || ["libva-nvidia-driver", "nvidia-prime", "nvidia-settings"].contains(&p.trim_start_matches("lib32-"))
     };
     let gone: Vec<String> = cards::installed(root).into_iter().filter(|p| remove && ours(p)).collect();
     let both = !packages.is_empty() && !gone.is_empty();
@@ -312,10 +346,10 @@ fn tell(event: &Value, low: f64, high: f64, report: &mut Report) {
     }
 }
 
-/// Nobody is asked anything here: the driver that is built takes the place of the one that comes built, and for the
-/// rest, what changes nothing.
+/// Nobody is asked anything here: the driver that is being installed takes the place of the one that there was, and for the rest,
+/// what changes nothing.
 fn answer(question: &Value) {
-    let swap = question["kind"] == "conflict" && question["old"].as_str().is_some_and(|o| o.starts_with("nvidia-open"));
+    let swap = question["kind"] == "conflict" && question["old"].as_str().is_some_and(cards::of_driver);
     let choice = if swap { 0 } else { question["default"].as_u64().unwrap_or(1) };
     let line = format!("answer {} {choice}\n", question["id"]);
     // Without waiting: if the engine has just ended, nobody is going to read it.
@@ -331,6 +365,9 @@ fn broken(code: &str, text: &str, report: &mut Report) -> Fail {
         "cancelled" => "cancelled",
         "boot-space" => "boot-space",
         "running" | "busy" => "busy",
+        "missing" => return Fail("missing", reason(text, "")),
+        // The rest of the servers do answer.
+        "network" | "stale" if text.contains("nvidia-580xx") && online() => "repository",
         "network" | "stale" if online() => "download",
         "network" | "stale" => "offline",
         "space" => {

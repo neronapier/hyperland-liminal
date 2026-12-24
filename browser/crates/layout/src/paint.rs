@@ -69,6 +69,12 @@ pub fn visible(s: &ComputedStyle) -> bool {
 
 impl<'a> Painter<'a> {
     pub fn new(l: &'a Layout, scroll: &Scroll, marks: Option<&'a Marks>) -> Self {
+        // It is not known what is going to be seen of a drawing.
+        let seen = if l.is_part {
+            Rect::new(-1e6, -1e6, 2e6, 2e6)
+        } else {
+            Rect::new(0.0, 0.0, l.viewport.width, l.viewport.height)
+        };
         Self {
             l,
             now: l.scene.now(&l.tree, scroll, l.viewport),
@@ -76,7 +82,7 @@ impl<'a> Painter<'a> {
             out: vec![],
             clips: vec![],
             base: 0,
-            seen: vec![Rect::new(0.0, 0.0, l.viewport.width, l.viewport.height)],
+            seen: vec![seen],
             point: vec![],
             found: None,
             hitting: false,
@@ -117,7 +123,7 @@ impl<'a> Painter<'a> {
         if self.l.scene.items.is_empty() {
             return;
         }
-        if !self.hitting {
+        if !self.hitting && !self.l.is_part {
             self.canvas();
         }
         let mut work = vec![Work::Layer(0)];
@@ -737,7 +743,24 @@ impl<'a> Painter<'a> {
                     out.push(Item::Pop);
                 }
             }
-            Replaced::Frame => {}
+            Replaced::Frame => {
+                let node = self.l.tree.get(it.id).node;
+                if let Some(list) = node.and_then(|n| self.l.frames.get(&n))
+                    && !area.is_empty()
+                {
+                    let size = crate::Size {
+                        width: area.width,
+                        height: area.height,
+                    };
+                    let p = crate::Picture {
+                        content: crate::Content::Drawing(list.clone(), size),
+                        width: None,
+                        height: None,
+                        ratio: None,
+                    };
+                    background::draw_picture(out, &p, area, background::sampling(s));
+                }
+            }
             _ => {
                 if let Some(f) = self.l.fields.get(&it.id) {
                     f.draw(out, s, area, e);
@@ -810,7 +833,7 @@ impl<'a> Painter<'a> {
             Body::Text(t) => self.text(&mut out, it, t),
             Body::Collapsed(list) => {
                 let o = self.rect(it);
-                for (r, side, id) in list {
+                for (r, side, id) in &**list {
                     let s = self.style(*id);
                     let color = col(*s.border_colors().array()[*side]);
                     let style = *s.border.style.array()[*side];

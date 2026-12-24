@@ -134,7 +134,7 @@ pub fn kernel(l: &Layout, volumes: &[Volume]) -> Res {
     let luks = l.at("/").is_some_and(|(_, u)| u.encrypt);
     put("etc/mkinitcpio.conf.d/liminal.conf", &hooks(inside_exists("usr/bin/plymouth"), luks))?;
     // The driver of NVIDIA is not here yet: it changes this when it is installed.
-    cards::configure(Path::new(ROOT), &data::cards(), false)?;
+    cards::configure(Path::new(ROOT), &data::cards(), None)?;
     progress(0.2);
     inside("mkinitcpio", &["-P"])?;
     progress(0.7);
@@ -203,7 +203,7 @@ pub fn loader(a: &Answers, l: &Layout, volumes: &[Volume], disks: &[Disk]) -> Re
         language: a.locale.clone(),
         options: options(volumes, plymouth)?,
         // Without another system there is nothing to choose, but the menu is still needed when something goes wrong.
-        timeout: if windows.is_some() { 5 } else { 2 },
+        timeout: if windows.is_some() { 3 } else { 2 },
         windows,
         esp: used.mount.trim_start_matches('/').to_owned(),
         ours,
@@ -423,7 +423,7 @@ impl Menu {
         put(
             "etc/default/grub",
             &format!(
-                "# Tras cambiar algo: grub-mkconfig -o /boot/grub/grub.cfg\nGRUB_DEFAULT=0\nGRUB_TIMEOUT={}\nGRUB_TIMEOUT_STYLE=menu\nGRUB_DISTRIBUTOR=\"{NAME}\"\nGRUB_CMDLINE_LINUX_DEFAULT=\"{}\"\nGRUB_CMDLINE_LINUX=\"{}\"\nGRUB_PRELOAD_MODULES=\"part_gpt part_msdos\"\nGRUB_TERMINAL_INPUT=console\nGRUB_TERMINAL_OUTPUT=gfxterm\nGRUB_GFXMODE=auto\nGRUB_GFXPAYLOAD_LINUX=keep\nGRUB_DISABLE_RECOVERY=true\nGRUB_DISABLE_BOOTNEXT=true\nGRUB_DISABLE_OS_PROBER=true\n{theme}",
+                "# Tras cambiar algo: grub-mkconfig -o /boot/grub/grub.cfg\nGRUB_DEFAULT=0\nGRUB_TIMEOUT={}\nGRUB_TIMEOUT_STYLE=menu\nGRUB_DISTRIBUTOR=\"{NAME}\"\nGRUB_CMDLINE_LINUX_DEFAULT=\"{}\"\nGRUB_CMDLINE_LINUX=\"{}\"\nGRUB_PRELOAD_MODULES=\"part_gpt part_msdos\"\nGRUB_TERMINAL_INPUT=console\nGRUB_TERMINAL_OUTPUT=gfxterm\nGRUB_GFXMODE=auto\nGRUB_GFXPAYLOAD_LINUX=keep\nGRUB_DISABLE_RECOVERY=true\nGRUB_DISABLE_BOOTNEXT=true\nGRUB_DISABLE_OS_PROBER=true\nGRUB_TOP_LEVEL=/boot/vmlinuz-linux\n{theme}",
                 self.timeout,
                 rest.join(" "),
                 luks.join(" ")
@@ -526,7 +526,7 @@ mod tests {
         let mut m = Menu {
             language: "es_PE.UTF-8".into(),
             options: "root=UUID=x rw".into(),
-            timeout: 5,
+            timeout: 3,
             windows: Some(Windows { path: "/dev/a1".into(), partition: "p-1".into(), files: "F".into() }),
             esp: "boot".into(),
             esp_path: "/dev/b1".into(),

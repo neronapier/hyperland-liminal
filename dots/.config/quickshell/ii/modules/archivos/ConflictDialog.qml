@@ -76,7 +76,8 @@ FilesDialog {
                     asynchronous: true
                     fillMode: Image.PreserveAspectFit
                     sourceSize: Qt.size(104, 104)
-                    source: card.file.k === "image" ? card.file.u : ""
+                    // Whoever loads it can't give up, and a server may never answer
+                    source: card.file.k === "image" && !FilesEngine.isFar(card.file.u) ? card.file.u : ""
                 }
             }
             ColumnLayout {

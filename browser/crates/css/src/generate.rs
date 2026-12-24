@@ -13,31 +13,64 @@ use std::sync::Arc;
 struct Counters {
     all: HashMap<Atom, Vec<Level>>,
     quotes: usize,
+    /// Where each `reversed()` without a number starts: it is only known after going through all that it counts.
+    starts: HashMap<Source, i32>,
+    /// Some were not known, and another walk is needed.
+    unknown: bool,
 }
+
+/// Who made a counter, and which one.
+type Source = (NodeId, Option<Pseudo>, Atom);
 
 struct Level {
     /// The depth of the parent of who made it.
     depth: usize,
     value: i32,
     reversed: bool,
+    /// For a `reversed()` without a number.
+    sum: Option<Sum>,
+}
+
+/// What is counted backwards, until something says a number.
+struct Sum {
+    source: Source,
+    all: i32,
+    last: i32,
+    closed: bool,
+}
+
+impl Level {
+    /// `then_set`: the element gives it a number too, and only that one is counted.
+    fn add(&mut self, by: i32, then_set: bool) {
+        self.value = self.value.saturating_add(by);
+        if let Some(s) = self.sum.as_mut().filter(|s| !s.closed && by != 0) {
+            s.last = by.saturating_neg();
+            if !then_set {
+                s.all = s.all.saturating_add(s.last);
+            }
+        }
+    }
+    fn set(&mut self, to: i32) {
+        self.value = to;
+        if let Some(s) = self.sum.as_mut().filter(|s| !s.closed) {
+            s.all = s.all.saturating_add(to);
+            s.closed = true;
+        }
+    }
 }
 
 const LIST_ITEM: &str = "list-item";
 /// Of the text of one box: a counter inside of a thousand lists is not to be read.
 const MAX_TEXT: usize = 100_000;
+/// How far up the language is looked for.
+const DEEPEST: usize = 2000;
 
 impl Counters {
-    fn reset(&mut self, name: &Atom, value: i32, reversed: bool, depth: usize) {
+    fn reset(&mut self, name: &Atom, new: Level) {
         let levels = self.all.entry(name.clone()).or_default();
         // A sibling that did the same leaves its place to this one.
-        while levels.last().is_some_and(|l| l.depth >= depth) {
-            levels.pop();
-        }
-        levels.push(Level {
-            depth,
-            value,
-            reversed,
-        });
+        drop_from(levels, new.depth, &mut self.starts);
+        levels.push(new);
     }
     fn current(&mut self, name: &Atom, depth: usize) -> &mut Level {
         let levels = self.all.entry(name.clone()).or_default();
@@ -46,6 +79,7 @@ impl Counters {
                 depth,
                 value: 0,
                 reversed: false,
+                sum: None,
             });
         }
         let last = levels.len() - 1;
@@ -54,34 +88,48 @@ impl Counters {
     /// Forgets what was made below.
     fn leave(&mut self, depth: usize) {
         for levels in self.all.values_mut() {
-            while levels.last().is_some_and(|l| l.depth > depth) {
-                levels.pop();
-            }
+            drop_from(levels, depth + 1, &mut self.starts);
         }
     }
 
-    fn apply(&mut self, s: &ComputedStyle, depth: usize, count: impl Fn() -> i32) {
+    fn apply(&mut self, s: &ComputedStyle, depth: usize, id: NodeId, which: Option<Pseudo>) {
         let c = &s.content;
         for r in &c.counter_reset {
-            let value = match r.value {
-                Some(v) => v,
-                None if r.reversed && *r.name == *LIST_ITEM => count(),
-                None => 0,
+            let mut new = Level {
+                depth,
+                value: r.value.unwrap_or(0),
+                reversed: r.reversed,
+                sum: None,
             };
-            self.reset(&r.name, value, r.reversed, depth);
+            if r.reversed && r.value.is_none() {
+                let source = (id, which, r.name.clone());
+                match self.starts.get(&source) {
+                    Some(v) => new.value = *v,
+                    None => {
+                        self.unknown = true;
+                        new.sum = Some(Sum {
+                            source,
+                            all: 0,
+                            last: 0,
+                            closed: false,
+                        });
+                    }
+                }
+            }
+            self.reset(&r.name, new);
         }
         let implicit = s.layout.display.is_list_item()
             && !c.counter_increment.iter().any(|i| *i.0 == *LIST_ITEM);
+        let sets = |name: &str| c.counter_set.iter().any(|s| *s.0 == *name);
         if implicit {
             let l = self.current(&LIST_ITEM.into(), depth);
-            l.value = l.value.saturating_add(if l.reversed { -1 } else { 1 });
+            l.add(if l.reversed { -1 } else { 1 }, sets(LIST_ITEM));
         }
         for (name, by) in &c.counter_increment {
-            let l = self.current(name, depth);
-            l.value = l.value.saturating_add(*by);
+            self.current(name, depth).add(*by, sets(name));
         }
         for (name, to) in &c.counter_set {
-            self.current(name, depth).value = *to;
+            self.current(name, depth).set(*to);
         }
     }
 
@@ -91,6 +139,7 @@ impl Counters {
         e: &Element,
         s: &ComputedStyle,
         styles: &CounterStyles,
+        language: &dyn Fn() -> String,
     ) -> Vec<Piece> {
         let mut out: Vec<Piece> = vec![];
         let mut text = String::new();
@@ -130,13 +179,13 @@ impl Counters {
                     }
                 }
                 ContentItem::OpenQuote => {
-                    text.push_str(&quote(&s.text.quotes, self.quotes, true));
+                    text.push_str(&quote(&s.text.quotes, self.quotes, true, language));
                     self.quotes += 1;
                 }
                 ContentItem::CloseQuote => {
                     if self.quotes > 0 {
                         self.quotes -= 1;
-                        text.push_str(&quote(&s.text.quotes, self.quotes, false));
+                        text.push_str(&quote(&s.text.quotes, self.quotes, false, language));
                     }
                 }
                 ContentItem::NoOpenQuote => self.quotes += 1,
@@ -150,16 +199,46 @@ impl Counters {
     }
 }
 
-fn quote(q: &Quotes, level: usize, open: bool) -> Atom {
+/// Takes away the levels from this depth, and keeps what the `reversed()` ones add up to.
+fn drop_from(levels: &mut Vec<Level>, depth: usize, starts: &mut HashMap<Source, i32>) {
+    while levels.last().is_some_and(|l| l.depth >= depth) {
+        if let Some(s) = levels.pop().and_then(|l| l.sum) {
+            starts.insert(s.source, s.all.saturating_add(s.last));
+        }
+    }
+}
+
+/// Those of the first level and those of the ones inside, as CLDR says.
+fn quotes_of(language: &str) -> [&'static str; 4] {
+    let tag = language.to_ascii_lowercase().replace('_', "-");
+    let (main, rest) = tag.split_once('-').unwrap_or((&tag, ""));
+    match (main, rest) {
+        ("fr", "ch") | ("de", "ch" | "li") => ["«", "»", "‹", "›"],
+        ("fr", _) => ["«", "»", "«", "»"],
+        ("es" | "it" | "ca" | "eu" | "ast" | "el", _) | ("pt", "pt") => ["«", "»", "“", "”"],
+        ("ru" | "uk" | "be", _) => ["«", "»", "„", "“"],
+        ("no" | "nb" | "nn", _) => ["«", "»", "‘", "’"],
+        ("de" | "cs" | "sk" | "sl" | "is", _) => ["„", "“", "‚", "‘"],
+        ("lt" | "bg", _) => ["„", "“", "„", "“"],
+        ("et", _) => ["„", "“", "«", "»"],
+        ("pl" | "ro", _) => ["„", "”", "«", "»"],
+        ("hu", _) => ["„", "”", "»", "«"],
+        ("hr", _) => ["„", "“", "‚", "‘"],
+        ("sr", _) => ["„", "”", "’", "’"],
+        ("fi" | "sv", _) => ["”", "”", "’", "’"],
+        ("nl", _) => ["‘", "’", "‘", "’"],
+        ("ja", _) | ("zh", "tw" | "hk" | "mo" | "hant") => ["「", "」", "『", "』"],
+        _ => ["“", "”", "‘", "’"],
+    }
+}
+
+fn quote(q: &Quotes, level: usize, open: bool, language: &dyn Fn() -> String) -> Atom {
     match q {
         Quotes::None => "".into(),
-        Quotes::Auto => match (level % 2, open) {
-            (0, true) => "\u{201c}",
-            (0, false) => "\u{201d}",
-            (_, true) => "\u{2018}",
-            (_, false) => "\u{2019}",
+        Quotes::Auto => {
+            let all = quotes_of(&language());
+            all[level % 2 * 2 + usize::from(!open)].into()
         }
-        .into(),
         Quotes::Pairs(p) => match p.get(level.min(p.len().saturating_sub(1))) {
             Some((a, b)) => if open { a } else { b }.clone(),
             None => "".into(),
@@ -179,8 +258,29 @@ pub(crate) fn generate(
     names: &CounterStyles,
     changes: &mut Changes,
 ) {
-    let mut new: HashMap<(NodeId, Pseudo), Vec<Piece>> = HashMap::new();
     let mut counters = Counters::default();
+    let mut new = walk(document, styles, names, &mut counters);
+    if counters.unknown {
+        counters.leave(0);
+        let starts = std::mem::take(&mut counters.starts);
+        let mut counters = Counters {
+            starts,
+            ..Counters::default()
+        };
+        new = walk(document, styles, names, &mut counters);
+    }
+    publish(styles, new, changes);
+}
+
+type Pieces = HashMap<(NodeId, Pseudo), Vec<Piece>>;
+
+fn walk(
+    document: &Document,
+    styles: &Styles,
+    names: &CounterStyles,
+    counters: &mut Counters,
+) -> Pieces {
+    let mut new = Pieces::new();
     let mut stack = vec![Step::Enter(document.root(), 0)];
     let mut dirty = 0;
     while let Some(step) = stack.pop() {
@@ -197,14 +297,23 @@ pub(crate) fn generate(
                         counters.leave(depth);
                     }
                     dirty = depth;
-                    counters.apply(&s, depth, || count_items(document, styles, id));
+                    // It has no box that can count.
+                    if s.layout.display != Display::Contents {
+                        counters.apply(&s, depth, id, None);
+                    }
                     if s.layout.display.is_list_item() {
                         let marker = styles
                             .pseudo(id, Pseudo::Marker)
                             .cloned()
                             .unwrap_or_else(|| s.clone());
+                        if styles.pseudo(id, Pseudo::Marker).is_some() {
+                            counters.apply(&marker, depth + 1, id, Some(Pseudo::Marker));
+                        }
                         let pieces = match &marker.content.content {
-                            Content::Items(items, _) => counters.content(items, e, &marker, names),
+                            Content::Items(items, _) => {
+                                counters
+                                    .content(items, e, &marker, names, &|| language(document, id))
+                            }
                             Content::None => vec![],
                             Content::Normal => match (&s.text.list_image, &s.text.list_type) {
                                 (Image::None, ListStyleType::None) => vec![],
@@ -220,24 +329,23 @@ pub(crate) fn generate(
                         }
                     }
                     pseudo(
+                        document,
                         id,
                         e,
                         Pseudo::Before,
                         depth,
                         styles,
                         names,
-                        &mut counters,
+                        counters,
                         &mut new,
                     );
                     stack.push(Step::Leave(id, depth));
                 }
                 let children = crate::flat::flat_children(document, id);
-                stack.extend(
-                    children
-                        .into_iter()
-                        .rev()
-                        .map(|c| Step::Enter(c, depth + 1)),
-                );
+                // What is in `display: contents` is where that was.
+                let seen = styles.get(id).map(|s| s.layout.display);
+                let inner = depth + usize::from(seen != Some(Display::Contents));
+                stack.extend(children.into_iter().rev().map(|c| Step::Enter(c, inner)));
             }
             Step::Leave(id, depth) => {
                 if let Some(e) = document.element(id) {
@@ -245,13 +353,14 @@ pub(crate) fn generate(
                         counters.leave(depth + 1);
                     }
                     pseudo(
+                        document,
                         id,
                         e,
                         Pseudo::After,
                         depth,
                         styles,
                         names,
-                        &mut counters,
+                        counters,
                         &mut new,
                     );
                     counters.leave(depth);
@@ -260,6 +369,10 @@ pub(crate) fn generate(
             }
         }
     }
+    new
+}
+
+fn publish(styles: &mut Styles, new: Pieces, changes: &mut Changes) {
     let mut changed: Vec<NodeId> = vec![];
     for (k, v) in &new {
         if styles.generated.get(k) != Some(v) {
@@ -300,6 +413,7 @@ pub(crate) fn generate(
 
 #[allow(clippy::too_many_arguments)]
 fn pseudo(
+    document: &Document,
     id: NodeId,
     e: &Element,
     which: Pseudo,
@@ -312,32 +426,20 @@ fn pseudo(
     let Some(s): Option<Arc<ComputedStyle>> = styles.pseudo(id, which).cloned() else {
         return;
     };
-    counters.apply(&s, depth + 1, || 0);
+    counters.apply(&s, depth + 1, id, Some(which));
     if let Content::Items(items, _) = &s.content.content {
-        let pieces = counters.content(items, e, &s, names);
+        let pieces = counters.content(items, e, &s, names, &|| language(document, id));
         out.insert((id, which), pieces);
     }
 }
 
-/// Where a reversed list starts, so that it ends in 1.
-fn count_items(document: &Document, styles: &Styles, list: NodeId) -> i32 {
-    let is_list = |n: NodeId| {
-        document
-            .element(n)
-            .is_some_and(|e| matches!(&*e.name, "ol" | "ul" | "menu"))
-    };
-    let item = |n: &NodeId| {
-        styles
-            .get(*n)
-            .is_some_and(|s| s.layout.display.is_list_item())
-    };
-    // Those of a list inside are of that one.
-    let own = |n: &NodeId| document.ancestors(*n).find(|a| is_list(*a)) == Some(list);
-    document
-        .subtree(list)
-        .skip(1)
-        .filter(item)
-        .filter(own)
-        .count() as i32
-        + 1
+/// The one that is spoken around an element.
+fn language(document: &Document, id: NodeId) -> String {
+    let around = document.parent(id).into_iter();
+    let all = around.flat_map(|p| std::iter::once(p).chain(document.ancestors(p)));
+    let found = all.take(DEEPEST).find_map(|n| {
+        let e = document.element(n)?;
+        e.attribute("lang").or_else(|| e.attribute("xml:lang"))
+    });
+    found.unwrap_or_default().to_owned()
 }

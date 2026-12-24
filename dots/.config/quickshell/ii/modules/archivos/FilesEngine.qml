@@ -21,6 +21,15 @@ Singleton {
     property var templates: []
     property var formats: []
     property var drives: []
+    // What is far: { id, kind, name, host, user, saved, uri, start }, without `uri` if it is not connected
+    property var servers: []
+    property var phones: []
+    // Servers that announce themselves in this network
+    property var found: []
+    property bool looking: false
+    property real lookedAt: 0
+    // Those that have been asked to connect and have not answered yet
+    property var connecting: []
     property bool trashFull: false
     property var typeNames: ({})
     property var favorites: []
@@ -145,6 +154,54 @@ Singleton {
         return root.typeNames[mime] ?? mime;
     }
 
+    // What is far
+
+    readonly property var farPlaces: [...servers.filter(s => s.uri), ...phones.filter(p => p.uri).map(p => Object.assign({ phone: true }, p))]
+
+    /** Servers and phones: what reads from there may never answer. */
+    function isFar(uri) {
+        return /^file:\/\/\/run\/user\/\d+\/gvfs\//.test(uri);
+    }
+
+    /** The server or phone where that address is, if it is connected. */
+    function farPlace(uri) {
+        if (!root.isFar(uri)) return null;
+        return root.farPlaces.find(p => uri === p.uri || uri.startsWith(p.uri + "/")) ?? null;
+    }
+
+    function farIcon(place) {
+        return place.phone ? "smartphone" : place.kind === "sftp" ? "dns" : "folder_shared";
+    }
+
+    property var lastPlaces: ({}) // Where each one was, to come back to it
+
+    function setNet(net) {
+        for (const p of [...net.servers ?? [], ...net.phones ?? []]) if (p.uri) root.lastPlaces[p.id] = p.uri;
+        root.servers = net.servers ?? [];
+        root.phones = net.phones ?? [];
+    }
+
+    /** Looks for servers in the network, unless it has just been done. */
+    function discover(now) {
+        if (root.looking || !root.ready || !now && Date.now() - root.lookedAt < 60000) return;
+        root.looking = true;
+        root.ask({ do: "discover" }, r => {
+            root.looking = false;
+            root.lookedAt = Date.now();
+            root.found = r.found ?? [];
+        });
+    }
+
+    /** Connects with what is known. `done(answer)`, like that of `ask`. */
+    function connectTo(id, request, done) {
+        if (root.connecting.includes(id)) return;
+        root.connecting = [...root.connecting, id];
+        root.ask(request, r => {
+            root.connecting = root.connecting.filter(i => i !== id);
+            done(r);
+        });
+    }
+
     // Texts
 
     function count(n) {
@@ -220,6 +277,11 @@ Singleton {
         case "drives":
             root.drives = e.drives;
             break;
+        case "net":
+            root.setNet(e.net);
+            break;
+        case "lost": // The tabs find out by «net» and by their own errors
+            break;
         default:
             root.tabs[e.view]?.handle(e);
         }
@@ -242,15 +304,19 @@ Singleton {
             root.formats = r.formats;
             root.trashFull = r.trash;
             if (r.drives) root.drives = r.drives;
+            if (r.net) root.setNet(r.net);
             root.settings = Object.assign({}, root.defaultPrefs, r.prefs ?? {});
             root.setFavorites(root.settings.favorites);
             root.ready = true;
+            root.discover(false);
         })
         onExited: code => {
             // Without the engine nothing works: better to start again than to seem frozen.
             console.error(`[Archivos] The engine stopped (${code})`);
             root.jobs = [];
             root.asking = [];
+            root.connecting = [];
+            root.looking = false;
             restartTimer.start();
         }
     }

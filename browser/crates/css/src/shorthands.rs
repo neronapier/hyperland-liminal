@@ -1029,7 +1029,6 @@ pub(crate) const ALIASES: &[(&str, &str)] = &[
     ("page-break-after", "break-after"),
     ("page-break-inside", "break-inside"),
     ("font-width", "font-stretch"),
-    ("line-clamp", "-webkit-line-clamp"),
     ("-webkit-mask-box-image", "mask-border"),
     ("-moz-osx-font-smoothing", ""),
     ("-webkit-margin-start", "margin-inline-start"),

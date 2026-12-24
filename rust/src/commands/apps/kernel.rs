@@ -19,6 +19,7 @@ use std::{
     fs, io,
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 /// Where the modules are: in the same disk as the originals, and out of the reach of pacman.
@@ -117,9 +118,65 @@ fn bytes(files: &[PathBuf]) -> u64 {
     files.iter().filter_map(|f| fs::metadata(f).ok()).map(|m| m.len()).sum()
 }
 
-/// What has to be freed in `/boot` to change the kernel without being left without one, or None if there is enough.
-pub fn lacking() -> Option<u64> {
-    let kept = if previous().is_some() { 0 } else { bytes(&current()) };
+/// Another kernel that someone has installed next to the usual one, such as `linux-lts`. It goes in the menu, and never starts by
+/// itself.
+pub struct Extra {
+    pub package: String,
+    pub version: String,
+}
+
+/// Those that a system has, whether they can start or not.
+pub fn extras(root: &Path) -> Vec<Extra> {
+    let modules = fs::read_dir(root.join("usr/lib/modules")).into_iter().flatten().flatten();
+    let mut all: Vec<Extra> = modules
+        .filter_map(|f| {
+            let version = f.file_name().into_string().ok()?;
+            let package = fs::read_to_string(f.path().join("pkgbase")).ok()?.trim().to_owned();
+            let other = package != "linux" && pacman::valid(&package) && hibernation::installed(root, &version);
+            other.then_some(Extra { package, version })
+        })
+        .collect();
+    all.sort_by(|a, b| a.package.cmp(&b.package));
+    all
+}
+
+/// Whether what is in `/boot` is this kernel, complete, and not the one of another version, as after going back to a copy.
+pub fn starts(root: &Path, boot: &Path, e: &Extra) -> bool {
+    let size = |p: PathBuf| fs::metadata(p).map(|m| m.len()).ok();
+    let own = size(root.join("usr/lib/modules").join(&e.version).join("vmlinuz"));
+    own.is_some()
+        && own == size(boot.join(format!("vmlinuz-{}", e.package)))
+        && size(boot.join(format!("initramfs-{}.img", e.package))).is_some_and(|s| s > 1 << 20)
+}
+
+/// The package of the kernel that is running.
+pub fn running() -> Option<String> {
+    let folder = Path::new(MODULES).join(text("/proc/sys/kernel/osrelease"));
+    Some(text(&folder.join("pkgbase").to_string_lossy())).filter(|p| !p.is_empty())
+}
+
+/// After going back to a copy, `/boot` can have the other kernels of the system that there was.
+pub fn mend_extras() -> bool {
+    let root = Path::new("/");
+    let broken: Vec<Extra> = extras(root).into_iter().filter(|e| !starts(root, Path::new("/boot"), e)).collect();
+    if broken.is_empty() || !ours() || lacking(1).is_some() || Path::new("/var/lib/pacman/db.lck").exists() {
+        return false;
+    }
+    for e in broken {
+        // As if its package had just been installed.
+        let file = format!("usr/lib/modules/{}/vmlinuz\n", e.version);
+        let script = "/usr/share/libalpm/scripts/mkinitcpio";
+        if let Err(error) = feed(Duration::from_secs(600), script, &["install"], file.as_bytes()) {
+            eprintln!("{}: {error}", e.package);
+        }
+    }
+    true
+}
+
+/// What has to be freed in `/boot` to change the kernel without being left without one, or None if there is enough. `more`: how
+/// many other kernels are going to be added.
+pub fn lacking(more: u64) -> Option<u64> {
+    let kept = bytes(&current()) * (u64::from(previous().is_none()) + more);
     // Those of the copies of the system leave when their place is needed.
     let copies = if copies::place().is_ok() { root::size(&Path::new("/boot").join(copies::KERNELS)) } else { 0 };
     let free = copies::free(Path::new("/boot")) + copies;
@@ -130,7 +187,7 @@ fn show_menu() -> Res {
     if copies::place().is_ok() {
         return Disk::open()?.menu_now();
     }
-    menu::write_all(&[], None, Path::new("/boot/grub"))?;
+    menu::write_all(&[], None, Path::new("/boot/grub"), Path::new("/"))?;
     settle_disks()
 }
 
@@ -168,7 +225,7 @@ pub fn begin() -> Res {
 
 fn keep(files: &[PathBuf]) -> Res<Previous> {
     clear()?;
-    if let Some(n) = lacking() {
+    if let Some(n) = lacking(0) {
         let mib = n.div_ceil(1 << 20);
         return Err(if menu::spanish() {
             format!(
@@ -236,6 +293,9 @@ pub fn end() -> Res {
         }
         settle_disks()?;
         Previous { changing: false, boot: boot_id(), ..p }.save()?;
+        show_menu()?;
+    } else if menu::any() {
+        // Another kernel may have come or gone.
         show_menu()?;
     }
     // Only a convenience until the restart: the new kernel is already in its place. Not for whoever uses pacman by hand, who may
@@ -403,13 +463,30 @@ fn modules() -> Res {
     }
     // The rest of the driver of NVIDIA has to be of the same version. If it is not, the desktop would not start, and with the
     // card as the firmware leaves it, or with the other one of the computer, it does.
-    if let Some(module) = driver(&running).filter(|v| !Path::new("/usr/lib").join(format!("libnvidia-glcore.so.{v}")).exists()) {
+    if let Some(module) = driver(&running).filter(|v| !whole_driver(v)) {
         eprintln!("NVIDIA {module}: el resto del controlador es de otra versión y no se carga");
         let names = ["nvidia", "nvidia_drm", "nvidia_modeset", "nvidia_uvm"];
         let all: String = names.iter().map(|n| format!("blacklist {n}\ninstall {n} /usr/bin/false\n")).collect();
         write(Path::new("/run/modprobe.d/liminal-nvidia.conf"), all)?;
     }
     Ok(())
+}
+
+fn whole_driver(version: &str) -> bool {
+    Path::new("/usr/lib").join(format!("libnvidia-glcore.so.{version}")).exists()
+}
+
+/// The 580 series is built in each computer, and one day it will not be possible with a new kernel. Its package keeps nouveau
+/// away, so without this the computer would be left with the picture that the firmware gives, and nothing else.
+fn graphics() -> Res {
+    let ready = driver(&text("/proc/sys/kernel/osrelease")).is_some_and(|v| whole_driver(&v));
+    let loaded = if ready { run("modprobe", &["nvidia_drm"]) } else { Err("no está hecho para este núcleo".into()) };
+    let Err(e) = loaded else { return Ok(()) };
+    eprintln!("NVIDIA 580: {e}. Se usa nouveau");
+    let _ = run("modprobe", &["-r", "nvidia_drm", "nvidia_modeset", "nvidia"]);
+    // With the same name it hides the one of the package. For udev, when it looks at the card.
+    write(Path::new("/run/modprobe.d/nvidia-580xx.conf"), "blacklist nvidia\nblacklist nvidia_drm\n")?;
+    run("modprobe", &["nouveau"]).map(drop)
 }
 
 fn driver(version: &str) -> Option<String> {
@@ -444,6 +521,7 @@ pub fn command(a: &Args) -> Res<i32> {
         ("begin", []) => begin(),
         ("end", []) => end(),
         ("modules", []) => modules(),
+        ("graphics", []) => graphics(),
         // Not while something is changing.
         ("prove", []) if Path::new("/var/lib/pacman/db.lck").exists() || !ours() => Ok(()),
         ("prove", []) => prove(),
@@ -470,6 +548,31 @@ mod tests {
         for bad in ["", "..", "a/b"] {
             assert_eq!(Previous::read(&json!({ "version": bad, "options": "" })), None);
         }
+    }
+
+    #[test]
+    fn other_kernels() {
+        let root = std::env::temp_dir().join(format!("liminal-extra-{}", std::process::id()));
+        let boot = root.join("boot");
+        for (package, version) in [("linux", "7.3.9-arch1-1"), ("linux-lts", "6.18.67-1-lts"), ("linux-zen", "7.3.9-zen1-1")] {
+            let modules = root.join("usr/lib/modules").join(version);
+            write(&modules.join("pkgbase"), format!("{package}\n")).unwrap();
+            write(&modules.join("vmlinuz"), "k").unwrap();
+            // The last one is what a removed package has left.
+            if package != "linux-zen" {
+                let files = root.join(format!("var/lib/pacman/local/{package}-1-1/files"));
+                write(&files, format!("%FILES%\nusr/lib/modules/{version}/vmlinuz\n")).unwrap();
+            }
+        }
+        let all = extras(&root);
+        assert_eq!(all.iter().map(|e| e.package.as_str()).collect::<Vec<_>>(), ["linux-lts"]);
+        assert!(!starts(&root, &boot, &all[0]));
+        write(&boot.join("vmlinuz-linux-lts"), "k").unwrap();
+        write(&boot.join("initramfs-linux-lts.img"), vec![0; (1 << 20) + 1]).unwrap();
+        assert!(starts(&root, &boot, &all[0]));
+        write(&boot.join("vmlinuz-linux-lts"), "another").unwrap();
+        assert!(!starts(&root, &boot, &all[0]));
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

@@ -51,6 +51,7 @@ Scope {
         interval: 10000
         onTriggered: {
             root.reset();
+            if (GlobalStates.screenLocked) root.tryFingerUnlock();
         }
     }
 
@@ -70,10 +71,10 @@ Scope {
         pam.start();
     }
 
+    // Each time: a finger may have been added or forgotten since the last one.
     function tryFingerUnlock() {
-        if (root.fingerprintsConfigured) {
-            fingerPam.start();
-        }
+        fingerRetry.stop();
+        if (!fingerprintCheckProc.running) fingerprintCheckProc.running = true;
     }
 
     function stopFingerPam() {
@@ -84,22 +85,24 @@ Scope {
 
     Process {
         id: fingerprintCheckProc
-        running: true
-        command: ["fprintd-list", Quickshell.env("USER")]
-        stdout: StdioCollector {
-            id: fingerprintOutputCollector
-            onStreamFinished: {
-                root.fingerprintsConfigured = fingerprintOutputCollector.text.includes("Fingerprints for user");
-            }
-        }
-        onExited: (exitCode, exitStatus) => {
-            if (exitCode !== 0) {
-                // console.warn("[LockContext] fprintd-list command exited with error:", exitCode, exitStatus);
-                root.fingerprintsConfigured = false;
-            }
+        command: ["liminal", "system", "fingerprint"]
+        stdout: StdioCollector { id: fingerprintOutputCollector }
+        onExited: exitCode => {
+            let fingers = [];
+            try {
+                if (exitCode === 0) fingers = JSON.parse(fingerprintOutputCollector.text).fingers;
+            } catch (e) {}
+            root.fingerprintsConfigured = fingers.length > 0;
+            if (root.fingerprintsConfigured && GlobalStates.screenLocked && !fingerPam.active) fingerPam.start();
         }
     }
-    
+    // Not at once: with the reader unplugged it would be asking without rest.
+    Timer {
+        id: fingerRetry
+        interval: 1000
+        onTriggered: if (GlobalStates.screenLocked) root.tryFingerUnlock()
+    }
+
     PamContext {
         id: pam
 
@@ -139,7 +142,7 @@ Scope {
                 root.unlocked(root.targetAction);
                 stopFingerPam();
             } else if (result == PamResult.Error) { // if timeout or etc..
-                tryFingerUnlock()
+                fingerRetry.restart();
             }
         }
     }

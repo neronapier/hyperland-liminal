@@ -115,6 +115,16 @@ ContentPage {
         title: Translation.tr("Search")
 
         ConfigSwitch {
+            text: Translation.tr("Find files in the launcher")
+            checked: Config.options.search.files
+            onCheckedChanged: {
+                Config.options.search.files = checked;
+            }
+            StyledToolTip {
+                text: Translation.tr("By their name, in your home folder. Hidden files and those that programs generate are left out")
+            }
+        }
+        ConfigSwitch {
             text: Translation.tr("Use Levenshtein distance-based algorithm instead of fuzzy")
             checked: Config.options.search.sloppy
             onCheckedChanged: {

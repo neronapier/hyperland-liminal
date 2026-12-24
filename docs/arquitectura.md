@@ -120,6 +120,7 @@ La ventana solo presenta. `liminal apps` llama a pacman, y el trabajo lo hace un
 - **Copias.** Con la raíz en Btrfs, cada cambio guarda antes una copia del sistema con su núcleo. Con ext4, XFS o F2FS no hay copias, y lo dicen el instalador y la ventana.
 - **Rescate.** Mientras dura un cambio, la copia recién hecha es la entrada predeterminada del arranque. Si se va la luz a medias, el equipo arranca en ella y avisa.
 - **Núcleo anterior.** En cualquier disco, y también con `pacman` a mano, unos hooks de `liminal-os` guardan el núcleo, su imagen y sus módulos (con los de NVIDIA) antes de cambiarlos. Mientras dura el cambio arranca ese; después queda en el menú hasta que alguien entra en su escritorio con el nuevo. Si en `/boot` no cabe otro, no se empieza.
+- **Flathub.** Lo hace `flatpak`, solo para el usuario y sin permisos, en un servicio suyo (`liminal-flathub`) con los mismos sucesos. No entra en las copias. Cancelar o fallar a medias borra lo que hubiera llegado.
 - **Carpeta personal.** Volver a una copia no toca tus archivos, salvo los de la interfaz que no hayas modificado: vuelven a los de ese sistema en el arranque siguiente.
 
 Las órdenes, los sucesos y los errores están en [`rust/README.md`](../rust/README.md), y el repositorio propio, en [Repositorio](repositorio.md).
@@ -243,6 +244,7 @@ La interfaz puede conectarse a los siguientes servicios. La mayoría depende de 
 | Iconos de sitios | Google | Al mostrar las fuentes de una respuesta de IA. Envía el dominio, no la dirección completa; el icono queda guardado |
 | Carátulas | La dirección que indique el reproductor | Al mostrar los controles multimedia |
 | Actualizaciones pendientes | Los servidores de paquetes, mediante `liminal apps updates` | Cada 120 minutos, y al abrir Programas; lo periódico se desactiva con `updates.enableCheck` |
+| Programas de Flathub | `dl.flathub.org` | La lista, al pulsar «Buscar también en Flathub», y desde entonces una vez por semana. Los iconos y permisos, al verlos; los programas, al instalarlos y actualizarlos |
 | Firmware nuevo | LVFS (`cdn.fwupd.org` y `fwupd.org`), mediante fwupd | Una vez al día y al abrir Configuración › Firmware; lo periódico se desactiva con `updates.enableCheck`. Enviar cómo fue cada actualización está desactivado |
 | Capturas de los programas | La dirección que da el catálogo de cada programa | Al abrir su ficha en Programas |
 | Portal de redes públicas | nmcheck.gnome.org | Al abrir el portal de una red Wi-Fi |

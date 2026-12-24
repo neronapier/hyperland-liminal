@@ -1,7 +1,7 @@
 //! What can be installed: the programs described by AppStream and the rest of the packages of the repositories.
 //!
 //! Reading both takes half a second, so the result is kept in a file with a line per entry, made again when they change.
-use super::pacman;
+use super::{flatpak, pacman};
 use crate::util::*;
 use serde_json::{Map, Value, json};
 use std::{
@@ -14,7 +14,7 @@ use std::{
 
 const SOURCE: &str = "/usr/share/swcatalog";
 /// Changes with the format of the files, so that an old one is not read.
-const FORMAT: &str = "3";
+const FORMAT: &str = "4";
 
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Entry {
@@ -30,6 +30,8 @@ pub struct Entry {
     pub repo: String,
     pub download: u64,
     pub size: u64,
+    /// What it is recognized by in the other place where it is, with spaces between them.
+    pub same: String,
 }
 
 /// The first ones that are seen when opening the window.
@@ -131,6 +133,7 @@ impl Entry {
             &self.words,
             &self.version,
             &self.repo,
+            &self.same,
         ];
         let mut s = text.iter().map(|t| clean(t)).collect::<Vec<_>>().join("\t");
         s += &format!("\t{}\t{}\n", self.download, self.size);
@@ -150,6 +153,7 @@ impl Entry {
             words: next()?,
             version: next()?,
             repo: next()?,
+            same: next()?,
             download: next()?.parse().ok()?,
             size: next()?.parse().ok()?,
         })
@@ -211,6 +215,35 @@ impl Catalog {
         let dir = cache().join("liminal/apps");
         let lang: String = lang.chars().take_while(char::is_ascii_alphabetic).collect();
         let (index, details) = (dir.join(format!("{lang}.tsv")), dir.join(format!("{lang}.json")));
+        Self::kept(index, details, stamp, || build(&db, &lang))
+    }
+
+    /// The programs of Flathub, if the user has asked for their list.
+    pub fn flathub(lang: &str) -> Option<Self> {
+        let list = flatpak::list_file();
+        if !flatpak::list_there() {
+            return None;
+        }
+        let dir = cache().join("liminal/apps");
+        let lang: String = lang.chars().take_while(char::is_ascii_alphabetic).collect();
+        let (index, details) = (dir.join(format!("flathub-{lang}.tsv")), dir.join(format!("flathub-{lang}.json")));
+        let make = || {
+            let found = read(&list, &lang)?;
+            let (entries, more): (Vec<_>, Vec<_>) = found.into_iter().map(|(e, d)| (e.clone(), (e.id, d))).unzip();
+            Ok((entries, more.into_iter().collect()))
+        };
+        Self::kept(index, details, stamp(std::slice::from_ref(&list)), make)
+            .inspect_err(|e| eprintln!("liminal: {e}"))
+            .ok()
+            .filter(|c| !c.entries.is_empty())
+    }
+
+    fn kept(
+        index: PathBuf,
+        details: PathBuf,
+        stamp: String,
+        make: impl FnOnce() -> Res<(Vec<Entry>, Map<String, Value>)>,
+    ) -> Res<Self> {
         if let Ok(text) = fs::read_to_string(&index)
             && let Some((first, rest)) = text.split_once('\n')
             && first == stamp
@@ -220,7 +253,7 @@ impl Catalog {
         }
         // Several windows or searches may arrive at once.
         let _turn = lock("apps-catalog");
-        let (entries, more) = build(&db, &lang)?;
+        let (entries, more) = make()?;
         write(&details, serde_json::to_vec(&Value::Object(more)).map_err(|e| e.to_string())?)?;
         write(&index, stamp + "\n" + &entries.iter().map(Entry::line).collect::<String>())?;
         Ok(Catalog { entries, details })
@@ -236,6 +269,39 @@ impl Catalog {
     pub fn by_package(&self) -> HashMap<&str, &Entry> {
         // Backwards, so that the first of each package stays.
         self.entries.iter().rev().map(|e| (e.package.as_str(), e)).collect()
+    }
+
+    /// The same program in another list.
+    pub fn twin(&self, of: &Entry) -> Option<&Entry> {
+        let known: HashSet<&str> = of.same.split(' ').filter(|k| !k.is_empty()).collect();
+        self.entries.iter().find(|e| e.same.split(' ').any(|k| known.contains(k)))
+    }
+
+    /// Adds the programs of Flathub that are not here already. Of those in both places, the one of the system stays, unless the one
+    /// that is installed is the other.
+    pub fn with(mut self, flathub: Self, installed: &HashMap<String, String>) -> Self {
+        let mut ours: HashMap<&str, usize> = HashMap::new();
+        for (i, e) in self.entries.iter().enumerate() {
+            for k in e.same.split(' ').filter(|k| !k.is_empty()) {
+                ours.entry(k).or_insert(i);
+            }
+        }
+        let has = |e: &Entry| installed.contains_key(&e.package);
+        let (mut gone, mut new) = (HashSet::new(), vec![]);
+        for e in flathub.entries {
+            match e.same.split(' ').find_map(|k| ours.get(k)) {
+                None => new.push(e),
+                Some(&i) if has(&e) && !has(&self.entries[i]) => {
+                    gone.insert(i);
+                    new.push(e);
+                }
+                Some(_) => {}
+            }
+        }
+        let mut i = 0..;
+        self.entries.retain(|_| !gone.contains(&i.next().unwrap_or(0)));
+        self.entries.extend(new);
+        self
     }
 
     pub fn featured(&self) -> Vec<&Entry> {
@@ -354,13 +420,18 @@ fn components(xml: &str, lang: &str, source: &Path) -> Result<Vec<(Entry, Value)
     let doc = roxmltree::Document::parse_with_options(xml, options)?;
     let root = doc.root_element();
     let origin = root.attribute("origin").unwrap_or_default();
+    let icons = if origin == "flatpak" { None } else { Some(source.join("icons").join(origin)) };
     // Those of the console are found like any other package.
     let kinds = ["desktop-application", "web-application"];
     let wanted = |n: &Node| n.has_tag_name("component") && n.attribute("type").is_some_and(|t| kinds.contains(&t));
-    Ok(root.children().filter(wanted).filter_map(|c| component(c, lang, &source.join("icons").join(origin))).collect())
+    Ok(root.children().filter(wanted).filter_map(|c| component(c, lang, icons.as_deref())).collect())
 }
 
-fn component(c: Node, lang: &str, icons: &Path) -> Option<(Entry, Value)> {
+/// Where the icons of Flathub are. Those of Arch come in a package.
+const ICONS: &str = "https://dl.flathub.org/repo/appstream/x86_64/icons";
+
+/// Without a folder of icons, it is of Flathub.
+fn component(c: Node, lang: &str, icons: Option<&Path>) -> Option<(Entry, Value)> {
     let child = |tag: &str| c.children().find(|n| n.has_tag_name(tag));
     let own = |tag: &str| child(tag).map(text).unwrap_or_default();
     let list =
@@ -375,20 +446,54 @@ fn component(c: Node, lang: &str, icons: &Path) -> Option<(Entry, Value)> {
         .filter_map(|n| {
             let size = n.attribute("width")?.parse::<u32>().ok()?;
             let file = text(n);
-            (!file.contains('/')).then(|| (size, icons.join(format!("{size}x{size}")).join(file)))
+            if file.contains('/') {
+                return None;
+            }
+            let Some(icons) = icons else { return Some((size, format!("{ICONS}/{size}x{size}/{file}"))) };
+            let path = icons.join(format!("{size}x{size}")).join(file);
+            path.is_file().then(|| (size, path.display().to_string()))
         })
-        .filter(|(_, p)| p.is_file())
         .max_by_key(|(size, _)| *size);
     let mut words: Vec<String> =
         c.children().filter(|n| n.has_tag_name("keywords")).flat_map(|k| k.children()).map(text).collect();
     words.extend(categories.iter().cloned());
     let words = plain(&words.join(" "));
+    let web = |kind: &str| {
+        let url = c.children().find(|n| n.has_tag_name("url") && n.attribute("type") == Some(kind)).map(text).unwrap_or_default();
+        if url.starts_with("https://") || url.starts_with("http://") { url } else { String::new() }
+    };
+    let launch = c.children().find(|n| n.has_tag_name("launchable") && n.attribute("type") == Some("desktop-id")).map(text);
+    let id = own("id");
+    let mut same: Vec<String> = list("provides")
+        .into_iter()
+        .filter(|n| n.has_tag_name("id"))
+        .map(text)
+        .chain([id.clone()])
+        .chain(launch.clone())
+        .collect();
+    same = same.iter().map(|s| s.trim_end_matches(".desktop").to_lowercase()).collect();
+    let base = c.children().find(|n| n.has_tag_name("name") && n.attributes().len() == 0).map(text).unwrap_or_default();
+    let squeezed = |s: &str| plain(s).chars().filter(|c| c.is_alphanumeric()).collect::<String>();
+    let base = squeezed(&base);
+    // The same name with the same website, for those that changed their identifier in one of the two.
+    if let Some(site) = web("homepage").split('/').nth(2).filter(|s| !s.is_empty()) {
+        same.push(format!("{base}@{}", site.trim_start_matches("www.").to_lowercase()));
+    }
+    // `discord.desktop` in Arch, without a website, is `com.discordapp.Discord`. Not between two complete identifiers: there are
+    // many different calculators called Calculator.
+    let short = id.trim_end_matches(".desktop");
+    if short.rsplit('.').next().is_some_and(|last| squeezed(last) == base) && (icons.is_none() || !short.contains('.')) {
+        same.push(format!("={base}"));
+    }
     let entry = Entry {
-        package: own("pkgname"),
-        id: own("id"),
+        package: if icons.is_some() { own("pkgname") } else { id.clone() },
+        id,
+        same: same.join(" "),
+        repo: if icons.is_some() { String::new() } else { flatpak::REPO.into() },
+        version: list("releases").first().and_then(|r| r.attribute("version")).unwrap_or_default().into(),
         name: translated("name"),
         summary: translated("summary"),
-        icon: icon.map(|(_, p)| p.display().to_string()).unwrap_or_default(),
+        icon: icon.map(|(_, p)| p).unwrap_or_default(),
         category: category(&names).into(),
         // Some repeat the same word in a hundred languages.
         words: words
@@ -403,18 +508,16 @@ fn component(c: Node, lang: &str, icons: &Path) -> Option<(Entry, Value)> {
     if entry.package.is_empty() || entry.id.is_empty() || entry.name.is_empty() {
         return None;
     }
+    if icons.is_none() && !flatpak::valid(&entry.id) {
+        return None;
+    }
     let mut description = local(c, "description", lang).map(paragraphs).unwrap_or_default();
     // Those without a description repeat the line of the package, which says nothing new under the summary.
     if matches!(&description[..], [one] if one.chars().count() < 90) {
         description.clear();
     }
-    let web = |kind: &str| {
-        let url = c.children().find(|n| n.has_tag_name("url") && n.attribute("type") == Some(kind)).map(text).unwrap_or_default();
-        if url.starts_with("https://") || url.starts_with("http://") { url } else { String::new() }
-    };
     let developer = child("developer").and_then(|d| local(d, "name", lang)).map(text);
-    let launch = c.children().find(|n| n.has_tag_name("launchable") && n.attribute("type") == Some("desktop-id")).map(text);
-    let details = json!({
+    let mut details = json!({
         "description": description,
         "screenshots": list("screenshots").into_iter().filter_map(|s| screenshot(s, lang)).take(8).collect::<Vec<_>>(),
         "homepage": web("homepage"),
@@ -422,6 +525,16 @@ fn component(c: Node, lang: &str, icons: &Path) -> Option<(Entry, Value)> {
         "developer": developer.unwrap_or_else(|| own("developer_name")),
         "desktop": launch.unwrap_or_default(),
     });
+    if icons.is_none() {
+        // Whether whoever publishes it has proved to be its author, and how.
+        let marks: HashMap<&str, String> = list("custom")
+            .into_iter()
+            .filter_map(|n| Some((n.attribute("key")?.strip_prefix("flathub::verification::")?, text(n))))
+            .collect();
+        let mark = |k: &str| marks.get(k).cloned().unwrap_or_default();
+        details["verified"] = (mark("verified") == "true").into();
+        details["by"] = [mark("website"), mark("login_name")].into_iter().find(|b| !b.is_empty()).unwrap_or_default().into();
+    }
     Some((entry, details))
 }
 
@@ -479,6 +592,40 @@ mod tests {
         assert_eq!((d["homepage"].as_str(), d["screenshots"].as_array().map(Vec::len)), (Some(""), Some(1)));
         assert_eq!(d["screenshots"][0]["small"], "https://x/2");
         assert_eq!(components(XML, "fr", Path::new("/no")).unwrap()[0].0.name, "Photo");
+    }
+
+    #[test]
+    fn flathub() {
+        const HUB: &str = r#"<components origin="flatpak"><component type="desktop-application"><id>org.x.Foto</id><name>Photo</name>
+            <icon type="cached" width="64" height="64">org.x.Foto.png</icon><icon type="cached" width="128">org.x.Foto.png</icon>
+            <releases><release version="2.1"/><release version="2.0"/></releases>
+            <custom><value key="flathub::verification::verified">true</value><value key="flathub::verification::website">x.org</value></custom>
+            </component><component type="desktop-application"><id>com.y.Otro</id><name>Otro</name><url type="homepage">https://www.y.com/a</url>
+            <launchable type="desktop-id">otro.desktop</launchable></component>
+            <component type="desktop-application"><id>--malo</id><name>Malo</name></component></components>"#;
+        let hub = || {
+            let all = components(HUB, "es", Path::new("/no")).unwrap();
+            assert_eq!(all[0].1["verified"], true);
+            assert_eq!((all[0].1["by"].as_str(), all[1].1["verified"].as_bool()), (Some("x.org"), Some(false)));
+            Catalog { entries: all.into_iter().map(|a| a.0).collect(), details: PathBuf::new() }
+        };
+        let e = &hub().entries;
+        assert_eq!(e.len(), 2);
+        assert_eq!((&*e[0].package, &*e[0].version, &*e[0].repo), ("org.x.Foto", "2.1", "flathub"));
+        assert!(e[0].icon.ends_with("/128x128/org.x.Foto.png") && e[1].same == "com.y.otro otro otro@y.com =otro");
+        assert_eq!(Entry::read(e[1].line().trim_end()).unwrap(), e[1]);
+
+        // The one that is in both places is only seen once, from the place where it is installed.
+        let arch =
+            || Catalog { entries: vec![components(XML, "es", Path::new("/no")).unwrap().remove(0).0], details: PathBuf::new() };
+        let seen = |installed: &[&str]| {
+            let installed = installed.iter().map(|i| (i.to_string(), "1".to_string())).collect();
+            arch().with(hub(), &installed).entries.iter().map(|e| e.package.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(seen(&[]), ["foto", "com.y.Otro"]);
+        assert_eq!(seen(&["org.x.Foto"]), ["org.x.Foto", "com.y.Otro"]);
+        assert_eq!(seen(&["org.x.Foto", "foto"]), ["foto", "com.y.Otro"]);
+        assert_eq!(hub().twin(&arch().entries[0]).unwrap().id, "org.x.Foto");
     }
 
     #[test]
