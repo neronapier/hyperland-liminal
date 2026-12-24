@@ -98,14 +98,23 @@ fn read(root: &Path, path: &Path) -> Option<Test> {
         let c = c.rsplit(':').next().unwrap_or_default();
         let mut parts = c.split(';').map(|p| {
             let v = p.split('=').next_back().unwrap_or_default();
-            v.split('-').next_back().and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(0)
+            v.split('-')
+                .next_back()
+                .and_then(|v| v.trim().parse::<usize>().ok())
+                .unwrap_or(0)
         });
         fuzzy = (parts.next().unwrap_or(0) as u32, parts.next().unwrap_or(0));
     }
     let any = |list: &[&str]| list.iter().any(|w| text.contains(w));
     let out = if any(&["<script", "reftest-wait"]) {
         Some("con JavaScript")
-    } else if any(&["writing-mode: vertical", "writing-mode:vertical", "writing-mode: sideways", "writing-mode: tb", "writing-mode:sideways"]) {
+    } else if any(&[
+        "writing-mode: vertical",
+        "writing-mode:vertical",
+        "writing-mode: sideways",
+        "writing-mode: tb",
+        "writing-mode:sideways",
+    ]) {
         Some("escritura vertical")
     } else if any(&["@page", "class=\"print\""]) {
         Some("impresión")
@@ -188,7 +197,10 @@ fn apart(t: &Test, root: &Path, save_to: Option<&Path>) -> End {
         _ if o.status.code() == Some(124) => End::Fail("TIEMPO".into()),
         _ => {
             let e = String::from_utf8_lossy(&o.stderr);
-            let line = e.lines().find(|l| l.contains("panicked")).unwrap_or("muere");
+            let line = e
+                .lines()
+                .find(|l| l.contains("panicked"))
+                .unwrap_or("muere");
             End::Fail(format!("PÁNICO {line}"))
         }
     }
@@ -223,19 +235,29 @@ fn main() {
         save_to = args.next().map(PathBuf::from);
     }
     let mut all = (0, 0, 0);
-    println!("{:<44} {:>6} {:>6} {:>7} {:>6}", "carpeta", "pasan", "de", "%", "fuera");
+    println!(
+        "{:<44} {:>6} {:>6} {:>7} {:>6}",
+        "carpeta", "pasan", "de", "%", "fuera"
+    );
     for folder in args {
         let mut files = vec![];
         let mut stack = vec![root.join(&folder)];
         while let Some(p) = stack.pop() {
             if p.is_dir() {
                 let inside = p.file_name().is_some_and(|n| {
-                    n == "reference" || n == "references" || n == "support" || n == "resources" || n == "tentative"
+                    n == "reference"
+                        || n == "references"
+                        || n == "support"
+                        || n == "resources"
+                        || n == "tentative"
                 });
                 if !inside && let Ok(d) = std::fs::read_dir(&p) {
                     stack.extend(d.flatten().map(|e| e.path()));
                 }
-            } else if p.extension().is_some_and(|e| e == "html" || e == "htm" || e == "xht") {
+            } else if p
+                .extension()
+                .is_some_and(|e| e == "html" || e == "htm" || e == "xht")
+            {
                 files.push(p);
             }
         }
@@ -265,7 +287,10 @@ fn main() {
                 End::Pass => pass += 1,
                 End::Fail(why) => {
                     fail += 1;
-                    let p = tests[*n].path.strip_prefix(&root).unwrap_or(&tests[*n].path);
+                    let p = tests[*n]
+                        .path
+                        .strip_prefix(&root)
+                        .unwrap_or(&tests[*n].path);
                     eprintln!("FALLA {} ({why})", p.display());
                 }
                 End::Out(why) => *out.entry(why).or_default() += 1,
@@ -273,9 +298,15 @@ fn main() {
         }
         let n: usize = out.values().sum();
         let part = 100.0 * pass as f32 / (pass + fail).max(1) as f32;
-        println!("{folder:<44} {pass:>6} {:>6} {part:>6.1}% {n:>6}  {out:?}", pass + fail);
+        println!(
+            "{folder:<44} {pass:>6} {:>6} {part:>6.1}% {n:>6}  {out:?}",
+            pass + fail
+        );
         all = (all.0 + pass, all.1 + pass + fail, all.2 + n);
     }
     let part = 100.0 * all.0 as f32 / all.1.max(1) as f32;
-    println!("{:<44} {:>6} {:>6} {part:>6.1}% {:>6}", "TOTAL", all.0, all.1, all.2);
+    println!(
+        "{:<44} {:>6} {:>6} {part:>6.1}% {:>6}",
+        "TOTAL", all.0, all.1, all.2
+    );
 }

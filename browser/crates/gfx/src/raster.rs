@@ -119,9 +119,7 @@ impl Cache {
             k.frame = frame;
             return Some(k.value.clone());
         }
-        let mask = self
-            .scaler(face, size)?
-            .mask(face, id, step as f32 / 4.0);
+        let mask = self.scaler(face, size)?.mask(face, id, step as f32 / 4.0);
         self.glyph_bytes += mask.bytes();
         let value = Arc::new(mask);
         let kept = Kept {

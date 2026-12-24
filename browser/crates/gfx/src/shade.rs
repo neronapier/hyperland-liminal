@@ -356,12 +356,14 @@ impl Gradient {
 }
 
 /// Darkened as browsers do for `inset`, `groove` and the like.
+/// How much is left of a color on the side with no light.
+const DARK: f32 = 0.67;
+
 pub fn darker(c: Color) -> Color {
-    // What is almost black gets no darker: there the lit side is made lighter instead.
     Color {
-        r: c.r * 0.55,
-        g: c.g * 0.55,
-        b: c.b * 0.55,
+        r: c.r * DARK,
+        g: c.g * DARK,
+        b: c.b * DARK,
         a: c.a,
     }
 }

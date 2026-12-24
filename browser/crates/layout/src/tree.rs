@@ -1,9 +1,14 @@
 //! From the document to boxes: which ones there are and which one is inside which, with the anonymous ones that the
 //! standards ask for. Nothing is measured here.
-use crate::inline::{Builder, Inline};
+use crate::{
+    Resources, forms,
+    inline::{Builder, Inline},
+};
 use lb_css::{
     ComputedStyle, Piece, Pseudo, Styles,
-    style::{Display, Float, Image, ListPosition, Position, TextWrapMode, WhiteSpaceCollapse},
+    style::{
+        Display, Float, Image, ListPosition, Overflow, Position, TextWrapMode, WhiteSpaceCollapse,
+    },
 };
 use lb_dom::{Document, Namespace, NodeData, NodeId};
 use std::{collections::HashMap, sync::Arc};
@@ -157,6 +162,7 @@ enum OpenKind {
 pub struct TreeBuilder<'a> {
     document: &'a Document,
     styles: &'a Styles,
+    resources: &'a dyn Resources,
     tree: Tree,
     open: Vec<Open>,
 }
@@ -167,11 +173,12 @@ enum Step {
 }
 
 impl<'a> TreeBuilder<'a> {
-    pub fn build(document: &'a Document, styles: &'a Styles) -> Tree {
+    pub fn build(document: &'a Document, styles: &'a Styles, resources: &'a dyn Resources) -> Tree {
         let initial = Arc::new(ComputedStyle::initial().anonymous(Display::Block));
         let mut b = Self {
             document,
             styles,
+            resources,
             tree: Tree {
                 boxes: vec![],
                 of_node: vec![],
@@ -518,6 +525,22 @@ impl<'a> TreeBuilder<'a> {
         };
         let has_children = inside.is_none();
         self.open_box(node, None, style, inside);
+        if e.namespace == Namespace::Html && has_children {
+            let label = match e.name.as_str() {
+                "optgroup" => e.attribute("label").unwrap_or_default(),
+                "option" => e.attribute("label").unwrap_or_default(),
+                _ => "",
+            };
+            if !label.is_empty() {
+                let style = self.style_now();
+                let i = self.container();
+                self.lines(i).text(None, label, &style);
+                if e.name == "option" {
+                    self.close_top();
+                    return false;
+                }
+            }
+        }
         if has_children {
             self.generated(node, Pseudo::Before);
         }
@@ -591,7 +614,10 @@ impl<'a> TreeBuilder<'a> {
             return;
         }
         self.attach(id);
-        if replaced.is_some() {
+        if let Some(r) = replaced {
+            if matches!(r, Replaced::Field | Replaced::TextArea | Replaced::Select) {
+                self.field(node, id, r, &style);
+            }
             return;
         }
         self.open.push(Open {
@@ -605,6 +631,81 @@ impl<'a> TreeBuilder<'a> {
         if display.is_list_item() && pseudo.is_none() {
             self.marker(node, id, &style);
         }
+    }
+
+    /// The box with the text of a field, that is cut and scrolls by itself.
+    fn field(&mut self, node: NodeId, id: BoxId, kind: Replaced, style: &ComputedStyle) {
+        let mut s = style.anonymous(Display::FlowRoot);
+        let area = kind == Replaced::TextArea;
+        let l = Arc::make_mut(&mut s.layout);
+        let overflow = if area {
+            style.layout.overflow_y
+        } else {
+            Overflow::Hidden
+        };
+        (l.overflow_x, l.overflow_y) = (overflow, overflow);
+        if !area {
+            let t = Arc::make_mut(&mut s.text);
+            (t.white_space, t.wrap) = (WhiteSpaceCollapse::Preserve, TextWrapMode::NoWrap);
+        }
+        let s = Arc::new(s);
+        let inner = self.push_box(Some(node), None, s.clone(), Kind::Block, Some(id));
+        self.tree.boxes[id.index()].children.push(inner);
+        let depth = self.open.len();
+        self.open.push(Open {
+            kind: OpenKind::Container,
+            style: s.clone(),
+            target: inner,
+            anonymous: false,
+            lines: None,
+            inlines: vec![],
+        });
+        let d = self.document;
+        if kind == Replaced::Select {
+            let text = forms::chosen(d, self.resources, node);
+            // Never empty, or it would have no baseline.
+            let text = if text.is_empty() { "\u{200b}" } else { &text };
+            self.lines(depth).text(None, text, &s);
+        } else if let Some(label) = forms::button_label(d, node) {
+            self.lines(depth).text(None, &label, &s);
+        } else if forms::kind(d, node) == "file" && !area {
+            if let Some(b) = self
+                .styles
+                .pseudo(node, Pseudo::FileSelectorButton)
+                .cloned()
+            {
+                self.open_box(node, Some(Pseudo::FileSelectorButton), b.clone(), None);
+                let i = self.container();
+                self.lines(i).text(None, forms::FILE_BUTTON, &b);
+                self.close_to(depth + 1);
+            }
+            let name = self.resources.value(node).filter(|v| !v.is_empty());
+            let name = name.unwrap_or_else(|| forms::NO_FILE.into());
+            self.lines(depth).text(None, &name, &s);
+        } else {
+            let n = self.tree.text_order.len() as u32;
+            self.tree.text_order.insert(node, n);
+            let value = forms::value(d, self.resources, node);
+            let l = self.lines(depth);
+            l.masked = !area && forms::kind(d, node) == "password";
+            l.field(node, &value, &s);
+            l.masked = false;
+            if value.is_empty() {
+                let hint = forms::hint(d, node);
+                let faint = self.styles.pseudo(node, Pseudo::Placeholder);
+                let faint = faint.map_or_else(
+                    || s.clone(),
+                    |p| {
+                        let mut p = p.anonymous(Display::Inline);
+                        let t = Arc::make_mut(&mut p.text);
+                        (t.white_space, t.wrap) = (s.text.white_space, s.text.wrap);
+                        Arc::new(p)
+                    },
+                );
+                self.lines(depth).text(None, &hint, &faint);
+            }
+        }
+        self.close_to(depth);
     }
 
     fn marker(&mut self, node: NodeId, item: BoxId, style: &ComputedStyle) {
@@ -711,6 +812,8 @@ fn replaced_kind(document: &Document, node: NodeId) -> Option<Replaced> {
         "video" | "canvas" => Replaced::Image,
         "iframe" | "embed" => Replaced::Frame,
         "textarea" => Replaced::TextArea,
+        // With several rows its options are boxes.
+        "select" if forms::rows(document, node).is_some() => return None,
         "select" => Replaced::Select,
         "progress" => Replaced::Progress,
         "meter" => Replaced::Meter,

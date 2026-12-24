@@ -1,7 +1,7 @@
 //! Things whose content is not laid out by CSS: images, drawings and form fields.
 use crate::{
     Picture, Size,
-    flow::{Finished, Flow, Frame, Out, Space, Strut, TOP, across, down},
+    flow::{Finished, Flow, Frame, LEFT, Out, Space, Strut, TOP, across, down, is_rtl},
     task::Calls,
     tree::{BoxId, Kind, Replaced},
 };
@@ -10,6 +10,7 @@ use lb_css::{
     style::{self, BoxSizing, Image, MaxSize},
 };
 use lb_dom::NodeId;
+use lb_gfx::{Point, Rect};
 
 /// Width, height and proportion of its own, if it has them.
 type Natural = (Option<f32>, Option<f32>, Option<f32>);
@@ -64,8 +65,13 @@ fn natural(e: &Flow, id: BoxId) -> Natural {
             let Some(n) = b.node else {
                 return fixed(0.0, 0.0);
             };
-            if let Some(label) = crate::forms::button_label(e, n) {
+            if let Some(label) = crate::forms::button_label(e.document, n) {
                 return fixed(e.font(s).width(&label), line());
+            }
+            if crate::forms::kind(e.document, n) == "file" {
+                let font = e.font(s);
+                let all = font.width(crate::forms::FILE_BUTTON) + font.width(crate::forms::NO_FILE);
+                return fixed((all + 2.0 * em).ceil(), line() + 6.0);
             }
             let size = number(e, n, "size").unwrap_or(20.0);
             fixed((size * zero()).ceil(), line())
@@ -80,17 +86,15 @@ fn natural(e: &Flow, id: BoxId) -> Natural {
             let Some(n) = b.node else {
                 return fixed(0.0, 0.0);
             };
-            let options = crate::forms::options(e, n);
-            let widest = options
-                .iter()
-                .map(|o| e.font(s).width(&o.text))
+            let widest = crate::forms::options(e.document, n)
+                .map(|o| e.font(s).width(&crate::forms::label(e.document, o)))
                 .fold(0.0, f32::max);
-            let rows = crate::forms::visible_rows(e, n);
-            if rows > 1 {
-                fixed(widest.ceil() + 8.0, rows as f32 * line())
+            let arrow = if s.layout.appearance == style::Appearance::None {
+                0.0
             } else {
-                fixed(widest.ceil() + crate::forms::ARROW, line())
-            }
+                crate::forms::ARROW
+            };
+            fixed(widest.ceil() + arrow, line())
         }
         Replaced::Check => fixed(13.0, 13.0),
         Replaced::Range => fixed(129.0, 16.0),
@@ -223,15 +227,35 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
     let f = e.frame(id, space.base);
     let size = size(e, id, space, f, false);
     let b = e.get(id);
-    let baseline = match b.kind {
-        Kind::Replaced(Replaced::Field | Replaced::Select) => {
-            let (up, below) = e.line_box(&b.style);
-            let i = f.inner();
-            let room = size.height - down(&i);
-            Some(i[TOP] + (room - up - below) / 2.0 + up)
+    // Marks stand on the line, whatever their margins are.
+    let mut baseline = (b.kind == Kind::Replaced(Replaced::Check)).then_some(size.height);
+    let mut children = vec![];
+    if let (Kind::Replaced(kind), Some(inner)) = (b.kind, b.children.first()) {
+        // The text of a field.
+        let i = f.inner();
+        let mut room = Rect::new(
+            i[LEFT],
+            i[TOP],
+            (size.width - across(&i)).max(0.0),
+            (size.height - down(&i)).max(0.0),
+        );
+        if kind == Replaced::Select && b.style.layout.appearance != style::Appearance::None {
+            let arrow = crate::forms::ARROW.min(room.width);
+            room.width -= arrow;
+            if is_rtl(&b.style) {
+                room.x += arrow;
+            }
         }
-        _ => None,
-    };
+        let mut space = Space::new(room.width, None).with_width(room.width);
+        if kind == Replaced::TextArea {
+            space.height = Some(room.height);
+        }
+        let o = c.call(e.layout(c.clone(), *inner, space)).await;
+        // In the middle, also if it is taller than the field.
+        let y = room.y + ((room.height - o.size.height) / 2.0).round();
+        baseline = o.first_baseline.map(|b| b + y);
+        children.push((o.frag, Point { x: room.x, y }));
+    }
     let (frag, pending) = c
         .call(e.finish(
             c.clone(),
@@ -239,7 +263,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
                 id,
                 size,
                 frame: f,
-                children: vec![],
+                children,
                 pending: vec![],
             },
         ))
@@ -248,7 +272,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
         frag,
         size,
         first_baseline: baseline,
-        last_baseline: baseline,
+        last_baseline: baseline.filter(|_| b.kind != Kind::Replaced(Replaced::TextArea)),
         end: Strut::default(),
         pending,
     }

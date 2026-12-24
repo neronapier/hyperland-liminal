@@ -200,9 +200,7 @@ pub fn test_fonts() -> Fonts {
 impl Page {
     pub fn open(path: &Path, root: &Path, viewport: Size, fonts: &Fonts) -> Option<Self> {
         let bytes = std::fs::read(path).ok()?;
-        let xml = path
-            .extension()
-            .is_some_and(|e| e == "xht" || e == "xhtml");
+        let xml = path.extension().is_some_and(|e| e == "xht" || e == "xhtml");
         let text;
         let document = if xml {
             text = html_of(String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}'));

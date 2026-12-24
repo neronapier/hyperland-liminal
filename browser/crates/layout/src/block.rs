@@ -314,7 +314,9 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
             let least = if clear(top) {
                 0.0
             } else if narrow {
-                let all = c.call(crate::sizes::outer(e, c.clone(), child, inner)).await;
+                let all = c
+                    .call(crate::sizes::outer(e, c.clone(), child, inner))
+                    .await;
                 all.min - across(&cf.margin)
             } else {
                 c.call(e.width(c.clone(), child, cspace, cf)).await
@@ -441,7 +443,13 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
         if baselines.0.is_none() {
             content = content.max(i[TOP] + marker.size.height);
         }
-        let mf = e.frame(m, inner);
+        let mut mf = e.frame(m, inner);
+        // The dots go a little further away than the numbers.
+        if matches!(&style.text.list_type, style::ListStyleType::Name(n)
+            if matches!(&**n, "disc" | "circle" | "square"))
+        {
+            mf.margin[RIGHT] += style.font.size * 0.2;
+        }
         let p = Point {
             x: if is_rtl(style) {
                 width + mf.margin[RIGHT]
@@ -451,6 +459,23 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
             y: line - own,
         };
         children.push((marker.frag, p));
+    }
+    // An open list is as tall as the rows it says.
+    if it.tag.as_deref() == Some("select")
+        && let Some(rows) = it.node.and_then(|n| crate::forms::rows(e.document, n))
+    {
+        let is_option = |id: BoxId| e.get(id).tag.as_deref() == Some("option");
+        let row = children.iter().find_map(|c| {
+            let f = e.frag(c.0);
+            let inside = f.children.iter().find(|g| is_option(e.frag(g.0).id));
+            match inside {
+                _ if is_option(f.id) => Some(f.size.height),
+                Some(g) => Some(e.frag(g.0).size.height),
+                None => None,
+            }
+        });
+        let row = row.unwrap_or(style.font.size * 1.2 + 1.0);
+        content = i[TOP] + row * rows as f32;
     }
     let mut height = content + i[BOTTOM];
     if style.layout.contain.size {

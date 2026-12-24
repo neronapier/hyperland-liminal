@@ -409,6 +409,25 @@ impl Scene {
             space = self.spaces.len() as u32 - 1;
         }
         let (mut inner_space, mut inner_clip) = (space, clip);
+        // `clip` cuts also the box itself.
+        if matches!(f.body, Body::Box)
+            && b.is_out_of_flow()
+            && let Some(c) = &s.effects.clip.0
+        {
+            let at = |v: &lb_css::style::LengthOrAuto| v.resolve(0.0);
+            let (x, y) = (at(&c.left).unwrap_or(-1e6), at(&c.top).unwrap_or(-1e6));
+            let right = at(&c.right).unwrap_or(rect.width + 1e6);
+            let bottom = at(&c.bottom).unwrap_or(rect.height + 1e6);
+            let (w, h) = ((right - x).max(0.0), (bottom - y).max(0.0));
+            self.clips.push(Clip {
+                parent: clip,
+                space,
+                rect: Rect::new(rect.x + x, rect.y + y, w, h),
+                corners: Corners::default(),
+            });
+            clip = self.clips.len() as u32 - 1;
+            inner_clip = clip;
+        }
         if matches!(f.body, Body::Box) && clips(e.tree, f.id, view) {
             let l = &s.layout;
             let mut port = shrunk(rect, &f.border);

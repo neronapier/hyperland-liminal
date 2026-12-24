@@ -533,6 +533,11 @@ impl<'a> Painter<'a> {
             };
             self.replaced(&mut out, it, kind, s, area, &e);
         }
+        if !b.is_replaced()
+            && let Some(f) = l.fields.get(&it.id)
+        {
+            f.draw(&mut out, s, e.rect, &e);
+        }
         if let Some(rules) = l.rules.get(&it.id) {
             for r in rules {
                 let r = r.moved(e.rect.x, e.rect.y);
@@ -631,7 +636,7 @@ impl<'a> Painter<'a> {
             Replaced::Frame => {}
             _ => {
                 if let Some(f) = self.l.fields.get(&it.id) {
-                    f.draw(out, s, area, e, self.marks);
+                    f.draw(out, s, area, e);
                 }
             }
         }

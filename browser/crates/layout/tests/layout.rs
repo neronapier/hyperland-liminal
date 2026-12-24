@@ -113,14 +113,24 @@ fn tables_give_each_column_what_it_needs() {
 #[test]
 fn table_parts_in_the_wrong_place_end() {
     let kinds = [
-        "table", "table-row", "table-cell", "table-row-group", "table-column",
-        "table-column-group", "table-caption", "block", "inline", "flex",
+        "table",
+        "table-row",
+        "table-cell",
+        "table-row-group",
+        "table-column",
+        "table-column-group",
+        "table-caption",
+        "block",
+        "inline",
+        "flex",
     ];
     let mut html = String::new();
     for a in kinds {
         for b in kinds {
             for c in kinds {
-                html += &format!("<div style='display:{a}'>x<div style='display:{b}'><div style='display:{c}'>y</div></div></div>");
+                html += &format!(
+                    "<div style='display:{a}'>x<div style='display:{b}'><div style='display:{c}'>y</div></div></div>"
+                );
             }
         }
     }
@@ -131,11 +141,23 @@ fn table_parts_in_the_wrong_place_end() {
 #[test]
 fn thousands_of_nested_elements_do_not_overflow_the_stack() {
     use lb_dom::{Attribute, Element, Namespace, NodeData};
-    for display in ["block", "inline", "flex", "grid", "table", "inline-block", "float"] {
+    for display in [
+        "block",
+        "inline",
+        "flex",
+        "grid",
+        "table",
+        "inline-block",
+        "float",
+    ] {
         let mut p = page("deep", "<div id=a></div>");
         let mut at = p.find("a");
         for _ in 0..4000 {
-            let how = if display == "float" { "float:left".into() } else { format!("display:{display}") };
+            let how = if display == "float" {
+                "float:left".into()
+            } else {
+                format!("display:{display}")
+            };
             let e = Element {
                 name: "div".into(),
                 namespace: Namespace::Html,

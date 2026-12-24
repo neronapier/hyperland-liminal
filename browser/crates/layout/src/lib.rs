@@ -183,7 +183,7 @@ pub struct Layout {
 
 impl Layout {
     pub fn new(input: &Input) -> Self {
-        let tree = TreeBuilder::build(input.document, input.styles);
+        let tree = TreeBuilder::build(input.document, input.styles, input.resources);
         let mut out = Self {
             viewport: input.viewport,
             ..Self::default()
@@ -236,6 +236,9 @@ impl Layout {
                 if let Some(f) = forms::field(e, id, kind) {
                     self.fields.insert(id, f);
                 }
+            }
+            if let Some(f) = forms::option(e, id) {
+                self.fields.insert(id, f);
             }
             let images = b.style.background.images.iter();
             for i in images.chain([&b.style.border.image.source]) {

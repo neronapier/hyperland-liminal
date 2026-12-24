@@ -58,6 +58,8 @@ pub struct TextItem {
     pub parent: Option<BoxId>,
     /// Pairs of a byte of the text and one of the node, wherever the distance between them changes.
     pub map: Vec<(u32, u32)>,
+    /// How long what is written is, without what is added to make room for the caret.
+    pub limit: usize,
 }
 
 impl TextItem {
@@ -69,7 +71,7 @@ impl TextItem {
         let d = byte - m.0 as usize;
         // What has been collapsed or changed does not go beyond the next mark.
         let most = self.map.get(i).map_or(usize::MAX, |n| n.1 as usize);
-        (m.1 as usize + d).min(most)
+        (m.1 as usize + d).min(most).min(self.limit)
     }
     pub fn from_node(&self, byte: usize) -> usize {
         let i = self.map.partition_point(|m| m.1 as usize <= byte);
@@ -122,6 +124,8 @@ pub struct Builder {
     rtl: bool,
     plaintext: bool,
     needs_bidi: bool,
+    /// It is a password.
+    pub masked: bool,
 }
 
 fn is_rtl_char(c: char) -> bool {
@@ -147,6 +151,7 @@ impl Builder {
             rtl,
             plaintext: style.layout.unicode_bidi == UnicodeBidi::Plaintext,
             needs_bidi: rtl,
+            masked: false,
         }
     }
 
@@ -320,6 +325,7 @@ impl Builder {
             }
             mark(&mut map, self.text.len(), i);
             match ch {
+                _ if self.masked => self.text.push('•'),
                 // The end of a line can come as one, as two or as the other one.
                 '\r' if source[i + 1..].starts_with('\n') => continue,
                 '\r' => self.text.push('\n'),
@@ -361,7 +367,34 @@ impl Builder {
             style: style.clone(),
             parent: self.open.last().copied(),
             map,
+            limit: usize::MAX,
         }));
+    }
+
+    /// What is written in a field: there is always a last place for the caret, also when it is empty or after a break.
+    pub fn field(&mut self, node: NodeId, value: &str, style: &Arc<ComputedStyle>) {
+        let masked = self.masked;
+        self.text(Some(node), value, style);
+        self.masked = false;
+        let at = self.text.len();
+        self.text.push('\u{200b}');
+        self.content = true;
+        match self.items.last_mut() {
+            Some(Item::Text(t)) if !value.is_empty() => {
+                t.range.end = self.text.len();
+                t.map.push((at as u32, value.len() as u32));
+                t.limit = value.len();
+            }
+            _ => self.items.push(Item::Text(TextItem {
+                node: Some(node),
+                range: at..self.text.len(),
+                style: style.clone(),
+                parent: None,
+                map: vec![(at as u32, 0)],
+                limit: 0,
+            })),
+        }
+        self.masked = masked;
     }
 }
 

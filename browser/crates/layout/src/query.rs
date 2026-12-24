@@ -302,7 +302,8 @@ impl Layout {
         } else {
             usize::MAX
         };
-        let (from, to) = (from.max(t.range.start), to.min(t.range.end));
+        let most = item.from_node(item.limit).min(t.range.end);
+        let (from, to) = (from.max(t.range.start), to.min(most));
         (from < to).then_some((from, to))
     }
 
