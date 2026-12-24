@@ -134,7 +134,7 @@ SettingPage {
 
     SettingGroup {
         section: "saving"
-        title: Translation.tr("Save paths")
+        title: Translation.tr("Recordings and screenshots")
         SettingRow {
             icon: "video_library"
             title: Translation.tr("Screen recordings")
