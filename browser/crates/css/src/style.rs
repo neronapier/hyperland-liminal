@@ -214,6 +214,8 @@ keywords! {
 
     TextAlign {
         Start = "start", End = "end", Left = "left", Right = "right", Center = "center", Justify = "justify",
+        /// The last line too.
+        JustifyAll = "justify-all",
         /// Only in the declaration: computing turns it into one of the others.
         MatchParent = "match-parent" | "-webkit-match-parent",
         /// These three also align the blocks inside, as `<center>` and `align` do.

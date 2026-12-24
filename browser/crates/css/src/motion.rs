@@ -1,10 +1,11 @@
 //! Animations and transitions at a given moment. There is no clock here: who calls says how much time has passed.
 use crate::cascade::{Shared, frame};
 use crate::context::Context;
-use crate::declaration::{Property, parts_of};
+use crate::css::{Css, Writer};
+use crate::declaration::{Declarations, Property, parts_of};
 use crate::engine::{Engine, Moving, Pseudo};
 use crate::properties::Id;
-use crate::sheet::Keyframes;
+use crate::sheet::{Keyframe, Keyframes};
 use crate::style::*;
 use crate::variables::Budget;
 use lb_dom::NodeId;
@@ -220,46 +221,120 @@ impl ComputedStyle {
 
     /// The animation `n` of the list when `elapsed` seconds have passed since it started, pauses not included.
     pub fn animation_phase(&self, n: usize, elapsed: f32) -> Phase {
+        self.animation_timing(n).phase(elapsed)
+    }
+
+    pub fn animation_timing(&self, n: usize) -> Timing {
         let m = &self.motion;
-        let duration = nth(&m.durations, n).unwrap_or(0.0).max(0.0);
-        let count = m
-            .iterations
-            .get(n % m.iterations.len().max(1))
-            .copied()
-            .unwrap_or(1.0)
-            .max(0.0);
-        let fill = nth(&m.fills, n);
-        let time = elapsed - nth(&m.delays, n);
-        let active = if duration == 0.0 {
+        Timing {
+            delay: nth(&m.delays, n),
+            end_delay: 0.0,
+            duration: nth(&m.durations, n).unwrap_or(0.0).max(0.0),
+            iterations: (m.iterations.get(n % m.iterations.len().max(1)).copied())
+                .unwrap_or(1.0)
+                .max(0.0),
+            iteration_start: 0.0,
+            direction: nth(&m.directions, n),
+            fill: nth(&m.fills, n),
+            easing: nth_easing(&m.easings, n),
+        }
+    }
+}
+
+/// How long an animation lasts and how it repeats. Times, in seconds.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Timing {
+    pub delay: f32,
+    pub end_delay: f32,
+    pub duration: f32,
+    pub iterations: f32,
+    pub iteration_start: f32,
+    pub direction: AnimationDirection,
+    pub fill: AnimationFill,
+    pub easing: Easing,
+}
+
+impl Timing {
+    pub fn active(&self) -> f32 {
+        if self.duration == 0.0 || self.iterations == 0.0 {
             0.0
         } else {
-            duration * count
-        };
-        let turned = |turn: f32, part: f32| {
-            let odd = turn % 2.0 == 1.0;
-            let back = match nth(&m.directions, n) {
-                AnimationDirection::Normal => false,
-                AnimationDirection::Reverse => true,
-                AnimationDirection::Alternate => odd,
-                AnimationDirection::AlternateReverse => !odd,
-            };
-            if back { 1.0 - part } else { part }
-        };
-        if time < 0.0 {
-            let seen = matches!(fill, AnimationFill::Backwards | AnimationFill::Both);
-            return Phase::Before(seen.then(|| turned(0.0, 0.0)));
+            self.duration * self.iterations
         }
-        if time >= active {
-            let seen = matches!(fill, AnimationFill::Forwards | AnimationFill::Both);
-            let (turn, part) = match count {
-                c if c.is_infinite() => (0.0, 1.0),
-                c if c > 0.0 && c.fract() == 0.0 => (c - 1.0, 1.0),
+    }
+
+    /// Since it starts until it finishes.
+    pub fn end(&self) -> f32 {
+        (self.delay + self.active() + self.end_delay).max(0.0)
+    }
+
+    /// Which turn it is, and how far in it.
+    pub fn turn(&self, elapsed: f32) -> (f32, f32) {
+        let time = elapsed - self.delay;
+        let all = self.iteration_start + self.iterations;
+        if time < 0.0 {
+            return (self.iteration_start.floor(), self.iteration_start.fract());
+        }
+        if time >= self.active() {
+            return match all {
+                c if c.is_infinite() => (f32::INFINITY, 1.0),
+                c if c > 0.0 && c.fract() == 0.0 && self.iterations > 0.0 => (c - 1.0, 1.0),
                 c => (c.floor(), c.fract()),
             };
-            return Phase::After(seen.then(|| turned(turn, part)));
         }
-        let whole = time / duration;
-        Phase::Running(turned(whole.floor(), whole.fract()))
+        let whole = time / self.duration + self.iteration_start;
+        (whole.floor(), whole.fract())
+    }
+
+    pub fn phase(&self, elapsed: f32) -> Phase {
+        let (turn, part) = self.turn(elapsed);
+        let back = match self.direction {
+            AnimationDirection::Normal => false,
+            AnimationDirection::Reverse => true,
+            AnimationDirection::Alternate => turn % 2.0 == 1.0,
+            AnimationDirection::AlternateReverse => turn % 2.0 != 1.0,
+        };
+        let part = if back { 1.0 - part } else { part };
+        let time = elapsed - self.delay;
+        let fills = |other| self.fill == AnimationFill::Both || self.fill == other;
+        if time < 0.0 {
+            Phase::Before(fills(AnimationFill::Backwards).then_some(part))
+        } else if time >= self.active() {
+            Phase::After(fills(AnimationFill::Forwards).then_some(part))
+        } else {
+            Phase::Running(part)
+        }
+    }
+}
+
+impl Easing {
+    /// As it is written in a sheet.
+    pub fn from_text(text: &str) -> Option<Self> {
+        if text.contains([';', '!']) {
+            return None;
+        }
+        let mut d = Declarations::parse(&format!("animation-timing-function: {text}"));
+        d.take_frame_options().0
+    }
+
+    pub fn text(&self) -> String {
+        let mut w = Writer::default();
+        self.write(&mut w);
+        w.out
+    }
+}
+
+impl Keyframe {
+    /// From the text of its declarations.
+    pub fn new(at: f32, declarations: &str, easing: Option<Easing>) -> Self {
+        let mut d = Declarations::parse(declarations);
+        d.take_frame_options();
+        Self {
+            at,
+            declarations: Arc::new(d),
+            easing,
+            composition: None,
+        }
     }
 }
 
@@ -313,6 +388,38 @@ impl Engine {
     /// If some sheet says how the animation with this name goes.
     pub fn has_keyframes(&self, name: &Atom) -> bool {
         self.kept.keyframes(name).is_some()
+    }
+
+    pub fn keyframes_of(&self, name: &str) -> Option<&Keyframes> {
+        self.kept.keyframes(name).map(|k| &**k)
+    }
+
+    /// Puts in a style what an animation of a script says of it at some moment.
+    pub fn play_script(
+        &self,
+        element: NodeId,
+        pseudo: Option<Pseudo>,
+        parent: Option<NodeId>,
+        frames: &Keyframes,
+        progress: f32,
+        out: &mut Arc<ComputedStyle>,
+    ) {
+        let styles = self.styles();
+        let parent = if pseudo.is_some() {
+            styles.own(element)
+        } else {
+            parent.and_then(|p| styles.own(p))
+        };
+        let base = out.clone();
+        let out = Arc::make_mut(out);
+        self.play(
+            &base,
+            parent.map(|p| &**p),
+            frames,
+            progress,
+            &Easing::Linear([(0.0, 0.0), (1.0, 1.0)].into()),
+            out,
+        );
     }
 
     /// What `Styles::get` answers from now on for some elements.

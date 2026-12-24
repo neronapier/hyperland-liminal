@@ -13,6 +13,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 use std::marker::PhantomData;
 use std::ops::{Index, IndexMut};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 /// The hash of rustc: quick on ids. Tables whose keys a page chooses hold ids given by the engine, not by it.
 #[derive(Default, Clone, Copy)]
@@ -66,68 +67,238 @@ pub trait Cell {
     }
 }
 
+/// The cells of a kind, in blocks of 64: one that has nothing left goes back to the system.
 pub struct Arena<I, T> {
-    cells: Vec<T>,
-    free: Vec<u32>,
-    marks: Vec<bool>,
+    blocks: Vec<Option<Box<[T; BLOCK]>>>,
+    /// A bit for each cell of the block. Those of the block where cells are being taken from are all set.
+    used: Vec<u64>,
+    marks: Vec<u64>,
+    /// Where cells are being taken from, and which are left there.
+    now: usize,
+    /// Where to look for the next one.
+    from: usize,
+    left: u64,
+    /// There is no block after `now` with something and room.
+    only_empty: bool,
+    live: usize,
+    /// While the collector looks for what is alive, changing a cell that it has already seen makes it look again:
+    /// everything that changes one goes through `IndexMut`.
+    marking: bool,
+    again: Vec<u32>,
+    /// Bytes of the cells seen.
+    counted: usize,
+    /// While there are dead cells to free: the blocks from the first to the second still have them.
+    sweeping: (usize, usize),
     id: PhantomData<I>,
 }
+const BLOCK: usize = 64;
 impl<I: Id, T: Cell> Arena<I, T> {
     fn new() -> Self {
-        Arena {
-            cells: vec![T::vacant()],
-            free: vec![],
+        let mut a = Arena {
+            blocks: vec![],
+            used: vec![],
             marks: vec![],
+            now: 0,
+            from: 0,
+            left: 0,
+            only_empty: true,
+            live: 0,
+            marking: false,
+            again: vec![],
+            counted: 0,
+            sweeping: (0, 0),
             id: PhantomData,
-        }
+        };
+        // Nothing has the number 0.
+        a.alloc(T::vacant());
+        a
+    }
+    /// Those in use.
+    pub fn all(&self) -> impl Iterator<Item = &T> {
+        let blocks = self.blocks.iter().flatten();
+        blocks.flat_map(|b| b.iter()).filter(|c| !c.is_vacant())
+    }
+    /// The places without anything, and the bytes that they take.
+    pub fn spare(&self) -> (usize, usize) {
+        let n = self.blocks.iter().flatten().count() * BLOCK - self.live;
+        (n, n * size_of::<T>())
     }
     #[inline]
     pub fn alloc(&mut self, cell: T) -> I {
-        if let Some(i) = self.free.pop() {
-            self.cells[i as usize] = cell;
-            return I::new(i);
+        if self.left == 0 {
+            self.next_block();
         }
-        self.cells.push(cell);
-        I::new(self.cells.len() as u32 - 1)
+        let at = self.left.trailing_zeros() as usize;
+        self.left &= self.left - 1;
+        self.live += 1;
+        if let Some(b) = &mut self.blocks[self.now] {
+            b[at % BLOCK] = cell;
+        }
+        I::new((self.now * BLOCK + at) as u32)
+    }
+    #[cold]
+    #[inline(never)]
+    fn next_block(&mut self) {
+        // First the holes of those that will be there anyway.
+        let mut to = None;
+        if !self.only_empty {
+            to = self.find_block(|u| u != 0 && u != u64::MAX);
+            if to.is_none() {
+                self.only_empty = true;
+                self.from = 0;
+            }
+        }
+        let to = to
+            .or_else(|| self.find_block(|u| u == 0))
+            .unwrap_or(self.used.len());
+        if to == self.used.len() {
+            self.used.push(0);
+            self.blocks.push(None);
+            self.marks.push(0);
+        }
+        if self.blocks[to].is_none() {
+            let b: Box<[T]> = (0..BLOCK).map(|_| T::vacant()).collect();
+            self.blocks[to] = b.try_into().ok();
+        }
+        self.left = !std::mem::replace(&mut self.used[to], u64::MAX);
+        self.now = to;
+        self.from = to;
+    }
+    /// The first from `from` on, without those that still have dead cells.
+    fn find_block(&self, fine: impl Fn(u64) -> bool) -> Option<usize> {
+        let (dirty, clean) = self.sweeping;
+        let look = |from: usize, to: usize| {
+            let all = self.used.get(from..to).unwrap_or_default();
+            all.iter().position(|&u| fine(u)).map(|i| from + i)
+        };
+        if self.from < dirty {
+            look(self.from, dirty).or_else(|| look(clean, self.used.len()))
+        } else {
+            look(self.from.max(clean), self.used.len())
+        }
     }
     pub fn live(&self) -> usize {
-        self.cells.len() - self.free.len()
+        self.live
     }
+    /// Whether nobody had marked it yet.
     #[inline]
     pub fn mark(&mut self, id: I) -> bool {
-        !std::mem::replace(&mut self.marks[id.at()], true)
+        let (w, bit) = (&mut self.marks[id.at() / BLOCK], 1 << (id.at() % BLOCK));
+        if *w & bit != 0 {
+            return false;
+        }
+        *w |= bit;
+        self.counted += size_of::<T>() + self[id].extra();
+        true
     }
+    #[inline]
     pub fn is_marked(&self, id: I) -> bool {
-        self.marks[id.at()]
+        let w = self.marks.get(id.at() / BLOCK);
+        w.is_some_and(|w| w >> (id.at() % BLOCK) & 1 != 0)
+    }
+    #[cold]
+    #[inline(never)]
+    fn changing(&mut self, id: I) {
+        if self.is_marked(id) {
+            self.marks[id.at() / BLOCK] &= !(1 << (id.at() % BLOCK));
+            self.again.push(id.at() as u32);
+            let was = size_of::<T>() + self[id].extra();
+            self.counted = self.counted.saturating_sub(was);
+        }
     }
     fn begin(&mut self) {
         self.marks.clear();
-        self.marks.resize(self.cells.len(), false);
+        self.marks.resize(self.used.len(), 0);
+        self.marks[0] = 1;
+        self.counted = 0;
+        self.again.clear();
+        self.marking = true;
     }
-    fn sweep(&mut self) -> usize {
-        let mut bytes = 0;
-        for i in 1..self.cells.len() {
-            if self.marks[i] {
-                bytes += std::mem::size_of::<T>() + self.cells[i].extra();
-            } else if !self.cells[i].is_vacant() {
-                self.cells[i] = T::vacant();
-                self.free.push(i as u32);
+    fn end_mark(&mut self) {
+        self.marking = false;
+        self.again = vec![];
+        if let Some(u) = self.used.get_mut(self.now) {
+            *u &= !self.left;
+        }
+        self.left = 0;
+        self.sweeping = (0, self.used.len());
+        self.now = 0;
+        self.from = 0;
+        self.only_empty = false;
+    }
+    /// Every cell that is marked.
+    fn marked(&mut self, mut f: impl FnMut(&mut T)) {
+        for (b, &m) in self.blocks.iter_mut().zip(&self.marks) {
+            let Some(b) = b else { continue };
+            let mut m = m;
+            while m != 0 {
+                f(&mut b[m.trailing_zeros() as usize % BLOCK]);
+                m &= m - 1;
             }
         }
-        bytes
+    }
+    /// Frees the dead cells of some blocks. `true`: there are no more.
+    fn sweep(&mut self, blocks: usize) -> bool {
+        let (from, end) = self.sweeping;
+        let to = end.min(from + blocks);
+        for i in from..to {
+            let (m, u) = (self.marks[i], self.used[i]);
+            let mut dead = u & !m;
+            self.used[i] = m;
+            self.live -= dead.count_ones() as usize;
+            if m == 0 {
+                self.blocks[i] = None;
+            } else if let Some(b) = &mut self.blocks[i] {
+                while dead != 0 {
+                    b[dead.trailing_zeros() as usize % BLOCK] = T::vacant();
+                    dead &= dead - 1;
+                }
+            }
+        }
+        self.sweeping.0 = to;
+        // There may be new holes.
+        self.only_empty = false;
+        self.from = 0;
+        if to < end {
+            return false;
+        }
+        self.sweeping = (0, 0);
+        while self.used.last() == Some(&0) {
+            self.used.pop();
+            self.blocks.pop();
+            self.marks.pop();
+        }
+        if self.now >= self.used.len() {
+            (self.now, self.left) = (0, 0);
+        }
+        true
     }
 }
-impl<I: Id, T> Index<I> for Arena<I, T> {
+#[cold]
+#[inline(never)]
+fn no_block() -> ! {
+    unreachable!("a cell that has been collected")
+}
+impl<I: Id, T: Cell> Index<I> for Arena<I, T> {
     type Output = T;
     #[inline(always)]
     fn index(&self, i: I) -> &T {
-        &self.cells[i.at()]
+        match &self.blocks[i.at() / BLOCK] {
+            Some(b) => &b[i.at() % BLOCK],
+            None => no_block(),
+        }
     }
 }
-impl<I: Id, T> IndexMut<I> for Arena<I, T> {
+impl<I: Id, T: Cell> IndexMut<I> for Arena<I, T> {
     #[inline(always)]
     fn index_mut(&mut self, i: I) -> &mut T {
-        &mut self.cells[i.at()]
+        if self.marking {
+            self.changing(i);
+        }
+        match &mut self.blocks[i.at() / BLOCK] {
+            Some(b) => &mut b[i.at() % BLOCK],
+            None => no_block(),
+        }
     }
 }
 
@@ -381,14 +552,19 @@ impl Cell for Pair {
 pub struct Tracer {
     values: Vec<Value>,
     pub(crate) codes: Vec<Rc<crate::bytecode::Code>>,
-    /// Bytes of the code that is still in use.
-    pub(crate) extra: usize,
+    /// Bytes of the source and what was read of it, and of the code, that are still in use.
+    pub(crate) programs: crate::census::Programs,
     /// Functions that nobody has called yet.
     pub(crate) infos: Vec<Rc<crate::bytecode::FuncInfo>>,
     pub(crate) realms: Vec<u32>,
     /// What the weak maps keep for keys that nobody has reached yet.
     pub(crate) waiting: FxMap<Value, Vec<Value>>,
     done: FxMap<u64, ()>,
+    /// Long arrays, and how much of each has been seen: they are not looked at all at once.
+    long: Vec<(Object, usize)>,
+    /// The objects of the host, which can change without the collector knowing.
+    hosts: Vec<Object>,
+    pub(crate) weak: Vec<Object>,
 }
 impl Tracer {
     /// `true` the first time it is asked for `key` in this collection: for a host that marks many objects at once,
@@ -416,13 +592,19 @@ impl Tracer {
     pub fn object(&mut self, o: Object) {
         self.values.push(o.into());
     }
+    pub(crate) fn is_empty(&self) -> bool {
+        self.values.is_empty() && self.long.is_empty() && self.codes.is_empty()
+    }
     pub(crate) fn code(&mut self, c: &Rc<crate::bytecode::Code>) {
         self.codes.push(c.clone());
     }
     pub(crate) fn func(&mut self, f: &crate::bytecode::FuncProto) {
         match f.code.get() {
             Some(c) => self.codes.push(c.clone()),
-            None => self.infos.push(f.info.clone()),
+            None => {
+                self.programs.waiting += 1;
+                self.infos.push(f.info.clone());
+            }
         }
     }
 }
@@ -446,7 +628,11 @@ pub struct Heap {
     /// Grows whenever something cached through a prototype may have changed.
     pub epoch: u32,
     pub collections: u32,
-    pub longest_pause: std::time::Duration,
+    pub longest_pause: Duration,
+    /// When the last cycle ended, and how much room it left for the next: from 1 to 4.
+    rested: Option<Instant>,
+    room: usize,
+    pub programs: crate::census::Programs,
     /// How much can be done before looking at the time again.
     pub fuel: u32,
 }
@@ -461,7 +647,8 @@ fn hash_text(t: &Text) -> usize {
     h.rotate_left(26) as usize
 }
 
-const FIRST_THRESHOLD: usize = 24 << 20;
+pub const MB: usize = 1 << 20;
+const FIRST_THRESHOLD: usize = 16 * MB;
 
 impl Heap {
     pub fn new() -> Heap {
@@ -482,7 +669,10 @@ impl Heap {
             threshold: FIRST_THRESHOLD,
             epoch: 1,
             collections: 0,
-            longest_pause: Default::default(),
+            programs: Default::default(),
+            longest_pause: Duration::ZERO,
+            rested: None,
+            room: 1,
             fuel: 1024,
         };
         for t in atom::TEXTS {
@@ -596,7 +786,7 @@ impl Heap {
     pub fn intern_text(&mut self, t: Text) -> Str {
         if let Text::L(s) = &t
             && s.len() == 1
-            && self.strs.cells.len() > atom::TEXTS.len() + 256
+            && self.strs.live() > atom::TEXTS.len() + 256
         {
             return Heap::char_str(s[0]);
         }
@@ -778,9 +968,43 @@ impl Heap {
             _ => true,
         }
     }
-    /// Marks everything reachable from `t`. Returns the functions found, whose code the caller traces.
-    pub fn drain(&mut self, t: &mut Tracer, weak: &mut Vec<Object>) {
-        while let Some(v) = t.values.pop() {
+    fn reach_shape(&mut self, s: ShapeId, t: &mut Tracer) {
+        if self.shapes.mark(s) {
+            let s = &self.shapes[s];
+            if let Some(p) = s.proto {
+                t.object(p);
+            }
+            self.reach_table(s.table, t);
+        }
+    }
+    fn reach_table(&mut self, i: TableId, t: &mut Tracer) {
+        if self.tables.mark(i) {
+            for (k, _) in &self.tables[i].props {
+                match *k {
+                    PropKey::Str(s) => t.value(s.into()),
+                    PropKey::Sym(s) => t.value(s.into()),
+                    PropKey::Index(_) => {}
+                }
+            }
+        }
+    }
+    /// Marks what can be reached from `t`, as many as `count` at most. `true`: there is nothing left there.
+    pub fn drain(&mut self, t: &mut Tracer, count: usize) -> bool {
+        const PIECE: usize = 2048;
+        for _ in 0..count {
+            let Some(v) = t.values.pop() else {
+                let Some((o, at)) = t.long.pop() else {
+                    return true;
+                };
+                if let Elems::Dense(v) = &self.objs[o].elems {
+                    let to = v.len().min(at + PIECE);
+                    t.values(v[..].get(at..to).unwrap_or_default());
+                    if to < v.len() {
+                        t.long.push((o, to));
+                    }
+                }
+                continue;
+            };
             if let Some(o) = v.as_object() {
                 if !self.objs.mark(o) {
                     continue;
@@ -789,29 +1013,18 @@ impl Heap {
                 let c = &self.objs[o];
                 t.values(&c.slots);
                 match &c.elems {
+                    Elems::Dense(v) if v.len() > PIECE => t.long.push((o, 0)),
                     Elems::Dense(v) => t.values(v),
                     Elems::Sparse(m) => m.values().for_each(|v| t.value(v.0)),
                 }
                 c.kind.trace(t);
                 if c.kind.is_weak() {
-                    weak.push(o);
+                    t.weak.push(o);
                 }
-                let shape = c.shape;
-                if self.shapes.mark(shape) {
-                    let s = &self.shapes[shape];
-                    if let Some(p) = s.proto {
-                        t.object(p);
-                    }
-                    if self.tables.mark(s.table) {
-                        for (k, _) in &self.tables[s.table].props {
-                            match *k {
-                                PropKey::Str(s) => t.value(s.into()),
-                                PropKey::Sym(s) => t.value(s.into()),
-                                PropKey::Index(_) => {}
-                            }
-                        }
-                    }
+                if let Kind::Host(_) = c.kind {
+                    t.hosts.push(o);
                 }
+                self.reach_shape(c.shape, t);
             } else if let Some(s) = v.as_string() {
                 if self.strs.mark(s) {
                     let c = &self.strs[s];
@@ -855,9 +1068,61 @@ impl Heap {
                 }
             }
         }
+        false
     }
-    /// `extra`: what is alive outside the arenas.
-    pub fn sweep(&mut self, extra: usize) {
+    /// What has changed since it was looked at.
+    pub fn look_again(&mut self, t: &mut Tracer) {
+        t.done.clear();
+        let again = |a: &mut Vec<u32>| std::mem::take(a).into_iter();
+        for i in again(&mut self.objs.again) {
+            t.values.push(Object::from_index(i).into());
+        }
+        for i in again(&mut self.strs.again) {
+            t.values.push(Str::from_index(i).into());
+        }
+        for i in again(&mut self.syms.again) {
+            t.values.push(Symbol::from_index(i).into());
+        }
+        for i in again(&mut self.envs.again) {
+            t.values.push(Value::env(Some(EnvId::from_index(i))));
+        }
+        for i in again(&mut self.pairs.again) {
+            t.values.push(Value::pair(PairId::from_index(i)));
+        }
+        for i in again(&mut self.shapes.again) {
+            self.reach_shape(ShapeId::from_index(i), t);
+        }
+        for i in again(&mut self.tables.again) {
+            self.reach_table(TableId::from_index(i), t);
+        }
+    }
+    /// They may have changed without anybody saying so.
+    pub fn look_at_hosts(&self, t: &mut Tracer) {
+        for o in std::mem::take(&mut t.hosts) {
+            if self.objs.is_marked(o) {
+                self.objs[o].kind.trace(t);
+                t.hosts.push(o);
+            }
+        }
+    }
+    /// The places without anything in all the arenas.
+    pub fn spare(&self) -> (usize, usize) {
+        [
+            self.objs.spare(),
+            self.strs.spare(),
+            self.syms.spare(),
+            self.bigs.spare(),
+            self.shapes.spare(),
+            self.tables.spare(),
+            self.envs.spare(),
+            self.pairs.spare(),
+        ]
+        .iter()
+        .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
+    }
+    /// Everything alive is marked, and `programs` is what is alive outside the arenas. After this nobody can reach
+    /// what is dead, although its cells are still there.
+    pub fn end_mark(&mut self, programs: crate::census::Programs) {
         let marked =
             |a: &Arena<Object, ObjCell>, o: Option<Object>| o.is_none_or(|o| a.is_marked(o));
         // The empty shape without prototype is what vacant cells point to.
@@ -866,43 +1131,82 @@ impl Heap {
         let (objs, shapes) = (&self.objs, &self.shapes);
         self.roots
             .retain(|p, s| shapes.is_marked(*s) && marked(objs, *p));
-        for i in 1..self.shapes.cells.len() {
-            if !self.shapes.marks[i] {
-                continue;
-            }
-            let mut t = std::mem::replace(&mut self.shapes.cells[i].transitions, Transitions::None);
-            match &mut t {
-                Transitions::One(_, _, s) if !self.shapes.is_marked(*s) => t = Transitions::None,
-                Transitions::Many(m) => m.retain(|_, s| self.shapes.is_marked(*s)),
-                _ => {}
-            }
-            self.shapes.cells[i].transitions = t;
-        }
-        let strs = &self.strs.marks;
-        let dead: Vec<bool> = self
-            .atoms
-            .iter()
-            .map(|a| a.is_some_and(|s| !strs[s.index()]))
-            .collect();
-        if dead.contains(&true) {
+        let mut shapes = std::mem::replace(&mut self.shapes, Arena::new());
+        let marks = shapes.marks.clone();
+        let marked = |s: ShapeId| marks[s.at() / BLOCK] >> (s.at() % BLOCK) & 1 != 0;
+        shapes.marked(|s| match &mut s.transitions {
+            Transitions::One(_, _, to) if !marked(*to) => s.transitions = Transitions::None,
+            Transitions::Many(m) => m.retain(|_, to| marked(*to)),
+            _ => {}
+        });
+        self.shapes = shapes;
+        let strs = &self.strs;
+        let dead = |a: &Option<Str>| a.is_some_and(|s| !strs.is_marked(s));
+        if self.atoms.iter().any(dead) {
             let marks = std::mem::take(&mut self.strs.marks);
-            self.rebuild_atoms(self.atoms.len(), |s| marks[s.index()]);
+            self.rebuild_atoms(self.atoms.len(), |s| {
+                marks[s.index() / BLOCK] >> (s.index() % BLOCK) & 1 != 0
+            });
             self.strs.marks = marks;
         }
-        let bytes = self.objs.sweep()
-            + self.strs.sweep()
-            + self.syms.sweep()
-            + self.bigs.sweep()
-            + self.shapes.sweep()
-            + self.tables.sweep()
-            + self.envs.sweep()
-            + self.pairs.sweep();
-        self.bytes = bytes + extra;
-        self.threshold = (self.bytes * 2).max(FIRST_THRESHOLD);
+        self.objs.end_mark();
+        self.strs.end_mark();
+        self.syms.end_mark();
+        self.bigs.end_mark();
+        self.shapes.end_mark();
+        self.tables.end_mark();
+        self.envs.end_mark();
+        self.pairs.end_mark();
+        self.programs = programs;
+        self.bytes = self.objs.counted
+            + self.strs.counted
+            + self.syms.counted
+            + self.bigs.counted
+            + self.shapes.counted
+            + self.tables.counted
+            + self.envs.counted
+            + self.pairs.counted
+            + programs.total();
         self.epoch += 1;
         self.collections += 1;
     }
+    pub fn stop_watching(&mut self) {
+        self.objs.marking = false;
+        self.strs.marking = false;
+        self.syms.marking = false;
+        self.bigs.marking = false;
+        self.shapes.marking = false;
+        self.tables.marking = false;
+        self.envs.marking = false;
+        self.pairs.marking = false;
+    }
+    /// The cycle is over, after working for so long: when the next one starts. A script that makes the collector work
+    /// a good part of the time gets more room; one that does not, leaves less garbage around.
+    pub fn rest(&mut self, took: Duration, limit: usize) {
+        let now = Instant::now();
+        let since = now.duration_since(self.rested.replace(now).unwrap_or(now));
+        if took * 12 > since {
+            self.room = (self.room * 2).min(4);
+        } else if took * 40 < since {
+            self.room = (self.room / 2).max(1);
+        }
+        let more = (self.bytes / 4 * self.room).max(self.room * (FIRST_THRESHOLD / 2));
+        self.threshold = (self.bytes + more.max(FIRST_THRESHOLD)).min(limit);
+    }
+    /// Frees some of what is dead. `true`: there is nothing left.
+    pub fn sweep(&mut self) -> bool {
+        const PIECE: usize = 16;
+        self.strs.sweep(PIECE)
+            && self.objs.sweep(PIECE)
+            && self.envs.sweep(PIECE)
+            && self.pairs.sweep(PIECE)
+            && self.shapes.sweep(PIECE)
+            && self.tables.sweep(PIECE)
+            && self.syms.sweep(PIECE)
+            && self.bigs.sweep(PIECE)
+    }
     pub fn shape_alive(&self, s: ShapeId) -> bool {
-        self.shapes[s].live
+        // Said after a collection, when some of them are not even there.
+        self.shapes.is_marked(s)
     }
 }

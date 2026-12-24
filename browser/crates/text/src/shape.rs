@@ -336,6 +336,11 @@ impl Selection {
                 match c {
                     // They take no room here: whoever breaks lines deals with them.
                     '\n' | '\r' | '\t' | '\u{c}' => b.push(0x200b, at),
+                    // The rest of the controls have to be seen: as what cannot be written.
+                    c if c.is_control() => {
+                        let shown = if face.has('\u{fffd}') { 0xfffd } else { 0xffff };
+                        b.push(shown, at);
+                    }
                     c if low => c.to_uppercase().for_each(|c| b.push(c as u32, at)),
                     c => b.push(c as u32, at),
                 }

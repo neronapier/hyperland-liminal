@@ -11,7 +11,7 @@ use crate::{
 use lb_css::style::{CursorKind, Overflow, UserSelect};
 use lb_dom::{NodeData, NodeId, Position};
 use lb_gfx::Point;
-use lb_layout::{Hit, Move, TextPosition};
+use lb_layout::{Hit, Move, TextPosition, dates};
 use std::time::{Duration, Instant};
 
 const GLIDE: Duration = Duration::from_millis(180);
@@ -25,7 +25,14 @@ pub struct Pointer {
     /// The layout with which it was last known what is under it.
     turn: u64,
     pressed: Option<NodeId>,
+    /// Who has asked for all that the pointer does until it is released, and who has been told so.
+    pub wanted: Option<NodeId>,
+    captured: Option<NodeId>,
+    /// Where it was the last time that it was told.
+    told: Point,
     selecting: bool,
+    /// A slider that is being dragged: from where in the thumb, and what it was before.
+    sliding: Option<(NodeId, f32, String)>,
     bar: Option<bars::Held>,
     pub buttons: u16,
     cursor: Cursor,
@@ -136,7 +143,7 @@ impl State {
         }
     }
 
-    fn show_rect(&mut self, r: lb_gfx::Rect) {
+    pub(crate) fn show_rect(&mut self, r: lb_gfx::Rect) {
         let (view, at) = (self.viewport(), self.scroll.page);
         let mut to = at;
         if r.y < 0.0 || r.y + r.height > view.height {
@@ -243,6 +250,12 @@ impl State {
             );
             return;
         }
+        if let Some(h) = self.rich() {
+            let place = |offset| TextPosition { node: h, offset };
+            let many = self.doc.children(h).count();
+            self.select(place(0), place(many));
+            return;
+        }
         let Some(body) = self.body() else { return };
         let texts: Vec<NodeId> = self
             .doc
@@ -272,7 +285,7 @@ impl State {
     }
 
     pub fn selected_text(&mut self) -> String {
-        let Some((a, b)) = self.selection else {
+        let Some((a, b)) = self.shown_selection() else {
             return String::new();
         };
         if a.node == b.node && is_text_field(&self.doc, a.node) {
@@ -507,7 +520,17 @@ impl State {
     }
 
     pub fn is_focusable(&self, n: NodeId) -> bool {
-        if is_disabled(&self.doc, n) || self.engine.styles().get(n).is_none() {
+        match lb_layout::says_editable(&self.doc, n) {
+            Some(true) if self.host_of(n) == Some(n) => {
+                return self.engine.styles().get(n).is_some();
+            }
+            // A link that is being written is not one to follow.
+            _ if matches!(tag(&self.doc, n), "a" | "area") && self.host_of(n).is_some() => {
+                return false;
+            }
+            _ => {}
+        }
+        if self.is_off(n) || self.engine.styles().get(n).is_none() {
             return false;
         }
         let index =
@@ -598,6 +621,10 @@ impl Run<'_> {
                 }
                 self.key(down, &key, &code, &text, repeat, mods);
             }
+            Input::Compose { text, done } => {
+                self.w.activated.set(Some(Instant::now()));
+                self.compose(&text, done);
+            }
             Input::Text { text } => {
                 let target = self.w.state.borrow().style_state.focus;
                 let Some(t) = target else { return };
@@ -607,7 +634,12 @@ impl Run<'_> {
                 // It is given for this moment, not for a page to keep on looking.
                 clip.borrow_mut().clear();
                 if go {
-                    self.insert_text(&text, "insertFromPaste");
+                    self.paste_date(t, &text);
+                    if self.w.state.borrow().rich().is_some() {
+                        self.rich_text(&text, "insertFromPaste", true);
+                    } else {
+                        self.insert_text(&text, "insertFromPaste");
+                    }
                 }
             }
         }
@@ -622,6 +654,44 @@ impl Run<'_> {
             clicks,
             mods,
             related: None,
+            moved: (0.0, 0.0),
+        }
+    }
+
+    /// Who gets what the pointer does: the one under it, or the one that has captured it.
+    fn aimed(&mut self, hit: Option<Hit>, m: &Mouse) -> Option<Hit> {
+        let (wanted, captured) = {
+            let mut p = self.w.web.pointer.borrow_mut();
+            let s = self.w.state.borrow();
+            if p.wanted
+                .is_some_and(|n| !crate::web::change::is_connected_in(&s, n))
+            {
+                p.wanted = None;
+            }
+            let wanted = p.wanted;
+            (wanted, std::mem::replace(&mut p.captured, wanted))
+        };
+        if wanted != captured {
+            let event = |name| Event::bubbling(name).with(Detail::Pointer(m.clone()));
+            if let Some(n) = captured {
+                let there = crate::web::change::is_connected_in(&self.w.state.borrow(), n);
+                let to = if there {
+                    Target::Node(n)
+                } else {
+                    Target::Document
+                };
+                self.fire(to, event("lostpointercapture"));
+            }
+            if let Some(n) = wanted {
+                self.fire(Target::Node(n), event("gotpointercapture"));
+            }
+        }
+        match wanted {
+            Some(element) => Some(Hit {
+                element,
+                text: None,
+            }),
+            None => hit,
         }
     }
 
@@ -723,11 +793,18 @@ impl Run<'_> {
         if self.popup_over(at) {
             return;
         }
+        let sliding = self.w.web.pointer.borrow().sliding.clone();
         let hit = self.w.state.borrow_mut().hit(at);
-        let m = self.mouse(at, 0, 0, mods);
+        let mut m = self.mouse(at, 0, 0, mods);
+        let hit = self.aimed(hit, &m);
+        let told = std::mem::replace(&mut self.w.web.pointer.borrow_mut().told, at);
+        m.moved = (at.x - told.x, at.y - told.y);
         self.hover(hit, &m);
         if let Some(h) = hit {
             self.fire_mouse(h.element, "pointermove", "mousemove", &m);
+        }
+        if let Some((n, grip, _)) = sliding {
+            self.slide(n, at.x - grip);
         }
         if self.w.web.pointer.borrow().selecting {
             let mut s = self.w.state.borrow_mut();
@@ -798,8 +875,10 @@ impl Run<'_> {
         }
         let hit = self.w.state.borrow_mut().hit(at);
         let m = self.mouse(at, i16::from(button), u32::from(clicks), mods);
+        let hit = self.aimed(hit, &m);
+        self.w.web.pointer.borrow_mut().told = at;
         self.hover(hit, &m);
-        if self.close_popup(at) {
+        if self.press_popup(at) {
             return;
         }
         let Some(h) = hit else { return };
@@ -838,9 +917,21 @@ impl Run<'_> {
             return;
         }
         self.focus(focus, false);
+        if button == 0
+            && let Some(n) = focus.filter(|n| *n == h.element)
+            && self.press_control(n, at)
+        {
+            return;
+        }
+        self.finish_composing();
         let mut s = self.w.state.borrow_mut();
         s.relayout();
-        let Some(pos) = s.layout.position_at(&s.scroll, at) else {
+        let host = s.host_of(h.element);
+        let found = match host {
+            Some(host) => s.place_in(host, at),
+            None => s.layout.position_at(&s.scroll, at),
+        };
+        let Some(pos) = found else {
             s.selection = None;
             s.stale_paint = true;
             return;
@@ -865,7 +956,7 @@ impl Run<'_> {
             _ => s.select(pos, pos),
         }
         // A link is not selected by dragging it.
-        if button == 0 && (s.link_of(h.element).is_none() || field) {
+        if button == 0 && (s.link_of(h.element).is_none() || field || host.is_some()) {
             self.w.web.pointer.borrow_mut().selecting = true;
         }
     }
@@ -891,6 +982,8 @@ impl Run<'_> {
             p.selecting = false;
             (p.pressed.take(), p.bar.take())
         };
+        self.release_popup();
+        let slid = self.w.web.pointer.borrow_mut().sliding.take();
         if bar.is_some() {
             return;
         }
@@ -899,10 +992,25 @@ impl Run<'_> {
             s.style_state.active = None;
             s.stale_style = true;
         }
-        let hit = self.w.state.borrow_mut().hit(at);
-        let Some(h) = hit else { return };
+        let under = self.w.state.borrow_mut().hit(at);
         let m = self.mouse(at, i16::from(button), 1, mods);
-        self.fire_mouse(h.element, "pointerup", "mouseup", &m);
+        let hit = self.aimed(under, &m);
+        if let Some(h) = hit {
+            self.fire_mouse(h.element, "pointerup", "mouseup", &m);
+        }
+        if self.w.web.pointer.borrow().buttons == 0 {
+            // Now that it is released, it is of the one that is under it again.
+            self.w.web.pointer.borrow_mut().wanted = None;
+            self.aimed(under, &m);
+            self.hover(under, &m);
+        }
+        if let Some((n, _, before)) = slid {
+            let changed = self.w.state.borrow().value_of(n) != before;
+            if changed {
+                self.fire(Target::Node(n), Event::bubbling("change"));
+            }
+        }
+        let Some(h) = hit else { return };
         let Some(p) = pressed else { return };
         // A click belongs to the closest element that was both pressed and released.
         let common = {
@@ -949,7 +1057,7 @@ impl Run<'_> {
             .link_of(n)
             .and_then(|l| s.resolve(attribute(&s.doc, l, "href")?));
         let image = s.shown.of_node.get(&n).and_then(|(k, _)| k.parse().ok());
-        let editable = is_editable(&s.doc, n);
+        let editable = is_editable(&s.doc, n) || s.host_of(n).is_some();
         let selection = s.selected_text();
         let z = s.view.zoom;
         s.host.send(ToShell::Menu {
@@ -964,7 +1072,7 @@ impl Run<'_> {
 
     /// `click` and what the element does by itself. Also `element.click()`.
     pub fn click(&mut self, n: NodeId, m: Mouse) {
-        if is_disabled(&self.w.state.borrow().doc, n) {
+        if self.w.state.borrow().is_off(n) {
             return;
         }
         // The element that does something: the one pressed or the closest around it.
@@ -1042,10 +1150,10 @@ impl Run<'_> {
         match t.as_str() {
             "a" | "area" => self.follow(a, m.mods.ctrl),
             "input" | "button" => match (kind.as_str(), form) {
+                ("file", _) => self.ask_files(a),
+                ("color", _) => self.open_popup(a),
                 ("submit" | "image", Some(f)) => self.submit(f, Some(a)),
-                ("reset", Some(f)) if self.fire(Target::Node(f), Event::cancelable("reset")) => {
-                    self.w.state.borrow_mut().reset_form(f);
-                }
+                ("reset", Some(f)) => self.reset(f),
                 _ => {}
             },
             "label" => {
@@ -1150,7 +1258,7 @@ impl Run<'_> {
     }
 
     fn wheel(&mut self, at: Point, dx: f32, dy: f32, smooth: bool, mods: Mods) {
-        if self.popup_wheel(dy) {
+        if self.popup_wheel(at, dy) {
             return;
         }
         let hit = self.w.state.borrow_mut().hit(at);
@@ -1234,12 +1342,14 @@ impl Run<'_> {
         if old == to {
             return;
         }
+        self.finish_composing();
         if let Some(o) = old {
             let changed = {
                 let mut s = self.w.state.borrow_mut();
                 let text = is_text_field(&s.doc, o);
                 s.style_state.focus = None;
                 s.stale_style = true;
+                s.close_parts(o);
                 text && s
                     .shown
                     .fields
@@ -1273,7 +1383,17 @@ impl Run<'_> {
             }
             s.style_state.focus = Some(n);
             let text = is_text_field(&s.doc, n);
-            s.style_state.focus_visible = keyboard || text;
+            let date = s.is_date(n);
+            let rich = s.host_of(n) == Some(n);
+            s.style_state.focus_visible = keyboard || text || date || rich;
+            if rich && !(s.selection).is_some_and(|x| s.host_of(x.1.node) == Some(n)) {
+                let start = s.start_in(n);
+                s.select(start, start);
+            }
+            if date {
+                s.open_parts(n);
+                s.mark_part(n);
+            }
             if text {
                 let f = s.field(n);
                 f.before.clone_from(&f.value);
@@ -1341,10 +1461,11 @@ impl Run<'_> {
             }
             return;
         }
-        if self.popup_key(key) {
+        if self.popup_key(key, mods) || self.date_key(n, key, mods) {
             return;
         }
-        let field = is_editable(&self.w.state.borrow().doc, n);
+        let rich = self.w.state.borrow().rich().is_some();
+        let field = rich || is_editable(&self.w.state.borrow().doc, n);
         if !text.is_empty() && !mods.ctrl && !mods.logo && key.chars().count() == 1 {
             let press = Event::cancelable("keypress").with(Detail::Key {
                 key: key.into(),
@@ -1353,6 +1474,10 @@ impl Run<'_> {
                 mods,
             });
             if !self.fire(Target::Node(n), press) {
+                return;
+            }
+            if rich {
+                self.rich_text(text, "insertText", true);
                 return;
             }
             if field {
@@ -1369,7 +1494,7 @@ impl Run<'_> {
                 "z" => Some(Edit::Undo),
                 "y" => Some(Edit::Redo),
                 "v" => {
-                    if field {
+                    if field || self.w.state.borrow().is_date(n) {
                         self.w.state.borrow().host.send(ToShell::Paste);
                     }
                     return;
@@ -1383,6 +1508,9 @@ impl Run<'_> {
         }
         if key == "Tab" && !mods.ctrl && !mods.alt {
             self.focus_next(mods.shift);
+            return;
+        }
+        if self.rich_key(key, mods) {
             return;
         }
         if is_text_field(&self.w.state.borrow().doc, n) && self.field_key(n, key, mods) {
@@ -1417,6 +1545,27 @@ impl Run<'_> {
             let s = self.w.state.borrow();
             (tag(&s.doc, n) == "textarea", s.doc.form_owner(n))
         };
+        if matches!(key, "ArrowUp" | "ArrowDown") && !mods.shift && !mods.ctrl {
+            let next = {
+                let s = self.w.state.borrow();
+                let up = if key == "ArrowUp" { 1.0 } else { -1.0 };
+                let number = input_type(&s.doc, n) == "number" && is_editable(&s.doc, n);
+                number.then(|| {
+                    let v = s.limits(n)?.stepped(s.number_of(n), up)?;
+                    Some(dates::text("number", v))
+                })
+            };
+            if let Some(v) = next {
+                if let Some(v) = v {
+                    self.write(n, &v, true);
+                    // It has already been told.
+                    let mut s = self.w.state.borrow_mut();
+                    let f = s.field(n);
+                    f.before.clone_from(&f.value);
+                }
+                return true;
+            }
+        }
         match key {
             "Backspace" => self.delete(false, mods.ctrl),
             "Delete" => self.delete(true, mods.ctrl),
@@ -1480,6 +1629,7 @@ impl Run<'_> {
                 };
                 s.field(n).selection = (if mods.shift { a } else { to }, to);
                 s.place_caret(n);
+                s.follow_caret = true;
             }
             _ => return false,
         }
@@ -1522,6 +1672,12 @@ impl Run<'_> {
                     self.click(r, Mouse::default());
                 }
             }
+            ("input", " " | "Enter") if kind == "color" => self.open_popup(n),
+            ("input", " " | "Enter") if kind == "file" => self.click(n, Mouse::default()),
+            ("input", "Enter") if dates::is_date(&kind) || kind == "range" => {
+                self.field_key(n, key, Mods::default());
+            }
+            ("input", _) if kind == "range" => return self.range_key(n, key),
             ("select", " " | "Enter") => self.open_popup(n),
             ("select", "ArrowDown" | "ArrowUp") => {
                 let next = {
@@ -1548,6 +1704,77 @@ impl Run<'_> {
             }
             _ => return false,
         }
+        true
+    }
+
+    /// What pressing does in a control that is not of text. `true`: that was all.
+    fn press_control(&mut self, n: NodeId, at: Point) -> bool {
+        let (range, date) = {
+            let s = self.w.state.borrow();
+            let range = tag(&s.doc, n) == "input" && input_type(&s.doc, n) == "range";
+            (range, s.is_date(n))
+        };
+        if date {
+            self.press_date(n, at);
+        }
+        if range {
+            let (before, thumb) = {
+                let mut s = self.w.state.borrow_mut();
+                (s.value_of(n), s.thumb(n))
+            };
+            // By the thumb, it does not jump; by the track, its middle comes here.
+            let grip = thumb
+                .map(|(x, half)| (at.x - x, half))
+                .filter(|(d, half)| d.abs() <= *half)
+                .map_or(0.0, |t| t.0);
+            self.w.web.pointer.borrow_mut().sliding = Some((n, grip, before));
+            if grip == 0.0 {
+                self.slide(n, at.x);
+            }
+        }
+        range || date
+    }
+
+    /// The middle of the thumb of a slider goes to `x`.
+    fn slide(&mut self, n: NodeId, x: f32) {
+        let value = {
+            let mut s = self.w.state.borrow_mut();
+            let Some((from, to, rtl)) = s.track(n) else {
+                return;
+            };
+            let Some(l) = s.limits(n) else { return };
+            let (a, b) = (l.min.unwrap_or(0.0), l.max.unwrap_or(100.0));
+            let t = f64::from(((x - from) / (to - from).max(1.0)).clamp(0.0, 1.0));
+            dates::text("range", a + (b - a) * if rtl { 1.0 - t } else { t })
+        };
+        self.write(n, &value, false);
+    }
+
+    fn range_key(&mut self, n: NodeId, key: &str) -> bool {
+        let value = {
+            let s = self.w.state.borrow();
+            let (Some(l), Some(v)) = (s.limits(n), s.number_of(n)) else {
+                return false;
+            };
+            let (a, b) = (l.min.unwrap_or(0.0), l.max.unwrap_or(100.0));
+            let rtl = (s.engine.styles().get(n))
+                .is_some_and(|x| x.text.direction == lb_css::style::Direction::Rtl);
+            let side = if rtl { -1.0 } else { 1.0 };
+            let step = l.step.unwrap_or((b - a) / 100.0);
+            let page = ((b - a) / 10.0).max(step);
+            match key {
+                "ArrowRight" => v + step * side,
+                "ArrowLeft" => v - step * side,
+                "ArrowUp" => v + step,
+                "ArrowDown" => v - step,
+                "PageUp" => v + page,
+                "PageDown" => v - page,
+                "Home" => a,
+                "End" => b,
+                _ => return false,
+            }
+        };
+        self.write(n, &dates::text("range", value), true);
         true
     }
 
@@ -1598,13 +1825,54 @@ impl Run<'_> {
 }
 
 impl State {
-    /// `overflow: hidden` in the root: a dialog is open, for example.
-    pub(crate) fn page_is_locked(&self) -> bool {
-        let hidden = |n: Option<NodeId>| {
-            n.and_then(|n| self.engine.styles().get(n))
-                .is_some_and(|s| matches!(s.layout.overflow_y, Overflow::Hidden | Overflow::Clip))
+    /// From where to where the middle of the thumb of a slider goes, and if it goes the other way round.
+    fn track(&mut self, n: NodeId) -> Option<(f32, f32, bool)> {
+        self.relayout();
+        let r = self.layout.bounding_rect(&self.scroll, n)?;
+        let half = self.thumb_width(n) / 2.0;
+        let m = self.layout.metrics(n)?;
+        let style = self.engine.styles().get(n)?;
+        let (left, right) = (
+            m.border_widths[3] + style.layout.padding.left.resolve(0.0),
+            m.border_widths[1] + style.layout.padding.right.resolve(0.0),
+        );
+        let rtl = style.text.direction == lb_css::style::Direction::Rtl;
+        Some((r.x + left + half, r.right() - right - half, rtl))
+    }
+
+    fn thumb_width(&self, n: NodeId) -> f32 {
+        let own = self.engine.styles().pseudo(n, lb_css::Pseudo::SliderThumb);
+        match own.map(|s| &s.layout.width) {
+            Some(lb_css::style::Size::Length(l)) => l.resolve(0.0),
+            _ => 16.0,
+        }
+    }
+
+    /// Where the thumb is, and half of what it takes.
+    fn thumb(&mut self, n: NodeId) -> Option<(f32, f32)> {
+        let (from, to, rtl) = self.track(n)?;
+        let (l, v) = (self.limits(n)?, self.number_of(n)?);
+        let (a, b) = (l.min.unwrap_or(0.0), l.max.unwrap_or(100.0));
+        let t = if b > a {
+            ((v - a) / (b - a)) as f32
+        } else {
+            0.0
         };
-        hidden(self.document_element()) || hidden(self.body())
+        let t = if rtl { 1.0 - t } else { t };
+        Some((from + (to - from) * t, self.thumb_width(n) / 2.0))
+    }
+
+    /// `overflow: hidden` in the root: a dialog is open, for example. The one of `<body>` only counts if `<html>` has none.
+    pub(crate) fn page_is_locked(&self) -> bool {
+        let styles = self.engine.styles();
+        let of = |n: Option<NodeId>| {
+            let l = &styles.get(n?)?.layout;
+            Some((l.overflow_x, l.overflow_y))
+        };
+        let none = (Overflow::Visible, Overflow::Visible);
+        let own = of(self.document_element()).filter(|o| *o != none);
+        own.or_else(|| of(self.body()))
+            .is_some_and(|o| matches!(o.1, Overflow::Hidden | Overflow::Clip))
     }
 
     pub fn labelled(&self, label: NodeId) -> Option<NodeId> {
@@ -1613,14 +1881,15 @@ impl State {
             None => self.doc.subtree(label).find(|n| {
                 matches!(
                     tag(&self.doc, *n),
-                    "input" | "select" | "textarea" | "button"
+                    "input" | "select" | "textarea" | "button" | "meter" | "output" | "progress"
                 ) && input_type(&self.doc, *n) != "hidden"
+                    || self.style_state.associated.contains(n)
             }),
         }
     }
 
     fn is_over_selection(&self, at: Point) -> bool {
-        self.selection.is_some_and(|(a, b)| {
+        self.shown_selection().is_some_and(|(a, b)| {
             a != b
                 && self.layout.selection(&self.scroll, a, b).iter().any(|r| {
                     (r.x..r.x + r.width).contains(&at.x) && (r.y..r.y + r.height).contains(&at.y)
@@ -1630,12 +1899,25 @@ impl State {
 
     /// A place in the tree from one in the text, for `Range`.
     pub fn to_dom(&self, p: TextPosition) -> Position {
-        let text = self.doc.text(p.node);
+        let NodeData::Text(text) = &self.doc.node(p.node).data else {
+            // What is selected in a field is not in the tree.
+            if self.shown.fields.contains_key(&p.node)
+                && let Some(up) = self.doc.parent(p.node)
+            {
+                let i = self.doc.children(up).position(|x| x == p.node);
+                return Position {
+                    node: up,
+                    offset: i.unwrap_or(0),
+                };
+            }
+            return Position {
+                node: p.node,
+                offset: p.offset,
+            };
+        };
         Position {
             node: p.node,
-            offset: text
-                .get(..p.offset)
-                .map_or(p.offset, |t| t.encode_utf16().count()),
+            offset: text.get(..p.offset).map_or(0, |t| t.encode_utf16().count()),
         }
     }
 }

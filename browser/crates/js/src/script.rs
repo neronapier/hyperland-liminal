@@ -32,12 +32,15 @@ impl Cx {
         module: Option<u32>,
     ) -> JsResult<Rc<FuncProto>> {
         let ast = ast.map_err(|e| self.syntax_throw(&e, src))?;
-        self.heap.bytes += ast.size();
+        let strings = ast.store.strings.take();
+        let ast = Rc::new(ast.settle(strings));
+        self.fresh.push(Rc::downgrade(&ast));
+        self.heap.bytes += ast.size() + ast.source.text.len();
         Ok(Rc::new(FuncProto {
             is_async: false,
             code: OnceCell::new(),
             info: Rc::new(FuncInfo {
-                ast: Rc::new(ast),
+                ast,
                 index: 0,
                 name: None,
                 module,

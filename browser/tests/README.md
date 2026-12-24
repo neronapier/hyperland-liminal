@@ -55,7 +55,7 @@ cargo run --release -p lb-css --example rapidez -- pagina.html   # Una página g
 LIMINAL_SEEDS=4000 cargo test --release -p lb-css --test pages little   # Actualizar por partes da lo mismo que de cero
 ```
 
-Resultado del 24 de diciembre de 2026: **11933 de 14605 (81,70 %)**. `css-align` 83,93 %, `css-animations` 52,54 %, `css-backgrounds` 90,51 %, `css-box` 91,09 %, `css-cascade` 97,12 %, `css-color` 95,24 %, `css-conditional` 95,86 %, `css-content` 86,21 %, `css-display` 70,11 %, `css-easing` 71,79 %, `css-flexbox` 85,11 %, `css-fonts` 69,74 %, `css-grid` 74,69 %, `css-images` 84,71 %, `css-lists` 88,93 %, `css-logical` 93,89 %, `css-masking` 84,62 %, `css-overflow` 76,42 %, `css-position` 87,50 %, `css-properties-values-api` 78,79 %, `css-pseudo` 87,80 %, `css-sizing` 69,97 %, `css-syntax` 100,00 %, `css-text` 66,84 %, `css-transforms` 93,20 %, `css-transitions` 93,85 %, `css-ui` 84,92 %, `css-values` 70,97 %, `css-variables` 100,00 %, `filter-effects` 84,24 %, `selectors` 82,90 %.
+Resultado del 24 de diciembre de 2026: **11980 de 14605 (82,03 %)**. `css-align` 83,93 %, `css-animations` 52,54 %, `css-backgrounds` 90,51 %, `css-box` 91,09 %, `css-cascade` 97,12 %, `css-color` 95,24 %, `css-conditional` 95,86 %, `css-content` 86,21 %, `css-display` 70,11 %, `css-easing` 71,79 %, `css-flexbox` 85,11 %, `css-fonts` 69,74 %, `css-grid` 74,69 %, `css-images` 86,36 %, `css-lists` 88,93 %, `css-logical` 93,89 %, `css-masking` 91,10 %, `css-overflow` 76,42 %, `css-position` 87,50 %, `css-properties-values-api` 78,79 %, `css-pseudo` 87,80 %, `css-sizing` 69,97 %, `css-syntax` 100,00 %, `css-text` 66,84 %, `css-transforms` 93,20 %, `css-transitions` 93,85 %, `css-ui` 84,92 %, `css-values` 70,97 %, `css-variables` 100,00 %, `filter-effects` 84,24 %, `selectors` 82,90 %.
 
 Fuera quedan 389 llamadas: las que calculan sus valores con JavaScript al momento y las 72 de tres páginas de `css-values` que definen su propia `test_computed_value`, con otros argumentos. También quedan fuera los casos escritos con código suelto (`test(() => …)`); los que se comparan por imagen; y los de `@keyframes` y `@counter-style` por capas, que se ven en lo pintado y tienen aquí su propia prueba. Lo que no se admite todavía cuenta como fallo: buena parte de los que faltan son de propuestas recientes (`random()`, `calc-size()`, `animation-range`, `grid-lanes`, `text-autospace`…).
 
@@ -69,7 +69,7 @@ cargo run --release -p lb-layout --example reftests -- tests/externas/wpt --fall
 cargo test -p lb-layout --test reftests   # Las propias, en crates/layout/tests/pages: van siempre
 ```
 
-Resultado del 24 de diciembre de 2026: **11760 de 15023 (78,3 %)**; CSS2, 5438 de 5942. `css-flexbox` 92,3 %, `CSS2` 91,5 %, `css-lists` 90,4 %, `css-transforms` 87,4 %, `css-images` 87,2 %, `css-grid` 85,5 %, `css-backgrounds` 84,7 %, `css-ui` 82,9 %, `css-position` 80,8 %, `css-sizing` 79,6 %, `css-masking` 71,3 %, `css-content` 70,7 %, `css-tables` 69,8 %, `css-align` 69,7 %, `svg` 66,4 %, `css-text` 65,2 %, `css-pseudo` 64,0 %, `css-text-decor` 63,7 %, `css-display` 61,8 %, `filter-effects` 60,5 %, `compositing` 59,6 %, `css-multicol` 58,6 %, `css-overflow` 54,1 %, `css-borders` 35,9 %, `css-inline` 20,8 %, `css-box` 5,1 %, `css-gaps` 4,3 %.
+Resultado del 24 de diciembre de 2026: **11836 de 15023 (78,8 %)**; CSS2, 5438 de 5942. `css-flexbox` 92,3 %, `CSS2` 91,5 %, `css-lists` 90,4 %, `css-transforms` 87,4 %, `css-images` 87,2 %, `css-grid` 85,5 %, `css-backgrounds` 84,7 %, `css-ui` 82,9 %, `css-position` 80,8 %, `css-sizing` 79,6 %, `css-masking` 71,3 %, `css-content` 70,7 %, `css-tables` 70,7 %, `css-align` 69,7 %, `svg` 66,4 %, `css-text` 70,4 %, `css-pseudo` 64,0 %, `css-text-decor` 63,7 %, `css-display` 61,8 %, `filter-effects` 60,5 %, `compositing` 59,6 %, `css-multicol` 58,6 %, `css-overflow` 54,1 %, `css-borders` 35,9 %, `css-inline` 20,8 %, `css-box` 5,1 %, `css-gaps` 4,3 %.
 
 Con `LETRA_FIJA=carpeta:Familia` el corredor usa esa familia como `monospace`. Varias pruebas la necesitan de ancho fijo de verdad: con JetBrains Mono, `css-text` da 68,9 % y `css-overflow` 56,7 %.
 
@@ -112,6 +112,49 @@ gregoriano, japonés, budista y de la República de China), y los demás son cas
 No están: `Atomics.waitAsync` y los agentes de prueba, `ShadowRealm`, las letras nuevas de Unicode 17, `import defer`,
 los módulos de fuente y de bytes, los decoradores y las llamadas de cola. `Intl` solo sabe inglés y español, con
 calendario gregoriano, y no tiene `DisplayNames` ni `DurationFormat`.
+
+### Memoria, pausas y velocidad
+
+Medido el 24 de diciembre de 2026, con el equipo ocupado en otras cosas: los tiempos varían hasta un 10 % de una vez a
+otra; la memoria y las instrucciones, casi nada. «Antes» es el motor del 23 de diciembre.
+
+Páginas guardadas con su red y repetidas igual, a 1366×768, sin aislar. «JavaScript» es lo que baja la memoria del
+proceso al cerrar el motor, en MB; la pausa es la más larga del recolector, en milisegundos:
+
+| Página | Proceso, antes | Ahora | JavaScript, antes | Ahora | Pausa, antes | Ahora |
+|---|---|---|---|---|---|---|
+| El País | 447 | 378 | 127 | 50 | 26 | 5 |
+| GitHub | 240 | 184 | 94 | 40 | 16 | 8 |
+| BBC | 237 | 204 | 112 | 53 | 39 | 6 |
+| Genbeta | 389 | 278 | 179 | 85 | 30 | 9 |
+| IKEA | 287 | 247 | 117 | 52 | 39 | 6 |
+| Mercado Libre | 247 | 238 | 32 | 20 | 9 | 2 |
+| The Guardian | 142 | 128 | 24 | 13 | 5 | 2 |
+| React | 134 | 118 | 38 | 23 | 10 | 2 |
+| Wikipedia | 126 | 121 | 23 | 14 | 7 | 2 |
+
+RPP queda fuera de la tabla porque no se carga igual cada vez: no para de pedir anuncios. JavaScript pasó de entre 264 y
+386 MB a entre 97 y 139, y su pausa más larga, de 147 ms a entre 11 y 21.
+
+El resto no es JavaScript: en El País, 310 MB son documento, estilos, imágenes y dibujo. En calma, el proceso devuelve
+además al sistema lo que el repartidor de memoria retiene (de 1 a 29 MB en estas páginas), que aquí no está restado.
+
+Velocidad, en miles de millones de instrucciones (menos es mejor), y en milisegundos frente a `node --jitless`:
+
+| Programa | Antes | Ahora |
+|---|---|---|
+| React en el servidor | 5,05 | 5,40 |
+| React DOM | 5,11 | 5,45 |
+| jQuery | 1,77 | 1,90 |
+| Vue | 3,18 | 3,40 |
+| acorn, marked y lodash | 24,45 | 25,33 |
+| TypeScript | 24,64 | 25,88 |
+
+El motor calcula un 5 % más despacio que antes: es lo que cuestan las celdas en bloques. Los nueve programas suman
+4382 ms, por 3480 de `node --jitless`. En Octane, la nota pasa de unos 2700 a unos 2820: `SplayLatency`, que mide las
+pausas, se dobla, y `Splay`, que crea objetos sin parar, baja cerca de un 20 %.
+
+`liminal-browser --consola` escribe al acabar la carga en qué se va la memoria de los programas de la página.
 
 ## URL: web-platform-tests
 

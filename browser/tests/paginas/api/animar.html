@@ -1,0 +1,82 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Animar desde un programa</title><script src="prueba.js"></script>
+<style>
+  @keyframes baja { from { opacity: 0 } to { opacity: 1 } }
+  div { width: 100px; height: 20px }
+  #hoja { animation: baja 10s linear }
+  #cambia { transition: width 10s linear }
+  #larga::before { content: "a"; animation: baja 10s }
+</style>
+<body><div id="uno"></div><div id="dos"></div><div id="tres"></div><div id="hoja"></div><div id="cambia"></div><div id="larga"><p id="dentro"></p></div>
+<script>
+const de = (n, p) => getComputedStyle(n)[p], ancho = n => Math.round(parseFloat(de(n, 'width')));
+const tira = f => { try { f(); return 'nada'; } catch (e) { return e.name; } };
+const quieta = (n, c, o) => { const a = n.animate(c, o); a.pause(); return a; };
+prueba('anima, termina, avisa y no deja nada', async () => {
+  const a = uno.animate([{ width: '100px' }, { width: '200px' }], { duration: 120, id: 'crece' });
+  igual([a instanceof Animation, a instanceof EventTarget, a.playState, a.id, a.effect.target === uno], [true, true, 'running', 'crece', true]);
+  let dicho; a.onfinish = e => dicho = [e instanceof AnimationPlaybackEvent, e.type, Math.round(e.currentTime)];
+  igual(await a.finished === a, true); await espera(30);
+  igual([dicho, a.playState, ancho(uno), uno.getAnimations().length], [[true, 'finish', 120], 'finished', 100, 0]);
+});
+prueba('con fill se queda, y cancel lo quita', async () => {
+  const a = uno.animate({ width: ['100px', '200px'] }, { duration: 50, fill: 'forwards' });
+  await a.finished; igual([ancho(uno), uno.getAnimations()[0] === a], [200, true]);
+  let dicho = 0; a.oncancel = () => dicho++; a.cancel();
+  igual([ancho(uno), a.playState, a.currentTime], [100, 'idle', null]); await espera(40); igual(dicho, 1);
+});
+prueba('se mueve por el tiempo a mano', () => {
+  const a = quieta(dos, { width: ['100px', '200px'] }, 1000);
+  igual([a.playState, ancho(dos)], ['paused', 100]);
+  a.currentTime = 250; igual([a.currentTime, ancho(dos), a.startTime], [250, 125, null]);
+  a.currentTime = 999; igual(ancho(dos), 200); a.cancel();
+});
+prueba('sitios, curvas y sentidos', () => {
+  const a = quieta(dos, [{ width: '100px', easing: 'steps(2, end)' }, { width: '200px', offset: .2 }, { width: '300px' }, { width: '400px' }], { duration: 1000, direction: 'alternate', iterations: 2, delay: 100 });
+  const en = t => { a.currentTime = t; return ancho(dos); };
+  igual([en(50), en(250), en(300), en(700), en(1100), en(1500)], [100, 150, 200, 300, 400, 300]);
+  igual(a.effect.getKeyframes().map(k => [Math.round(k.computedOffset * 10), k.width]), [[0, '100px'], [2, '200px'], [6, '300px'], [10, '400px']]);
+  const t = a.effect.getComputedTiming(); igual([t.activeDuration, t.endTime, t.currentIteration, t.direction], [2000, 2100, 1, 'alternate']);
+  a.cancel();
+});
+prueba('un solo cuadro va desde lo que hay, y con nombres de programa', () => {
+  const a = quieta(dos, { backgroundColor: 'rgb(0, 0, 200)', marginLeft: '40px' }, { duration: 100 }); a.currentTime = 50;
+  igual([de(dos, 'marginLeft'), de(dos, 'backgroundColor')], ['20px', 'rgba(0, 0, 200, 0.5)']); a.cancel();
+});
+prueba('la última manda, y encima de la hoja', () => {
+  const a = quieta(dos, { width: ['10px', '10px'] }, 1000), b = quieta(dos, { width: ['20px', '20px'] }, 1000);
+  igual(ancho(dos), 20); b.cancel(); igual(ancho(dos), 10); a.cancel();
+  const c = quieta(hoja, { opacity: [.3, .3] }, 1000); igual(de(hoja, 'opacity'), '0.3'); c.cancel();
+});
+prueba('al revés, más deprisa y hasta el final', async () => {
+  const a = dos.animate({ width: ['100px', '200px'] }, { duration: 1000, fill: 'both' });
+  a.finish(); igual([a.playState, a.currentTime, ancho(dos)], ['finished', 1000, 200]);
+  a.playbackRate = 10; a.reverse(); igual([a.playbackRate, a.playState], [-10, 'running']);
+  await a.finished; igual([ancho(dos), a.currentTime], [100, 0]); a.cancel();
+  const b = dos.animate({ width: ['1px', '2px'] }, { duration: 9, iterations: Infinity });
+  igual([tira(() => b.finish()), b.effect.getTiming().iterations], ['InvalidStateError', Infinity]); b.cancel();
+});
+prueba('guarda en el elemento lo que se ve', () => {
+  const a = quieta(tres, { width: ['100px', '200px'] }, 1000); a.currentTime = 500; a.commitStyles(); a.cancel();
+  igual([tres.style.width, ancho(tres)], ['150px', 150]);
+});
+prueba('rechaza lo que no vale', () => {
+  igual([tira(() => dos.animate([], { duration: -1 })), tira(() => dos.animate([{ offset: 2 }], 1)), tira(() => dos.animate([], { easing: 'rara' })), tira(() => dos.animate([], { iterations: -1 })), tira(() => dos.animate(3, 1))],
+    ['TypeError', 'TypeError', 'TypeError', 'TypeError', 'TypeError']);
+});
+prueba('getAnimations da también las de las hojas, y se pueden parar', async () => {
+  const [a] = hoja.getAnimations(); igual([a instanceof CSSAnimation, a.animationName, a.playState, hoja.getAnimations()[0] === a], [true, 'baja', 'running', true]);
+  a.pause(); a.currentTime = 5000; igual(de(hoja, 'opacity'), '0.5'); a.cancel(); igual([de(hoja, 'opacity'), hoja.getAnimations().length], ['1', 0]);
+  de(cambia, 'width'); cambia.style.width = '300px';
+  const [t] = cambia.getAnimations(); igual([t instanceof CSSTransition, t.transitionProperty], [true, 'width']);
+  t.finish(); igual(ancho(cambia), 300);
+});
+prueba('las de dentro solo si se piden', () => {
+  const a = quieta(dentro, { opacity: [0, 1] }, 1000);
+  igual([larga.getAnimations().length, larga.getAnimations({ subtree: true }).length, document.getAnimations().includes(a)], [0, 2, true]); a.cancel();
+});
+prueba('new Animation con su efecto', async () => {
+  const a = new Animation(new KeyframeEffect(dos, { width: ['100px', '200px'] }, { duration: 60, fill: 'forwards' }));
+  igual([a.playState, a.currentTime, ancho(dos)], ['idle', null, 100]); a.play(); await a.finished; igual(ancho(dos), 200); a.cancel();
+  igual([document.timeline instanceof DocumentTimeline, document.timeline === document.timeline, document.timeline.currentTime > 0], [true, true, true]);
+});
+</script></body></html>

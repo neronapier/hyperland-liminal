@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<style>
+body { margin: 8px; font: 20px/1 sans-serif; }
+.kept { white-space: pre; float: left; background: #8c8; }
+.all { clear: both; width: 200px; height: 20px; position: relative; }
+.all b { position: absolute; left: 0; top: 0; width: 20px; height: 20px; background: #369; }
+.all b + b { left: 180px; }
+table { border-collapse: collapse; }
+td { width: 40px; height: 20px; padding: 0; border: 2px solid #c33; background: #ff0; }
+</style>
+<div class="kept">a&nbsp;&nbsp;&nbsp;&nbsp;</div>
+<div class="all"><b></b><b></b></div>
+<table><tr><td></td><td></td></tr><tr><td></td><td></td></tr></table>
+<div>a&#xfffd;b</div>

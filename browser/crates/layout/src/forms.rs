@@ -3,6 +3,7 @@
 use crate::{
     Resources,
     background::Edged,
+    dates,
     flow::Flow,
     tree::{BoxId, Replaced},
 };
@@ -28,18 +29,46 @@ pub fn kind(d: &Document, n: NodeId) -> String {
 pub fn button_label(d: &Document, n: NodeId) -> Option<String> {
     let own = d.element(n)?.attribute("value").map(str::to_owned);
     match kind(d, n).as_str() {
-        "submit" => Some(own.unwrap_or_else(|| "Enviar".into())),
-        "reset" => Some(own.unwrap_or_else(|| "Restablecer".into())),
+        "submit" => Some(own.unwrap_or_else(|| say("Enviar", "Submit").into())),
+        "reset" => Some(own.unwrap_or_else(|| say("Restablecer", "Reset").into())),
         "button" => Some(own.unwrap_or_default()),
         _ => None,
     }
 }
 
-pub const FILE_BUTTON: &str = "Elegir archivo";
-pub const NO_FILE: &str = "Ningún archivo seleccionado";
+fn say(spanish: &'static str, english: &'static str) -> &'static str {
+    if dates::spanish() { spanish } else { english }
+}
+
+pub fn file_button(d: &Document, n: NodeId) -> &'static str {
+    let many = d
+        .element(n)
+        .is_some_and(|e| e.attribute("multiple").is_some());
+    if many {
+        say("Elegir archivos", "Choose files")
+    } else {
+        say("Elegir archivo", "Choose file")
+    }
+}
+
+pub fn no_file() -> &'static str {
+    say("Ningún archivo seleccionado", "No file chosen")
+}
 
 /// What is written in a field and can be changed.
 pub fn value(d: &Document, r: &dyn Resources, n: NodeId) -> String {
+    let kind = kind(d, n);
+    if dates::is_date(&kind) && d.element(n).is_some_and(|e| e.name == "input") {
+        // Being written, it is already as it is seen.
+        return match r.value(n) {
+            Some(v) if v.is_empty() || dates::number(&kind, &v).is_none() => v,
+            Some(v) => dates::shown(&kind, &v),
+            None => {
+                let own = d.element(n).and_then(|e| e.attribute("value"));
+                dates::shown(&kind, own.unwrap_or_default())
+            }
+        };
+    }
     r.value(n).unwrap_or_else(|| match d.element(n) {
         Some(e) if e.name == "textarea" => d.text(n),
         Some(e) => e
@@ -54,12 +83,8 @@ pub fn value(d: &Document, r: &dyn Resources, n: NodeId) -> String {
 pub fn hint(d: &Document, n: NodeId) -> String {
     let own = d.element(n).and_then(|e| e.attribute("placeholder"));
     match (own, kind(d, n).as_str()) {
+        (_, k) if dates::is_date(k) => dates::blank(k),
         (Some(p), _) => p.to_owned(),
-        (_, "date") => "dd/mm/aaaa".into(),
-        (_, "time") => "--:--".into(),
-        (_, "datetime-local") => "dd/mm/aaaa --:--".into(),
-        (_, "month") => "mm/aaaa".into(),
-        (_, "week") => "Semana --, ----".into(),
         _ => String::new(),
     }
 }
@@ -130,6 +155,9 @@ enum Look {
     /// How far, and if it is fine, not so much or bad.
     Meter(f32, u8),
     Color(Color),
+    /// What opens the calendar or the hours of a date.
+    Calendar,
+    Clock,
     /// An option that is chosen in an open list.
     Chosen,
 }
@@ -169,11 +197,11 @@ pub fn field(e: &Flow, id: BoxId, kind: Replaced) -> Option<Field> {
         }
         Replaced::Select => Look::Arrow,
         Replaced::Range => {
-            let least = number("min").unwrap_or(0.0);
-            let most = number("max").unwrap_or(100.0).max(least);
-            let v = value(d, e.resources, n).trim().parse::<f32>().ok();
-            let v = v.unwrap_or((least + most) / 2.0).clamp(least, most);
-            Look::Range(share(v, least, most))
+            if !b.children.is_empty() {
+                // The page draws it.
+                return None;
+            }
+            Look::Range(done(d, e.resources, n))
         }
         Replaced::Progress => {
             let most = number("max").filter(|m| *m > 0.0).unwrap_or(1.0);
@@ -195,12 +223,30 @@ pub fn field(e: &Flow, id: BoxId, kind: Replaced) -> Option<Field> {
             let c = simple_color(&value(d, e.resources, n)).unwrap_or(Color::BLACK);
             Look::Color(c)
         }
+        Replaced::Field => match self::kind(d, n).as_str() {
+            "time" => Look::Clock,
+            k if dates::is_date(k) => Look::Calendar,
+            _ => return None,
+        },
         _ => return None,
     };
     Some(Field {
         look,
         disabled: el.attribute("disabled").is_some(),
     })
+}
+
+/// How far a slider is, from 0 to 1.
+pub fn done(d: &Document, r: &dyn Resources, n: NodeId) -> f32 {
+    let number = |a: &str| {
+        let v = d.element(n)?.attribute(a)?.trim().parse::<f32>().ok()?;
+        v.is_finite().then_some(v)
+    };
+    let least = number("min").unwrap_or(0.0);
+    let most = number("max").unwrap_or(100.0).max(least);
+    let v = value(d, r, n).trim().parse::<f32>().ok();
+    let v = v.unwrap_or((least + most) / 2.0).clamp(least, most);
+    share(v, least, most)
 }
 
 /// The mark of an option that is chosen.
@@ -404,6 +450,36 @@ impl Field {
                 }
             }
             Look::Color(c) => fill(out, area.grown([-2.0; 4]), 2.0, c),
+            Look::Calendar | Look::Clock => {
+                let x = if rtl { area.x } else { area.right() - 14.0 };
+                let y = area.y + ((area.height - 14.0) / 2.0).round();
+                let ink = faded(text, if self.disabled { 0.4 } else { 0.75 });
+                let at = |dx: f32, dy: f32| Point {
+                    x: x + dx,
+                    y: y + dy,
+                };
+                let ring = |out: &mut Vec<Item>, radius: f32| {
+                    out.push(Item::Border {
+                        rect: Rect::new(x + 1.0, y + 1.0, 12.0, 12.0),
+                        corners: Corners([(radius, radius); 4]),
+                        widths: [1.4; 4],
+                        colors: [ink; 4],
+                        styles: [lb_gfx::Line::Solid; 4],
+                    });
+                };
+                if self.look == Look::Clock {
+                    ring(out, 6.0);
+                    let hands = [at(7.0, 3.8), at(7.0, 7.3), at(9.4, 8.6)];
+                    path(out, stroke(hands, 1.3), ink);
+                } else {
+                    ring(out, 2.5);
+                    fill(out, Rect::new(x + 1.0, y + 3.8, 12.0, 1.4), 0.0, ink);
+                    for i in 0..3 {
+                        let d = Rect::new(x + 3.7 + i as f32 * 2.6, y + 7.0, 1.6, 1.6);
+                        fill(out, d, 0.8, ink);
+                    }
+                }
+            }
             Look::Chosen => fill(out, r, 0.0, faded(accent, 0.25)),
         }
     }

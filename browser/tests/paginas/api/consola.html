@@ -1,0 +1,11 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Consola</title><p id="p"></p>
+<script>
+let seen = '';
+addEventListener('error', e => { seen = e.message });
+console.error('uno', new DOMException('se ha roto', 'AbortError'));
+class Mine extends DOMException {}
+console.log(new Mine('mía', 'DataError'));
+Promise.reject(new DOMException('promesa rota', 'NetworkError'));
+setTimeout(() => { document.getElementById('p').appendChild(document) });
+setTimeout(() => { console.log('visto: ' + seen); console.log('FIN') }, 50);
+</script>

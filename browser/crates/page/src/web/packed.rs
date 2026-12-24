@@ -3,12 +3,13 @@ use super::{
     core::{Data, dom_error, make},
     net::{Net, net},
 };
-use crate::world::World;
+use crate::{wire::Wire, world::World};
 use lb_js::{Cx, JsResult, Object, PropKey, Value};
 use std::{collections::HashMap, rc::Rc, sync::Arc};
 
 const MAX_DEPTH: usize = 200;
 
+#[derive(Debug, PartialEq)]
 pub enum Packed {
     Undefined,
     Null,
@@ -34,6 +35,197 @@ pub enum Packed {
         kind: String,
         name: Option<String>,
     },
+}
+
+/// What one message to another process can have: each thing takes more room in memory than on its way.
+const MAX_BYTES: usize = 16 << 20;
+const MAX_THINGS: usize = 500_000;
+
+/// The names that go in `Packed` come from a list: whoever writes them may be another process.
+const NAMES: &[&str] = &[
+    "Map",
+    "Set",
+    "Date",
+    "Number",
+    "String",
+    "Boolean",
+    "DataView",
+    "Int8Array",
+    "Uint8Array",
+    "Uint8ClampedArray",
+    "Int16Array",
+    "Uint16Array",
+    "Int32Array",
+    "Uint32Array",
+    "Float16Array",
+    "Float32Array",
+    "Float64Array",
+    "BigInt64Array",
+    "BigUint64Array",
+];
+
+fn put_name(n: &str, out: &mut Vec<u8>) {
+    out.push(NAMES.iter().position(|x| *x == n).unwrap_or(0) as u8);
+}
+fn take_name(input: &mut &[u8], from: std::ops::Range<usize>) -> Option<&'static str> {
+    let i = usize::from(u8::take(input)?);
+    NAMES.get(i).filter(|_| from.contains(&i)).copied()
+}
+
+impl Packed {
+    /// `None`: it is too big.
+    pub fn to_bytes(&self) -> Option<Vec<u8>> {
+        let (mut out, mut left) = (vec![], MAX_THINGS);
+        self.put(&mut out, &mut left)?;
+        Some(out)
+    }
+
+    fn put(&self, out: &mut Vec<u8>, left: &mut usize) -> Option<()> {
+        *left = left.checked_sub(1)?;
+        let mut tag = |t: u8| out.push(t);
+        match self {
+            Self::Undefined => tag(0),
+            Self::Null => tag(1),
+            Self::Bool(b) => {
+                tag(2);
+                b.put(out);
+            }
+            Self::Number(n) => {
+                tag(3);
+                n.put(out);
+            }
+            Self::Text(t) => {
+                tag(4);
+                t.put(out);
+            }
+            Self::BigInt(t) => {
+                tag(5);
+                t.put(out);
+            }
+            Self::Again(i) => {
+                tag(6);
+                (*i as u32).put(out);
+            }
+            Self::List(all) => {
+                tag(7);
+                (all.len() as u32).put(out);
+                all.iter().try_for_each(|x| x.put(out, left))?;
+            }
+            Self::Object(all) => {
+                tag(8);
+                (all.len() as u32).put(out);
+                for (k, x) in all {
+                    k.put(out);
+                    x.put(out, left)?;
+                }
+            }
+            Self::Collection(name, all) => {
+                tag(9);
+                put_name(name, out);
+                (all.len() as u32).put(out);
+                for (k, x) in all {
+                    k.put(out, left)?;
+                    x.put(out, left)?;
+                }
+            }
+            Self::Boxed(name, x) => {
+                tag(10);
+                put_name(name, out);
+                x.put(out, left)?;
+            }
+            Self::Expression(a, b) => {
+                tag(11);
+                a.put(out);
+                b.put(out);
+            }
+            Self::Bytes(b) => {
+                tag(12);
+                (b.len() as u32).put(out);
+                out.extend_from_slice(b);
+            }
+            Self::View(name, b) => {
+                tag(13);
+                put_name(name, out);
+                (b.len() as u32).put(out);
+                out.extend_from_slice(b);
+            }
+            Self::Error(a, b) => {
+                tag(14);
+                a.put(out);
+                b.put(out);
+            }
+            Self::Blob { bytes, kind, name } => {
+                tag(15);
+                crate::wire::Blob(bytes.clone()).put(out);
+                kind.put(out);
+                name.put(out);
+            }
+        }
+        (out.len() <= MAX_BYTES).then_some(())
+    }
+
+    pub fn from_bytes(mut b: &[u8]) -> Option<Self> {
+        let p = Self::take(&mut b, &mut { MAX_THINGS }, 0)?;
+        b.is_empty().then_some(p)
+    }
+
+    fn take(input: &mut &[u8], left: &mut usize, depth: usize) -> Option<Self> {
+        *left = left.checked_sub(1)?;
+        if depth > MAX_DEPTH + 1 {
+            return None;
+        }
+        let raw = |input: &mut &[u8]| Some(crate::wire::Blob::take(input)?.0);
+        Some(match u8::take(input)? {
+            0 => Self::Undefined,
+            1 => Self::Null,
+            2 => Self::Bool(bool::take(input)?),
+            3 => Self::Number(f64::take(input)?),
+            4 => Self::Text(String::take(input)?),
+            5 => Self::BigInt(String::take(input)?),
+            6 => Self::Again(u32::take(input)? as usize),
+            7 => {
+                let mut all = vec![];
+                for _ in 0..u32::take(input)? {
+                    all.push(Self::take(input, left, depth + 1)?);
+                }
+                Self::List(all)
+            }
+            8 => {
+                let mut all = vec![];
+                for _ in 0..u32::take(input)? {
+                    let k = String::take(input)?;
+                    all.push((k, Self::take(input, left, depth + 1)?));
+                }
+                Self::Object(all)
+            }
+            9 => {
+                let name = take_name(input, 0..2)?;
+                let mut all = vec![];
+                for _ in 0..u32::take(input)? {
+                    let k = Self::take(input, left, depth + 1)?;
+                    all.push((k, Self::take(input, left, depth + 1)?));
+                }
+                Self::Collection(name, all)
+            }
+            10 => {
+                let name = take_name(input, 2..6)?;
+                Self::Boxed(name, Box::new(Self::take(input, left, depth + 1)?))
+            }
+            11 => Self::Expression(String::take(input)?, String::take(input)?),
+            12 => Self::Bytes(raw(input)?.to_vec()),
+            13 => {
+                let name = take_name(input, 6..NAMES.len())?;
+                Self::View(name, raw(input)?.to_vec())
+            }
+            14 => Self::Error(String::take(input)?, String::take(input)?),
+            15 => Self::Blob {
+                bytes: raw(input)?,
+                kind: String::take(input)?,
+                name: Wire::take(input)?,
+            },
+            _ => return None,
+        })
+    }
 }
 
 pub fn pack(cx: &mut Cx, w: &Rc<World>, v: Value) -> JsResult<Packed> {
@@ -262,4 +454,54 @@ fn go_out(cx: &mut Cx, w: &Rc<World>, p: &Packed, made: Object, count: &mut u32)
             new.into()
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn goes_through_another_process() {
+        let all = Packed::List(vec![
+            Packed::Object(vec![
+                ("ñ".into(), Packed::Number(-0.5)),
+                ("b".into(), Packed::Again(0)),
+            ]),
+            Packed::Collection("Set", vec![(Packed::Null, Packed::Undefined)]),
+            Packed::Boxed("Date", Box::new(Packed::Number(7.0))),
+            Packed::Expression("a+".into(), "gi".into()),
+            Packed::View("Float64Array", vec![1; 16]),
+            Packed::Bytes(vec![]),
+            Packed::BigInt("9".into()),
+            Packed::Error("TypeError".into(), "mal".into()),
+            Packed::Blob {
+                bytes: Arc::new(vec![1, 2]),
+                kind: "a/b".into(),
+                name: Some("c".into()),
+            },
+            Packed::Bool(true),
+        ]);
+        let b = all.to_bytes().unwrap();
+        assert_eq!(Packed::from_bytes(&b).as_ref(), Some(&all));
+        // Cut or changed anywhere, it is read or refused, but nothing else.
+        for i in 0..b.len() {
+            assert_eq!(Packed::from_bytes(&b[..i]), None);
+            for v in [0, 1, 6, 7, 9, 13, 255] {
+                let mut c = b.clone();
+                c[i] = v;
+                Packed::from_bytes(&c);
+            }
+        }
+    }
+
+    #[test]
+    fn a_hostile_one_does_not_fill_the_memory() {
+        // Lists inside lists, and many things in few bytes.
+        let deep = [7, 1, 0, 0, 0].repeat(100_000);
+        assert_eq!(Packed::from_bytes(&deep), None);
+        let many = [&[7][..], &2_000_000u32.to_le_bytes(), &vec![0; 2_000_000]].concat();
+        assert_eq!(Packed::from_bytes(&many), None);
+        assert_eq!(Packed::from_bytes(&[13, 0, 0, 0, 0, 0]), None);
+        assert!(Packed::Bytes(vec![0; MAX_BYTES]).to_bytes().is_none());
+    }
 }

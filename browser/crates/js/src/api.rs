@@ -57,7 +57,7 @@ struct NoHooks;
 impl Hooks for NoHooks {}
 
 pub struct Engine {
-    cx: Cx,
+    pub(crate) cx: Cx,
 }
 
 /// Stops the running script from any thread.
@@ -108,6 +108,8 @@ impl Engine {
                 syntax_at: None,
                 joining: vec![],
                 sources: 0,
+                cycle: Default::default(),
+                fresh: vec![],
                 zones: Default::default(),
                 gc_epoch: 0,
                 memo: vec![crate::object::Memo::NONE; crate::object::Memo::COUNT],
@@ -142,6 +144,7 @@ impl Engine {
         self.cx.realm = realm;
         let r = f(&mut self.cx);
         self.cx.tmp.clear();
+        self.cx.pack_programs();
         r
     }
     pub fn interrupt_handle(&self) -> InterruptHandle {
@@ -154,6 +157,15 @@ impl Engine {
     }
     pub fn collect_garbage(&mut self) {
         self.cx.collect();
+    }
+    /// Goes on with the collection of garbage for about that long, for the moments with nothing else to do; without one
+    /// halfway, starts it. `true`: it is known now what is dead, and nothing has run since.
+    pub fn collect_some_garbage(&mut self, time: Duration) -> bool {
+        self.cx.collect_for(time)
+    }
+    /// There is a collection halfway.
+    pub fn is_collecting(&self) -> bool {
+        self.cx.collecting()
     }
     pub fn memory_usage(&self) -> MemoryUsage {
         let h = &self.cx.heap;
@@ -405,7 +417,9 @@ impl Cx {
     }
     /// The collector will run as soon as it can.
     pub fn collect_soon(&mut self) {
-        self.heap.threshold = 0;
+        if !self.collecting() {
+            self.heap.threshold = 0;
+        }
     }
     pub fn global(&self) -> Object {
         self.r().global
@@ -1049,4 +1063,13 @@ pub struct DynamicImport {
 /// would be in UTC. The other zones are read from `/usr/share/zoneinfo` when a page names them.
 pub fn load_time_zone() {
     crate::builtins::date::TimeZone::system();
+}
+
+/// Milliseconds since 1970 as the clock on the wall shows them, for whoever draws dates outside of a page.
+pub fn local_now() -> f64 {
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64);
+    let zone = crate::builtins::date::TimeZone::system();
+    (t + zone.offset(t.div_euclid(1000)) as i64 * 1000) as f64
 }

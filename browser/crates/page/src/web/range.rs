@@ -5,10 +5,12 @@ use super::{
     measure::rect_object,
     node::wrap,
 };
+use crate::world::World;
 use lb_dom::{NodeData, NodeId, Position};
 use lb_html::{Options, parse_fragment};
-use lb_js::{JsResult, Object, Value};
+use lb_js::{Cx, JsResult, Object, Value};
 use lb_layout::TextPosition;
+use std::rc::Rc;
 
 /// `getSelection()` is one that follows what is selected in the page.
 pub fn new(c: &mut Call, build: bool) -> JsResult<Object> {
@@ -26,6 +28,25 @@ pub fn new(c: &mut Call, build: bool) -> JsResult<Object> {
             ("startOffset", Value::ZERO),
             ("endContainer", root.into()),
             ("endOffset", Value::ZERO),
+        ];
+    }
+    Ok(o)
+}
+
+/// One that says what an order is going to change.
+pub fn of_span(cx: &mut Cx, w: &Rc<World>, (a, b): crate::edit::Span) -> JsResult<Object> {
+    let (a, b) = {
+        let s = w.state.borrow();
+        (s.to_dom(a), s.to_dom(b))
+    };
+    let (x, y) = (wrap(cx, w, a.node)?, wrap(cx, w, b.node)?);
+    let o = make(cx, w, "Range", Data::Plain)?;
+    if let Some(d) = cx.host_mut::<Obj>(o) {
+        d.fields = vec![
+            ("startContainer", x.into()),
+            ("startOffset", Value::number(a.offset as f64)),
+            ("endContainer", y.into()),
+            ("endOffset", Value::number(b.offset as f64)),
         ];
     }
     Ok(o)
@@ -80,29 +101,11 @@ impl Call<'_> {
     }
 
     fn before(&self, a: Position, b: Position) -> bool {
-        let s = self.s();
-        let d = &s.doc;
-        if a.node == b.node {
-            return a.offset <= b.offset;
-        }
-        let child = |top: NodeId, n: NodeId| {
-            std::iter::once(n)
-                .chain(d.ancestors(n))
-                .find(|x| d.parent(*x) == Some(top))
+        let of = |p: Position| TextPosition {
+            node: p.node,
+            offset: p.offset,
         };
-        if let Some(x) = child(a.node, b.node) {
-            return d
-                .children(a.node)
-                .position(|y| y == x)
-                .is_some_and(|i| a.offset <= i);
-        }
-        if let Some(x) = child(b.node, a.node) {
-            return d
-                .children(b.node)
-                .position(|y| y == x)
-                .is_some_and(|i| i < b.offset);
-        }
-        d.compare(a.node, b.node) == Some(std::cmp::Ordering::Less)
+        crate::edit::is_before(&self.s().doc, of(a), of(b))
     }
 
     fn beside(&mut self, end: bool, after: bool) -> JsResult<()> {
@@ -246,38 +249,34 @@ impl Call<'_> {
         }
     }
 
-    fn text_position(&mut self, p: Position) -> TextPosition {
+    /// The same place, with its text counted in bytes.
+    fn exact(&mut self, p: Position) -> TextPosition {
         let s = self.s();
-        let is_text = |n: &NodeId| matches!(s.doc.node(*n).data, NodeData::Text(_));
-        let bytes = |n: NodeId, units: usize| lb_dom::utf16_to_byte(&s.doc.text(n), units);
-        if is_text(&p.node) {
-            return TextPosition {
-                node: p.node,
-                offset: bytes(p.node, p.offset),
-            };
-        }
-        // Of an element, the first text from there on, or the end of the last one before.
-        let at = s.doc.children(p.node).nth(p.offset);
-        if let Some(t) = at.and_then(|n| s.doc.subtree(n).find(is_text)) {
-            return TextPosition { node: t, offset: 0 };
-        }
-        match s.doc.subtree(p.node).filter(is_text).last() {
-            Some(t) => TextPosition {
-                node: t,
-                offset: bytes(t, usize::MAX),
-            },
-            None => TextPosition {
-                node: p.node,
-                offset: 0,
+        TextPosition {
+            node: p.node,
+            offset: match &s.doc.node(p.node).data {
+                NodeData::Text(t) => lb_dom::utf16_to_byte(t, p.offset),
+                _ => p.offset.min(s.doc.length(p.node)),
             },
         }
     }
 
     fn select(&mut self, a: Position, b: Position) {
-        let (a, b) = (self.text_position(a), self.text_position(b));
+        let (a, b) = (self.exact(a), self.exact(b));
         let mut s = self.s();
         s.selection = Some((a, b));
         s.stale_paint = true;
+    }
+
+    fn collapse_to(&mut self, end: bool) -> JsResult<()> {
+        let Some((a, b)) = self.s().sorted_selection() else {
+            return self.fail("InvalidStateError", "There is nothing selected");
+        };
+        let p = if end { b } else { a };
+        let mut s = self.s();
+        s.selection = Some((p, p));
+        s.stale_paint = true;
+        Ok(())
     }
 
     fn selected(&mut self) -> Option<(TextPosition, TextPosition)> {
@@ -365,9 +364,13 @@ pub fn classes(t: &mut Table) {
         get "rangeCount" { usize::from(c.selected().is_some()) }
         get "isCollapsed" { c.selected().is_none_or(|(a, b)| a == b) }
         get "type" { match c.selected() { None => "None", Some((a, b)) if a == b => "Caret", _ => "Range" } }
-        get "anchorNode" { c.selected().map(|s| s.0.node) }
+        get "anchorNode" { c.selected().map(|x| c.s().to_dom(x.0).node) }
         get "anchorOffset" { c.selected().map_or(0, |x| c.s().to_dom(x.0).offset) }
-        get "focusNode" { c.selected().map(|s| s.1.node) }
+        get "focusNode" { c.selected().map(|x| c.s().to_dom(x.1).node) }
+        get "direction" {
+            let (a, b) = c.selected().unzip();
+            if a == b { "none" } else if a.zip(b).is_some_and(|(a, b)| crate::edit::is_before(&c.s().doc, a, b)) { "forward" } else { "backward" }
+        }
         get "focusOffset" { c.selected().map_or(0, |x| c.s().to_dom(x.1).offset) }
         fun "toString" 0 { let mut s = c.s(); s.relayout(); s.selected_text() }
         fun "getRangeAt" 1 {
@@ -389,8 +392,32 @@ pub fn classes(t: &mut Table) {
             let me = std::mem::replace(&mut c.me, r);
             let (a, b) = (c.end_of(false)?, c.end_of(true)?);
             c.me = me;
-            c.select(a, b);
+            if c.selected().is_none() { c.select(a, b); }
             Value::UNDEFINED
+        }
+        fun "removeRange" 1 { let mut s = c.s(); s.selection = None; s.stale_paint = true; }
+        fun "setPosition" 1 {
+            match c.opt_node_arg(0)? {
+                Some(node) => { let p = Position { node, offset: c.index(1)? }; c.select(p, p); }
+                None => { let mut s = c.s(); s.selection = None; s.stale_paint = true; }
+            }
+        }
+        fun "collapseToStart" 0 { c.collapse_to(false)?; }
+        fun "collapseToEnd" 0 { c.collapse_to(true)?; }
+        fun "deleteFromDocument" 0 {
+            let r = new(c, false)?;
+            let Some((a, b)) = c.s().sorted_selection() else { return Ok(Value::UNDEFINED) };
+            let (a, b) = { let s = c.s(); (s.to_dom(a), s.to_dom(b)) };
+            let me = std::mem::replace(&mut c.me, r);
+            c.set_place(true, b)?;
+            c.set_place(false, a)?;
+            c.contents(true, false)?;
+            c.me = me;
+            Value::UNDEFINED
+        }
+        fun "modify" 3 {
+            let (how, way, by) = (c.str(0)?, c.str(1)?, c.str(2)?);
+            c.s().modify_selection(how == "extend", matches!(way.as_str(), "forward" | "right"), &by);
         }
         fun "collapse" 1 {
             match c.opt_node_arg(0)? {
@@ -413,15 +440,26 @@ pub fn classes(t: &mut Table) {
             let b = Position { node: c.node_arg(2)?, offset: c.index(3)? };
             c.select(a, b);
         }
-        fun "containsNode" 1 { false }
+        fun "containsNode" 1 {
+            let (n, part) = (c.node_arg(0)?, c.yes(1));
+            let s = c.s();
+            let Some((a, b)) = s.sorted_selection() else { return Ok(false) };
+            let Some(up) = s.doc.parent(n) else { return Ok(false) };
+            let i = s.doc.children(up).position(|x| x == n).unwrap_or(0);
+            let (from, to) = (TextPosition { node: up, offset: i }, TextPosition { node: up, offset: i + 1 });
+            let before = |x, y| crate::edit::is_before(&s.doc, x, y);
+            if part { before(from, b) && before(a, to) } else { before(a, from) && before(to, b) }
+        }
     });
 }
 
 fn rects(c: &mut Call) -> JsResult<Vec<lb_gfx::Rect>> {
     let (a, b) = (c.end_of(false)?, c.end_of(true)?);
-    let (a, b) = (c.text_position(a), c.text_position(b));
+    let (a, b) = (c.exact(a), c.exact(b));
     let mut s = c.s();
     s.relayout();
+    let only = a != b;
+    let (a, b) = (s.shown_place(a, only), s.shown_place(b, only));
     Ok(if a == b {
         s.layout.caret(&s.scroll, a).into_iter().collect()
     } else {

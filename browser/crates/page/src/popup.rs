@@ -1,17 +1,160 @@
-//! The list of a `<select>`: the browser draws it over the page.
+//! What a control opens over the page: the list of a `<select>`, a calendar, the hours or the colors.
 use crate::{
     draw::{Align, Canvas, alpha, contains, rect, rgb},
-    forms::{is_disabled, options},
-    state::{State, attribute, tag},
+    events::{Event, Target},
+    forms::{input_type, is_disabled, options},
+    pickers::{Act, Calendar, Clock, Colors, Look, Picker},
+    protocol::Mods,
+    state::{State, attribute, has_attribute, tag},
+    web::internals::name_of,
     world::Run,
 };
 use lb_dom::NodeId;
 use lb_gfx::{Point, Rect};
+use lb_layout::{Size, dates};
 
 const ROW: f32 = 30.0;
 const PAD: f32 = 5.0;
 
-pub struct Popup {
+/// The line with the name of the control.
+const TITLE: f32 = 24.0;
+
+pub enum Popup {
+    List(List),
+    Picker(Open),
+}
+
+/// A picker, and whose it is.
+pub struct Open {
+    of: NodeId,
+    rect: Rect,
+    name: String,
+    /// The value it had before.
+    before: String,
+    picker: Picker,
+}
+
+/// Under a control, or over it if there is more room.
+fn place(s: &State, of: Rect, size: Size) -> Rect {
+    let view = s.viewport();
+    let (below, above) = (view.height - of.bottom() - 8.0, of.y - 8.0);
+    let y = if below < size.height && above > below {
+        (of.y - size.height - 3.0).max(4.0)
+    } else {
+        (of.bottom() + 3.0).min((view.height - size.height - 4.0).max(4.0))
+    };
+    let x = of.x.min(view.width - size.width - 4.0).max(4.0);
+    rect(x, y, size.width, size.height)
+}
+
+impl Open {
+    fn new(s: &mut State, n: NodeId, keyboard: bool) -> Option<Self> {
+        s.relayout();
+        let of = s.layout.bounding_rect(&s.scroll, n)?;
+        let kind = input_type(&s.doc, n);
+        let value = s.value_of(n);
+        let number = dates::number(&kind, &value);
+        let mut picker = match kind.as_str() {
+            "color" => {
+                let list = attribute(&s.doc, n, "list").and_then(|l| s.doc.by_id(l));
+                let all = list.map(|l| options(&s.doc, l)).unwrap_or_default();
+                let mut chips = vec![];
+                for o in all.into_iter().take(64) {
+                    let v = s.option_value(o).trim().to_ascii_lowercase();
+                    let good = v.len() == 7
+                        && v.starts_with('#')
+                        && v[1..].bytes().all(|b| b.is_ascii_hexdigit());
+                    if good && chips.len() < 32 {
+                        chips.push(v);
+                    }
+                }
+                Picker::Colors(Colors::new(&value, chips))
+            }
+            "time" => {
+                let limits = s.limits(n)?;
+                Picker::Hours(Clock::new(number, limits.step, Some(limits)))
+            }
+            k if dates::is_date(k) => {
+                let clear = !has_attribute(&s.doc, n, "required");
+                Picker::Days(Box::new(Calendar::new(k, number, s.limits(n)?, clear)))
+            }
+            _ => return None,
+        };
+        if keyboard {
+            picker.by_keyboard();
+        }
+        let name = name_of(s, n);
+        let mut size = picker.size();
+        if !name.is_empty() {
+            size.height += TITLE;
+        }
+        Some(Self {
+            of: n,
+            rect: place(s, of, size),
+            name,
+            before: value,
+            picker,
+        })
+    }
+
+    /// Where the picker starts, under the name.
+    fn body(&self) -> Rect {
+        let top = if self.name.is_empty() { 0.0 } else { TITLE };
+        self.rect.grown([-top, 0.0, 0.0, 0.0])
+    }
+
+    fn inside(&self, at: Point) -> Point {
+        let r = self.body();
+        Point {
+            x: at.x - r.x,
+            y: at.y - r.y,
+        }
+    }
+
+    fn draw(&self, s: &State) -> lb_gfx::DisplayList {
+        let look = look(s, self.of);
+        let mut c = Canvas::new(&s.fonts, "");
+        c.shadow(self.rect, 10.0, 22.0, 6.0, alpha(rgb(0), 0.25));
+        c.fill(self.rect, 10.0, look.paper);
+        c.stroke(self.rect, 10.0, 1.0, look.edge);
+        if !self.name.is_empty() {
+            let r = rect(
+                self.rect.x + 12.0,
+                self.rect.y + 7.0,
+                self.rect.width - 24.0,
+                TITLE - 4.0,
+            );
+            let ink = alpha(look.ink, 0.7);
+            c.text(&self.name, r, 12.0, 600.0, ink, Align::Left);
+        }
+        self.picker.draw(&mut c, self.body(), &look);
+        c.list
+    }
+}
+
+/// As the control it comes from, that may be light in a dark window.
+fn look(s: &State, n: NodeId) -> Look {
+    let style = s.engine.styles().get(n);
+    let accent = style.and_then(|x| Some(x.color(x.text.accent_color.as_ref()?)));
+    let accent = accent.map(|c| lb_gfx::Color {
+        r: c.r,
+        g: c.g,
+        b: c.b,
+        a: 1.0,
+    });
+    Look::new(style.is_some_and(|x| x.text.dark), accent)
+}
+
+impl Popup {
+    fn rect(&self) -> Rect {
+        match self {
+            Self::List(l) => l.rect,
+            Self::Picker(p) => p.rect,
+        }
+    }
+}
+
+pub struct List {
     pub select: NodeId,
     rect: Rect,
     rows: Vec<Row>,
@@ -28,7 +171,7 @@ struct Row {
     inside: bool,
 }
 
-impl Popup {
+impl List {
     fn new(s: &mut State, select: NodeId) -> Option<Self> {
         s.relayout();
         let of = s.layout.bounding_rect(&s.scroll, select)?;
@@ -124,17 +267,9 @@ impl Popup {
     }
 
     fn draw(&self, s: &State) -> lb_gfx::DisplayList {
-        // As the control it comes from, that may be light in a dark window.
-        let dark = s
-            .engine
-            .styles()
-            .get(self.select)
-            .is_some_and(|x| x.text.dark);
-        let (paper, ink, edge) = if dark {
-            (rgb(0x26_27_2b), rgb(0xec_ec_ee), rgb(0x45_46_4c))
-        } else {
-            (rgb(0xff_ff_ff), rgb(0x1c_1c_1f), rgb(0xcf_cf_d4))
-        };
+        let Look {
+            paper, ink, edge, ..
+        } = look(s, self.select);
         let mut c = Canvas::new(&s.fonts, "");
         c.shadow(self.rect, 8.0, 18.0, 4.0, alpha(rgb(0), 0.25));
         c.fill(self.rect, 8.0, paper);
@@ -180,87 +315,153 @@ impl Row {
 }
 
 impl Run<'_> {
-    pub fn open_popup(&mut self, select: NodeId) {
+    /// The list or the picker of a control, if it has one.
+    pub fn open_popup(&mut self, n: NodeId) {
         let mut s = self.w.state.borrow_mut();
-        if is_disabled(&s.doc, select) || options(&s.doc, select).is_empty() {
+        if s.is_off(n) || has_attribute(&s.doc, n, "readonly") {
             return;
         }
-        *self.w.web.popup.borrow_mut() = Popup::new(&mut s, select);
+        let keyboard = self.w.web.pointer.borrow().buttons == 0 && s.style_state.focus_visible;
+        let open = if tag(&s.doc, n) == "select" {
+            List::new(&mut s, n).map(Popup::List)
+        } else {
+            Open::new(&mut s, n, keyboard).map(Popup::Picker)
+        };
         drop(s);
+        *self.w.web.popup.borrow_mut() = open;
         self.redraw_popup();
     }
 
     fn redraw_popup(&mut self) {
         let mut s = self.w.state.borrow_mut();
-        let list = self.w.web.popup.borrow().as_ref().map(|p| p.draw(&s));
+        let list = self.w.web.popup.borrow().as_ref().map(|p| match p {
+            Popup::List(l) => l.draw(&s),
+            Popup::Picker(p) => p.draw(&s),
+        });
         s.overlay = list;
         s.stale_paint = true;
     }
 
+    /// Closes it, with what is chosen in a list.
     fn choose_row(&mut self, row: Option<usize>) {
         let Some(p) = self.w.web.popup.borrow_mut().take() else {
             return;
         };
         self.redraw_popup();
-        if let Some(r) = row.and_then(|i| p.rows.get(i)).filter(|r| r.usable()) {
-            self.choose(p.select, r.node);
+        match p {
+            Popup::List(p) => {
+                if let Some(r) = row.and_then(|i| p.rows.get(i)).filter(|r| r.usable()) {
+                    self.choose(p.select, r.node);
+                }
+            }
+            Popup::Picker(p) => {
+                // While it was open the page only got `input`.
+                let changed = self.w.state.borrow().value_of(p.of) != p.before;
+                if changed {
+                    self.fire(Target::Node(p.of), Event::bubbling("change"));
+                }
+            }
+        }
+    }
+
+    fn acted(&mut self, act: Act) {
+        let of = match &*self.w.web.popup.borrow() {
+            Some(Popup::Picker(p)) => p.of,
+            _ => return,
+        };
+        let (value, close) = match act {
+            Act::Nothing => return,
+            Act::Draw => (None, false),
+            Act::Set(v) => (Some(v), false),
+            Act::Done(v) => (Some(v), true),
+            Act::Close => (None, true),
+        };
+        if let Some(v) = value {
+            self.write(of, &v, false);
+        }
+        if close {
+            self.choose_row(None);
+        } else {
+            self.redraw_popup();
         }
     }
 
     /// `true` if there was one: the press was for it.
-    pub fn close_popup(&mut self, at: Point) -> bool {
-        let hit = match &*self.w.web.popup.borrow() {
+    pub fn press_popup(&mut self, at: Point) -> bool {
+        let act = match &mut *self.w.web.popup.borrow_mut() {
             None => return false,
-            Some(p) => (contains(p.rect, at), p.row_at(at)),
-        };
-        match hit {
-            (true, Some(i)) => {
-                let ok = self
-                    .w
-                    .web
-                    .popup
-                    .borrow()
-                    .as_ref()
-                    .is_some_and(|p| p.rows[i].usable());
-                if ok {
-                    self.choose_row(Some(i));
-                }
+            Some(p) if !contains(p.rect(), at) => None,
+            Some(Popup::List(p)) => match p.row_at(at) {
+                Some(i) if p.rows[i].usable() => Some(Err(i)),
+                _ => return true,
+            },
+            Some(Popup::Picker(p)) => {
+                let at = p.inside(at);
+                Some(Ok(p.picker.press(at)))
             }
-            (true, None) => {}
-            _ => self.choose_row(None),
+        };
+        match act {
+            None => self.choose_row(None),
+            Some(Err(row)) => self.choose_row(Some(row)),
+            Some(Ok(act)) => self.acted(act),
         }
         true
+    }
+
+    pub fn release_popup(&mut self) {
+        if let Some(Popup::Picker(p)) = &mut *self.w.web.popup.borrow_mut() {
+            p.picker.release();
+        }
     }
 
     pub fn popup_over(&mut self, at: Point) -> bool {
-        {
-            let mut p = self.w.web.popup.borrow_mut();
-            let Some(p) = &mut *p else { return false };
-            let over = p.row_at(at);
-            if over == p.over || over.is_none() {
-                return true;
+        let act = match &mut *self.w.web.popup.borrow_mut() {
+            None => return false,
+            Some(Popup::List(p)) => {
+                let over = p.row_at(at);
+                if over == p.over || over.is_none() {
+                    return true;
+                }
+                p.over = over;
+                None
             }
-            p.over = over;
+            Some(Popup::Picker(p)) => {
+                let at = p.inside(at);
+                Some(p.picker.moved(at))
+            }
+        };
+        match act {
+            None => self.redraw_popup(),
+            Some(a) => self.acted(a),
         }
-        self.redraw_popup();
         true
     }
 
-    pub fn popup_wheel(&mut self, dy: f32) -> bool {
-        {
-            let mut p = self.w.web.popup.borrow_mut();
-            let Some(p) = &mut *p else { return false };
-            let max = (p.rows.len() as f32 * ROW + PAD * 2.0 - p.rect.height).max(0.0);
-            p.scroll = (p.scroll + dy).clamp(0.0, max);
+    pub fn popup_wheel(&mut self, at: Point, dy: f32) -> bool {
+        let act = match &mut *self.w.web.popup.borrow_mut() {
+            None => return false,
+            Some(Popup::List(p)) => {
+                let max = (p.rows.len() as f32 * ROW + PAD * 2.0 - p.rect.height).max(0.0);
+                p.scroll = (p.scroll + dy).clamp(0.0, max);
+                None
+            }
+            Some(Popup::Picker(p)) => {
+                let at = p.inside(at);
+                Some(p.picker.wheel(at, dy))
+            }
+        };
+        match act {
+            None => self.redraw_popup(),
+            Some(a) => self.acted(a),
         }
-        self.redraw_popup();
         true
     }
 
-    pub fn popup_key(&mut self, key: &str) -> bool {
+    pub fn popup_key(&mut self, key: &str, mods: Mods) -> bool {
         let over = match &mut *self.w.web.popup.borrow_mut() {
             None => return false,
-            Some(p) => {
+            Some(Popup::Picker(p)) => Err(p.picker.key(key, mods)),
+            Some(Popup::List(p)) => {
                 match key {
                     "ArrowDown" => p.step(1),
                     "ArrowUp" => p.step(-1),
@@ -285,7 +486,14 @@ impl Run<'_> {
                     }
                     _ => {}
                 }
-                p.over
+                Ok(p.over)
+            }
+        };
+        let over = match over {
+            Ok(o) => o,
+            Err(act) => {
+                self.acted(act);
+                return true;
             }
         };
         match key {

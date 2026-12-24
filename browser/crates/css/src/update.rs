@@ -10,7 +10,7 @@ use crate::matching::{Matcher, direction_is_of_text, text_is_rtl};
 use crate::media::{Container, ContainerQuery};
 use crate::rules::{
     ANY_ATTRIBUTE_STATE, Bloom, CHILDREN, DIRECTION, EMPTINESS, Facts, HAS, Index, LANGUAGE, Names,
-    Reach, Rule, Traits, attribute_key, state_key,
+    Reach, Rule, Traits, attribute_key, custom_key, state_key,
 };
 use crate::selectors::{List, PseudoClass, hash};
 use crate::sheet::{Keyframes, Limit, Origin, Stylesheet, Within};
@@ -374,6 +374,18 @@ const BELOW: u8 = 2;
 const MOVED: u8 = 4;
 
 impl Engine {
+    /// Whether some rule asks if a control is valid. With the rules of the last `update`.
+    pub fn looks_at_validity(&self) -> bool {
+        use PseudoClass::*;
+        self.kept.rules.as_ref().is_some_and(|r| {
+            r.indexes.iter().any(|i| {
+                [Valid, Invalid, UserValid, UserInvalid]
+                    .iter()
+                    .any(|s| i.reach_named(state_key(*s)).is_some())
+            })
+        })
+    }
+
     /// Brings the styles up to date with the document, the sheets and the state. It finds out by itself what has
     /// changed since the last time, and computes only what that can affect.
     pub fn update(&mut self, document: &Document, state: &State) -> Changes {
@@ -990,6 +1002,28 @@ impl<'a> Marker<'a> {
         ] {
             let differs = |n: &&NodeId| x.get(*n) != y.get(*n);
             flips.extend(x.keys().chain(y.keys()).filter(differs).map(|n| (*n, s)));
+        }
+        flips.extend(
+            a.associated
+                .symmetric_difference(&b.associated)
+                .flat_map(|n| [Enabled, Disabled, Valid].map(|s| (*n, s))),
+        );
+        let none = vec![];
+        let named: HashSet<NodeId> = a.custom.keys().chain(b.custom.keys()).copied().collect();
+        for id in named.into_iter().filter(|n| d.is_alive(*n)) {
+            let (x, y) = (
+                a.custom.get(&id).unwrap_or(&none),
+                b.custom.get(&id).unwrap_or(&none),
+            );
+            let lone = |x: &Vec<Box<str>>, y: &Vec<Box<str>>| -> Vec<u32> {
+                x.iter()
+                    .filter(|n| !y.contains(n))
+                    .map(|n| custom_key(hash(n)))
+                    .collect()
+            };
+            for key in lone(x, y).into_iter().chain(lone(y, x)) {
+                self.apply(key, id);
+            }
         }
         for (id, s) in flips {
             if d.is_alive(id) {
@@ -1659,7 +1693,7 @@ impl<'a> Updater<'a> {
                     Declarations::parse_with(t, quirks)
                 })
             });
-        let hints = hints::text(self.document, work.id, e);
+        let hints = hints::text(self.document, work.id, e, self.shared.environment);
         let hints = if hints.is_empty() {
             None
         } else {

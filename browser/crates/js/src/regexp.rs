@@ -2154,3 +2154,22 @@ impl<I: Input> Matcher<'_, I> {
 }
 /// Start and end of each group; nothing for those that took no part.
 pub type Captures = Vec<Option<(u32, u32)>>;
+
+/// Whether all of `text` is what the `pattern` of a field says, or `None` if the pattern is wrong. It can be asked
+/// without an engine, and it gives up on those that would take too long.
+pub fn fits(pattern: &str, text: &str) -> Option<bool> {
+    let (flags, whole) = (
+        Text::from("v"),
+        Text::from(format!("^(?:{pattern})$").as_str()),
+    );
+    check(&Text::from(pattern), &flags).ok()?;
+    let p = compile(&whole, &flags).ok()?;
+    let mut left = 64;
+    let mut poll = || {
+        left -= 1;
+        left <= 0
+    };
+    p.exec(&Text::from(text), 0, true, &mut poll)
+        .ok()
+        .map(|m| m.is_some())
+}

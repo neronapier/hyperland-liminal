@@ -17,10 +17,12 @@ mod atoms;
 mod bigint;
 mod builtins;
 mod bytecode;
+mod census;
 mod compiler;
 mod convert;
 mod coroutine;
 mod cx;
+mod gc;
 mod heap;
 mod kinds;
 mod lexer;
@@ -31,14 +33,17 @@ mod regexp;
 mod script;
 mod small;
 mod text;
+mod tree;
 mod unicode;
 mod value;
 mod vm;
 
 pub use api::*;
+pub use census::MemoryPart;
 pub use convert::Hint;
 pub use cx::{Args, Cx, RealmId};
 pub use kinds::{ElemType, NativeFn, PromiseState};
+pub use regexp::fits;
 pub use text::Text;
 pub use value::{
     BigIntId, Error, Fatal, JsResult, Object, PropDesc, PropKey, Str, Symbol, Value, ValueKind,
