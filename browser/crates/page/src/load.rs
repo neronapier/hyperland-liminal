@@ -64,6 +64,14 @@ pub struct Loader {
 }
 
 impl Loader {
+    /// A script that `document.write` has written and that has to arrive before going on.
+    pub fn block(&mut self, n: NodeId) {
+        self.blocked = Some(n);
+        if let Some(p) = &mut self.parser {
+            p.script_waits();
+        }
+    }
+
     /// The nodes that are not in the document, perhaps, and are still needed.
     pub fn held(&self) -> Vec<NodeId> {
         let mut out: Vec<NodeId> = self.scripts.keys().copied().collect();
@@ -201,6 +209,9 @@ impl Run<'_> {
             let Some(p) = &mut l.parser else { return false };
             p.run(&mut self.w.state.borrow_mut().doc)
         };
+        if let Some(cx) = &mut self.cx {
+            crate::web::change::upgrade_all(cx, &self.w);
+        }
         match step {
             Step::Script(n) => {
                 if self.prepare(n, true) {
@@ -249,6 +260,9 @@ impl Run<'_> {
     }
 
     fn next_deferred(&mut self) -> bool {
+        if self.w.web.modules.borrow().is_busy() {
+            return false;
+        }
         let next = self.w.loader.borrow().deferred.front().copied();
         match next {
             Some(n) => {
@@ -278,7 +292,7 @@ impl Run<'_> {
             let mut s = self.w.state.borrow_mut();
             s.restyle();
             let l = self.w.loader.borrow();
-            if s.is_loading() || !l.free.is_empty() || !l.ordered.is_empty() {
+            if s.is_loading() || self.w.web.modules.borrow().is_busy() || !l.free.is_empty() || !l.ordered.is_empty() {
                 return false;
             }
         }
@@ -339,6 +353,15 @@ impl Run<'_> {
                 (l.is_empty() || l.starts_with("javascript")).then_some(false)
             }
             Some("module") => Some(true),
+            Some("importmap") => {
+                let text = s.doc.text(n);
+                s.doc.set_script_started(n, true);
+                drop(s);
+                if let Some(cx) = &mut self.cx {
+                    crate::web::modules::set_map(cx, &self.w, &text);
+                }
+                return false;
+            }
             Some(t) if t.is_empty() || mime::Mime::parse(t).is_some_and(|m| m.is_script()) => {
                 Some(false)
             }
@@ -455,7 +478,7 @@ impl Run<'_> {
             return;
         };
         if script.module {
-            self.run_module(n, &code, &script.name);
+            self.run_module(n, &code, &script.name, script.external);
             return;
         }
         let before = std::mem::replace(&mut self.w.loader.borrow_mut().current, Some(n));
@@ -506,7 +529,7 @@ impl Run<'_> {
                         Event::plain(if ok { "load" } else { "error" }),
                     );
                 }
-                self.w.web.image_waits(&key, ok);
+                self.image_waits(&key, ok);
             }
             Purpose::Font { info, rest } => {
                 self.w.state.borrow_mut().font_arrived(

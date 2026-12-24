@@ -748,6 +748,7 @@ name = "lb-page"
 version = "0.1.0"
 dependencies = [
  "encoding_rs",
+ "getrandom",
  "image",
  "lb-css",
  "lb-dom",

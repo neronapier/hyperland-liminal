@@ -388,6 +388,27 @@ impl State {
     }
 }
 
+/// What is told to the person about each problem, in the language of the window.
+pub fn problem_text(problem: &str) -> &'static str {
+    let es = crate::web::window::language() == "es";
+    match (problem, es) {
+        ("valueMissing", true) => "Completa este campo.",
+        ("valueMissing", _) => "Fill out this field.",
+        ("typeMismatch", true) => "Escribe un valor con el formato correcto.",
+        ("typeMismatch", _) => "Enter a value in the right format.",
+        ("tooShort", true) => "El texto es demasiado corto.",
+        ("tooShort", _) => "The text is too short.",
+        ("tooLong", true) => "El texto es demasiado largo.",
+        ("tooLong", _) => "The text is too long.",
+        ("rangeUnderflow", true) => "El valor es menor que el mínimo.",
+        ("rangeUnderflow", _) => "The value is below the minimum.",
+        ("rangeOverflow", true) => "El valor es mayor que el máximo.",
+        ("rangeOverflow", _) => "The value is above the maximum.",
+        (_, true) => "El valor no es válido.",
+        _ => "The value is not valid.",
+    }
+}
+
 fn is_email(s: &str) -> bool {
     let Some((a, b)) = s.split_once('@') else {
         return false;

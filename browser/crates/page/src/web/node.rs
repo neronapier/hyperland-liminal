@@ -100,6 +100,7 @@ pub fn trace_tree(w: &World, n: NodeId, t: &mut Tracer) {
     let mut todo = vec![n];
     while let Some(n) = todo.pop() {
         let top = s.doc.tree_root(n);
+        w.web.reached.borrow_mut().insert(top);
         if !t.once(top.index() as u64) {
             continue;
         }
@@ -185,7 +186,7 @@ impl Call<'_> {
         Ok(l.into())
     }
 
-    fn selector(&mut self) -> JsResult<Rc<Selector>> {
+    pub fn selector(&mut self) -> JsResult<Rc<Selector>> {
         let text = self.str(0)?;
         if let Some(s) = self.w.web.selectors.borrow().get(&text) {
             return Ok(s.clone());
@@ -203,7 +204,7 @@ impl Call<'_> {
     }
 
     /// A node from what `append` and the like take: a text becomes a node.
-    fn nodes_from(&mut self, from: usize) -> JsResult<Option<NodeId>> {
+    pub fn nodes_from(&mut self, from: usize) -> JsResult<Option<NodeId>> {
         let mut all = vec![];
         for v in self.a.rest(from).to_vec() {
             all.push(match node_of(self.cx, v) {
@@ -224,7 +225,7 @@ impl Call<'_> {
         Ok(Some(f))
     }
 
-    fn insert(&mut self, parent: NodeId, node: Option<NodeId>, before: Option<NodeId>) -> JsResult<()> {
+    pub fn insert(&mut self, parent: NodeId, node: Option<NodeId>, before: Option<NodeId>) -> JsResult<()> {
         match node {
             Some(n) => change::insert(self.cx, &self.w, parent, n, before),
             None => Ok(()),

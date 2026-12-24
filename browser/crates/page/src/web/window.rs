@@ -886,12 +886,17 @@ fn match_media(c: &mut Call) -> JsResult<Object> {
     let t = c.str(0)?;
     let text = MediaList::parse(&t).text().to_string();
     let now = matches(&c.w, &text);
+    // The same one each time: a page that asks at every step does not fill the memory.
+    let old = c.w.web.media.borrow().iter().find(|m| m.1 == text).and_then(|m| m.0.get().as_object());
+    if let Some(o) = old {
+        return Ok(o);
+    }
     let v = c.cx.string(&text);
     let o = c.make("MediaQueryList", Data::Plain)?;
     if let Some(d) = c.cx.host_mut::<Obj>(o) {
         d.fields = vec![("media", v.into())];
     }
-    c.w.web.media.borrow_mut().push((c.cx.weak_handle(o), None, text, now));
+    c.w.web.media.borrow_mut().push((c.cx.global_handle(o), text, now));
     Ok(o)
 }
 

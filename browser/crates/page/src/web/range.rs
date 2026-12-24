@@ -29,7 +29,7 @@ pub fn selection(c: &mut Call) -> JsResult<Object> {
 }
 
 impl Call<'_> {
-    fn place(&mut self, end: bool) -> JsResult<Position> {
+    fn end_of(&mut self, end: bool) -> JsResult<Position> {
         let (n, o) = if end { ("endContainer", "endOffset") } else { ("startContainer", "startOffset") };
         let (n, o) = (self.field(n)?, self.field(o)?);
         let Some(node) = node_of(self.cx, n) else { return Err(self.cx.type_error("Illegal invocation")) };
@@ -46,7 +46,7 @@ impl Call<'_> {
         self.set_field(n, v)?;
         self.set_field(o, p.offset)?;
         // The end is never before the start.
-        let (a, b) = (self.place(false)?, self.place(true)?);
+        let (a, b) = (self.end_of(false)?, self.end_of(true)?);
         if (a.node, a.offset) != (b.node, b.offset) && !self.before(a, b) {
             let (n, o) = if end { ("startContainer", "startOffset") } else { ("endContainer", "endOffset") };
             self.set_field(n, v)?;
@@ -85,7 +85,7 @@ impl Call<'_> {
 
     /// The nodes that are whole inside, the topmost ones.
     fn whole(&mut self) -> JsResult<Vec<NodeId>> {
-        let (a, b) = (self.place(false)?, self.place(true)?);
+        let (a, b) = (self.end_of(false)?, self.end_of(true)?);
         let all: Vec<NodeId> = {
             let s = self.s();
             let mut top = a.node;
@@ -116,13 +116,13 @@ impl Call<'_> {
     }
 
     fn range_text(&mut self) -> JsResult<String> {
-        let (a, b) = (self.place(false)?, self.place(true)?);
+        let (a, b) = (self.end_of(false)?, self.end_of(true)?);
         Ok(self.s().doc.text_between(a, b))
     }
 
     /// What is inside goes away, or is copied to a fragment.
     fn contents(&mut self, take: bool, copy: bool) -> JsResult<Option<NodeId>> {
-        let (a, b) = (self.place(false)?, self.place(true)?);
+        let (a, b) = (self.end_of(false)?, self.end_of(true)?);
         let whole = self.whole()?;
         let f = copy.then(|| self.s().doc.create(NodeData::Fragment));
         let slice = |c: &Self, p: Position, from: usize, to: usize| -> Option<(String, String)> {
@@ -177,7 +177,7 @@ impl Call<'_> {
     }
 
     fn insert_here(&mut self, n: NodeId) -> JsResult<()> {
-        let p = self.place(false)?;
+        let p = self.end_of(false)?;
         let (parent, before) = {
             let mut s = self.s();
             if matches!(s.doc.node(p.node).data, NodeData::Text(_)) {
@@ -227,9 +227,9 @@ pub fn classes(t: &mut Table) {
         new 0 { new(c, true)? }
         num "START_TO_START" = 0, "START_TO_END" = 1, "END_TO_END" = 2, "END_TO_START" = 3;
         field "startContainer", "startOffset", "endContainer", "endOffset";
-        get "collapsed" { let (a, b) = (c.place(false)?, c.place(true)?); a == b }
+        get "collapsed" { let (a, b) = (c.end_of(false)?, c.end_of(true)?); a == b }
         get "commonAncestorContainer" {
-            let (a, b) = (c.place(false)?.node, c.place(true)?.node);
+            let (a, b) = (c.end_of(false)?.node, c.end_of(true)?.node);
             let s = c.s();
             let up: Vec<NodeId> = std::iter::once(b).chain(s.doc.ancestors(b)).collect();
             std::iter::once(a).chain(s.doc.ancestors(a)).find(|x| up.contains(x))
@@ -248,7 +248,7 @@ pub fn classes(t: &mut Table) {
             c.set_place(false, Position { node, offset: 0 })?;
             c.set_place(true, Position { node, offset })?;
         }
-        fun "collapse" 0 { let to = c.yes(0); let p = c.place(!to)?; c.set_place(to, p)?; }
+        fun "collapse" 0 { let to = c.yes(0); let p = c.end_of(!to)?; c.set_place(to, p)?; }
         fun "cloneRange" 0 {
             let old = c.obj()?.fields.clone();
             let o = c.make("Range", Data::Plain)?;
@@ -268,7 +268,7 @@ pub fn classes(t: &mut Table) {
         }
         fun "createContextualFragment" 1 {
             let html = c.str(0)?;
-            let p = c.place(false)?;
+            let p = c.end_of(false)?;
             let mut s = c.s();
             let around = std::iter::once(p.node).chain(s.doc.ancestors(p.node)).find(|n| s.doc.element(*n).is_some());
             let Some(around) = around.or(s.body()) else { return Ok(Value::NULL) };
@@ -290,9 +290,9 @@ pub fn classes(t: &mut Table) {
         fun "compareBoundaryPoints" 2 {
             let how = c.int(0)?;
             let other = c.arg(1).as_object().unwrap_or(c.me);
-            let me = c.place(matches!(how, 1 | 2))?;
+            let me = c.end_of(matches!(how, 1 | 2))?;
             let mine = std::mem::replace(&mut c.me, other);
-            let it = c.place(matches!(how, 2 | 3))?;
+            let it = c.end_of(matches!(how, 2 | 3))?;
             c.me = mine;
             if me == it { 0 } else if c.before(me, it) { -1 } else { 1 }
         }
@@ -324,7 +324,7 @@ pub fn classes(t: &mut Table) {
         fun "addRange" 1 {
             let Some(r) = c.arg(0).as_object() else { return Ok(Value::UNDEFINED) };
             let me = std::mem::replace(&mut c.me, r);
-            let (a, b) = (c.place(false)?, c.place(true)?);
+            let (a, b) = (c.end_of(false)?, c.end_of(true)?);
             c.me = me;
             c.select(a, b);
             Value::UNDEFINED
@@ -355,7 +355,7 @@ pub fn classes(t: &mut Table) {
 }
 
 fn rects(c: &mut Call) -> JsResult<Vec<lb_gfx::Rect>> {
-    let (a, b) = (c.place(false)?, c.place(true)?);
+    let (a, b) = (c.end_of(false)?, c.end_of(true)?);
     let (a, b) = (c.text_position(a), c.text_position(b));
     let mut s = c.s();
     s.relayout();

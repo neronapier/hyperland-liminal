@@ -89,8 +89,9 @@ pub fn scroll_of(c: &mut Call, x: bool) -> JsResult<f32> {
 
 /// Of the element, or of the page if it is `window`.
 pub fn set_scroll(c: &mut Call, x: Option<f64>, y: Option<f64>, smooth: bool) -> JsResult<()> {
+    let root = c.s().doc.root();
     let node = match c.obj()?.data {
-        Data::Node(n) if n != c.w.state.borrow().doc.root() => Some(n),
+        Data::Node(n) if n != root => Some(n),
         _ => None,
     };
     let moved = {

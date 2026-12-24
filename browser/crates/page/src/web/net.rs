@@ -418,7 +418,13 @@ impl Call<'_> {
     }
 
     fn xhr(&mut self) -> JsResult<&mut Xhr> {
-        Ok(want!(self, Net::Xhr(x) => x))
+        if !matches!(net(self.cx, self.me), Some(Net::Xhr(_))) {
+            return Err(self.cx.type_error("Illegal invocation"));
+        }
+        match net_mut(self.cx, self.me) {
+            Some(Net::Xhr(x)) => Ok(x),
+            _ => Err(Error::Throw(Value::UNDEFINED)),
+        }
     }
 }
 

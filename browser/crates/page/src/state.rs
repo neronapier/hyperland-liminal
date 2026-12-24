@@ -207,6 +207,8 @@ pub struct State {
     laid: u64,
     /// Something that layout depends on and is not in the document has changed.
     pub stale_layout: bool,
+    /// Which layout this is: one more each time it is made again.
+    pub layout_turn: u64,
     pub stale_style: bool,
     pub stale_paint: bool,
 
@@ -304,6 +306,7 @@ impl State {
             layout: Layout::default(),
             laid: u64::MAX,
             stale_layout: true,
+            layout_turn: 0,
             stale_style: true,
             stale_paint: true,
             view,
@@ -989,6 +992,7 @@ impl State {
 
     fn compose(&mut self) {
         self.stale_layout = false;
+        self.layout_turn += 1;
         self.layout = Layout::new(&Input {
             document: &self.doc,
             styles: self.engine.styles(),

@@ -365,7 +365,7 @@ macro_rules! members {
     };
     ($s:ident $c:ident rw $n:literal $g:block $p:block $($r:tt)*) => {
         $s = $s.accessor($n,
-            |cx, a| $crate::web::core::run(cx, a, |$c| Ok($g)),
+            |cx, a| $crate::web::core::run(cx, a, |$c| { let _ = &$c; Ok($g) }),
             |cx, a| $crate::web::core::run(cx, a, |$c| { $p; Ok(()) }));
         members!($s $c $($r)*);
     };

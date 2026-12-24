@@ -132,7 +132,7 @@ impl Page {
             }
         });
         w.collect();
-        if let Some(t) = w.web.next_timer() {
+        if let Some(t) = w.web.next_timer(self.view.visible) {
             at(t);
         }
         let mut s = w.state.borrow_mut();

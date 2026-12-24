@@ -46,17 +46,23 @@ impl World {
     pub fn run<R>(self: &Rc<Self>, f: impl FnOnce(&mut Run) -> R) -> R {
         let mut js = self.js.borrow_mut();
         let w = self.clone();
-        match &mut *js {
+        let r = match &mut *js {
             Some((engine, realm)) => {
                 engine.set_time_limit(Some(web::TIME_LIMIT));
                 engine.enter(*realm, |cx| {
-                    let r = f(&mut Run { w, cx: Some(cx) });
-                    let _ = cx.run_jobs();
+                    let r = f(&mut Run { w: w.clone(), cx: Some(cx) });
+                    web::event::settle(cx, &w);
+                    web::tell_rejected(cx, &w);
                     r
                 })
             }
             None => f(&mut Run { w, cx: None }),
+        };
+        drop(js);
+        if self.web.spent.replace(false) {
+            self.stop_scripts();
         }
+        r
     }
 }
 
