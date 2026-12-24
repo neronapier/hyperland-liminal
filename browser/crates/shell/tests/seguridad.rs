@@ -463,3 +463,25 @@ fn the_clipboard_is_given_only_after_asking_for_it() {
     p.send(key("a", false));
     assert!(p.may_paste() && !p.may_paste());
 }
+
+#[test]
+fn a_very_long_name_does_not_hide_whose_it_is() {
+    let bar = |name: &str| {
+        let part = "a".repeat(60);
+        let mut w = Window::new(&format!("nombre-{name}"), true, (900.0, 600.0));
+        w.app.new_tab(
+            Some(u(&format!(
+                "http://banco.example.{part}.{part}.{part}.{name}.localhost:1/"
+            ))),
+            true,
+        );
+        w.loaded();
+        w.app.pointer_move(500.0, 400.0, Mods::default());
+        w.app.forget_drawing();
+        w.app.draw();
+        let p = w.app.pixels();
+        let (from, to) = (50 * p.width as usize, 78 * p.width as usize);
+        p.pixels[from..to].to_vec()
+    };
+    assert!(bar("uno") != bar("dos"), "no se ve de quién es la página");
+}
