@@ -8,6 +8,9 @@ import qs.modules.waffle.looks
 // Generic button with background
 Button {
     id: root
+    property string tipText // The tooltip writes it: it is the name of the ones that only have an icon
+    Accessible.name: root.text || root.tipText
+    Accessible.checkable: root.checkable || root.checked
 
     property color colBackground: ColorUtils.transparentize(Looks.colors.bg1)
     property color colBackgroundHover: Looks.colors.bg2Hover

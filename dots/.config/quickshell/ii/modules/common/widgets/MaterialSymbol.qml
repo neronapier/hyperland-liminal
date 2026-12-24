@@ -3,6 +3,7 @@ import QtQuick
 
 StyledText {
     id: root
+    Accessible.ignored: true // Its text is the name of the drawing
     property real iconSize: Appearance?.font.pixelSize.small ?? 16
     property real fill: 0
     property real truncatedFill: fill.toFixed(1) // Reduce memory consumption spikes from constant font remapping

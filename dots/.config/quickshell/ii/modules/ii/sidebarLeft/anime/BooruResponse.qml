@@ -241,7 +241,6 @@ Rectangle {
 
         RippleButton { // Next page button
             id: button
-            property string buttonText
             visible: root.responseData.page != "" && root.responseData.page > 0
 
             Layout.alignment: Qt.AlignRight

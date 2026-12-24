@@ -78,6 +78,7 @@ StyledFlickable {
                         font.weight: Font.DemiBold
                         color: Appearance.colors.colOnLayer1
                         Accessible.role: Accessible.Heading
+                        Accessible.name: text
                     }
                     SettingButton {
                         Layout.rightMargin: -16 // The text ends where the cards do

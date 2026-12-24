@@ -6,6 +6,7 @@ import qs.modules.common.widgets
 
 TextField {
     id: filterField
+    Accessible.name: filterField.placeholderText
 
     property alias colBackground: background.color
 

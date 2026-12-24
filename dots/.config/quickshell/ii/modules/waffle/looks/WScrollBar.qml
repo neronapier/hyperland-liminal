@@ -6,6 +6,7 @@ import qs.modules.common.functions
 
 ScrollBar {
     id: root
+    Accessible.ignored: true
 
     policy: ScrollBar.AsNeeded
     active: hovered || pressed

@@ -1,4 +1,5 @@
 //! Tests of the interface. `README.md` explains how to run them.
+mod access;
 mod hyprland;
 mod installer;
 mod lint;

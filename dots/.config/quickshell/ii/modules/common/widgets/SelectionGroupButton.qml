@@ -10,6 +10,8 @@ import qs.modules.common.widgets
 
 GroupButton {
     id: root
+    Accessible.role: Accessible.RadioButton
+    Accessible.checkable: true
     horizontalPadding: 12
     verticalPadding: 8
     bounce: false

@@ -5,7 +5,6 @@ import Quickshell.Services.Notifications
 
 RippleButton {
     id: button
-    property string buttonText
     property string urgency
 
     implicitHeight: 34

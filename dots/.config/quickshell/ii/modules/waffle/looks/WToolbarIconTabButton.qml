@@ -4,6 +4,8 @@ import qs.modules.common
 
 TabButton {
     id: root
+    property string tipText
+    Accessible.name: root.text || root.tipText
 
     implicitWidth: 38
     implicitHeight: 32

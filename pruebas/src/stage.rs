@@ -2,6 +2,8 @@
 use crate::*;
 use serde_json::{Value, json};
 use std::{
+    cell::RefCell,
+    collections::BTreeSet,
     fs::File,
     os::unix::{
         fs::{DirBuilderExt, symlink},
@@ -30,6 +32,8 @@ pub struct Stage {
     pub look: Look,
     env: Vec<(&'static str, String)>,
     children: Vec<Child>,
+    /// Controls that a screen reader could not name, with the page where they are.
+    pub mute: RefCell<BTreeSet<String>>,
 }
 
 pub fn wait(ms: u64) {
@@ -114,12 +118,18 @@ impl Stage {
             ("TZ", "UTC".into()),
             ("QS_DISABLE_CRASH_HANDLER", "1".into()),
             ("QT_IMAGEIO_MAXALLOC", "1536".into()),
+            // As if a screen reader were on.
+            ("QT_LINUX_ACCESSIBILITY_ALWAYS_ON", "1".into()),
         ];
-        let mut stage = Stage { dir, look, env, children: vec![] };
+        let mut stage = Stage { dir, look, env, children: vec![], mute: RefCell::default() };
         let bus = format!("--address=unix:path={}/bus", run.display());
         let child =
             stage.command("dbus-daemon").args(["--session", "--nofork", "--nopidfile", &bus]).stderr(Stdio::null()).spawn();
         stage.children.push(child.map_err(fail)?);
+        // The bus of the screen readers starts with the first question, and the programs look for it when they open.
+        if !until(10, || access::Reader::new(&stage).is_ok()) {
+            return Err("no arranca el bus de accesibilidad (falta at-spi2-core)".into());
+        }
         let config = stage.dir.join("sway");
         write(
             &config,
@@ -139,6 +149,33 @@ impl Stage {
         let mut c = Command::new(program);
         c.envs(self.env.iter().map(|(k, v)| (k, v))).stdin(Stdio::null()).current_dir(&self.dir);
         c
+    }
+    pub fn bus(&self) -> String {
+        format!("unix:path={}/run/bus", self.dir.display())
+    }
+    /// Writes down what a screen reader would not know how to say of what is on the screen.
+    pub fn listen(&self, page: &str) -> Res {
+        // The names do not depend on the colours, and asking for all of them takes its time.
+        if self.look.name() != "ii-oscuro-es" && self.look.family != "waffle" {
+            return Ok(());
+        }
+        let reader = access::Reader::new(self)?;
+        let mut items = vec![];
+        until(8, || {
+            items = reader.items();
+            !items.is_empty()
+        });
+        if items.is_empty() {
+            return Err(format!("«{page}» no enseña nada a los lectores de pantalla"));
+        }
+        let line = |i: &access::Item| {
+            let mark = if i.focusable { "*" } else { "" };
+            format!("{}{mark}{} «{}» {}", "  ".repeat(i.depth), i.role, i.name, i.description)
+        };
+        let list: Vec<_> = items.iter().map(line).collect();
+        write(&left(&format!("{}-{}-lector.txt", self.look.name(), page.replace('/', "-"))), list.join("\n"))?;
+        self.mute.borrow_mut().extend(access::mute(&items).into_iter().map(|m| format!("{page}: {m}")));
+        Ok(())
     }
     pub fn home(&self) -> PathBuf {
         self.dir.join("casa")

@@ -35,6 +35,7 @@ ColumnLayout {
                 font.weight: Font.DemiBold
                 color: Appearance.colors.colOnLayer1
                 Accessible.role: Accessible.Heading
+                Accessible.name: text
             }
             StyledText {
                 Layout.fillWidth: true

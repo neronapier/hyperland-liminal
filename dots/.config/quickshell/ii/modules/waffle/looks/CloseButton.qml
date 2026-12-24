@@ -11,6 +11,7 @@ import Quickshell
 
 Button {
     id: reusableCloseButton
+    Accessible.name: Translation.tr("Close")
     Keys.onReturnPressed: event => { if (!event.isAutoRepeat) reusableCloseButton.click(); }
     Keys.onEnterPressed: event => { if (!event.isAutoRepeat) reusableCloseButton.click(); }
 

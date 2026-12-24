@@ -44,6 +44,9 @@ hl.on("hyprland.start", function ()
     -- Applications that the user has chosen in the settings
     hl.timer(function() hl.exec_cmd("liminal system startup run") end, { timeout = 3000, type = "oneshot" })
 
+    -- Screen reader, for whoever left it on
+    hl.exec_cmd("liminal system reader start")
+
     -- Cursor
     hl.exec_cmd("hyprctl setcursor Bibata-Modern-Classic 24")
 end)

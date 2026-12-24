@@ -12,6 +12,7 @@ TabButton {
     property string buttonIcon
     property real buttonIconRotation: 0
     property string buttonText
+    Accessible.name: root.buttonText
     property bool expanded: false
     property bool showToggledHighlight: true
     readonly property real visualWidth: root.expanded ? root.baseSize + 20 + itemText.implicitWidth : root.baseSize

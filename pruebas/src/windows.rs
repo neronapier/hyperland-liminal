@@ -46,9 +46,9 @@ struct Case {
     walk: fn(&Stage, &mut Program) -> Res,
 }
 
-fn still(_: &Stage, _: &mut Program) -> Res {
+fn still(s: &Stage, _: &mut Program) -> Res {
     wait(1500);
-    Ok(())
+    s.listen(&s.windows().first().map(|w| w.0.clone()).unwrap_or_default())
 }
 
 /// The names of the pages, as the window itself has them.
@@ -62,6 +62,7 @@ fn settings(s: &Stage, p: &mut Program) -> Res {
     for page in pages("modules/settings/SettingsIndex.qml")? {
         s.call(p, &["settings", "open", &page]).ok_or_else(|| format!("la página «{page}» no contesta"))?;
         wait(900);
+        s.listen(&page)?;
     }
     Ok(())
 }
@@ -69,6 +70,7 @@ fn programs(s: &Stage, p: &mut Program) -> Res {
     for page in ["installed", "updates", "copies", "category/games", "package/vlc", "explore"] {
         s.call(p, &["programs", "open", page]).ok_or_else(|| format!("la página «{page}» no contesta"))?;
         wait(1200);
+        s.listen(page)?;
     }
     Ok(())
 }
@@ -76,7 +78,8 @@ fn installer(s: &Stage, _: &mut Program) -> Res {
     wait(2500);
     // The button to go on, in the lower right corner; the rest of what each page needs has its answer already.
     let [x, y, w, h] = s.windows().first().map(|w| w.1).ok_or("la ventana no está")?;
-    for _ in 0..4 {
+    for n in 0..4 {
+        s.listen(&format!("instalador-{n}"))?;
         s.click(x + w - 100, y + h - 52);
         wait(1300);
     }
@@ -85,7 +88,8 @@ fn installer(s: &Stage, _: &mut Program) -> Res {
 fn welcome(s: &Stage, _: &mut Program) -> Res {
     wait(1500);
     let [x, y, w, h] = s.windows().first().map(|w| w.1).ok_or("la ventana no está")?;
-    for _ in 0..3 {
+    for n in 0..3 {
+        s.listen(&format!("bienvenida-{n}"))?;
         s.click(x + w - 100, y + h - 42);
         wait(1000);
     }
@@ -173,13 +177,14 @@ fn panels(s: &Stage, p: &mut Program) -> Res {
         if !p.alive() {
             return Err(format!("se ha cerrado al abrir «{target}»"));
         }
+        s.listen(&format!("{target}-{call}"))?;
         s.call(p, &[target, call]);
         wait(500);
     }
     // The last one: from here it does not come back without a password.
     s.call(p, &["lock", "activate"]).ok_or("no se puede bloquear")?;
     wait(1500);
-    Ok(())
+    s.listen("bloqueo")
 }
 
 fn all(look: Look, only: &[&str]) -> Res<Vec<String>> {
@@ -202,6 +207,7 @@ fn all(look: Look, only: &[&str]) -> Res<Vec<String>> {
         let walked = if shown && p.alive() { (c.walk)(&s, &mut p) } else { Err("la ventana no ha salido".into()) };
         judge(&s, c.name, walked, &mut p, &mut bad);
     }
+    bad.extend(s.mute.borrow().iter().map(|m| format!("[{}] {m}", look.name())));
     Ok(bad)
 }
 

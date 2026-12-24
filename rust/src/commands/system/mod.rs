@@ -23,6 +23,7 @@ mod locale;
 mod network;
 pub mod power;
 mod printers;
+mod reader;
 mod scanner;
 mod storage;
 mod time;
@@ -50,6 +51,7 @@ pub const TABLES: &[&[cli::Command]] = &[
     printers::COMMANDS,
     scanner::COMMANDS,
     games::COMMANDS,
+    reader::COMMANDS,
     about::COMMANDS,
 ];
 

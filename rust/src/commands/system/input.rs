@@ -5,7 +5,7 @@ use crate::{
     util::*,
 };
 use serde_json::{Map, Value, json};
-use std::fs;
+use std::{fs, path::Path};
 
 pub const COMMANDS: &[Command] = &[
     Command {
@@ -73,6 +73,45 @@ const SWITCHES: &[&str] = &[
 
 const EMPTY: &str = "[[EMPTY]]";
 
+/// The modifiers wait for the next key instead of having to be held; twice, they stay. xkb does it, but no option of its
+/// own turns it on, so it goes in the folder of the user. Super is left out: on its own it opens the menu.
+const STICKY: &str = "umbra:sticky";
+const STICKY_RULE: &str = "! option = symbols\n  umbra:sticky = +umbra(sticky)\n\n";
+
+fn sticky_symbols() -> String {
+    let keys = [
+        ("LFSH", "Shift_L", "Shift"),
+        ("RTSH", "Shift_R", "Shift"),
+        ("LCTL", "Control_L", "Control"),
+        ("RCTL", "Control_R", "Control"),
+        ("LALT", "Alt_L", "Mod1"),
+    ];
+    let one = |(key, symbol, modifier): (&str, &str, &str)| {
+        format!(
+            "    override key <{key}> {{ type = \"ONE_LEVEL\", symbols[Group1] = [ {symbol} ], actions[Group1] = [ LatchMods(modifiers = {modifier}, clearLocks, latchToLock) ] }};\n"
+        )
+    };
+    format!("partial modifier_keys\nxkb_symbols \"sticky\" {{\n{}}};\n", keys.map(one).concat())
+}
+
+/// What the user had there stays.
+fn teach_sticky(folder: &Path) -> Res {
+    write(&folder.join("symbols/umbra"), sticky_symbols())?;
+    let rules = folder.join("rules/evdev");
+    let old = match fs::read_to_string(&rules) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "! include %S/evdev\n".into(),
+        Err(e) => return Err(fail(&rules, e)),
+    };
+    if old.contains(STICKY) { Ok(()) } else { write(&rules, format!("{STICKY_RULE}{old}")) }
+}
+
+/// The options of the keyboard with those that `out` does not want taken away, and one more.
+fn with_option(old: &str, out: impl Fn(&str) -> bool, more: Option<&str>) -> String {
+    let all = old.split(',').map(str::trim).filter(|o| !o.is_empty() && !out(o));
+    all.chain(more).collect::<Vec<_>>().join(",")
+}
+
 fn option(name: &str) -> Value {
     let v = hyprland(&format!("getoption {name}"));
     ["bool", "int", "float", "str"].iter().map(|k| v[k].clone()).find(|v| !v.is_null()).unwrap_or_default()
@@ -109,6 +148,7 @@ fn status() -> Res<i32> {
     let options = text_option("input:kb_options");
     out.insert("layouts".into(), json!(layouts));
     out.insert("switch".into(), json!(options.split(',').map(str::trim).find(|o| o.starts_with("grp:")).unwrap_or_default()));
+    out.insert("sticky".into(), json!(options.split(',').any(|o| o.trim() == STICKY)));
     out.insert("touchpad".into(), json!(has_touchpad()));
     answer(&Value::Object(out))
 }
@@ -176,9 +216,16 @@ fn set(a: Args) -> Res<i32> {
             }
             // Other options of the keyboard are of the user.
             let old = text_option("input:kb_options");
-            let mut all: Vec<&str> = old.split(',').map(str::trim).filter(|o| !o.is_empty() && !o.starts_with("grp:")).collect();
-            all.extend(Some(value).filter(|v| *v != "none"));
-            set.push(("input:kb_options".into(), all.join(",")));
+            let all = with_option(&old, |o| o.starts_with("grp:"), Some(value).filter(|v| !v.is_empty() && *v != "none"));
+            set.push(("input:kb_options".into(), all));
+        }
+        "sticky" => {
+            let on = on_off(value)?;
+            if on {
+                teach_sticky(&config().join("xkb"))?;
+            }
+            let all = with_option(&text_option("input:kb_options"), |o| o == STICKY, on.then_some(STICKY));
+            set.push(("input:kb_options".into(), all));
         }
         _ => {
             let (_, key, kind) = OPTIONS.iter().find(|o| o.0 == name).ok_or_else(|| format!("no existe el ajuste {name}"))?;
@@ -206,7 +253,8 @@ fn login() -> Res<i32> {
     let join = |f: fn(&(String, String)) -> &str| all.iter().map(f).collect::<Vec<_>>().join(",");
     let (layouts, variants) = (join(|l| &l.0), join(|l| &l.1));
     let variants = if variants.chars().all(|c| c == ',') { String::new() } else { variants };
-    let options = text_option("input:kb_options");
+    // The login screen does not have the file of the sticky keys.
+    let options = with_option(&text_option("input:kb_options"), |o| o == STICKY, None);
     let bus = Bus::system()?;
     let service = bus.object("org.freedesktop.locale1", "/org/freedesktop/locale1");
     let args = (layouts.as_str(), "", variants.as_str(), options.as_str(), true, true);
@@ -217,6 +265,21 @@ fn login() -> Res<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sticky_keys_respect_what_was_there() {
+        let folder = std::env::temp_dir().join(format!("liminal-xkb-{}", std::process::id()));
+        let rules = folder.join("rules/evdev");
+        write(&rules, "! option = symbols\n  mia:tecla = +mia(tecla)\n! include %S/evdev\n").unwrap();
+        teach_sticky(&folder).unwrap();
+        teach_sticky(&folder).unwrap();
+        let text = fs::read_to_string(&rules).unwrap();
+        assert!(text.contains("mia:tecla") && text.matches(STICKY).count() == 1, "{text}");
+        assert!(fs::read_to_string(folder.join("symbols/umbra")).unwrap().matches("LatchMods").count() == 5);
+        fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(with_option("grp:alt_shift_toggle, umbra:sticky", |o| o == STICKY, None), "grp:alt_shift_toggle");
+        assert_eq!(with_option("", |_| false, Some(STICKY)), STICKY);
+    }
 
     #[test]
     fn layouts_are_read() {

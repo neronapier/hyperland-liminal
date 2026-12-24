@@ -5,6 +5,7 @@ import QtQuick.Controls
 
 TextField {
     id: root
+    Accessible.name: root.placeholderText
     
     clip: true
     renderType: Text.NativeRendering

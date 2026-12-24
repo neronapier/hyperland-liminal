@@ -9,7 +9,6 @@ import QtQuick
 RippleButton {
     id: root
 
-    property string buttonText
     padding: 14
     implicitHeight: 36
     implicitWidth: buttonTextWidget.implicitWidth + padding * 2
