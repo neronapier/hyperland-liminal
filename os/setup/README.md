@@ -21,9 +21,13 @@ Un error es `{"error":"texto para mostrar"}` y código 1. El motor vuelve a comp
 `before` y `after` tienen la forma de `parts` de `data` (`path`, `start`, `size`, `fs`, `label`, `os`; los huecos, con `fs` «free»).
 En `after`, además, `mount` («/», «/boot»… o vacío), `new` (cierto si se crea o se formatea) y `encrypt`.
 
-**Idioma.** Los textos para el usuario salen en español o en inglés: `error`, `steps`, `warnings`, `blocked`, `why`, los `text` de `run`
-y el `name` y `about` de `packages`. Lo dice el campo `lang` de las respuestas (`"es"` | `"en"`; si falta, `"es"`) y, en `data` y `cancel`,
+**Idioma.** Los textos para el usuario salen en el idioma pedido: `error`, `steps`, `warnings`, `blocked`, `why`, los `text` de `run`
+y el `name` y `about` de `packages`. Lo dice el campo `lang` de las respuestas (un código como `"es"`, `"en"` o `"pt_BR"`; si falta, `"es"`) y, en `data` y `cancel`,
 un argumento opcional: `liminal-setup data en`. Un idioma desconocido se trata como `en`. El registro va siempre en español.
+
+Español e inglés van en el código, en pares. De los otros doce, `src/texts/<idioma>.txt` tiene lo que más se ve (los pasos, lo que se
+va a borrar, los avisos y los programas), en líneas `inglés = traducción` con `%1` para lo que cambia; lo que no está ahí, casi todo
+errores raros, sale en inglés. Al cambiar uno de esos textos ingleses hay que cambiar su línea en los doce: una prueba lo comprueba.
 
 ## Respuestas
 ```jsonc
@@ -51,7 +55,7 @@ un argumento opcional: `liminal-setup data en`. Un idioma desconocido se trata c
   "autologin": false,
   "nvidia": false, "games": false,   // descargan paquetes: necesitan red
   "packages": [],        // claves de los grupos de «data»
-  "lang": "es"           // es | en: idioma de los textos para el usuario
+  "lang": "es"           // idioma de los textos para el usuario
 }
 ```
 

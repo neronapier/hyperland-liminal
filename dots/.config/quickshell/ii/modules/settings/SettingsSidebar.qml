@@ -57,8 +57,7 @@ Item {
         contentItem: Item {
             MaterialSymbol {
                 id: symbolItem
-                x: root.compact ? (parent.width - width) / 2 : 6
-                anchors.verticalCenter: parent.verticalCenter
+                anchors { left: parent.left; leftMargin: root.compact ? (parent.width - width) / 2 : 6; verticalCenter: parent.verticalCenter }
                 text: entry.symbol
                 rotation: entry.symbolRotation
                 iconSize: 22
@@ -100,7 +99,8 @@ Item {
             visible: !root.compact
             Layout.rightMargin: 6
             placeholder: Translation.tr("Search settings")
-            input.leftPadding: 40
+            input.leftPadding: Translation.rightToLeft ? 14 : 40
+            input.rightPadding: Translation.rightToLeft ? 40 : 14
             input.Accessible.name: Translation.tr("Search settings")
             property int at: 0
             input.onTextChanged: at = 0
@@ -113,8 +113,7 @@ Item {
             Keys.onEscapePressed: search.text = ""
             MaterialSymbol {
                 parent: search.input
-                x: 12
-                anchors.verticalCenter: parent.verticalCenter
+                anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
                 text: "search"
                 iconSize: 20
                 color: Appearance.colors.colOnSurfaceVariant

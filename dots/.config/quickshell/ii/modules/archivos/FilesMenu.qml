@@ -115,6 +115,8 @@ Menu {
             color: item.highlighted && item.enabled ? (item.danger ? Appearance.colors.colErrorContainer : Appearance.colors.colLayer3Hover) : "transparent"
         }
         contentItem: Item {
+            LayoutMirroring.enabled: false
+            LayoutMirroring.childrenInherit: true
             MaterialSymbol {
                 id: glyph
                 x: 12

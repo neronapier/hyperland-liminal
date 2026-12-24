@@ -51,8 +51,7 @@ Item {
         }
         contentItem: Item {
             MaterialSymbol {
-                x: root.compact ? (parent.width - width) / 2 : 6
-                anchors.verticalCenter: parent.verticalCenter
+                anchors { left: parent.left; leftMargin: root.compact ? (parent.width - width) / 2 : 6; verticalCenter: parent.verticalCenter }
                 text: entry.symbol
                 iconSize: 22
                 fill: entry.active ? 1 : 0
@@ -100,15 +99,15 @@ Item {
             visible: !root.compact
             Layout.rightMargin: 6
             placeholder: Translation.tr("Search programs")
-            input.leftPadding: 40
+            input.leftPadding: Translation.rightToLeft ? 14 : 40
+            input.rightPadding: Translation.rightToLeft ? 40 : 14
             input.Accessible.name: Translation.tr("Search programs")
             onAccepted: root.accepted()
             Keys.onDownPressed: root.listAsked()
             Keys.onEscapePressed: search.text = ""
             MaterialSymbol {
                 parent: search.input
-                x: 12
-                anchors.verticalCenter: parent.verticalCenter
+                anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
                 text: "search"
                 iconSize: 20
                 color: Appearance.colors.colOnSurfaceVariant

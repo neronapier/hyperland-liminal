@@ -14,6 +14,8 @@ import qs.modules.common.functions
  */
 ApplicationWindow {
     id: root
+    LayoutMirroring.enabled: Translation.rightToLeft
+    LayoutMirroring.childrenInherit: true
     readonly property bool roomForPlaces: width > 720
     readonly property bool roomForPreview: width > 860
     readonly property bool tight: width < 480
@@ -815,13 +817,13 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 spacing: 2
                 FilesButton {
-                    symbol: "arrow_back"
+                    symbol: Translation.rightToLeft ? "arrow_forward" : "arrow_back"
                     tip: Translation.tr("Back") + "  Alt+←"
                     enabled: (root.tab?.back.length ?? 0) > 0
                     onClicked: root.tab.goBack()
                 }
                 FilesButton {
-                    symbol: "arrow_forward"
+                    symbol: Translation.rightToLeft ? "arrow_back" : "arrow_forward"
                     tip: Translation.tr("Forward") + "  Alt+→"
                     visible: !root.tight
                     enabled: (root.tab?.forward.length ?? 0) > 0
@@ -913,7 +915,8 @@ ApplicationWindow {
                                 id: filterField
                                 Layout.fillWidth: true
                                 placeholderText: root.tab?.deep ? Translation.tr("Search here and in the subfolders") : Translation.tr("Filter this folder")
-                                leftPadding: 40
+                                leftPadding: Translation.rightToLeft ? 12 : 40
+                                rightPadding: Translation.rightToLeft ? 40 : 12
                                 onTextEdited: root.tab.setFilter(text, root.tab.deep)
                                 onAccepted: {
                                     if (root.tab.order.length === 0) return;
@@ -934,8 +937,7 @@ ApplicationWindow {
                                     view.forceActiveFocus();
                                 }
                                 MaterialSymbol {
-                                    x: 12
-                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
                                     text: "search"
                                     iconSize: 20
                                     color: Appearance.colors.colSubtext

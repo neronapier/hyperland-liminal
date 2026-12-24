@@ -21,6 +21,8 @@ import qs.modules.settings.system
 
 ApplicationWindow {
     id: root
+    LayoutMirroring.enabled: Translation.rightToLeft
+    LayoutMirroring.childrenInherit: true
     property real contentPadding: 8
     property string currentPage: ""
     property string pendingSection: ""

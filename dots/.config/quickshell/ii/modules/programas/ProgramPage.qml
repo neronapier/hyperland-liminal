@@ -97,7 +97,7 @@ StyledFlickable {
         SettingButton {
             id: back
             Layout.leftMargin: -8
-            symbol: "arrow_back"
+            symbol: Translation.rightToLeft ? "arrow_forward" : "arrow_back"
             tip: Translation.tr("Back")
             onClicked: root.back()
         }
@@ -435,8 +435,8 @@ StyledFlickable {
         }
         contentItem: FocusScope {
             focus: true
-            Keys.onLeftPressed: viewer.step(-1)
-            Keys.onRightPressed: viewer.step(1)
+            Keys.onLeftPressed: viewer.step(Translation.rightToLeft ? 1 : -1)
+            Keys.onRightPressed: viewer.step(Translation.rightToLeft ? -1 : 1)
             MouseArea {
                 anchors.fill: parent
                 onClicked: viewer.close()
@@ -453,14 +453,14 @@ StyledFlickable {
             ViewerButton {
                 visible: viewer.index > 0
                 anchors { left: parent.left; verticalCenter: parent.verticalCenter }
-                symbol: "chevron_left"
+                symbol: Translation.rightToLeft ? "chevron_right" : "chevron_left"
                 tip: Translation.tr("Previous")
                 onClicked: viewer.step(-1)
             }
             ViewerButton {
                 visible: viewer.index < root.shots.length - 1
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                symbol: "chevron_right"
+                symbol: Translation.rightToLeft ? "chevron_left" : "chevron_right"
                 tip: Translation.tr("Next")
                 onClicked: viewer.step(1)
             }

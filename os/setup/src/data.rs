@@ -53,14 +53,15 @@ impl Keyboards {
 
 /// The translations that the keyboard package brings, which are those that desktops show.
 fn translations(domain: &str) -> HashMap<String, String> {
-    if ui::english() {
-        return HashMap::new();
+    let read = |lang: &str| parse_mo(&fs::read(format!("/usr/share/locale/{lang}/LC_MESSAGES/{domain}.mo")).ok()?);
+    match ui::other() {
+        Some("pt") => read("pt_BR"),
+        Some("zh") => read("zh_CN"),
+        Some(lang) => read(lang),
+        None if ui::english() => None,
+        None => read("es").map(mend),
     }
-    fs::read(format!("/usr/share/locale/es/LC_MESSAGES/{domain}.mo"))
-        .ok()
-        .and_then(|b| parse_mo(&b))
-        .map(mend)
-        .unwrap_or_default()
+    .unwrap_or_default()
 }
 
 /// Misprints of the Spanish catalogue of keyboards, wherever they appear.
