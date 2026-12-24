@@ -341,6 +341,8 @@ pub enum Blocked {
 pub enum Error {
     InvalidUrl,
     NameNotFound,
+    /// Those who know where each name is do not answer.
+    NamesSilent,
     Offline,
     Refused,
     Timeout,
@@ -363,6 +365,7 @@ impl fmt::Display for Error {
         f.write_str(match self {
             Self::InvalidUrl => "la dirección no es válida",
             Self::NameNotFound => "no existe ningún sitio con ese nombre",
+            Self::NamesSilent => "el servicio de nombres (DNS) no contesta",
             Self::Offline => "no hay conexión",
             Self::Refused => "el sitio no acepta la conexión",
             Self::Timeout => "el sitio tarda demasiado en responder",

@@ -13,6 +13,8 @@ use std::{
 };
 
 const CONNECT: Duration = Duration::from_secs(20);
+/// To find out where a name is. Whoever knows takes much less.
+const NAMES: Duration = Duration::from_secs(10);
 /// Before trying the next address of the same name, without giving up on the first (RFC 8305).
 const STAGGER: Duration = Duration::from_millis(250);
 const TICK: Duration = Duration::from_millis(100);
@@ -352,14 +354,18 @@ impl Pool {
                 Ok(Ok(a)) => break a,
                 Ok(Err(e)) => {
                     return Err(
-                        if is_offline() || e.to_string().contains("Temporary failure") {
+                        if is_offline() {
                             Error::Offline
+                        } else if e.to_string().contains("Temporary failure") {
+                            Error::NamesSilent
                         } else {
                             Error::NameNotFound
                         },
                     );
                 }
-                Err(_) if start.elapsed() > CONNECT => return Err(Error::Timeout),
+                Err(_) if start.elapsed() > NAMES => {
+                    return Err(if is_offline() { Error::Offline } else { Error::NamesSilent });
+                }
                 Err(_) => {}
             }
         };

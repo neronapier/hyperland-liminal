@@ -127,3 +127,22 @@ fn wheel_keys_and_links_move_the_page() {
     w.loaded();
     w.photo("sin-pagina");
 }
+
+/// A name that nobody knows, or that nobody wants to answer for, ends in a page that says so. Meanwhile the window works.
+#[test]
+fn a_server_that_is_not_found_does_not_block() {
+    let mut w = Window::new("sin-servidor", false, (1000.0, 700.0));
+    let start = std::time::Instant::now();
+    w.app.open_text("https://no-existe.example/", true);
+    w.pump(std::time::Duration::from_millis(100));
+    // Another tab while the first one waits.
+    w.key("t", CTRL);
+    w.loaded();
+    assert!(start.elapsed() < std::time::Duration::from_secs(5));
+    w.key("Tab", CTRL);
+    w.until("decir que no lo encuentra", |a| a.tab().is_some_and(|t| t.url().is_some_and(|u| u.host().is_some()) && !t.is_loading()));
+    w.loaded();
+    println!("{} ms", start.elapsed().as_millis());
+    assert!(start.elapsed() < std::time::Duration::from_secs(15));
+    w.photo("sin-servidor");
+}

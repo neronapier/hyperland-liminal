@@ -208,6 +208,13 @@ pub fn error(e: &Error) -> (&'static str, &'static str) {
                 "No server answers to that name. Check that the address is spelled correctly.",
             ),
         ),
+        Error::NamesSilent => (
+            ("No se encuentra el servidor", "The server cannot be found"),
+            (
+                "El servicio de nombres (DNS) de tu red no contesta, así que no se puede saber dónde está este sitio. Revisa la conexión o vuelve a intentarlo en un momento.",
+                "The name service (DNS) of your network does not answer, so there is no way to know where this site is. Check the connection or try again in a moment.",
+            ),
+        ),
         Error::Offline => (
             ("No hay conexión", "There is no connection"),
             (

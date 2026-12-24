@@ -244,6 +244,7 @@ const ERRORS: &[Error] = {
         Error::Refused,
         Error::Timeout,
         Error::ConnectionLost,
+        Error::NamesSilent,
         Error::Certificate(P::Expired),
         Error::Certificate(P::NotYetValid),
         Error::Certificate(P::WrongName),
