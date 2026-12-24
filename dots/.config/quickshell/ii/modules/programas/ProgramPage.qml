@@ -170,6 +170,11 @@ StyledFlickable {
                     symbol: root.working ? "" : "download"
                     buttonText: root.working ? Translation.tr("Installing…") : Translation.tr("Install")
                     enabled: !Programs.busy
+                    // Its own card is read-only: the keyboard never gets to it
+                    Accessible.description: !root.flathub ? "" : [
+                        root.info.verified === undefined ? "" : root.info.verified ? Translation.tr("Published by its author") : Translation.tr("Author not verified"),
+                        root.extra === null ? "" : `${Translation.tr("What it can access")}: ${root.permissions.map(p => p.title).join(", ") || Translation.tr("Nothing else of yours")}`
+                    ].filter(t => t.length > 0).join(". ")
                     onClicked: {
                         installButton.reached = installButton.visualFocus;
                         root.forceActiveFocus(); // The button is turned off, and the keyboard would jump to the next thing
@@ -322,7 +327,14 @@ StyledFlickable {
             Keys.onReturnPressed: viewer.show(gallery.currentIndex)
             Keys.onEnterPressed: viewer.show(gallery.currentIndex)
             Keys.onSpacePressed: viewer.show(gallery.currentIndex)
-            Accessible.name: Translation.tr("Screenshots")
+            Accessible.role: Accessible.Button
+            Accessible.name: `${Translation.tr("Screenshots")} ${gallery.currentIndex + 1}/${gallery.count}`
+            // Orca says nothing when the keyboard gets to a list like this one
+            function say() {
+                if (gallery.activeFocus) gallery.Accessible.announce(gallery.Accessible.name, Accessible.Assertive);
+            }
+            onActiveFocusChanged: gallery.say()
+            onCurrentIndexChanged: Qt.callLater(gallery.say)
             delegate: Rectangle {
                 id: shot
                 required property var modelData

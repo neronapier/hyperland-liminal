@@ -73,6 +73,9 @@ Popup {
 
     contentItem: ColumnLayout {
         spacing: 16
+        // Said when the keyboard comes in. All in the name: Orca repeats the description of a dialog.
+        Accessible.role: Accessible.Dialog
+        Accessible.name: [root.title, root.description].filter(t => t.length > 0).join("\n")
         Keys.onReturnPressed: root.submit()
         Keys.onEnterPressed: root.submit()
 

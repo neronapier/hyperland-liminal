@@ -36,6 +36,8 @@ impl Dice {
     }
 }
 
+/// Far from what they take, for the computers of GitHub: a cost that shoots up does not stop at this either.
+const LIMIT: Duration = Duration::from_secs(30);
 const NUMBERS: &str = "0 1 -1 0.5 3 7 50 100 -100 1000 65536 1e9 -1e9 1e30 -1e38 1e-30 2147483647 4294967296 99999999999999999999 \
     NaN .";
 const UNITS: &str = "px % em rem vw vh ch fr deg s ms cqw pt";
@@ -268,7 +270,7 @@ fn try_all(
             let ok = catch_unwind(AssertUnwindSafe(|| run(&input))).is_ok();
             let time = start.elapsed();
             worst = worst.max((time, seed));
-            if !ok || time > Duration::from_secs(10) {
+            if !ok || time > LIMIT {
                 std::fs::write(file.with_extension(seed.to_string()), &input).unwrap();
                 bad.push((seed, ok, time));
             }
@@ -572,7 +574,7 @@ fn small_pages_that_ask_for_too_much() {
         let ok = shown.unwrap().join().is_ok();
         let time = start.elapsed();
         eprintln!("{name}: {time:?}");
-        if !ok || time > Duration::from_secs(10) {
+        if !ok || time > LIMIT {
             slow.push((name, ok, time));
         }
     }

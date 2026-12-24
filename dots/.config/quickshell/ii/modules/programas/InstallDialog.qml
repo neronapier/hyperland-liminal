@@ -17,7 +17,10 @@ SettingDialog {
     function ask(program: var) {
         const packages = [program.package];
         // Flathub does not touch the system
-        if (program.repo === "flathub") return Programs.installFlathub(program.package);
+        if (program.repo === "flathub") {
+            Programs.installFlathub(program.package);
+            return;
+        }
         root.packages = packages;
         root.plan = null;
         root.agreed = false;

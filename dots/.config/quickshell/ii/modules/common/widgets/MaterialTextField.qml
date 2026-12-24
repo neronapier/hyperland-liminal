@@ -10,6 +10,7 @@ import QtQuick.Controls
  */
 TextField {
     id: root
+    Accessible.name: root.placeholderText
     Material.theme: Material.System
     Material.accent: Appearance.m3colors.m3primary
     Material.primary: Appearance.m3colors.m3primary

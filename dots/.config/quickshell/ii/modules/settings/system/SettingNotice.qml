@@ -19,6 +19,8 @@ Rectangle {
     color: root.error ? Appearance.colors.colErrorContainer : Appearance.colors.colSecondaryContainer
     Accessible.role: Accessible.AlertMessage
     Accessible.name: root.text
+    // Nothing takes the keyboard to it
+    onTextChanged: if (root.error && root.text.length > 0) root.Accessible.announce(root.text, Accessible.Assertive)
 
     RowLayout {
         id: layout

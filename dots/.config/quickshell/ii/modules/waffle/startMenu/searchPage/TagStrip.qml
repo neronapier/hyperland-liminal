@@ -20,6 +20,7 @@ RowLayout {
         iconSize: 24
         iconName: "arrow-left"
         onClicked: LauncherSearch.query = ""
+        Accessible.name: Translation.tr("Back")
     }
     ListView {
         id: tagListView
@@ -31,6 +32,7 @@ RowLayout {
         clip: true
         delegate: WBorderedButton {
             id: tagButton
+            Accessible.name: tagButton.modelData.name
             required property var modelData
             border.width: 1
             radius: height / 2
@@ -57,6 +59,7 @@ RowLayout {
     }
     WPanelIconButton {
         id: optionsButton
+        Accessible.name: Translation.tr("Options")
         implicitWidth: 36
         implicitHeight: 36
         iconSize: 24

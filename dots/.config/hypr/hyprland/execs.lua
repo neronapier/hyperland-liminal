@@ -8,6 +8,17 @@ if #hl.get_layers() == 0 then
     hl.timer(show_cursor, { timeout = 4000, type = "oneshot" })
 end
 
+-- `liminal shell` opens the interface again if it closes, but nobody watches `liminal shell`: with both gone and the screen
+-- locked, there would be no way back in.
+hl.on("layer.closed", function(closed)
+    local function ours(layer) return layer.namespace:find("^quickshell") ~= nil end
+    if not ours(closed) then return end
+    for _, layer in ipairs(hl.get_layers()) do
+        if ours(layer) and layer.address ~= closed.address then return end
+    end
+    hl.exec_cmd("liminal shell --check")
+end)
+
 -- put former exec-once commands inside the func and former exec commands outside
 hl.on("hyprland.start", function ()
 
@@ -32,6 +43,9 @@ hl.on("hyprland.start", function ()
 
     -- Applications that the user has chosen in the settings
     hl.timer(function() hl.exec_cmd("liminal system startup run") end, { timeout = 3000, type = "oneshot" })
+
+    -- Screen reader, for whoever left it on
+    hl.exec_cmd("liminal system reader start")
 
     -- Cursor
     hl.exec_cmd("hyprctl setcursor Bibata-Modern-Classic 24")

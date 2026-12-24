@@ -18,6 +18,7 @@ Item {
     property int closeAnimDuration: 150
     property bool revealFromSides: false
     property bool revealFromLeft: true
+    readonly property bool closing: closeAnim.running
 
     function open() { // Asked again while it was closing
         if (!closeAnim.running) return;

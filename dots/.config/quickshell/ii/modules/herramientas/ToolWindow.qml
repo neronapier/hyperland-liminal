@@ -68,6 +68,7 @@ ApplicationWindow {
                     font.variableAxes: Appearance.font.variableAxes.title
                     color: Appearance.colors.colOnLayer0
                     Accessible.role: Accessible.Heading
+                    Accessible.name: text
                 }
                 StyledText {
                     Layout.fillWidth: true

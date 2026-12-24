@@ -30,6 +30,12 @@ Scope {
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
             color: "transparent"
 
+            readonly property bool closing: content.closing
+            function reopen() {
+                content.open();
+                focusGrab.active = true; // A click outside turns it off
+            }
+
             anchors {
                 bottom: Config.options.waffles.bar.bottom
                 top: !Config.options.waffles.bar.bottom
@@ -50,7 +56,7 @@ Scope {
                 target: GlobalStates
                 function onSidebarLeftOpenChanged() {
                     if (GlobalStates.sidebarLeftOpen)
-                        content.open();
+                        panelWindow.reopen();
                     else
                         content.close();
                 }
@@ -68,8 +74,10 @@ Scope {
         }
     }
 
+    // Closed with Escape or a click outside it counts as open until it has gone: asked for meanwhile, it comes back
     function toggleOpen() {
-        GlobalStates.sidebarLeftOpen = !GlobalStates.sidebarLeftOpen;
+        if (GlobalStates.sidebarLeftOpen && panelLoader.item?.closing) panelLoader.item.reopen();
+        else GlobalStates.sidebarLeftOpen = !GlobalStates.sidebarLeftOpen;
     }
 
     IpcHandler {
@@ -91,7 +99,7 @@ Scope {
         target: "mediaControls"
 
         function toggle(): void {
-            GlobalStates.sidebarLeftOpen = !GlobalStates.sidebarLeftOpen;
+            root.toggleOpen();
         }
     }
 
@@ -100,7 +108,7 @@ Scope {
         description: "Toggles media controls on press"
 
         onPressed: {
-            GlobalStates.sidebarLeftOpen = !GlobalStates.sidebarLeftOpen;
+            root.toggleOpen();
         }
     }
 }

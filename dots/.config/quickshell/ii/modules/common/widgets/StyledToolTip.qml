@@ -9,6 +9,13 @@ ToolTip {
     property bool extraVisibleCondition: true
     property bool alternativeVisibleCondition: false
 
+    readonly property Binding naming: Binding {
+        target: root.parent
+        property: "tipText"
+        value: root.text
+        when: !!root.parent && "tipText" in root.parent
+    }
+
     readonly property bool internalVisibleCondition: (extraVisibleCondition && (parent.hovered === undefined || parent?.hovered)) || alternativeVisibleCondition
     verticalPadding: 5
     horizontalPadding: 10

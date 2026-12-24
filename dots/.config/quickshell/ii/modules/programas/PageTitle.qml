@@ -12,4 +12,5 @@ StyledText {
     elide: Text.ElideRight
     textFormat: Text.PlainText
     Accessible.role: Accessible.Heading
+    Accessible.name: text
 }

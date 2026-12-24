@@ -27,6 +27,7 @@ FooterRectangle {
         SmallBorderedIconButton {
             visible: !TimerService.pomodoroRunning
             icon.name: "subtract"
+            Accessible.name: Translation.tr("Less")
             onClicked: Config.options.time.pomodoro.focus -= 300 // 5 mins
         }
 
@@ -42,6 +43,7 @@ FooterRectangle {
         SmallBorderedIconButton {
             visible: !TimerService.pomodoroRunning
             icon.name: "add"
+            Accessible.name: Translation.tr("More")
             onClicked: Config.options.time.pomodoro.focus += 300 // 5 mins
         }
 

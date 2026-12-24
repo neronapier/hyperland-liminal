@@ -6,6 +6,7 @@ import qs.modules.common.widgets
 /** One of several rows of which only one can be chosen. */
 SettingRow {
     id: root
+    Accessible.ignored: true // Its control says it all
     property bool active: false
     signal chosen()
 
@@ -17,6 +18,7 @@ SettingRow {
         checked: root.active
         activeFocusOnTab: true
         Accessible.name: root.title
+        Accessible.description: root.subtitle
         Keys.onReturnPressed: root.chosen()
         Keys.onEnterPressed: root.chosen()
         onClicked: {

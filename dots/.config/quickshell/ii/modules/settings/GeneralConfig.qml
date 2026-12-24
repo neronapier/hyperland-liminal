@@ -125,7 +125,8 @@ ContentPage {
                 beyond: Translation.tr("Never")
                 stepSize: 5
                 onValueChanged: {
-                    Config.options.battery.full = value;
+                    // All above 100 are «never»: writing it again here would go round in circles
+                    if (value <= 100 || Config.options.battery.full <= 100) Config.options.battery.full = value;
                 }
             }
         }

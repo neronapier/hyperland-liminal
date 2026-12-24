@@ -17,6 +17,8 @@ ColumnLayout {
         ContentSubsectionLabel {
             visible: root.title && root.title.length > 0
             text: root.title
+            Accessible.role: Accessible.Heading
+            Accessible.name: root.title
         }
         MaterialSymbol {
             visible: root.tooltip && root.tooltip.length > 0

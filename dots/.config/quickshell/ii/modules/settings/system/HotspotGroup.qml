@@ -129,6 +129,8 @@ SettingGroup {
             visible: root.on && dialog.code !== null && !dialog.edited
             Layout.alignment: Qt.AlignHCenter
             rows: dialog.code?.rows ?? []
+            Accessible.role: Accessible.Graphic
+            Accessible.name: Translation.tr("QR code, name and password")
         }
         SettingField {
             id: ssid

@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Services.Notifications
+import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -160,6 +161,7 @@ MouseArea {
             Layout.rightMargin: 4
             opacity: (root.containsMouse || root.isPopup) ? 1 : 0
             icon.name: "dismiss"
+            Accessible.name: Translation.tr("Discard")
             implicitSize: 14
             onClicked: root.dismiss()
         }
@@ -220,6 +222,7 @@ MouseArea {
 
     component ExpandButton: NotificationHeaderButton {
         id: expandButton
+        Accessible.name: root.expanded ? Translation.tr("Less") : Translation.tr("More")
         implicitWidth: expandButtonContent.implicitWidth
         onClicked: root.expanded = !root.expanded
 

@@ -21,6 +21,8 @@ ColumnLayout {
         }
         StyledText {
             text: root.title
+            Accessible.role: Accessible.Heading
+            Accessible.name: root.title
             font.pixelSize: Appearance.font.pixelSize.larger
             font.weight: Font.Medium
             color: Appearance.colors.colOnSecondaryContainer

@@ -31,6 +31,7 @@ hl.bind("SUPER + F1", hl.dsp.global("quickshell:cheatsheetToggle"), { descriptio
 hl.bind("SUPER + Slash", hl.dsp.global("quickshell:cheatsheetToggle"))
 -- Where the slash is on the 7 (Spanish, Latin American, German...), Hyprland does not see it as a slash
 hl.bind("SUPER + SHIFT + code:16", hl.dsp.global("quickshell:cheatsheetToggle"))
+hl.bind("CTRL + SUPER + Return", hl.dsp.exec_cmd("liminal system reader toggle"), { description = "Shell: Toggle screen reader" })
 hl.bind("SUPER + K", hl.dsp.global("quickshell:oskToggle"), { description = "Shell: Toggle on-screen keyboard" })
 hl.bind("SUPER + M", hl.dsp.global("quickshell:mediaControlsToggle"), { description = "Shell: Toggle media controls" })
 hl.bind("SUPER + G", hl.dsp.global("quickshell:overlayToggle"), { description = "Shell: Toggle widget overlay" })

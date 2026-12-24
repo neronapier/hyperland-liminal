@@ -103,6 +103,7 @@ Rectangle {
             Layout.margins: 10
             Layout.rightMargin: 0
             forceCircle: true
+            Accessible.name: Translation.tr("More")
             downAction: () => {
                 root.setCollapsed(false);
             }
@@ -179,6 +180,7 @@ Rectangle {
                 anchors.left: parent.left
                 anchors.top: parent.top
                 forceCircle: true
+                Accessible.name: Translation.tr("Less")
                 downAction: () => {
                     root.setCollapsed(true);
                 }
@@ -209,9 +211,9 @@ Rectangle {
                 Connections {
                     target: root
                     function onSelectedTabChanged() {
-                        if (root.currentTab > root.previousIndex)
+                        if (root.selectedTab > root.previousIndex)
                             tabSwitchBehavior.animation.down = true;
-                        else if (root.currentTab < root.previousIndex)
+                        else if (root.selectedTab < root.previousIndex)
                             tabSwitchBehavior.animation.down = false;
                         tabStack.source = root.tabs[root.selectedTab].widget;
                     }

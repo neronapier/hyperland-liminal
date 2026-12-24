@@ -14,6 +14,8 @@ ContentPage {
 
     component SmallLightDarkPreferenceButton: RippleButton {
         id: smallLightDarkPreferenceButton
+        Accessible.name: smallLightDarkPreferenceButton.dark ? Translation.tr("Dark") : Translation.tr("Light")
+        Accessible.role: Accessible.RadioButton
         required property bool dark
         property color colText: toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer2
         padding: 5

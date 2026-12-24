@@ -1,8 +1,10 @@
 /* Con la letra del proyecto, para que salga igual en cualquier equipo. */
 @font-face{font-family:Propia;src:url(../../../web/assets/fonts/google-sans-flex-text.woff2);font-weight:100 1000}
 @font-face{font-family:Fija;src:url(../../../web/assets/fonts/jetbrains-mono.woff2);font-weight:100 800}
+/* La viñeta y el guion de cortar no están en la primera. */
+@font-face{font-family:Resto;src:url(../fonts/NotoSans-Regular.ttf)}
 *{box-sizing:border-box}
-html,input,button,select,textarea{font-family:Propia}
+html,input,button,select,textarea{font-family:Propia,Resto}
 body{margin:0;padding:24px;font-size:16px;line-height:1.5;color:#1c2430;background:#fff}
 code{font-family:Fija}
 h1{font-size:28px;line-height:1.2;margin:0 0 16px}

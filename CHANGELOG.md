@@ -88,7 +88,7 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - Grabar una zona funciona también con los paneles Waffle.
 - El aviso de carga completa dice «Nunca» en vez de 101.
 - El instalador propone el español del país de la zona horaria.
-- Menú de sesión: «Cambiar de usuario», si hay más de una cuenta y la pantalla de entrada lo permite (SDDM 0.21 todavía no).
+- Menú de sesión: «Cambiar de usuario», si hay más de una cuenta.
 - Los atajos para ensanchar y estrechar una ventana funcionan en cualquier teclado: son las dos teclas a la derecha de la L.
 - En Archivos, Intro abre el resultado de la búsqueda si solo queda uno.
 - La interfaz ya no pasa por la shell para trabajar: capturas, portapapeles, red y brillo responden igual o más rápido, y quedan siete programas menos por instalar.
@@ -184,6 +184,13 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - Arranque seguro (Secure Boot) en el sistema instalado, en Configuración › Firmware: se crean claves propias del equipo, se guardan en la placa junto a las de Microsoft y cada actualización se firma sola. Funciona con Limine, systemd-boot y GRUB. Para instalar sigue haciendo falta desactivarlo.
 - Si parte del arranque queda sin firmar, se avisa antes de reiniciar, y se arregla con «Firmar otra vez».
 - Al volver a una copia del sistema, un corte de luz en cualquier momento ya no deja el equipo sin arrancar solo.
+- Lector de pantalla, en Accesibilidad: Orca se instala al pedirlo y se enciende también con Ctrl+Super+Intro. Los botones, campos, interruptores y listas dicen su nombre y su estado, en las ventanas y en los paneles.
+- Filtro de color para toda la pantalla, en Accesibilidad: verde, rojo o azul débil, y grises.
+- Teclas especiales: Mayús, Ctrl y Alt esperan a la tecla siguiente sin mantenerlas pulsadas.
+- Si la interfaz se cierra con la sesión bloqueada, vuelve sola y sigue pidiendo la contraseña. Antes había que apagar el equipo.
+- El primer clic en una ventana o un panel recién abiertos ya no se pierde.
+- El menú de inicio de Waffle se abre siempre con Super, aunque se pulse mientras se está cerrando.
+- Al recorrer una lista desplegable con el teclado se ve la opción en la que se está.
 
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 

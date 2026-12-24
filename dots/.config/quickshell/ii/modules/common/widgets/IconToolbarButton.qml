@@ -4,6 +4,7 @@ import qs.modules.common
 
 ToolbarButton {
     id: iconBtn
+    Accessible.name: iconBtn.tipText // `text` is the icon
     implicitWidth: height
 
     colBackgroundToggled: Appearance.colors.colSecondaryContainer

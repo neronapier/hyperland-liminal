@@ -35,7 +35,7 @@ RowLayout {
 
     StyledSpinBox {
         id: spinBoxWidget
+        Accessible.name: root.text
         Layout.fillWidth: false
-        value: root.value
     }
 }

@@ -45,6 +45,7 @@ Flow {
             rightmost: index === root.options.length - 1
             buttonIcon: modelData.icon || ""
             buttonText: modelData.displayName
+            Accessible.name: modelData.displayName || Translation.tr("None")
             toggled: root.currentValue == modelData.value
             onClicked: {
                 root.selected(modelData.value);
