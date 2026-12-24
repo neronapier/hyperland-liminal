@@ -145,6 +145,11 @@ fn watch() -> Res<i32> {
     }
 }
 
+/// The graphics cards with the state of their driver, in the order of [`cards::read`].
+pub(super) fn cards() -> Vec<Value> {
+    items(&status(&names())["cards"]).cloned().collect()
+}
+
 fn status(names: &str) -> Value {
     let root = Path::new("/");
     let cards = cards::read(Path::new(cards::DEVICES));

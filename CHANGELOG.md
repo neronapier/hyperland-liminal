@@ -196,6 +196,9 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - Activar o desactivar la ubicación para el clima se nota al momento; antes había que reiniciar la interfaz.
 - La imagen llevará, además de su suma, una firma que dice quién la hizo. La guía explica cómo comprobarla.
 - Al instalar solo Umbra sobre Arch no se descarga lo que es de Liminal OS ni los controladores de NVIDIA.
+- **Comprobar este equipo:** página nueva en Configuración, también desde la bienvenida, que mira tarjetas gráficas, red, sonido, cámara, disco y lo demás, prueba a suspender dos veces y a hibernar, y pregunta lo que solo puede ver una persona. Se puede parar y sigue tras un reinicio.
+- El resultado de esa comprobación se lee antes de guardarlo, no lleva datos personales y no se envía a ningún sitio.
+- El informe de errores oculta también los números de serie de discos NVMe y los nombres de carpetas personales que aparecen en los servicios.
 
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 

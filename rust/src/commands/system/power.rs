@@ -210,6 +210,11 @@ fn limit(on: bool) -> Res<i32> {
     Ok(0)
 }
 
+/// `{on, why…}`, as in the page of energy.
+pub(super) fn hibernation() -> Value {
+    Bus::system().map(|b| space(&b.object("org.freedesktop.login1", "/org/freedesktop/login1"))).unwrap_or_default()
+}
+
 /// `why`: a word that says why it can't be turned on, or why it can't be used now although it is.
 fn space(logind: &Object) -> Value {
     let on = hibernation::active();

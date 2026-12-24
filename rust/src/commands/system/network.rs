@@ -173,7 +173,7 @@ pub(super) fn nm(bus: &Bus) -> Object<'_> {
     bus.object(NM, ROOT)
 }
 
-fn devices(bus: &Bus) -> Res<Vec<Path<'static>>> {
+pub(super) fn devices(bus: &Bus) -> Res<Vec<Path<'static>>> {
     nm(bus).get(NM, "Devices").ok_or_else(|| "NetworkManager no está en marcha".to_owned())
 }
 
@@ -488,7 +488,7 @@ fn wifi(bus: &Bus) -> Res<Value> {
 }
 
 /// (type, blocked) of each radio.
-fn radios() -> Vec<(String, bool)> {
+pub(super) fn radios() -> Vec<(String, bool)> {
     let read = |p: std::path::PathBuf| fs::read_to_string(p).unwrap_or_default().trim().to_owned();
     let all = fs::read_dir("/sys/class/rfkill").into_iter().flatten().flatten().map(|e| e.path());
     all.map(|p| (read(p.join("type")), read(p.join("soft")) == "1" || read(p.join("hard")) == "1")).collect()
