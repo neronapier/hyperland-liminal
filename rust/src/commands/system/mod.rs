@@ -12,12 +12,14 @@ mod apps;
 mod backup;
 mod bluetooth;
 mod calendar;
+mod check;
 mod displays;
 mod encryption;
 mod fingerprint;
 mod firewall;
 pub mod firmware;
 mod games;
+mod graphics;
 mod health;
 mod hotspot;
 pub use games::steam_language;
@@ -63,11 +65,13 @@ pub const TABLES: &[&[cli::Command]] = &[
     printers::COMMANDS,
     scanner::COMMANDS,
     games::COMMANDS,
+    graphics::COMMANDS,
     reader::COMMANDS,
     about::COMMANDS,
     kernel::COMMANDS,
     secure_boot::COMMANDS,
     report::COMMANDS,
+    check::COMMANDS,
 ];
 
 /// The few changes that no service of the system offers. polkit asks for permission for each one,

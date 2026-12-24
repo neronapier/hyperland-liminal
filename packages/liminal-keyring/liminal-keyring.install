@@ -1,11 +1,35 @@
-post_install() {
-  # En la imagen de instalación aún no hay claves: el instalador las crea después.
-  [ -d /etc/pacman.d/gnupg/private-keys-v1.d ] || return 0
+# Delante de los repositorios de Arch: entre dos paquetes con el mismo nombre, pacman usa el del primero. Lo mismo hace el
+# instalador (own_repository); esto es para los equipos instalados antes de que hubiera repositorio propio.
+_first() {
+  [ "$(pacman-conf --repo-list | head -n1)" != liminal ] || return 0
+  awk '
+    /^[[:space:]]*\[/ { ours = /\[liminal\]/ }
+    ours { next }
+    /^[[:space:]]*\[/ && !/\[options\]/ && !n++ {
+      print "[liminal]\nSigLevel = Required\nInclude = /etc/pacman.d/liminal-mirrorlist\n"
+    }
+    { print }' /etc/pacman.conf > /etc/pacman.conf.liminal &&
+    chmod 644 /etc/pacman.conf.liminal && mv /etc/pacman.conf.liminal /etc/pacman.conf
+}
+
+_keys() {
   pacman-key --populate liminal
   # Si la clave llegó a caducar en este equipo, pacman-key no vuelve a calcular la confianza y la renovada seguiría sin valer.
   gpg --homedir /etc/pacman.d/gnupg --no-permission-warning --quiet --check-trustdb 2>/dev/null || true
 }
 
+# En la imagen de instalación aún no hay claves: el instalador las crea después, y añade él el repositorio.
+_image() { [ ! -d /etc/pacman.d/gnupg/private-keys-v1.d ]; }
+
+post_install() {
+  _image && return
+  _keys
+  _first
+}
+
 post_upgrade() {
-  post_install
+  _image && return
+  _keys
+  # Si alguien lo ha quitado, no vuelve.
+  ! pacman-conf --repo-list | grep -qx liminal || _first
 }

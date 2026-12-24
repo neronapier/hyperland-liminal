@@ -68,10 +68,16 @@ signed() {
 
 # make_repo: lo que se sube al servidor.
 make_repo() {
-  local out=$dist/repo/x86_64 f
+  local out=$dist/repo/x86_64 f n names
   compgen -G "$dist/liminal-keyring-*.pkg.tar.zst" >/dev/null || die "falta liminal-keyring en dist: compílalo antes"
   bsdtar -xOf "$dist"/liminal-keyring-*.pkg.tar.zst usr/share/pacman/keyrings/liminal.gpg 2>/dev/null | cmp -s - "$here/liminal-keyring/liminal.gpg" ||
     die "el liminal-keyring de dist no lleva la clave de ahora, o hay más de uno: confírmala en git y compílalo otra vez"
+  # Va delante de Arch: un paquete ya retirado de packages/ que siguiera en dist taparía el suyo para siempre.
+  names=$(for f in "$here"/*/PKGBUILD; do bash -c 'source "$1"; printf "%s\n" "${pkgname[@]}"' _ "$f"; done)
+  for f in "$dist"/*.pkg.tar.zst; do
+    n=$(bsdtar -xOf "$f" .PKGINFO | sed -n 's/^pkgname = //p')
+    grep -qxF -- "$n" <<<"$names" || die "$n no está en packages/: borra ${f##*/} de dist (docs/repositorio.md)"
+  done
   rm -rf "$dist/repo"; mkdir -p "$out" "$dist/repo/fuentes"
   cp "$dist"/*.pkg.tar.zst "$out/"
   # La GPL pide que el código fuente esté en el mismo sitio que el binario.

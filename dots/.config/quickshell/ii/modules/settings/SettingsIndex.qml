@@ -22,13 +22,13 @@ Singleton {
                     entries: [[Translation.tr("Output"), "output"], [Translation.tr("Input"), "input"], [Translation.tr("Volume of each application"), "apps"]] },
                 { id: "displays", icon: "monitor", name: Translation.tr("Displays"), file: "system/DisplaysPage.qml",
                     words: Translation.tr("screen monitor size zoom projector"),
-                    entries: [[Translation.tr("Resolution"), "screen"], [Translation.tr("Refresh rate"), "screen"], [Translation.tr("Scale"), "screen"], [Translation.tr("Rotation"), "screen"], ["HDR", "screen"], [Translation.tr("Automatic rotation"), "turn"], [Translation.tr("Night light"), "night"]] },
+                    entries: [[Translation.tr("Resolution"), "screen"], [Translation.tr("Refresh rate"), "screen"], [Translation.tr("Scale"), "screen"], [Translation.tr("Rotation"), "screen"], ["HDR", "screen"], [Translation.tr("Change to HDR in full screen"), "screen"], [Translation.tr("Automatic rotation"), "turn"], [Translation.tr("Night light"), "night"]] },
                 { id: "input", icon: "keyboard", name: Translation.tr("Keyboard and mouse"), file: "system/InputPage.qml",
                     words: Translation.tr("typing language layout touchpad pointer scroll"),
                     entries: [[Translation.tr("Keyboard layouts"), "layouts"], [Translation.tr("Key repeat"), "keys"], [Translation.tr("Pointer speed"), "mouse"], [Translation.tr("Touchpad"), "touchpad"]] },
                 { id: "power", icon: "bolt", name: Translation.tr("Power"), file: "system/PowerPage.qml",
                     words: Translation.tr("battery energy sleep suspend saver hibernate"),
-                    entries: [[Translation.tr("Power mode"), "mode"], [Translation.tr("Limit the charge"), "limit"], [Translation.tr("Turn off the screen"), "idle"], [Translation.tr("Lock the session"), "idle"], [Translation.tr("Suspend"), "idle"], [Translation.tr("When closing the lid"), "lid"], [Translation.tr("Hibernation"), "hibernation"]] },
+                    entries: [[Translation.tr("Power mode"), "mode"], [Translation.tr("Limit the charge"), "limit"], [Translation.tr("Turn off the screen"), "idle"], [Translation.tr("Lock the session"), "idle"], [Translation.tr("Suspend"), "idle"], [Translation.tr("When closing the lid"), "lid"], [Translation.tr("Hibernation"), "hibernation"], [Translation.tr("Hibernate after suspending"), "hibernation"]] },
                 { id: "notifications", icon: "notifications", name: Translation.tr("Notifications"), file: "system/NotificationsPage.qml",
                     words: Translation.tr("alerts popups silence"), entries: [[Translation.tr("Do not disturb"), "general"]] },
                 { id: "time", icon: "schedule", name: Translation.tr("Date and time"), file: "system/TimePage.qml",
@@ -70,7 +70,9 @@ Singleton {
                     entries: [[Translation.tr("Text size"), "vision"], [Translation.tr("High contrast"), "vision"], [Translation.tr("Magnifier"), "vision"], [Translation.tr("Color filter"), "vision"],
                         [Translation.tr("Screen reader"), "reader"], [Translation.tr("Sticky keys"), "keys"], [Translation.tr("Reduce motion"), "motion"]] },
                 { id: "device", icon: "computer", name: Translation.tr("About this computer"), file: "system/DevicePage.qml",
-                    words: Translation.tr("version hardware processor memory report bug crash log help"), entries: [[Translation.tr("Computer name"), "device"], [Translation.tr("Long-term support kernel (LTS)"), "kernel"], [Translation.tr("Error report"), "report"], [Translation.tr("Copy the summary"), "report"]] }
+                    words: Translation.tr("version hardware processor memory report bug crash log help"), entries: [[Translation.tr("Computer name"), "device"], [Translation.tr("Long-term support kernel (LTS)"), "kernel"], [Translation.tr("Error report"), "report"], [Translation.tr("Copy the summary"), "report"]] },
+                { id: "check", icon: "fact_check", name: Translation.tr("Check this computer"), file: "system/CheckPage.qml",
+                    words: Translation.tr("test diagnosis first day everything works hardware report problem"), entries: [[Translation.tr("Suspend twice"), "sleep"], [Translation.tr("What only you can see"), "questions"], [Translation.tr("Report"), "report"]] }
             ]
         },
         {

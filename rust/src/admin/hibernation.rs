@@ -57,7 +57,38 @@ pub fn on() -> Res {
 pub fn off() -> Res {
     let place = place()?;
     let _turn = turn()?;
-    clear(&place)
+    clear(&place)?;
+    suspend_only()
+}
+
+/// Minutes suspended before hibernating, or `never`.
+pub fn after(what: &str) -> Res {
+    if what == "never" {
+        return suspend_only();
+    }
+    let minutes = what.parse().ok().filter(|m| (5..=1440).contains(m)).ok_or("el tiempo va de 5 minutos a 24 horas")?;
+    if !active() {
+        return Err("activa antes la hibernación".into());
+    }
+    let folder = Path::new(AFTER).parent().unwrap_or(Path::new("/"));
+    fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    super::write(AFTER, &format!("{NOTE}{}", after_text(minutes)))?;
+    lid_again()
+}
+
+fn suspend_only() -> Res {
+    if !Path::new(AFTER).exists() {
+        return Ok(());
+    }
+    gone(fs::remove_file(AFTER), AFTER)?;
+    lid_again()
+}
+
+/// If closing the lid suspends, as it does by itself, it has to follow what has been chosen here.
+fn lid_again() -> Res {
+    let lid = fs::read_to_string(super::LID).unwrap_or_default();
+    let other = ["lock", "ignore"].iter().any(|a| lid.lines().any(|l| l.trim() == format!("HandleLidSwitch={a}")));
+    if other { Ok(()) } else { super::lid("suspend") }
 }
 
 fn create(place: &Place, size: u64) -> Res {

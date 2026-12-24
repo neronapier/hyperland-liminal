@@ -27,6 +27,7 @@ AppButton {
     }
 
     property bool active: root.appEntry.toplevels.some(t => t.activated)
+    readonly property bool always: NvidiaCard.always(root.desktopEntry?.id ?? "")
     property bool hasWindows: appEntry.toplevels.length > 0
 
     signal hoverPreviewRequested()
@@ -118,6 +119,16 @@ AppButton {
                     }
                 }
             },
+            ...(NvidiaCard.available && root.desktopEntry && !root.always ? [{
+                iconName: "flash-on",
+                text: Translation.tr("Open with the NVIDIA card"),
+                action: () => NvidiaCard.open(root.desktopEntry.id)
+            }] : []),
+            ...(NvidiaCard.available && root.desktopEntry ? [{
+                iconName: root.always ? "flash-off" : "flash-on",
+                text: root.always ? Translation.tr("Stop always using the NVIDIA card") : Translation.tr("Always use the NVIDIA card"),
+                action: () => NvidiaCard.set(root.desktopEntry.id, !root.always)
+            }] : []),
             {
                 iconName: root.appEntry.pinned ? "pin-off" : "pin",
                 text: root.appEntry.pinned ? Translation.tr("Unpin from taskbar") : Translation.tr("Pin to taskbar"),
