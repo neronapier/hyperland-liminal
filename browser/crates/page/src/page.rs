@@ -189,6 +189,7 @@ impl Page {
                     r.scrolled(node);
                 }
                 r.frame_callbacks();
+                r.layout_changed();
             }
             r.w.sync_frames();
             for n in r.w.frames_done() {

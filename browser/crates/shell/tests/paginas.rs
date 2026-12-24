@@ -107,6 +107,31 @@ fn containers_and_shadow_trees_have_their_styles() {
     assert!(height("fuera") < 30.0);
 }
 
+/// With the mouse still, a change of the page also takes it out of what it was over.
+#[test]
+fn the_page_moves_under_the_mouse() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/paginas");
+    let at = serve(folder.canonicalize().unwrap(), 0);
+    let url = format!("http://{at}/raton.html").parse().unwrap();
+    let o = Options {
+        whole: false,
+        width: 400,
+        height: 600,
+        ..Options::default()
+    };
+    let (mut s, _) = capture(service(), Fonts::system(), url, &o).unwrap();
+    s.send(ToPage::Input {
+        input: Input::Move {
+            x: 20.0,
+            y: 20.0,
+            mods: Mods::default(),
+        },
+    });
+    s.settle(std::time::Duration::from_millis(200));
+    let w = s.page.world().unwrap().clone();
+    assert_eq!(w.state.borrow().title, "entra-sale");
+}
+
 /// What is pressed, written and scrolled over an `<iframe>` is for the page inside.
 #[test]
 fn a_frame_is_used_like_a_page() {
