@@ -136,6 +136,10 @@ impl Cx {
         }
         self.get(o, k).map(Some)
     }
+    /// How many items a method goes over: those of a typed array do not ask for `length`.
+    fn count(&mut self, a: &Args, o: Object) -> JsResult<u64> {
+        if a.typed { Ok(self.typed_len(o).unwrap_or(0) as u64) } else { self.length_of(o) }
+    }
     fn put_item(&mut self, o: Object, i: u64, v: Value) -> JsResult<()> {
         let k = self.index_key(i);
         self.set(o, k, v)
@@ -528,9 +532,9 @@ fn fill(cx: &mut Cx, a: &Args) -> JsResult {
     }
     Ok(o.into())
 }
-fn find(cx: &mut Cx, a: &Args, back: bool, index: bool) -> JsResult {
+pub(super) fn find(cx: &mut Cx, a: &Args, back: bool, index: bool) -> JsResult {
     let o = this(cx, a)?;
-    let n = cx.length_of(o)?;
+    let n = cx.count(a, o)?;
     cx.need_function(a.get(0))?;
     for i in 0..n {
         cx.poll()?;
@@ -547,9 +551,9 @@ fn find(cx: &mut Cx, a: &Args, back: bool, index: bool) -> JsResult {
     }
     Ok(if index { Value::int(-1) } else { Value::UNDEFINED })
 }
-fn index_of(cx: &mut Cx, a: &Args) -> JsResult {
+pub(super) fn index_of(cx: &mut Cx, a: &Args) -> JsResult {
     let o = this(cx, a)?;
-    let n = cx.length_of(o)?;
+    let n = cx.count(a, o)?;
     if n == 0 {
         return Ok(Value::int(-1));
     }
@@ -564,9 +568,9 @@ fn index_of(cx: &mut Cx, a: &Args) -> JsResult {
     }
     Ok(Value::int(-1))
 }
-fn last_index_of(cx: &mut Cx, a: &Args) -> JsResult {
+pub(super) fn last_index_of(cx: &mut Cx, a: &Args) -> JsResult {
     let o = this(cx, a)?;
-    let n = cx.length_of(o)?;
+    let n = cx.count(a, o)?;
     if n == 0 {
         return Ok(Value::int(-1));
     }
@@ -585,9 +589,9 @@ fn last_index_of(cx: &mut Cx, a: &Args) -> JsResult {
     }
     Ok(Value::int(-1))
 }
-fn includes(cx: &mut Cx, a: &Args) -> JsResult {
+pub(super) fn includes(cx: &mut Cx, a: &Args) -> JsResult {
     let o = this(cx, a)?;
-    let n = cx.length_of(o)?;
+    let n = cx.count(a, o)?;
     if n == 0 {
         return Ok(Value::FALSE);
     }
@@ -868,7 +872,7 @@ fn splice(cx: &mut Cx, a: &Args) -> JsResult {
     cx.put_length(o, after)?;
     Ok(r.into())
 }
-fn join(cx: &mut Cx, o: Object, n: u64, sep: Text, locale: bool) -> JsResult {
+pub(super) fn join(cx: &mut Cx, o: Object, n: u64, sep: Text, locale: bool) -> JsResult {
     // An array inside itself gives an empty text instead of never ending.
     if cx.joining.contains(&o) {
         return Ok(atom::empty.into());
@@ -916,7 +920,7 @@ fn to_string(cx: &mut Cx, a: &Args) -> JsResult {
     cx.call(f.into(), o.into(), &[])
 }
 /// Calls the function of the arguments with each existing item.
-fn each(
+pub(super) fn each(
     cx: &mut Cx,
     a: &Args,
     o: Object,
@@ -926,7 +930,8 @@ fn each(
     for i in 0..n {
         cx.poll()?;
         let top = cx.tmp.len();
-        if let Some(v) = cx.item_if(o, i)? {
+        let v = cx.item_if(o, i)?.or(a.typed.then_some(Value::UNDEFINED));
+        if let Some(v) = v {
             cx.root(v);
             let r = cx.call(a.get(0), a.get(1), &[v, Value::number(i as f64), o.into()])?;
             if !f(cx, i, v, r)? {
@@ -939,11 +944,11 @@ fn each(
 }
 fn start(cx: &mut Cx, a: &Args) -> JsResult<(Object, u64)> {
     let o = this(cx, a)?;
-    let n = cx.length_of(o)?;
+    let n = cx.count(a, o)?;
     cx.need_function(a.get(0))?;
     Ok((o, n))
 }
-fn for_each(cx: &mut Cx, a: &Args) -> JsResult {
+pub(super) fn for_each(cx: &mut Cx, a: &Args) -> JsResult {
     let (o, n) = start(cx, a)?;
     each(cx, a, o, n, &mut |_, _, _, _| Ok(true))?;
     Ok(Value::UNDEFINED)
@@ -972,7 +977,7 @@ fn filter(cx: &mut Cx, a: &Args) -> JsResult {
     })?;
     Ok(r.into())
 }
-fn every(cx: &mut Cx, a: &Args) -> JsResult {
+pub(super) fn every(cx: &mut Cx, a: &Args) -> JsResult {
     let (o, n) = start(cx, a)?;
     let mut all = true;
     each(cx, a, o, n, &mut |cx, _, _, r| {
@@ -981,7 +986,7 @@ fn every(cx: &mut Cx, a: &Args) -> JsResult {
     })?;
     Ok(all.into())
 }
-fn some(cx: &mut Cx, a: &Args) -> JsResult {
+pub(super) fn some(cx: &mut Cx, a: &Args) -> JsResult {
     let (o, n) = start(cx, a)?;
     let mut any = false;
     each(cx, a, o, n, &mut |cx, _, _, r| {
@@ -990,7 +995,7 @@ fn some(cx: &mut Cx, a: &Args) -> JsResult {
     })?;
     Ok(any.into())
 }
-fn reduce(cx: &mut Cx, a: &Args, back: bool) -> JsResult {
+pub(super) fn reduce(cx: &mut Cx, a: &Args, back: bool) -> JsResult {
     let (o, n) = start(cx, a)?;
     let mut acc = (a.len() > 1).then(|| a.get(1));
     // Only the last result has to stay alive.
@@ -998,7 +1003,7 @@ fn reduce(cx: &mut Cx, a: &Args, back: bool) -> JsResult {
     for i in 0..n {
         cx.poll()?;
         let i = if back { n - 1 - i } else { i };
-        let Some(v) = cx.item_if(o, i)? else { continue };
+        let Some(v) = cx.item_if(o, i)?.or(a.typed.then_some(Value::UNDEFINED)) else { continue };
         let r = match acc {
             None => v,
             Some(acc) => {

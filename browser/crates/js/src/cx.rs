@@ -86,6 +86,8 @@ pub struct Args {
     pub(crate) few: [Value; 4],
     pub(crate) len: u32,
     pub(crate) many: Vec<Value>,
+    /// A method of typed arrays is using the one of arrays.
+    pub(crate) typed: bool,
 }
 impl Args {
     pub(crate) fn new(callee: Object, this: Value, args: &[Value], new_target: Value) -> Args {
@@ -103,6 +105,7 @@ impl Args {
             few,
             len: args.len() as u32,
             many,
+            typed: false,
         }
     }
     /// The argument at `i`, or undefined.

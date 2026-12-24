@@ -1,6 +1,7 @@
 //! The standard library.
 mod array;
 mod base;
+mod buffer;
 mod collections;
 pub mod date;
 mod error;
@@ -13,6 +14,7 @@ mod reflect;
 mod regexp;
 mod string;
 pub mod typed;
+mod views;
 
 use crate::atoms::{atom, sym};
 use crate::cx::*;
@@ -74,6 +76,7 @@ impl Cx {
         self.init_regexp();
         self.init_collections();
         self.init_promise();
+        self.init_buffer();
         self.init_typed();
         self.init_reflect();
         self.init_json();
