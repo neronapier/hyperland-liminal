@@ -1,0 +1,474 @@
+//! Connections: names, TCP, TLS, and those left open to be used again.
+use crate::{Cancel, CertificateProblem, Error, Result, Security, x509};
+use rustls::{CertificateError, ClientConfig, ClientConnection, RootCertStore, pki_types::ServerName};
+use std::{
+    collections::HashMap,
+    io::{self, Read, Write},
+    net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs},
+    sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc},
+    thread,
+    time::{Duration, Instant},
+};
+
+const CONNECT: Duration = Duration::from_secs(20);
+/// Before trying the next address of the same name, without giving up on the first (RFC 8305).
+const STAGGER: Duration = Duration::from_millis(250);
+const TICK: Duration = Duration::from_millis(100);
+const KEEP: Duration = Duration::from_secs(55);
+const PER_HOST: usize = 6;
+
+/// A poisoned lock only says that another thread failed: what it kept is still whole.
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(crate) fn wrap(e: Error) -> io::Error {
+    io::Error::other(e)
+}
+
+pub(crate) fn unwrap(e: &io::Error) -> Error {
+    if let Some(e) = e.get_ref().and_then(|e| e.downcast_ref::<Error>()) {
+        return e.clone();
+    }
+    if let Some(e) = e.get_ref().and_then(|e| e.downcast_ref::<rustls::Error>()) {
+        return tls_error(e);
+    }
+    match e.kind() {
+        io::ErrorKind::ConnectionRefused => Error::Refused,
+        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => Error::Timeout,
+        io::ErrorKind::NetworkUnreachable
+        | io::ErrorKind::HostUnreachable
+        | io::ErrorKind::NetworkDown => Error::Offline,
+        io::ErrorKind::InvalidData | io::ErrorKind::InvalidInput => Error::Protocol,
+        _ => Error::ConnectionLost,
+    }
+}
+
+fn tls_error(e: &rustls::Error) -> Error {
+    use CertificateProblem as P;
+    let rustls::Error::InvalidCertificate(c) = e else {
+        return Error::Tls;
+    };
+    Error::Certificate(match c {
+        CertificateError::Expired | CertificateError::ExpiredContext { .. } => P::Expired,
+        CertificateError::NotValidYet | CertificateError::NotValidYetContext { .. } => P::NotYetValid,
+        CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. } => {
+            P::WrongName
+        }
+        CertificateError::UnknownIssuer => P::UnknownIssuer,
+        CertificateError::Revoked => P::Revoked,
+        _ => P::Other,
+    })
+}
+
+/// How long to wait, and whether someone has said to stop.
+#[derive(Clone, Debug)]
+pub struct Limits {
+    pub cancel: Cancel,
+    /// Without receiving or sending anything.
+    pub idle: Duration,
+    pub deadline: Option<Instant>,
+}
+
+impl Limits {
+    fn check(&self, since: Instant) -> Result<()> {
+        self.cancel.check()?;
+        if since.elapsed() > self.idle || self.deadline.is_some_and(|d| Instant::now() > d) {
+            return Err(Error::Timeout);
+        }
+        Ok(())
+    }
+}
+
+/// A socket that wakes up now and then to see whether it has to stop.
+#[derive(Debug)]
+pub struct Tcp {
+    pub socket: TcpStream,
+    pub limits: Limits,
+}
+
+impl Tcp {
+    fn retry<T>(&mut self, mut f: impl FnMut(&mut TcpStream) -> io::Result<T>) -> io::Result<T> {
+        let start = Instant::now();
+        loop {
+            self.limits.check(start).map_err(wrap)?;
+            match f(&mut self.socket) {
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::WouldBlock
+                            | io::ErrorKind::TimedOut
+                            | io::ErrorKind::Interrupted
+                    ) => {}
+                r => return r,
+            }
+        }
+    }
+}
+
+impl Read for Tcp {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.retry(|s| s.read(buf))
+    }
+}
+impl Write for Tcp {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.retry(|s| s.write(buf))
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub enum Stream {
+    Plain(Tcp),
+    Tls(Box<rustls::StreamOwned<ClientConnection, Tcp>>),
+}
+
+impl Stream {
+    pub fn set_limits(&mut self, limits: Limits) {
+        match self {
+            Self::Plain(t) => t.limits = limits,
+            Self::Tls(t) => t.sock.limits = limits,
+        }
+    }
+    fn socket(&self) -> &TcpStream {
+        match self {
+            Self::Plain(t) => &t.socket,
+            Self::Tls(t) => &t.sock.socket,
+        }
+    }
+    /// Whether an idle one is still good: the other side has neither closed it nor said anything.
+    fn is_quiet(&self) -> bool {
+        let s = self.socket();
+        let quiet = s.set_nonblocking(true).is_ok()
+            && matches!(s.peek(&mut [0]), Err(e) if e.kind() == io::ErrorKind::WouldBlock);
+        s.set_nonblocking(false).is_ok() && quiet
+    }
+}
+
+impl Read for Stream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Plain(s) => s.read(buf),
+            Self::Tls(s) => s.read(buf),
+        }
+    }
+}
+impl Write for Stream {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Plain(s) => s.write(buf),
+            Self::Tls(s) => s.write(buf),
+        }
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Self::Plain(s) => s.flush(),
+            Self::Tls(s) => s.flush(),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct Key {
+    pub tls: bool,
+    pub host: String,
+    pub port: u16,
+    /// Site of the tab: two sites do not share a connection, that would tell the server that they are one person.
+    pub partition: String,
+}
+
+pub struct Connection {
+    pub stream: io::BufReader<Stream>,
+    pub security: Option<Arc<Security>>,
+    /// It has already served another request, so it may be closed without that being an error.
+    pub reused: bool,
+    /// The other side chose HTTP/2.
+    pub h2: bool,
+}
+
+#[derive(Default)]
+struct Slots {
+    idle: Vec<(Instant, Connection)>,
+    busy: usize,
+}
+
+pub struct Pool {
+    slots: Mutex<HashMap<Key, Slots>>,
+    freed: Condvar,
+    tls: Arc<ClientConfig>,
+    /// For the tests: names that do not exist outside.
+    names: HashMap<String, SocketAddr>,
+}
+
+/// Holds the place of a connection of a host while it is used.
+pub struct Permit {
+    pool: Arc<Pool>,
+    key: Key,
+}
+
+impl Drop for Permit {
+    fn drop(&mut self) {
+        if let Some(s) = lock(&self.pool.slots).get_mut(&self.key) {
+            s.busy = s.busy.saturating_sub(1);
+        }
+        self.pool.freed.notify_all();
+    }
+}
+
+impl Permit {
+    pub fn give_back(self, mut c: Connection) {
+        c.reused = true;
+        // Something already read and not asked for: the other side does not count as we do.
+        if !c.stream.buffer().is_empty() {
+            return;
+        }
+        if let Some(s) = lock(&self.pool.slots).get_mut(&self.key) {
+            s.idle.push((Instant::now(), c));
+        }
+    }
+}
+
+impl Pool {
+    pub fn new(roots: RootCertStore, names: HashMap<String, SocketAddr>) -> Result<Arc<Self>> {
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let mut tls = ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .map_err(|_| Error::Tls)?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        tls.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+        Ok(Arc::new(Self {
+            slots: Mutex::default(),
+            freed: Condvar::new(),
+            tls: Arc::new(tls),
+            names,
+        }))
+    }
+
+    /// Waits for its turn, and takes an open one if there is any.
+    pub fn take(
+        self: &Arc<Self>,
+        key: &Key,
+        limits: &Limits,
+        fresh: bool,
+    ) -> Result<(Permit, Option<Connection>)> {
+        let mut slots = lock(&self.slots);
+        slots.retain(|_, s| {
+            s.idle.retain(|(t, _)| t.elapsed() < KEEP);
+            s.busy > 0 || !s.idle.is_empty()
+        });
+        loop {
+            limits.cancel.check()?;
+            let s = slots.entry(key.clone()).or_default();
+            if s.busy < PER_HOST {
+                s.busy += 1;
+                let mut found = None;
+                while !fresh && found.is_none() {
+                    match s.idle.pop() {
+                        Some((_, c)) if c.stream.get_ref().is_quiet() => found = Some(c),
+                        Some(_) => {}
+                        None => break,
+                    }
+                }
+                let permit = Permit {
+                    pool: self.clone(),
+                    key: key.clone(),
+                };
+                return Ok((permit, found));
+            }
+            slots = self
+                .freed
+                .wait_timeout(slots, TICK)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+    }
+
+    pub fn close_idle(&self) {
+        lock(&self.slots).values_mut().for_each(|s| s.idle.clear());
+    }
+
+    fn addresses(&self, key: &Key, cancel: &Cancel) -> Result<Vec<SocketAddr>> {
+        if let Some(a) = self.names.get(&key.host) {
+            return Ok(vec![*a]);
+        }
+        let bare = key.host.trim_start_matches('[').trim_end_matches(']');
+        if let Ok(ip) = bare.parse::<IpAddr>() {
+            return Ok(vec![SocketAddr::new(ip, key.port)]);
+        }
+        let name = key.host.strip_suffix('.').unwrap_or(&key.host);
+        // Never asked outside: they have to be this computer.
+        if name == "localhost" || name.ends_with(".localhost") {
+            return Ok(vec![
+                SocketAddr::new(IpAddr::from([127, 0, 0, 1]), key.port),
+                SocketAddr::new(IpAddr::from([0, 0, 0, 0, 0, 0, 0, 1]), key.port),
+            ]);
+        }
+        // The library of the system does not know how to stop: it is left behind in its thread.
+        let (send, receive) = mpsc::channel();
+        let target = (key.host.clone(), key.port);
+        thread::Builder::new()
+            .name("nombres".into())
+            .spawn(move || {
+                let r = target.to_socket_addrs().map(Iterator::collect::<Vec<_>>);
+                let _ = send.send(r);
+            })
+            .map_err(|_| Error::Offline)?;
+        let start = Instant::now();
+        let found = loop {
+            cancel.check()?;
+            match receive.recv_timeout(TICK) {
+                Ok(Ok(a)) => break a,
+                Ok(Err(e)) => {
+                    return Err(if is_offline() || e.to_string().contains("Temporary failure") {
+                        Error::Offline
+                    } else {
+                        Error::NameNotFound
+                    });
+                }
+                Err(_) if start.elapsed() > CONNECT => return Err(Error::Timeout),
+                Err(_) => {}
+            }
+        };
+        // One of each family in turns, so that a network with a broken IPv6 is not noticed.
+        let (six, four): (Vec<_>, Vec<_>) = found.into_iter().partition(SocketAddr::is_ipv6);
+        let mut out = vec![];
+        let (mut six, mut four) = (six.into_iter(), four.into_iter());
+        loop {
+            let pair = [six.next(), four.next()];
+            if pair == [None, None] {
+                break;
+            }
+            out.extend(pair.into_iter().flatten());
+        }
+        if out.is_empty() {
+            return Err(Error::NameNotFound);
+        }
+        out.truncate(8);
+        Ok(out)
+    }
+
+    fn connect(&self, key: &Key, cancel: &Cancel) -> Result<TcpStream> {
+        let addresses = self.addresses(key, cancel)?;
+        let (send, receive) = mpsc::channel();
+        let start = Instant::now();
+        let (mut next, mut pending, mut last) = (0, 0, Error::Refused);
+        loop {
+            if next < addresses.len() {
+                let (a, send) = (addresses[next], send.clone());
+                next += 1;
+                pending += 1;
+                thread::Builder::new()
+                    .name("conexion".into())
+                    .spawn(move || {
+                        let _ = send.send(TcpStream::connect_timeout(&a, CONNECT));
+                    })
+                    .map_err(|_| Error::Offline)?;
+            }
+            let wave = Instant::now();
+            loop {
+                cancel.check()?;
+                match receive.recv_timeout(TICK.min(STAGGER)) {
+                    Ok(Ok(s)) => return Ok(s),
+                    Ok(Err(e)) => {
+                        last = unwrap(&e);
+                        pending -= 1;
+                        if next < addresses.len() {
+                            break;
+                        }
+                        if pending == 0 {
+                            return Err(last);
+                        }
+                    }
+                    Err(_) => {}
+                }
+                if start.elapsed() > CONNECT {
+                    return Err(Error::Timeout);
+                }
+                if next < addresses.len() && wave.elapsed() >= STAGGER {
+                    break;
+                }
+            }
+        }
+    }
+
+    pub fn open(&self, key: &Key, limits: &Limits) -> Result<Connection> {
+        let socket = self.connect(key, &limits.cancel)?;
+        let io = |e: io::Error| unwrap(&e);
+        socket.set_nodelay(true).map_err(io)?;
+        socket.set_read_timeout(Some(TICK)).map_err(io)?;
+        socket.set_write_timeout(Some(TICK)).map_err(io)?;
+        let mut tcp = Tcp {
+            socket,
+            limits: limits.clone(),
+        };
+        if !key.tls {
+            return Ok(Connection {
+                stream: io::BufReader::with_capacity(16 * 1024, Stream::Plain(tcp)),
+                security: None,
+                reused: false,
+                h2: false,
+            });
+        }
+        let bare = key.host.trim_start_matches('[').trim_end_matches(']');
+        let bare = bare.strip_suffix('.').unwrap_or(bare);
+        let name = ServerName::try_from(bare.to_string()).map_err(|_| Error::InvalidUrl)?;
+        let mut tls =
+            ClientConnection::new(self.tls.clone(), name).map_err(|e| tls_error(&e))?;
+        while tls.is_handshaking() {
+            tls.complete_io(&mut tcp).map_err(|e| unwrap(&e))?;
+        }
+        let h2 = tls.alpn_protocol() == Some(b"h2");
+        let security = describe(&tls);
+        let stream = Stream::Tls(Box::new(rustls::StreamOwned::new(tls, tcp)));
+        Ok(Connection {
+            stream: io::BufReader::with_capacity(16 * 1024, stream),
+            security: Some(Arc::new(security)),
+            reused: false,
+            h2,
+        })
+    }
+}
+
+fn describe(tls: &ClientConnection) -> Security {
+    let (issuer, valid_from, valid_until) = tls
+        .peer_certificates()
+        .and_then(|c| x509::read(c.first()?))
+        .unwrap_or_default();
+    Security {
+        protocol: match tls.protocol_version() {
+            Some(rustls::ProtocolVersion::TLSv1_3) => "TLS 1.3".into(),
+            Some(rustls::ProtocolVersion::TLSv1_2) => "TLS 1.2".into(),
+            _ => String::new(),
+        },
+        cipher: tls
+            .negotiated_cipher_suite()
+            .and_then(|c| c.suite().as_str())
+            .unwrap_or_default()
+            .into(),
+        issuer,
+        valid_from,
+        valid_until,
+    }
+}
+
+/// Without a way out of this computer. It is only used to explain better why a name was not found.
+fn is_offline() -> bool {
+    let up = |f: &str| {
+        std::fs::read_to_string(f).is_ok_and(|t| {
+            t.lines()
+                .skip(1)
+                .any(|l| l.split_whitespace().nth(1) == Some("00000000"))
+        })
+    };
+    let six = || {
+        std::fs::read_to_string("/proc/net/ipv6_route").is_ok_and(|t| {
+            t.lines()
+                .any(|l| l.starts_with(&"0".repeat(32)) && !l.trim_end().ends_with(" lo"))
+        })
+    };
+    !up("/proc/net/route") && !six()
+}
