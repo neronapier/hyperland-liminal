@@ -8,13 +8,13 @@ use lb_text::Fonts;
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
+    process::Command,
     sync::{
         Mutex,
         atomic::{AtomicUsize, Ordering},
     },
-    time::Duration,
 };
-use support::{Page, differ, save, timed};
+use support::{Page, differ, save};
 
 #[derive(Debug)]
 enum End {
@@ -161,8 +161,58 @@ fn run(t: &Test, root: &Path, fonts: &Fonts, save_to: Option<&Path>) -> End {
     if equal { End::Pass } else { End::Fail(why) }
 }
 
+/// Each test in a process of its own: a page that wants all the memory, or that never ends, only takes itself away.
+fn apart(t: &Test, root: &Path, save_to: Option<&Path>) -> End {
+    if let Some(o) = t.out {
+        return End::Out(o);
+    }
+    let Ok(me) = std::env::current_exe() else {
+        return End::Out("sin ejecutable");
+    };
+    let mut c = Command::new("timeout");
+    c.args(["-k", "1", "10", "prlimit", "--as=1500000000", "--"])
+        .arg(me)
+        .arg("--una")
+        .args([root, &t.path]);
+    if let Some(s) = save_to {
+        c.arg(s);
+    }
+    let Ok(o) = c.output() else {
+        return End::Out("sin timeout o prlimit");
+    };
+    let said = String::from_utf8_lossy(&o.stdout);
+    match said.trim().split_once(' ') {
+        Some(("PASA", _)) => End::Pass,
+        Some(("FALLA", why)) => End::Fail(why.into()),
+        Some(("FUERA", _)) => End::Out("sin referencia o ilegible"),
+        _ if o.status.code() == Some(124) => End::Fail("TIEMPO".into()),
+        _ => {
+            let e = String::from_utf8_lossy(&o.stderr);
+            let line = e.lines().find(|l| l.contains("panicked")).unwrap_or("muere");
+            End::Fail(format!("PÁNICO {line}"))
+        }
+    }
+}
+
+fn alone(mut args: impl Iterator<Item = String>) {
+    let (Some(root), Some(path)) = (args.next(), args.next()) else {
+        return;
+    };
+    let (root, path) = (Path::new(&root), Path::new(&path));
+    let save_to = args.next().map(PathBuf::from);
+    let Some(t) = read(root, path) else { return };
+    match run(&t, root, &support::test_fonts(), save_to.as_deref()) {
+        End::Pass => println!("PASA ."),
+        End::Fail(why) => println!("FALLA {why}"),
+        End::Out(why) => println!("FUERA {why}"),
+    }
+}
+
 fn main() {
     let mut args = std::env::args().skip(1).peekable();
+    if args.next_if(|a| a == "--una").is_some() {
+        return alone(args);
+    }
     let Some(root) = args.next().map(PathBuf::from) else {
         eprintln!("reftests <wpt> [--fallos carpeta] carpetas…");
         return;
@@ -172,7 +222,6 @@ fn main() {
         args.next();
         save_to = args.next().map(PathBuf::from);
     }
-    let fonts = support::test_fonts();
     let mut all = (0, 0, 0);
     println!("{:<44} {:>6} {:>6} {:>7} {:>6}", "carpeta", "pasan", "de", "%", "fuera");
     for folder in args {
@@ -194,20 +243,13 @@ fn main() {
         let tests: Vec<Test> = files.iter().filter_map(|f| read(&root, f)).collect();
         let next = AtomicUsize::new(0);
         let ends: Mutex<BTreeMap<usize, End>> = Mutex::default();
-        let workers = std::env::var("HILOS").ok().and_then(|v| v.parse().ok()).unwrap_or(6);
         std::thread::scope(|s| {
-            for _ in 0..workers {
+            for _ in 0..4 {
                 s.spawn(|| {
-                    while let Some(t) = tests.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        let n = tests.iter().position(|o| std::ptr::eq(o, t)).unwrap_or(0);
-                        let work = || run(t, &root, &fonts, save_to.as_deref());
-                        let (end, time) = timed(|| {
-                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
-                                .unwrap_or_else(|_| End::Fail("PÁNICO".into()))
-                        });
-                        if time > Duration::from_secs(5) {
-                            eprintln!("LENTA {time:?} {}", t.path.display());
-                        }
+                    loop {
+                        let n = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(t) = tests.get(n) else { break };
+                        let end = apart(t, &root, save_to.as_deref());
                         if let Ok(mut e) = ends.lock() {
                             e.insert(n, end);
                         }
