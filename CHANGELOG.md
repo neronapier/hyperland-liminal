@@ -218,6 +218,10 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - El instalador puede activar el arranque seguro sin depender de Microsoft: con la placa en «Setup Mode», crea las claves del equipo, firma Liminal OS y las guarda en la placa. Si algo falla, el sistema queda instalado y arranca con Secure Boot desactivado.
 - Al reparar un sistema firmado desde el USB, los núcleos rehechos se firman, y una placa que guarda solo parte de las claves ya no se da por buena.
 - Con GRUB y el disco cifrado, tardar más de minuto y medio en escribir la contraseña ya no deja el arranque en modo de emergencia.
+- En Liminal Browser se puede escribir con formato en editores de correo, foros y notas: negrita, listas, enlaces, deshacer y pegar sin restos de otra web.
+- Liminal Browser tiene controles propios para fechas, horas, colores y deslizadores, con ratón y con teclado.
+- Las animaciones que las webs hacen con programas se ven en Liminal Browser.
+- Más webs se ven completas en Liminal Browser: hojas de estilo adelantadas, iconos guardados aparte, foros Discourse y tablas con cabeceras fijas.
 
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 
