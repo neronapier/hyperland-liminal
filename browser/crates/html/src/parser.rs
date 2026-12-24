@@ -277,7 +277,7 @@ impl Parser {
         match std::str::from_utf8(&self.raw) {
             Ok(_) => UTF_8,
             // Cut in the middle of a character.
-            Err(e) if e.error_len().is_none() => UTF_8,
+            Err(e) if e.error_len().is_none() && !self.ended => UTF_8,
             Err(_) => WINDOWS_1252,
         }
     }

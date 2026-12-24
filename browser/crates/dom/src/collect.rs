@@ -62,10 +62,13 @@ impl Document {
                 pending.extend(self.element(n).and_then(|e| e.template));
                 pending.extend(self.shadow(n).map(|s| s.root));
                 freed += usize::from(self.free_place(n.place.get()));
+                self.hosts.remove(&n);
+                self.shadows.remove(&n);
+                self.forms.remove(&n);
+                self.started.remove(&n);
             }
         }
         // The index of ids drops the dead by itself when they turn up.
-        self.forget_dead();
         freed
     }
 

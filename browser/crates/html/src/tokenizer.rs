@@ -18,6 +18,7 @@ pub(crate) struct Tag {
 impl Tag {
     /// In a list of the exact size: one that grows keeps room for four, and most tags have one or two. The tag keeps
     /// its own for the next one.
+    #[allow(clippy::drain_collect)] // It is what makes the size exact.
     pub(crate) fn take_attributes(&mut self) -> Vec<Attribute> {
         self.attributes.drain(..).collect()
     }

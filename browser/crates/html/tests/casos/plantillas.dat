@@ -1,0 +1,56 @@
+#data
+<template><tr><td>1</template><div><?marker name="m"?></div><template for=m><b>2</b></template>3
+#errors
+#document
+| <html>
+|   <head>
+|     <template>
+|       content
+|         <tr>
+|           <td>
+|             "1"
+|   <body>
+|     <div>
+|       <b>
+|         "2"
+|     "3"
+
+#data
+<ul><?start name=l><li>viejo<?end></ul><template for=l><li>nuevo</template><template for=no>x</template>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <ul>
+|       <li>
+|         "nuevo"
+|     <template>
+|       for="no"
+|       content
+|         "x"
+
+#data
+<svg><g><?marker name=m></g></svg><template for=m><path/><lineargradient/></template>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg g>
+|         <svg path>
+|         <svg linearGradient>
+
+#data
+<ul><?start name=l><li>viejo</li><?end><li>queda</ul><template for=l><li>nuevo</template>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <ul>
+|       <li>
+|         "nuevo"
+|       <li>
+|         "queda"

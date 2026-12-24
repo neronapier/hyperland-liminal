@@ -1,0 +1,47 @@
+#data
+<table>a<tr>b<td>c</table>d
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     "ab"
+|     <table>
+|       <tbody>
+|         <tr>
+|           <td>
+|             "c"
+|     "d"
+
+#data
+<table><tr> <b>x</b> <td>1<table><td>2</table>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|       "x"
+|     <table>
+|       <tbody>
+|         <tr>
+|           "  "
+|           <td>
+|             "1"
+|             <table>
+|               <tbody>
+|                 <tr>
+|                   <td>
+|                     "2"
+
+#data
+<td>1<td>2<tr>3
+#errors
+#document-fragment
+tr
+#document
+| <td>
+|   "1"
+| <td>
+|   "2"
+| "3"
