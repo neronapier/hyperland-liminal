@@ -243,6 +243,7 @@ impl Cx {
         let c =
             crate::compiler::compile(self, f).map_err(|e| self.syntax_throw(&e, &f.ast.source))?;
         self.heap.bytes += c.size();
+        self.note_code(&c);
         Ok(f.code.get_or_init(|| c).clone())
     }
     pub(crate) fn syntax_throw(
@@ -3017,6 +3018,7 @@ impl Cx {
         self.put_raw(o, PropKey::Str(atom::raw), r.into(), 0);
         self.freeze(o);
         seen.set(Some(o));
+        self.note(o.into());
         o
     }
     /// Freezes an ordinary object made here.

@@ -22,6 +22,7 @@ mod compiler;
 mod convert;
 mod coroutine;
 mod cx;
+mod gc;
 mod heap;
 mod kinds;
 mod lexer;
