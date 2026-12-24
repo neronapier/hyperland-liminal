@@ -37,13 +37,17 @@ makedepends=(cli11
              wayland-protocols)
 _archive="$pkgname-$pkgver"
 # closed-window-capture: cerrar una ventana mientras la vista general la enseña cerraba toda la interfaz.
+# new-program-icons: un programa recién instalado salía sin icono hasta reiniciar la sesión.
 source=("$_archive.tar.gz::$url/archive/v$pkgver.tar.gz"
-        closed-window-capture.patch)
+        closed-window-capture.patch
+        new-program-icons.patch)
 sha256sums=('f14115a73c9fff6aa6399f924b632e88c3ce2cead2657f814a7825341f35baad'
-            'd381c84dad56c93ebd403156a53b9e49e771572ae484b4c55b4a38c4e438511a')
+            'd381c84dad56c93ebd403156a53b9e49e771572ae484b4c55b4a38c4e438511a'
+            'f6ae54bd518718cbaf4530d1038953f244cd1531fdeddbbdb7e2630d0bc325b7')
 
 prepare() {
 	patch -d "$pkgname" -Np1 -i ../closed-window-capture.patch
+	patch -d "$pkgname" -Np1 -i ../new-program-icons.patch
 	# Tal como viene, jemalloc no devuelve lo que se libera al cerrar los paneles, y la interfaz ocupa más cada hora de uso.
 	cat >> "$pkgname/src/main.cpp" <<-'FIN'
 

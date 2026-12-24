@@ -1,0 +1,31 @@
+--- a/src/core/desktopentry.cpp
++++ b/src/core/desktopentry.cpp
+@@ -7,6 +7,7 @@
+ #include <qdir.h>
+ #include <qfile.h>
+ #include <qfileinfo.h>
++#include <qicon.h>
+ #include <qlogging.h>
+ #include <qloggingcategory.h>
+ #include <qnamespace.h>
+@@ -17,6 +18,7 @@
+ #include <qscopeguard.h>
+ #include <qtenvironmentvariables.h>
+ #include <qthreadpool.h>
++#include <qtimer.h>
+ #include <qtmetamacros.h>
+ #include <ranges>
+ 
+@@ -581,6 +583,12 @@
+ 	for (auto* entry: this->desktopEntries.values())
+ 		if (!entry->bNoDisplay) newApplications.append(entry);
+ 
++	// Qt reads the folders of the icon theme once: without this, a program installed later has no icon
++	// until the interface starts again. Its icon may be written after its entry, so it is done twice.
++	auto refreshIcons = [] { QIcon::setThemeSearchPaths(QIcon::themeSearchPaths()); };
++	refreshIcons();
++	QTimer::singleShot(5000, this, refreshIcons);
++
+ 	this->mApplications.diffUpdate(newApplications);
+ 
+ 	emit this->applicationsChanged();
