@@ -43,7 +43,8 @@ RowLayout {
         }
         StyledText {
             Layout.fillWidth: true
-            Layout.preferredHeight: 42
+            // Two lines, so that the preview does not move; below there is something else when Secure Boot can be chosen.
+            Layout.preferredHeight: ["off", "setup"].includes(Setup.info?.secureBoot) ? -1 : 42
             text: root.current.text
             color: Appearance.colors.colOnSurfaceVariant
             wrapMode: Text.Wrap

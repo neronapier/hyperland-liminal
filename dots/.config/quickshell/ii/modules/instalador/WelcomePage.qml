@@ -116,7 +116,7 @@ ColumnLayout {
                     }
                     StyledText {
                         Layout.fillWidth: true
-                        text: Translation.tr("Liminal OS will not start like that. Restart, enter the settings of the board (usually with Del or F2), look for «Secure Boot» and choose: «Setup Mode», and this installer will save the keys of this computer, or turn it off. If Windows uses BitLocker, save its recovery key first.")
+                        text: Translation.tr("Liminal OS will not start like that. In the settings of the board (usually Del or F2 when turning on), turn Secure Boot off, or put it in «Setup Mode» and start the USB again: the installer will save the keys of this computer. If Windows uses BitLocker, save its recovery key first.")
                         color: Appearance.colors.colOnTertiaryContainer
                         font.pixelSize: Appearance.font.pixelSize.smallie
                         lineHeight: 1.1
