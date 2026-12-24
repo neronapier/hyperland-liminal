@@ -26,6 +26,7 @@ prueba('listas y tablas enteras', async () => {
 });
 prueba('los colores de la página, y nada suyo', async () => {
   igual(await copia('a <span class="rojo">b</span><span>c</span><script>d<\/script><i class="no">e</i><mi-cosa>f</mi-cosa>'), 'a <span style="color: rgb(255, 0, 0)">b</span>cf');
+  igual(await copia('x <a style="background: #000; color: #fff">y</a>'), 'x <a style="color: rgb(255, 255, 255); background-color: rgb(0, 0, 0)">y</a>');
   igual(await copia('<a href="javascript:alert(1)">x</a><img src="data:,1" onerror="1" alt="y">'), '<a>x</a><img alt="y">');
 });
 prueba('lo que no se deja elegir', async () => {
@@ -35,6 +36,11 @@ prueba('lo que no se deja elegir', async () => {
 prueba('lo que pone la página', async () => {
   const pon = x => { x.preventDefault(); x.clipboardData.setData('text/html', '<b>suyo</b>'); x.clipboardData.setData('text/plain', 'suyo'); };
   document.addEventListener('copy', pon); igual(await copia('hola'), '<b>suyo</b>'); document.removeEventListener('copy', pon);
+});
+prueba('un clic en lo vacío quita lo elegido', async () => {
+  e.innerHTML = '<p>uno</p>'; sel.selectAllChildren(e); igual(sel.isCollapsed, false);
+  igual(document.elementFromPoint(300, innerHeight - 5), document.documentElement); igual(document.elementFromPoint(300, innerHeight + 5), null);
+  await mano(`baja 300 ${innerHeight - 5}|sube 300 ${innerHeight - 5}`); igual(sel.isCollapsed, true);
 });
 prueba('mucho', async () => {
   const antes = performance.now(); const h = await copia('<p>uno <b>dos</b> <i>tres</i></p>'.repeat(5000));

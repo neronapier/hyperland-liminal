@@ -179,6 +179,13 @@ impl State {
                     mine[k].clone_from(&around[k]);
                 }
             }
+            // On a color of its own, a letter needs its own too.
+            let painted = style
+                .and_then(|s| s.property(OWN[0].0))
+                .is_some_and(|v| v != OWN[0].1);
+            if painted && n != top && !css.starts_with("color") {
+                css.insert_str(0, &format!("color: {}; ", mine[0]));
+            }
             for (p, none) in OWN {
                 if let Some(v) = style.and_then(|s| s.property(p))
                     && v != none
