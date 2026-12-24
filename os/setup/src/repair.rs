@@ -8,6 +8,7 @@ mod check;
 use crate::{
     Res,
     boot::{self, Menu},
+    data,
     disks::{self, Disk, ESP_TYPE, MIB, Part, ROOTS},
     install, luks,
     partition::{self, ROOT, Volume, WORK, uuid},
@@ -677,6 +678,8 @@ fn enter(o: &Open) -> Res {
     for p in ["run", "tmp"] {
         cmd("mount", &["--mkdir", "-t", "tmpfs", "-o", "nosuid,nodev,mode=755", "tmpfs", &to(p)])?;
     }
+    // Without it, `lsblk` does not say which is the EFI partition, and sbctl refuses to sign.
+    cmd("mount", &["--mkdir", "--bind", "/run/udev", &to("run/udev")])?;
     // The menus of the copies are written with the options of what has started, which here is the USB.
     let options = check::options(o, &check::loader()).map_or_else(|| o.options(), Ok)?;
     let file = to("run/liminal/cmdline");
@@ -790,8 +793,8 @@ fn no_files(names: &str) -> String {
     )
 }
 
-/// A package in the version that the system has: the one that was downloaded then or, if it is not there, that of the archive
-/// of Arch, which keeps them all.
+/// A package in the version that the system has: the one that was downloaded then or, if it is not there, that of our
+/// servers or that of the archive of Arch, which keeps them all.
 fn package(name: &str) -> Res<PathBuf> {
     let (db, keys, cache) = (at("var/lib/pacman"), at("etc/pacman.d/gnupg"), at("var/cache/pacman/pkg"));
     let (db, keys, folder) = (db.to_string_lossy(), keys.to_string_lossy(), cache.to_string_lossy());
@@ -806,15 +809,29 @@ fn package(name: &str) -> Res<PathBuf> {
         return Ok(f);
     }
     let first = name.chars().next().unwrap_or_default();
-    let urls = ["x86_64", "any"]
-        .map(|arch| format!("https://archive.archlinux.org/packages/{first}/{name}/{name}-{version}-{arch}.pkg.tar.zst"));
+    let mut places = servers(&text(data::OWN_SERVERS.trim_start_matches('/')));
+    places.push(format!("https://archive.archlinux.org/packages/{first}/{name}"));
+    let urls = places.iter().flat_map(|p| ["x86_64", "any"].map(|arch| format!("{p}/{name}-{version}-{arch}.pkg.tar.zst")));
     // The signature is checked with the keys of the system; it is only downloaded.
-    let get = |url: &String| {
-        let args = ["-r", ROOT, "-b", &db, "--gpgdir", &keys, "--cachedir", &folder, "--noconfirm", "-Uw", url];
+    let get = |url: String| {
+        let args = ["-r", ROOT, "-b", &db, "--gpgdir", &keys, "--cachedir", &folder, "--noconfirm", "-Uw", &url];
         Job::new("pacman", &args).limit(Duration::from_secs(900)).run()
     };
-    get(&urls[0]).or_else(|_| get(&urls[1]))?;
-    find().ok_or_else(|| name.to_owned())
+    let mut last = Err(name.to_owned());
+    for url in urls {
+        last = get(url);
+        if let Some(f) = find() {
+            return Ok(f);
+        }
+        sys::check_cancel()?;
+    }
+    last.and(Err(name.to_owned()))
+}
+
+/// `Server = https://example.org/$arch`
+fn servers(list: &str) -> Vec<String> {
+    let all = list.lines().filter_map(|l| l.trim().strip_prefix("Server")?.trim_start().strip_prefix('='));
+    all.map(|s| s.trim().trim_end_matches('/').replace("$arch", "x86_64").replace("$repo", "liminal")).collect()
 }
 
 /// `bash-5.3.20-1-x86_64.pkg.tar.zst`
@@ -989,6 +1006,13 @@ mod tests {
         assert!(new.contains("\nUUID=F-2 /boot vfat umask=0077 0 2\n") && new.contains("ext4 defaults,nofail 0 2\n"), "{new}");
         assert!(new.contains("UUID=A / btrfs noatime,subvol=/@ 0 0\n") && new.ends_with("UUID=D none swap nofail\n"), "{new}");
         assert!(new.contains("/mnt/mis\\040datos"));
+    }
+
+    #[test]
+    fn own_servers() {
+        let all =
+            servers("# Server = https://no.example\nServer = https://a.example/$repo/$arch/\n\n  Server=https://b.example\n");
+        assert_eq!(all, ["https://a.example/liminal/x86_64", "https://b.example"]);
     }
 
     #[test]
