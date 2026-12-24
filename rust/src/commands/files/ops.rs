@@ -201,7 +201,7 @@ impl Drop for Temp {
     }
 }
 
-fn remove_quietly(p: &Path) {
+pub(super) fn remove_quietly(p: &Path) {
     let Ok(m) = fs::symlink_metadata(p) else { return };
     if m.is_dir() {
         let _ = fs::set_permissions(p, fs::Permissions::from_mode(0o700));
@@ -261,11 +261,7 @@ impl<'a> Job<'a> {
 
     /// Before trying again: the servers that were lost are connected again.
     fn revive(&mut self) -> Result<(), String> {
-        self.servers.iter().try_for_each(|s| network::revive(s))?;
-        if !self.servers.is_empty() {
-            remote::clean(remove_quietly);
-        }
-        Ok(())
+        self.servers.iter().try_for_each(|s| network::revive(s))
     }
 
     fn tell(&mut self, now: bool) {

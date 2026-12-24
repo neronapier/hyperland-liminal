@@ -161,8 +161,6 @@ pub struct Login {
     pub user: String,
     pub domain: String,
     pub password: String,
-    /// Keep the password in the keyring for the next time; if not, only until the session ends.
-    pub save: bool,
     asked: Asked,
 }
 
@@ -186,8 +184,10 @@ impl Login {
             asked.1 = Some(if self.password.is_empty() { Trouble::Password } else { Trouble::Wrong });
             return (true, true, String::new(), String::new(), String::new(), false, 0);
         }
-        let save = if self.save { 2 } else { 1 };
-        (true, false, self.password.clone(), or(&self.user, user), or(&self.domain, domain), anonymous, save)
+        // The keyring has it until the session ends, to connect again if it is cut. To keep it for longer, the keyring
+        // may have to ask something, and here everybody would be waiting for the answer.
+        const SESSION: u32 = 1;
+        (true, false, self.password.clone(), or(&self.user, user), or(&self.domain, domain), anonymous, SESSION)
     }
 
     /// The only question there may be is whether to trust an unknown server, and that is never answered here:

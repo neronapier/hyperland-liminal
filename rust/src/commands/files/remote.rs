@@ -79,6 +79,10 @@ pub fn why(p: &Path, e: &io::Error) -> String {
             format!("«{}» no responde", host_of(&mount.to_string_lossy()))
         }
         Some(libc::EACCES | libc::EPERM) if !phone => "el servidor no te da permiso".into(),
+        Some(libc::EINVAL | libc::EILSEQ) => {
+            let who = if phone { "el móvil" } else { "el servidor" };
+            format!("{who} no admite ese nombre")
+        }
         Some(libc::EOPNOTSUPP | libc::EXDEV) if phone => "el móvil no lo permite".into(),
         Some(libc::EOPNOTSUPP) => "el servidor no lo permite".into(),
         _ => disk::why(e),
@@ -260,12 +264,30 @@ pub fn leave(p: &Path) {
     }
 }
 
-/// When a server comes back, takes out of it what was left there.
-pub fn clean(remove: impl Fn(&Path)) {
+/// When a server comes back, takes out of it what was left there. The server keeps those files open until it realises
+/// that whoever was writing them has gone, so it may take several tries.
+pub fn clean(remove: impl Fn(&Path) + Send + 'static) {
+    std::thread::spawn(move || {
+        for wait in [0, 2, 10, 30, 90] {
+            std::thread::sleep(Duration::from_secs(wait));
+            clean_now(&remove);
+            if LEFT.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
+                break;
+            }
+        }
+    });
+}
+
+fn clean_now(remove: impl Fn(&Path)) {
     let list = std::mem::take(&mut *LEFT.lock().unwrap_or_else(|e| e.into_inner()));
     let now = present();
     for p in list {
-        if mount_name(&p).is_some_and(|m| now.contains(&m)) { remove(&p) } else { leave(&p) }
+        if mount_name(&p).is_some_and(|m| now.contains(&m)) {
+            remove(&p);
+        }
+        if !std::fs::symlink_metadata(&p).is_err_and(|e| e.kind() == io::ErrorKind::NotFound && !is_lost(&p)) {
+            leave(&p);
+        }
     }
 }
 

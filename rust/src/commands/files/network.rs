@@ -208,13 +208,13 @@ pub fn list(mounts: &[gvfs::Mount]) -> Vec<Value> {
     let others = mounts.iter().filter(|m| m.kind != "mtp" && Server::of(m).is_none());
     out.extend(others.map(|m| {
         let u = uri::of(&m.path);
-        json!({ "id": u, "kind": m.kind, "name": m.name, "host": "", "user": "", "saved": false, "uri": u, "start": uri::of(&m.start) })
+        json!({ "id": u, "kind": m.kind, "name": m.name, "host": "", "user": "", "saved": false, "uri": u, "start": uri::of(&uri::clean(&m.start)) })
     }));
     out
 }
 
 fn start(m: &gvfs::Mount, s: &Server) -> PathBuf {
-    if s.folder.is_empty() { m.start.clone() } else { m.path.join(s.folder.trim_start_matches('/')) }
+    if s.folder.is_empty() { uri::clean(&m.start) } else { m.path.join(s.folder.trim_start_matches('/')) }
 }
 
 fn find(id: &str) -> Res<Server> {
@@ -237,32 +237,61 @@ pub fn connect(v: &Value) -> Res<Value> {
     }
     let mut login = gvfs::Login::default();
     (login.user, login.domain) = (server.user.clone(), server.domain.clone());
-    (login.password, login.save) = (get("password").into(), v["save"] == true);
+    login.password = get("password").into();
     let c = gvfs::session()?;
     let mounted =
         || gvfs::mounts(&c).into_iter().find(|m| server.is(m) && (server.kind == Kind::Sftp || !server.share.is_empty()));
     if mounted().is_none() {
-        remote::reach(&server.host, server.port, Duration::from_secs(5))?;
-        if server.kind == Kind::Sftp
-            && let Some(question) = identity(&server, get("trust"))?
-        {
-            return Ok(question);
+        let known = server.kind == Kind::Sftp && !known_keys(&server)?.is_empty();
+        match server.kind {
+            Kind::Sftp if !known => {
+                if let Some(question) = introduce(&server, get("trust"))? {
+                    return Ok(question);
+                }
+            }
+            _ => remote::reach(&server.host, server.port, Duration::from_secs(5))?,
         }
         if server.kind == Kind::Smb && server.share.is_empty() {
             return shares(&server, &login);
         }
         match gvfs::mount(&spec(&server).iter().map(|(k, v)| (*k, &**v)).collect::<Vec<_>>(), login) {
+            Ok(()) if v["save"] == true && !get("password").is_empty() => save(&server, get("password").to_owned()),
             Ok(()) => {}
             Err(Trouble::Password) => return Ok(json!({ "need": "password" })),
             Err(Trouble::Wrong) => return Ok(json!({ "need": "password", "wrong": true })),
             Err(Trouble::Busy(_)) => return Err("el servidor está ocupado".into()),
-            Err(Trouble::Other(e)) => return Err(format!("no se ha podido conectar con «{}»: {e}", server.host)),
+            Err(Trouble::Other(e)) => {
+                if known && let Some(refusal) = changed(&server)? {
+                    return Ok(refusal);
+                }
+                return Err(format!("no se ha podido conectar con «{}»: {e}", server.host));
+            }
         }
-        remote::clean(|p| drop(fs::remove_file(p).or_else(|_| fs::remove_dir_all(p))));
+        remote::clean(super::ops::remove_quietly);
     }
     let m = mounted().ok_or_else(|| format!("«{}» no responde", server.host))?;
     remember(&server)?;
     Ok(json!({ "uri": uri::of(&m.path), "start": uri::of(&start(&m, &server)) }))
+}
+
+/// How the keyring knows the password of a server, which is also where gvfs looks for it.
+fn secret(s: &Server) -> Vec<String> {
+    let port = s.port_text();
+    let fields = [("protocol", s.kind.name()), ("server", &s.host), ("user", &s.user), ("domain", &s.domain), ("port", &port)];
+    fields.into_iter().filter(|f| !f.1.is_empty()).flat_map(|(k, v)| [k.to_owned(), v.to_owned()]).collect()
+}
+
+/// Keeps the password in the keyring. If it is closed, it asks for its own password: nobody waits for it.
+fn save(s: &Server, password: String) {
+    let who = if s.user.is_empty() { s.host.clone() } else { format!("{} · {}", s.host, s.user) };
+    let mut args = vec!["store".to_owned(), "--label".into(), who];
+    args.extend(secret(s));
+    std::thread::spawn(move || {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        if let Err(e) = feed(Duration::from_secs(300), "secret-tool", &args, password.as_bytes()) {
+            eprintln!("liminal: la contraseña no se ha guardado: {e}");
+        }
+    });
 }
 
 fn spec(s: &Server) -> Vec<(&'static str, String)> {
@@ -327,16 +356,14 @@ pub fn forget(id: &str) -> Res {
         let _turn = lock("servers");
         write_json(&file(), &known().iter().filter(|s| s.id() != id).map(Server::json).collect())?;
     }
-    let others = known().iter().any(|s| s.kind == server.kind && s.host == server.host && s.port == server.port);
-    let mut fields = vec!["clear", "protocol", server.kind.name(), "server", &server.host];
-    if !server.user.is_empty() {
-        fields.extend(["user", &server.user]);
-    }
+    let mut others = known();
+    others.retain(|s| s.kind == server.kind && s.host == server.host && s.port == server.port);
     // The same password opens the other folders of that server.
-    if !others || known().iter().all(|s| s.user != server.user) {
-        quiet("secret-tool", &fields);
+    if others.iter().all(|s| s.user != server.user) {
+        let fields = secret(&server);
+        quiet("secret-tool", &[&["clear"], &fields.iter().map(String::as_str).collect::<Vec<_>>()[..]].concat());
     }
-    if server.kind == Kind::Sftp && !others {
+    if server.kind == Kind::Sftp && others.is_empty() {
         quiet("ssh-keygen", &["-R", &known_as(&server.host, server.port), "-f", &trusted().to_string_lossy()]);
     }
     Ok(())
@@ -434,35 +461,65 @@ fn compare(before: &[(String, String)], now: &[(String, String)]) -> Identity {
     if same && !changed { Identity::Known } else { Identity::Changed }
 }
 
-/// None if it is the one that is already known. What is written down is the very key whose fingerprint was seen, and
-/// `ssh` checks it again when connecting: if another one answered then, it would refuse.
-fn identity(s: &Server, trust: &str) -> Res<Option<Value>> {
-    let mut scan = Command::new("ssh-keyscan");
-    scan.args(["-T", "6", "-p", &s.port.to_string(), "--", &s.host]).stdin(Stdio::null());
-    let out = run_for(Duration::from_secs(20), scan.stdout(Stdio::piped()).stderr(Stdio::null()))?;
-    let now = keys(&String::from_utf8_lossy(&out.stdout));
-    let name = known_as(&s.host, s.port);
+/// Those that this user already trusts for that server.
+fn known_keys(s: &Server) -> Res<Vec<(String, String)>> {
     let mut look = Command::new("ssh-keygen");
-    look.args(["-F", &name, "-f"]).arg(trusted()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-    let before = keys(&String::from_utf8_lossy(&run_for(Duration::from_secs(10), &mut look)?.stdout));
-    let order = ["ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "ssh-rsa"];
-    let best = order.iter().find_map(|t| now.iter().find(|k| k.0 == *t));
-    let Some((kind, key)) = best else { return Err(format!("«{}» no contesta como un servidor SFTP", s.host)) };
-    match compare(&before, &now) {
-        Identity::Known => return Ok(None),
-        Identity::Changed => {
-            return Ok(Some(json!({ "need": "changed", "host": s.host, "fingerprint": fingerprint(key) })));
+    look.args(["-F", &known_as(&s.host, s.port), "-f"]).arg(trusted());
+    look.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    Ok(keys(&String::from_utf8_lossy(&run_for(Duration::from_secs(10), &mut look)?.stdout)))
+}
+
+/// Those that the server shows. One type at a time and the best one first: it takes a dim view of whoever connects many
+/// times without coming in, and closes the door for a while.
+fn shown_keys(s: &Server, types: &[&str]) -> Res<Vec<(String, String)>> {
+    for t in types {
+        let mut scan = Command::new("ssh-keyscan");
+        scan.args(["-T", "6", "-t", t, "-p", &s.port.to_string(), "--", &s.host]).stdin(Stdio::null());
+        let out = run_for(Duration::from_secs(15), scan.stdout(Stdio::piped()).stderr(Stdio::null()))?;
+        let now = keys(&String::from_utf8_lossy(&out.stdout));
+        if !now.is_empty() {
+            return Ok(now);
         }
-        Identity::New => {}
+        // Nobody there: asking for another type would only be waiting again.
+        remote::reach(&s.host, s.port, Duration::from_secs(5))?;
     }
+    Err(format!("«{}» no contesta como un servidor SFTP", s.host))
+}
+
+/// The first time: shows the fingerprint, and once the user has accepted that very one, writes the key down. `ssh`
+/// checks it when connecting: if another server answered then, it would refuse.
+fn introduce(s: &Server, trust: &str) -> Res<Option<Value>> {
+    let now = shown_keys(s, &["ed25519", "ecdsa", "rsa"])?;
+    let (kind, key) = &now[0];
     let print = fingerprint(key).ok_or("el servidor ha enviado una clave que no se entiende")?;
     if trust != print {
         let kind = kind.trim_start_matches("ssh-").split('-').next().unwrap_or_default().to_uppercase();
         return Ok(Some(json!({ "need": "identity", "host": s.host, "fingerprint": print, "type": kind })));
     }
-    trust_key(&format!("{name} {kind} {key}\n"))
-        .map_err(|e| format!("no se ha podido guardar la identidad del servidor: {e}"))?;
+    let line = format!("{} {kind} {key}\n", known_as(&s.host, s.port));
+    trust_key(&line).map_err(|e| format!("no se ha podido guardar la identidad del servidor: {e}"))?;
     Ok(None)
+}
+
+/// After a server that was known has not let us in: whether it is because it is another one.
+fn changed(s: &Server) -> Res<Option<Value>> {
+    let before = known_keys(s)?;
+    let types: Vec<&str> = before
+        .iter()
+        .map(|k| {
+            if k.0.contains("ed25519") {
+                "ed25519"
+            } else if k.0.contains("ecdsa") {
+                "ecdsa"
+            } else {
+                "rsa"
+            }
+        })
+        .collect();
+    // If it no longer has any of that type, any other says who it is.
+    let Ok(now) = shown_keys(s, &types).or_else(|_| shown_keys(s, &["ed25519", "ecdsa", "rsa"])) else { return Ok(None) };
+    let other = compare(&before, &now) == Identity::Changed;
+    Ok(other.then(|| json!({ "need": "changed", "host": s.host, "fingerprint": fingerprint(&now[0].1) })))
 }
 
 fn trust_key(line: &str) -> std::io::Result<()> {
