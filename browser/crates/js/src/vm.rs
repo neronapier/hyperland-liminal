@@ -543,6 +543,7 @@ impl Cx {
     fn exec(&mut self, tmp: usize) -> JsResult<Flow> {
         let mut pc;
         let mut base;
+        let mut env;
 
         macro_rules! r {
             ($x:expr) => {
@@ -618,6 +619,7 @@ impl Cx {
             let ops = code.ops.as_slice();
             pc = f.pc.wrapping_add(1) as usize;
             base = f.base as usize;
+            env = f.env;
             // The last frame has gone: the one that called goes on, with the result.
             macro_rules! give {
                 ($to:expr, $v:expr) => {{
@@ -879,6 +881,48 @@ impl Cx {
                             jump!(to);
                         }
                     }
+                    Op::JumpIs { a, k, to } => {
+                        let x = r!(a);
+                        let k = code.consts[k as usize];
+                        if x == k || (x.is_string() || x.is_double()) && self.strict_equals(x, k) {
+                            jump!(to);
+                        }
+                    }
+                    Op::JumpIsNot { a, k, to } => {
+                        let x = r!(a);
+                        let k = code.consts[k as usize];
+                        if x != k && !((x.is_string() || x.is_double()) && self.strict_equals(x, k))
+                        {
+                            jump!(to);
+                        }
+                    }
+                    Op::JumpNull { a, to } => {
+                        let x = r!(a);
+                        if x.is_nullish()
+                            || x.as_object().is_some_and(|o| self.has_flag(o, HTMLDDA))
+                        {
+                            jump!(to);
+                        }
+                    }
+                    Op::JumpNotNull { a, to } => {
+                        let x = r!(a);
+                        if !(x.is_nullish()
+                            || x.as_object().is_some_and(|o| self.has_flag(o, HTMLDDA)))
+                        {
+                            jump!(to);
+                        }
+                    }
+                    Op::Switch { a, table } => {
+                        let mut x = r!(a);
+                        if let Some(s) = x.as_string() {
+                            x = self.heap.atomize(s).into();
+                        } else if x.is_double() {
+                            x = Value::number(x.as_number().unwrap_or(f64::NAN) + 0.0);
+                        }
+                        if let Some(&to) = code.tables[table as usize].get(&x) {
+                            pc = to as usize;
+                        }
+                    }
                     Op::JumpIf { a, i, to } => {
                         if r!(a) == Value::int(i as i32) {
                             jump!(to);
@@ -973,8 +1017,19 @@ impl Cx {
                             },
                         };
                     }
+                    Op::GetEnvInit { to, up, at } => {
+                        let mut e = env;
+                        for _ in 0..up {
+                            e = e.and_then(|e| self.heap.envs[e].parent);
+                        }
+                        if let Some(e) = e {
+                            let v = self.heap.envs[e].vals[at as usize];
+                            r!(to) = v;
+                            pc += !v.is_hole() as usize;
+                        }
+                    }
                     Op::GetEnv { to, up, at } => {
-                        let mut e = self.frames.last().and_then(|f| f.env);
+                        let mut e = env;
                         for _ in 0..up {
                             e = e.and_then(|e| self.heap.envs[e].parent);
                         }
@@ -984,7 +1039,7 @@ impl Cx {
                     }
                     Op::SetEnv { v, up, at } | Op::InitEnv { v, up, at } => {
                         let v = r!(v);
-                        let mut e = self.frames.last().and_then(|f| f.env);
+                        let mut e = env;
                         for _ in 0..up {
                             e = e.and_then(|e| self.heap.envs[e].parent);
                         }
@@ -997,8 +1052,11 @@ impl Cx {
                             return Err(self.not_initialised(code.consts[k as usize]));
                         }
                     }
-                    Op::Call { f, n, to } => {
+                    Op::Call { plain, f, n, to } => {
                         let at = base + f as usize;
+                        if plain {
+                            self.stack[at + 1] = Value::UNDEFINED;
+                        }
                         let x = self.stack[at];
                         self.tmp.truncate(tmp);
                         self.safe_point()?;
@@ -1095,7 +1153,7 @@ impl Cx {
                         give!(f.to, v);
                     }
                     _ => match self.step_slow(op, &code, base, tmp)? {
-                        Next::On => {}
+                        Next::On => env = self.frames.last().and_then(|f| f.env),
                         Next::Jump(to) => jump!(to),
                         Next::Flow(f) => return Ok(f),
                         Next::Give(to, v) => give!(to, v),

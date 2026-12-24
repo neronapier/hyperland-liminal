@@ -4,7 +4,7 @@
 //! registers: the function, `this` and the arguments, that become the first registers of the callee.
 use crate::ast::*;
 use crate::cx::Intr;
-use crate::heap::{Heap, ScopeInfo, Tracer};
+use crate::heap::{FxMap, Heap, ScopeInfo, Tracer};
 use crate::value::*;
 use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
@@ -283,6 +283,31 @@ pub enum Op {
         b: R,
         to: i16,
     },
+    /// If `a === consts[k]`, which is a literal.
+    JumpIs {
+        a: R,
+        k: u16,
+        to: i16,
+    },
+    JumpIsNot {
+        a: R,
+        k: u16,
+        to: i16,
+    },
+    /// If `a == null`.
+    JumpNull {
+        a: R,
+        to: i32,
+    },
+    JumpNotNull {
+        a: R,
+        to: i32,
+    },
+    /// Looks for `a` in a table of literals. Goes on if it is not there.
+    Switch {
+        a: R,
+        table: u32,
+    },
     /// If `a` is the integer `i`.
     JumpIf {
         a: R,
@@ -432,6 +457,12 @@ pub enum Op {
         up: u16,
         at: u16,
     },
+    /// The same, and if it has a value jumps over the next instruction, which is a `CheckInit`.
+    GetEnvInit {
+        to: R,
+        up: u16,
+        at: u16,
+    },
     SetEnv {
         v: R,
         up: u16,
@@ -545,6 +576,8 @@ pub enum Op {
     },
 
     Call {
+        /// `this` is undefined, and nobody has written it.
+        plain: bool,
         f: R,
         n: u16,
         to: R,
@@ -751,6 +784,8 @@ pub struct Code {
     pub infos: Vec<Rc<ScopeInfo>>,
     pub ics: Vec<Cell<Ic>>,
     pub handlers: Vec<Handler>,
+    /// Where each case of a `switch` is.
+    pub tables: Vec<FxMap<Value, u32>>,
     /// Source position of the instructions from the given one on.
     pub lines: Vec<(u32, u32)>,
     pub regs: u16,

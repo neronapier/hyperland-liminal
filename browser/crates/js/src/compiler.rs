@@ -4,7 +4,7 @@ use crate::ast::*;
 use crate::atoms::atom;
 use crate::bytecode::*;
 use crate::cx::Cx;
-use crate::heap::{FxMap, ScopeInfo};
+use crate::heap::{FxMap, FxSet, ScopeInfo};
 use crate::lexer::{P, SynErr, err};
 use crate::value::*;
 use std::cell::{Cell, OnceCell};
@@ -108,6 +108,11 @@ struct Compiler<'a> {
     pending_labels: Vec<Str>,
     /// The last position with a label: the instruction before it cannot be taken away.
     last_bound: u32,
+    /// The registers that hold a variable, or something else that a handler could see half done.
+    held: Vec<bool>,
+    /// Nobody wants the value of the assignment that comes next.
+    unused: bool,
+    tables: Vec<Vec<(Value, Label)>>,
 }
 
 const UNSET: u32 = u32::MAX;
@@ -141,6 +146,9 @@ pub fn compile(cx: &mut Cx, f: &Rc<FuncProto>) -> P<Rc<Code>> {
             completion: None,
             pending_labels: vec![],
             last_bound: 0,
+            held: vec![true],
+            unused: false,
+            tables: vec![],
         };
         let vars = c.function()?;
         if c.overflow && !wide {
@@ -154,7 +162,11 @@ pub fn compile(cx: &mut Cx, f: &Rc<FuncProto>) -> P<Rc<Code>> {
             .ops
             .iter()
             .any(|o| matches!(o, Op::Arguments { .. } | Op::Rest { .. }));
+        let labels = &c.labels;
+        let place = |t: Vec<(Value, Label)>| t.into_iter().map(|(v, l)| (v, labels[l].0)).collect();
+        let tables = c.tables.into_iter().map(place).collect();
         return Ok(Rc::new(Code {
+            tables,
             func: f.info.clone(),
             mark: Default::default(),
             ops: c.ops,
@@ -207,6 +219,25 @@ impl Compiler<'_> {
         self.top += 1;
         self.max = self.max.max(self.top);
         r.min(65_000) as R
+    }
+    fn place(&mut self, scope: u32, var: u32, r: R) {
+        self.regs.insert((scope, var), r);
+        self.hold(r);
+    }
+    fn hold(&mut self, r: R) {
+        let r = r as usize;
+        if self.held.len() <= r {
+            self.held.resize(r + 1, false);
+        }
+        self.held[r] = true;
+    }
+    /// Where to build something bit by bit that has to end up in `to`.
+    fn scratch(&mut self, dst: Option<R>, to: R) -> R {
+        if dst.is_some_and(|d| self.held.get(d as usize).is_some_and(|h| *h)) {
+            self.temp()
+        } else {
+            to
+        }
     }
     fn konst(&mut self, v: Value) -> u32 {
         if let Some(&i) = self.const_at.get(&v) {
@@ -294,7 +325,9 @@ impl Compiler<'_> {
             | Op::JumpNullish { to, .. }
             | Op::JumpNotNullish { to, .. }
             | Op::JumpUndef { to, .. }
-            | Op::JumpNotUndef { to, .. } => *to = d,
+            | Op::JumpNotUndef { to, .. }
+            | Op::JumpNull { to, .. }
+            | Op::JumpNotNull { to, .. } => *to = d,
             Op::JumpLt { to, .. }
             | Op::JumpLe { to, .. }
             | Op::JumpGt { to, .. }
@@ -306,6 +339,8 @@ impl Compiler<'_> {
             | Op::JumpSame { to, .. }
             | Op::JumpNotSame { to, .. }
             | Op::JumpIf { to, .. }
+            | Op::JumpIs { to, .. }
+            | Op::JumpIsNot { to, .. }
             | Op::Next { jump: to, .. }
             | Op::ForInNext { jump: to, .. }
             | Op::DisposeNext { jump: to, .. } => {
@@ -419,7 +454,7 @@ impl Compiler<'_> {
                 continue;
             }
             let r = self.temp();
-            self.regs.insert((s, i as u32), r);
+            self.place(s, i as u32, r);
             if v.tdz && (v.kind.is_lexical() || matches!(v.kind, VarKind::Param | VarKind::Catch)) {
                 self.emit(Op::Hole { to: r });
             } else if v.kind == VarKind::Pseudo {
@@ -497,13 +532,15 @@ impl Compiler<'_> {
         let to = dst.unwrap_or_else(|| self.temp());
         match f.place {
             Place::Env(up, at) => {
-                self.emit(Op::GetEnv { to, up, at });
                 if f.kind.is_lexical() && f.tdz
                     || name == atom::p_this
                     || matches!(f.kind, VarKind::Param | VarKind::Catch) && f.tdz
                 {
+                    self.emit(Op::GetEnvInit { to, up, at });
                     let k = self.ks(name);
                     self.emit(Op::CheckInit { a: to, k });
+                } else {
+                    self.emit(Op::GetEnv { to, up, at });
                 }
             }
             Place::Import(i) => self.emit(Op::GetImport { to, i }),
@@ -610,14 +647,13 @@ impl Compiler<'_> {
                 continue;
             }
             if v.name == atom::p_this {
-                self.regs.insert((f.scope, i as u32), this);
+                self.place(f.scope, i as u32, this);
             } else if simple && v.kind == VarKind::Param {
                 let at = f
                     .params
                     .iter()
                     .rposition(|&p| matches!(ast.nodes[p as usize], Node::Ident(s) if s == v.name));
-                self.regs
-                    .insert((f.scope, i as u32), at.unwrap_or(0) as R + 1);
+                self.place(f.scope, i as u32, at.unwrap_or(0) as R + 1);
             }
         }
         // The other variables come next, so that the call can clear them at once.
@@ -626,7 +662,7 @@ impl Compiler<'_> {
                 let own = !v.captured && !matches!(v.kind, VarKind::Import(_));
                 if own && !self.regs.contains_key(&(f.scope, i as u32)) {
                     let r = self.temp();
-                    self.regs.insert((f.scope, i as u32), r);
+                    self.place(f.scope, i as u32, r);
                 }
             }
         }
@@ -760,6 +796,7 @@ impl Compiler<'_> {
             let r = self.temp();
             self.emit(Op::Undef { to: r });
             self.completion = Some(r);
+            self.hold(r);
         }
         if f.is_default {
             if f.kind == FuncKind::DerivedCtor {
@@ -1069,10 +1106,14 @@ impl Compiler<'_> {
         }
     }
     fn make_ref(&mut self, n: N) -> P<Ref> {
+        self.make_ref_for(n, None)
+    }
+    /// `value`: all that is evaluated between the reference and the assignment to it.
+    fn make_ref_for(&mut self, n: N, value: Option<N>) -> P<Ref> {
         self.deep()?;
         self.at(n);
         Ok(match self.node(n).clone() {
-            Node::Paren(x) => self.make_ref(x)?,
+            Node::Paren(x) => self.make_ref_for(x, value)?,
             Node::Ident(s) => {
                 if self.find(s).place == Place::Dynamic {
                     let r = self.temp();
@@ -1090,8 +1131,13 @@ impl Compiler<'_> {
                     self.load(prop.into(), k);
                     return Ok(Ref::Super(b, k));
                 }
-                let o = self.temp();
-                self.expr(obj, Some(o))?;
+                let o = match value {
+                    Some(v) => self.operand(obj, v)?,
+                    None => {
+                        let o = self.temp();
+                        self.expr(obj, Some(o))?
+                    }
+                };
                 self.at(n);
                 Ref::Prop(o, prop)
             }
@@ -1104,6 +1150,14 @@ impl Compiler<'_> {
                     self.expr(index, Some(k))?;
                     let b = self.super_base();
                     return Ok(Ref::Super(b, k));
+                }
+                if let Some(v) = value
+                    && self.harmless(index)
+                {
+                    let o = self.operand(obj, v)?;
+                    let k = self.operand(index, v)?;
+                    self.at(n);
+                    return Ok(Ref::Elem(o, k));
                 }
                 let o = self.temp();
                 self.expr(obj, Some(o))?;
@@ -1237,7 +1291,9 @@ impl Compiler<'_> {
             Node::Tagged(tag, quasi) => {
                 let f = self.temp();
                 self.temp();
-                self.callee(*tag, f)?;
+                if self.callee(*tag, f)? {
+                    self.emit(Op::Undef { to: f + 1 });
+                }
                 let Node::Template(parts, exprs) = ast.nodes[*quasi as usize].clone() else {
                     return Ok(to);
                 };
@@ -1252,18 +1308,19 @@ impl Compiler<'_> {
                 }
                 self.at(n);
                 self.emit(Op::Call {
+                    plain: false,
                     f,
                     n: exprs.len() as u16 + 1,
                     to,
                 });
             }
             Node::Array(items) => {
-                let arr = if dst.is_some() { self.temp() } else { to };
+                let arr = self.scratch(dst, to);
                 self.array(items, arr)?;
                 self.mov(to, arr);
             }
             Node::Object(props) => {
-                let obj = if dst.is_some() { self.temp() } else { to };
+                let obj = self.scratch(dst, to);
                 self.object(props, obj)?;
                 self.mov(to, obj);
             }
@@ -1273,7 +1330,7 @@ impl Compiler<'_> {
             Node::Update { inc, prefix, arg } => self.update(*inc, *prefix, *arg, to)?,
             Node::Binary(..) => self.binary(n, to)?,
             Node::Logical(op, a, b) => {
-                let r = if dst.is_some() { self.temp() } else { to };
+                let r = self.scratch(dst, to);
                 self.expr(*a, Some(r))?;
                 let end = self.label();
                 self.jump(
@@ -1290,7 +1347,7 @@ impl Compiler<'_> {
             }
             Node::Assign(op, target, v) => return self.assign(n, *op, *target, *v, dst, to),
             Node::Cond(c, a, b) => {
-                let r = if dst.is_some() { self.temp() } else { to };
+                let r = self.scratch(dst, to);
                 let (no, end) = (self.label(), self.label());
                 self.cond(*c, false, no)?;
                 self.expr(*a, Some(r))?;
@@ -1307,7 +1364,7 @@ impl Compiler<'_> {
                 self.bind(l);
             }
             Node::Chain(x) => {
-                let r = if dst.is_some() { self.temp() } else { to };
+                let r = self.scratch(dst, to);
                 let (short, end) = (self.label(), self.label());
                 self.link(*x, r, None, short)?;
                 self.go(end);
@@ -1330,7 +1387,7 @@ impl Compiler<'_> {
             Node::Seq(v) => {
                 let (last, first) = v.split_last().map_or((0, &v[..]), |(l, f)| (*l, f));
                 for &x in first {
-                    self.expr(x, None)?;
+                    self.effect(x)?;
                     self.top = m;
                 }
                 self.expr(last, Some(to))?;
@@ -1513,6 +1570,14 @@ impl Compiler<'_> {
     fn cond(&mut self, n: N, want: bool, l: Label) -> P<()> {
         self.deep()?;
         let m = self.top;
+        if let Node::Binary(op, a, b) = *self.node(n)
+            && matches!(op, BinOp::StrictEq | BinOp::StrictNe | BinOp::Eq | BinOp::Ne)
+            && !self.wide
+            && self.cond_literal(n, op, a, b, want, l)?
+        {
+            self.top = m;
+            return Ok(());
+        }
         match *self.node(n) {
             Node::Paren(x) => return self.cond(x, want, l),
             Node::Unary(UnOp::Not, x) => return self.cond(x, !want, l),
@@ -1581,6 +1646,39 @@ impl Compiler<'_> {
         }
         self.top = m;
         Ok(())
+    }
+    /// `x === literal`, or `x == null`. False if it is not one of those.
+    fn cond_literal(&mut self, n: N, op: BinOp, a: N, b: N, want: bool, l: Label) -> P<bool> {
+        let (x, v) = match (self.literal(a), self.literal(b)) {
+            (_, Some(v)) => (a, v),
+            (Some(v), _) => (b, v),
+            _ => return Ok(false),
+        };
+        let strict = matches!(op, BinOp::StrictEq | BinOp::StrictNe);
+        if !strict && !v.is_nullish() {
+            return Ok(false);
+        }
+        // `-0` is the same as `0`.
+        let v = v.as_number().map_or(v, |f| Value::number(f + 0.0));
+        let k = self.konst(v);
+        if k > u16::MAX as u32 {
+            return Ok(false);
+        }
+        let a = self.expr(x, None)?;
+        self.at(n);
+        let (k, same) = (k as u16, matches!(op, BinOp::StrictEq | BinOp::Eq) == want);
+        self.jump(
+            l,
+            match (strict, same) {
+                (true, true) if v.is_undefined() => Op::JumpUndef { a, to: 0 },
+                (true, false) if v.is_undefined() => Op::JumpNotUndef { a, to: 0 },
+                (true, true) => Op::JumpIs { a, k, to: 0 },
+                (true, false) => Op::JumpIsNot { a, k, to: 0 },
+                (false, true) => Op::JumpNull { a, to: 0 },
+                (false, false) => Op::JumpNotNull { a, to: 0 },
+            },
+        );
+        Ok(true)
     }
     fn template(&mut self, parts: &[(Option<Str>, Str)], exprs: &[N], to: R) -> P<()> {
         let first = parts.first().and_then(|p| p.0).unwrap_or(atom::empty);
@@ -1653,7 +1751,8 @@ impl Compiler<'_> {
         Ok(Some(args.len() as u16))
     }
     /// The function of a call to `f`, and its `this` to `f + 1`.
-    fn callee(&mut self, n: N, f: R) -> P<()> {
+    /// True if `this` is undefined, and has not been put there.
+    fn callee(&mut self, n: N, f: R) -> P<bool> {
         let mut x = n;
         while let Node::Paren(y) = *self.node(x) {
             x = y;
@@ -1680,10 +1779,10 @@ impl Compiler<'_> {
             }
             _ => {
                 self.expr(n, Some(f))?;
-                self.emit(Op::Undef { to: f + 1 });
+                return Ok(true);
             }
         }
-        Ok(())
+        Ok(false)
     }
     /// A link of a chain of members and calls. `this`: where to leave the object, for a call. `short`: where to
     /// go when an optional link finds nothing.
@@ -1765,15 +1864,16 @@ impl Compiler<'_> {
                 }
                 let f = self.temp();
                 self.temp();
+                let mut no_this = false;
                 match self.node(callee) {
                     Node::Call { .. } => {
                         self.link(callee, f, None, short)?;
-                        self.emit(Op::Undef { to: f + 1 });
+                        no_this = true;
                     }
                     Node::Member { .. } | Node::Index { .. } | Node::Private { .. } => {
                         self.link(callee, f, Some(f + 1), short)?
                     }
-                    _ => self.callee(callee, f)?,
+                    _ => no_this = self.callee(callee, f)?,
                 }
                 if optional {
                     self.jump(short, Op::JumpNullish { a: f, to: 0 });
@@ -1785,9 +1885,17 @@ impl Compiler<'_> {
                     plain = x;
                 }
                 let eval = matches!(self.node(plain), Node::Ident(atom::eval)) && !optional;
+                if no_this && (eval || count.is_none()) {
+                    self.emit(Op::Undef { to: f + 1 });
+                }
                 match count {
                     Some(n) if eval => self.emit(Op::Eval { f, n, to }),
-                    Some(n) => self.emit(Op::Call { f, n, to }),
+                    Some(n) => self.emit(Op::Call {
+                        plain: no_this,
+                        f,
+                        n,
+                        to,
+                    }),
                     None if eval => self.emit(Op::EvalArray { f, to }),
                     None => self.emit(Op::CallArray { f, to }),
                 }
@@ -1974,6 +2082,7 @@ impl Compiler<'_> {
         Ok(())
     }
     fn update(&mut self, inc: bool, prefix: bool, arg: N, to: R) -> P<()> {
+        let unused = std::mem::take(&mut self.unused);
         let mut x = arg;
         while let Node::Paren(y) = *self.node(x) {
             x = y;
@@ -1997,7 +2106,9 @@ impl Compiler<'_> {
             }
             if prefix {
                 self.emit(step(r, r));
-                self.mov(to, r);
+                if !unused {
+                    self.mov(to, r);
+                }
             } else {
                 self.emit(Op::ToNumeric { to, a: r });
                 // `i = i++` leaves the old value.
@@ -2015,7 +2126,9 @@ impl Compiler<'_> {
         let new = self.temp();
         self.emit(step(new, old));
         self.set_ref(&r, new);
-        self.mov(to, if prefix { new } else { old });
+        if !unused {
+            self.mov(to, if prefix { new } else { old });
+        }
         Ok(())
     }
     /// Its result can go straight to the variable: nothing is written until the end.
@@ -2042,6 +2155,7 @@ impl Compiler<'_> {
         }
     }
     fn assign(&mut self, n: N, op: AssignOp, target: N, v: N, dst: Option<R>, to: R) -> P<R> {
+        let unused = std::mem::take(&mut self.unused);
         let mut t = target;
         while let Node::Paren(y) = *self.node(t) {
             t = y;
@@ -2087,6 +2201,7 @@ impl Compiler<'_> {
             }
             self.top = m;
             return Ok(match dst {
+                _ if unused => to,
                 Some(d) => {
                     self.mov(d, r);
                     d
@@ -2106,14 +2221,16 @@ impl Compiler<'_> {
             self.top = m;
             return Ok(to);
         }
-        let r = self.make_ref(t)?;
+        let plain = op == AssignOp::Plain;
+        let r = self.make_ref_for(t, plain.then_some(v))?;
         match op {
             AssignOp::Plain => {
-                let x = self.temp();
-                self.named(v, name, Some(x))?;
+                let x = self.named(v, name, None)?;
                 self.at(t);
                 self.set_ref(&r, x);
-                self.mov(to, x);
+                if !unused {
+                    self.mov(to, x);
+                }
             }
             AssignOp::Bin(b) => {
                 let old = self.temp();
@@ -2124,7 +2241,9 @@ impl Compiler<'_> {
                 self.emit(bin_op(b, new, old, x));
                 self.at(t);
                 self.set_ref(&r, new);
-                self.mov(to, new);
+                if !unused {
+                    self.mov(to, new);
+                }
             }
             AssignOp::Log(l) => {
                 let x = self.temp();
@@ -2398,7 +2517,8 @@ impl Compiler<'_> {
                     self.expr(v, Some(f))?;
                     self.emit(Op::SetHome { f, home: ctor });
                     self.mov(this, ctor);
-                    self.emit(Op::Call { f, n: 0, to: f });
+                    self.emit(Op::Call {
+ plain: false, f, n: 0, to: f });
                     if mem.kind == MemberKind::Field {
                         let body = self.field_body(v);
                         if self.is_anonymous(body) {
@@ -2448,6 +2568,15 @@ impl Compiler<'_> {
             Node::Str(s) => s.into(),
             Node::Null => Value::NULL,
             Node::Bool(b) => Value::bool(b),
+            Node::Unary(UnOp::Void, x) if matches!(self.node(x), Node::Num(_)) => Value::UNDEFINED,
+            Node::Unary(UnOp::Neg, x) => match self.node(x) {
+                Node::Num(f) => Value::number(-f),
+                _ => return None,
+            },
+            Node::Ident(s @ atom::undefined) if self.find(s).place == Place::Global => {
+                Value::UNDEFINED
+            }
+            Node::Paren(x) => return self.literal(x),
             _ => return None,
         })
     }
@@ -2540,7 +2669,8 @@ impl Compiler<'_> {
         self.jump(missing, Op::JumpUndef { a: f, to: 0 });
         self.mov(this, it);
         self.mov(arg, got);
-        self.emit(Op::Call { f, n: 1, to: res });
+        self.emit(Op::Call {
+ plain: false, f, n: 1, to: res });
         if is_async {
             self.emit(Op::Await { to: res, a: res });
         }
@@ -2570,7 +2700,8 @@ impl Compiler<'_> {
         self.jump(missing, Op::JumpUndef { a: f, to: 0 });
         self.mov(this, it);
         self.mov(arg, got);
-        self.emit(Op::Call { f, n: 1, to: res });
+        self.emit(Op::Call {
+ plain: false, f, n: 1, to: res });
         if is_async {
             self.emit(Op::Await { to: res, a: res });
         }
@@ -2611,7 +2742,8 @@ impl Compiler<'_> {
         self.mov(this, it);
         self.emit(Op::Undef { to: it });
         self.jump(skip, Op::JumpUndef { a: f, to: 0 });
-        self.emit(Op::Call { f, n: 0, to: f });
+        self.emit(Op::Call {
+ plain: false, f, n: 0, to: f });
         self.emit(Op::Await { to: f, a: f });
         if check {
             self.emit(Op::CheckIterResult { a: f });
@@ -3035,6 +3167,17 @@ impl Compiler<'_> {
                 }
             }
             Node::Return(x) => {
+                let simple = |c: &Ctl| matches!(c, Ctl::Target { .. } | Ctl::Env);
+                if let Some(x) = x
+                    && !(self.func.is_async && self.func.generator)
+                    && self.ctl.iter().all(simple)
+                {
+                    // Nothing runs from here to the end: it can go straight from where it is.
+                    let r = self.expr(*x, None)?;
+                    self.exit(Exit::Return(r));
+                    self.top = m;
+                    return Ok(());
+                }
                 let r = self.temp();
                 match x {
                     Some(x) => {
@@ -3085,10 +3228,36 @@ impl Compiler<'_> {
                 let end = self.label();
                 let at: Vec<Label> = cases.iter().map(|_| self.label()).collect();
                 let mut default = end;
+                let list: Option<Vec<_>> = cases
+                    .iter()
+                    .zip(&at)
+                    .filter_map(|(c, l)| c.0.map(|t| (t, *l)))
+                    .map(|(t, l)| self.literal(t).map(|v| (v, l)))
+                    .collect();
+                let table = list.filter(|l| l.len() > 2);
+                if let Some(list) = &table {
+                    let mut seen = FxSet::default();
+                    let mut table = vec![];
+                    for &(v, l) in list {
+                        // So that the text is not collected.
+                        self.konst(v);
+                        // `-0` is the same as `0`, and the first one of two that are equal is the good one.
+                        let v = v.as_number().map_or(v, |f| Value::number(f + 0.0));
+                        if seen.insert(v) {
+                            table.push((v, l));
+                        }
+                    }
+                    self.emit(Op::Switch {
+                        a: x,
+                        table: self.tables.len() as u32,
+                    });
+                    self.tables.push(table);
+                }
                 for (i, (test, _)) in cases.iter().enumerate() {
                     let m = self.top;
                     match test {
                         None => default = at[i],
+                        Some(_) if table.is_some() => {}
                         Some(t) => {
                             let b = self.expr(*t, None)?;
                             self.near(at[i], Op::JumpSame { a: x, b, to: 0 });
@@ -3131,28 +3300,38 @@ impl Compiler<'_> {
     }
     /// An expression whose value nobody wants.
     fn effect(&mut self, n: N) -> P<()> {
-        if let Node::Update {
-            inc,
-            arg,
-            prefix: false,
-        } = *self.node(n)
-        {
-            let to = self.temp();
-            return self.update(inc, true, arg, to);
+        self.deep()?;
+        match *self.node(n) {
+            Node::Paren(x) | Node::Unary(UnOp::Not | UnOp::Void, x) => self.effect(x),
+            Node::Update { inc, arg, .. } => {
+                self.at(n);
+                let to = self.temp();
+                self.unused = true;
+                self.update(inc, true, arg, to)
+            }
+            Node::Assign(..) => {
+                self.unused = true;
+                self.expr(n, None).map(|_| ())
+            }
+            Node::Logical(op @ (LogOp::And | LogOp::Or), a, b) => {
+                let end = self.label();
+                self.cond(a, op == LogOp::Or, end)?;
+                self.effect(b)?;
+                self.bind(end);
+                Ok(())
+            }
+            Node::Cond(c, a, b) => {
+                let (no, end) = (self.label(), self.label());
+                self.cond(c, false, no)?;
+                self.effect(a)?;
+                self.go(end);
+                self.bind(no);
+                self.effect(b)?;
+                self.bind(end);
+                Ok(())
+            }
+            _ => self.expr(n, None).map(|_| ()),
         }
-        // An assignment to a local does not need to give its value back.
-        let before = self.ops.len();
-        let r = self.expr(n, None)?;
-        if let Node::Assign(_, t, _) = *self.node(n)
-            && let Node::Ident(s) = *self.node(t)
-            && let Place::Reg(v) = self.find(s).place
-            && self.ops.len() > before
-            && matches!(self.ops.last(), Some(Op::Move { to, from }) if *to == r && *from == v && r != v)
-            && self.last_bound != self.ops.len() as u32
-        {
-            self.ops.pop();
-        }
-        Ok(())
     }
     /// Copies a function declared in a block to the variable of the function around.
     fn copy_out(&mut self, name: Str) {
