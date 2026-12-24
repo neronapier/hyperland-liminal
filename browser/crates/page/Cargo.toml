@@ -1,0 +1,20 @@
+[package]
+name = "lb-page"
+description = "Page of Liminal Browser: joins loading, script, style, layout and painting"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+lb-dom.workspace = true
+lb-html.workspace = true
+lb-css.workspace = true
+lb-gfx.workspace = true
+lb-text.workspace = true
+lb-layout.workspace = true
+lb-js.workspace = true
+lb-net.workspace = true

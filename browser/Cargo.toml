@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/neronapier/hyperland-liminal"
+
+[workspace.dependencies]
+lb-dom = { path = "crates/dom" }
+lb-html = { path = "crates/html" }
+lb-css = { path = "crates/css" }
+lb-gfx = { path = "crates/gfx" }
+lb-text = { path = "crates/text" }
+lb-layout = { path = "crates/layout" }
+lb-js = { path = "crates/js" }
+lb-net = { path = "crates/net" }
+lb-page = { path = "crates/page" }
+
+# Pages come from strangers: a crate that needs `unsafe` allows it itself, in one module, and says why.
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
