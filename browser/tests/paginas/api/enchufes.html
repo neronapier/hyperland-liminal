@@ -1,0 +1,31 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>WebSocket</title><script src="prueba.js"></script>
+<script>
+const uno = (o, n) => new Promise(r => o.addEventListener(n, r, {once: true}));
+const aqui = location.href.replace('http', 'ws').replace(/[^/]*$/, 'eco');
+prueba('ida y vuelta', async () => {
+  const s = new WebSocket(aqui, 'eco'); igual([s.readyState, s.url, s.protocol, s.binaryType], [0, aqui, '', 'blob']); lanza('InvalidStateError', () => s.send('pronto'));
+  const v = []; s.onopen = () => v.push('abre'); s.onclose = () => v.push('cierra'); s.onerror = () => v.push('error'); await uno(s, 'open'); igual([s.readyState, s.protocol, s.OPEN, WebSocket.CLOSED], [1, 'eco', 1, 3]);
+  s.send('ñu'); let e = await uno(s, 'message'); igual([e.data, e.origin], ['ñu', aqui.slice(0, aqui.indexOf('/', 5))]);
+  s.send(new Uint8Array([1, 2, 255])); e = await uno(s, 'message'); igual(e.data instanceof Blob && [...await e.data.bytes()], [1, 2, 255]);
+  s.binaryType = 'arraybuffer'; s.send(new Blob(['hola'])); e = await uno(s, 'message'); igual(new TextDecoder().decode(e.data), 'hola');
+  const largo = 'x'.repeat(3e6); s.send(largo); igual(s.bufferedAmount, 3e6); e = await uno(s, 'message'); igual(e.data === largo, true); await espera(50); igual(s.bufferedAmount, 0);
+  s.close(3001, 'listo'); igual(s.readyState, 2); s.send('tarde'); igual(s.bufferedAmount, 5); e = await uno(s, 'close'); igual([e.wasClean, e.code, e.reason, s.readyState], [true, 3001, 'listo', 3]); igual(v, ['abre', 'cierra']);
+});
+prueba('en orden y muchos', async () => {
+  const s = new WebSocket(aqui); await uno(s, 'open'); const v = []; s.onmessage = e => v.push(+e.data); for (let i = 0; i < 500; i++) s.send(i); while (v.length < 500) await espera(20); igual(v.every((x, i) => x === i), true); s.close(); await uno(s, 'close');
+});
+prueba('cierra el otro, o se corta', async () => {
+  let s = new WebSocket(aqui); await uno(s, 'open'); s.send('adios'); let e = await uno(s, 'close'); igual([e.wasClean, e.code, e.reason], [true, 4000, 'hasta luego']);
+  s = new WebSocket(aqui); await uno(s, 'open'); let mal = 0; s.onerror = () => mal++; s.send('corta'); e = await uno(s, 'close'); igual([e.wasClean, e.code, mal], [false, 1006, 1]);
+});
+prueba('lo que no se puede', async () => {
+  for (const u of ['ftp://a/', aqui + '#x', 'ws://[']) lanza('SyntaxError', () => new WebSocket(u)); lanza('SyntaxError', () => new WebSocket(aqui, ['a', 'a'])); lanza('SyntaxError', () => new WebSocket(aqui, 'a b'));
+  const s = new WebSocket(aqui); lanza('InvalidAccessError', () => s.close(1001)); lanza('SyntaxError', () => s.close(1000, 'x'.repeat(124))); s.close(); igual(s.readyState, 2); const e = await uno(s, 'close'); igual([e.wasClean, e.code], [false, 1006]);
+  const n = new WebSocket('ws://127.0.0.1:1/'); let mal = 0; n.onerror = () => mal++; igual((await uno(n, 'close')).code, 1006); igual(mal, 1);
+});
+prueba('galletas de la página', async () => { document.cookie = 'enchufe=si'; const s = new WebSocket(aqui); await uno(s, 'open'); s.send('galletas'); igual((await uno(s, 'message')).data.includes('enchufe=si'), true); s.close(); });
+prueba('en un obrero', async () => {
+  const o = new Worker(URL.createObjectURL(new Blob([`onmessage = e => { const s = new WebSocket(e.data); s.onopen = () => s.send('desde el obrero'); s.onmessage = m => postMessage(m.data); };`]))); o.postMessage(aqui); igual((await uno(o, 'message')).data, 'desde el obrero'); o.terminate();
+});
+prueba('la política de la página', async () => { const m = document.createElement('meta'); m.httpEquiv = 'Content-Security-Policy'; m.content = "connect-src 'none'"; document.head.append(m); await espera(50); const s = new WebSocket(aqui); igual((await uno(s, 'close')).code, 1006); });
+</script>

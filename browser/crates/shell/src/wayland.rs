@@ -178,8 +178,10 @@ pub fn run(service: Arc<Service>, target: Option<String>, tells: bool) -> Result
         tells,
     });
     app.follow_theme();
+    let had = app.restore(target.is_none());
     match &target {
         Some(text) => app.open_text(text, true),
+        None if had => {}
         None => {
             app.new_tab(None, true);
         }
@@ -258,7 +260,7 @@ pub fn run(service: Arc<Service>, target: Option<String>, tells: bool) -> Result
             w.dirty = true;
         }
     }
-    w.app.save();
+    w.app.close();
     Ok(())
 }
 
@@ -397,6 +399,17 @@ impl Window {
                 Effect::Clipboard(text) => self.copy(text),
                 Effect::Paste => self.paste(),
                 Effect::OpenFolder(f) => downloads::open_folder(&f),
+                Effect::Pick(n, wanted) => {
+                    let post = self.post.clone();
+                    // The person takes as long as they want.
+                    spawn("elegir", move || {
+                        let r = crate::picker::ask(&wanted);
+                        if let Err(e) = &r {
+                            eprintln!("liminal-browser: {e}");
+                        }
+                        post(Event::Picked(n, r));
+                    });
+                }
             }
         }
     }

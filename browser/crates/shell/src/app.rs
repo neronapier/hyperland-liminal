@@ -4,20 +4,22 @@ use crate::{
     address::{self, Wanted},
     downloads::{self, Download, Progress, Status},
     line::Line,
-    pages,
+    pages, picker,
     process::{FromPage, Process, zones},
     profile::Profile,
     service::{Service, own_page},
+    session::Session,
     texts::{T, t, with},
     theme::{Theme, Watcher},
     ui::Ui,
+    windows::{Alone, Bond},
 };
 use lb_gfx::{Image, PixelRect, Pixmap};
 use lb_net::{
     CacheMode, Cancel, Error, Request, Response, Security, Url, fetch::Opened, site,
     url::form_parse,
 };
-use lb_page::protocol::{Answer, Cursor, Question, ToPage, ToShell, View, Zone};
+use lb_page::protocol::{Answer, Cursor, PickedFile, Question, ToPage, ToShell, View, Zone};
 use lb_text::Fonts;
 use std::{
     path::PathBuf,
@@ -57,6 +59,10 @@ pub enum Event {
         id: u64,
         progress: Progress,
     },
+    /// To `Effect::Pick`, with its number.
+    Picked(u64, std::io::Result<Vec<PathBuf>>),
+    /// What was inside of them.
+    PickedRead(u64, std::io::Result<Vec<PickedFile>>),
     /// What was in the clipboard.
     Pasted(String),
     /// It was launched again, perhaps with something to open.
@@ -75,6 +81,8 @@ pub enum Effect {
     /// The window follows the mouse.
     Move,
     OpenFolder(PathBuf),
+    /// The dialog to choose files. What is chosen comes back in `Event::Picked`.
+    Pick(u64, picker::Wanted),
     Quit,
 }
 
@@ -82,15 +90,15 @@ pub enum Effect {
 pub struct Entry {
     pub url: Url,
     pub title: String,
-    state: Option<String>,
-    scroll: (f32, f32),
+    pub(crate) state: Option<String>,
+    pub(crate) scroll: (f32, f32),
     /// Entries with the same one are the same document.
-    document: u64,
+    pub(crate) document: u64,
 }
 
 /// How a navigation changes the history of the tab.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum How {
+pub(crate) enum How {
     New,
     Replace,
     /// To an entry that already exists.
@@ -122,6 +130,17 @@ pub enum DialogFor {
     Confirm,
     Prompt,
     ClearData,
+    /// Of the browser, and with nobody waiting.
+    Notice,
+}
+
+/// Who has asked for files. If it is not there any more when they have been chosen, nobody gets them.
+struct Picking {
+    number: u64,
+    tab: u64,
+    process: u64,
+    document: u64,
+    id: u64,
 }
 
 pub struct Tab {
@@ -129,7 +148,7 @@ pub struct Tab {
     process: Option<Process>,
     /// To tell the messages of the process from those of the one before.
     process_id: u64,
-    site: String,
+    pub(crate) site: String,
     pub entries: Vec<Entry>,
     pub at: usize,
     load: Option<Load>,
@@ -138,6 +157,11 @@ pub struct Tab {
     pub progress: f32,
     pub security: Option<Arc<Security>>,
     pub crashed: bool,
+    /// It was open the last time, and nobody has looked at it yet.
+    pub asleep: bool,
+    /// A page opened it, so a page can close it.
+    pub(crate) by_page: bool,
+    pub(crate) alone: Alone,
     pub zoom: f32,
     pub hover: String,
     pub dialog: Option<Dialog>,
@@ -183,7 +207,10 @@ impl Tab {
     pub fn process(&self) -> Option<&Process> {
         self.process.as_ref()
     }
-    fn send(&mut self, m: ToPage) {
+    pub(crate) fn process_mut(&mut self) -> Option<&mut Process> {
+        self.process.as_mut()
+    }
+    pub(crate) fn send(&mut self, m: ToPage) {
         if let Some(p) = &mut self.process {
             p.send(m);
         }
@@ -212,7 +239,8 @@ pub struct App {
     post: Arc<dyn Fn(Event) + Send + Sync>,
     pub tabs: Vec<Tab>,
     pub active: usize,
-    closed: Vec<Vec<Entry>>,
+    pub(crate) closed: Vec<Vec<Entry>>,
+    pub(crate) session: Session,
     next: u64,
     pub downloads: Vec<Download>,
     downloads_folder: Option<PathBuf>,
@@ -224,12 +252,15 @@ pub struct App {
     /// Parts of the page that have changed, in pixels of the page.
     pub(crate) page_damage: Vec<PixelRect>,
     save_at: Option<Instant>,
+    picking: Option<Picking>,
+    pub(crate) bonds: Vec<Bond>,
 }
 
 impl App {
     pub fn new(s: Setup) -> Self {
         Self {
             service: s.service,
+            session: Session::new(s.profile.as_ref()),
             profile: Profile::load(s.profile),
             ui: Ui::new(&s.fonts),
             theme: s.theme,
@@ -249,6 +280,8 @@ impl App {
             fullscreen: false,
             page_damage: vec![],
             save_at: None,
+            picking: None,
+            bonds: vec![],
         }
     }
 
@@ -281,7 +314,7 @@ impl App {
         std::mem::take(&mut self.effects)
     }
 
-    fn number(&mut self) -> u64 {
+    pub(crate) fn number(&mut self) -> u64 {
         self.next += 1;
         self.next
     }
@@ -290,7 +323,7 @@ impl App {
         self.tabs.get(self.active)
     }
 
-    fn find(&self, id: u64) -> Option<usize> {
+    pub(crate) fn find(&self, id: u64) -> Option<usize> {
         self.tabs.iter().position(|t| t.id == id)
     }
 
@@ -313,7 +346,18 @@ impl App {
         i
     }
 
-    fn empty_tab(&mut self, show: bool) -> usize {
+    /// At the end, and without showing it.
+    pub(crate) fn sleeping_tab(&mut self, entries: Vec<Entry>, at: usize, zoom: f32) {
+        self.active = self.tabs.len();
+        let i = self.empty_tab(false);
+        let near = |z: &&f32| (**z - zoom).abs() < 0.01;
+        let t = &mut self.tabs[i];
+        t.title.clone_from(&entries[at].title);
+        t.zoom = ZOOMS.iter().find(near).copied().unwrap_or(1.0);
+        (t.entries, t.at, t.asleep) = (entries, at, true);
+    }
+
+    pub(crate) fn empty_tab(&mut self, show: bool) -> usize {
         let id = self.number();
         let after = (self.active + 1).min(self.tabs.len());
         self.tabs.insert(
@@ -331,6 +375,9 @@ impl App {
                 progress: 0.0,
                 security: None,
                 crashed: false,
+                asleep: false,
+                by_page: false,
+                alone: Alone::No,
                 zoom: 1.0,
                 hover: String::new(),
                 dialog: None,
@@ -355,8 +402,10 @@ impl App {
         }
         self.leave_address();
         self.active = i;
+        self.wake(i);
         self.send_views();
         self.enter_tab();
+        self.changed();
         self.damage_page();
         self.tell_title();
     }
@@ -366,6 +415,7 @@ impl App {
             let t = self.tabs.remove(from);
             self.tabs.insert(to, t);
             self.active = to;
+            self.changed();
         }
     }
 
@@ -373,7 +423,9 @@ impl App {
         if i >= self.tabs.len() {
             return;
         }
+        let opener = self.opener_of(self.tabs[i].id).filter(|_| i == self.active);
         let tab = self.tabs.remove(i);
+        self.untie(|b| b.opener == tab.id || b.child == tab.id);
         if let Some(l) = &tab.load {
             l.cancel.cancel();
         }
@@ -386,7 +438,9 @@ impl App {
             self.effects.push(Effect::Quit);
             return;
         }
-        let next = if i < self.active {
+        let next = if let Some(o) = opener.and_then(|o| self.find(o)) {
+            o
+        } else if i < self.active {
             self.active - 1
         } else {
             self.active.min(self.tabs.len() - 1)
@@ -524,7 +578,7 @@ impl App {
         self.go(i, r, How::Entry(to), false);
     }
 
-    fn go(&mut self, i: usize, request: Request, how: How, guessed: bool) {
+    pub(crate) fn go(&mut self, i: usize, request: Request, how: How, guessed: bool) {
         let id = self.number();
         let Some(tab) = self.tabs.get_mut(i) else {
             return;
@@ -686,15 +740,19 @@ impl App {
         tab.drawn = false;
         if !failed {
             self.profile.visit(&url, "");
-            self.changed();
         }
+        self.changed();
         let mut response = response;
         response.head.url = url;
+        self.before_document(i, &response.head, failed || own);
         // A process does not see two sites, not even one after the other.
         if self.tabs[i].process.is_none() || self.tabs[i].crashed || self.tabs[i].site != site {
             self.start(i, site);
         }
         self.send_view(i);
+        if self.opener_of(self.tabs[i].id).is_some() {
+            self.tabs[i].send(ToPage::Opened);
+        }
         let tab = &mut self.tabs[i];
         if let Some(p) = &mut tab.process {
             p.desk
@@ -730,6 +788,15 @@ impl App {
     pub fn event(&mut self, e: Event) {
         match e {
             Event::Pasted(text) => self.paste(&text),
+            Event::Picked(n, Ok(paths)) if !paths.is_empty() => {
+                let post = self.post.clone();
+                self.service
+                    .spawn(move || post(Event::PickedRead(n, picker::read(&paths))));
+            }
+            Event::Picked(n, result) => {
+                self.picked(n, result.map(|_| vec![]).map_err(|_| T::NoPicker));
+            }
+            Event::PickedRead(n, result) => self.picked(n, result.map_err(|_| T::NoFiles)),
             Event::Open(text) if text.trim().is_empty() => {
                 self.new_tab(None, true);
             }
@@ -793,6 +860,8 @@ impl App {
     }
 
     fn gone(&mut self, i: usize) {
+        let id = self.tabs[i].id;
+        self.untie(|b| b.opener == id);
         let t = &mut self.tabs[i];
         if let Some(mut p) = t.process.take() {
             eprintln!(
@@ -807,7 +876,7 @@ impl App {
         self.damage_page();
     }
 
-    fn message(&mut self, i: usize, m: ToShell) {
+    pub(crate) fn message(&mut self, i: usize, m: ToShell) {
         let Some(p) = &mut self.tabs[i].process else {
             return;
         };
@@ -827,6 +896,9 @@ impl App {
                 return;
             }
             Err(m) => m,
+        };
+        let Err(m) = self.between_windows(i, m) else {
+            return;
         };
         let shown = i == self.active;
         let tab = &mut self.tabs[i];
@@ -899,6 +971,7 @@ impl App {
                 if let Some(e) = tab.entries.get_mut(at) {
                     e.scroll = (x, y);
                 }
+                self.changed();
             }
             ToShell::Entry {
                 url,
@@ -934,6 +1007,7 @@ impl App {
                     tab.at = tab.entries.len() - 1;
                 }
                 self.address_changed();
+                self.changed();
             }
             ToShell::Navigate {
                 document,
@@ -990,6 +1064,12 @@ impl App {
                     self.download(i, url, name);
                 }
             }
+            ToShell::PickFiles {
+                id,
+                document,
+                accept,
+                several,
+            } => self.pick(i, (id, document), &accept, several),
             ToShell::Ask { question } => self.ask(i, question),
             ToShell::Caret { rect } => {
                 if shown {
@@ -1222,10 +1302,15 @@ impl App {
             DialogFor::Prompt => Answer::Text {
                 text: d.field.filter(|_| yes).map(|l| l.text),
             },
+            DialogFor::Notice => {
+                self.ui.focus_page();
+                return;
+            }
             DialogFor::ClearData => {
                 if yes {
                     self.profile.clear_history();
                     let _ = self.service.clear_data();
+                    self.forget_session();
                     self.changed();
                     self.refresh_own("historial");
                     self.refresh_own("nueva");
@@ -1236,6 +1321,71 @@ impl App {
         };
         t.send(ToPage::Answer { answer });
         self.ui.focus_page();
+    }
+
+    // --- Files for the pages.
+
+    fn pick(&mut self, i: usize, (id, document): (u64, u64), accept: &str, several: bool) {
+        let (shown, number) = (i == self.active, self.number());
+        let tab = &mut self.tabs[i];
+        let Some(p) = &mut tab.process else { return };
+        let who = p.desk.client_of(document);
+        let may = shown && self.picking.is_none() && who.is_some() && p.may_pick();
+        let Some(who) = who.filter(|_| may) else {
+            p.send(ToPage::Files { id, files: vec![] });
+            return;
+        };
+        self.picking = Some(Picking {
+            number,
+            tab: tab.id,
+            process: tab.process_id,
+            document,
+            id,
+        });
+        let host = Some(who.url.host_and_port()).filter(|h| !h.is_empty());
+        let host = host.unwrap_or_else(|| t(T::LocalPage).into());
+        let (endings, kinds) = picker::accept(accept);
+        let title = if several { T::PickFiles } else { T::PickFile };
+        self.effects.push(Effect::Pick(
+            number,
+            picker::Wanted {
+                title: with(title, &[&host]),
+                several,
+                endings,
+                kinds,
+            },
+        ));
+    }
+
+    fn picked(&mut self, number: u64, result: Result<Vec<PickedFile>, T>) {
+        let Some(who) = self.picking.take_if(|p| p.number == number) else {
+            return;
+        };
+        let Some(i) = self.find(who.tab) else { return };
+        let tab = &mut self.tabs[i];
+        // They were chosen for one document: another one, even of the same site, does not get them.
+        let there = tab.process_id == who.process
+            && (tab.process.as_ref()).is_some_and(|p| p.desk.client_of(who.document).is_some());
+        if !there {
+            return;
+        }
+        let files = result.unwrap_or_else(|why| {
+            if tab.dialog.is_none() {
+                tab.dialog = Some(Dialog {
+                    title: t(T::NotSent).into(),
+                    text: t(why).into(),
+                    field: None,
+                    can_cancel: false,
+                    accept: t(T::Accept),
+                    what: DialogFor::Notice,
+                });
+                if i == self.active {
+                    self.ui.focus_dialog();
+                }
+            }
+            vec![]
+        });
+        self.tabs[i].send(ToPage::Files { id: who.id, files });
     }
 
     // --- Downloads.
@@ -1389,14 +1539,16 @@ impl App {
 
     /// When it has to be called again, if nothing else happens.
     pub fn tick(&mut self) -> Option<Instant> {
-        if self.save_at.is_some_and(|t| t <= Instant::now()) {
+        let due = |t: Option<Instant>| t.is_some_and(|t| t <= Instant::now());
+        if due(self.save_at) || due(self.session.next()) {
             self.save();
         }
-        self.save_at
+        self.save_at.into_iter().chain(self.session.next()).min()
     }
 
     pub fn save(&mut self) {
         self.save_at = None;
+        self.save_session();
         for r in [self.profile.save(), self.service.save()] {
             if let Err(e) = r {
                 eprintln!("liminal-browser: {e}");
