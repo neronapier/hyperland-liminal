@@ -2,6 +2,11 @@
 //! Coordinates are CSS pixels, with y growing downwards; the scale of the screen is applied when drawing.
 use std::sync::Arc;
 
+mod path;
+mod raster;
+pub use path::{Path, Segment};
+pub use raster::{PixelRect, Pixmap, Renderer};
+
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Point {
     pub x: f32,
@@ -80,6 +85,32 @@ pub enum Paint {
         stops: Vec<Stop>,
         repeat: bool,
     },
+    /// Around `center`, clockwise from `angle` (in radians, 0 is up).
+    Conic {
+        center: Point,
+        angle: f32,
+        stops: Vec<Stop>,
+        repeat: bool,
+    },
+    /// The image stretched to `rect`. Outside of it there is nothing.
+    Image {
+        rect: Rect,
+        image: Arc<Image>,
+        sampling: Sampling,
+    },
+    /// What `paint` has inside `tile`, repeated in both directions.
+    Tiled {
+        tile: Rect,
+        paint: Box<Paint>,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum Sampling {
+    #[default]
+    Smooth,
+    /// Hard pixels (`image-rendering: pixelated`).
+    Nearest,
 }
 
 /// RGBA of 8 bits, without the alpha multiplied in, by rows and without gaps.
@@ -90,12 +121,32 @@ pub struct Image {
     pub pixels: Vec<u8>,
 }
 
-/// A face, as it is in its file. `lb-text` finds and shapes; here it is only drawn.
-#[derive(PartialEq, Eq, Hash, Debug)]
+/// A face, as it is in its file, with its settings. `lb-text` finds and shapes; here it is only drawn. Two are equal
+/// if they have the same `id`: whoever makes them does not repeat it.
+#[derive(Clone, Debug)]
 pub struct FontFace {
-    pub data: Vec<u8>,
+    pub id: u64,
+    pub data: Arc<Vec<u8>>,
     /// Which one, in files with several.
     pub index: u32,
+    /// Axes of a variable font, by tag.
+    pub variations: Vec<([u8; 4], f32)>,
+    /// To make up a bold that the family does not have: how much the stroke grows, in ems.
+    pub embolden: f32,
+    /// To make up an italic: the tangent of the slant.
+    pub slant: f32,
+}
+
+impl PartialEq for FontFace {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+impl Eq for FontFace {}
+impl std::hash::Hash for FontFace {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.id.hash(state);
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -133,6 +184,13 @@ pub enum Item {
         rect: Rect,
         source: Rect,
         image: Arc<Image>,
+        sampling: Sampling,
+    },
+    /// A shape made of lines and curves.
+    Path {
+        path: Arc<Path>,
+        paint: Paint,
+        even_odd: bool,
     },
     Glyphs {
         face: Arc<FontFace>,
@@ -149,6 +207,8 @@ pub enum Item {
     PushLayer {
         opacity: f32,
         transform: Transform,
+        blend: Blend,
+        filters: Vec<Filter>,
     },
     Pop,
 }
@@ -161,6 +221,46 @@ pub enum Line {
     Dashed,
     Dotted,
     Double,
+    Groove,
+    Ridge,
+    Inset,
+    Outset,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Blend {
+    #[default]
+    Normal,
+    Multiply,
+    Screen,
+    Overlay,
+    Darken,
+    Lighten,
+    ColorDodge,
+    ColorBurn,
+    HardLight,
+    SoftLight,
+    Difference,
+    Exclusion,
+    Hue,
+    Saturation,
+    Color,
+    Luminosity,
+    /// They add up, as in `plus-lighter`.
+    Add,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Filter {
+    /// Standard deviation.
+    Blur(f32),
+    /// Rows of a 4×5 matrix over red, green, blue and alpha, without the alpha multiplied in.
+    Matrix([f32; 20]),
+    DropShadow {
+        offset: Point,
+        blur: f32,
+        color: Color,
+    },
 }
 
 /// In painting order: the last one is on top.
