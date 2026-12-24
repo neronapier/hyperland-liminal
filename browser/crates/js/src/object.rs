@@ -1127,6 +1127,19 @@ impl Cx {
             }
         }
     }
+    pub(crate) fn is_enumerable(&mut self, o: Object, key: PropKey) -> JsResult<bool> {
+        if !self.has_flag(o, EXOTIC) {
+            return Ok(self.find(o, key).is_some_and(|(_, a)| a & E != 0));
+        }
+        let d = self.get_own_property(o, key)?;
+        Ok(d.is_some_and(|d| d.enumerable == Some(true)))
+    }
+    pub(crate) fn has_own(&mut self, o: Object, key: PropKey) -> JsResult<bool> {
+        if !self.has_flag(o, EXOTIC) {
+            return Ok(self.find(o, key).is_some());
+        }
+        Ok(self.get_own_property(o, key)?.is_some())
+    }
     /// What a property of an ordinary object was the last time that somebody looked in one with its shape.
     #[inline]
     pub(crate) fn remembered(&self, o: Object, key: PropKey) -> Option<Value> {
@@ -1556,18 +1569,19 @@ impl Cx {
         }
         let s = &self.heap.shapes[c.shape];
         let props = &self.heap.tables[s.table].props[..s.count as usize];
-        keys.extend(
-            props
-                .iter()
-                .map(|p| p.0)
-                .filter(|k| matches!(k, PropKey::Str(_))),
-        );
-        keys.extend(
-            props
-                .iter()
-                .map(|p| p.0)
-                .filter(|k| matches!(k, PropKey::Sym(s) if !self.is_private(*s))),
-        );
+        keys.reserve_exact(props.len());
+        let mut symbols = false;
+        for (k, _) in props {
+            match k {
+                PropKey::Str(_) => keys.push(*k),
+                PropKey::Sym(_) => symbols = true,
+                PropKey::Index(_) => {}
+            }
+        }
+        if symbols {
+            let mine = |k: &PropKey| matches!(k, PropKey::Sym(s) if !self.is_private(*s));
+            keys.extend(props.iter().map(|p| p.0).filter(mine));
+        }
         keys
     }
     fn proxy_keys(&mut self, inner: Option<(Object, Object)>) -> JsResult<Vec<PropKey>> {

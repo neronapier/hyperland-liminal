@@ -526,6 +526,8 @@ pub enum Op {
 
     NewObject {
         to: R,
+        /// How many properties are going to be added.
+        room: u16,
     },
     NewArray {
         to: R,

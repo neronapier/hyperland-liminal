@@ -1027,7 +1027,7 @@ impl Compiler<'_> {
                 Node::Rest(t) => {
                     let target = if init { None } else { Some(self.make_ref(t)?) };
                     let r = self.temp();
-                    self.emit(Op::NewObject { to: r });
+                    self.emit(Op::NewObject { to: r, room: 0 });
                     self.emit(Op::CopyProps {
                         to: r,
                         from: v,
@@ -2271,7 +2271,12 @@ impl Compiler<'_> {
         Ok(to)
     }
     fn object(&mut self, props: &[N], obj: R) -> P<()> {
-        self.emit(Op::NewObject { to: obj });
+        let room = props
+            .iter()
+            .filter(|&&p| matches!(self.node(p), Node::Prop { .. }))
+            .count()
+            .min(1000) as u16;
+        self.emit(Op::NewObject { to: obj, room });
         for &p in props {
             let m = self.top;
             self.at(p);

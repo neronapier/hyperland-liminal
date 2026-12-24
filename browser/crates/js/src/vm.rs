@@ -1505,9 +1505,14 @@ impl Cx {
                 };
             }
 
-            Op::NewObject { to } => {
+            Op::NewObject { to, room } => {
                 let shape = self.r().shapes[0];
-                r!(to) = self.alloc_obj(shape, Kind::Ordinary, 0).into();
+                let o = self.alloc_obj(shape, Kind::Ordinary, 0);
+                if room > 0 {
+                    self.heap.bytes += room as usize * 8;
+                    self.om(o).slots.reserve_exact(room as usize);
+                }
+                r!(to) = o.into();
             }
             Op::NewArray { to, cap } => {
                 let shape = self.r().shapes[1];
@@ -1893,7 +1898,9 @@ impl Cx {
                 None => false,
             },
             Some(next) => {
-                if i.epoch != self.heap.epoch || c.flags & (IS_PROTO | EXTENSIBLE | EXOTIC) != EXTENSIBLE {
+                if i.epoch != self.heap.epoch
+                    || c.flags & (IS_PROTO | EXTENSIBLE | EXOTIC) != EXTENSIBLE
+                {
                     return false;
                 }
                 c.shape = next;

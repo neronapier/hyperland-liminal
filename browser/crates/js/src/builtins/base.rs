@@ -77,7 +77,7 @@ impl Cx {
                 ("hasOwnProperty", 1, |cx, a| {
                     let k = cx.to_key(a.get(0))?;
                     let o = cx.to_object(a.this)?;
-                    Ok(cx.get_own_property(o, k)?.is_some().into())
+                    cx.has_own(o, k).map(Value::from)
                 }),
                 ("__lookupGetter__", 1, |cx, a| lookup_legacy(cx, a, false)),
                 ("__lookupSetter__", 1, |cx, a| lookup_legacy(cx, a, true)),
@@ -315,10 +315,7 @@ fn assign(cx: &mut Cx, a: &Args) -> JsResult {
         let from = cx.to_object(v)?;
         cx.root(from);
         for k in cx.own_keys(from)? {
-            if cx
-                .get_own_property(from, k)?
-                .is_some_and(|d| d.enumerable == Some(true))
-            {
+            if cx.is_enumerable(from, k)? {
                 let n = cx.tmp.len();
                 let v = cx.get(from, k)?;
                 cx.set(to, k, v)?;
@@ -366,7 +363,7 @@ fn get_own_symbols(cx: &mut Cx, a: &Args) -> JsResult {
 fn has_own(cx: &mut Cx, a: &Args) -> JsResult {
     let o = cx.to_object(a.get(0))?;
     let k = cx.to_key(a.get(1))?;
-    Ok(cx.get_own_property(o, k)?.is_some().into())
+    cx.has_own(o, k).map(Value::from)
 }
 fn prevent_extensions(cx: &mut Cx, a: &Args) -> JsResult {
     if let Some(o) = a.get(0).as_object()

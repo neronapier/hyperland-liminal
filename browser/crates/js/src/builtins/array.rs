@@ -264,6 +264,13 @@ impl Cx {
             for pair in v.chunks(size * 2) {
                 let (a, b) = pair.split_at(size.min(pair.len()));
                 let (mut i, mut j) = (0, 0);
+                // Often there are pieces already in order.
+                if let (Some(&x), Some(&y)) = (a.last(), b.first())
+                    && cmp(self, x, y)? != Ordering::Greater
+                {
+                    out.extend_from_slice(pair);
+                    continue;
+                }
                 while i < a.len() && j < b.len() {
                     if cmp(self, a[i], b[j])? == Ordering::Greater {
                         out.push(b[j]);
