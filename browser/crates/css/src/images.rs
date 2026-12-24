@@ -85,7 +85,7 @@ impl Gradient {
         }
         let start;
         let default_space = self.space.implicit;
-        let mut space = |w: &mut Writer, some: bool| {
+        let space = |w: &mut Writer, some: bool| {
             if !default_space {
                 if some {
                     w.text(" ");

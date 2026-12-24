@@ -13,7 +13,9 @@ pub(crate) struct Matcher<'a> {
     pub document: &'a Document,
     pub state: Option<&'a State>,
     /// `:scope`; the root element if there is none.
-    pub scope: Option<NodeId>,
+    pub scope: Cell<Option<NodeId>>,
+    /// Of a shadow tree: what its sheets see of the element it hangs from is only `:host`.
+    pub host: Option<NodeId>,
     /// Whether `:visited` tells the truth. Only for the colors that are painted.
     pub reveal_visited: bool,
     quirks: bool,
@@ -43,7 +45,8 @@ impl<'a> Matcher<'a> {
         Self {
             document,
             state,
-            scope: None,
+            scope: Cell::new(None),
+            host: None,
             reveal_visited: false,
             quirks: document.quirks == QuirksMode::Quirks,
             places: Default::default(),
@@ -79,7 +82,11 @@ impl<'a> Matcher<'a> {
     }
 
     pub fn parent_element(&self, id: NodeId) -> Option<NodeId> {
-        self.document.parent(id).filter(|p| self.document.element(*p).is_some())
+        let p = self.document.parent(id)?;
+        if self.document.element(p).is_some() {
+            return Some(p);
+        }
+        self.host.filter(|h| self.document.shadow(*h).is_some_and(|s| s.root == p))
     }
     fn previous_element(&self, id: NodeId) -> Option<NodeId> {
         let mut at = self.document.previous_sibling(id)?;
@@ -103,7 +110,12 @@ impl<'a> Matcher<'a> {
         }
         let Some(part) = c.parts.get(n) else { return Outcome::Yes };
         let Some(e) = self.document.element(id) else { return Outcome::No };
-        if !part.simples.iter().all(|s| self.simple(s, id, e)) {
+        let fits = if self.host == Some(id) {
+            !part.simples.is_empty() && part.simples.iter().all(|s| self.host_simple(s, id))
+        } else {
+            part.simples.iter().all(|s| self.simple(s, id, e))
+        };
+        if !fits {
             return Outcome::No;
         }
         let Some(combinator) = part.combinator else { return Outcome::Yes };
@@ -140,6 +152,35 @@ impl<'a> Matcher<'a> {
                 Outcome::NoSibling
             }
         }
+    }
+
+    /// The host has nothing that its shadow tree can see, except through `:host`.
+    fn host_simple(&self, s: &Simple, id: NodeId) -> bool {
+        match s {
+            Simple::Host(None) => true,
+            Simple::Host(Some(l)) => {
+                let outside = Matcher {
+                    host: None,
+                    scope: Cell::new(None),
+                    fuel: Cell::new(self.fuel.get()),
+                    places: Default::default(),
+                    places_of: Default::default(),
+                    has: Default::default(),
+                    ..*self
+                };
+                let r = outside.list(l, id);
+                self.fuel.set(outside.fuel.get());
+                r
+            }
+            Simple::Is(l) | Simple::Where(l) | Simple::Parent(l) => self.list(l, id),
+            Simple::Not(l) => !self.list(l, id),
+            _ => false,
+        }
+    }
+
+    /// Steps taken since the last call to `matches`.
+    pub fn spent(&self) -> u32 {
+        FUEL - self.fuel.get()
     }
 
     fn simple(&self, s: &Simple, id: NodeId, e: &Element) -> bool {
@@ -182,7 +223,7 @@ impl<'a> Matcher<'a> {
         // The last part is the anchor itself, and the one before says where to look.
         let first = c.parts.len().checked_sub(2).and_then(|n| c.parts[n].combinator);
         let inner = Matcher {
-            scope: Some(anchor),
+            scope: Cell::new(Some(anchor)),
             fuel: Cell::new(self.fuel.get()),
             places: Default::default(),
             places_of: Default::default(),
@@ -321,7 +362,7 @@ impl<'a> Matcher<'a> {
         let is_field = || matches!(tag, "input" | "select" | "textarea");
         match s {
             Root => d.parent(id) == Some(d.root()) ,
-            Scope => match self.scope {
+            Scope => match self.scope.get() {
                 Some(s) => s == id,
                 None => d.parent(id) == Some(d.root()),
             },
@@ -565,15 +606,15 @@ fn attribute(a: &Attribute, e: &Element) -> bool {
 impl Selector {
     /// `element.matches()`. `:scope` is the element itself.
     pub fn matches(&self, document: &Document, state: &State, element: NodeId) -> bool {
-        let mut m = Matcher::new(document, Some(state));
-        m.scope = Some(element);
+        let m = Matcher::new(document, Some(state));
+        m.scope.set(Some(element));
         m.matches_any(&self.list, element)
     }
 
     /// `element.closest()`.
     pub fn closest(&self, document: &Document, state: &State, element: NodeId) -> Option<NodeId> {
-        let mut m = Matcher::new(document, Some(state));
-        m.scope = Some(element);
+        let m = Matcher::new(document, Some(state));
+        m.scope.set(Some(element));
         std::iter::once(element).chain(document.ancestors(element)).find(|n| m.matches_any(&self.list, *n))
     }
 
@@ -600,8 +641,8 @@ impl Selector {
         root: NodeId,
         more: &mut dyn FnMut(NodeId) -> bool,
     ) -> Option<NodeId> {
-        let mut m = Matcher::new(document, Some(state));
-        m.scope = document.element(root).map(|_| root);
+        let m = Matcher::new(document, Some(state));
+        m.scope.set(document.element(root).map(|_| root));
         for id in document.subtree(root).skip(1) {
             if document.element(id).is_some() && m.matches_any(&self.list, id) && !more(id) {
                 return Some(id);

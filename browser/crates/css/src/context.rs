@@ -5,7 +5,7 @@ use crate::style::Font;
 use std::cell::Cell;
 
 /// Of the root element, for `rem` and the like.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Root {
     pub size: f32,
     pub line_height: f32,
