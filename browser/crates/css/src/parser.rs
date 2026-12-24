@@ -18,6 +18,8 @@ pub(crate) struct Options<'i> {
     pub quirks: bool,
     /// An attribute of a drawing: lengths can go without unit.
     pub svg: bool,
+    /// It was called `-webkit-…`: some accept there what they do not without it.
+    pub prefixed: bool,
     /// Address of the sheet.
     pub base: Option<&'i Arc<str>>,
     /// If there is an element already, for the `calc()` of numbers that need to know its font.

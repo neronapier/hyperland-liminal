@@ -2,6 +2,7 @@
 //! says how to get them. If they are not there, this says so and passes.
 use lb_css::{
     ComputedStyle, Declarations, Engine, Environment, Origin, Selector, State, Stylesheet,
+    style::{LengthOrAuto, Size},
 };
 use lb_dom::{Document, NodeData, NodeId};
 use std::collections::BTreeMap;
@@ -216,6 +217,8 @@ struct Page {
     target: Option<NodeId>,
     /// Of the element called `container`.
     width: f32,
+    /// The script has changed it.
+    resized: bool,
 }
 
 impl Page {
@@ -227,6 +230,7 @@ impl Page {
             state: State::default(),
             target: None,
             width: 100.0,
+            resized: false,
         };
         p.sheets(None);
         p.target = p.find("#target").or_else(|| p.find("body"));
@@ -269,7 +273,40 @@ impl Page {
             self.engine.update(&self.document, &self.state);
         }
         let s: Arc<ComputedStyle> = self.engine.styles().get(id)?.clone();
-        s.property_with_size(property, (0.0, 0.0))
+        let size = (s.property("width"), s.property("height"));
+        s.property_with_size(property, (pixels(size.0), pixels(size.1)))
+    }
+    /// With the percentages of what is around, that is as wide as it says.
+    fn used_with(&mut self, declarations: &str, property: &str) -> Option<String> {
+        let id = self.target?;
+        let before = self.document.element(id)?.attribute("style");
+        let before = before.unwrap_or("").to_owned();
+        self.set_style(id, &format!("{before};{declarations}"));
+        let mut text = self.computed(id, property);
+        if text.as_ref().is_some_and(|t| t.contains('%')) {
+            let parent = self.document.parent(id)?;
+            let element = self.document.element(parent)?;
+            let changes = element.attribute("id") == Some("container") && self.resized;
+            let mut width = pixels(self.computed(parent, "width"));
+            if width == 0.0 || changes {
+                width = self.width;
+            }
+            let s = self.engine.styles().get(id)?;
+            let length = match (property, &s.layout.margin.left, &s.layout.width) {
+                ("margin-left", LengthOrAuto::Length(l), _) => Some(l),
+                ("width", _, Size::Length(l)) => Some(l),
+                _ => None,
+            };
+            if let Some(l) = length {
+                // As text, with the figures that are written.
+                text = Some(format!(
+                    "{}px",
+                    (l.resolve(width) * 1000.0).round() / 1000.0
+                ));
+            }
+        }
+        self.set_style(id, &before);
+        text
     }
     /// With this in its `style`, besides what it had.
     fn computed_with(&mut self, declarations: &str, property: &str) -> Option<String> {
@@ -285,6 +322,12 @@ impl Page {
         self.set_style(id, &before);
         r
     }
+}
+
+/// 0 if it is not a length.
+fn pixels(text: Option<String>) -> f32 {
+    let v = text.and_then(|t| t.strip_suffix("px")?.parse().ok());
+    v.unwrap_or(0.0)
 }
 
 fn kebab(name: &str) -> String {
@@ -571,10 +614,10 @@ fn run(page: &mut Page, name: &str, args: &[Js]) -> Option<Vec<Result<(), String
                 None => None,
             };
             let wanted = page
-                .computed_with(&format!("{property}: {e}"), &property)
+                .used_with(&format!("{property}: {e}"), &property)
                 .unwrap_or_default();
             let found = page
-                .computed_with(&format!("{property}: {v}"), &property)
+                .used_with(&format!("{property}: {v}"), &property)
                 .unwrap_or_default();
             let ok = lb_css::supports_property(&property, &v)
                 && fits(&found, &Js::Text(wanted.clone()), approx);
@@ -761,8 +804,15 @@ fn tables() {
                 .next()
                 .and_then(|w| w.parse().ok())
                 .filter(|_| n > 0);
+            page.resized = width.is_some();
             page.width = width.unwrap_or(100.0);
+            // One with that name and other arguments is not the one of everybody.
+            let own = script.contains("function test_computed_value(value");
             for (function, args) in calls(piece, FUNCTIONS) {
+                if own && function == "test_computed_value" {
+                    count.dynamic += 1;
+                    continue;
+                }
                 match args.and_then(|a| run(&mut page, function, &a)) {
                     Some(r) => results.extend(r),
                     None => count.dynamic += 1,

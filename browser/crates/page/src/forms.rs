@@ -571,7 +571,9 @@ impl Run<'_> {
         if self.w.send_to(&target, &url, &m.0, &body, &m.1) {
             return;
         }
-        self.w.state.borrow().host.send(ToShell::Navigate {
+        let s = self.w.state.borrow();
+        s.host.send(ToShell::Navigate {
+            document: s.id,
             url,
             method: m.0,
             kind: m.1,

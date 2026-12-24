@@ -1,12 +1,12 @@
 //! Connections: names, TCP, TLS, and those left open to be used again.
-use crate::{Cancel, CertificateProblem, Error, Result, Security, h2, x509};
+use crate::{Blocked, Cancel, CertificateProblem, Error, Result, Security, h2, x509};
 use rustls::{
     CertificateError, ClientConfig, ClientConnection, RootCertStore, pki_types::ServerName,
 };
 use std::{
     collections::HashMap,
     io::{self, Read, Write},
-    net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs},
+    net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs},
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc},
     thread,
     time::{Duration, Instant},
@@ -66,6 +66,59 @@ fn tls_error(e: &rustls::Error) -> Error {
         CertificateError::Revoked => P::Revoked,
         _ => P::Other,
     })
+}
+
+/// How close an address is. A page only reaches what is as far as itself, or farther: what listens in a house trusts
+/// whoever is inside, and a page of the internet is not.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Space {
+    /// This computer.
+    Own,
+    /// The network it is in.
+    Local,
+    Public,
+}
+
+impl Space {
+    pub fn of(ip: IpAddr) -> Self {
+        let four = |a: Ipv4Addr| {
+            let o = a.octets();
+            // `0.0.0.0` is also this computer when connecting.
+            if a.is_loopback() || o[0] == 0 {
+                Self::Own
+            } else if a.is_private()
+                || a.is_link_local()
+                || a.is_broadcast()
+                || a.is_multicast()
+                || (o[0] == 100 && o[1] & 0xc0 == 64)
+                || (o[0] == 198 && o[1] & 0xfe == 18)
+            {
+                Self::Local
+            } else {
+                Self::Public
+            }
+        };
+        match ip {
+            IpAddr::V4(a) => four(a),
+            IpAddr::V6(a) => {
+                let s = a.segments();
+                if let Some(a) = a.to_ipv4_mapped() {
+                    four(a)
+                } else if a.is_loopback() || a.is_unspecified() {
+                    Self::Own
+                } else if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] || s[..6] == [0; 6] {
+                    // An IPv4 one inside, through a translator.
+                    let [a, b] = s[6].to_be_bytes();
+                    let [c, d] = s[7].to_be_bytes();
+                    four(Ipv4Addr::new(a, b, c, d))
+                } else if s[0] & 0xfe00 == 0xfc00 || s[0] & 0xffc0 == 0xfe80 || s[0] >= 0xff00 {
+                    Self::Local
+                } else {
+                    Self::Public
+                }
+            }
+        }
+    }
 }
 
 /// How long to wait, and whether someone has said to stop.
@@ -210,7 +263,11 @@ pub struct Pool {
     tls: Arc<ClientConfig>,
     /// For the tests: names that do not exist outside.
     names: HashMap<String, SocketAddr>,
+    /// Where each name was found the last time.
+    spaces: Mutex<HashMap<String, Space>>,
 }
+
+const MAX_SPACES: usize = 10_000;
 
 pub enum Turn {
     /// One of its own: the one that was open, or permission to open another.
@@ -268,7 +325,53 @@ impl Pool {
             freed: Condvar::new(),
             tls: Arc::new(tls),
             names,
+            spaces: Mutex::default(),
         }))
+    }
+
+    /// Where a name is, as far as it is known. The names of the tests count as if they were outside.
+    pub fn space(&self, host: &str) -> Option<Space> {
+        if self.names.contains_key(host) {
+            return Some(Space::Public);
+        }
+        let bare = host.trim_start_matches('[').trim_end_matches(']');
+        if let Ok(ip) = bare.parse() {
+            return Some(Space::of(ip));
+        }
+        let name = host.strip_suffix('.').unwrap_or(host);
+        if name == "localhost" || name.ends_with(".localhost") {
+            return Some(Space::Own);
+        }
+        lock(&self.spaces).get(host).copied()
+    }
+
+    /// Of the addresses of a name, those that whoever asks can reach. `from`: where the page that asks is; `None` if it
+    /// is the person.
+    fn reachable(
+        &self,
+        host: &str,
+        all: Vec<SocketAddr>,
+        from: Option<Space>,
+    ) -> Result<Vec<SocketAddr>> {
+        if self.names.contains_key(host) {
+            return Ok(all);
+        }
+        let all: Vec<SocketAddr> = match from {
+            // A name that was outside and now says that it is here is trying to be taken for something of here.
+            Some(from) => all
+                .into_iter()
+                .filter(|a| Space::of(a.ip()) >= from)
+                .collect(),
+            None => all,
+        };
+        let nearest = all.iter().map(|a| Space::of(a.ip())).min();
+        let nearest = nearest.ok_or(Error::Blocked(Blocked::LocalNetwork))?;
+        let mut known = lock(&self.spaces);
+        if known.len() >= MAX_SPACES {
+            known.clear();
+        }
+        known.insert(host.into(), nearest);
+        Ok(all)
     }
 
     /// Waits for its turn, and takes an open one if there is any.
@@ -389,8 +492,9 @@ impl Pool {
         Ok(out)
     }
 
-    fn connect(&self, key: &Key, cancel: &Cancel) -> Result<TcpStream> {
+    fn connect(&self, key: &Key, cancel: &Cancel, from: Option<Space>) -> Result<TcpStream> {
         let addresses = self.addresses(key, cancel)?;
+        let addresses = self.reachable(&key.host, addresses, from)?;
         let (send, receive) = mpsc::channel();
         let start = Instant::now();
         let (mut next, mut pending) = (0, 0);
@@ -432,8 +536,8 @@ impl Pool {
         }
     }
 
-    pub fn open(&self, key: &Key, limits: &Limits) -> Result<Connection> {
-        let socket = self.connect(key, &limits.cancel)?;
+    pub fn open(&self, key: &Key, limits: &Limits, from: Option<Space>) -> Result<Connection> {
+        let socket = self.connect(key, &limits.cancel, from)?;
         let io = |e: io::Error| unwrap(&e);
         socket.set_nodelay(true).map_err(io)?;
         socket.set_read_timeout(Some(TICK)).map_err(io)?;
@@ -507,4 +611,53 @@ fn is_offline() -> bool {
         })
     };
     !up("/proc/net/route") && !six()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_near() {
+        for (ip, s) in [
+            ("127.9.9.9", Space::Own),
+            ("0.0.0.0", Space::Own),
+            ("::1", Space::Own),
+            ("::", Space::Own),
+            ("::ffff:127.0.0.1", Space::Own),
+            ("::127.0.0.1", Space::Own),
+            ("64:ff9b::7f00:1", Space::Own),
+            ("10.1.2.3", Space::Local),
+            ("172.31.0.1", Space::Local),
+            ("192.168.1.1", Space::Local),
+            ("169.254.169.254", Space::Local),
+            ("100.64.0.1", Space::Local),
+            ("fd00::1", Space::Local),
+            ("fe80::1", Space::Local),
+            ("::ffff:192.168.1.1", Space::Local),
+            ("172.32.0.1", Space::Public),
+            ("93.184.216.34", Space::Public),
+            ("2606:4700::1111", Space::Public),
+        ] {
+            assert_eq!(Space::of(ip.parse().unwrap()), s, "{ip}");
+        }
+    }
+
+    #[test]
+    fn a_name_that_moves_inside() {
+        let pool = Pool::new(RootCertStore::empty(), HashMap::new()).unwrap();
+        let at = |ip: &str| vec![SocketAddr::new(ip.parse().unwrap(), 80)];
+        let blocked = Err(Error::Blocked(Blocked::LocalNetwork));
+        let go = |name: &str, ip: &str, from| pool.reachable(name, at(ip), from).map(|a| a.len());
+        assert_eq!(go("malo.example", "93.184.216.34", None), Ok(1));
+        let from = pool.space("malo.example");
+        assert_eq!(from, Some(Space::Public));
+        assert_eq!(go("malo.example", "192.168.1.1", from), blocked);
+        assert_eq!(go("malo.example", "127.0.0.1", from), blocked);
+        // The site of an office goes on being able to ask its own.
+        assert_eq!(go("intranet.example", "10.0.0.5", None), Ok(1));
+        let from = pool.space("intranet.example");
+        assert_eq!(go("datos.example", "10.0.0.6", from), Ok(1));
+        assert_eq!(go("datos.example", "127.0.0.1", from), blocked);
+    }
 }

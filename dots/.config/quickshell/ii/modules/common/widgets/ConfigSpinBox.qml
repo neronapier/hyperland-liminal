@@ -27,6 +27,7 @@ RowLayout {
             id: labelWidget
             Layout.fillWidth: true
             text: root.text
+            wrapMode: Text.Wrap
             color: Appearance.colors.colOnSecondaryContainer
             opacity: root.enabled ? 1 : 0.4
         }

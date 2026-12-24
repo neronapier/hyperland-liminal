@@ -384,7 +384,13 @@ fn build(db: &Path, lang: &str) -> Res<(Vec<Entry>, Map<String, Value>)> {
                 e.summary = p.summary.clone();
             }
             if let Some([_, _, name, es, en]) = main(&e) {
-                (e.name, e.summary) = (name.to_string(), if lang == "es" { es } else { en }.to_string());
+                let summary = match lang {
+                    "es" => es.to_string(),
+                    "en" => en.to_string(),
+                    // The translations have them with `/*keep*/`: `liminal i18n` does not see them here.
+                    _ => tr(en),
+                };
+                (e.name, e.summary) = (name.to_string(), summary);
             }
             described.insert(e.package.clone());
             more.insert(e.id.clone(), d);

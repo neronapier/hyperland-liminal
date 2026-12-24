@@ -1,6 +1,8 @@
 //! From a document and its sheets to the style of each element.
+use crate::rules::QuickMap;
 use crate::sheet::Stylesheet;
 use crate::style::{Atom, ComputedStyle, Font, Image};
+use crate::table::{OfNode, Table};
 use crate::update::Kept;
 use crate::values::Url;
 use lb_dom::NodeId;
@@ -152,19 +154,20 @@ pub enum Piece {
 /// have one.
 #[derive(Default)]
 pub struct Styles {
-    /// By place in the document; places are used again, so each one with its whole id.
-    pub(crate) elements: Vec<Option<(NodeId, Arc<ComputedStyle>)>>,
-    pub(crate) pseudos: HashMap<(NodeId, Pseudo), Arc<ComputedStyle>>,
-    pub(crate) generated: HashMap<(NodeId, Pseudo), Vec<Piece>>,
+    pub(crate) elements: Table<(NodeId, Arc<ComputedStyle>)>,
+    pub(crate) pseudos: QuickMap<(NodeId, Pseudo), Arc<ComputedStyle>>,
+    pub(crate) generated: QuickMap<(NodeId, Pseudo), Vec<Piece>>,
+}
+
+impl OfNode for (NodeId, Arc<ComputedStyle>) {
+    fn node(&self) -> NodeId {
+        self.0
+    }
 }
 
 impl Styles {
     pub fn get(&self, element: NodeId) -> Option<&Arc<ComputedStyle>> {
-        self.elements
-            .get(element.index())?
-            .as_ref()
-            .filter(|e| e.0 == element)
-            .map(|e| &e.1)
+        self.elements.get(element).map(|e| &e.1)
     }
     /// `None` if it generates nothing: there is no rule for it, or its `content` or `display` is `none`. A list item
     /// always has a `Marker`.
@@ -180,6 +183,11 @@ impl Styles {
 }
 
 impl Styles {
+    pub(crate) fn forget_pseudos(&mut self, id: NodeId) {
+        for p in Pseudo::ALL {
+            self.pseudos.remove(&(id, *p));
+        }
+    }
     /// The addresses of the images that the styles ask for, with who asks. The same one can come many times.
     pub fn images(&self) -> Vec<(NodeId, Option<Pseudo>, Url)> {
         let mut out = vec![];
@@ -198,7 +206,7 @@ impl Styles {
 
     /// The elements that have a style.
     pub fn all(&self) -> impl Iterator<Item = (NodeId, &Arc<ComputedStyle>)> {
-        self.elements.iter().flatten().map(|(id, s)| (*id, s))
+        self.elements.iter().map(|(id, s)| (*id, s))
     }
 }
 

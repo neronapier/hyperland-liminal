@@ -20,6 +20,8 @@ import qs.modules.bienvenida
 
 ApplicationWindow {
     id: root
+    LayoutMirroring.enabled: Translation.rightToLeft
+    LayoutMirroring.childrenInherit: true
 
     property int page: 0
     readonly property bool last: page === pages.count - 1

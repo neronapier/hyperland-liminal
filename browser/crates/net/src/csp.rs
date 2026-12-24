@@ -106,6 +106,13 @@ impl Policies {
         })
     }
 
+    /// Whether a document can still do what `word` says, such as `allow-scripts`. Without `sandbox`, everything.
+    pub fn sandbox_allows(&self, word: &str) -> bool {
+        self.0
+            .iter()
+            .all(|p| p.get("sandbox").is_none_or(|s| has(s, word)))
+    }
+
     pub fn upgrades_insecure(&self) -> bool {
         self.0
             .iter()

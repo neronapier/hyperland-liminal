@@ -62,6 +62,12 @@ SettingPage {
         }
     }
 
+    SettingNotice {
+        visible: Translation.automatic
+        icon: "translate"
+        text: Translation.tr("The texts in this language are an automatic translation that no native speaker has reviewed yet. Some may sound odd.")
+    }
+
     SettingGroup {
         section: "language"
         SettingRow {

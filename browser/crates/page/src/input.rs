@@ -1127,7 +1127,9 @@ impl Run<'_> {
             return;
         }
         let user = self.w.user_active();
-        self.w.state.borrow().host.send(ToShell::Navigate {
+        let s = self.w.state.borrow();
+        s.host.send(ToShell::Navigate {
+            document: s.id,
             url,
             method: "GET".into(),
             body: Blob::default(),

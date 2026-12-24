@@ -101,4 +101,8 @@ prueba('hojas de estilo', () => {
   s.remove(); igual(getComputedStyle($('caja')).color, 'rgb(1, 2, 3)');
   const h = new CSSStyleSheet(); h.replaceSync('#caja{color:rgb(7,7,7)}'); document.adoptedStyleSheets = [h]; igual(getComputedStyle($('caja')).color, 'rgb(7, 7, 7)'); document.adoptedStyleSheets = [];
 });
+prueba('innerHTML no ejecuta guiones', () => {
+  const p = document.createElement('p'); window.corrio = 0; document.body.append(p); const g = '<script>corrio++<\/script>';
+  p.innerHTML = `${g}<svg>${g}</svg><math>${g}</math>`; p.insertAdjacentHTML('beforeend', `<svg>${g}</svg>`); igual(corrio, 0); igual(p.querySelectorAll('script').length, 4); p.remove();
+});
 </script>

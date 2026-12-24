@@ -1711,7 +1711,16 @@ impl App {
             let host = host.strip_prefix("www.").unwrap_or(&host).to_string();
             c.clip(inside, 0.0);
             if u.scheme() != "file" && shown.starts_with(&host) {
-                let used = c.text(&host, inside, 14.0, 500.0, th.ink, Align::Left);
+                // The end of a name says whose it is, and the beginning can say anything.
+                let wide = c.measure(&host, 14.0, 500.0);
+                let hidden = (wide - inside.width).max(0.0);
+                let place = rect(
+                    inside.x - hidden,
+                    inside.y,
+                    inside.width + hidden + 1.0,
+                    inside.height,
+                );
+                let used = c.text(&host, place, 14.0, 500.0, th.ink, Align::Left);
                 let rest = rect(
                     inside.x + used,
                     inside.y,

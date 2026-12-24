@@ -2,10 +2,11 @@
 use crate::counters::CounterStyles;
 use crate::custom::PropertyRule;
 use crate::declaration::{Declarations, Property};
-use crate::engine::Environment;
+use crate::engine::{Environment, Pseudo};
 use crate::selectors::{Combinator, Complex, Compound, List, PseudoClass, Simple, hash};
 use crate::sheet::{Keyframes, Kind, Limit, Origin, Stylesheet, Within};
 use crate::style::Atom;
+use lb_dom::Namespace;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::Arc;
@@ -115,6 +116,62 @@ pub(crate) struct Buckets {
 struct Candidate {
     rule: u32,
     need: u32,
+    wants: Facts,
+}
+
+/// What few elements have and many rules ask for.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub(crate) struct Facts(u16);
+
+impl Facts {
+    pub const HTML: u16 = 1;
+    pub const SVG: u16 = 1 << 1;
+    pub const ROOT: u16 = 1 << 2;
+    pub const HOVER: u16 = 1 << 3;
+    pub const ACTIVE: u16 = 1 << 4;
+    pub const FOCUS: u16 = 1 << 5;
+    pub const FOCUS_WITHIN: u16 = 1 << 6;
+    pub const VISITED: u16 = 1 << 7;
+    pub const FULLSCREEN: u16 = 1 << 8;
+    /// It can have that pseudo-element.
+    pub const PLACEHOLDER: u16 = 1 << 9;
+    pub const FILE: u16 = 1 << 10;
+    pub const BACKDROP: u16 = 1 << 11;
+
+    pub fn set(&mut self, what: u16, yes: bool) {
+        if yes {
+            self.0 |= what;
+        }
+    }
+
+    /// What an element has to have for this rule to be worth trying.
+    fn wanted(c: &Complex) -> Self {
+        let mut out = Self::default();
+        for s in c.parts.first().iter().flat_map(|p| &p.simples) {
+            out.0 |= match s {
+                Simple::Namespace(Some(Namespace::Html)) => Self::HTML,
+                Simple::Namespace(Some(Namespace::Svg)) => Self::SVG,
+                Simple::State(s) => match s {
+                    PseudoClass::Root => Self::ROOT,
+                    PseudoClass::Hover => Self::HOVER,
+                    PseudoClass::Active => Self::ACTIVE,
+                    PseudoClass::Focus | PseudoClass::FocusVisible => Self::FOCUS,
+                    PseudoClass::FocusWithin => Self::FOCUS_WITHIN,
+                    PseudoClass::Visited => Self::VISITED,
+                    PseudoClass::Fullscreen => Self::FULLSCREEN,
+                    _ => 0,
+                },
+                _ => 0,
+            };
+        }
+        out.0 |= match c.pseudo {
+            Some(Pseudo::Placeholder) => Self::PLACEHOLDER,
+            Some(Pseudo::FileSelectorButton) => Self::FILE,
+            Some(Pseudo::Backdrop) => Self::BACKDROP,
+            _ => 0,
+        };
+        out
+    }
 }
 
 /// The names an element can be found by. Their hashes do not tell upper case.
@@ -127,7 +184,7 @@ pub(crate) struct Names {
 }
 
 impl Buckets {
-    fn add(&mut self, key: &Key, rule: u32, need: u32) {
+    fn add(&mut self, key: &Key, new: Candidate) {
         let list = match key {
             Key::Id(h) => self.ids.entry(*h).or_default(),
             Key::Class(h) => self.classes.entry(*h).or_default(),
@@ -135,15 +192,15 @@ impl Buckets {
             Key::Attribute(h) => self.attributes.entry(*h).or_default(),
             Key::Any => &mut self.rest,
         };
-        if list.last().is_none_or(|c| c.rule != rule) {
-            list.push(Candidate { rule, need });
+        if list.last().is_none_or(|c| c.rule != new.rule) {
+            list.push(new);
         }
     }
 
-    pub fn candidates(&self, n: &Names, ancestors: &Bloom, mut f: impl FnMut(u32)) {
+    pub fn candidates(&self, n: &Names, facts: Facts, ancestors: &Bloom, mut f: impl FnMut(u32)) {
         let mut list = |l: &[Candidate]| {
             for c in l {
-                if c.need == 0 || ancestors.has(c.need) {
+                if c.wants.0 & !facts.0 == 0 && (c.need == 0 || ancestors.has(c.need)) {
                     f(c.rule);
                 }
             }
@@ -183,25 +240,105 @@ pub(crate) struct Reach {
     pub siblings_descendants: bool,
     /// Because of `:has()` and the like, there is no telling where.
     pub everywhere: bool,
-    /// Those that are not itself have to have one of these names. Empty: any.
-    targets: Vec<u32>,
-    any_target: bool,
+    /// What it is inside of, because of a `:has()` there, and what is before all that.
+    pub around: bool,
+    pub before: bool,
+    /// What those that are not itself have to have.
+    near: Targets,
+    /// And those that are around, and those that can be everywhere.
+    outer: Targets,
+    far: Targets,
 }
 
-const MAX_TARGETS: usize = 24;
+/// One of these names, or whatever.
+#[derive(Clone, Debug, Default)]
+struct Targets {
+    names: Vec<u32>,
+    any: bool,
+}
+
+impl Targets {
+    fn add(&mut self, name: u32) {
+        self.any |= name == 0;
+        if !self.any && !self.names.contains(&name) {
+            self.names.push(name);
+            self.any = self.names.len() > MAX_TARGETS;
+        }
+    }
+    /// The features are as `update` keeps them: `[tag, id, classes, class…, attribute, value…]`.
+    fn fit(&self, features: &[u32]) -> bool {
+        let (names, attributes) = features.split_at(3 + features[2] as usize);
+        self.any
+            || self.names.iter().any(|t| {
+                names[..2].contains(t)
+                    || names[3..].contains(t)
+                    || attributes.iter().step_by(2).any(|a| a == t)
+            })
+    }
+}
+
+const MAX_TARGETS: usize = 48;
 
 impl Reach {
     pub fn anything() -> Self {
         Self {
-            any_target: true,
+            near: Targets {
+                any: true,
+                ..Default::default()
+            },
             ..Default::default()
         }
     }
-    pub fn is_target(&self, n: &Names) -> bool {
-        self.any_target
-            || self.targets.iter().any(|t| {
-                *t == n.tag || *t == n.id || n.classes.contains(t) || n.attributes.contains(t)
-            })
+    pub fn is_target(&self, features: &[u32]) -> bool {
+        self.near.fit(features)
+    }
+    pub fn is_outer_target(&self, features: &[u32]) -> bool {
+        self.outer.fit(features)
+    }
+    pub fn is_far_target(&self, features: &[u32]) -> bool {
+        self.far.fit(features)
+    }
+    fn add(&mut self, path: Path, targets: &[u32]) {
+        let to = match path {
+            Path::Itself => {
+                self.itself = true;
+                return;
+            }
+            Path::Descendants => {
+                self.descendants = true;
+                &mut self.near
+            }
+            Path::Siblings => {
+                self.siblings = true;
+                &mut self.near
+            }
+            Path::SiblingsDescendants => {
+                self.siblings_descendants = true;
+                &mut self.near
+            }
+            Path::Around => {
+                self.around = true;
+                &mut self.outer
+            }
+            Path::Before => {
+                self.before = true;
+                &mut self.outer
+            }
+            Path::Everywhere => {
+                self.everywhere = true;
+                &mut self.far
+            }
+        };
+        targets.iter().for_each(|t| to.add(*t));
+    }
+    /// The near targets of them all. `None` if there are not any.
+    pub fn of_all(all: &[&Self]) -> Option<Self> {
+        let mut out = Self::default();
+        for r in all {
+            r.near.names.iter().for_each(|n| out.near.add(*n));
+            out.near.any |= r.near.any;
+        }
+        (!all.is_empty()).then_some(out)
     }
 }
 
@@ -218,6 +355,9 @@ pub(crate) const CHILDREN: u32 = 1;
 pub(crate) const EMPTINESS: u32 = 2;
 /// An attribute that some pseudo-class looks at.
 pub(crate) const ANY_ATTRIBUTE_STATE: u32 = 3;
+/// What `:dir()` and `:lang()` look at.
+pub(crate) const DIRECTION: u32 = 5;
+pub(crate) const LANGUAGE: u32 = 6;
 /// Something, whatever it is, under what `:has()` looks at.
 pub(crate) const HAS: u32 = 4;
 
@@ -228,10 +368,21 @@ enum Path {
     Descendants,
     Siblings,
     SiblingsDescendants,
+    /// Inside of the `:has()` of what the selector chooses.
+    Around,
+    /// The same, with `+` or `~` in it.
+    Before,
     Everywhere,
 }
 
 impl Path {
+    /// For what also changes in all that hangs from an element.
+    fn below(self) -> Self {
+        match self {
+            Self::Around | Self::Before => Self::Everywhere,
+            p => join(Self::Descendants, p),
+        }
+    }
     fn through(self, c: Option<Combinator>) -> Self {
         match (c, self) {
             (Some(Combinator::Next | Combinator::Later), Self::Itself) => Self::Siblings,
@@ -379,8 +530,12 @@ impl Index {
             } else {
                 &mut self.own
             };
-            let need = self.rules[n].needs[0];
-            keys.iter().for_each(|k| to.add(k, place, need));
+            let new = Candidate {
+                rule: place,
+                need: self.rules[n].needs[0],
+                wants: Facts::wanted(c),
+            };
+            keys.iter().for_each(|k| to.add(k, new));
         }
         let targets: Vec<u32> = if c.slotted.is_some() || c.part.is_some() {
             vec![0]
@@ -444,26 +599,8 @@ impl Index {
     }
 
     fn reach_of(&mut self, s: &Simple, path: Path, targets: &[u32], depth: u32) {
-        let mut add = |key: u32, path: Path| {
-            let r = self.reaches.entry(key).or_default();
-            match path {
-                Path::Itself => {
-                    r.itself = true;
-                    return;
-                }
-                Path::Descendants => r.descendants = true,
-                Path::Siblings => r.siblings = true,
-                Path::SiblingsDescendants => r.siblings_descendants = true,
-                Path::Everywhere => r.everywhere = true,
-            }
-            for t in targets {
-                r.any_target |= *t == 0;
-                if !r.any_target && !r.targets.contains(t) {
-                    r.targets.push(*t);
-                    r.any_target = r.targets.len() > MAX_TARGETS;
-                }
-            }
-        };
+        let mut add =
+            |key: u32, path: Path| self.reaches.entry(key).or_default().add(path, targets);
         match s {
             Simple::Id(_, h) | Simple::Class(_, h) => add(*h, path),
             Simple::Attribute(a) => add(attribute_key(&a.name), path),
@@ -476,7 +613,7 @@ impl Index {
                     _ => {
                         add(state_key(*p), path);
                         add(ANY_ATTRIBUTE_STATE, path);
-                        add(ANY_ATTRIBUTE_STATE, join(Path::Descendants, path));
+                        add(ANY_ATTRIBUTE_STATE, path.below());
                     }
                 }
                 if matches!(p, Link | AnyLink) {
@@ -484,9 +621,13 @@ impl Index {
                     self.reach_of(&href(), path, targets, depth);
                 }
             }
-            Simple::Lang(_) | Simple::Dir(_) => {
-                add(ANY_ATTRIBUTE_STATE, path);
-                add(ANY_ATTRIBUTE_STATE, join(Path::Descendants, path));
+            Simple::Lang(_) => {
+                add(LANGUAGE, path);
+                add(LANGUAGE, path.below());
+            }
+            Simple::Dir(_) => {
+                add(DIRECTION, path);
+                add(DIRECTION, path.below());
             }
             Simple::Nth(n) => {
                 // All the siblings are looked at again: it can depend on those after it.
@@ -497,8 +638,14 @@ impl Index {
                 }
             }
             Simple::Is(l) | Simple::Where(l) | Simple::Not(l) | Simple::Parent(l) => {
-                l.0.iter()
-                    .for_each(|c| self.reach(c, path, targets, depth + 1));
+                for c in &l.0 {
+                    // What this looks at can be out of what `:has()` does.
+                    let path = match path {
+                        Path::Around | Path::Before if c.parts.len() > 1 => Path::Everywhere,
+                        p => p,
+                    };
+                    self.reach(c, path, targets, depth + 1);
+                }
             }
             Simple::Host(l) => {
                 if let Some(l) = l {
@@ -507,9 +654,18 @@ impl Index {
                 }
             }
             Simple::Has(l) => {
-                add(HAS, Path::Everywhere);
-                l.0.iter()
-                    .for_each(|c| self.reach(c, Path::Everywhere, targets, depth + 1));
+                for c in &l.0 {
+                    let beside = |p: &Compound| {
+                        matches!(p.combinator, Some(Combinator::Next | Combinator::Later))
+                    };
+                    let path = match path {
+                        Path::Itself if c.parts.iter().any(beside) => Path::Before,
+                        Path::Itself => Path::Around,
+                        _ => Path::Everywhere,
+                    };
+                    self.reaches.entry(HAS).or_default().add(path, targets);
+                    self.reach(c, path, targets, depth + 1);
+                }
             }
             Simple::Tag { .. } | Simple::Namespace(_) | Simple::Heading(_) | Simple::Never(..) => {}
         }
@@ -543,6 +699,8 @@ fn href() -> Simple {
 fn join(inner: Path, outer: Path) -> Path {
     match (inner, outer) {
         (Path::Everywhere, _) | (_, Path::Everywhere) => Path::Everywhere,
+        (Path::Before, _) | (_, Path::Before) => Path::Before,
+        (Path::Around, _) | (_, Path::Around) => Path::Around,
         (p, Path::Itself) | (Path::Itself, p) => p,
         (Path::Descendants, _) => Path::Descendants,
         (Path::Siblings, Path::Siblings) => Path::Siblings,

@@ -6,10 +6,13 @@ use std::io::{self, Read, Write};
 const MAX: usize = lb_net::types::MAX_BODY + (16 << 20);
 
 pub fn write<T: Wire>(out: &mut impl Write, message: &T) -> io::Result<()> {
-    let body = encode(message);
+    write_encoded(out, &encode(message))
+}
+
+pub fn write_encoded(out: &mut impl Write, body: &[u8]) -> io::Result<()> {
     let size = u32::try_from(body.len()).map_err(|_| io::ErrorKind::InvalidData)?;
     out.write_all(&size.to_le_bytes())?;
-    out.write_all(&body)
+    out.write_all(body)
 }
 
 /// Puts together the messages of what arrives in pieces.

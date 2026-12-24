@@ -3,6 +3,8 @@ use std::io::Read;
 
 /// Nobody publishes a page with a font larger than this, and a bomb would.
 const MOST: usize = 64 << 20;
+/// The largest ones do not get to forty.
+const MOST_TABLES: u16 = 1024;
 
 /// The font inside, or the same bytes if they were not wrapped. `None` if it is broken.
 pub fn unwrap_font(data: Vec<u8>) -> Option<Vec<u8>> {
@@ -97,7 +99,7 @@ fn woff1(data: &[u8]) -> Option<Vec<u8>> {
     let mut r = In(data.get(4..)?);
     let flavor = r.u32()?;
     r.u32()?;
-    let n = r.u16()?;
+    let n = r.u16().filter(|n| *n <= MOST_TABLES)?;
     r.take(30)?;
     let mut tables = vec![];
     let mut total = 0;
@@ -132,7 +134,7 @@ fn woff2(data: &[u8]) -> Option<Vec<u8>> {
     let mut r = In(data.get(4..)?);
     let flavor = r.u32()?;
     r.u32()?;
-    let n = r.u16()?;
+    let n = r.u16().filter(|n| *n <= MOST_TABLES)?;
     r.take(6)?;
     let packed = r.u32()? as usize;
     r.take(24)?;
@@ -406,4 +408,54 @@ fn write_points(p: &[(i16, i16, bool)], overlap: bool, out: &mut Vec<u8>) {
     }
     out.extend(xs);
     out.extend(ys);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The size of the directory is written with 16 bits.
+    #[test]
+    fn too_many_tables() {
+        let n = 5000u16;
+        let mut b = [&b"wOFF\0\x01\0\0"[..], &[0; 4], &n.to_be_bytes(), &[0; 30]].concat();
+        for i in 0..u32::from(n) {
+            b.extend(i.to_be_bytes());
+            b.extend([0; 16]);
+        }
+        assert!(unwrap_font(b).is_none());
+    }
+    /// The outlines after decompressing, that a file broken at random almost never reaches.
+    #[test]
+    fn outlines_that_make_no_sense() {
+        let mut seed = 1u64;
+        let mut dice = |n: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % n
+        };
+        let mut good = 0;
+        for _ in 0..100_000 {
+            let count = dice(4) as u16;
+            let sizes: Vec<u32> = (0..7).map(|_| dice(40) as u32 + 8).collect();
+            let mut b = [0u16, dice(2) as u16, count, dice(2) as u16]
+                .iter()
+                .flat_map(|v| v.to_be_bytes())
+                .collect::<Vec<u8>>();
+            sizes.iter().for_each(|s| b.extend(s.to_be_bytes()));
+            // Mostly small numbers: they are read as counts.
+            let small = dice(3) > 0;
+            for _ in 0..sizes.iter().sum::<u32>() + 1 {
+                b.push(dice(if small { 3 } else { 256 }) as u8);
+            }
+            if let Some((_, loca, left)) = glyphs(&b) {
+                assert_eq!(left.len(), count.into());
+                assert!(loca.len() >= (left.len() + 1) * 2);
+                side_bearings(&b, dice(5) as usize, &left);
+                good += usize::from(count > 0);
+            }
+        }
+        assert!(good > 1000, "{good}");
+    }
 }

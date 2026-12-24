@@ -6,17 +6,18 @@ use crate::context::{Context, Root};
 use crate::declaration::Declarations;
 use crate::engine::{Changes, Damage, Engine, Pseudo, State};
 use crate::hints;
-use crate::matching::Matcher;
+use crate::matching::{Matcher, direction_is_of_text, text_is_rtl};
 use crate::media::{Container, ContainerQuery};
 use crate::rules::{
-    ANY_ATTRIBUTE_STATE, Bloom, CHILDREN, EMPTINESS, HAS, Index, Names, Reach, Rule, Traits,
-    attribute_key, state_key,
+    ANY_ATTRIBUTE_STATE, Bloom, CHILDREN, DIRECTION, EMPTINESS, Facts, HAS, Index, LANGUAGE, Names,
+    Reach, Rule, Traits, attribute_key, state_key,
 };
 use crate::selectors::{List, PseudoClass, hash};
 use crate::sheet::{Keyframes, Limit, Origin, Stylesheet, Within};
 use crate::style::{ComputedStyle, ContainerType, Content, Display, WritingMode};
+use crate::table::{OfNode, Piece, Table, Words};
 use crate::variables::Budget;
-use lb_dom::{Document, Element, NodeData, NodeId, QuirksMode};
+use lb_dom::{Document, Element, Namespace, NodeData, NodeId, QuirksMode};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -59,15 +60,25 @@ struct Entry {
     parent: Option<NodeId>,
     matched: Arc<Matched>,
     /// Its names and attributes: `[tag, id, classes, class…, attribute, value…]`.
-    features: Box<[u32]>,
+    features: Piece,
     children: u64,
     uses: Uses,
+    /// The place of the host of the shadow tree it is in: a slot can have what is put in it and what was already there.
+    host: u32,
     /// How `Frame` was for it.
     blockify: bool,
     visited: bool,
     has_pseudos: bool,
+    /// Those inside of it have no style, and if some `:has()` can see them `children` is of all of them.
+    hidden: bool,
     /// In which update it was last seen.
     seen: u32,
+}
+
+impl OfNode for Entry {
+    fn node(&self) -> NodeId {
+        self.id
+    }
 }
 
 fn names_of(f: &[u32]) -> Names {
@@ -91,13 +102,38 @@ fn quick_hash(text: &str) -> u32 {
     (h ^ h >> 32) as u32
 }
 
-fn features(e: &Element, out: &mut Vec<u32>) {
+/// In the place of an attribute, what the text inside says.
+const OF_TEXT: &str = " text";
+/// Those that pseudo-classes look at, without `dir` and `lang`.
+const STATE_ATTRIBUTES: &[&str] = &[
+    "checked",
+    "contenteditable",
+    "disabled",
+    "href",
+    "max",
+    "min",
+    "open",
+    "placeholder",
+    "readonly",
+    "required",
+    "selected",
+    "type",
+    "value",
+    "xlink:href",
+];
+
+fn features(d: &Document, id: NodeId, e: &Element, out: &mut Vec<u32>) {
     out.clear();
     out.extend([hash(&e.name), e.attribute("id").map_or(0, hash), 0]);
     out.extend(e.classes().map(hash));
     out[2] = out.len() as u32 - 3;
     for a in &e.attributes {
         out.extend([hash(&a.name), quick_hash(&a.value)]);
+    }
+    if direction_is_of_text(e) {
+        out.extend([hash(OF_TEXT), u32::from(text_is_rtl(d, id))]);
+    } else if e.name == "textarea" {
+        out.extend([hash(OF_TEXT), u32::from(d.text(id).is_empty())]);
     }
 }
 
@@ -116,7 +152,7 @@ impl Rules {
 }
 
 /// What there is in the elements without a style, that `:has()` and those beside them can also look at.
-fn unseen(d: &Document, entries: &[Option<Entry>]) -> u64 {
+fn unseen(d: &Document, entries: &Table<Entry>) -> u64 {
     let mut h = crate::rules::Quick::default();
     let mut roots = vec![d.root()];
     let mut now = vec![];
@@ -124,14 +160,10 @@ fn unseen(d: &Document, entries: &[Option<Entry>]) -> u64 {
         for n in d.subtree(root) {
             let Some(e) = d.element(n) else { continue };
             roots.extend(d.shadow(n).map(|s| s.root));
-            if entries
-                .get(n.index())
-                .and_then(Option::as_ref)
-                .is_some_and(|e| e.id == n)
-            {
+            if entries.get(n).is_some() {
                 continue;
             }
-            features(e, &mut now);
+            features(d, n, e, &mut now);
             now.hash(&mut h);
             d.parent(n).hash(&mut h);
         }
@@ -143,7 +175,9 @@ fn unseen(d: &Document, entries: &[Option<Entry>]) -> u64 {
 #[derive(Default)]
 pub(crate) struct Kept {
     rules: Option<Arc<Rules>>,
-    entries: Vec<Option<Entry>>,
+    entries: Table<Entry>,
+    /// The features of all of them.
+    words: Words,
     /// The document it was, the last time.
     version: Option<u64>,
     root: Option<NodeId>,
@@ -157,6 +191,8 @@ pub(crate) struct Kept {
     unseen: u64,
     /// There is some shadow tree.
     shadows: bool,
+    /// The attributes that go in the texts of `content`.
+    asked: Vec<u32>,
     matched: HashMap<MatchedKey, Arc<Matched>>,
     inline: HashMap<Box<str>, Arc<Read>>,
     hints: HashMap<Box<str>, Arc<Read>>,
@@ -173,7 +209,7 @@ impl Kept {
             .rules
             .as_ref()
             .is_some_and(|r| r.indexes.iter().any(|i| i.has_containers));
-        self.containers_changed = rules || self.entries.iter().flatten().any(|e| e.uses.container);
+        self.containers_changed = rules || self.entries.iter().any(|e| e.uses.container);
         self.containers_changed
     }
     /// Those of the document go before those of any shadow tree.
@@ -251,6 +287,60 @@ struct ReuseKey {
 const RULE_STEPS: u64 = 4_000_000;
 const ALL_STEPS: u64 = 400_000_000;
 
+/// The last ones of a group of properties: different rules often end up in the same.
+struct Recent<T>(Vec<Arc<T>>);
+
+impl<T> Default for Recent<T> {
+    fn default() -> Self {
+        Self(vec![])
+    }
+}
+
+impl<T: PartialEq> Recent<T> {
+    const MANY: usize = 12;
+
+    fn share(&mut self, new: &mut Arc<T>) {
+        if Arc::strong_count(new) > 1 {
+            return;
+        }
+        match self.0.iter().position(|old| **old == **new) {
+            Some(n) => {
+                *new = self.0[n].clone();
+                self.0[..=n].rotate_right(1);
+            }
+            None => {
+                self.0.truncate(Self::MANY - 1);
+                self.0.insert(0, new.clone());
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct Groups {
+    font: Recent<crate::style::Font>,
+    text: Recent<crate::style::Text>,
+    layout: Recent<crate::style::Layout>,
+    border: Recent<crate::style::Border>,
+    background: Recent<crate::style::Background>,
+    effects: Recent<crate::style::Effects>,
+    content: Recent<crate::style::Generated>,
+    motion: Recent<crate::style::Motion>,
+}
+
+impl Groups {
+    fn share(&mut self, s: &mut ComputedStyle) {
+        self.font.share(&mut s.font);
+        self.text.share(&mut s.text);
+        self.layout.share(&mut s.layout);
+        self.border.share(&mut s.border);
+        self.background.share(&mut s.background);
+        self.effects.share(&mut s.effects);
+        self.content.share(&mut s.content);
+        self.motion.share(&mut s.motion);
+    }
+}
+
 struct Updater<'a> {
     document: &'a Document,
     state: &'a State,
@@ -262,9 +352,12 @@ struct Updater<'a> {
     spent: RefCell<HashMap<RuleRef, u64>>,
     total: Cell<u64>,
     reusable: HashMap<ReuseKey, Reusable>,
+    groups: Groups,
     root: Option<Root>,
     round: u32,
     quirks: bool,
+    /// Of `chains()`.
+    chains: [HashSet<NodeId>; 4],
     slots: HashMap<NodeId, NodeId>,
     /// What does not change is not even visited.
     shortcuts: bool,
@@ -277,6 +370,8 @@ const GONE: u32 = u32::MAX;
 const MARKED: u8 = 1;
 /// Something that hangs from it is marked.
 const BELOW: u8 = 2;
+/// Its children are others.
+const MOVED: u8 = 4;
 
 impl Engine {
     /// Brings the styles up to date with the document, the sheets and the state. It finds out by itself what has
@@ -303,35 +398,66 @@ impl Engine {
             }
         };
         self.kept.round = (self.kept.round + 1) % GONE;
-        let mut marks = vec![0; self.kept.entries.len()];
+        let mut marks = vec![0; self.kept.entries.places()];
         let mut all = everything || self.kept.containers_changed;
         let mut shortcuts = false;
+        // The texts of `content` can be others, or there can be other elements without a style.
+        let (mut texts, mut others) = (all, all);
+        let mut away = vec![];
         if !all {
             let mut m = Marker {
                 document,
                 rules: &rules,
                 entries: &self.kept.entries,
+                words: &self.kept.words,
                 marks: &mut marks,
+                marked: vec![],
+                asked: &self.kept.asked,
                 steps: 0,
                 limit: 4 * self.kept.entries.len() + 10_000,
                 everywhere: vec![],
+                around: vec![],
+                outer: vec![],
                 moved: false,
+                trees: self.kept.shadows,
+                texts: false,
+                away: vec![],
             };
             if !same_document {
                 m.compare_document();
             }
             m.compare_state(&self.kept.state, state, &self.kept.chains);
             let mut other = false;
-            if !same_document && (rules.see_inside() || self.kept.shadows) {
+            if !same_document && self.kept.shadows {
                 other = unseen(document, &self.kept.entries) != self.kept.unseen;
-                if other && let Some(n) = document.children(document.root()).next() {
-                    m.apply(HAS, n);
+                if other {
+                    m.apply_everywhere(HAS);
                 }
             }
             m.finish();
             // Beside what is put in a slot there can be brothers that are not in any.
             all = m.steps > m.limit || (other && self.kept.shadows);
-            shortcuts = !m.moved && !all;
+            let root = document.children(document.root());
+            let same_root = root
+                .filter(|n| document.element(*n).is_some())
+                .take(1)
+                .any(|n| {
+                    let entry = self.kept.entries.get(n);
+                    entry.is_some_and(|e| e.parent.is_none())
+                });
+            shortcuts = !m.trees && !all && same_root;
+            texts = m.texts || m.moved || m.trees || all;
+            others = other || m.moved || m.trees || all;
+            away = m.away;
+        }
+        if shortcuts {
+            for root in &away {
+                self.kept.leave(document, *root);
+            }
+        }
+        if everything {
+            self.styles.elements.reserve(document.len());
+            self.kept.entries.reserve(document.len());
         }
         let mut updater = Updater {
             document,
@@ -348,12 +474,14 @@ impl Engine {
             spent: Default::default(),
             total: Cell::new(0),
             reusable: HashMap::new(),
+            groups: Groups::default(),
             root: None,
             round: self.kept.round,
             quirks,
+            chains: chains(document, state).map(|c| c.into_iter().collect()),
             slots: HashMap::new(),
             shortcuts: false,
-            gone: false,
+            gone: !away.is_empty(),
         };
         let mut changes = Changes::default();
         updater.shortcuts = shortcuts && self.shadow_sheets.is_empty();
@@ -362,43 +490,37 @@ impl Engine {
         // What is no longer there, or is not shown.
         let round = self.kept.round;
         let gone = updater.gone;
-        for (n, slot) in self.kept.entries.iter_mut().enumerate() {
-            if shortcuts && !gone {
-                break;
-            }
-            if let Some(e) = slot.take_if(|e| {
-                if shortcuts {
-                    e.seen == GONE
-                } else {
-                    e.seen != round
+        if !shortcuts || gone {
+            let old = |e: &&Entry| match shortcuts {
+                true => e.seen == GONE,
+                false => e.seen != round,
+            };
+            let old = self.kept.entries.iter().filter(old);
+            for (id, features, has_pseudos) in old
+                .map(|e| (e.id, e.features, e.has_pseudos))
+                .collect::<Vec<_>>()
+            {
+                if has_pseudos {
+                    self.styles.forget_pseudos(id);
                 }
-            }) {
-                if e.has_pseudos {
-                    Pseudo::ALL.iter().for_each(|p| {
-                        self.styles.pseudos.remove(&(e.id, *p));
-                    });
-                }
-                if self.styles.elements[n]
-                    .as_ref()
-                    .is_some_and(|s| s.0 == e.id)
-                {
-                    self.styles.elements[n] = None;
-                }
+                self.styles.elements.remove(id);
+                self.kept.entries.remove(id);
+                self.kept.words.forget(features);
             }
         }
         let boxes = changes.elements.iter().any(|c| c.1 == Damage::Boxes);
-        if !same_document || everything || boxes {
-            crate::generate::generate(
+        if texts || boxes {
+            self.kept.asked = crate::generate::generate(
                 document,
                 &mut self.styles,
                 &rules.indexes[0].counters,
                 &mut changes,
             );
         }
-        if !same_document || everything || boxes {
+        if others || boxes {
             let mut nodes = document.subtree(document.root());
             self.kept.shadows = nodes.any(|n| document.shadow(n).is_some());
-            if self.kept.shadows || rules.see_inside() {
+            if self.kept.shadows {
                 self.kept.unseen = unseen(document, &self.kept.entries);
             }
         }
@@ -438,9 +560,24 @@ impl Engine {
 }
 
 impl Kept {
+    /// What was there is somewhere else, or nowhere: if nobody finds it again, it goes.
+    fn leave(&mut self, d: &Document, root: NodeId) {
+        let mut leave = |n: NodeId| {
+            if let Some(e) = self.entries.get_mut(n) {
+                e.seen = GONE;
+            }
+        };
+        if d.is_alive(root) {
+            d.subtree(root).for_each(leave);
+        } else {
+            leave(root);
+        }
+    }
     /// Lets go of what nobody uses.
     fn clean(&mut self) {
-        let used = self.entries.iter().flatten().count();
+        self.words
+            .tidy(self.entries.iter_mut().map(|e| &mut e.features));
+        let used = self.entries.len();
         if self.matched.len() > 1000 + used {
             self.matched.retain(|_, m| Arc::strong_count(m) > 1);
         }
@@ -471,17 +608,34 @@ fn matchers<'a>(
 
 // ---------------------------------------------------------------------------------------------- what has changed
 
+/// Changes inside of `:has()`: with more, it is quicker to look at the whole page.
+const MANY: usize = 100;
+
 struct Marker<'a> {
     document: &'a Document,
     rules: &'a Rules,
-    entries: &'a [Option<Entry>],
+    entries: &'a Table<Entry>,
+    words: &'a Words,
     marks: &'a mut Vec<u8>,
+    marked: Vec<NodeId>,
+    /// See `Kept::asked`.
+    asked: &'a [u32],
     /// Looking for what is affected can cost more than doing it all.
     steps: usize,
     limit: usize,
     everywhere: Vec<&'a Reach>,
-    /// Some element has other children, or there are shadow trees: there are no shortcuts.
+    /// What changed inside of some `:has()`.
+    around: Vec<(&'a Reach, NodeId)>,
+    /// Those of `around` that can be anywhere, because there is no telling what has changed, or it is a lot.
+    outer: Vec<&'a Reach>,
+    /// Some element has other children.
     moved: bool,
+    /// There are shadow trees, and no shortcuts.
+    trees: bool,
+    /// What `content` takes from an attribute can be another thing.
+    texts: bool,
+    /// Those that are not where they were.
+    away: Vec<NodeId>,
 }
 
 /// Its element children, those of its shadow tree, and whether it is empty.
@@ -507,6 +661,24 @@ fn signature(d: &Document, id: NodeId) -> u64 {
     h.finish() << 1 | u64::from(empty)
 }
 
+/// All that there is in an element whose children have no style.
+fn hidden_signature(d: &Document, id: NodeId) -> u64 {
+    let mut h = crate::rules::Quick::default();
+    let mut now = vec![];
+    for n in d.subtree(id).skip(1) {
+        match &d.node(n).data {
+            NodeData::Element(e) => {
+                features(d, n, e, &mut now);
+                now.hash(&mut h);
+            }
+            NodeData::Text(t) => t.is_empty().hash(&mut h),
+            _ => {}
+        }
+        d.parent(n).hash(&mut h);
+    }
+    h.finish()
+}
+
 /// Those that are under the pointer, being pressed, with the focus inside and with the target inside.
 fn chains(d: &Document, s: &State) -> [Vec<NodeId>; 4] {
     [s.hover, s.active, s.focus, s.target].map(|n| {
@@ -518,18 +690,21 @@ fn chains(d: &Document, s: &State) -> [Vec<NodeId>; 4] {
 
 impl<'a> Marker<'a> {
     fn mark(&mut self, id: NodeId) {
-        if let Some(m) = self.marks.get_mut(id.index()) {
-            *m |= MARKED;
+        self.mark_as(id, MARKED);
+    }
+
+    fn mark_as(&mut self, id: NodeId, what: u8) {
+        if let Some(m) = self.marks.get_mut(id.index())
+            && *m & what == 0
+        {
+            *m |= what;
+            self.marked.push(id);
         }
     }
 
     fn mark_if(&mut self, id: NodeId, r: &Reach) {
-        let entry = self
-            .entries
-            .get(id.index())
-            .and_then(|e| e.as_ref())
-            .filter(|e| e.id == id);
-        if entry.is_some_and(|e| r.is_target(&names_of(&e.features))) {
+        let entry = self.entries.get(id);
+        if entry.is_some_and(|e| r.is_target(self.words.get(e.features))) {
             self.mark(id);
         }
     }
@@ -550,6 +725,62 @@ impl<'a> Marker<'a> {
         }
     }
 
+    fn apply_everywhere(&mut self, key: u32) {
+        let rules = self.rules;
+        for r in rules.indexes.iter().filter_map(|i| i.reach_named(key)) {
+            self.look_everywhere(r);
+            self.outer.push(r);
+        }
+    }
+
+    fn look_everywhere(&mut self, r: &'a Reach) {
+        if !self.everywhere.iter().any(|e| std::ptr::eq(*e, r)) {
+            self.everywhere.push(r);
+        }
+    }
+
+    /// Those that see `id`, or what it has inside, in their `:has()`.
+    fn look_around(&mut self, r: &'a Reach, id: NodeId) {
+        if r.everywhere {
+            self.look_everywhere(r);
+        }
+        let last = self
+            .around
+            .last()
+            .is_some_and(|l| std::ptr::eq(l.0, r) && l.1 == id);
+        if (r.around || r.before) && !last {
+            self.around.push((r, id));
+        }
+    }
+
+    fn mark_around(&mut self, r: &Reach, id: NodeId) {
+        let d = self.document;
+        if r.before {
+            // It can be among its children who sees that one is no longer there.
+            d.children(id).for_each(|c| self.mark_outer(c, r));
+        }
+        for n in std::iter::once(id).chain(d.ancestors(id)) {
+            self.mark_outer(n, r);
+            if r.before {
+                let before = std::iter::successors(d.previous_sibling(n), |s| {
+                    (self.steps <= self.limit)
+                        .then(|| d.previous_sibling(*s))
+                        .flatten()
+                });
+                let before: Vec<NodeId> = before.collect();
+                before.into_iter().for_each(|s| self.mark_outer(s, r));
+            }
+        }
+    }
+
+    fn mark_outer(&mut self, id: NodeId, r: &Reach) {
+        self.steps += 1;
+        let entry = self.entries.get(id);
+        if entry.is_some_and(|e| r.is_outer_target(self.words.get(e.features))) {
+            self.mark(id);
+        }
+    }
+
     fn apply(&mut self, key: u32, id: NodeId) {
         let rules = self.rules;
         for index in &rules.indexes {
@@ -559,9 +790,7 @@ impl<'a> Marker<'a> {
             if r.itself {
                 self.mark(id);
             }
-            if r.everywhere && !self.everywhere.iter().any(|e| std::ptr::eq(*e, r)) {
-                self.everywhere.push(r);
-            }
+            self.look_around(r, id);
             if r.descendants {
                 self.below(id, r);
             }
@@ -593,35 +822,45 @@ impl<'a> Marker<'a> {
             .iter()
             .map(Index::sees_children)
             .collect();
-        for entry in entries.iter().flatten() {
+        let see_inside = self.rules.see_inside();
+        for entry in entries.iter() {
             if self.steps > self.limit {
                 return;
             }
             let id = entry.id;
-            if !self.document.is_alive(id) {
-                continue;
-            }
+            // A place that is empty now, or that has another thing.
             let Some(e) = self.document.element(id) else {
+                self.away.push(id);
                 continue;
             };
-            features(e, &mut now);
-            if *now != *entry.features {
-                self.compare_features(id, &entry.features, &now);
+            let parent = entry.parent.unwrap_or(self.document.root());
+            if self.document.parent(id) != Some(parent) {
+                self.away.push(id);
             }
-            // What depends on the text inside is few, and it is quicker to look at it again than to know.
-            if e.name == "bdi"
-                || e.name == "textarea"
-                || e.attribute("dir")
-                    .is_some_and(|d| d.eq_ignore_ascii_case("auto"))
-            {
-                self.mark(id);
-                self.apply(ANY_ATTRIBUTE_STATE, id);
+            features(self.document, id, e, &mut now);
+            let before = self.words.get(entry.features);
+            if *now != *before {
+                self.compare_features(id, before, &now);
             }
-            self.moved |= self.document.shadow(id).is_some();
+            self.trees |= self.document.shadow(id).is_some();
+            if entry.hidden && see_inside {
+                let children = hidden_signature(self.document, id);
+                if children != entry.children {
+                    self.mark_as(id, MOVED);
+                    self.apply(HAS, id);
+                    self.apply(EMPTINESS, id);
+                }
+                continue;
+            }
             let children = signature(self.document, id);
             if children != entry.children {
                 self.moved = true;
+                self.mark_as(id, MOVED);
                 self.apply(HAS, id);
+                // Which legend is the first says what is disabled.
+                if e.name == "fieldset" {
+                    self.below(id, &Reach::anything());
+                }
                 if children & 1 != entry.children & 1 {
                     self.apply(EMPTINESS, id);
                 }
@@ -633,34 +872,27 @@ impl<'a> Marker<'a> {
     }
 
     fn compare_children(&mut self, id: NodeId) {
-        let reaches = |f: fn(&Reach) -> bool| {
-            self.rules.indexes.iter().any(|i| {
-                i.reaches
-                    .iter()
-                    .any(|(k, r)| r.siblings_descendants || (*k == CHILDREN && f(r)))
-            })
-        };
-        let deep = reaches(|r| r.descendants);
+        let rules = self.rules;
+        let all = rules.indexes.iter().flat_map(|i| &i.reaches);
+        let deep: Vec<&Reach> = all
+            .filter(|(k, r)| r.siblings_descendants || (**k == CHILDREN && r.descendants))
+            .map(|r| r.1)
+            .collect();
+        let deep = Reach::of_all(&deep);
         let shadow = self.document.shadow(id).map(|s| s.root);
         for parent in [Some(id), shadow].into_iter().flatten() {
             for c in self.document.children(parent) {
                 self.steps += 1;
                 self.mark(c);
-                if deep {
-                    for n in self.document.subtree(c) {
-                        self.steps += 1;
-                        self.mark(n);
-                    }
+                if let Some(r) = &deep {
+                    self.below(c, r);
                 }
             }
         }
-        let everywhere = self
-            .rules
-            .indexes
-            .iter()
-            .filter_map(|i| i.reach_named(CHILDREN))
-            .filter(|r| r.everywhere);
-        self.everywhere.extend(everywhere);
+        let children = rules.indexes.iter();
+        for r in children.filter_map(|i| i.reach_named(CHILDREN)) {
+            self.look_around(r, id);
+        }
     }
 
     fn compare_features(&mut self, id: NodeId, before: &[u32], now: &[u32]) {
@@ -688,13 +920,21 @@ impl<'a> Marker<'a> {
             .map(|p| p.0)
             .collect();
         keys.extend(changed.iter().map(|h| h ^ attribute_key("") ^ hash("")));
-        let plain = [hash("class"), hash("id"), hash("style")];
-        if changed.iter().any(|h| !plain.contains(h)) {
+        self.texts |= changed.iter().any(|h| self.asked.contains(h));
+        let any = |names: &[&str]| names.iter().any(|n| changed.contains(&hash(n)));
+        if any(STATE_ATTRIBUTES) || any(&[OF_TEXT]) {
             keys.push(ANY_ATTRIBUTE_STATE);
-            // What a table says of its cells, or `slot`.
-            if a.tag == hash("table") {
-                self.below(id, &Reach::anything());
-            }
+        }
+        if any(&["dir", OF_TEXT]) {
+            keys.push(DIRECTION);
+        }
+        if any(&["lang", "xml:lang"]) {
+            keys.push(LANGUAGE);
+        }
+        // What a table says of its cells.
+        let plain = [hash("class"), hash("id"), hash("style")];
+        if a.tag == hash("table") && changed.iter().any(|h| !plain.contains(h)) {
+            self.below(id, &Reach::anything());
         }
         keys.into_iter().for_each(|k| self.apply(k, id));
     }
@@ -768,25 +1008,35 @@ impl<'a> Marker<'a> {
     }
 
     fn finish(&mut self) {
+        let around = std::mem::take(&mut self.around);
+        let many = around.len() > MANY;
+        for (r, id) in around {
+            if self.trees || many {
+                if !self.outer.iter().any(|e| std::ptr::eq(*e, r)) {
+                    self.outer.push(r);
+                }
+            } else if self.steps <= self.limit {
+                self.mark_around(r, id);
+            }
+        }
         let all = std::mem::take(&mut self.everywhere);
-        for e in self.entries.iter().flatten() {
-            if all.is_empty() {
+        for e in self.entries.iter() {
+            if all.is_empty() && self.outer.is_empty() {
                 break;
             }
-            let names = names_of(&e.features);
-            if all.iter().any(|r| r.is_target(&names)) {
+            let outer = &self.outer;
+            let f = self.words.get(e.features);
+            if all.iter().any(|r| r.is_far_target(f)) || outer.iter().any(|r| r.is_outer_target(f))
+            {
                 self.mark(e.id);
             }
         }
-        if self.moved || self.steps > self.limit {
+        if self.trees || self.steps > self.limit {
             return;
         }
         // The way to each one from the root.
-        for e in self.entries.iter().flatten() {
-            if self.marks[e.id.index()] & MARKED == 0 {
-                continue;
-            }
-            for a in self.document.ancestors(e.id) {
+        for id in std::mem::take(&mut self.marked) {
+            for a in self.document.ancestors(id) {
                 match self.marks.get_mut(a.index()) {
                     Some(m) if *m & BELOW == 0 => *m |= BELOW,
                     Some(_) => break,
@@ -836,17 +1086,19 @@ impl<'a> Updater<'a> {
             let parent = work.frame.as_ref();
             let parent_id = parent.map(|f| f.id);
             let n = id.index();
-            let mut old = kept.entries.get_mut(n).and_then(Option::take);
+            let mut old = kept.entries.take(id);
             // Another one had this place before.
-            if let Some(o) = old.take_if(|o| o.id != id)
-                && o.has_pseudos
-            {
-                Pseudo::ALL.iter().for_each(|p| {
-                    styles.pseudos.remove(&(o.id, *p));
-                });
+            if let Some(o) = old.take_if(|o| o.id != id) {
+                kept.words.forget(o.features);
+                if o.has_pseudos {
+                    styles.forget_pseudos(o.id);
+                }
             }
             let mut has_pseudos = old.as_ref().is_some_and(|o| o.has_pseudos);
-            let old = old.filter(|e| e.parent == parent_id);
+            let host = work.host.map_or(u32::MAX, |h| h.index() as u32);
+            if let Some(o) = old.take_if(|e| e.parent != parent_id || e.host != host) {
+                kept.words.forget(o.features);
+            }
             let old_style = styles.get(id).cloned();
             let marked = marks.get(n).is_some_and(|m| *m & MARKED != 0);
             let again = all
@@ -865,13 +1117,13 @@ impl<'a> Updater<'a> {
             let names;
             let matched;
             if again {
-                features(e, &mut buffer);
+                features(d, id, e, &mut buffer);
                 names = names_of(&buffer);
                 matched = self.find(&work, e, &names, kept);
             } else {
                 let Some(o) = &old else { continue };
                 matched = o.matched.clone();
-                names = names_of(&o.features);
+                names = names_of(kept.words.get(o.features));
             }
             let same_rules = old
                 .as_ref()
@@ -986,46 +1238,48 @@ impl<'a> Updater<'a> {
                 container,
                 style: style.clone(),
             });
-            if styles.elements.len() <= n {
-                styles.elements.resize(n + 1, None);
-            }
             if changed {
-                styles.elements[n] = Some((id, style));
-            }
-            if kept.entries.len() <= n {
-                kept.entries.resize_with(n + 1, || None);
+                styles.elements.put((id, style));
             }
             // What it passes down without being its own, as through `display: contents`.
             let passes = old
                 .as_ref()
                 .is_none_or(|o| o.blockify != blockify || o.visited != visited);
-            let children = signature(d, id);
-            let features = match old {
-                Some(o) if !again => o.features,
-                _ => buffer.as_slice().into(),
+            let mark = marks.get(n).copied().unwrap_or(0);
+            // What is inside of `<defs>` and the like is not shown there, but drawings use it from elsewhere.
+            let hidden = display == Display::None && !has_drawings(d, id);
+            let children = match &old {
+                Some(o) if self.shortcuts && mark & MOVED == 0 && o.hidden == hidden => o.children,
+                _ if hidden && self.rules.see_inside() => hidden_signature(d, id),
+                _ => signature(d, id),
             };
-            kept.entries[n] = Some(Entry {
+            let features = match old {
+                Some(o) if !again || *kept.words.get(o.features) == *buffer => o.features,
+                o => {
+                    if let Some(o) = o {
+                        kept.words.forget(o.features);
+                    }
+                    kept.words.add(&buffer)
+                }
+            };
+            kept.entries.put(Entry {
                 id,
                 parent: parent_id,
                 matched,
                 features,
                 children,
                 uses,
+                host,
                 blockify,
                 visited,
                 has_pseudos,
+                hidden,
                 seen: self.round,
             });
-            // What is inside of `<defs>` and the like is not shown there, but drawings use it from elsewhere.
-            if display == Display::None && !has_drawings(d, id) {
+            if hidden {
                 if self.shortcuts && changed {
                     for n in d.subtree(id).skip(1) {
-                        if let Some(e) = kept
-                            .entries
-                            .get_mut(n.index())
-                            .and_then(Option::as_mut)
-                            .filter(|e| e.id == n)
-                        {
+                        if let Some(e) = kept.entries.get_mut(n) {
                             e.seen = GONE;
                             self.gone = true;
                         }
@@ -1033,8 +1287,31 @@ impl<'a> Updater<'a> {
                 }
                 continue;
             }
-            let below = marks.get(n).is_some_and(|m| *m & BELOW != 0);
-            if self.shortcuts && !below && !changed && !passes && !match_below && !root_changed {
+            if self.shortcuts && !passes && !frame.inherit_again && !match_below && !root_changed {
+                if mark & (BELOW | MOVED) == 0 && !changed {
+                    continue;
+                }
+                let start = stack.len();
+                for c in d.children(id) {
+                    if d.element(c).is_none() {
+                        continue;
+                    }
+                    let entry = kept.entries.get(c);
+                    let same = entry.is_some_and(|o| {
+                        o.id == c
+                            && o.seen != GONE
+                            && !(changed && (o.uses.parent || o.uses.container))
+                    });
+                    if !same || marks.get(c.index()).is_some_and(|m| *m != 0) {
+                        stack.push(Work {
+                            id: c,
+                            frame: Some(frame.clone()),
+                            scope: work.scope,
+                            host: work.host,
+                        });
+                    }
+                }
+                stack[start..].reverse();
                 continue;
             }
             self.push_children(&work, e, &frame, &mut stack);
@@ -1228,14 +1505,35 @@ impl<'a> Updater<'a> {
         })
     }
 
+    fn facts(&self, m: &Matcher, work: &Work, e: &Element) -> Facts {
+        let (d, s, id) = (self.document, self.state, work.id);
+        let mut f = Facts::default();
+        f.set(Facts::HTML, e.namespace == Namespace::Html);
+        f.set(Facts::SVG, e.namespace == Namespace::Svg);
+        f.set(Facts::ROOT, d.parent(id) == Some(d.root()));
+        let [hover, active, focus, _] = &self.chains;
+        f.set(Facts::HOVER, hover.contains(&id));
+        f.set(Facts::ACTIVE, active.contains(&id));
+        f.set(Facts::FOCUS_WITHIN, focus.contains(&id));
+        f.set(Facts::FOCUS, s.focus == Some(id));
+        f.set(Facts::VISITED, m.reveal_visited && s.visited.contains(&id));
+        f.set(Facts::FULLSCREEN, s.fullscreen.contains(&id));
+        f.set(Facts::PLACEHOLDER, fits(Pseudo::Placeholder, e));
+        f.set(Facts::FILE, fits(Pseudo::FileSelectorButton, e));
+        f.set(Facts::BACKDROP, fits(Pseudo::Backdrop, e));
+        f
+    }
+
     fn collect(
         &self,
         m: &Matcher,
         work: &Work,
+        e: &Element,
         names: &Names,
         out: &mut Vec<(Level, RuleRef, u32, Option<Pseudo>)>,
     ) {
         let index = &self.rules.indexes[work.scope as usize];
+        let facts = self.facts(m, work, e);
         let bloom = work.frame.as_ref().map_or(Bloom::default(), |f| f.bloom);
         let mut test = |n: u32| {
             let rule = &index.rules[n as usize];
@@ -1250,8 +1548,8 @@ impl<'a> Updater<'a> {
                 out.push((Level::of(rule.origin), at, p, rule.selector().pseudo));
             }
         };
-        index.own.candidates(names, &bloom, &mut test);
-        index.pseudos.candidates(names, &bloom, &mut test);
+        index.own.candidates(names, facts, &bloom, &mut test);
+        index.pseudos.candidates(names, facts, &bloom, &mut test);
     }
 
     /// The rules that a shadow tree has for its host, or for what is put in its slots.
@@ -1393,7 +1691,7 @@ impl<'a> Updater<'a> {
         } else {
             &self.matchers[0]
         };
-        self.collect(m, work, names, &mut found);
+        self.collect(m, work, e, names, &mut found);
         if !self.rules.scopes.is_empty() {
             self.collect_shadow(reveal, work, &mut found);
         }
@@ -1554,6 +1852,7 @@ impl<'a> Updater<'a> {
             uses.parent = true;
         }
         let _ = kept;
+        self.groups.share(&mut style);
         let style = Arc::new(style);
         if let Some(key) = key {
             let r = Reusable {

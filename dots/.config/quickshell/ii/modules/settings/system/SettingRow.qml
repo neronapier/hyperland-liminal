@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.services
 
 /** One line of a group: what it is, how it is now and, on the right, how to change it. */
 Item {
@@ -125,7 +126,7 @@ Item {
             MaterialSymbol {
                 visible: root.arrowSpace
                 opacity: root.clickable ? 1 : 0
-                text: "chevron_right"
+                text: Translation.rightToLeft ? "chevron_left" : "chevron_right"
                 iconSize: 20
                 color: Appearance.colors.colOnSurfaceVariant
             }

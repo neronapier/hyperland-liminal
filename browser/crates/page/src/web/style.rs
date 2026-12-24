@@ -264,9 +264,26 @@ impl Call<'_> {
         })
     }
 
+    fn may_read_sheet(&mut self) -> JsResult<()> {
+        let foreign = match self.style()? {
+            Style::Sheet(n) => {
+                let n = *n;
+                let mut s = self.w.state.borrow_mut();
+                s.sync();
+                s.is_foreign_sheet(n)
+            }
+            _ => false,
+        };
+        if foreign {
+            return self.fail("SecurityError", "Cannot access rules of another origin.");
+        }
+        Ok(())
+    }
+
     /// Does something with the sheet, and with what gives, everything is styled again.
     fn sheet<R>(&mut self, f: impl FnOnce(&mut Stylesheet) -> R) -> JsResult<Option<R>> {
         let w = self.w.clone();
+        self.may_read_sheet()?;
         let mut s = w.state.borrow_mut();
         s.sync();
         Ok(match self.style()? {
@@ -293,6 +310,7 @@ impl Call<'_> {
 
     fn sheet_read<R>(&mut self, f: impl FnOnce(&Stylesheet) -> R) -> JsResult<Option<R>> {
         let w = self.w.clone();
+        self.may_read_sheet()?;
         let mut s = w.state.borrow_mut();
         s.sync();
         Ok(match self.style()? {
@@ -511,6 +529,14 @@ pub fn classes(t: &mut Table) {
 }
 
 impl State {
+    /// It is of another origin that has not allowed it to be read: only its effects are seen.
+    fn is_foreign_sheet(&self, n: NodeId) -> bool {
+        let sheet = self.sheets.iter().find(|s| s.node == n);
+        sheet
+            .and_then(|s| s.key.as_ref())
+            .is_some_and(|k| self.shown.foreign.contains(k))
+    }
+
     pub fn sheet_of(&self, n: NodeId) -> Option<Arc<Stylesheet>> {
         let s = self.sheets.iter().find(|s| s.node == n)?;
         match (&s.own, &s.key) {

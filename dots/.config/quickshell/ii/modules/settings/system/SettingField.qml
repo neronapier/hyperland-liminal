@@ -36,9 +36,10 @@ ColumnLayout {
     TextField {
         id: input
         Layout.fillWidth: true
+        horizontalAlignment: TextInput.AlignLeft
         implicitHeight: 40
-        leftPadding: 14
-        rightPadding: root.secret ? 46 : 14
+        leftPadding: root.secret && Translation.rightToLeft ? 46 : 14
+        rightPadding: root.secret && !Translation.rightToLeft ? 46 : 14
         echoMode: root.secret && !root.revealed ? TextInput.Password : TextInput.Normal
         inputMethodHints: root.secret ? Qt.ImhSensitiveData | Qt.ImhNoPredictiveText : Qt.ImhNone
         color: Appearance.colors.colOnSurface
