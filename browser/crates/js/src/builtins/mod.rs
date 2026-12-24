@@ -93,7 +93,7 @@ impl Cx {
             let full = format!("Symbol.{s}");
             let i = sym::TEXTS.iter().position(|t| *t == full).unwrap_or(0);
             let shown = self.heap.intern(&format!("[{full}]"));
-            return (PropKey::Sym(Symbol::from_index(i as u32)), shown.into());
+            return (PropKey::Sym(Symbol::from_index(i as u32 + 1)), shown.into());
         }
         let s = self.heap.intern(name);
         (self.key_of_str(s), s.into())

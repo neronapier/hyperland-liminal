@@ -292,7 +292,9 @@ impl Cx {
                 thenable,
                 then,
             } => {
-                [promise.into(), thenable, then].map(|v: Value| self.root(v));
+                self.root(promise);
+                self.root(thenable);
+                self.root(then);
                 if let Some(o) = then.as_object() {
                     self.realm = self.realm_of(o).unwrap_or(self.realm);
                 }

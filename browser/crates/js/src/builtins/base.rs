@@ -147,7 +147,7 @@ impl Cx {
         self.set_intr(Intr::Symbol, c);
         for (i, t) in sym::TEXTS.iter().enumerate() {
             let k = self.key(t.strip_prefix("Symbol.").unwrap_or(t));
-            self.put_raw(c, k, Symbol::from_index(i as u32).into(), 0);
+            self.put_raw(c, k, Symbol::from_index(i as u32 + 1).into(), 0);
         }
         self.methods(c, &[("for", 1, symbol_for), ("keyFor", 1, symbol_key_for)]);
         let p = self.intr(Intr::SymbolProto);
