@@ -348,6 +348,7 @@ impl Run<'_> {
                     Event::plain("storage").with(Detail::Storage { key, old, new, url }),
                 );
             }
+            ToPage::Files { id, files } => self.files_arrived(id, files),
             ToPage::Internal { text } => self.internal(&text),
         }
     }

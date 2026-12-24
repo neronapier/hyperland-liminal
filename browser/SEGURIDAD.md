@@ -23,6 +23,8 @@ Se parte de lo peor: la página es hostil, controla su servidor y puede llegar a
 - Una dirección `blob:` solo vale en el proceso y el origen que la hicieron. Para guardarla en un archivo viaja su contenido, y la pide el navegador, no la página. No se puede abrir en una pestaña, como tampoco `data:`: enseñaría una página sin decir de quién es.
 - `'strict-dynamic'` deja pasar solo los programas que añade otro ya permitido, no los que vienen escritos en la página.
 
+- Para elegir un archivo, el proceso principal abre el diálogo del sistema: solo si se acaba de tocar la página, una vez por toque, y con el nombre del sitio en el título. La página recibe nombre, tipo, fecha y contenido, nunca la carpeta. Si mientras tanto el documento ha cambiado, no los recibe nadie. Hasta 100 MB por vez, y solo archivos corrientes.
+
 **En la red**
 
 - Certificados comprobados con las autoridades del sistema. Un certificado que no vale no se puede saltar. HSTS.

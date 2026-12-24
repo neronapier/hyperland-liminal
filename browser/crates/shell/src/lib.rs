@@ -13,6 +13,7 @@ pub mod keyboard;
 pub mod line;
 pub mod link;
 pub mod pages;
+pub mod picker;
 pub mod process;
 pub mod profile;
 pub mod sandbox;

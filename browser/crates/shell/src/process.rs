@@ -52,6 +52,7 @@ pub struct Process {
     touched: Option<Instant>,
     pasting: Option<Instant>,
     opened_tab: bool,
+    picked: bool,
     files: AtomicUsize,
 }
 
@@ -241,6 +242,7 @@ impl Process {
             touched: None,
             pasting: None,
             opened_tab: false,
+            picked: false,
             files: AtomicUsize::new(0),
         })
     }
@@ -266,6 +268,7 @@ impl Process {
             if matches!(input, Input::Down { .. } | Input::Key { down: true, .. }) {
                 self.touched = Some(Instant::now());
                 self.opened_tab = false;
+                self.picked = false;
                 self.files.store(0, Ordering::Relaxed);
             }
             if let Input::Key {
@@ -291,6 +294,11 @@ impl Process {
     /// One tab for each time that the person touches the page.
     pub fn may_open_tab(&mut self) -> bool {
         self.is_active() && !std::mem::replace(&mut self.opened_tab, true)
+    }
+
+    /// One dialog to choose files for each time that the person touches the page.
+    pub fn may_pick(&mut self) -> bool {
+        self.is_active() && !std::mem::replace(&mut self.picked, true)
     }
 
     /// Files are not asked for one by one, but they do not come without end either.

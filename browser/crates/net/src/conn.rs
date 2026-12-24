@@ -268,7 +268,7 @@ pub struct Pool {
     freed: Condvar,
     tls: Arc<ClientConfig>,
     /// For the tests: names that do not exist outside.
-    names: HashMap<String, SocketAddr>,
+    names: HashMap<String, Vec<SocketAddr>>,
     /// What the servers of names said, for a while. Each site has its own: how long one takes would tell what others visit.
     found: Mutex<HashMap<(String, String), Found>>,
     /// Where each name was found the last time.
@@ -317,8 +317,22 @@ impl Permit {
     }
 }
 
+/// One of each family in turns, so that a network with a broken IPv6 is not noticed.
+fn in_turns(all: Vec<IpAddr>) -> Vec<IpAddr> {
+    let (six, four): (Vec<_>, Vec<_>) = all.into_iter().partition(IpAddr::is_ipv6);
+    let mut out = vec![];
+    let (mut six, mut four) = (six.into_iter(), four.into_iter());
+    loop {
+        let pair = [six.next(), four.next()];
+        if pair == [None, None] {
+            return out;
+        }
+        out.extend(pair.into_iter().flatten());
+    }
+}
+
 impl Pool {
-    pub fn new(roots: RootCertStore, names: HashMap<String, SocketAddr>) -> Result<Arc<Self>> {
+    pub fn new(roots: RootCertStore, names: HashMap<String, Vec<SocketAddr>>) -> Result<Arc<Self>> {
         // Deprecated because it has no post-quantum key exchange. The other one that is audited, `aws-lc`, is all C.
         #[allow(deprecated)]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
@@ -435,7 +449,7 @@ impl Pool {
 
     fn addresses(&self, key: &Key, cancel: &Cancel) -> Result<Vec<SocketAddr>> {
         if let Some(a) = self.names.get(&key.host) {
-            return Ok(vec![*a]);
+            return Ok(a.clone());
         }
         let bare = key.host.trim_start_matches('[').trim_end_matches(']');
         if let Ok(ip) = bare.parse::<IpAddr>() {
@@ -483,17 +497,7 @@ impl Pool {
                 Err(_) => {}
             }
         };
-        // One of each family in turns, so that a network with a broken IPv6 is not noticed.
-        let (six, four): (Vec<_>, Vec<_>) = found.into_iter().partition(IpAddr::is_ipv6);
-        let mut out = vec![];
-        let (mut six, mut four) = (six.into_iter(), four.into_iter());
-        loop {
-            let pair = [six.next(), four.next()];
-            if pair == [None, None] {
-                break;
-            }
-            out.extend(pair.into_iter().flatten());
-        }
+        let mut out = in_turns(found);
         if out.is_empty() {
             return Err(Error::NameNotFound);
         }
@@ -680,6 +684,14 @@ mod tests {
         ] {
             assert_eq!(Space::of(ip.parse().unwrap()), s, "{ip}");
         }
+    }
+
+    #[test]
+    fn families_take_turns() {
+        let ip = |s: &&str| s.parse::<IpAddr>().unwrap();
+        let all = ["::1", "::2", "::3", "1.1.1.1", "2.2.2.2"].iter().map(ip);
+        let out = ["::1", "1.1.1.1", "::2", "2.2.2.2", "::3"].iter().map(ip);
+        assert_eq!(in_turns(all.collect()), out.collect::<Vec<_>>());
     }
 
     #[test]

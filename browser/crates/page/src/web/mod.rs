@@ -65,6 +65,7 @@ type Measured = ((u64, Point, f32, usize), usize);
 /// What the page keeps apart from its document.
 pub struct Web {
     pub worker: worker::Own,
+    pub files: crate::files::Files,
     pub pointer: RefCell<Pointer>,
     pub popup: RefCell<Option<Popup>>,
     /// Scripts made by script with `async = false`.
@@ -137,6 +138,7 @@ impl Default for Web {
         Self {
             steps: Cell::default(),
             worker: worker::Own::default(),
+            files: Default::default(),
             born: Instant::now(),
             pointer: RefCell::default(),
             popup: RefCell::default(),

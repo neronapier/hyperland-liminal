@@ -7,6 +7,7 @@ use lb_page::{
     protocol::{Answer, Fetch, Mods, Question, ToPage, ToShell},
     wire::Blob,
 };
+use lb_shell::app::Event;
 use lb_shell::service::{Desk, Service};
 use std::{
     collections::HashMap,
@@ -484,4 +485,58 @@ fn a_very_long_name_does_not_hide_whose_it_is() {
         p.pixels[from..to].to_vec()
     };
     assert!(bar("uno") != bar("dos"), "no se ve de quién es la página");
+}
+
+/// The dialog opens only for who has been touched, once, and what is chosen is for the document that asked.
+#[test]
+fn files_are_for_who_asked_for_them() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/paginas");
+    let html = std::fs::read_to_string(folder.join("archivo.html")).unwrap();
+    let s = site(move |_| (String::new(), html.clone()));
+    let mut w = Window::new("archivos", true, (1000.0, 700.0));
+    let address = |p: &str| u(&format!("http://{}{p}", s.at));
+    w.app.new_tab(Some(address("/")), true);
+    w.loaded();
+    let asked = |w: &mut Window| {
+        for _ in 0..20 {
+            w.pump(Duration::from_millis(20));
+        }
+        let all = std::mem::take(&mut w.effects);
+        all.into_iter()
+            .filter_map(|e| match e {
+                lb_shell::app::Effect::Pick(n, wanted) => Some((n, wanted)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(asked(&mut w).is_empty(), "sin que nadie toque la página");
+    w.press(500.0, 400.0, 0);
+    let all = asked(&mut w);
+    assert_eq!(all.len(), 1);
+    let (n, wanted) = &all[0];
+    assert!(wanted.title.contains(&s.at.to_string()) && wanted.several);
+    assert_eq!(wanted.kinds, ["image/*"]);
+    let file = folder.join("archivo.html");
+    // One that nobody asked for is not of anyone.
+    w.app.event(Event::Picked(n + 1000, Ok(vec![file.clone()])));
+    w.app.event(Event::Picked(*n, Ok(vec![file.clone()])));
+    w.until("el archivo", |a| a.tab().unwrap().title == "elegido");
+    // It goes to another document while the dialog is open.
+    w.press(500.0, 400.0, 0);
+    let (n, _) = asked(&mut w).remove(0);
+    w.app.open(address("/otra"));
+    w.until("la otra", |a| {
+        a.tab().unwrap().url().unwrap().path() == "/otra"
+    });
+    w.loaded();
+    w.app.event(Event::Picked(n, Ok(vec![file])));
+    assert!(asked(&mut w).is_empty());
+    assert_eq!(w.app.tab().unwrap().title, "-");
+    // What cannot be read is told, and nobody waits.
+    w.press(500.0, 400.0, 0);
+    let (n, _) = asked(&mut w).remove(0);
+    w.app.event(Event::Picked(n, Ok(vec!["/dev/zero".into()])));
+    w.until("el aviso", |a| a.tab().unwrap().dialog.is_some());
+    w.app.answer(true);
+    w.until("cancelado", |a| a.tab().unwrap().title == "nada");
 }

@@ -1099,6 +1099,7 @@ impl Run<'_> {
         match t.as_str() {
             "a" | "area" => self.follow(a, m.mods.ctrl),
             "input" | "button" => match (kind.as_str(), form) {
+                ("file", _) => self.ask_files(a),
                 ("submit" | "image", Some(f)) => self.submit(f, Some(a)),
                 ("reset", Some(f)) => self.reset(f),
                 _ => {}
