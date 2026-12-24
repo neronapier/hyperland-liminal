@@ -125,8 +125,7 @@ input, select, button, textarea { letter-spacing: initial; word-spacing: initial
     text-transform: initial; text-indent: initial; text-shadow: initial; appearance: auto; }
 input, button { display: inline-block; }
 input, select, textarea { text-align: initial; }
-input, button, select, textarea { margin: 0; font: 13.3333px system-ui; font-family: system-ui, sans-serif; color: FieldText;
-    border-radius: 4px; }
+input, button, select, textarea { margin: 0; font: 13.3333px system-ui; font-family: system-ui, sans-serif; color: FieldText; }
 input, textarea { background-color: Field; border: 1px solid ButtonBorder; padding: 1px 4px; cursor: text; }
 input { padding-block: 2px; }
 textarea { display: inline-block; font-family: monospace; white-space: pre-wrap; overflow-wrap: break-word;
@@ -136,7 +135,7 @@ select { display: inline-block; box-sizing: border-box; background-color: Field;
 select:is([multiple], [size]:not([size="0"], [size="1"])) { overflow: auto; vertical-align: text-bottom; }
 button, input:is([type=reset i], [type=button i], [type=submit i], [type=color i]), ::file-selector-button {
     box-sizing: border-box; text-align: center; background-color: ButtonFace; color: ButtonText;
-    border: 1px solid ButtonBorder; border-radius: 4px; padding: 2px 8px; cursor: default; }
+    border: 1px solid ButtonBorder; padding: 2px 8px; cursor: default; }
 input:is([type=reset i], [type=button i], [type=submit i]) { white-space: pre; }
 button { align-items: flex-start; }
 ::file-selector-button { display: inline-block; font: inherit; margin-inline-end: 4px; }

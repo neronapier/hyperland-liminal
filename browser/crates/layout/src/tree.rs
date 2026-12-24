@@ -545,6 +545,11 @@ impl<'a> TreeBuilder<'a> {
         }
         let around = &self.tree.get(target).style;
         let mut style = around.anonymous(Display::Block);
+        // Only the first line of the container is indented.
+        let after = (self.tree.get(target).children.iter()).any(|c| self.tree.get(*c).is_in_flow());
+        if after && !items && !style.text.indent.each_line {
+            Arc::make_mut(&mut style.text).indent = Default::default();
+        }
         // It does not inherit, but it is there where the lines of its container are cut.
         if around.layout.text_overflow != TextOverflow::Clip
             && around.layout.overflow_x != Overflow::Visible

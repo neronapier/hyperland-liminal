@@ -344,6 +344,8 @@ impl Page {
             (seed >> 20) as usize % n.max(1)
         };
         let mut layout = self.layout();
+        let mut seen = layout.display_list(&Scroll::default());
+        let mut screen = self.paint(&layout);
         let mut told = vec![];
         for _ in 0..times {
             let d = &mut self.document;
@@ -406,6 +408,16 @@ impl Page {
             let (most, count) = differ(&x, &y);
             if count > 0 && most > 40 {
                 return Err(format!("{told:?}: {count} points, up to {most}"));
+            }
+            // Drawing only the places that change leaves the same as drawing all of it.
+            let list = layout.display_list(&Scroll::default());
+            for zone in seen.damage(&list, 1.0) {
+                Renderer::new().draw(&list, &mut screen, 1.0, Some(zone));
+            }
+            seen = list;
+            let (most, count) = differ(&screen, &x);
+            if count > 0 && most > 8 {
+                return Err(format!("{told:?}: {count} points not drawn, up to {most}"));
             }
         }
         Ok(())

@@ -116,7 +116,31 @@ pub fn radii(s: &ComputedStyle, r: Rect) -> Corners {
         one(&c.bottom_right),
         one(&c.bottom_left),
     ]);
-    if all.is_square() { all } else { all.fit(r) }
+    if !all.is_square() {
+        return all.fit(r);
+    }
+    if is_native(s) {
+        return Corners([(4.0, 4.0); 4]).fit(r);
+    }
+    all
+}
+
+/// A control that the page has not touched. The rest are square, as pages count on when they give them a border.
+fn is_native(s: &ComputedStyle) -> bool {
+    use lb_css::style::{Appearance, BorderStyle};
+    /// `ButtonBorder`, light and dark.
+    const USUAL: [u8; 2] = [0x76, 0x85];
+    if s.layout.appearance == Appearance::None {
+        return false;
+    }
+    let b = &s.border;
+    let c = s.border_colors();
+    (b.width.array().iter()).all(|w| (w.resolve(0.0) - 1.0).abs() < 0.01)
+        && (b.style.array().iter()).all(|s| **s == BorderStyle::Solid)
+        && c.array().iter().all(|c| {
+            let byte = |v: f32| (v * 255.0).round() as u8;
+            c.a == 1.0 && USUAL.contains(&byte(c.r)) && c.r == c.g && c.g == c.b
+        })
 }
 
 pub fn shrunk(r: Rect, by: &Edges) -> Rect {
