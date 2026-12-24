@@ -87,7 +87,7 @@ fn disks() -> Vec<Value> {
 }
 
 /// (total, available) in bytes.
-fn space(p: &Path) -> Option<(u64, u64)> {
+pub(super) fn space(p: &Path) -> Option<(u64, u64)> {
     let path = std::ffi::CString::new(p.to_string_lossy().as_bytes()).ok()?;
     // SAFETY: `path` is a valid C string and `s` is written by the call.
     let s = unsafe {

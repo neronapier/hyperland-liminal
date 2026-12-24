@@ -91,6 +91,11 @@ ColumnLayout {
             onClicked: Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("settings.qml")])
         }
         ActionButton {
+            symbol: "fact_check"
+            buttonText: Translation.tr("Check this computer")
+            onClicked: Quickshell.execDetached(["liminal", "settings", "check"])
+        }
+        ActionButton {
             symbol: "menu_book"
             buttonText: Translation.tr("Guide")
             onClicked: Qt.openUrlExternally("https://liminal.mi-aula.com/guia.html")
