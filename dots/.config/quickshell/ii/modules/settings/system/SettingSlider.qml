@@ -20,6 +20,7 @@ SettingRow {
 
     StyledSlider {
         id: slider
+        opacity: root.enabled ? 1 : 0.5
         Layout.preferredWidth: root.sliderWidth
         Layout.fillWidth: false
         configuration: StyledSlider.Configuration.XS
@@ -55,6 +56,7 @@ SettingRow {
     }
     StyledText {
         Layout.preferredWidth: 56
+        opacity: root.enabled ? 1 : 0.5
         horizontalAlignment: Text.AlignRight
         text: root.format(slider.value)
         font.features: ({ "tnum": 1 })

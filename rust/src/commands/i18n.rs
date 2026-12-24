@@ -504,9 +504,6 @@ mod tests {
         }
     }
 
-    /// Those whose translation breaks the line on purpose: they go in a narrow place.
-    const WRAPPED: [&str; 3] = ["Depends on sidebars", "Depends on workspace", "Max allowed increase"];
-
     /// What a translation cannot lose nor make up: `%1`, tags, code, bold and links.
     fn marks(text: &str) -> Vec<&str> {
         static MARK: LazyLock<Regex> =
@@ -525,7 +522,7 @@ mod tests {
             for (key, text) in job.load(&lang).unwrap() {
                 let text = text.as_str().unwrap_or_default().trim_end_matches("/*keep*/");
                 let lines = |t: &str| t.matches('\n').count();
-                let same_lines = lines(&key) == lines(text) || WRAPPED.contains(&key.as_str());
+                let same_lines = lines(&key) == lines(text);
                 if text.trim().is_empty() || marks(&key) != marks(text) || !same_lines {
                     wrong.push(format!("{lang}: {key:?} → {text:?}"));
                 }
