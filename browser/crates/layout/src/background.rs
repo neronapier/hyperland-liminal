@@ -40,9 +40,21 @@ pub struct Edged {
     pub corners: Corners,
     pub border: Edges,
     pub padding: Edges,
+    /// The rectangle, border and padding of all its pieces as if they were in one line: images are placed there.
+    pub whole: Option<(Rect, Edges, Edges)>,
 }
 
 impl Edged {
+    fn origin(&self, b: BackgroundBox) -> Rect {
+        let all = self.whole.map_or(*self, |(rect, border, padding)| Self {
+            rect,
+            border,
+            padding,
+            ..*self
+        });
+        all.area(b).0
+    }
+
     pub fn area(&self, b: BackgroundBox) -> (Rect, Corners) {
         let inner = [0, 1, 2, 3].map(|i| self.border[i] + self.padding[i]);
         match b {
@@ -134,7 +146,7 @@ pub fn image_layer(
     let origin = if l.attachment == Attachment::Fixed {
         window
     } else {
-        b.area(l.origin).0
+        b.origin(l.origin)
     };
     if clip.is_empty() || origin.is_empty() {
         return;

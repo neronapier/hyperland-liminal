@@ -177,3 +177,40 @@ fn thousands_of_nested_elements_do_not_overflow_the_stack() {
         l.hit(&Scroll::default(), lb_gfx::Point { x: 1.0, y: 1.0 });
     }
 }
+
+#[test]
+fn a_word_in_several_pieces_goes_whole_to_the_next_line() {
+    let got = rects(
+        "pieces",
+        "<div style='width:120px'><span id=a>aa bb</span><span id=b>bb</span></div>
+         <div style='width:120px'><span id=c style='padding-right:40px'>aa bbb</span></div>",
+        &["a", "b", "c"],
+    );
+    assert_eq!(got[0].height, 40.0);
+    assert_eq!(got[1], r(40.0, 20.0, 40.0, 20.0));
+    assert_eq!(got[2].height, 40.0);
+}
+
+#[test]
+fn isolated_texts_can_be_separated_after_a_space() {
+    let got = rects(
+        "isolated",
+        "<div style='width:100px'><i style='unicode-bidi:isolate'>aaa </i><i id=a style='unicode-bidi:isolate'>bbb</i></div>",
+        &["a"],
+    );
+    assert_eq!(got[0], r(0.0, 20.0, 60.0, 20.0));
+}
+
+#[test]
+fn columns_share_their_content() {
+    let block = "<div style='height:20px'></div>";
+    let html = format!(
+        "<div id=c style='columns:2;column-gap:20px;width:220px'>{block}{block}<p id=a style='margin:0;height:20px'></p>
+         <div id=s style='column-span:all;height:10px'></div>{block}<p id=b style='margin:0;height:20px'></p></div>"
+    );
+    let got = rects("columns", &html, &["c", "a", "s", "b"]);
+    assert_eq!(got[0], r(0.0, 0.0, 220.0, 70.0));
+    assert_eq!(got[1], r(120.0, 0.0, 100.0, 20.0));
+    assert_eq!(got[2], r(0.0, 40.0, 220.0, 10.0));
+    assert_eq!(got[3], r(120.0, 50.0, 100.0, 20.0));
+}

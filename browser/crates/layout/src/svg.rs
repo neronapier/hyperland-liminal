@@ -906,6 +906,7 @@ impl<'a> Drawer<'a> {
             corners: Corners::default(),
             border: [0.0; 4],
             padding: [0.0; 4],
+            whole: None,
         };
         let (p, rule) = crate::background::clip_shape(s, &e)?;
         Some((p.transformed(&c.t), rule))

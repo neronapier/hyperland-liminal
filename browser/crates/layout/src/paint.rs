@@ -437,7 +437,37 @@ impl<'a> Painter<'a> {
             corners,
             border: it.border,
             padding: it.padding,
+            whole: self.whole(it, rect),
         }
+    }
+
+    fn whole(&self, it: &Placed, rect: Rect) -> Option<(Rect, Edges, Edges)> {
+        let Body::Inline { first, last } = it.body else {
+            return None;
+        };
+        let s = self.style(it.id);
+        if first && last || s.background.layers().next().is_none() {
+            return None;
+        }
+        let list = self.l.scene.of_box.get(&it.id)?;
+        let items = || list.iter().map(|n| &self.l.scene.items[*n as usize]);
+        let total: f32 = items().map(|i| i.rect.width).sum();
+        let mut before: f32 = items()
+            .take_while(|i| !std::ptr::eq(*i, it))
+            .map(|i| i.rect.width)
+            .sum();
+        if crate::flow::is_rtl(s) {
+            before = total - before - rect.width;
+        }
+        // Each side is in the piece that has it.
+        let widest = |of: fn(&Placed) -> Edges| {
+            items().fold([0.0; 4], |a: Edges, i| {
+                let b = of(i);
+                [0, 1, 2, 3].map(|n| a[n].max(b[n]))
+            })
+        };
+        let area = Rect::new(rect.x - before, rect.y, total, rect.height);
+        Some((area, widest(|i| i.border), widest(|i| i.padding)))
     }
 
     fn hit(&mut self, n: u32, it: &Placed) {
@@ -505,6 +535,7 @@ impl<'a> Painter<'a> {
                     area.x - v.x,
                 ],
                 padding: [0.0; 4],
+                whole: None,
             };
             background::image_layer(&mut out, s, &edged, &l, &find, v);
         }

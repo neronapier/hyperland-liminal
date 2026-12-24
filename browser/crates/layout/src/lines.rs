@@ -290,6 +290,13 @@ impl<'a> Breaker<'a> {
                                 },
                                 width: w,
                             });
+                            if !forced && let Some(b) = self.last_break(t, from, range.end) {
+                                let to = Cursor { unit: u, byte: b };
+                                let bare = self.bare(t, range, shaped, from, b);
+                                let bare = bare + self.hyphen(t, b);
+                                last = Some((line.pieces.len(), to, used + bare));
+                                last_at = b;
+                            }
                             if bare > 0.0 {
                                 solid = used + bare;
                             }
@@ -307,12 +314,11 @@ impl<'a> Breaker<'a> {
                         }
                         Fill::Until { end, forced } => {
                             let bare = self.bare(t, range, shaped, from, end);
-                            let hyphen = self.inline.text[..end].ends_with('\u{ad}');
-                            let mut w = shaped.advance_to(end - range.start)
-                                - shaped.advance_to(from - range.start);
-                            if hyphen {
-                                w += self.e.font(&t.style).width("‐");
-                            }
+                            let hyphen = self.hyphen(t, end);
+                            let w = shaped.advance_to(end - range.start)
+                                - shaped.advance_to(from - range.start)
+                                + hyphen;
+                            let hyphen = hyphen > 0.0;
                             line.pieces.push(Piece {
                                 unit: u,
                                 kind: PieceKind::Text {
@@ -358,9 +364,47 @@ impl<'a> Breaker<'a> {
 
     fn cut(&self, mut line: Line, (pieces, end, width): (usize, Cursor, f32), indent: f32) -> Line {
         line.pieces.truncate(pieces);
+        // It can be in the middle of the last one.
+        if let Some(p) = line.pieces.last_mut()
+            && p.unit == end.unit
+            && let PieceKind::Text { range, hyphen } = &mut p.kind
+            && let Unit::Text {
+                range: unit,
+                shaped,
+                ..
+            } = &self.units.list[end.unit]
+            && let Item::Text(t) = self.item(&self.units.list[end.unit])
+            && end.byte > range.start
+        {
+            let extra = self.hyphen(t, end.byte);
+            range.end = end.byte;
+            *hyphen = extra > 0.0;
+            p.width = shaped.advance_to(range.end - unit.start)
+                - shaped.advance_to(range.start - unit.start)
+                + extra;
+        }
         line.end = end;
         line.width = width - indent;
         line
+    }
+
+    /// What the hyphen takes, if the break that ends there shows it.
+    fn hyphen(&self, t: &TextItem, end: usize) -> f32 {
+        if self.inline.text[..end].ends_with('\u{ad}') {
+            self.e.font(&t.style).width("‐")
+        } else {
+            0.0
+        }
+    }
+
+    /// The last place inside of a text where the line can end.
+    fn last_break(&self, t: &TextItem, from: usize, end: usize) -> Option<usize> {
+        if self.narrowest || !wraps(&t.style) {
+            return None;
+        }
+        let all = &self.units.breaks;
+        let b = all[..all.partition_point(|b| b.at < end)].last()?;
+        (b.at > from).then_some(b.at)
     }
 
     fn tab(&self, s: &ComputedStyle, used: f32) -> f32 {
