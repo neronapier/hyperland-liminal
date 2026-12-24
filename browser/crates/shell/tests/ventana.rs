@@ -201,9 +201,10 @@ fn the_cursor_follows_the_page() {
     w.app.pointer_move(300.0, 300.0, NONE);
     w.until("la mano", |a| a.tab().unwrap().cursor == Cursor::Pointer);
     w.until("quitar el enlace", |a| {
-        a.tab().unwrap().cursor == Cursor::Default
+        // They are two messages.
+        let t = a.tab().unwrap();
+        t.cursor == Cursor::Default && t.hover.is_empty()
     });
-    assert!(w.app.tab().unwrap().hover.is_empty());
     w.until("ponerlo otra vez", |a| {
         let t = a.tab().unwrap();
         t.cursor == Cursor::Pointer && t.hover.ends_with("basica.html")

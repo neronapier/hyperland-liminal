@@ -151,7 +151,10 @@ cada una, con la red guardada:
 | El País | 3 | 370 | 152 | 370 | 164 | 168 |
 | RPP | 7 | 546 | 422 | 572 | 461 | 418 |
 | BBC | 2 | 173 | 157 | 182 | 168 | 177 |
-| Genbeta | 4 | 278 | 260 | 282 | 264 | 254 |
+| Genbeta | 4 | 278 | 260 | 457 | 459 | 422 |
+
+En El País y Genbeta, antes de bajar se acepta el aviso de cookies, que no deja moverse. Genbeta carga entonces la
+publicidad: unos 200 MB son sus programas y solo 2, las fotos, así que ahí no se gana nada.
 
 Bajar por El País entero a golpes de 160 píxeles: el peor fotograma tarda en dibujarse 4 ms, y ninguno pasa de 16.
 Abriendo cada foto al llegar a ella eran 72 ms.
