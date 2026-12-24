@@ -742,7 +742,9 @@ pub struct Handler {
 }
 
 pub struct Code {
-    pub func: Rc<FuncProto>,
+    /// Not the `FuncProto`, which owns this: the two would never be freed.
+    pub func: Rc<FuncInfo>,
+    pub mark: Cell<u32>,
     pub ops: Vec<Op>,
     pub consts: Vec<Value>,
     pub funcs: Vec<Rc<FuncProto>>,
@@ -768,16 +770,26 @@ pub struct Code {
 
 /// A function of the source. Its code is made the first time it is called.
 pub struct FuncProto {
+    pub info: Rc<FuncInfo>,
+    pub code: OnceCell<Rc<Code>>,
+}
+impl std::ops::Deref for FuncProto {
+    type Target = FuncInfo;
+    fn deref(&self) -> &FuncInfo {
+        &self.info
+    }
+}
+/// What is known of a function before compiling it.
+pub struct FuncInfo {
     pub ast: Rc<Ast>,
     pub index: u32,
     pub name: Option<Str>,
-    pub code: OnceCell<Rc<Code>>,
     pub module: Option<u32>,
     /// An async function that is not a generator: calling it makes a promise.
     pub is_async: bool,
     pub mark: Cell<u32>,
 }
-impl FuncProto {
+impl FuncInfo {
     pub fn func(&self) -> &Func {
         &self.ast.funcs[self.index as usize]
     }
@@ -790,33 +802,43 @@ impl FuncProto {
             Intr::GeneratorProto
         })
     }
+    pub fn trace(&self, epoch: u32, t: &mut Tracer) {
+        if self.mark.replace(epoch) != epoch {
+            self.ast.trace(epoch, t);
+            if let Some(n) = self.name {
+                t.value(n.into());
+            }
+        }
+    }
+}
+impl Code {
+    pub fn size(&self) -> usize {
+        512 + self.ops.len() * 8 + self.ics.len() * 28 + (self.consts.len() + self.lines.len()) * 8
+    }
     /// Marks what the code needs. False if it had been done in this collection.
     pub fn trace(&self, epoch: u32, t: &mut Tracer) -> bool {
         if self.mark.replace(epoch) == epoch {
             return false;
         }
-        self.ast.trace(epoch, t);
-        if let Some(n) = self.name {
-            t.value(n.into());
-        }
-        if let Some(c) = self.code.get() {
-            t.values(&c.consts);
-            c.funcs.iter().for_each(|f| t.code(f));
-            for i in &c.ics {
-                match i.get().key {
-                    PropKey::Str(s) => t.value(s.into()),
-                    PropKey::Sym(s) => t.value(s.into()),
-                    PropKey::Index(_) => {}
-                }
+        self.func.trace(epoch, t);
+        t.extra += self.size();
+        t.values(&self.consts);
+        self.funcs.iter().for_each(|f| t.func(f));
+        for i in &self.ics {
+            match i.get().key {
+                PropKey::Str(s) => t.value(s.into()),
+                PropKey::Sym(s) => t.value(s.into()),
+                PropKey::Index(_) => {}
             }
-            c.templates.iter().for_each(|x| t.value(x.2.get().into()));
         }
+        self.templates
+            .iter()
+            .for_each(|x| t.value(x.2.get().into()));
         true
     }
     /// After a collection: the numbers of dead shapes will be used again.
     pub fn forget_dead(&self, heap: &Heap) {
-        let Some(c) = self.code.get() else { return };
-        for i in &c.ics {
+        for i in &self.ics {
             let mut ic = i.get();
             let dead = |s: Option<ShapeId>| s.is_some_and(|s| !heap.shape_alive(s));
             if dead(ic.shape) || dead(ic.next) || ic.holder.is_some() {
@@ -829,14 +851,10 @@ impl FuncProto {
     }
     /// File, line and column of an instruction.
     pub fn position(&self, pc: u32) -> (String, u32, u32) {
-        let at = match self.code.get() {
-            Some(c) => {
-                let i = c.lines.partition_point(|l| l.0 <= pc);
-                c.lines.get(i.wrapping_sub(1)).map_or(0, |l| l.1)
-            }
-            None => self.func().start,
-        };
-        let (l, c) = self.ast.source.position(at);
-        (self.ast.source.name.clone(), l, c)
+        let i = self.lines.partition_point(|l| l.0 <= pc);
+        let at = self.lines.get(i.wrapping_sub(1)).map_or(0, |l| l.1);
+        let source = &self.func.ast.source;
+        let (l, c) = source.position(at);
+        (source.name.clone(), l, c)
     }
 }

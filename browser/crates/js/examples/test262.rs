@@ -5,7 +5,7 @@
 //!   --root DIR    where test262 is (tests/externas/test262)
 //!   --jobs N      processes at once (4)
 //!   --list FILE   compares with a list of known failures: only what changes is an error
-//!   --write FILE  writes that list
+//!   --write FILE  writes that list; a folder where everything fails is one line that ends in `/`
 //!   -v            says why each test fails
 //! ```
 //!
@@ -83,7 +83,16 @@ fn main() {
         );
     }
     if let Some(f) = write {
-        let text: String = failures.keys().map(|t| format!("{t}\n")).collect();
+        let good: BTreeSet<&str> = tests
+            .iter()
+            .filter(|t| !failures.contains_key(*t))
+            .flat_map(|t| above(t))
+            .collect();
+        let lines: BTreeSet<&str> = failures
+            .keys()
+            .map(|t| above(t).find(|f| !good.contains(f)).unwrap_or(t))
+            .collect();
+        let text: String = lines.iter().map(|t| format!("{t}\n")).collect();
         if let Err(e) = std::fs::write(&f, text) {
             eprintln!("{f}: {e}");
             std::process::exit(2);
@@ -92,13 +101,11 @@ fn main() {
     if let Some(f) = list {
         let known = std::fs::read_to_string(&f).unwrap_or_default();
         let known: BTreeSet<&str> = known.lines().collect();
-        let new: Vec<_> = failures
-            .keys()
-            .filter(|t| !known.contains(t.as_str()))
-            .collect();
+        let is_known = |t: &str| known.contains(t) || above(t).any(|f| known.contains(f));
+        let new: Vec<_> = failures.keys().filter(|t| !is_known(t)).collect();
         let fixed = tests
             .iter()
-            .filter(|t| known.contains(t.as_str()) && !failures.contains_key(*t))
+            .filter(|t| is_known(t) && !failures.contains_key(*t))
             .count();
         println!("{} new failures, {fixed} fixed", new.len());
         for t in &new {
@@ -110,6 +117,10 @@ fn main() {
     }
 }
 
+/// The folders of a test, from the outermost.
+fn above(test: &str) -> impl Iterator<Item = &str> {
+    test.match_indices('/').map(|(i, _)| &test[..=i])
+}
 fn find(base: &Path, rel: &Path, out: &mut Vec<String>) {
     let full = base.join(rel);
     if full.is_dir() {

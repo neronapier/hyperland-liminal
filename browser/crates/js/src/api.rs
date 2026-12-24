@@ -950,7 +950,11 @@ impl Cx {
         t.0.iter()
             .map(|(f, pc)| {
                 let (file, line, column) = f.position(*pc);
-                let name = f.name.map(|n| self.text(n).to_string()).unwrap_or_default();
+                let name = f
+                    .func
+                    .name
+                    .map(|n| self.text(n).to_string())
+                    .unwrap_or_default();
                 StackFrame {
                     function: name,
                     file,

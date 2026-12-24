@@ -340,7 +340,14 @@ pub struct Ast {
 impl Ast {
     pub fn trace(&self, epoch: u32, t: &mut Tracer) {
         if self.mark.replace(epoch) != epoch {
+            t.extra += self.size();
             self.strings.iter().for_each(|s| t.value((*s).into()));
         }
+    }
+    /// About how many bytes it takes, with its source.
+    pub fn size(&self) -> usize {
+        let nodes = self.nodes.capacity() * (std::mem::size_of::<Node>() + 4);
+        let rest = self.funcs.len() * std::mem::size_of::<Func>() + self.scopes.len() * 240;
+        1024 + nodes + rest + self.strings.len() * 4 + self.source.text.len()
     }
 }

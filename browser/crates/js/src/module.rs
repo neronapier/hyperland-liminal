@@ -88,7 +88,7 @@ impl Module {
     }
     pub fn trace(&self, t: &mut Tracer) {
         if let Some(f) = &self.func {
-            t.code(f);
+            t.func(f);
         }
         for (n, v) in &self.values {
             t.values(&[(*n).into(), *v]);

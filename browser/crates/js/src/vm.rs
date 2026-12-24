@@ -37,7 +37,7 @@ impl Frame {
         self.args.as_ref().map_or(&[], |a| a)
     }
     pub fn trace(&self, t: &mut Tracer) {
-        t.code(&self.code.func);
+        t.code(&self.code);
         t.value(Value::env(self.env));
         t.value(self.callee.into());
         t.value(self.new_target);
@@ -239,6 +239,7 @@ impl Cx {
         }
         let c =
             crate::compiler::compile(self, f).map_err(|e| self.syntax_throw(&e, &f.ast.source))?;
+        self.heap.bytes += c.size();
         Ok(f.code.get_or_init(|| c).clone())
     }
     pub(crate) fn syntax_throw(

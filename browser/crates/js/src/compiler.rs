@@ -155,7 +155,8 @@ pub fn compile(cx: &mut Cx, f: &Rc<FuncProto>) -> P<Rc<Code>> {
             .iter()
             .any(|o| matches!(o, Op::Arguments { .. } | Op::Rest { .. }));
         return Ok(Rc::new(Code {
-            func: f.clone(),
+            func: f.info.clone(),
+            mark: Default::default(),
             ops: c.ops,
             consts: c.consts,
             funcs: c.funcs,
@@ -464,13 +465,15 @@ impl Compiler<'_> {
         let name = f.name.or(name);
         let is_async = f.is_async && !f.generator;
         self.funcs.push(Rc::new(FuncProto {
-            ast: self.ast.clone(),
-            index: i,
-            name,
             code: OnceCell::new(),
-            module: self.module,
-            is_async,
-            mark: Cell::new(0),
+            info: Rc::new(FuncInfo {
+                ast: self.ast.clone(),
+                index: i,
+                name,
+                module: self.module,
+                is_async,
+                mark: Cell::new(0),
+            }),
         }));
         self.funcs.len() as u32 - 1
     }

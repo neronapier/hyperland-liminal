@@ -457,7 +457,7 @@ impl Cx {
         let n = self.frames.len();
         let f = |i: usize| {
             let f = &self.frames[i];
-            (f.code.func.clone(), if i + 1 == n { self.pc } else { f.pc })
+            (f.code.clone(), if i + 1 == n { self.pc } else { f.pc })
         };
         Trace((0..n).rev().take(40).map(f).collect())
     }
@@ -619,6 +619,10 @@ impl Cx {
                 }
                 continue;
             }
+            if let Some(f) = t.infos.pop() {
+                f.trace(self.gc_epoch, &mut t);
+                continue;
+            }
             if let Some(i) = t.realms.pop() {
                 if !std::mem::replace(&mut realms[i as usize], true) {
                     let r = &self.realms[i as usize];
@@ -663,7 +667,7 @@ impl Cx {
                 }
             }
         }
-        self.heap.sweep();
+        self.heap.sweep(t.extra);
         for c in codes {
             c.forget_dead(&self.heap);
         }

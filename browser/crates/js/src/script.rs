@@ -2,7 +2,7 @@
 use crate::analyze::{ScopeKind, VarKind, analyze};
 use crate::ast::*;
 use crate::atoms::atom;
-use crate::bytecode::FuncProto;
+use crate::bytecode::{FuncInfo, FuncProto};
 use crate::cx::*;
 use crate::kinds::*;
 use crate::lexer::SynErr;
@@ -32,15 +32,17 @@ impl Cx {
         module: Option<u32>,
     ) -> JsResult<Rc<FuncProto>> {
         let ast = ast.map_err(|e| self.syntax_throw(&e, src))?;
-        self.heap.bytes += ast.nodes.len() * 48;
+        self.heap.bytes += ast.size();
         Ok(Rc::new(FuncProto {
-            ast: Rc::new(ast),
-            index: 0,
-            name: None,
             code: OnceCell::new(),
-            module,
-            is_async: false,
-            mark: Cell::new(0),
+            info: Rc::new(FuncInfo {
+                ast: Rc::new(ast),
+                index: 0,
+                name: None,
+                module,
+                is_async: false,
+                mark: Cell::new(0),
+            }),
         }))
     }
     pub(crate) fn run_script(&mut self, src: Rc<Source>) -> JsResult {

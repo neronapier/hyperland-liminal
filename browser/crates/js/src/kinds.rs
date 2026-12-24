@@ -1,6 +1,6 @@
 //! What an object is, besides its properties.
 use crate::api::{ClassId, HostData};
-use crate::bytecode::FuncProto;
+use crate::bytecode::{Code, FuncProto};
 use crate::cx::{Args, Cx, RealmId};
 use crate::heap::{FxMap, FxSet, Tracer};
 use crate::value::*;
@@ -67,7 +67,7 @@ pub struct Bound {
 }
 /// Where an error was created.
 #[derive(Clone, Default)]
-pub struct Trace(pub Vec<(Rc<FuncProto>, u32)>);
+pub struct Trace(pub Vec<(Rc<Code>, u32)>);
 pub struct RegExpData {
     pub source: Str,
     pub flags: Str,
@@ -323,7 +323,7 @@ impl Kind {
     pub fn trace(&self, t: &mut Tracer) {
         match self {
             Kind::Closure(c) => {
-                t.code(&c.func);
+                t.func(&c.func);
                 t.value(Value::env(c.env));
                 t.value(c.home.into());
                 t.value(c.fields.into());
