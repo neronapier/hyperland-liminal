@@ -1,0 +1,519 @@
+//! The content of a box with lines: a single text with everything inside, and what each part of it is.
+use crate::{
+    flow::{Flow, is_rtl},
+    tree::BoxId,
+};
+use lb_css::{
+    ComputedStyle,
+    style::{
+        Clear, Direction, LineBreak, OverflowWrap, TextCase, TextWrapMode, UnicodeBidi,
+        WhiteSpaceCollapse, WordBreak,
+    },
+};
+use lb_dom::NodeId;
+use lb_text::{Break, BreakRules, Shaped};
+use std::{
+    ops::Range,
+    sync::{Arc, OnceLock},
+};
+
+/// Stands in the text for what is not text.
+const OBJECT: char = '\u{fffc}';
+
+pub enum Item {
+    Text(TextItem),
+    /// `edge`: it starts here, and is not the rest of one that a block has cut.
+    Open {
+        id: BoxId,
+        edge: bool,
+        at: usize,
+    },
+    Close {
+        id: BoxId,
+        edge: bool,
+        at: usize,
+    },
+    Atomic {
+        id: BoxId,
+        at: usize,
+    },
+    /// Floating or out of flow.
+    Moved {
+        id: BoxId,
+        float: bool,
+        at: usize,
+    },
+    Break {
+        id: BoxId,
+        clear: Clear,
+        at: usize,
+    },
+}
+
+pub struct TextItem {
+    pub node: Option<NodeId>,
+    pub range: Range<usize>,
+    pub style: Arc<ComputedStyle>,
+    /// The inline it is in; `None` if it hangs from the container.
+    pub parent: Option<BoxId>,
+    /// Pairs of a byte of the text and one of the node, wherever the distance between them changes.
+    pub map: Vec<(u32, u32)>,
+}
+
+impl TextItem {
+    pub fn to_node(&self, byte: usize) -> usize {
+        let i = self.map.partition_point(|m| m.0 as usize <= byte);
+        let Some(m) = i.checked_sub(1).map(|i| self.map[i]) else {
+            return 0;
+        };
+        let d = byte - m.0 as usize;
+        // What has been collapsed or changed does not go beyond the next mark.
+        let most = self.map.get(i).map_or(usize::MAX, |n| n.1 as usize);
+        (m.1 as usize + d).min(most)
+    }
+    pub fn from_node(&self, byte: usize) -> usize {
+        let i = self.map.partition_point(|m| m.1 as usize <= byte);
+        let Some(m) = i.checked_sub(1).map(|i| self.map[i]) else {
+            return self.range.start;
+        };
+        let most = self.map.get(i).map_or(self.range.end, |n| n.0 as usize);
+        (m.0 as usize + byte - m.1 as usize).min(most)
+    }
+}
+
+pub struct Inline {
+    pub text: String,
+    pub items: Vec<Item>,
+    /// If there is anything that makes a line.
+    pub has_content: bool,
+    pub rtl: bool,
+    plaintext: bool,
+    needs_bidi: bool,
+    units: OnceLock<Units>,
+}
+
+pub struct Units {
+    pub list: Vec<Unit>,
+    pub breaks: Vec<Break>,
+    pub rtl: bool,
+}
+
+/// What a line is filled with, in the order of the text.
+pub enum Unit {
+    Text {
+        item: usize,
+        range: Range<usize>,
+        level: u8,
+        shaped: Arc<Shaped>,
+        tab: bool,
+    },
+    Item(usize, u8),
+}
+
+/// Fills an `Inline` while the document is traversed.
+pub struct Builder {
+    text: String,
+    items: Vec<Item>,
+    /// The last thing was a space that swallows those that follow.
+    space: bool,
+    content: bool,
+    open: Vec<BoxId>,
+    controls: Vec<u8>,
+    rtl: bool,
+    plaintext: bool,
+    needs_bidi: bool,
+}
+
+fn is_rtl_char(c: char) -> bool {
+    matches!(c as u32, 0x590..=0x8ff | 0xfb1d..=0xfdff | 0xfe70..=0xfeff | 0x10800..=0x10fff | 0x1e800..=0x1efff
+        | 0x200f | 0x202b | 0x202e | 0x2067)
+}
+
+/// Between two of these, a line break in the source is not a space.
+fn is_wide(c: char) -> bool {
+    matches!(c as u32, 0x2e80..=0xa4cf | 0xf900..=0xfaff | 0xfe30..=0xfe4f | 0xff00..=0xff60 | 0x20000..=0x3ffff)
+}
+
+impl Builder {
+    pub fn new(style: &ComputedStyle) -> Self {
+        let rtl = is_rtl(style);
+        Self {
+            text: String::new(),
+            items: vec![],
+            space: true,
+            content: false,
+            open: vec![],
+            controls: vec![],
+            rtl,
+            plaintext: style.layout.unicode_bidi == UnicodeBidi::Plaintext,
+            needs_bidi: rtl,
+        }
+    }
+
+    pub fn has_items(&self) -> bool {
+        !self.items.is_empty()
+    }
+
+    /// If it is more than spaces between two blocks.
+    pub fn is_worth_it(&self) -> bool {
+        self.content
+            || self.items.iter().any(|i| {
+                matches!(
+                    i,
+                    Item::Moved { .. } | Item::Atomic { .. } | Item::Break { .. }
+                )
+            })
+            || self
+                .items
+                .iter()
+                .any(|i| matches!(i, Item::Open { edge: true, .. }))
+    }
+
+    pub fn finish(self) -> Inline {
+        Inline {
+            has_content: self.content,
+            text: self.text,
+            items: self.items,
+            rtl: self.rtl,
+            plaintext: self.plaintext,
+            needs_bidi: self.needs_bidi,
+            units: OnceLock::new(),
+        }
+    }
+
+    pub fn open(&mut self, id: BoxId, style: &ComputedStyle, edge: bool) {
+        let l = &style.layout;
+        if edge
+            && (!l.padding.left.is_zero()
+                || !l.padding.right.is_zero()
+                || !style.border.width.left.is_zero()
+                || !style.border.width.right.is_zero()
+                || [&l.margin.left, &l.margin.right]
+                    .iter()
+                    .any(|m| m.resolve(1.0).is_some_and(|v| v != 0.0)))
+        {
+            self.content = true;
+        }
+        let at = self.text.len();
+        self.items.push(Item::Open { id, edge, at });
+        self.open.push(id);
+        let rtl = style.text.direction == Direction::Rtl;
+        self.needs_bidi |= rtl;
+        let c = match l.unicode_bidi {
+            UnicodeBidi::Normal => "",
+            UnicodeBidi::Embed if rtl => "\u{202b}",
+            UnicodeBidi::Embed => "\u{202a}",
+            UnicodeBidi::Isolate if rtl => "\u{2067}",
+            UnicodeBidi::Isolate => "\u{2066}",
+            UnicodeBidi::BidiOverride if rtl => "\u{202e}",
+            UnicodeBidi::BidiOverride => "\u{202d}",
+            UnicodeBidi::IsolateOverride if rtl => "\u{2068}\u{202e}",
+            UnicodeBidi::IsolateOverride => "\u{2068}\u{202d}",
+            UnicodeBidi::Plaintext => "\u{2068}",
+        };
+        self.needs_bidi |= matches!(
+            l.unicode_bidi,
+            UnicodeBidi::BidiOverride | UnicodeBidi::IsolateOverride
+        );
+        self.controls.push(match l.unicode_bidi {
+            UnicodeBidi::Normal => 0,
+            UnicodeBidi::Embed | UnicodeBidi::BidiOverride => 1,
+            UnicodeBidi::IsolateOverride => 3,
+            _ => 2,
+        });
+        self.text.push_str(c);
+    }
+
+    pub fn close(&mut self, id: BoxId, edge: bool) {
+        let k = self.controls.pop().unwrap_or(0);
+        if k & 1 != 0 {
+            self.text.push('\u{202c}');
+        }
+        if k & 2 != 0 {
+            self.text.push('\u{2069}');
+        }
+        self.open.pop();
+        let at = self.text.len();
+        self.items.push(Item::Close { id, edge, at });
+    }
+
+    pub fn atomic(&mut self, id: BoxId) {
+        let at = self.text.len();
+        self.text.push(OBJECT);
+        self.items.push(Item::Atomic { id, at });
+        self.space = false;
+        self.content = true;
+    }
+
+    pub fn moved(&mut self, id: BoxId, float: bool) {
+        let at = self.text.len();
+        self.items.push(Item::Moved { id, float, at });
+    }
+
+    pub fn line_break(&mut self, id: BoxId, clear: Clear) {
+        self.trim_space();
+        let at = self.text.len();
+        self.text.push('\n');
+        self.items.push(Item::Break { id, clear, at });
+        self.space = true;
+        self.content = true;
+    }
+
+    /// A collapsible space before a line break is not there.
+    fn trim_space(&mut self) {
+        if !self.space || !self.text.ends_with(' ') {
+            return;
+        }
+        if let Some(Item::Text(t)) = self.items.last_mut()
+            && t.range.end == self.text.len()
+            && t.range.len() > 1
+            && t.style.text.white_space == WhiteSpaceCollapse::Collapse
+        {
+            self.text.pop();
+            t.range.end -= 1;
+        }
+    }
+
+    pub fn text(&mut self, node: Option<NodeId>, source: &str, style: &Arc<ComputedStyle>) {
+        let start = self.text.len();
+        let mut map: Vec<(u32, u32)> = vec![];
+        let t = &style.text;
+        let case = t.transform.case;
+        let collapse = matches!(
+            t.white_space,
+            WhiteSpaceCollapse::Collapse | WhiteSpaceCollapse::PreserveBreaks
+        );
+        let mark = |map: &mut Vec<(u32, u32)>, here: usize, there: usize| {
+            let far = |m: &(u32, u32)| m.1 as i64 - m.0 as i64;
+            let new = (here as u32, there as u32);
+            if map.last().is_none_or(|m| far(m) != far(&new)) {
+                map.push(new);
+            }
+        };
+        let starts = |text: &str| {
+            !text
+                .chars()
+                .rev()
+                .find(|c| !matches!(c, '\u{ad}' | '\u{2066}'..='\u{2069}'))
+                .is_some_and(|c| c.is_alphanumeric() || matches!(c, '\'' | '’'))
+        };
+        let mut rest = source.char_indices().peekable();
+        while let Some((i, ch)) = rest.next() {
+            if collapse && matches!(ch, ' ' | '\t' | '\n' | '\r' | '\u{c}') {
+                let mut lines = usize::from(ch == '\n');
+                while let Some((_, n)) =
+                    rest.next_if(|(_, n)| matches!(n, ' ' | '\t' | '\n' | '\r' | '\u{c}'))
+                {
+                    lines += usize::from(n == '\n');
+                }
+                if lines > 0 && t.white_space == WhiteSpaceCollapse::PreserveBreaks {
+                    if self.space && self.text.len() > start && self.text.ends_with(' ') {
+                        self.text.pop();
+                    }
+                    mark(&mut map, self.text.len(), i);
+                    (0..lines).for_each(|_| self.text.push('\n'));
+                    self.space = true;
+                    self.content = true;
+                    continue;
+                }
+                let next = rest.peek().map(|n| n.1);
+                let wide = lines > 0
+                    && self.text.chars().next_back().is_some_and(is_wide)
+                    && next.is_some_and(is_wide);
+                if !self.space && !wide {
+                    mark(&mut map, self.text.len(), i);
+                    self.text.push(' ');
+                    self.space = true;
+                }
+                continue;
+            }
+            mark(&mut map, self.text.len(), i);
+            match ch {
+                // The end of a line can come as one, as two or as the other one.
+                '\r' if source[i + 1..].starts_with('\n') => continue,
+                '\r' => self.text.push('\n'),
+                ' ' if t.white_space == WhiteSpaceCollapse::PreserveSpaces => self.text.push(' '),
+                '\t' | '\n' if t.white_space == WhiteSpaceCollapse::PreserveSpaces => {
+                    self.text.push(' ');
+                }
+                _ if t.transform.full_width => self.text.push(full_width(ch)),
+                _ => match case {
+                    TextCase::None => self.text.push(ch),
+                    TextCase::Uppercase => self.text.extend(ch.to_uppercase()),
+                    // At the end of a word the Greek sigma is another one.
+                    TextCase::Lowercase
+                        if ch == 'Σ'
+                            && !starts(&self.text)
+                            && !source[i + 2..].starts_with(char::is_alphabetic) =>
+                    {
+                        self.text.push('ς');
+                    }
+                    TextCase::Lowercase => self.text.extend(ch.to_lowercase()),
+                    TextCase::Capitalize if ch.is_alphabetic() && starts(&self.text) => {
+                        let mut up = ch.to_uppercase();
+                        self.text.extend(up.next());
+                        up.for_each(|c| self.text.extend(c.to_lowercase()));
+                    }
+                    TextCase::Capitalize => self.text.push(ch),
+                },
+            }
+            self.space = false;
+            self.content = true;
+            self.needs_bidi |= is_rtl_char(ch);
+        }
+        if self.text.len() == start {
+            return;
+        }
+        self.items.push(Item::Text(TextItem {
+            node,
+            range: start..self.text.len(),
+            style: style.clone(),
+            parent: self.open.last().copied(),
+            map,
+        }));
+    }
+}
+
+fn full_width(c: char) -> char {
+    match c {
+        ' ' => '\u{3000}',
+        '!'..='~' => char::from_u32(c as u32 + 0xfee0).unwrap_or(c),
+        c => c,
+    }
+}
+
+pub fn wraps(s: &ComputedStyle) -> bool {
+    s.text.wrap == TextWrapMode::Wrap
+}
+
+/// If a word that does not fit can be cut anywhere, and if that counts for its narrowest width.
+pub fn cuts_words(s: &ComputedStyle) -> (bool, bool) {
+    let t = &s.text;
+    let anywhere =
+        t.overflow_wrap == OverflowWrap::Anywhere || t.word_break == WordBreak::BreakWord;
+    (
+        anywhere || t.overflow_wrap == OverflowWrap::BreakWord,
+        anywhere,
+    )
+}
+
+fn rules(s: &ComputedStyle) -> BreakRules {
+    match (s.text.line_break, s.text.word_break) {
+        (LineBreak::Anywhere, _) => BreakRules::Anywhere,
+        (_, WordBreak::BreakAll) => BreakRules::BreakAll,
+        (_, WordBreak::KeepAll) => BreakRules::KeepAll,
+        _ => BreakRules::Normal,
+    }
+}
+
+impl Inline {
+    /// The letters of all the text, and where it can be broken. It is done once.
+    pub fn units(&self, e: &Flow) -> &Units {
+        self.units.get_or_init(|| self.prepare(e))
+    }
+
+    fn prepare(&self, e: &Flow) -> Units {
+        let (levels, rtl) = if self.needs_bidi {
+            lb_text::levels(&self.text, (!self.plaintext).then_some(self.rtl))
+        } else {
+            (vec![], false)
+        };
+        let base = u8::from(rtl);
+        let level = |at: usize| levels.get(at).copied().unwrap_or(base);
+        let mut list = vec![];
+        for (n, item) in self.items.iter().enumerate() {
+            match item {
+                Item::Text(t) => {
+                    let font = e.font(&t.style);
+                    let mut start = t.range.start;
+                    // Same direction and without tabs in the middle.
+                    for (i, c) in self.text[t.range.clone()].char_indices() {
+                        let at = t.range.start + i;
+                        let here = level(at);
+                        let tab = c == '\t';
+                        if at > start
+                            && (tab || here != level(start) || self.text[start..].starts_with('\t'))
+                        {
+                            self.unit(&mut list, &font, n, start..at, level(start));
+                            start = at;
+                        }
+                    }
+                    if start < t.range.end {
+                        self.unit(&mut list, &font, n, start..t.range.end, level(start));
+                    }
+                }
+                Item::Open { at, .. }
+                | Item::Atomic { at, .. }
+                | Item::Moved { at, .. }
+                | Item::Break { at, .. } => {
+                    list.push(Unit::Item(n, level(*at)));
+                }
+                Item::Close { at, .. } => {
+                    list.push(Unit::Item(n, level(at.saturating_sub(1))));
+                }
+            }
+        }
+        Units {
+            list,
+            breaks: self.breaks(),
+            rtl,
+        }
+    }
+
+    fn unit(
+        &self,
+        list: &mut Vec<Unit>,
+        font: &lb_text::Selection,
+        item: usize,
+        range: Range<usize>,
+        level: u8,
+    ) {
+        let text = &self.text[range.clone()];
+        list.push(Unit::Text {
+            item,
+            level,
+            shaped: font.shape(text, level % 2 == 1),
+            tab: text == "\t",
+            range,
+        });
+    }
+
+    fn breaks(&self) -> Vec<Break> {
+        let plain = |i: &Item| match i {
+            Item::Text(t) => wraps(&t.style) && rules(&t.style) == BreakRules::Normal,
+            _ => true,
+        };
+        let mut all = lb_text::breaks(&self.text, BreakRules::Normal);
+        if self.items.iter().all(plain) {
+            return all;
+        }
+        for i in &self.items {
+            let Item::Text(t) = i else { continue };
+            let inside = |b: &Break| b.at > t.range.start && b.at <= t.range.end;
+            if !wraps(&t.style) {
+                // The end of the text counts too: what decides is what goes before.
+                all.retain(|b| b.forced || !inside(b));
+            } else if rules(&t.style) != BreakRules::Normal {
+                let first = t.range.start;
+                let edge = all.iter().find(|b| b.at == t.range.end).copied();
+                all.retain(|b| b.forced || !inside(b));
+                let mine = lb_text::breaks(&self.text[t.range.clone()], rules(&t.style));
+                all.extend(mine.iter().filter(|b| !b.forced).map(|b| Break {
+                    at: b.at + first,
+                    forced: false,
+                }));
+                all.extend(edge.filter(|b| !b.forced));
+            }
+        }
+        all.sort_by_key(|b| (b.at, !b.forced));
+        all.dedup_by_key(|b| b.at);
+        all
+    }
+
+    pub fn text_item(&self, n: usize) -> Option<&TextItem> {
+        match self.items.get(n)? {
+            Item::Text(t) => Some(t),
+            _ => None,
+        }
+    }
+}

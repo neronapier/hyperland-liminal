@@ -1,0 +1,187 @@
+//! How narrow and how wide the content of a box wants to be, before knowing where it goes.
+use crate::{
+    flow::{Flow, MinMax, Space, across},
+    task::Calls,
+    tree::{BoxId, Kind},
+};
+use lb_css::style::{self, BoxSizing, FlexWrap, MaxSize};
+
+/// Of the content alone.
+pub async fn content<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId) -> MinMax {
+    if let Some(s) = e.sizes.borrow().get(&id) {
+        return *s;
+    }
+    let b = e.get(id);
+    let s = &b.style;
+    let mut out = MinMax::default();
+    if s.layout.contain.size {
+        e.sizes.borrow_mut().insert(id, out);
+        return out;
+    }
+    match b.kind {
+        Kind::Replaced(_) => {
+            let f = e.frame(id, 0.0);
+            let size = crate::replaced::size(e, id, Space::new(0.0, None), f, true);
+            out = MinMax::both((size.width - across(&f.inner())).max(0.0));
+        }
+        Kind::Table => out = c.call(crate::table::sizes(e, c.clone(), id)).await,
+        Kind::Grid => out = c.call(crate::grid::sizes(e, c.clone(), id)).await,
+        Kind::Flex => {
+            let gap = s.flex.column_gap.as_ref().map_or(0.0, |g| g.resolve(0.0));
+            let row = crate::flex::is_row(s);
+            let mut n = 0;
+            for k in &b.children {
+                if e.get(*k).is_out_of_flow() {
+                    continue;
+                }
+                let k = c.call(outer(e, c.clone(), *k, 0.0)).await;
+                if !row {
+                    out = out.union(k);
+                    continue;
+                }
+                let g = if n > 0 { gap } else { 0.0 };
+                n += 1;
+                out.max += k.max + g;
+                if s.flex.wrap == FlexWrap::NoWrap {
+                    out.min += k.min + g;
+                } else {
+                    out.min = out.min.max(k.min);
+                }
+            }
+        }
+        _ => {
+            if b.inline.is_some() {
+                out = c.call(crate::lines::sizes(e, c.clone(), id)).await;
+            }
+            // Those that float go one beside the other.
+            let mut floats = 0.0f32;
+            for k in &b.children {
+                let k_box = e.get(*k);
+                if k_box.is_out_of_flow() {
+                    continue;
+                }
+                let w = c.call(outer(e, c.clone(), *k, 0.0)).await;
+                out.min = out.min.max(w.min);
+                if k_box.style.layout.clear != style::Clear::None {
+                    floats = 0.0;
+                }
+                if k_box.is_float() {
+                    floats += w.max;
+                    out.max = out.max.max(floats);
+                } else if e.is_independent(*k) {
+                    out.max = out.max.max(floats + w.max);
+                    floats = 0.0;
+                } else {
+                    out.max = out.max.max(w.max);
+                    if e.get(*k).inline.is_some() {
+                        out.max = out.max.max(floats + w.max);
+                    }
+                    floats = 0.0;
+                }
+            }
+            let l = &s.layout;
+            if l.columns.count.is_some() || l.columns.width.is_some() {
+                let n = l.columns.count.unwrap_or(1).max(1) as f32;
+                let gap = crate::columns::gap(e, id, 0.0);
+                let one = l.columns.width.as_ref().map(|w| w.resolve(0.0));
+                let wide = one.unwrap_or(0.0).max(out.max);
+                let narrow = one.map_or(out.min, |w| w.min(out.min.max(w)));
+                out.max = wide * n + gap * (n - 1.0);
+                out.min = if one.is_some() {
+                    narrow
+                } else {
+                    out.min * n + gap * (n - 1.0)
+                };
+            }
+        }
+    }
+    out.max = out.max.max(out.min);
+    e.sizes.borrow_mut().insert(id, out);
+    out
+}
+
+/// What a box adds to its container: with its margins, and with the sizes that its style says. The percentages of
+/// `base`, that is 0 when it is not known.
+pub async fn outer<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, base: f32) -> MinMax {
+    let f = e.frame(id, base);
+    c.call(border_box(e, c.clone(), id, base))
+        .await
+        .plus(across(&f.margin))
+}
+
+pub async fn border_box<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, base: f32) -> MinMax {
+    let b = e.get(id);
+    let l = &b.style.layout;
+    let f = e.frame(id, base);
+    let inner = across(&f.inner());
+    let known = base > 0.0;
+    let length = |v: &lb_css::Length| -> Option<f32> {
+        if v.has_percent() && !known {
+            return None;
+        }
+        let v = v.resolve(base);
+        Some(if l.box_sizing == BoxSizing::ContentBox {
+            v.max(0.0) + inner
+        } else {
+            v.max(inner)
+        })
+    };
+    let of = |s: &style::Size, all: MinMax| match s {
+        style::Size::Length(v) => length(v).map(MinMax::both),
+        style::Size::MinContent => Some(MinMax::both(all.min)),
+        style::Size::MaxContent => Some(MinMax::both(all.max)),
+        _ => None,
+    };
+    let fixed = match &l.width {
+        style::Size::Length(v) if b.kind != Kind::Table => length(v),
+        _ => None,
+    };
+    let all = match fixed {
+        Some(_) if matches!(l.min_width, style::Size::Auto | style::Size::Length(_)) => {
+            MinMax::default()
+        }
+        _ => c.call(content(e, c.clone(), id)).await.plus(inner),
+    };
+    let mut out = match fixed {
+        Some(w) => MinMax::both(w),
+        None => {
+            let space = Space::new(base, None);
+            let by_ratio = e
+                .ratio(id)
+                .filter(|_| l.width == style::Size::Auto && !b.is_replaced())
+                .and_then(|r| Some((r, e.height(id, space, f, None)?)));
+            match by_ratio {
+                Some((r, h)) => MinMax::both(e.width_from(id, h, r, f)),
+                None => of(&l.width, all).unwrap_or(all),
+            }
+        }
+    };
+    // A table is never narrower than what is in it.
+    if b.kind == Kind::Table
+        && let style::Size::Length(v) = &l.width
+        && let Some(w) = length(v)
+    {
+        out = MinMax::both(w.max(all.min));
+    }
+    // Something with its own size that is asked for in percentages can shrink to nothing.
+    if b.is_replaced() {
+        let percent = matches!(&l.width, style::Size::Length(v) if v.has_percent())
+            || matches!(&l.max_width, MaxSize::Length(v) if v.has_percent());
+        if percent && !known {
+            out.min = inner;
+        }
+    }
+    let most = match &l.max_width {
+        MaxSize::Length(v) => length(v).unwrap_or(f32::INFINITY),
+        MaxSize::MinContent => all.min,
+        MaxSize::MaxContent => all.max,
+        _ => f32::INFINITY,
+    };
+    out.min = out.min.min(most);
+    out.max = out.max.min(most);
+    if let Some(m) = of(&l.min_width, all) {
+        out.min = out.min.max(m.min);
+        out.max = out.max.max(m.max);
+    }
+    out
+}

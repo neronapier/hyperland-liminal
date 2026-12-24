@@ -181,7 +181,9 @@ dependencies = [
  "lb-css",
  "lb-dom",
  "lb-gfx",
+ "lb-html",
  "lb-text",
+ "png",
 ]
 
 [[package]]

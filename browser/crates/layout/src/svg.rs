@@ -18,3 +18,27 @@ pub fn svg_picture(document: &Document, fonts: &Fonts) -> Option<Picture> {
         ratio: None,
     })
 }
+
+pub(crate) fn inline_picture(
+    document: &Document,
+    styles: &lb_css::Styles,
+    fonts: &Fonts,
+    node: lb_dom::NodeId,
+) -> Option<Picture> {
+    let _ = (document, styles, fonts, node);
+    None
+}
+
+pub(crate) fn natural_size(
+    document: &Document,
+    node: lb_dom::NodeId,
+) -> Option<(Option<f32>, Option<f32>, Option<f32>)> {
+    let _ = (document, node);
+    None
+}
+
+/// As in the `d` of a `<path>`.
+pub(crate) fn path_data(d: &str) -> lb_gfx::Path {
+    let _ = d;
+    lb_gfx::Path::default()
+}
