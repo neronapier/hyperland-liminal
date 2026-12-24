@@ -14,6 +14,7 @@ SettingPage {
     errorSource: status
     readonly property var info: status.result ?? ({})
     property bool copied: false
+    property string savedReport
 
     SystemCommand {
         id: status
@@ -73,10 +74,36 @@ SettingPage {
     }
 
     SettingGroup {
+        section: "report"
+        title: Translation.tr("Ask for help")
+        SettingRow {
+            icon: "bug_report"
+            title: Translation.tr("Error report")
+            subtitle: Translation.tr("Failed services, programs that crashed and recent warnings. You see it before saving it, and it is not sent anywhere")
+            SettingButton {
+                buttonText: Translation.tr("Create…")
+                onClicked: errors.start()
+            }
+        }
+        SettingNotice {
+            Layout.margins: 8
+            icon: "check_circle"
+            text: root.savedReport.length > 0 ? Translation.tr("Saved in %1").arg(root.savedReport) : ""
+            SettingButton {
+                buttonText: Translation.tr("Show in folder")
+                onClicked: Quickshell.execDetached(["liminal", "files", "open", "--select", "--", root.savedReport])
+            }
+            SettingButton {
+                symbol: "close"
+                tip: Translation.tr("Close")
+                colText: Appearance.colors.colOnSecondaryContainer
+                onClicked: root.savedReport = ""
+            }
+        }
         SettingRow {
             icon: "content_paste"
-            title: Translation.tr("Copy the report")
-            subtitle: Translation.tr("To ask for help. It does not carry your name, that of the computer, or addresses")
+            title: Translation.tr("Copy the summary")
+            subtitle: Translation.tr("Only the computer and its versions. It does not carry your name, that of the computer, or addresses")
             SettingButton {
                 symbol: root.copied ? "check" : "content_copy"
                 buttonText: root.copied ? Translation.tr("Copied") : Translation.tr("Copy")
@@ -88,6 +115,10 @@ SettingPage {
         }
     }
 
+    ErrorReportDialog {
+        id: errors
+        onSaved: path => root.savedReport = path
+    }
     SettingDialog {
         id: rename
         title: Translation.tr("Computer name")

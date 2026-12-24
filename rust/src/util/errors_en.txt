@@ -222,4 +222,6 @@ ocupa muchísimo más de lo que aparenta: parece hecho para llenar el disco, y n
 no se pudo terminar = it could not be finished
 no se pudo terminar (%1) = it could not be finished (%1)
 el disco es de solo lectura = the disk is read-only
+el informe está vacío = the report is empty
+ya hay demasiados informes en esa carpeta = there are already too many reports in that folder
 %1: %2 = %1: %2

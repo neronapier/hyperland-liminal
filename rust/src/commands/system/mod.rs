@@ -17,12 +17,14 @@ mod encryption;
 mod firewall;
 pub mod firmware;
 mod games;
+mod health;
 pub use games::steam_language;
 mod input;
 mod locale;
 mod network;
 pub mod power;
 mod printers;
+mod report;
 mod scanner;
 mod storage;
 mod time;
@@ -43,6 +45,7 @@ pub const TABLES: &[&[cli::Command]] = &[
     locale::COMMANDS,
     apps::COMMANDS,
     storage::COMMANDS,
+    health::COMMANDS,
     encryption::COMMANDS,
     firewall::COMMANDS,
     firmware::COMMANDS,
@@ -51,6 +54,7 @@ pub const TABLES: &[&[cli::Command]] = &[
     scanner::COMMANDS,
     games::COMMANDS,
     about::COMMANDS,
+    report::COMMANDS,
 ];
 
 /// The few changes that no service of the system offers. polkit asks for permission for each one,

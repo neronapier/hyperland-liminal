@@ -53,7 +53,7 @@ Singleton {
                     words: Translation.tr("bios uefi board update motherboard disk dock accessory fwupd lvfs"),
                     entries: [[Translation.tr("Update the BIOS"), "devices"], [Translation.tr("Send how the updates went"), "privacy"]] },
                 { id: "storage", icon: "hard_drive", name: Translation.tr("Storage"), file: "system/StoragePage.qml",
-                    words: Translation.tr("disk space cache trash clean encryption password recovery key"), entries: [[Translation.tr("Free up space"), "clean"], [Translation.tr("Disks"), "disks"], [Translation.tr("Disk encryption"), "encryption"], [Translation.tr("Recovery key"), "encryption"]] },
+                    words: Translation.tr("disk space cache trash clean encryption password recovery key health smart temperature failing"), entries: [[Translation.tr("Free up space"), "clean"], [Translation.tr("Disks"), "disks"], [Translation.tr("Disk health"), "health"], [Translation.tr("Disk encryption"), "encryption"], [Translation.tr("Recovery key"), "encryption"]] },
                 { id: "backup", icon: "settings_backup_restore", name: Translation.tr("Backups"), file: "system/BackupPage.qml",
                     words: Translation.tr("copy files external disk restore recover lost"),
                     entries: [[Translation.tr("Restore files"), "restore"], [Translation.tr("What is copied"), "what"]] },
@@ -69,7 +69,7 @@ Singleton {
                     words: Translation.tr("vision large see"),
                     entries: [[Translation.tr("Text size"), "vision"], [Translation.tr("High contrast"), "vision"], [Translation.tr("Magnifier"), "vision"], [Translation.tr("Reduce motion"), "motion"]] },
                 { id: "device", icon: "computer", name: Translation.tr("About this computer"), file: "system/DevicePage.qml",
-                    words: Translation.tr("version hardware processor memory report"), entries: [[Translation.tr("Computer name"), "device"], [Translation.tr("Copy the report"), "device"]] }
+                    words: Translation.tr("version hardware processor memory report bug crash log help"), entries: [[Translation.tr("Computer name"), "device"], [Translation.tr("Error report"), "report"], [Translation.tr("Copy the summary"), "report"]] }
             ]
         },
         {

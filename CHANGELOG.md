@@ -160,6 +160,10 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - Super+Punto con el portapapeles abierto pasa a los emojis en vez de cerrarlo.
 - Avisos claros cuando falta el gestor de archivos (Super+E) u Ollama.
 
+#### Equipo
+- Almacenamiento enseña la salud de cada disco, su temperatura, sus horas y su desgaste, y el sistema avisa una vez si alguno empieza a fallar.
+- «Informe de errores», en Acerca de este equipo: reúne lo necesario para pedir ayuda, sin nombres, redes, direcciones, números de serie ni contraseñas. Se lee antes de guardarlo y no se envía a ninguna parte.
+
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 
 Actualiza cuanto antes: la 0.2.0 y las anteriores tienen estos fallos. Algunos venían del proyecto original.
