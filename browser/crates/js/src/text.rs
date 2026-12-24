@@ -1,12 +1,11 @@
 //! The text of strings: Latin-1 when every unit fits, UTF-16 otherwise. Never the other way round, so two
 //! texts of different width are always different.
-use crate::small::Bytes;
-use std::rc::Rc;
+use crate::small::{Bytes, Shared};
 
 #[derive(Clone, Debug)]
 pub enum Text {
     L(Bytes),
-    U(Rc<[u16]>),
+    U(Shared<u16>),
 }
 
 impl Text {
@@ -15,6 +14,13 @@ impl Text {
             Text::L(u.iter().map(|&c| c as u8).collect())
         } else {
             Text::U(u.into())
+        }
+    }
+    /// Bytes outside, its part of them if others have them too.
+    pub fn outside(&self) -> usize {
+        match self {
+            Text::L(s) => s.outside(),
+            Text::U(s) => s.outside(),
         }
     }
     pub fn len(&self) -> usize {
@@ -65,7 +71,8 @@ impl Text {
         let b = b.min(self.len());
         let a = a.min(b);
         match self {
-            Text::L(s) => Text::L(s[a..b].into()),
+            Text::L(s) => Text::L(s.part(a, b)),
+            Text::U(s) if s[a..b].iter().any(|&c| c > 255) => Text::U(s.part(a, b)),
             Text::U(s) => Text::from_units(&s[a..b]),
         }
     }
@@ -222,6 +229,13 @@ impl Builder {
             }
         }
     }
+    /// Bytes outside, its part of them if others have them too.
+    pub fn outside(&self) -> usize {
+        match self {
+            Text::L(s) => s.outside(),
+            Text::U(s) => s.outside(),
+        }
+    }
     pub fn len(&self) -> usize {
         self.units.as_ref().map_or(self.bytes.len(), Vec::len)
     }
@@ -233,6 +247,7 @@ impl Builder {
     }
     pub fn finish(self) -> Text {
         match self.units {
+            Some(w) if w.iter().any(|&c| c > 255) => Text::U(w.into()),
             Some(w) => Text::from_units(&w),
             None => Text::L(self.bytes.into()),
         }
@@ -274,7 +289,7 @@ impl PartialEq for Text {
     fn eq(&self, o: &Text) -> bool {
         match (self, o) {
             (Text::L(a), Text::L(b)) => a[..] == b[..],
-            (Text::U(a), Text::U(b)) => a == b,
+            (Text::U(a), Text::U(b)) => a[..] == b[..],
             _ => false,
         }
     }
@@ -288,8 +303,8 @@ impl PartialOrd for Text {
 impl Ord for Text {
     fn cmp(&self, o: &Text) -> std::cmp::Ordering {
         match (self, o) {
-            (Text::L(a), Text::L(b)) => a.cmp(b),
-            (Text::U(a), Text::U(b)) => a.cmp(b),
+            (Text::L(a), Text::L(b)) => a[..].cmp(&b[..]),
+            (Text::U(a), Text::U(b)) => a[..].cmp(&b[..]),
             _ => self.units().cmp(o.units()),
         }
     }

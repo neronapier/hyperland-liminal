@@ -158,8 +158,7 @@ impl Cell for StrCell {
     }
     fn extra(&self) -> usize {
         match &self.data {
-            StrData::Flat(Text::L(s)) => s.outside(),
-            StrData::Flat(Text::U(s)) => s.len() * 2 + 16,
+            StrData::Flat(t) => t.outside(),
             _ => 0,
         }
     }
@@ -507,7 +506,7 @@ impl Heap {
     }
     pub fn alloc_text(&mut self, t: Text) -> Str {
         let len = t.len() as u32;
-        self.bytes += 40 + if len > 22 { len as usize + 16 } else { 0 };
+        self.bytes += 40 + t.outside();
         self.strs.alloc(StrCell {
             wide: matches!(t, Text::U(_)),
             data: StrData::Flat(t),
@@ -582,7 +581,7 @@ impl Heap {
             }
         }
         let t = out.finish();
-        self.bytes += t.len();
+        self.bytes += t.outside();
         self.strs[s].data = StrData::Flat(t);
     }
     pub fn intern(&mut self, s: &str) -> Str {

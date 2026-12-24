@@ -108,14 +108,21 @@ const SHORT: usize = 22;
 #[derive(Clone)]
 pub enum Bytes {
     Short(u8, [u8; SHORT]),
-    Long(Rc<[u8]>),
+    Long(Shared<u8>),
 }
 impl Bytes {
     /// Bytes outside.
     pub fn outside(&self) -> usize {
         match self {
             Bytes::Short(..) => 0,
-            Bytes::Long(s) => s.len() + 16,
+            Bytes::Long(s) => s.outside(),
+        }
+    }
+    /// A part of it, without copying it if it is most of it.
+    pub fn part(&self, a: usize, b: usize) -> Bytes {
+        match self {
+            Bytes::Long(s) if b - a > SHORT => Bytes::Long(s.part(a, b)),
+            _ => self[a..b].into(),
         }
     }
 }
@@ -142,6 +149,9 @@ impl From<&[u8]> for Bytes {
 }
 impl From<Vec<u8>> for Bytes {
     fn from(s: Vec<u8>) -> Bytes {
+        if s.len() > SHORT {
+            return Bytes::Long(s.into());
+        }
         s[..].into()
     }
 }
@@ -151,6 +161,61 @@ impl FromIterator<u8> for Bytes {
     }
 }
 impl std::fmt::Debug for Bytes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self[..].fmt(f)
+    }
+}
+
+/// A long text, or a part of one that others have too.
+#[derive(Clone)]
+pub struct Shared<T> {
+    all: Rc<Vec<T>>,
+    start: u32,
+    len: u32,
+}
+impl<T: Copy> Shared<T> {
+    /// Its part of the bytes, among all that have them.
+    pub fn outside(&self) -> usize {
+        self.all.capacity() * size_of::<T>() / Rc::strong_count(&self.all) + 40
+    }
+    pub fn part(&self, a: usize, b: usize) -> Shared<T> {
+        // A small part would keep all the rest alive.
+        if (b - a) * 2 < self.all.len() {
+            return self[a..b].into();
+        }
+        Shared {
+            all: self.all.clone(),
+            start: self.start + a as u32,
+            len: (b - a) as u32,
+        }
+    }
+}
+impl<T> Deref for Shared<T> {
+    type Target = [T];
+    #[inline(always)]
+    fn deref(&self) -> &[T] {
+        let a = self.start as usize;
+        &self.all[a..a + self.len as usize]
+    }
+}
+impl<T> From<Vec<T>> for Shared<T> {
+    fn from(mut v: Vec<T>) -> Shared<T> {
+        if v.capacity() > v.len() + v.len() / 4 {
+            v.shrink_to_fit();
+        }
+        Shared {
+            start: 0,
+            len: v.len() as u32,
+            all: Rc::new(v),
+        }
+    }
+}
+impl<T: Copy> From<&[T]> for Shared<T> {
+    fn from(s: &[T]) -> Shared<T> {
+        s.to_vec().into()
+    }
+}
+impl<T: std::fmt::Debug> std::fmt::Debug for Shared<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self[..].fmt(f)
     }
