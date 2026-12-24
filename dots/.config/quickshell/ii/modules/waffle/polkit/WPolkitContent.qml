@@ -140,7 +140,7 @@ Rectangle {
                     }
 
                     WButton {
-                        visible: PolkitService.other !== null && (PolkitService.flow?.identities.length ?? 0) > 1
+                        visible: PolkitService.canChange
                         enabled: PolkitService.interactionAvailable
                         implicitHeight: 32
                         colBackground: Looks.colors.bg1

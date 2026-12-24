@@ -192,6 +192,10 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - El primer clic en una ventana o un panel recién abiertos ya no se pierde.
 - El menú de inicio de Waffle se abre siempre con Super, aunque se pulse mientras se está cerrando.
 - Al recorrer una lista desplegable con el teclado se ve la opción en la que se está.
+- Las barras de las dos familias dicen qué programa usa el micrófono, la cámara o la pantalla compartida, y el aviso se quita solo al terminar.
+- Mientras grabas la pantalla, la barra enseña el tiempo y se detiene con un clic. «Grabación guardada» sale cuando el vídeo ya está completo, y si la grabación se interrumpe, se avisa.
+- La grabación de pantalla puede incluir el micrófono, solo o junto con el sonido del equipo. Viene apagado; se enciende al elegir la zona, en el panel de Super+G o en Configuración, Servicios.
+- El aviso de contraseña de Waffle dice si era incorrecta, deja elegir otro administrador y no admite pulsar «Sí» mientras comprueba.
 
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 
