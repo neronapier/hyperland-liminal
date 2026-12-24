@@ -3,6 +3,7 @@
 use crate::{
     Content, Picture, Resources, Size,
     background::{blend, col, filters},
+    parts::Part,
 };
 use lb_css::{
     ComputedStyle, Engine, Environment, Length, Origin, Rgba, State, Styles, Stylesheet,
@@ -55,7 +56,7 @@ pub fn svg_picture(document: &Document, fonts: &Fonts) -> Option<Picture> {
         height: size.1,
     };
     let list = draw(
-        Drawer::new(document, engine.styles(), fonts, &(), 0),
+        &mut Drawer::new(document, engine.styles(), fonts, &(), 0),
         root,
         size,
     );
@@ -69,14 +70,21 @@ pub fn svg_picture(document: &Document, fonts: &Fonts) -> Option<Picture> {
 }
 
 /// An `<svg>` of the page, for a box of this size.
-pub(crate) fn inline_picture(e: &crate::flow::Flow, node: NodeId, size: Size) -> Picture {
-    Picture {
-        content: Content::Drawing(Arc::new(draw(Drawer::of(e), node, size)), size),
+pub(crate) fn inline_picture(
+    e: &crate::flow::Flow,
+    node: NodeId,
+    size: Size,
+) -> (Picture, Vec<Part>) {
+    let mut w = Drawer::of(e);
+    let list = draw(&mut w, node, size);
+    let p = Picture {
+        content: Content::Drawing(Arc::new(list), size),
         width: Some(size.width),
         height: Some(size.height),
         ratio: None,
         turn: 1,
-    }
+    };
+    (p, w.parts)
 }
 
 fn attribute<'a>(d: &'a Document, n: NodeId, name: &str) -> Option<&'a str> {
@@ -490,11 +498,13 @@ struct Drawer<'a> {
     /// How many `<foreignObject>` it is inside of.
     depth: u8,
     out: Vec<Item>,
+    /// Those that are seen as they are, and not in a mask or repeated.
+    parts: Vec<Part>,
     steps: Vec<Step>,
     left: usize,
 }
 
-fn draw(mut w: Drawer, root: NodeId, size: Size) -> DisplayList {
+fn draw(w: &mut Drawer, root: NodeId, size: Size) -> DisplayList {
     let (d, styles) = (w.d, w.styles);
     let style = styles.get(root).cloned().unwrap_or_default();
     let area = Rect::new(0.0, 0.0, size.width, size.height);
@@ -530,7 +540,9 @@ fn draw(mut w: Drawer, root: NodeId, size: Size) -> DisplayList {
     }
     w.steps.push(Step::Children(root, context));
     w.run();
-    DisplayList { items: w.out }
+    DisplayList {
+        items: std::mem::take(&mut w.out),
+    }
 }
 
 /// The `<clipPath>` with that name, for a box of the page.
@@ -590,6 +602,7 @@ impl<'a> Drawer<'a> {
             ids,
             depth,
             out: vec![],
+            parts: vec![],
             steps: vec![],
             left: MOST_NODES,
         }
@@ -860,6 +873,7 @@ impl<'a> Drawer<'a> {
             }
         }
         let mut pops = 0;
+        let mut apart = false;
         if let style::ClipPath::Url(u) = &e.clip_path
             && let Some(k) = self.at_url(u)
             && let Some((path, even_odd)) = self.clip(k, &|| self.bounds(n, c), c)
@@ -895,7 +909,14 @@ impl<'a> Drawer<'a> {
                     Filter::Matrix(_) => {}
                 }
             }
-            if (mask.is_some() || several) && list.is_empty() {
+            let masked = mask.is_some() || several;
+            // The mask comes after the filters.
+            let own = if masked {
+                std::mem::take(&mut list)
+            } else {
+                vec![]
+            };
+            if masked {
                 // With something to do, or it would not be drawn apart.
                 list.push(Filter::Matrix(SAME));
             }
@@ -906,6 +927,15 @@ impl<'a> Drawer<'a> {
                 filters: list,
             });
             pops += 1;
+            if !own.is_empty() {
+                self.out.push(Item::PushLayer {
+                    opacity: 1.0,
+                    transform: Transform::default(),
+                    blend: Blend::Normal,
+                    filters: own,
+                });
+                apart = true;
+            }
         }
         if pops > 0 {
             self.steps.push(Step::Pop(pops));
@@ -918,6 +948,9 @@ impl<'a> Drawer<'a> {
             let mut c = c.clone();
             c.nested += 1;
             self.steps.push(Step::Mask(m, c, bounds));
+        }
+        if apart {
+            self.steps.push(Step::Pop(1));
         }
     }
 
@@ -1910,6 +1943,13 @@ impl<'a> Drawer<'a> {
         }
         let list = inside.display_list(&crate::Scroll::default());
         self.out.extend(list.items);
+        if !c.used && c.nested == 0 {
+            self.parts.push(Part {
+                to: c.t.over(&Transform::translate(area.x, area.y)),
+                clip: clips.then_some(own),
+                layout: Arc::new(inside),
+            });
+        }
         if clips {
             self.out.push(Item::Pop);
         }

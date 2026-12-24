@@ -26,6 +26,7 @@ mod grid;
 mod inline;
 mod lines;
 mod paint;
+mod parts;
 mod place;
 mod position;
 mod query;
@@ -160,6 +161,11 @@ pub trait Resources {
         let _ = node;
         None
     }
+    /// If it is being written in: then nothing of what it has is changed for an ellipsis. Say that it is not to have
+    /// it.
+    fn editing(&self, _node: NodeId) -> bool {
+        true
+    }
     /// Whether a box or a radio button is marked now, or an `<option>` chosen, if it is not what its attribute says.
     fn checked(&self, node: NodeId) -> Option<bool> {
         let _ = node;
@@ -246,6 +252,8 @@ pub struct Layout {
     pub(crate) decorations: HashMap<BoxId, Vec<Arc<Decoration>>>,
     /// It is only a piece of a drawing: there is nothing behind.
     pub(crate) is_part: bool,
+    /// The pieces of page inside of each drawing.
+    parts: HashMap<BoxId, Vec<parts::Part>>,
     /// The box that gives its background to the whole page.
     pub(crate) canvas: Option<BoxId>,
     /// Lines between columns, from the corner of their box.
@@ -332,7 +340,10 @@ impl Layout {
                         height: r.height,
                     };
                     if size.width > 0.0 && size.height > 0.0 {
-                        let p = svg::inline_picture(e, node, size);
+                        let (p, parts) = svg::inline_picture(e, node, size);
+                        if !parts.is_empty() {
+                            self.parts.insert(id, parts);
+                        }
                         self.pictures.insert(id, p);
                     }
                 }
@@ -369,7 +380,7 @@ impl Layout {
             // Not into what is placed apart, nor into something that is a single piece.
             let goes_in = b.is_in_flow()
                 && !(b.style.layout.display.is_inline() && b.kind != Kind::Inline)
-                && b.pseudo != Some(lb_css::Pseudo::Marker);
+                && !b.pseudo.is_some_and(tree::is_marker);
             let mut all = b
                 .parent
                 .filter(|_| goes_in)

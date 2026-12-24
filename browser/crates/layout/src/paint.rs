@@ -44,6 +44,8 @@ enum Work {
         plane: bool,
         /// What has a mask that goes over the group.
         mask: Option<u32>,
+        /// The last thing opened is only for its filters: the mask comes after them.
+        apart: bool,
     },
 }
 
@@ -140,9 +142,15 @@ impl<'a> Painter<'a> {
                     start,
                     plane,
                     mask,
+                    apart,
                 } => {
                     self.clip_to(self.base);
                     self.base = base;
+                    let mut pops = pops;
+                    if apart && self.out.len() > start {
+                        self.out.push(Item::Pop);
+                        pops -= 1;
+                    }
                     if let Some(n) = mask.filter(|_| self.out.len() > start) {
                         self.mask(n);
                     }
@@ -286,13 +294,20 @@ impl<'a> Painter<'a> {
                 }
             }
             let mut pops = 0;
+            // First the filters, then the clip, the mask and the opacity.
+            let mut filters = background::filters(&e.filter, s);
+            let apart = !self.hitting && !filters.is_empty() && (clip_path.is_some() || masked);
             if !self.hitting {
                 if transformed.is_some() || grouped {
                     self.out.push(Item::PushLayer {
                         opacity: e.opacity.clamp(0.0, 1.0),
                         transform: t,
                         blend: background::blend(e.blend),
-                        filters: background::filters(&e.filter, s),
+                        filters: if apart {
+                            vec![]
+                        } else {
+                            std::mem::take(&mut filters)
+                        },
                     });
                     pops += 1;
                 }
@@ -303,6 +318,15 @@ impl<'a> Painter<'a> {
                     });
                     pops += 1;
                 }
+                if apart {
+                    self.out.push(Item::PushLayer {
+                        opacity: 1.0,
+                        transform: Transform::default(),
+                        blend: lb_gfx::Blend::Normal,
+                        filters,
+                    });
+                    pops += 1;
+                }
             }
             work.push(Work::Close {
                 base,
@@ -310,6 +334,7 @@ impl<'a> Painter<'a> {
                 start: self.out.len(),
                 plane: transformed.is_some(),
                 mask: masked.then_some(layer.item),
+                apart,
             });
         }
         work.push(Work::Content {
@@ -759,6 +784,12 @@ impl<'a> Painter<'a> {
                     });
                 }
                 background::draw_picture(out, p, r, background::sampling(s));
+                if let Some(m) = self.marks
+                    && let Some(range) = m.selection
+                {
+                    let color = m.selection_color.unwrap_or(crate::SELECTION);
+                    self.l.mark_parts(out, it.id, r, range, color);
+                }
                 if cut {
                     out.push(Item::Pop);
                 }

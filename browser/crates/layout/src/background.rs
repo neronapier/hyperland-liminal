@@ -123,6 +123,19 @@ fn plain_gradient(i: &Image) -> Option<&Gradient> {
     }
 }
 
+/// The same, and gradients too, as large as `room`.
+pub fn drawn(
+    i: &Image,
+    s: &ComputedStyle,
+    find: &dyn Fn(&Image) -> Option<Picture>,
+    room: (f32, f32),
+) -> Option<Picture> {
+    let g = plain_gradient(i);
+    // A mix with only one is that one.
+    let alone = g.map(|_| Image::Fade([(i.clone(), Some(1.0))].into()));
+    picture(alone.as_ref().unwrap_or(i), s, find, room)
+}
+
 /// What there is to draw of an image that is not a gradient. `room` is the size of one that has none of its own.
 pub fn picture(
     i: &Image,

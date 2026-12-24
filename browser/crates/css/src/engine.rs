@@ -111,7 +111,10 @@ pub struct State {
 
 crate::keywords::keywords! {
     Pseudo {
-        Before = "before", After = "after", Marker = "marker", FirstLine = "first-line", FirstLetter = "first-letter",
+        Before = "before", After = "after", Marker = "marker",
+        /// Those of `::before` and `::after` when they are items of a list.
+        BeforeMarker = "-internal-before-marker", AfterMarker = "-internal-after-marker",
+        FirstLine = "first-line", FirstLetter = "first-letter",
         Selection = "selection", Placeholder = "placeholder", Backdrop = "backdrop",
         FileSelectorButton = "file-selector-button", DetailsContent = "details-content",
         // As Chromium calls the pieces of its controls: many pages style them.

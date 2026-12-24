@@ -15,13 +15,20 @@ use lb_gfx::{Point, Rect};
 /// Width, height and proportion of its own, if it has them.
 type Natural = (Option<f32>, Option<f32>, Option<f32>);
 
+/// If it is the bullet of a list.
+fn marks(e: &Flow, id: BoxId) -> bool {
+    (e.get(id).parent)
+        .and_then(|p| e.get(p).pseudo)
+        .is_some_and(crate::tree::is_marker)
+}
+
 /// `content: url()` in an element takes the place of all that it has, once the image is here.
 pub fn instead(r: &dyn crate::Resources, i: &Image, s: &lb_css::ComputedStyle) -> Option<Image> {
     let find = |i: &Image| match i {
         Image::Url(u) => r.picture_at(u),
         _ => None,
     };
-    background::picture(i, s, &find, (300.0, 150.0)).map(|_| i.clone())
+    background::drawn(i, s, &find, (300.0, 150.0)).map(|_| i.clone())
 }
 
 /// `size`: only that matters, and not how it looks.
@@ -43,7 +50,12 @@ pub fn picture(e: &Flow, id: BoxId, size: bool) -> Option<Picture> {
                     Image::Url(u) => e.resources.picture_at(u).map(oriented),
                     _ => None,
                 };
-                background::picture(i, &b.style, &find, (300.0, 150.0))
+                let room = if marks(e, id) {
+                    (b.style.font.size, b.style.font.size)
+                } else {
+                    (300.0, 150.0)
+                };
+                background::drawn(i, &b.style, &find, room)
             }
             None => None,
         },
@@ -77,6 +89,9 @@ pub fn natural(e: &Flow, id: BoxId) -> Natural {
     let fixed = |w: f32, h: f32| (Some(w), Some(h), None);
     match kind {
         Replaced::Image | Replaced::Generated => match picture(e, id, true) {
+            Some(p) if (p.width, p.height, p.ratio) == (None, None, None) && marks(e, id) => {
+                fixed(em, em)
+            }
             Some(p) => (p.width, p.height, p.ratio),
             None => match b.tag.as_deref() {
                 Some(t @ ("canvas" | "video")) => {
