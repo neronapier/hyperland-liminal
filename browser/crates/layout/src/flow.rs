@@ -188,6 +188,9 @@ pub struct Flow<'a> {
     done: RefCell<HashMap<BoxId, Vec<(SpaceKey, Out)>>>,
     /// Lines between columns.
     pub(crate) rules: RefCell<HashMap<BoxId, Vec<lb_gfx::Rect>>>,
+    pub(crate) tables: RefCell<HashMap<BoxId, std::rc::Rc<crate::table::Grid>>>,
+    /// Half of the lines that surround each cell and table with `border-collapse`.
+    pub(crate) collapsed: RefCell<HashMap<BoxId, Edges>>,
     pub(crate) struts: RefCell<HashMap<BoxId, (u32, Strut, bool)>>,
 }
 
@@ -206,6 +209,8 @@ impl<'a> Flow<'a> {
             done: RefCell::default(),
             struts: RefCell::default(),
             rules: RefCell::default(),
+            tables: RefCell::default(),
+            collapsed: RefCell::default(),
         }
     }
 
@@ -275,6 +280,11 @@ impl<'a> Flow<'a> {
                 f.padding = [0.0; 4];
             }
             _ => {}
+        }
+        if matches!(b.kind, Kind::Table | Kind::Cell)
+            && let Some(c) = self.collapsed.borrow().get(&id)
+        {
+            f.border = *c;
         }
         f
     }

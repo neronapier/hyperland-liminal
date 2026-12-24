@@ -386,6 +386,8 @@ pub enum Blend {
     Luminosity,
     /// They add up, as in `plus-lighter`.
     Add,
+    /// It is not drawn: what is below, in the same group, stays only where this is opaque.
+    Mask,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

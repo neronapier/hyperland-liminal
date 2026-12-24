@@ -212,6 +212,26 @@ impl Layout {
                 if let Some(p) = replaced::picture(e, id) {
                     self.pictures.insert(id, p);
                 }
+                if let (tree::Replaced::Svg, Some(node)) = (kind, b.node)
+                    && let Some(n) = self.scene.of_box.get(&id).and_then(|l| l.first())
+                {
+                    let r = self.scene.content(&self.scene.items[*n as usize]);
+                    let size = Size {
+                        width: r.width,
+                        height: r.height,
+                    };
+                    if size.width > 0.0 && size.height > 0.0 {
+                        let p = svg::inline_picture(
+                            e.document,
+                            e.styles,
+                            e.fonts,
+                            e.resources,
+                            node,
+                            size,
+                        );
+                        self.pictures.insert(id, p);
+                    }
+                }
                 if let Some(f) = forms::field(e, id, kind) {
                     self.fields.insert(id, f);
                 }
