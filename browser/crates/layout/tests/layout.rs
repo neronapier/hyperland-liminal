@@ -380,3 +380,28 @@ fn drawings_inside_of_drawings_have_an_end() {
     let p = page("deep", &html);
     assert!(!p.layout().display_list(&Scroll::default()).items.is_empty());
 }
+
+#[test]
+fn a_page_inside_of_a_drawing_can_be_pressed_and_selected() {
+    let p = page(
+        "foreign",
+        "<div style='padding:10px'><svg width=200 height=100 viewBox='0 0 100 50' style='display:block'>
+         <foreignObject x=10 y=10 width=80 height=40><div id=a>ab cd</div></foreignObject></svg></div>",
+    );
+    let l = p.layout();
+    let still = Scroll::default();
+    let a = p.find("a");
+    assert_eq!(l.bounding_rect(&still, a), Some(r(30.0, 30.0, 160.0, 80.0)));
+    let hit = l.hit(&still, Point { x: 40.0, y: 40.0 }).expect("hit");
+    assert_eq!(hit.element, a);
+    let text = hit.text.expect("text");
+    let from = l.position_at(&still, Point { x: 31.0, y: 40.0 });
+    assert_eq!(from.map(|f| (f.node, f.offset)), Some((text, 0)));
+    let to = TextPosition {
+        node: text,
+        offset: 2,
+    };
+    assert_eq!(l.selected_text(from.expect("from"), to), "ab");
+    let marked = l.selection(&still, from.expect("from"), to);
+    assert_eq!(marked, vec![r(30.0, 30.0, 80.0, 40.0)]);
+}

@@ -37,7 +37,7 @@ impl Layout {
     }
 
     /// From the coordinates of a space to those of the window, through all the matrices around it.
-    fn on_screen(&self, now: &[crate::place::Now], space: u32, r: Rect) -> Rect {
+    pub(crate) fn on_screen(&self, now: &[crate::place::Now], space: u32, r: Rect) -> Rect {
         let mut r = r;
         let mut at = space;
         while at != 0 {
@@ -51,6 +51,36 @@ impl Layout {
         r
     }
 
+    /// The opposite, for a point.
+    pub(crate) fn in_space(
+        &self,
+        now: &[crate::place::Now],
+        space: u32,
+        p: Point,
+    ) -> Option<Point> {
+        let mut around = vec![];
+        let mut at = space;
+        while at != 0 {
+            let s = &self.scene.spaces[at as usize];
+            if let Moves::Transform(t) = s.kind {
+                around.push((t, now[at as usize].offset));
+            }
+            at = s.parent;
+        }
+        let mut p = p;
+        for (t, o) in around.into_iter().rev() {
+            let q = t.invert()?.apply(Point {
+                x: p.x - o.x,
+                y: p.y - o.y,
+            });
+            p = Point {
+                x: q.x + o.x,
+                y: q.y + o.y,
+            };
+        }
+        Some(p)
+    }
+
     fn items_of(&self, node: NodeId) -> &[u32] {
         self.tree
             .of(node)
@@ -62,6 +92,9 @@ impl Layout {
     pub fn hit(&self, scroll: &Scroll, at: Point) -> Option<Hit> {
         let n = Painter::new(self, scroll, None).find(at)?;
         let it = &self.scene.items[n as usize];
+        if let Some(h) = self.hit_part(scroll, it.id, at) {
+            return Some(h);
+        }
         let text = match &it.body {
             Body::Text(t) => self.item_of(t).and_then(|t| t.node),
             _ => None,
@@ -88,8 +121,11 @@ impl Layout {
                 self.on_screen(&now, it.space, self.plain_rect(&now, it))
             })
             .collect();
-        if !boxes.is_empty() || !self.tree.text_order.contains_key(&node) {
+        if !boxes.is_empty() {
             return boxes;
+        }
+        if !self.tree.text_order.contains_key(&node) {
+            return self.rects_in_parts(scroll, |l| l.rects(&Scroll::default(), node));
         }
         // The pieces of a text node.
         self.pieces(node)
@@ -124,7 +160,9 @@ impl Layout {
 
     /// Sizes for `offsetWidth`, `clientWidth`, `scrollWidth`… without transformations.
     pub fn metrics(&self, node: NodeId) -> Option<Metrics> {
-        let id = self.tree.of(node)?;
+        let Some(id) = self.tree.of(node) else {
+            return self.metrics_in_parts(node);
+        };
         let items = self.items_of(node);
         let first = &self.scene.items[*items.first()? as usize];
         let border = items
@@ -220,6 +258,12 @@ impl Layout {
 
     /// Where the caret goes when pressing at a *view* point: the closest place with text.
     pub fn position_at(&self, scroll: &Scroll, at: Point) -> Option<TextPosition> {
+        if !self.parts.is_empty()
+            && let Some(n) = Painter::new(self, scroll, None).find(at)
+            && let Some(p) = self.position_in_part(scroll, self.scene.items[n as usize].id, at)
+        {
+            return Some(p);
+        }
         let now = self.scene.now(&self.tree, scroll, self.viewport);
         let mut best: Option<((f32, f32), &Placed, &TextPiece, Rect)> = None;
         for it in &self.scene.items {
@@ -346,11 +390,17 @@ impl Layout {
                 out.push(self.on_screen(&now, it.space, r));
             }
         }
+        if out.is_empty() {
+            return self.rects_in_parts(scroll, |l| l.selection(&Scroll::default(), a, b));
+        }
         out
     }
 
     /// The text between two positions as it is copied: with its line breaks and without collapsed spaces.
     pub fn selected_text(&self, a: TextPosition, b: TextPosition) -> String {
+        if self.ordered(a, b).is_none() {
+            return self.text_in_parts(a, b);
+        }
         let mut out = String::new();
         let mut last: Option<(BoxId, usize)> = None;
         for it in &self.scene.items {

@@ -193,6 +193,7 @@ properties! {
     EmptyCells "empty-cells" text [empty_cells] EmptyCells = word!(EmptyCells);
     Orphans "orphans" text [orphans] u32 = natural;
     Widows "widows" text [widows] u32 = natural;
+    ImageOrientation "image-orientation" text [image_orientation] ImageOrientation = word!(ImageOrientation);
     ImageRendering "image-rendering" text [image_rendering] ImageRendering = word!(ImageRendering);
     ScrollbarColor "scrollbar-color" text [scrollbar_color] OrAuto<SharedColors> = |p| OrAuto::read(p, |p| Some(Arc::new((p.color()?, p.color()?))));
 
@@ -377,6 +378,13 @@ properties! {
     MaskClip "mask-clip" effects [mask.clip] Vec<BackgroundBox> = |p| p.list(|p| mask_area(p, true));
     MaskMode "mask-mode" effects [mask.mode] Vec<MaskMode> = words!(MaskMode);
     MaskComposite "mask-composite" effects [mask.composite] Vec<MaskComposite> = |p| p.list(mask_composite);
+    MaskType "mask-type" effects [mask_type] MaskType = word!(MaskType);
+    MaskBorderSource "mask-border-source" effects [mask.border.source] Image = |p| p.image_or_none();
+    MaskBorderSlice "mask-border-slice" effects [mask.border] Box<Slice> = slice;
+    MaskBorderWidth "mask-border-width" effects [mask.border.width] Box<Sides<Option<NumberOrLength>>> = border_image_width;
+    MaskBorderOutset "mask-border-outset" effects [mask.border.outset] Box<Sides<NumberOrLength>> = border_image_outset;
+    MaskBorderRepeat "mask-border-repeat" effects [mask.border.repeat] (Repeat, Repeat) = border_image_repeat;
+    MaskBorderMode "mask-border-mode" effects [mask.border_mode] MaskBorderMode = word!(MaskBorderMode);
     MixBlendMode "mix-blend-mode" effects [blend] BlendMode = word!(BlendMode);
     Isolation "isolation" effects [isolation] Isolation = word!(Isolation);
     WillChange "will-change" effects [will_change] WillChange = will_change;

@@ -233,6 +233,40 @@ fn border_image(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option
     .then_some(())
 }
 
+fn mask_border(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
+    p.any_order(4, |p, n| {
+        match n {
+            0 => p
+                .image_or_none()
+                .map(|i| put(out, Value::MaskBorderSource(i))),
+            1 => p.attempt(|p| {
+                let s = slice(p)?;
+                let mut more = vec![Value::MaskBorderSlice(s)];
+                if p.delim('/') {
+                    let w = p.attempt(border_image_width);
+                    let some = w.is_some();
+                    more.extend(w.map(Value::MaskBorderWidth));
+                    if p.delim('/') {
+                        more.push(Value::MaskBorderOutset(border_image_outset(p)?));
+                    } else if !some {
+                        return None;
+                    }
+                }
+                more.into_iter().for_each(|v| put(out, v));
+                Some(())
+            }),
+            2 => p
+                .attempt(border_image_repeat)
+                .map(|r| put(out, Value::MaskBorderRepeat(r))),
+            _ => p
+                .keyword(crate::style::MaskBorderMode::from_keyword)
+                .map(|m| put(out, Value::MaskBorderMode(m))),
+        }
+        .is_some()
+    })
+    .then_some(())
+}
+
 fn background(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
     let mut b = Background {
         ..Default::default()
@@ -978,7 +1012,9 @@ shorthands! {
         BackgroundRepeat BackgroundAttachment BackgroundOrigin BackgroundClip BackgroundColor];
     "background-position" Special background_position, [BackgroundPositionX BackgroundPositionY];
     "mask" Layers mask, [MaskImage MaskPositionX MaskPositionY MaskSize MaskRepeat MaskOrigin MaskClip MaskComposite
-        MaskMode];
+        MaskMode MaskBorderSource MaskBorderSlice MaskBorderWidth MaskBorderOutset MaskBorderRepeat MaskBorderMode];
+    "mask-border" Special mask_border, [MaskBorderSource MaskBorderSlice MaskBorderWidth MaskBorderOutset
+        MaskBorderRepeat MaskBorderMode];
     "mask-position" Special mask_position, [MaskPositionX MaskPositionY];
     "font" Special font, [FontStyle FontVariantCaps FontWeight FontStretch FontSize LineHeight FontFamily
         FontVariantLigatures FontVariantNumeric FontVariantPosition FontKerning FontFeatureSettings
@@ -1027,6 +1063,11 @@ pub(crate) const ALIASES: &[(&str, &str)] = &[
     ("page-break-inside", "break-inside"),
     ("font-width", "font-stretch"),
     ("-webkit-mask-box-image", "mask-border"),
+    ("-webkit-mask-box-image-source", "mask-border-source"),
+    ("-webkit-mask-box-image-slice", "mask-border-slice"),
+    ("-webkit-mask-box-image-width", "mask-border-width"),
+    ("-webkit-mask-box-image-outset", "mask-border-outset"),
+    ("-webkit-mask-box-image-repeat", "mask-border-repeat"),
     ("-moz-osx-font-smoothing", ""),
     ("-webkit-margin-start", "margin-inline-start"),
     ("-webkit-margin-end", "margin-inline-end"),

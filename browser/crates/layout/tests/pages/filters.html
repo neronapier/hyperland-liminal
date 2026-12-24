@@ -1,0 +1,14 @@
+<!DOCTYPE html><meta charset="utf-8">
+<style>
+body { margin: 0; background: #fff }
+div { position: absolute; width: 60px; height: 40px }
+.under { left: 10px; top: 10px; background: #f00 }
+.over { left: 40px; top: 20px; backdrop-filter: invert(1) }
+.cut { left: 10px; top: 80px; overflow: hidden }
+.cut i { display: block; width: 60px; height: 40px; background: #264; filter: drop-shadow(20px 20px #f00) }
+.steps { left: 10px; top: 140px; background: #264; filter: url(#shade) }
+</style>
+<svg width=0 height=0 style="position: absolute"><filter id=shade x=0 y=0 width=2 height=2 color-interpolation-filters=sRGB>
+<feFlood flood-color=#07c /><feComposite in2=SourceAlpha operator=in /><feOffset dx=10 dy=10 result=s />
+<feMerge><feMergeNode in=s /><feMergeNode in=SourceGraphic /></feMerge></filter></svg>
+<div class=under></div><div class=over></div><div class=cut><i></i></div><div class=steps></div>

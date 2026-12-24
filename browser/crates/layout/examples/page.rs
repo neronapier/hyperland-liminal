@@ -18,6 +18,20 @@ fn change(mut page: Page, mut layout: Layout) -> Layout {
     let Some(p) = all.get(all.len() / 2).copied() else {
         return layout;
     };
+    // In the middle of the window.
+    let viewport = page.viewport;
+    let y = (layout.bounding_rect(&Scroll::default(), p)).map_or(0.0, |r| r.y - 300.0);
+    let scroll = Scroll {
+        page: Point {
+            x: 0.0,
+            y: y.max(0.0).round(),
+        },
+        ..Scroll::default()
+    };
+    let mut renderer = Renderer::new();
+    let mut pixmap = Pixmap::new(viewport.width as u32, viewport.height as u32);
+    let mut old = layout.display_list(&scroll);
+    renderer.draw(&old, &mut pixmap, 1.0, None);
     for (what, name, value) in [
         ("color", "style", "color: red"),
         (
@@ -39,7 +53,23 @@ fn change(mut page: Page, mut layout: Layout) -> Layout {
         });
         let (new, t) = timed(|| page.layout_after(layout));
         layout = new;
-        println!("change of {what}: style {s:?}, layout {t:?}");
+        let list = layout.display_list(&scroll);
+        let (places, d) = timed(|| {
+            let places = old.damage(&list, 1.0);
+            for zone in &places {
+                renderer.draw(&list, &mut pixmap, 1.0, Some(*zone));
+            }
+            places
+        });
+        let area: i64 = (places.iter())
+            .map(|r| i64::from(r.width) * i64::from(r.height))
+            .sum();
+        old = list;
+        let all = viewport.width * viewport.height;
+        println!(
+            "change of {what}: style {s:?}, layout {t:?}, draw {d:?} ({:.1} % of the window)",
+            area as f32 / all * 100.0
+        );
     }
     layout
 }
@@ -87,30 +117,34 @@ fn main() {
     }
     let cpu = cpu_ms();
     let most = (layout.page_size().height - viewport.height).max(1.0);
-    let mut times: Vec<f32> = (0..frames)
+    let at_frame = |n: u32| Scroll {
+        page: Point {
+            x: 0.0,
+            y: (n as f32 * 40.0 % most).round(),
+        },
+        ..Scroll::default()
+    };
+    let show = |what: &str, mut times: Vec<f32>, cpu: f32| {
+        times.sort_by(f32::total_cmp);
+        let at = |p: f32| times[((times.len() - 1) as f32 * p) as usize];
+        println!(
+            "{what}: half {:.2} ms, 99 % {:.2} ms, worst {:.2} ms, {:.2} ms of processor each",
+            at(0.5),
+            at(0.99),
+            at(1.0),
+            (cpu_ms() - cpu) / frames as f32
+        );
+    };
+    let ms = |t: std::time::Duration| t.as_secs_f32() * 1000.0;
+    let times = (0..frames)
         .map(|n| {
-            let scroll = Scroll {
-                page: Point {
-                    x: 0.0,
-                    y: n as f32 * 40.0 % most,
-                },
-                ..Scroll::default()
+            let draw = || {
+                renderer.draw(&layout.display_list(&at_frame(n)), &mut pixmap, 1.0, None);
             };
-            let ((), t) = timed(|| {
-                renderer.draw(&layout.display_list(&scroll), &mut pixmap, 1.0, None);
-            });
-            t.as_secs_f32() * 1000.0
+            ms(timed(draw).1)
         })
         .collect();
-    times.sort_by(f32::total_cmp);
-    let at = |p: f32| times[((times.len() - 1) as f32 * p) as usize];
-    println!(
-        "scroll: half {:.1} ms, 99 % {:.1} ms, worst {:.1} ms, {:.1} ms of processor each",
-        at(0.5),
-        at(0.99),
-        at(1.0),
-        (cpu_ms() - cpu) / frames as f32
-    );
+    show("scroll", times, cpu);
     let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
     let line = |n: &str| status.lines().find(|l| l.starts_with(n)).unwrap_or("?");
     println!("{}, {}", line("VmRSS"), line("VmHWM"));
