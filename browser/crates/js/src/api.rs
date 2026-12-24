@@ -383,6 +383,21 @@ impl Cx {
     pub fn realm(&self) -> RealmId {
         self.realm
     }
+    /// Another realm, for instance for a frame that a script creates.
+    pub fn create_realm(&mut self) -> RealmId {
+        self.new_realm()
+    }
+    /// Does something as if it came from another realm.
+    pub fn in_realm<R>(&mut self, realm: RealmId, f: impl FnOnce(&mut Cx) -> R) -> R {
+        let before = std::mem::replace(&mut self.realm, realm);
+        let r = f(self);
+        self.realm = before;
+        r
+    }
+    /// The collector will run as soon as it can.
+    pub fn collect_soon(&mut self) {
+        self.heap.threshold = 0;
+    }
     pub fn global(&self) -> Object {
         self.r().global
     }
