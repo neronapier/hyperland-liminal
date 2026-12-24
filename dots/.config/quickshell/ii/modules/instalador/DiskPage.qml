@@ -297,7 +297,7 @@ Item {
             Repeater { // There is only room for two, or for one with all the rows above; the summary has them all
                 id: warnings
                 // The first one is about Secure Boot, already said at the start: here, what happens to the disk
-                readonly property var all: (Setup.planned?.warnings ?? []).slice(Setup.info?.secureBoot ? 1 : 0)
+                readonly property var all: (Setup.planned?.warnings ?? []).slice(Setup.info?.secureBoot === "on" ? 1 : 0)
                 readonly property int room: notShared.visible && Setup.mode === "replace" ? 1 : 2
                 model: Setup.shrinksWindows ? [] : all.slice(0, room) // Said above, and there is no room for both
                 Hint {

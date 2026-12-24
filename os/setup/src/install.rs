@@ -2,10 +2,13 @@
 use crate::{
     Res,
     answers::Answers,
-    boot, cards, country, data, extras,
+    boot, cards, country, data,
+    data::Firmware,
+    extras,
     layout::Layout,
     luks,
     partition::{self, ROOT, close},
+    signing,
     sys::{self, Job, LOG, cmd, log, write},
     ui::{Percent, gib, phase, progress, say, t, warn, warnings},
 };
@@ -56,13 +59,22 @@ pub fn plan(a: &Answers) -> Res<Value> {
     if extras::wanted(a) {
         steps.push(t("Descargar e instalar los programas adicionales", "Download and install the additional programs"));
     }
+    if a.secure {
+        steps.push(t(
+            "Crear las claves del arranque seguro, firmar con ellas Liminal OS y guardarlas en la placa",
+            "Create the Secure Boot keys, sign Liminal OS with them and save them in the board",
+        ));
+    }
     let mut warnings = l.warnings(&disks);
-    if data::secure_boot() {
+    if a.secure {
+        warnings.extend(others(&l.others(&disks)));
+    }
+    if data::firmware() == Firmware::On {
         warnings.insert(
             0,
             t(
-                "Este equipo tiene activado el arranque seguro (Secure Boot), que solo deja arrancar sistemas firmados, y Liminal OS no lo está. Desactívalo en la configuración UEFI del equipo antes de arrancar el sistema instalado. Si tienes un Windows con BitLocker, guarda antes su clave de recuperación, porque puede pedírtela.",
-                "This computer has Secure Boot turned on, which only lets signed systems start, and Liminal OS is not signed. Turn it off in the UEFI settings of the computer before starting the installed system. If you have a Windows with BitLocker, save its recovery key first, because it may ask for it.",
+                "Este equipo tiene activado el arranque seguro (Secure Boot) con claves de otros, y Liminal OS no arrancará con ellas. Hay dos formas de seguir, las dos en los ajustes de la placa: desactivar Secure Boot, o ponerlo en «Setup Mode» y volver a arrancar el USB para que el instalador guarde las claves de este equipo. Si tienes un Windows con BitLocker, guarda antes su clave de recuperación, porque puede pedírtela.",
+                "This computer has Secure Boot turned on with the keys of others, and Liminal OS will not start with them. There are two ways to go on, both in the settings of the board: turn Secure Boot off, or put it in “Setup Mode” and start the USB again, so that the installer saves the keys of this computer. If you have a Windows with BitLocker, save its recovery key first, because it may ask for it.",
             ),
         );
     }
@@ -76,6 +88,26 @@ pub fn plan(a: &Answers) -> Res<Value> {
         warnings.push(t("El equipo funciona con batería: enchúfalo.", "The computer is running on battery: plug it in."));
     }
     Ok(json!({ "before": l.disk.parts, "after": l.after(), "steps": steps, "warnings": warnings }))
+}
+
+/// What the systems that stay will notice.
+fn others(names: &[String]) -> Vec<String> {
+    let mut v = vec![];
+    if names.iter().any(|n| n.starts_with("Windows")) {
+        v.push(t(
+            "Windows seguirá arrancando, porque también se guardan las claves de Microsoft. Si usa BitLocker, guarda antes su clave de recuperación: puede pedírtela.",
+            "Windows will go on starting, because the keys of Microsoft are saved too. If it uses BitLocker, save its recovery key first: it may ask for it.",
+        ));
+    }
+    let rest: Vec<&str> = names.iter().map(String::as_str).filter(|n| !n.starts_with("Windows")).collect();
+    if !rest.is_empty() {
+        let s = rest.join(", ");
+        v.push(t(
+            &format!("Con el arranque seguro activado, {s} solo arrancará si está firmado por Microsoft o con las claves de este equipo."),
+            &format!("With Secure Boot on, {s} will only start if it is signed by Microsoft or with the keys of this computer."),
+        ));
+    }
+    v
 }
 
 /// Taken by an installation while it runs, with its process number inside.
@@ -128,6 +160,8 @@ pub fn run(a: &Answers) -> Res {
     // From here on, a failure leaves details in the log.
     let mut recovery = String::new();
     let done = steps(a, &mut recovery);
+    let signed = done.as_ref().is_ok_and(|signed| *signed);
+    let done = done.map(drop);
     if done.is_ok() || Path::new(ROOT).join("var/log").is_dir() {
         let _ = fs::copy(LOG, format!("{ROOT}/var/log/liminal-setup.log"));
     }
@@ -155,11 +189,12 @@ pub fn run(a: &Answers) -> Res {
         // Only here: `say` does not write in the log, and the window shows it once.
         say(json!({ "recovery": recovery }));
     }
-    say(json!({ "done": true, "warnings": warnings() }));
+    say(json!({ "done": true, "signed": signed, "warnings": warnings() }));
     Ok(())
 }
 
-fn steps(a: &Answers, recovery: &mut String) -> Res {
+/// Returns whether the board has the keys of the new system.
+fn steps(a: &Answers, recovery: &mut String) -> Res<bool> {
     let image = ["/run/archiso/copytoram/airootfs.sfs", "/run/archiso/bootmnt/liminal/x86_64/airootfs.sfs"];
     let image = image.into_iter().find(|p| Path::new(p).is_file()).ok_or_else(|| {
         t("esto solo funciona arrancando desde el USB de Liminal OS", "this only works when started from the USB of Liminal OS")
@@ -174,6 +209,9 @@ fn steps(a: &Answers, recovery: &mut String) -> Res {
     ];
     if more {
         names.push(t("Descargando los programas adicionales", "Downloading the additional programs"));
+    }
+    if a.secure {
+        names.push(t("Firmando el arranque", "Signing the startup"));
     }
     let of = names.len();
     // What each part takes, in percent, measured in a computer with a USB of 3.0.
@@ -211,7 +249,8 @@ fn steps(a: &Answers, recovery: &mut String) -> Res {
     system(a)?;
     step(9.0);
     user(a)?;
-    step(25.0);
+    let sign = if a.secure { 5.0 } else { 0.0 };
+    step(25.0 - sign);
     clean(a)?;
     boot::kernel(&l, &volumes)?;
     let loader = boot::loader(a, &l, &volumes, &disks)?;
@@ -219,8 +258,15 @@ fn steps(a: &Answers, recovery: &mut String) -> Res {
         step(100.0);
         extras::install(a)?;
     }
-    // The last thing: until here, the disk says that the installation did not end.
-    loader.finish()
+    // Until here, the disk says that the installation did not end.
+    loader.finish()?;
+    if !a.secure {
+        return Ok(false);
+    }
+    // It starts already: being asked to stop comes late.
+    sys::forget_cancel();
+    step(sign);
+    Ok(signing::install())
 }
 
 fn disk(a: &Answers, l: &Layout, recovery: &mut String) -> Res<Vec<partition::Volume>> {
@@ -404,7 +450,9 @@ fn user(a: &Answers) -> Res {
 
 /// What the installed system does not need.
 fn clean(a: &Answers) -> Res {
-    let extra = [&LIVE_PACKAGES[..], &boot::unused(a)[..]].concat();
+    // Whoever turns it on later downloads it then.
+    let signer: &[&str] = if a.secure { &[] } else { &["sbctl"] };
+    let extra = [&LIVE_PACKAGES[..], &boot::unused(a)[..], signer].concat();
     let installed: Vec<&str> = extra.into_iter().filter(|p| inside("pacman", &["-Qq", p]).is_ok()).collect();
     if !installed.is_empty() {
         inside("pacman", &[&["-Rn", "--noconfirm"], &installed[..]].concat())?;
@@ -455,6 +503,14 @@ fn ours_first(conf: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn systems_that_stay() {
+        let all = |n: &[&str]| others(&n.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert!(all(&[]).is_empty());
+        let v = all(&["Fedora", "Windows 11"]);
+        assert!(v.len() == 2 && v[0].contains("BitLocker") && v[1].contains(", Fedora solo arrancará"), "{v:?}");
+    }
 
     #[test]
     fn languages() {

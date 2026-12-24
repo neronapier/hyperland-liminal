@@ -182,7 +182,7 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - El lanzador encuentra archivos por su nombre, sin distinguir tildes ni mayúsculas. Ctrl+Intro abre su carpeta. Se desactiva en Configuración, Servicios.
 - Liminal Browser, un navegador con motor propio, está en desarrollo. No viene instalado: Firefox sigue siendo el navegador. Es un paquete aparte, `liminal-browser`, de unos 20 MB: aparecerá en Programas cuando se publique el repositorio de Liminal. Todavía no es para contraseñas.
 - Los otros doce idiomas están completos: interfaz, instalador, pantalla de entrada, nombres de los programas y errores habituales. Son traducciones automáticas sin revisar por hablantes nativos, y Configuración lo dice. En hebreo, las ventanas se leen de derecha a izquierda.
-- Arranque seguro (Secure Boot) en el sistema instalado, en Configuración › Firmware: se crean claves propias del equipo, se guardan en la placa junto a las de Microsoft y cada actualización se firma sola. Funciona con Limine, systemd-boot y GRUB. Para instalar sigue haciendo falta desactivarlo.
+- Arranque seguro (Secure Boot) en el sistema instalado, en Configuración › Firmware: se crean claves propias del equipo, se guardan en la placa junto a las de Microsoft y cada actualización se firma sola. Funciona con Limine, systemd-boot y GRUB.
 - Si parte del arranque queda sin firmar, se avisa antes de reiniciar, y se arregla con «Firmar otra vez».
 - Al volver a una copia del sistema, un corte de luz en cualquier momento ya no deja el equipo sin arrancar solo.
 - Lector de pantalla, en Accesibilidad: Orca se instala al pedirlo y se enciende también con Ctrl+Super+Intro. Los botones, campos, interruptores y listas dicen su nombre y su estado, en las ventanas y en los paneles.
@@ -210,6 +210,9 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - **Comprobar este equipo:** página nueva en Configuración, también desde la bienvenida, que mira tarjetas gráficas, red, sonido, cámara, disco y lo demás, prueba a suspender dos veces y a hibernar, y pregunta lo que solo puede ver una persona. Se puede parar y sigue tras un reinicio.
 - El resultado de esa comprobación se lee antes de guardarlo, no lleva datos personales y no se envía a ningún sitio.
 - El informe de errores oculta también los números de serie de discos NVMe y los nombres de carpetas personales que aparecen en los servicios.
+- El instalador puede activar el arranque seguro sin depender de Microsoft: con la placa en «Setup Mode», crea las claves del equipo, firma Liminal OS y las guarda en la placa. Si algo falla, el sistema queda instalado y arranca con Secure Boot desactivado.
+- Al reparar un sistema firmado desde el USB, los núcleos rehechos se firman, y una placa que guarda solo parte de las claves ya no se da por buena.
+- Con GRUB y el disco cifrado, tardar más de minuto y medio en escribir la contraseña ya no deja el arranque en modo de emergencia.
 
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 
