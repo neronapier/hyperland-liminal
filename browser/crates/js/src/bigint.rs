@@ -8,7 +8,7 @@ pub struct BigInt {
 }
 
 /// Past this many bits operations fail with a RangeError: a page must not freeze the browser with one product.
-pub const MAX_BITS: usize = 1 << 24;
+pub const MAX_BITS: usize = 1 << 22;
 
 fn trim(v: &mut Vec<u64>) {
     while v.last() == Some(&0) {
