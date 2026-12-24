@@ -582,6 +582,8 @@ impl Fetcher {
             out.head.tainting = tainting;
             check_type(&out.head, r.destination)?;
             if r.mode != Mode::Navigate {
+                        // Where it goes can carry a key.
+                        head.headers = Headers::default();
                 cors::filter(&mut out.head, credentials);
             }
             return Ok(out);

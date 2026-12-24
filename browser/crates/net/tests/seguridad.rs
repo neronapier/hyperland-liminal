@@ -107,3 +107,19 @@ fn without_permission_only_what_a_form_could_send() {
         .set("Content-Type", "application/x-www-form-urlencoded");
     assert!(run(&f, form).is_ok());
 }
+
+#[test]
+fn a_redirection_that_is_not_followed_does_not_say_where_it_goes() {
+    let s = Server::start(|_| reply(302, "Location: /entrada?clave=secreta|X-A: 1", b""));
+    let f = fetcher(&[("banco.example", &s)]);
+    let r = Request {
+        redirect: Redirect::Manual,
+        ..asks(
+            &page("http://web.example/"),
+            "http://banco.example/",
+            Mode::NoCors,
+        )
+    };
+    let r = run(&f, r).unwrap();
+    assert!(r.headers.0.is_empty(), "{:?}", r.headers);
+}
