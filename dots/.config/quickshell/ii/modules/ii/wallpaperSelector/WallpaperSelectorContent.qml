@@ -168,10 +168,11 @@ MouseArea {
                         text: Translation.tr("Pick a wallpaper")
                     }
                     ListView {
+                        id: quickDirs
                         // Quick dirs
                         Layout.fillHeight: true
                         Layout.margins: 4
-                        implicitWidth: 140
+                        implicitWidth: 140 // Or what the longest name needs
                         clip: true
                         model: [
                             {
@@ -237,6 +238,7 @@ MouseArea {
                             colBackgroundToggledHover: Appearance.colors.colSecondaryContainerHover
                             colRippleToggled: Appearance.colors.colSecondaryContainerActive
                             buttonRadius: height / 2
+                            onImplicitWidthChanged: quickDirs.implicitWidth = Math.max(quickDirs.implicitWidth, implicitWidth)
                             focusGap: 0 // The list cuts what is outside
                             implicitHeight: 38
 

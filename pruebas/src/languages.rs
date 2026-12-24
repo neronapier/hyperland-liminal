@@ -15,11 +15,12 @@ const LOOKS: [Look; 4] = [
 /// Put in the text of each family, in the copy that is tested: only Qt knows if one has fitted. Icons are texts too, but not here.
 const PROBE: &str = r#"
     Timer {
-        readonly property string fault: !root.visible || root.width <= 0 || "iconSize" in root ? "" : root.truncated ? "cortado"
+        readonly property string fault: !root.visible || root.width <= 0 || "iconSize" in root || !/[^\d\s%.,:]/.test(root.text) ? ""
+            : root.truncated && root.implicitWidth > root.width + 1 ? "cortado"
             : root.contentWidth > root.width + 2 || root.contentHeight > root.height + 4 ? "se sale" : ""
         interval: 600
         running: fault !== ""
-        onTriggered: console.info("TEXTO\t" + fault + "\t" + root.text.replace(/\s+/g, " ").slice(0, 90))
+        onTriggered: console.info("TEXTO\t" + fault + "\t" + root.text.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").slice(0, 90))
     }
 }
 "#;

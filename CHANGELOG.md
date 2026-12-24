@@ -203,6 +203,8 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - El Wi-Fi usa los canales y la potencia del país de la zona horaria, al instalar y al cambiarla.
 - El cambio a HDR en pantalla completa se elige en Pantallas. Viene apagado, porque algunas pantallas HDMI se quedan en negro.
 - Impresoras antiguas, en Impresoras: se busca su controlador entre los libres, que se instalan al pedirlo.
+- En hebreo se reflejan también la barra, los paneles, los menús, los avisos y sus atajos, con las dos familias. Los relojes, los controles de la música, el código y los escritorios siguen de izquierda a derecha.
+- El selector de fondos ya no corta el nombre de las carpetas en los idiomas de palabras largas.
 - Las actualizaciones de Arch ya no quitan los arreglos que Liminal OS añade a su escritorio y a la pantalla de entrada.
 - Si el servidor de Liminal OS falla o envía algo que no es de fiar, el resto del sistema se actualiza igual, también cuando a la vez falla uno de los servidores de Arch.
 - La imagen llevará, además de su suma, una firma que dice quién la hizo. La guía explica cómo comprobarla.

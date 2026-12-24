@@ -53,7 +53,7 @@ BodyRectangle {
                     WText {
                         anchors.centerIn: parent
                         text: {
-                            var result = dayOfWeekItem.model.shortName;
+                            var result = dayOfWeekItem.model.shortName.split(" ").pop(); // In some languages it begins with «day»
                             if (Config.options.waffles.calendar.force2CharDayOfWeek) result = result.substring(0,2);
                             return result;
                         }

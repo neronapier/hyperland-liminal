@@ -146,6 +146,7 @@ OverlayBackground {
 
         ScrollView {
             id: editorScrollView
+            contentWidth: availableWidth
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true

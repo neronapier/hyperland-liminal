@@ -157,11 +157,14 @@ La interfaz tiene las suyas en `pruebas/`:
 cargo run -- textos       # textos sin traducir
 cargo run -- analisis     # qmllint, contra base/qmllint.txt
 cargo run -- ventanas     # abre todo en claro, oscuro, español e inglés; mira también lo que oiría un lector de pantalla
+cargo run -- idiomas      # textos cortados o encimados en hebreo y alemán en una pantalla pequeña, contra base/idiomas.txt
 cargo run -- imagenes     # compara unas pantallas con imagenes/
 cargo run -- uso 240      # cuatro horas de uso, con la memoria anotada cada tres minutos
 ```
 
-Las tres últimas cambian ajustes y abren programas: solo funcionan en un contenedor o una máquina virtual de Arch, con los paquetes que instala el trabajo `interfaz` de `.github/workflows/ci.yml`. Si un aviso o una captura cambia a propósito, `--aceptar` guarda lo nuevo. Con poca memoria, `UMBRA_A_LA_VEZ=1`; en un equipo lento, `UMBRA_ESPERA=2`.
+Las cuatro últimas cambian ajustes y abren programas: solo funcionan en un contenedor o una máquina virtual de Arch, con los paquetes que instala el trabajo `interfaz` de `.github/workflows/ci.yml`. Si un aviso o una captura cambia a propósito, `--aceptar` guarda lo nuevo. Con poca memoria, `UMBRA_A_LA_VEZ=1`; en un equipo lento, `UMBRA_ESPERA=2`. `idiomas ii-claro-es_MX-1600x900`, con las combinaciones que hagan falta, deja en `salida/` una captura de cada ventana y panel: sirve para comparar antes y después de un cambio.
+
+En hebreo la interfaz se refleja. Cada ventana o panel nuevo lleva `LayoutMirror {}` una vez, y Qt da la vuelta a filas, listas y anclas; lo colocado a mano con `x` y los iconos que señalan un lado son cosa de `Mirror.qml`; el borde de la pantalla al que se pega un panel, de `Translation.rightToLeft`. Lo que no cambia de sentido, como el código o una combinación de teclas, lleva `LayoutMirroring.enabled: false`. `cargo test` avisa de la ventana que se quede sin ello.
 
 `liminal system check` comprueba el equipo y guarda lo que encuentra en `~/.local/state/liminal/check.json`, para seguir tras suspender o reiniciar. `LIMINAL_CHECK_FACTS=archivo.json` sustituye lo que ve por lo que diga ese archivo, con las claves de `facts` (`graphics`, `wifi`, `sound`…) y además `live`, `virtual`, `errors` y `after`: así se prueban fallos y equipos que no se tienen.
 

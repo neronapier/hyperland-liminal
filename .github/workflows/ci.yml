@@ -66,7 +66,7 @@ jobs:
     container: archlinux:latest
     env:
       # Los paquetes de ese día: con otros cambian los avisos de qmllint y las letras de las capturas. Al subirla hay que
-      # repetir «pruebas analisis --aceptar» y «pruebas imagenes --aceptar». La revisión de los lunes usa los del momento.
+      # repetir «pruebas analisis --aceptar», «pruebas idiomas --aceptar» y «pruebas imagenes --aceptar». La revisión de los lunes usa los del momento.
       ARCH_DEL_DIA: 2026/12/23
     defaults:
       run:
@@ -95,6 +95,7 @@ jobs:
       - run: cargo run --locked -- analisis
         if: github.event_name != 'schedule'
       - run: cargo run --locked -- ventanas
+      - run: cargo run --locked -- idiomas
       - run: cargo run --locked -- imagenes
         if: github.event_name != 'schedule'
       - uses: actions/upload-artifact@v4
