@@ -243,6 +243,11 @@ impl<'a> Flow<'a> {
         space.key()
     }
 
+    /// If the height of its container matters to it, or to what is inside.
+    pub fn is_tall(&self, id: BoxId) -> bool {
+        self.traits[id.index()] & TALL != 0
+    }
+
     pub fn is_split(&self, id: BoxId) -> bool {
         self.traits[id.index()] & SPLIT != 0
     }
@@ -425,7 +430,9 @@ impl<'a> Flow<'a> {
             MaxSize::MinContent | MaxSize::MaxContent | MaxSize::FitContent(_)
         );
         let sizes = if needs(&l.width) || needs(&l.min_width) || needs_max {
-            c.call(crate::sizes::content(self, c.clone(), id)).await
+            let tall = self.inner_height(id, space, f);
+            c.call(crate::sizes::content(self, c.clone(), id, tall))
+                .await
         } else {
             MinMax::default()
         }
@@ -528,6 +535,20 @@ impl<'a> Flow<'a> {
         } else {
             (width - across(&i)).max(0.0) / ratio + down(&i)
         }
+    }
+
+    /// The height that the percentages of what is inside refer to, if it is known before laying it out.
+    pub fn inner_height(&self, id: BoxId, space: Space, f: Frame) -> Option<f32> {
+        if space.height.is_some() && !space.height_is_definite {
+            return None;
+        }
+        let known = self.height(id, space, f, None);
+        let b = self.get(id);
+        let through = self.tree.quirks || (b.node.is_none() && b.pseudo.is_none());
+        known.map(|h| (h - down(&f.inner())).max(0.0)).or_else(|| {
+            let goes = through && b.is_in_flow() && b.kind == Kind::Block;
+            space.base_height.filter(|_| goes)
+        })
     }
 
     /// The height with border and padding, if it does not depend on the content or if the content is given (`auto`,

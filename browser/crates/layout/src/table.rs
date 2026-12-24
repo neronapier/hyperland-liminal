@@ -422,10 +422,12 @@ async fn columns<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, g: Rc<Grid>) -> V
     }
     let mut wide: Vec<(Cell, MinMax, Option<f32>)> = vec![];
     for k in &g.cells {
-        let size = c.call(crate::sizes::outer(e, c.clone(), k.id, 0.0)).await;
+        let size = c
+            .call(crate::sizes::outer(e, c.clone(), k.id, 0.0, None))
+            .await;
         let inner = across(&e.frame(k.id, 0.0).inner());
         let content = c
-            .call(crate::sizes::content(e, c.clone(), k.id))
+            .call(crate::sizes::content(e, c.clone(), k.id, None))
             .await
             .plus(inner);
         let (fixed, percent) = asked(e, k.id, inner);
@@ -550,7 +552,9 @@ pub async fn sizes<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId) -> MinMax {
     let gaps = spacing(e, id, &g).0 * (list.len() + usize::from(!list.is_empty())) as f32;
     let mut out = total(&list, gaps);
     for k in &g.captions {
-        let w = c.call(crate::sizes::outer(e, c.clone(), *k, 0.0)).await;
+        let w = c
+            .call(crate::sizes::outer(e, c.clone(), *k, 0.0, None))
+            .await;
         let inner = across(&e.frame(id, 0.0).inner());
         out.min = out.min.max(w.min - inner);
         out.max = out.max.max(out.min);

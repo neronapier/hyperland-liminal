@@ -406,7 +406,13 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
                 0.0
             } else if narrow {
                 let all = c
-                    .call(crate::sizes::outer(e, c.clone(), child, inner))
+                    .call(crate::sizes::outer(
+                        e,
+                        c.clone(),
+                        child,
+                        inner,
+                        cspace.base_height,
+                    ))
                     .await;
                 all.min - across(&cf.margin)
             } else {

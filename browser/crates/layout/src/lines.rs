@@ -566,7 +566,7 @@ enum Fill {
 }
 
 /// The width of all its content in the narrowest and in the widest way.
-pub async fn sizes<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId) -> MinMax {
+pub async fn sizes<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, tall: Option<f32>) -> MinMax {
     let Some(inline) = e.get(id).inline.as_deref() else {
         return MinMax::default();
     };
@@ -577,7 +577,9 @@ pub async fn sizes<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId) -> MinMax {
             id: b, float: true, ..
         } = i
         {
-            let s = c.call(crate::sizes::outer(e, c.clone(), *b, 0.0)).await;
+            let s = c
+                .call(crate::sizes::outer(e, c.clone(), *b, 0.0, tall))
+                .await;
             each.insert(*b, s);
         }
     }

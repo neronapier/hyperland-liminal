@@ -21,7 +21,8 @@ const NONE: u32 = u32::MAX;
 /// What has been found out of a box, that only depends on it and on what is inside.
 #[derive(Default)]
 pub struct Memo {
-    pub sizes: Option<MinMax>,
+    /// By the height that the percentages inside refer to, if it matters.
+    pub sizes: Vec<(Option<u32>, MinMax)>,
     /// The margins above it, for one width of its container.
     pub strut: Option<(u32, Strut, bool)>,
     pub done: Vec<(SpaceKey, Out)>,
