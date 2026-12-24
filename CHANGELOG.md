@@ -240,6 +240,10 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - Abrir y guardar en Firefox y en la mayoría de los programas usa una ventana propia, con vista previa, recientes, búsqueda y todo el teclado. El programa solo recibe lo que eliges. Si esa ventana fallara, sale la de KDE.
 - En Archivos, el tabulador llega también a la lista, el lector de pantalla dice cada archivo y al abrir una ruta la lista baja hasta él.
 - Un disco de red que deja de responder ya no impide que se abra Archivos.
+- Si eliges para Umbra un idioma distinto del que tiene el sistema, las fechas, los días y el primer día de la semana salen también en él. Antes seguían en el del sistema.
+- En hebreo, Archivos y la ventana de abrir y guardar ponen los archivos, las columnas y los menús de derecha a izquierda, y el traductor de pantalla escribe cada idioma desde su lado.
+- El reloj del escritorio va al lugar que eliges en Configuración. Antes iba al de la opción anterior.
+- El calendario de Waffle respeta el primer día de la semana que hayas elegido.
 
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 

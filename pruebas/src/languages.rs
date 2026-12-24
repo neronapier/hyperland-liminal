@@ -15,13 +15,16 @@ const LOOKS: [Look; 4] = [
 /// Put in the text of each family, in the copy that is tested: only Qt knows if one has fitted. Icons are texts too, but not here.
 const PROBE: &str = r#"
     Timer {
-        // The system is in Spanish and the interface in another language: its dates are of the interface.
+        // The system is in Spanish and the interface in another language: its dates are of the interface. «May» is also English.
         readonly property bool foreign: {
             const system = Qt.locale();
             if (system.monthName(0) === Qt.locale("LANGUAGE").monthName(0)) return false;
-            const words = [Locale.LongFormat, Locale.ShortFormat].flatMap(f => [
-                ...Array.from({ length: 12 }, (_, i) => system.monthName(i, f)), ...Array.from({ length: 7 }, (_, i) => system.dayName(i, f))]);
-            return root.text.toLowerCase().split(/[^a-záéíóú]+/).some(w => words.some(x => x.replace(".", "") === w));
+            const words = [];
+            for (const f of [Locale.LongFormat, Locale.ShortFormat]) {
+                for (let i = 0; i < 12; i++) words.push(system.monthName(i, f).replace(".", ""));
+                for (let i = 0; i < 7; i++) words.push(system.dayName(i, f).replace(".", ""));
+            }
+            return root.text.toLowerCase().split(/[^a-záéíóú]+/).some(w => w !== "may" && words.includes(w));
         }
         readonly property string fault: root.visible && foreign ? "FOREIGN" : !root.visible || root.width <= 0 || "iconSize" in root || !/[^\d\s%.,:]/.test(root.text) ? ""
             : root.truncated && root.implicitWidth > root.width + 1 ? "cortado"
