@@ -13,6 +13,17 @@ junto con las de Arch y desde la misma ventana de Programas. Mientras no haya cl
 
 Si el servidor propio no responde, las actualizaciones de Arch siguen llegando.
 
+## El controlador 580 de NVIDIA
+
+`packages/nvidia-580xx/` da tres paquetes para las GTX 750, 900 y 1000 (Maxwell, Pascal y Volta), que el controlador actual ya no
+admite. Son unos 350 MB: no van en la imagen.
+
+- **Licencia.** La de NVIDIA (punto 1.1(d)) permite distribuirlo para núcleos libres si los binarios no se modifican y la acompaña. Por
+  eso no se les quitan los símbolos (`!strip`), `LICENSE` va en cada paquete y los archivos de código cambiados lo dicen en su primera línea.
+- **Módulo.** Se compila en cada equipo con DKMS. Si no se puede con un núcleo nuevo, `liminal-graphics.service` arranca con nouveau.
+- **Mantenimiento.** NVIDIA solo publica ya arreglos de esa serie, y durante un tiempo limitado. Con cada núcleo de Arch hay que comprobar
+  que compila; con cada versión nueva, cambiar `pkgver` y la suma y revisar los tres parches.
+
 ## Crear la clave, una sola vez
 
 Quien tenga esta clave puede instalar lo que quiera en todos los equipos. Se crea en un equipo de confianza, con contraseña, y

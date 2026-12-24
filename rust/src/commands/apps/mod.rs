@@ -15,7 +15,7 @@ use crate::{
     util::*,
 };
 use catalog::{CATEGORIES, Catalog, Entry};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -403,7 +403,7 @@ fn updates(cached: bool, lang: &str) -> Res<i32> {
         }));
     }
     // Without connection, or if its server fails, the rest is not less true.
-    let programs = flatpak::updates(cached || !error.is_empty()).unwrap_or_default();
+    let programs = flatpak::updates(cached || !error.is_empty()).or_else(|_| flatpak::updates(true)).unwrap_or_default();
     let hub = if programs.is_empty() { None } else { Catalog::flathub(lang) };
     let had = flatpak::versions();
     for p in &programs {
@@ -411,7 +411,7 @@ fn updates(cached: bool, lang: &str) -> Res<i32> {
         download += p.download;
         items.push(json!({
             "package": p.id, "name": e.map_or(&p.name, |e| &e.name), "summary": e.map_or("", |e| &e.summary), "icon": e.map_or("", |e| &e.icon),
-            "id": if p.program { &p.id } else { "" }, "old": had.get(&p.id), "new": p.version, "download": p.download, "size": 0,
+            "id": if p.program { &p.id } else { "" }, "old": had.get(&p.id), "new": if p.version.is_empty() { e.map_or("", |e| &e.version) } else { &p.version }, "download": p.download, "size": 0,
             "repo": flatpak::REPO,
         }));
     }
@@ -584,6 +584,7 @@ fn flathub(kind: &str, ids: &[String], system: Option<Value>) -> Res<i32> {
     if let Err(e) = flatpak::start(kind, ids).and_then(|()| follow(&FLATHUB_WORK, Some(&mut done)).map(drop)) {
         eprintln!("liminal: {e}");
     }
+    all["system"] = true.into();
     if done["done"] != true {
         all["flathub"] = done["code"].as_str().unwrap_or("other").into();
     }
@@ -599,6 +600,24 @@ struct Source {
 }
 const SYSTEM_WORK: Source = Source { events: root::events_file, busy: root::busy, is_flathub: false };
 const FLATHUB_WORK: Source = Source { events: flatpak::events_file, busy: flatpak::busy, is_flathub: true };
+
+/// What the programs of an operation are called: a window that opens in the middle only gets their packages.
+fn names(start: &Value) {
+    let packages: Vec<&str> = start["packages"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    if packages.is_empty() {
+        return;
+    }
+    let Some(all) = (if start["flathub"] == true { Catalog::flathub(&language()) } else { Catalog::open(&language()).ok() })
+    else {
+        return;
+    };
+    let known = all.by_package();
+    let names: Map<String, Value> =
+        packages.iter().filter_map(|p| Some(((*p).to_owned(), known.get(p)?.name.clone().into()))).collect();
+    if !names.is_empty() {
+        println!("{}", json!({ "names": names }));
+    }
+}
 
 /// Repeats the events from the beginning, so a window that has just opened knows everything. The last one, how it ended, is kept
 /// in `end` instead of being told, if there is something else to do.
@@ -623,6 +642,7 @@ fn follow(source: &Source, mut end: Option<&mut Value>) -> Res<i32> {
                 Some(end) => *end = v,
                 None => {
                     print!("{line}");
+                    names(&v);
                     std::io::stdout().flush().map_err(|e| e.to_string())?;
                 }
             }

@@ -35,6 +35,8 @@ sane
 sane-airscan
 firewalld
 restic
+# Programas de Flathub
+flatpak
 # Firmware de la placa, los discos y los accesorios
 fwupd
 # Gráficos y sonido

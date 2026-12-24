@@ -42,6 +42,8 @@ El instalador también puede encoger Windows, pero un corte de corriente o un fa
 ## Después
 
 - **Programas** busca, instala, quita y actualiza. Antes de cada cambio guarda una copia del sistema, y se puede volver a ella desde la ventana o desde el menú de arranque. Solo con Btrfs, que es lo que se elige por defecto.
+  - **Flathub.** Si buscas algo que no está en los repositorios de Arch, la misma ventana puede buscar también en Flathub; la lista (12 MB) solo se descarga cuando lo pides. Cada ficha dice de dónde viene el programa, si su autor está verificado y a qué puede acceder. Si está en los dos sitios se recomienda el de Arch, que ocupa menos, y puedes elegir el otro. Los de Flathub se instalan solo para tu cuenta, sin contraseña, y no entran en las copias del sistema.
+  - **AUR.** No se ofrece: sus paquetes son guiones de desconocidos que se ejecutan con tus permisos y, al instalar, con los de administrador, y nadie los revisa antes. Quien sepa leerlos puede compilarlos a mano desde una terminal, por su cuenta.
 - **Configuración** (`Super+I`) reúne red, sonido, pantallas, usuarios, juegos y lo demás.
 - **Configuración › Firmware** actualiza la placa, los discos y los accesorios, si su fabricante lo publica en LVFS. Con el equipo enchufado y sin prisa: un corte a medias puede dejar un aparato inservible. Si Windows usa BitLocker, ten a mano su clave de recuperación antes de actualizar la placa.
 - Al arrancar una copia desde el menú, el sistema se abre como estaba entonces y un aviso lo recuerda. Al reiniciar vuelve el de siempre, salvo que elijas «Quedarme con esta» en Programas › Copias del sistema.
@@ -75,7 +77,7 @@ No hace falta tocar el gestor de arranque: systemd anota en una variable de UEFI
 - Sin Secure Boot, y sin instalación en modo BIOS.
 - Probado en máquinas virtuales. Faltan por probar en equipos físicos las tarjetas NVIDIA, los juegos, la suspensión, la hibernación, el Wi-Fi, el Bluetooth, las impresoras, los escáneres y la actualización del firmware de una placa.
 - En una máquina virtual de QEMU con placa `q35`, hibernar necesita `-action watchdog=none`: si no, su temporizador la reinicia pocos segundos después de volver.
-- Las tarjetas NVIDIA anteriores a las GTX 16 y RTX 20 usan el controlador libre, más lento.
+- Las NVIDIA GTX 750, 900 y 1000 necesitan la serie 580 del controlador, que Arch ya no tiene. Está preparada en el repositorio de Liminal OS, que aún no está publicado: hasta entonces usan el controlador libre, más lento, y el instalador y Configuración › Juegos lo dicen. Las anteriores solo tienen el libre.
 - systemd-boot no admite temas: su menú es texto sobre negro. Limine y GRUB llevan el nuestro.
 
 ## Publicar una versión en la web

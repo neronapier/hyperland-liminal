@@ -114,27 +114,45 @@ pub struct Update {
     pub program: bool,
 }
 
-/// `cached`: what was known, without connection.
+/// `cached`: what was known the last time, without connection. Flatpak has a cache for this, but it loses it when its server does
+/// not answer.
 pub fn updates(cached: bool) -> Res<Vec<Update>> {
-    if installed().is_empty() {
+    let programs = installed();
+    if programs.is_empty() {
         return Ok(vec![]);
     }
-    let columns = "--columns=application,name,version,download-size,ref";
-    let args = ["remote-ls", "--updates", columns, "--cached"];
-    let list = ask(60, &args[..if cached { 4 } else { 3 }])?;
-    let known: Vec<String> = installed().into_iter().map(|p| p.id).collect();
+    let file = cache().join("liminal/apps/flathub-updates");
+    let list = if cached {
+        fs::read_to_string(&file).unwrap_or_default()
+    } else {
+        let list = ask(60, &["remote-ls", "--updates", "--columns=application,name,version,download-size,ref,commit"])?;
+        write(&file, &list)?;
+        list
+    };
+    if list.trim().is_empty() {
+        return Ok(vec![]);
+    }
+    let have = ask(15, &["list", "--columns=ref,active"])?;
+    Ok(pending(&list, &have, &programs.iter().map(|p| p.id.as_str()).collect::<Vec<_>>()))
+}
+
+/// Of a list of updates, those of something that is still installed and still older.
+fn pending(list: &str, have: &str, programs: &[&str]) -> Vec<Update> {
+    let have: HashMap<&str, &str> = have.lines().filter_map(|l| l.split_once('\t')).collect();
     let one = |l: &str| {
         let f: Vec<&str> = l.split('\t').collect();
-        let [id, name, version, download, _] = f[..] else { return None };
-        Some(Update {
-            program: known.iter().any(|k| k == id),
+        let [id, name, version, download, r#ref, commit] = f[..] else { return None };
+        // `app/` or `runtime/` goes before.
+        let now = have.get(r#ref.split_once('/')?.1)?;
+        (now.trim() != commit.trim()).then(|| Update {
+            program: programs.contains(&id),
             id: id.into(),
             name: if name.is_empty() { id } else { name }.into(),
             version: version.into(),
             download: size(download),
         })
     };
-    Ok(list.lines().filter_map(one).collect())
+    list.lines().filter_map(one).collect()
 }
 
 // ---------------------------------------------------------------- the list of programs
@@ -333,6 +351,9 @@ pub fn start(kind: &str, ids: &[String]) -> Res {
     Ok(())
 }
 
+/// How flatpak begins to say that it could not ask about something that is installed.
+const SKIPPED: &str = "Treating remote fetch error as non-fatal";
+
 struct Failure(&'static str, String);
 
 impl From<String> for Failure {
@@ -470,7 +491,12 @@ impl Work {
         if status.success() {
             return Ok(());
         }
-        let text = reading.errors.join("\n");
+        let (skipped, errors): (Vec<_>, Vec<_>) = reading.errors.into_iter().partition(|e| e.starts_with(SKIPPED));
+        // Without connection, an update only says this of everything that is installed.
+        if !skipped.is_empty() && errors.iter().all(|e| e.starts_with("There were one or more errors")) {
+            return Err(Failure("network", net_error()));
+        }
+        let text = errors.join("\n");
         Err(if text.is_empty() { Failure("flatpak", format!("flatpak: {status}")) } else { text.into() })
     }
 
@@ -569,6 +595,16 @@ fn unused_refs(from: &Path, installed: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn known_updates() {
+        let list = "org.a.B\tB\t2\t1,4\u{a0}MB\tapp/org.a.B/x86_64/stable\tnew\norg.a.C\t\t\t1 kB\truntime/org.a.C/x86_64/1\tnew\n\
+                    org.a.D\tD\t2\t1 kB\tapp/org.a.D/x86_64/stable\tnew";
+        let have = "org.a.B/x86_64/stable\told\norg.a.C/x86_64/1\tnew";
+        let left = pending(list, have, &["org.a.B"]);
+        assert!(left.len() == 1 && left[0].id == "org.a.B" && left[0].program && left[0].download == 1_400_000);
+        assert!(pending("", have, &[]).is_empty());
+    }
 
     #[test]
     fn names() {

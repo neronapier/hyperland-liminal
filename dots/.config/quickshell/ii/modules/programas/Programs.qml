@@ -65,7 +65,7 @@ Singleton {
         return `${day}, ${time}`;
     }
 
-    /** What says to `liminal apps` where a program is from. */
+    /** The option that says where a program is from. */
     function from(program: var): var {
         return program?.repo === "flathub" ? ["--flathub"] : [];
     }
@@ -146,6 +146,8 @@ Singleton {
         const job = root.job ?? {};
         if (v.job) {
             root.job = Object.assign({}, job, { kind: v.job, packages: v.packages, stage: "resolve", percent: 0, flathub: v.flathub ?? false });
+        } else if (v.names) {
+            root.names = Object.assign({}, root.names, v.names);
         } else if (v.stage) {
             root.job = Object.assign({}, job, { stage: v.stage, who: v.who ?? "", cancellable: v.cancellable && !job.cancelling, item: "", hook: "" });
         } else if (v.percent !== undefined) {
@@ -159,7 +161,7 @@ Singleton {
             root.question = null;
         } else if (v.done || v.error !== undefined) {
             root.question = null;
-            root.outcome = Object.assign({ kind: job.kind, packages: job.packages, ofFlathub: job.flathub ?? false, ok: v.done === true, code: "", copy: "", reboot: [], pacnew: [] }, v);
+            root.outcome = Object.assign({ kind: job.kind, packages: job.packages, ofFlathub: (job.flathub ?? false) && !v.system, ok: v.done === true, code: "", copy: "", reboot: [], pacnew: [] }, v);
         }
     }
 
