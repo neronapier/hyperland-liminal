@@ -219,7 +219,10 @@ impl Call<'_> {
         let inside = |s: &crate::state::State, n: NodeId| {
             Some(n) == root || s.doc.ancestors(n).any(|a| Some(a) == root)
         };
-        let mut next = how(&self.s().doc, at).filter(|n| inside(&self.w.state.borrow(), *n));
+        let mut next = {
+            let s = self.s();
+            how(&s.doc, at).filter(|n| inside(&s, *n))
+        };
         while let Some(n) = next {
             if self.accepts(n)? == 1 {
                 let w = self.w.clone();

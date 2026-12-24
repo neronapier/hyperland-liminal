@@ -394,6 +394,8 @@ impl State {
         self.view = view;
         if !same {
             self.engine.set_environment(environment(&view, &self.fonts));
+            // Fonts that are only for some windows.
+            self.sheets_changed = true;
             self.stale_style = true;
             self.stale_layout = true;
         }
@@ -614,6 +616,9 @@ impl State {
             self.shown.base = Some(base.clone());
             self.base = base;
         }
+        let marks = |l: &[Sheet]| l.iter().map(|s| (s.node, s.mark)).collect::<Vec<_>>();
+        // Before those that stay are taken from the list.
+        let before = marks(&self.sheets);
         let (mut sheets, mut title, mut icon) = (vec![], None, None);
         for (host, n) in nodes {
             match tag(&self.doc, n) {
@@ -659,8 +664,7 @@ impl State {
                 _ => {}
             }
         }
-        let marks = |l: &[Sheet]| l.iter().map(|s| (s.node, s.mark)).collect::<Vec<_>>();
-        if marks(&sheets) != marks(&self.sheets) {
+        if marks(&sheets) != before {
             self.sheets_changed = true;
         }
         self.sheets = sheets;
@@ -1036,7 +1040,7 @@ impl State {
     /// Styles up to date with the document.
     pub fn restyle(&mut self) {
         self.sync();
-        if self.sheets_changed || self.stale_style {
+        if self.sheets_changed {
             let sheets = self.collect_sheets();
             let (inside, sheets): (Vec<_>, Vec<_>) =
                 sheets.into_iter().partition(|s| s.0.is_some());

@@ -92,7 +92,7 @@ prueba('rangos y selección', () => {
 prueba('otros documentos', () => {
   const d = new DOMParser().parseFromString('<p id=k>hola</p>', 'text/html'); igual(d.getElementById('k').textContent, 'hola'); igual(d === document, false);
   igual(document.implementation.createHTMLDocument('t').title, 't');
-  const w = document.createTreeWalker($('lista'), NodeFilter.SHOW_TEXT); let n = 0; while (w.nextNode()) n++; igual(n, 3);
+  const w = document.createTreeWalker($('lista'), NodeFilter.SHOW_TEXT); let n = 0; while (w.nextNode()) n++; igual(n, 3); const p = document.createTreeWalker($('lista')); igual(p.firstChild() !== null && p.parentNode() !== null, true); p.firstChild(); p.nextSibling(); p.previousSibling(); igual(document.createElement('script').async, true);
   igual(new XMLSerializer().serializeToString($('lista').firstChild).includes('1'), true);
 });
 prueba('hojas de estilo', () => {
