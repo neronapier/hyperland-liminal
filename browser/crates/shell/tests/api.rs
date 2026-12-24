@@ -194,6 +194,11 @@ fn table_headers_that_stay() {
 }
 
 #[test]
+fn ranges_that_follow() {
+    run("api/rangos.html");
+}
+
+#[test]
 fn rich_text() {
     run("api/escribir.html");
 }
