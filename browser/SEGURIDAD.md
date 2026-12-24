@@ -9,6 +9,7 @@ Se parte de lo peor: la página es hostil, controla su servidor y puede llegar a
 **Entre la página y el equipo**
 
 - Cada pestaña y sitio tiene un proceso sin red, sin archivos (salvo leer las fuentes del sistema y las zonas horarias), sin poder abrir programas ni conexiones. Son tres barreras: espacios de nombres, Landlock y una lista de llamadas al sistema con sus argumentos revisados. Sin las dos últimas, la página no se abre; la primera falta en los sistemas que no dejan crearla a los usuarios. Con la primera, su disco solo contiene las fuentes y las zonas horarias: del resto no ve ni los nombres.
+- Los archivos que tuviera abiertos quien lanzó el navegador (un terminal, otro programa) no llegan a ningún proceso encerrado: el principal los marca para no pasarlos, y cada uno cierra al nacer todo lo que no es suyo. Si no puede, no hay página.
 - Ese proceso tiene 1 GB de memoria, más 256 MB para lo que dibuja, y no puede crear memoria ejecutable. No hay compilador de JavaScript a código máquina.
 - El proceso principal no se fía de sus mensajes: la identidad del documento, sus cookies y su almacén los decide él. Lo que una página pide y no lee, lo que dibuja y lo que guarda tiene tope.
 - El portapapeles solo se entrega después de pulsar Ctrl+V en la página o de elegir Pegar. Cada toque abre como mucho una pestaña y trae diez archivos.
@@ -49,7 +50,7 @@ Se parte de lo peor: la página es hostil, controla su servidor y puede llegar a
 - Los marcos del mismo sitio que la página, los de `srcdoc`, `data:` y `about:blank`, y los que lleven `sandbox` del mismo sitio siguen en el proceso de la página: los separa el motor, no el sistema.
 - La página recibe los píxeles de los marcos de otro sitio, y sus toques pasan por ella. Quien se haga con el proceso de la página puede ver lo que enseña el marco, aunque no su contenido ni su dirección.
 - Si una pestaña tiene marcos de más de 12 sitios, los que sobran comparten entre ellos el último proceso.
-- En los sistemas que no dejan a los usuarios crear espacios de nombres, un proceso tomado puede saber si existe un archivo con un nombre dado, su tamaño y su fecha, aunque no leerlo.
+- En los sistemas que no dejan a los usuarios crear espacios de nombres, un proceso tomado puede saber si existe un archivo con un nombre dado, su tamaño y su fecha, aunque no leerlo. También lee `/etc/localtime`, que ahí es otro nombre de la zona horaria, algo que cualquier página ya sabe.
 - La cabecera de política de contenido que traiga el archivo de un `Worker` solo se aplica dentro del proceso de página; el principal aplica la del documento.
 - Los canales laterales del procesador (tipo Spectre) no se han estudiado.
 - Un certificado anulado después de la última lista, o que no esté en los registros públicos que ella cubre, se da por bueno. Lo que se escribe en la barra sin `https://` se prueba cifrado y, si el sitio no contesta así, sin cifrar; la barra lo dice.
@@ -101,7 +102,7 @@ Van en el paquete `liminal-browser-datos`, que se prepara con `cargo run --relea
 
 ## Código `unsafe`
 
-Los módulos propios lo tienen prohibido por el compilador, menos dos funciones de `crates/shell/src/trim.rs`: llaman a `malloc_trim` y `mallopt`, de la biblioteca de C, para devolver al sistema la memoria que la página ha soltado. No reciben datos de la página. Estas dependencias lo usan y tratan datos de la página:
+Los módulos propios lo tienen prohibido por el compilador, menos en dos archivos. `crates/shell/src/trim.rs` llama a `malloc_trim` y `mallopt`, de la biblioteca de C, para devolver al sistema la memoria que la página ha soltado. `crates/shell/src/inherited.rs` cierra o marca los archivos heredados, antes de abrir ninguno propio. Ninguno recibe datos de la página. Estas dependencias lo usan y tratan datos de la página:
 
 | Dependencia | Dónde | Proceso |
 | --- | --- | --- |

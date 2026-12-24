@@ -11,6 +11,7 @@ pub mod child;
 pub mod downloads;
 mod guests;
 pub mod icons;
+pub mod inherited;
 pub mod keyboard;
 pub mod line;
 pub mod link;
@@ -45,8 +46,20 @@ pub fn address(text: &str) -> Option<Url> {
 }
 
 pub fn run(args: Vec<String>) -> ExitCode {
+    let first = args.first().map(String::as_str);
+    let closed = matches!(first, Some(child::OPTION | child::CHECK | unpack::OPTION));
+    // Before anything else: afterwards there are files of its own.
+    let alone = if closed {
+        inherited::close()
+    } else {
+        inherited::keep()
+    };
+    if let Err(e) = alone {
+        eprintln!("liminal-browser: no se pudieron soltar los archivos heredados: {e}");
+        return ExitCode::FAILURE;
+    }
     trim::large_apart();
-    match args.first().map(String::as_str) {
+    match first {
         Some(child::OPTION) => return child::run(false),
         Some(child::CHECK) => return child::run(true),
         Some(unpack::OPTION) => return unpack::run(),

@@ -51,8 +51,8 @@ impl Trim {
     }
 }
 
-/// With `large_apart`, the only `unsafe` of the program. `malloc_trim` takes a number and touches nothing that is in use: it may be called
-/// at any time and from any thread, and there is no safe way to it.
+/// `malloc_trim` takes a number and touches nothing that is in use: it may be called at any time and from any thread, and
+/// there is no safe way to it.
 #[cfg(target_env = "gnu")]
 #[allow(unsafe_code)]
 fn give_back() {
