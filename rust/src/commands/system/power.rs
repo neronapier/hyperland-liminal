@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use std::{
     fs,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 pub const COMMANDS: &[Command] = &[
@@ -294,7 +295,6 @@ pub fn go(safe: bool, check: bool) -> Res<i32> {
 
 /// Refusing would leave the computer on inside a bag: what does not depend on the disk is always done.
 fn sleep(service: &str) -> Res<i32> {
-    use std::os::unix::process::CommandExt;
     let how = service.trim_start_matches("systemd-");
     if !["suspend-then-hibernate", "hybrid-sleep"].contains(&how) {
         return Err(format!("valor no válido: {service}"));
@@ -307,7 +307,33 @@ fn sleep(service: &str) -> Res<i32> {
         }
     };
     let program = "/usr/lib/systemd/systemd-sleep";
-    Err(format!("{program}: {}", std::process::Command::new(program).arg(how).exec()))
+    let run = |how| {
+        let end = std::process::Command::new(program).arg(how).status().map_err(|e| format!("{program}: {e}"))?;
+        Ok::<i32, String>(end.code().unwrap_or(1))
+    };
+    let start = since_boot();
+    let end = run(how)?;
+    let after = hibernation::after().map(|m| Duration::from_secs(u64::from(m) * 60));
+    if end == 0 && how == "suspend-then-hibernate" && after.is_some_and(|a| too_soon(since_boot().saturating_sub(start), a)) {
+        eprintln!("el reloj del equipo se ha adelantado: se hiberna ahora");
+        return run("hibernate");
+    }
+    Ok(end)
+}
+
+/// The clock that wakes the computer only counts whole seconds, so it may do it up to one before time. If it is quick to wake up,
+/// systemd sees that the time has not come, takes it for the user and leaves it on. Having hibernated and come back takes longer
+/// than this.
+fn too_soon(passed: Duration, after: Duration) -> bool {
+    passed + Duration::from_secs(2) >= after && passed <= after + Duration::from_secs(2)
+}
+
+/// With the time that it has been suspended.
+fn since_boot() -> Duration {
+    let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: it only writes in `t`, which lives longer than the call.
+    unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut t) };
+    Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
 }
 
 fn idle(a: Args) -> Res<i32> {
@@ -340,6 +366,15 @@ fn idle(a: Args) -> Res<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_clock_that_wakes_it_too_soon_is_not_the_user() {
+        let hour = Duration::from_secs(3600);
+        let at = |ms: i64| too_soon(Duration::from_millis((3_600_000 + ms) as u64), hour);
+        assert!(at(-616) && at(-1) && at(300));
+        // Someone opens the lid halfway, or it hibernated and came back.
+        assert!(!at(-60_000) && !at(-3_000) && !at(8_000));
+    }
 
     const DEFAULT: &str = include_str!("../../../../dots/.config/hypr/hypridle.conf");
 
