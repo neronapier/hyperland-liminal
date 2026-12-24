@@ -178,6 +178,18 @@ fn cascade_order() {
 }
 
 #[test]
+fn a_picture_gives_the_size_of_its_source() {
+    let p = Page::new(
+        "<!DOCTYPE html><picture><source media='(max-width: 1px)' srcset=a.png width=1 height=1>
+         <source type='image/raro' srcset=a.png width=2 height=2><source srcset=b.png width=500 height=333>
+         <img src=c.png width=200 height=200></picture><p><img id=sola src=c.png width=200 height=200></p>",
+    );
+    p.is("img", "width", "500px");
+    p.is("img", "aspect-ratio", "auto 500 / 333");
+    p.is("#sola", "width", "200px");
+}
+
+#[test]
 fn variables() {
     let p = Page::new(
         "<!DOCTYPE html><style>

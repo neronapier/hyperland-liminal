@@ -35,6 +35,7 @@ Se parte de lo peor: la página es hostil, controla su servidor y puede llegar a
 - Certificados comprobados con las autoridades del sistema. Un certificado que no vale no se puede saltar. HSTS.
 - Una página de internet no puede pedir nada a este equipo ni a la red de casa, tampoco con un nombre que cambie de dirección. Un enlace normal hacia ellos sí se puede seguir.
 - Cabeceras, cuerpos comprimidos y todo lo que llega a la vez tienen tope.
+- Los cuerpos comprimidos se abren en un proceso aparte por cada sitio que responde, no en el principal. No tiene red ni un solo archivo, ni las fuentes. El principal y él se hablan por turnos: solo dice «más», «toma estos bytes», «fin» o «no vale», y lo que no sea eso corta la respuesta. Quien se haga con él puede cambiar las respuestas de su propio sitio, que ya eran suyas. Hasta 32 cuerpos y 512 MB por proceso, ocho procesos por sitio y 64 en total; se cierran a los ocho segundos sin trabajo. Si no se puede abrir, la respuesta falla: no se descomprime en el principal.
 
 **A la vista**
 
@@ -62,8 +63,8 @@ Los módulos propios lo tienen prohibido por el compilador, menos una función d
 | Dependencia | Dónde | Proceso |
 | --- | --- | --- |
 | `ring` | Cifrado, `crypto.subtle` | Los dos |
-| `zlib-rs` | Cuerpos comprimidos, `DecompressionStream` | Los dos |
-| `brotli-decompressor`, `ruzstd` | Cuerpos comprimidos | Principal |
+| `zlib-rs` | Cuerpos comprimidos, `DecompressionStream` | El de descomprimir y la página |
+| `brotli-decompressor`, `ruzstd` | Cuerpos comprimidos | El de descomprimir |
 | `memchr`, `idna` | Texto y nombres | Los dos |
 | `zune-jpeg`, `encoding_rs`, `simdutf8` | Imágenes y texto | Página |
 
@@ -78,7 +79,7 @@ PNG, GIF, WebP y las fuentes se leen con bibliotecas que también lo prohíben. 
 ## Qué falta para usarlo con contraseñas
 
 1. Un proceso para cada sitio también dentro de una página: componer el dibujo de varios procesos y pasar por el principal los toques y `postMessage`.
-2. Descomprimir y leer lo que llega de la red fuera del proceso principal, que es el que tiene las cookies.
+2. Leer HTTP y TLS fuera del proceso principal, que es el que tiene las cookies. Descomprimir ya se hace fuera.
 3. Una carpeta raíz vacía para el proceso de página.
 4. Certificados revocados y lista previa de HSTS.
 5. Búsqueda de fallos continua, con cobertura y durante semanas, no segundos.

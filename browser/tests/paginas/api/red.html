@@ -24,6 +24,13 @@ prueba('datos', async () => {
   igual((await new Response(f).text()).includes('filename="x.txt"'), true); igual(new TextDecoder().decode(new TextEncoder().encode('ñu')), 'ñu'); igual((await new Promise(r => { const l = new FileReader(); l.onload = () => r(l.result); l.readAsDataURL(b); })), 'data:text/plain;base64,aG9sYQ==');
   const g = new Headers({A: '1'}); g.append('a', '2'); igual(g.get('A'), '1, 2');
 });
+prueba('una hoja que se adelanta avisa, y se puede volver hoja', async () => {
+  const pon = o => { const l = document.createElement('link'); const p = new Promise((r, m) => { l.onload = () => r(l); l.onerror = m; }); Object.assign(l, o); l.href = 'data:text/css,%23adelantada{width:77px}'; document.head.append(l); return p; };
+  const d = document.createElement('p'); d.id = 'adelantada'; document.body.append(d); const ancho = () => getComputedStyle(d).width;
+  document.head.insertAdjacentHTML('beforeend', `<link rel="preload" as="style" href="data:text/css,%23adelantada{height:33px}" onload="this.onload=null;this.rel='stylesheet';window.vuelta=1">`);
+  const l = await pon({ rel: 'preload', as: 'style' }); igual(ancho() === '77px', false); l.rel = 'stylesheet'; igual(ancho(), '77px');
+  await pon({ rel: 'stylesheet' }); await espera(30); igual([window.vuelta, getComputedStyle(d).height], [1, '33px']); d.remove();
+});
 prueba('guardar', () => {
   localStorage.clear(); localStorage.setItem('a', 1); localStorage.b = 'dos'; igual(localStorage.getItem('a'), '1'); igual(localStorage.length, 2); igual(Object.keys(localStorage).sort(), ['a', 'b']); delete localStorage.a; igual(localStorage.getItem('a'), null); lanza('QuotaExceededError', () => localStorage.setItem('x', 'z'.repeat(6e6)));
   document.cookie = 'galleta=rica'; igual(document.cookie.includes('galleta=rica'), true); sessionStorage.x = 1; igual(sessionStorage.getItem('x'), '1');

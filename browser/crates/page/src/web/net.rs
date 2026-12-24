@@ -6,7 +6,7 @@ use super::{
     stream,
 };
 use crate::{
-    protocol::{Answer, Fetch, Question, ToShell},
+    protocol::{Answer, Fetch, PickedFile, Question, ToShell},
     state::{Purpose, decode_text},
     wire::Blob as Wire,
     world::World,
@@ -25,8 +25,7 @@ type Bytes = Arc<Vec<u8>>;
 #[derive(Clone)]
 pub enum Entry {
     Text(String),
-    /// Its bytes, its kind and its name.
-    File(Bytes, String, String),
+    File(PickedFile),
 }
 
 pub enum Net {
@@ -93,6 +92,13 @@ pub struct Xhr {
 impl Net {
     pub fn size(&self) -> usize {
         match self {
+            Self::Form(f) => f
+                .iter()
+                .map(|e| match &e.1 {
+                    Entry::Text(t) => t.len(),
+                    Entry::File(f) => f.data.0.len(),
+                })
+                .sum(),
             Self::Blob { bytes, .. }
             | Self::Body {
                 body: Body::Whole(bytes),
@@ -265,14 +271,7 @@ impl Call<'_> {
     fn entry_js(&mut self, e: Entry) -> JsResult {
         match e {
             Entry::Text(t) => t.js(self.cx, &self.w),
-            Entry::File(bytes, kind, name) => {
-                let o = self.make("File", Data::Net(Net::Blob { bytes, kind }))?;
-                let n = self.cx.string(&name);
-                if let Some(d) = self.cx.host_mut::<Obj>(o) {
-                    d.fields = vec![("name", n.into()), ("lastModified", Value::ZERO)];
-                }
-                Ok(o.into())
-            }
+            Entry::File(f) => self.file(&f),
         }
     }
 
@@ -285,17 +284,20 @@ impl Call<'_> {
         Ok(())
     }
 
-    fn form_entry(&mut self, i: usize) -> JsResult<Entry> {
+    pub fn form_entry(&mut self, i: usize) -> JsResult<Entry> {
         let v = self.arg(i);
         if let Some(Net::Blob { bytes, kind }) = net(self.cx, v) {
-            let (b, k) = (bytes.clone(), kind.clone());
-            let own = option(self.cx, v, "name")?;
-            let name = match self.opt_str(i + 1)? {
-                Some(n) => n,
-                None if own.is_undefined() => "blob".into(),
-                None => self.cx.to_rust_string(own)?,
+            let plain = PickedFile {
+                name: "blob".into(),
+                kind: kind.clone(),
+                modified: 0,
+                data: crate::wire::Blob(bytes.clone()),
             };
-            return Ok(Entry::File(b, k, name));
+            let mut f = self.picked(v)?.unwrap_or(plain);
+            if let Some(n) = self.opt_str(i + 1)? {
+                f.name = n;
+            }
+            return Ok(Entry::File(f));
         }
         self.str(i).map(Entry::Text)
     }
@@ -671,17 +673,44 @@ fn strip_mark(b: &[u8]) -> &[u8] {
     b.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(b)
 }
 
-fn multipart(f: &[(String, Entry)]) -> (String, Vec<u8>) {
+/// Each line break, as the standard wants them, no matter how it was written.
+pub fn lines(s: &str) -> String {
+    s.replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace('\n', "\r\n")
+}
+
+/// What is going to be sent, after letting the page add or take away with the `formdata` event.
+pub fn ask_entries(
+    cx: &mut Cx,
+    w: &Rc<World>,
+    form: lb_dom::NodeId,
+    all: Vec<(String, Entry)>,
+) -> Vec<(String, Entry)> {
+    if !w.web.is_heard("formdata") {
+        return all;
+    }
+    let data = match make(cx, w, "FormData", Data::Net(Net::Form(all.clone()))) {
+        Ok(o) => o,
+        Err(_) => return all,
+    };
+    let e = crate::events::Event::bubbling("formdata").with(crate::events::Detail::FormData(
+        crate::events::Held(cx.global_handle(data)),
+    ));
+    super::event::fire(w, cx, crate::events::Target::Node(form), &e);
+    match net(cx, data) {
+        Some(Net::Form(f)) => f.clone(),
+        _ => all,
+    }
+}
+
+pub fn multipart(f: &[(String, Entry)]) -> (String, Vec<u8>) {
     let mark = format!(
         "----LiminalForm{:016x}{:016x}",
         super::random(),
         super::random()
     );
-    let name = |s: &str| {
-        s.replace("\r\n", "%0D%0A")
-            .replace(['\r', '\n'], "%0A")
-            .replace('"', "%22")
-    };
+    let name = |s: &str| lines(s).replace("\r\n", "%0D%0A").replace('"', "%22");
     let mut out = vec![];
     for (k, e) in f {
         out.extend_from_slice(
@@ -692,18 +721,21 @@ fn multipart(f: &[(String, Entry)]) -> (String, Vec<u8>) {
             .as_bytes(),
         );
         match e {
-            Entry::Text(t) => out.extend_from_slice(format!("\r\n\r\n{t}").as_bytes()),
-            Entry::File(b, kind, n) => {
-                let kind = if kind.is_empty() {
+            Entry::Text(t) => out.extend_from_slice(format!("\r\n\r\n{}", lines(t)).as_bytes()),
+            Entry::File(f) => {
+                let kind = if f.kind.is_empty() {
                     "application/octet-stream"
                 } else {
-                    kind
+                    &f.kind
                 };
                 out.extend_from_slice(
-                    format!("; filename=\"{}\"\r\nContent-Type: {kind}\r\n\r\n", name(n))
-                        .as_bytes(),
+                    format!(
+                        "; filename=\"{}\"\r\nContent-Type: {kind}\r\n\r\n",
+                        name(&f.name)
+                    )
+                    .as_bytes(),
                 );
-                out.extend_from_slice(b);
+                out.extend_from_slice(&f.data.0);
             }
         }
         out.extend_from_slice(b"\r\n");
@@ -1318,7 +1350,8 @@ pub fn classes(t: &mut Table) {
         new 0 {
             let form = c.opt_node_arg(0)?;
             let by = c.opt_node_arg(1)?;
-            let all = form.map(|f| c.s().entries(f, by)).unwrap_or_default().into_iter().map(|(k, v)| (k, Entry::Text(v))).collect();
+            let mut all = form.map(|f| c.s().entries(f, by)).unwrap_or_default();
+            if let Some(f) = form { all = ask_entries(c.cx, &c.w.clone(), f, all); }
             c.build("FormData", Data::Net(Net::Form(all)))?
         }
         fun "append" 2 { let (k, v) = (c.str(0)?, c.form_entry(1)?); want!(c, Net::Form(f) => f.push((k, v))); }
@@ -1362,9 +1395,13 @@ pub fn classes(t: &mut Table) {
         new 2 {
             let (bytes, _) = c.blob_parts()?;
             let kind = c.option_str(2, "type")?.unwrap_or_default().to_ascii_lowercase();
-            let name = c.arg(1);
+            let name = { let t = c.str(1)?; c.cx.string(&t) };
+            let when = c.option(2, "lastModified")?;
+            let when = if when.is_undefined() {
+                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_millis() as f64)
+            } else { c.cx.to_number(when)? };
             let o = c.build("File", Data::Net(Net::Blob { bytes, kind }))?;
-            if let Some(d) = c.cx.host_mut::<Obj>(o) { d.fields = vec![("name", name), ("lastModified", Value::ZERO)]; }
+            if let Some(d) = c.cx.host_mut::<Obj>(o) { d.fields = vec![("name", name.into()), ("lastModified", Value::number(when))]; }
             o
         }
         field "name", "lastModified";

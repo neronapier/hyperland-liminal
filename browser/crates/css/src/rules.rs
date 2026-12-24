@@ -349,6 +349,10 @@ pub(crate) fn attribute_key(name: &str) -> u32 {
 pub(crate) fn state_key(s: PseudoClass) -> u32 {
     hash(s.keyword()) ^ 0xa5a5_1e37
 }
+/// That of `:state(name)`.
+pub(crate) fn custom_key(name: u32) -> u32 {
+    name ^ 0x5a5a_c37d
+}
 /// The children of an element are others.
 pub(crate) const CHILDREN: u32 = 1;
 /// Whether an element is empty.
@@ -621,6 +625,7 @@ impl Index {
                     self.reach_of(&href(), path, targets, depth);
                 }
             }
+            Simple::Custom(_, h) => add(custom_key(*h), path),
             Simple::Lang(_) => {
                 add(LANGUAGE, path);
                 add(LANGUAGE, path.below());

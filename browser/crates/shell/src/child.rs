@@ -102,7 +102,7 @@ fn start(check: bool) -> Result<(), Box<dyn std::error::Error>> {
     let fonts = Fonts::system();
     // The same with the local time: `/etc/localtime` cannot be read later.
     lb_js::load_time_zone();
-    let walls = sandbox::close()?;
+    let walls = sandbox::close(sandbox::Kind::Page)?;
     if check {
         return report(&walls);
     }

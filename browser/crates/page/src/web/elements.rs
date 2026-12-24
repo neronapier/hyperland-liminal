@@ -1,7 +1,7 @@
 //! What each kind of element adds: links, forms, images, tables…
 use super::{
     change,
-    core::{Call, Js, Table, class, members},
+    core::{Call, Table, class, members},
     lists::Kind,
     node::{get_int, get_link, get_text, set_text},
 };
@@ -12,6 +12,7 @@ use crate::{
 };
 use lb_dom::{NodeId, utf16_to_byte};
 use lb_js::{JsResult, PropKey, Value};
+use lb_layout::dates;
 use lb_net::Url;
 
 impl Call<'_> {
@@ -60,15 +61,6 @@ impl Call<'_> {
             s.stale_paint = true;
         }
         Ok(())
-    }
-
-    fn validity(&mut self) -> JsResult<Option<&'static str>> {
-        let n = self.node()?;
-        let own = self.field("custom_validity")?;
-        if self.cx.truthy(own) {
-            return Ok(Some("customError"));
-        }
-        Ok(self.s().problem(n))
     }
 
     fn picture(&mut self) -> JsResult<Option<(f32, f32)>> {
@@ -170,38 +162,18 @@ macro_rules! control {
             text "name" = "name";
             flag "disabled" = "disabled", "required" = "required";
             get "form" { let n = $c.node()?; $c.s().doc.form_owner(n) }
-            get "willValidate" { true }
-            get "validationMessage" {
-                let own = $c.field("custom_validity")?;
-                if $c.cx.truthy(own) { $c.cx.to_rust_string(own)? } else { $c.validity()?.map(crate::forms::problem_text).unwrap_or_default().to_string() }
+            get "willValidate" { let n = $c.node()?; $c.s().is_validated(n) }
+            get "validationMessage" { let n = $c.node()?; $c.s().complaint(n) }
+            get "validity" { $c.node()?; let me = $c.me; $c.of_element("validity", "ValidityState", me)? }
+            fun "setCustomValidity" 1 {
+                let (n, v) = ($c.node()?, $c.str(0)?);
+                let mut s = $c.s();
+                s.said.entry(n).or_default().message = v;
+                s.stale_style = true;
             }
-            get "validity" {
-                let bad = $c.validity()?;
-                let o = $c.cx.new_object();
-                for k in ["valueMissing", "typeMismatch", "patternMismatch", "tooLong", "tooShort", "rangeUnderflow",
-                    "rangeOverflow", "stepMismatch", "badInput", "customError"] {
-                    $c.cx.set_str(o, k, bad == Some(k))?;
-                }
-                $c.cx.set_str(o, "valid", bad.is_none())?;
-                o
-            }
-            fun "setCustomValidity" 1 { let v = $c.str(0)?.js($c.cx, &$c.w.clone())?; $c.set_field("custom_validity", v)?; }
-            fun "checkValidity" 0 { check($c)? }
-            fun "reportValidity" 0 {
-                let ok = check($c)?;
-                let n = $c.node()?;
-                if !ok { $c.page().focus(Some(n), true); }
-                ok
-            }
-            get "labels" {
-                let n = $c.node()?;
-                let all: Vec<NodeId> = {
-                    let s = $c.s();
-                    let top = s.doc.tree_root(n);
-                    s.doc.subtree(top).filter(|l| tag(&s.doc, *l) == "label" && s.labelled(*l) == Some(n)).collect()
-                };
-                $c.list("NodeList", Kind::Fixed(all.into()))?
-            }
+            fun "checkValidity" 0 { let n = $c.node()?; $c.page().check(n, false) }
+            fun "reportValidity" 0 { let n = $c.node()?; $c.page().check(n, true) }
+            get "labels" { let n = $c.node()?; $c.labels(n)? }
         );
     };
 }
@@ -277,25 +249,6 @@ macro_rules! media {
     };
 }
 
-macro_rules! list_of_files {
-    ($s:ident $c:ident) => {
-        members!($s $c get "length" { 0 } fun "item" 1 { None::<bool> });
-    };
-}
-
-fn check(c: &mut Call) -> JsResult<bool> {
-    let n = c.node()?;
-    if c.validity()?.is_none() {
-        return Ok(true);
-    }
-    let e = Event {
-        bubbles: false,
-        ..Event::cancelable("invalid")
-    };
-    c.page().fire(Target::Node(n), e);
-    Ok(false)
-}
-
 fn kind_of(c: &mut Call) -> JsResult<String> {
     let n = c.node()?;
     Ok(input_type(&c.s().doc, n))
@@ -346,6 +299,8 @@ pub fn classes(t: &mut Table) {
             let (n, v) = (c.node()?, c.null_str(0)?.unwrap_or_default());
             if matches!(kind_of(c)?.as_str(), "checkbox" | "radio" | "hidden" | "submit" | "button" | "reset" | "image") {
                 change::set_attribute(c.cx, &c.w, n, "value", Some(&v))?;
+            } else if kind_of(c)? == "file" && !v.is_empty() {
+                return c.fail("InvalidStateError", "A script can only empty the files of a field");
             } else {
                 c.s().set_value(n, &v);
             }
@@ -357,11 +312,32 @@ pub fn classes(t: &mut Table) {
             if v { s.style_state.indeterminate.insert(n); } else { s.style_state.indeterminate.remove(&n); }
             s.stale_style = true;
         }
-        rw "valueAsNumber" { let n = c.node()?; let v = c.s().value_of(n).trim().parse::<f64>(); v.unwrap_or(f64::NAN) } {
-            let (n, v) = (c.node()?, c.str(0)?);
-            c.s().set_value(n, &v);
+        rw "valueAsNumber" { let n = c.node()?; c.s().number_of(n).unwrap_or(f64::NAN) } {
+            let (n, kind) = (c.node()?, kind_of(c)?);
+            let v = c.cx.to_number(c.arg(0))?;
+            if dates::steps(&kind).is_none() { return c.fail("InvalidStateError", "This field is not of numbers"); }
+            c.s().set_value(n, &dates::text(&kind, v));
         }
-        get "files" { if kind_of(c)? == "file" { Some(c.list("FileList", Kind::Fixed([].into()))?) } else { None } }
+        rw "valueAsDate" {
+            let (n, kind) = (c.node()?, kind_of(c)?);
+            let v = c.s().number_of(n).filter(|_| matches!(kind.as_str(), "date" | "month" | "week" | "time"));
+            match v {
+                None => Value::NULL,
+                Some(v) => {
+                    let v = if kind == "month" { dates::days_of(1970 + (v as i64).div_euclid(12), (v as i64).rem_euclid(12) + 1, 1) as f64 * dates::DAY } else { v };
+                    let g = c.cx.global();
+                    let date = c.cx.get_str(g, "Date")?;
+                    c.cx.construct(date, &[Value::number(v)])?
+                }
+            }
+        } {
+            let (n, kind, v) = (c.node()?, kind_of(c)?, c.arg(0));
+            if !matches!(kind.as_str(), "date" | "month" | "week" | "time") { return c.fail("InvalidStateError", "This field is not of dates"); }
+            let v = if v.is_nullish() { f64::NAN } else { c.cx.to_number(v)? };
+            let v = if kind == "month" && v.is_finite() { let (y, m, _) = dates::date_of((v / dates::DAY).floor() as i64); ((y - 1970) * 12 + m - 1) as f64 } else { v };
+            c.s().set_value(n, &dates::text(&kind, v));
+        }
+        rw "files" { let n = c.node()?; if kind_of(c)? == "file" { Some(c.files_of(n)?) } else { None } } { if kind_of(c)? == "file" { c.set_files()?; } }
         get "list" {
             let n = c.node()?;
             let s = c.s();
@@ -369,10 +345,9 @@ pub fn classes(t: &mut Table) {
         }
         fun "stepUp" 0 { step(c, 1.0)?; }
         fun "stepDown" 0 { step(c, -1.0)?; }
-        fun "showPicker" 0 { let n = c.node()?; c.page().focus(Some(n), false); }
+        fun "showPicker" 0 { show_picker(c)?; }
     } + control + writable);
-    class!(t, "FileList", "", |c| { exotic(super::lists::Items) }
-        + list_of_files);
+    super::transfer::classes(t);
     class!(t, "HTMLTextAreaElement", "HTMLElement", |c| {
         text "wrap" = "wrap";
         int "rows" = "rows" or 2, "cols" = "cols" or 20;
@@ -414,6 +389,7 @@ pub fn classes(t: &mut Table) {
             let o = crate::forms::options(&s.doc, n).into_iter().find(|o| s.option_value(*o) == v);
             s.select_option(n, o);
         }
+        fun "showPicker" 0 { show_picker(c)?; }
         fun "add" 1 { let (n, o, b) = (c.node()?, c.node_arg(0)?, super::core::node_of(c.cx, c.arg(1))); change::insert(c.cx, &c.w, n, o, b)?; }
         fun "item" 1 { let (n, i) = (c.node()?, c.index(0)?); crate::forms::options(&c.s().doc, n).get(i).copied() }
         fun "remove" 0 {
@@ -490,7 +466,7 @@ pub fn classes(t: &mut Table) {
         get "length" { let n = c.node()?; c.s().controls(n).len() }
         fun "submit" 0 { let n = c.node()?; c.page().send_form(n, None); }
         fun "requestSubmit" 0 { let (n, b) = (c.node()?, c.opt_node_arg(0)?); c.page().submit(n, b); }
-        fun "reset" 0 { let n = c.node()?; if c.page().fire(Target::Node(n), Event::cancelable("reset")) { c.s().reset_form(n); } }
+        fun "reset" 0 { let n = c.node()?; c.page().reset(n); }
         fun "checkValidity" 0 { let n = c.node()?; c.page().validate(n, false) }
         fun "reportValidity" 0 { let n = c.node()?; c.page().validate(n, true) }
     });
@@ -633,12 +609,36 @@ fn nth_gone(c: &mut Call, kind: Kind, i: i32) -> JsResult<()> {
 fn step(c: &mut Call, sign: f64) -> JsResult<()> {
     let n = c.node()?;
     let k = if c.a.is_empty() { 1.0 } else { c.real(0)? };
-    let by = get_text(c, "step")?.parse::<f64>().unwrap_or(1.0);
+    let kind = kind_of(c)?;
+    let limits = c.s().limits(n).filter(|l| l.step.is_some());
+    let Some(l) = limits else {
+        return c.fail("InvalidStateError", "This field does not have steps");
+    };
     let mut s = c.s();
-    let v = s.value_of(n).trim().parse::<f64>().unwrap_or(0.0) + sign * k * by;
-    // Tenths added many times leave crumbs behind.
-    let t = ((v * 1e9).round() / 1e9).to_string();
-    s.set_value(n, &t);
+    if let Some(v) = l.stepped(s.number_of(n), sign * k) {
+        s.set_value(n, &dates::text(&kind, v));
+    }
+    Ok(())
+}
+
+fn show_picker(c: &mut Call) -> JsResult<()> {
+    let n = c.node()?;
+    if c.s().is_off(n) {
+        return c.fail("InvalidStateError", "The control is disabled");
+    }
+    if !c.w.user_active() {
+        return c.fail(
+            "NotAllowedError",
+            "It can only be opened when the person does something",
+        );
+    }
+    let kind = kind_of(c)?;
+    c.page().focus(Some(n), false);
+    if kind == "file" {
+        c.page().ask_files(n);
+    } else {
+        c.page().open_popup(n);
+    }
     Ok(())
 }
 

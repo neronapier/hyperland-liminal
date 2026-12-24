@@ -30,6 +30,23 @@ const MEMORY: u64 = 1 << 30;
 /// The largest picture that is shared with the main process, that `MEMORY` does not count.
 pub const FRAME: u64 = 256 << 20;
 
+/// What the process is for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Page,
+    /// Only opens packed bodies: it has no files, not even fonts.
+    Unpack,
+}
+
+impl Kind {
+    fn memory(self) -> u64 {
+        match self {
+            Self::Page => MEMORY,
+            Self::Unpack => MEMORY / 2,
+        }
+    }
+}
+
 /// Which walls are up. Without the last two nothing is opened.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Walls {
@@ -38,7 +55,7 @@ pub struct Walls {
     pub calls: bool,
 }
 
-pub fn close() -> Result<Walls, Box<dyn Error>> {
+pub fn close(kind: Kind) -> Result<Walls, Box<dyn Error>> {
     let mut w = Walls::default();
     let limit = |r, n| {
         setrlimit(
@@ -50,9 +67,9 @@ pub fn close() -> Result<Walls, Box<dyn Error>> {
         )
     };
     limit(Resource::Core, 0)?;
-    limit(Resource::Data, MEMORY)?;
-    limit(Resource::Nofile, 64)?;
-    limit(Resource::Fsize, FRAME)?;
+    limit(Resource::Data, kind.memory())?;
+    limit(Resource::Nofile, if kind == Kind::Page { 64 } else { 128 })?;
+    limit(Resource::Fsize, if kind == Kind::Page { FRAME } else { 0 })?;
     rustix::process::set_dumpable_behavior(DumpableBehavior::NotDumpable)?;
     rustix::thread::set_no_new_privs(true)?;
     // Some systems do not let users make them: the other two walls are enough for the same.
@@ -68,14 +85,14 @@ pub fn close() -> Result<Walls, Box<dyn Error>> {
         // Without its own users, those of all the programs of the person would count.
         limit(Resource::Nproc, 512)?;
     }
-    w.files = files()?;
-    let program: BpfProgram = calls()?;
+    w.files = files(kind)?;
+    let program: BpfProgram = calls(kind)?;
     seccompiler::apply_filter(&program)?;
     w.calls = true;
     Ok(w)
 }
 
-fn files() -> Result<bool, Box<dyn Error>> {
+fn files(kind: Kind) -> Result<bool, Box<dyn Error>> {
     let abi = ABI::V6;
     let mut rules = Ruleset::default()
         .set_compatibility(CompatLevel::BestEffort)
@@ -83,7 +100,8 @@ fn files() -> Result<bool, Box<dyn Error>> {
         .handle_access(AccessNet::from_all(abi))?
         .scope(Scope::from_all(abi))?
         .create()?;
-    for f in READABLE {
+    let readable = if kind == Kind::Page { READABLE } else { &[] };
+    for f in readable {
         if let Ok(fd) = PathFd::new(f) {
             rules = rules.add_rule(PathBeneath::new(fd, AccessFs::from_read(abi)))?;
         }
@@ -91,7 +109,7 @@ fn files() -> Result<bool, Box<dyn Error>> {
     Ok(rules.restrict_self()?.ruleset != landlock::RulesetStatus::NotEnforced)
 }
 
-fn calls() -> Result<BpfProgram, Box<dyn Error>> {
+fn calls(kind: Kind) -> Result<BpfProgram, Box<dyn Error>> {
     use libc as l;
     let mut free = vec![
         // The socket and the shared memory it already has.
@@ -99,8 +117,6 @@ fn calls() -> Result<BpfProgram, Box<dyn Error>> {
         l::SYS_write,
         l::SYS_readv,
         l::SYS_writev,
-        l::SYS_pread64,
-        l::SYS_pwrite64,
         l::SYS_recvfrom,
         l::SYS_sendto,
         l::SYS_recvmsg,
@@ -108,15 +124,6 @@ fn calls() -> Result<BpfProgram, Box<dyn Error>> {
         l::SYS_shutdown,
         l::SYS_ppoll,
         l::SYS_close,
-        l::SYS_ftruncate,
-        l::SYS_lseek,
-        // The fonts. Landlock says which files.
-        l::SYS_openat,
-        l::SYS_fstat,
-        l::SYS_newfstatat,
-        l::SYS_statx,
-        l::SYS_getdents64,
-        l::SYS_readlinkat,
         // Memory, time and its own end.
         l::SYS_munmap,
         l::SYS_mremap,
@@ -142,13 +149,25 @@ fn calls() -> Result<BpfProgram, Box<dyn Error>> {
         l::SYS_rseq,
     ];
     #[cfg(target_arch = "x86_64")]
-    free.extend([
-        l::SYS_poll,
-        l::SYS_open,
-        l::SYS_stat,
-        l::SYS_lstat,
-        l::SYS_readlink,
-    ]);
+    free.push(l::SYS_poll);
+    if kind == Kind::Page {
+        free.extend([
+            // Where it draws.
+            l::SYS_pread64,
+            l::SYS_pwrite64,
+            l::SYS_ftruncate,
+            l::SYS_lseek,
+            // The fonts. Landlock says which files.
+            l::SYS_openat,
+            l::SYS_fstat,
+            l::SYS_newfstatat,
+            l::SYS_statx,
+            l::SYS_getdents64,
+            l::SYS_readlinkat,
+        ]);
+        #[cfg(target_arch = "x86_64")]
+        free.extend([l::SYS_open, l::SYS_stat, l::SYS_lstat, l::SYS_readlink]);
+    }
     let mut rules: BTreeMap<i64, Vec<SeccompRule>> =
         free.into_iter().map(|c| (c, vec![])).collect();
     let word = |arg, op, value: i32| {
@@ -243,7 +262,7 @@ mod tests {
     #[test]
     fn only_the_calls_and_arguments_it_needs() {
         use libc as l;
-        let p = calls().unwrap();
+        let p = calls(Kind::Page).unwrap();
         let own = u64::from(std::process::id());
         let (rw, private) = (
             (l::PROT_READ | l::PROT_WRITE) as u64,
@@ -307,6 +326,27 @@ mod tests {
             l::SYS_mount,
             l::SYS_unshare,
             l::SYS_clone3,
+        ] {
+            assert!(!allows(&p, c, [0; 6]), "{c}");
+        }
+    }
+
+    #[test]
+    fn what_unpacks_has_no_files() {
+        use libc as l;
+        let p = calls(Kind::Unpack).unwrap();
+        assert!(allows(&p, l::SYS_recvmsg, [0; 6]) && allows(&p, l::SYS_write, [0; 6]));
+        for c in [
+            l::SYS_openat,
+            l::SYS_open,
+            l::SYS_stat,
+            l::SYS_statx,
+            l::SYS_getdents64,
+            l::SYS_readlinkat,
+            l::SYS_pwrite64,
+            l::SYS_ftruncate,
+            l::SYS_socket,
+            l::SYS_execve,
         ] {
             assert!(!allows(&p, c, [0; 6]), "{c}");
         }

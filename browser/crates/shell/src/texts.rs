@@ -313,6 +313,13 @@ pub fn error(e: &Error) -> (&'static str, &'static str) {
             ),
             ("Es un fallo del sitio.", "It is a fault of the site."),
         ),
+        Error::Unpack => (
+            ("La página no se pudo leer", "The page could not be read"),
+            (
+                "Lo que se encarga de descomprimirla se cerró. Vuelve a intentarlo.",
+                "The part that unpacks it closed. Try again.",
+            ),
+        ),
         Error::TooBig => (
             ("La página es demasiado grande", "The page is too big"),
             (

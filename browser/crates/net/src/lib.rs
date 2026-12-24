@@ -11,7 +11,7 @@ pub mod cors;
 pub mod csp;
 pub mod data;
 pub mod date;
-mod decode;
+pub mod decode;
 mod duplex;
 pub mod fetch;
 mod h2;

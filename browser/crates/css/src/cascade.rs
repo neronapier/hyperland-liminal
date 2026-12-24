@@ -573,6 +573,10 @@ pub(crate) fn compute(blocks: &[Block], place: &Place, shared: &Shared) -> (Comp
         if dark != s.text.dark {
             Arc::make_mut(&mut s.text).dark = dark;
         }
+        // Without a color, the root has the one of its scheme: the rest inherit it.
+        if dark && place.parent.is_none() {
+            Arc::make_mut(&mut s.text).color = Color::text_of_dark();
+        }
     }
 
     // The font: here `em` is the one of the parent.

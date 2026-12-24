@@ -25,6 +25,7 @@ pub mod texts;
 pub mod theme;
 pub mod trim;
 pub mod ui;
+pub mod unpack;
 pub mod wayland;
 pub mod windows;
 
@@ -45,6 +46,7 @@ pub fn run(args: Vec<String>) -> ExitCode {
     match args.first().map(String::as_str) {
         Some(child::OPTION) => return child::run(false),
         Some(child::CHECK) => return child::run(true),
+        Some(unpack::OPTION) => return unpack::run(),
         _ => {}
     }
     let mut o = capture::Options::default();
@@ -95,6 +97,7 @@ pub fn run(args: Vec<String>) -> ExitCode {
     }
     let config = Config {
         language: texts::language().into(),
+        unpack: Some(unpack::Unpackers::new(process::program())),
         ..Config::default()
     };
     let Some(out) = out else {

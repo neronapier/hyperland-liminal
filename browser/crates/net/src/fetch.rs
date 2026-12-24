@@ -40,8 +40,12 @@ const TOTAL: Duration = Duration::from_secs(300);
 const MAX_LOADING: usize = 768 << 20;
 
 /// Only the browser: neither the system, nor the computer, nor its owner. Without `compatible`, that is how the robots
-/// of search engines introduce themselves: some sites give them a page without programs.
-pub const USER_AGENT: &str = concat!("Mozilla/5.0 LiminalBrowser/", env!("CARGO_PKG_VERSION"));
+/// of search engines introduce themselves: some sites give them a page without programs. With `Gecko`, because others
+/// (all the forums made with Discourse) take for a robot whoever does not name a known engine.
+pub const USER_AGENT: &str = concat!(
+    "Mozilla/5.0 (like Gecko) LiminalBrowser/",
+    env!("CARGO_PKG_VERSION")
+);
 
 #[derive(Default)]
 pub struct Config {
@@ -57,6 +61,8 @@ pub struct Config {
     pub addresses: HashMap<String, Vec<SocketAddr>>,
     /// Bytes that can be arriving at the same time, among all pages. 0: the usual ones.
     pub max_loading: usize,
+    /// Where packed bodies are opened. `None`, for the tests: here.
+    pub unpack: Option<Arc<dyn decode::Unpack>>,
 }
 
 pub struct Fetcher {
@@ -69,6 +75,7 @@ pub struct Fetcher {
     language: String,
     arriving: AtomicUsize,
     max_loading: usize,
+    unpack: Option<Arc<dyn decode::Unpack>>,
 }
 
 /// The room that what is arriving takes, until it is given to whoever asked.
@@ -335,6 +342,7 @@ impl Fetcher {
             hsts: Mutex::new(Hsts::load(&read("hsts"))),
             cache: Mutex::new(Cache::new(config.profile.as_ref().map(|p| p.join("cache")))),
             preflights: Mutex::default(),
+            unpack: config.unpack,
             profile: config.profile,
             arriving: AtomicUsize::new(0),
             max_loading: match config.max_loading {
@@ -1064,6 +1072,15 @@ impl Fetcher {
         Socket::new(protocol.unwrap_or_default(), c)
     }
 
+    fn unpacked(
+        &self,
+        headers: &Headers,
+        body: Box<dyn Read + Send>,
+        url: &Url,
+    ) -> Result<Box<dyn Read + Send>> {
+        decode::decoder(headers, body, self.unpack.clone(), &site::of(url))
+    }
+
     fn multiplexed(
         &self,
         c: &Arc<h2::Connection>,
@@ -1084,7 +1101,7 @@ impl Fetcher {
         Ok(Exchange {
             status,
             text: String::new(),
-            body: decode::decoder(&headers, Box::new(incoming))?,
+            body: self.unpacked(&headers, Box::new(incoming), url)?,
             headers,
             security: c.security.clone(),
         })
@@ -1197,7 +1214,7 @@ impl Fetcher {
             if wire.framing.is_done() {
                 let _ = wire.read(&mut [0]);
             }
-            let body = decode::decoder(&head.headers, Box::new(wire))?;
+            let body = self.unpacked(&head.headers, Box::new(wire), url)?;
             return Ok(Exchange {
                 status: head.status,
                 text: head.text,

@@ -129,6 +129,9 @@ struct Window {
     source: Option<WlDataSource>,
     /// What the input method has said and still has not been confirmed.
     written: String,
+    /// What it has for now, and what has been told of it.
+    half: String,
+    half_told: bool,
     writing: Option<PixelRect>,
     typing_here: bool,
 
@@ -316,6 +319,8 @@ impl Window {
             offer: None,
             source: None,
             written: String::new(),
+            half: String::new(),
+            half_told: false,
             writing: None,
             typing_here: false,
             memory: File::from(memfd_create(NAME, MemfdFlags::CLOEXEC)?),
@@ -908,10 +913,18 @@ dispatch! {
                 }
             }
             zwp_text_input_v3::Event::CommitString { text } => w.written = text.unwrap_or_default(),
+            zwp_text_input_v3::Event::PreeditString { text, .. } => w.half = text.unwrap_or_default(),
             zwp_text_input_v3::Event::Done { .. } => {
                 let text = std::mem::take(&mut w.written);
+                let half = std::mem::take(&mut w.half);
                 if !text.is_empty() {
-                    w.app.commit(&text);
+                    w.app.compose(&text, true);
+                    w.half_told = false;
+                    w.dirty = true;
+                }
+                if !half.is_empty() || w.half_told {
+                    w.app.compose(&half, false);
+                    w.half_told = !half.is_empty();
                     w.dirty = true;
                 }
             }

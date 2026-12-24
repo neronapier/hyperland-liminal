@@ -110,7 +110,11 @@ impl Page {
             self.caret_on = true;
         }
         let to = crate::frames::owner(&w, &message);
-        to.run(|r| r.receive(message));
+        to.run(|r| {
+            r.receive(message);
+            // Two keys can come together: the second one has to find the page already told of the first one.
+            r.tell_selection();
+        });
     }
 
     fn close(&mut self) {
@@ -181,6 +185,9 @@ impl Page {
             }
         }
         let s = w.state.borrow();
+        if !s.links_ready.is_empty() {
+            at(now);
+        }
         if s.sheets_loading() && s.born.elapsed() < PATIENCE {
             at(s.born + PATIENCE);
         }
@@ -194,8 +201,10 @@ impl Page {
             for (id, result) in ready {
                 r.arrived_reply(id, result);
             }
+            r.tell_links();
             r.advance();
             r.timers(now);
+            r.tell_selection();
             if let Some(u) = r.refresh_due() {
                 r.navigate(u, false, true);
             }
@@ -244,6 +253,7 @@ impl Page {
                 s.aim = Some(f);
             }
         }
+        s.show_caret();
         let d = s.paint();
         s.tell_caret();
         d
@@ -278,6 +288,7 @@ impl Run<'_> {
             };
             self.fire(Target::Node(t.node), Event::bubbling(t.event).with(detail));
         }
+        self.tell_animations();
     }
 
     fn receive(&mut self, message: ToPage) {
