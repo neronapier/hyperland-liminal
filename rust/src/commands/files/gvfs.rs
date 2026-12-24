@@ -1,6 +1,6 @@
 //! gvfs over D-Bus: what is mounted, mounting and taking out. It is the part of GNOME that turns servers and phones
 //! into folders, with a process for each one and nothing running as root.
-use crate::util::Res;
+use crate::util::{Res, processes};
 use std::{
     collections::HashMap,
     ffi::{OsStr, OsString},
@@ -96,8 +96,26 @@ impl Mount {
         }
     }
 
+    /// Who has files of it open, or is copying them. gvfs only knows of the programs that talk to it directly.
+    fn users(&self) -> Vec<i32> {
+        let inside = |pid: i32| {
+            let open = std::fs::read_dir(format!("/proc/{pid}/fd")).into_iter().flatten().flatten();
+            open.filter_map(|f| std::fs::read_link(f.path()).ok()).any(|p| p.starts_with(&self.path))
+        };
+        let path = self.path.to_string_lossy();
+        let named =
+            |argv: &[String]| argv.first().is_some_and(|a| a.ends_with("gio")) && argv.iter().any(|a| a.starts_with(&*path));
+        processes().into_iter().filter(|p| named(&p.2) || inside(p.0)).map(|p| p.0).collect()
+    }
+
     /// Takes it out. `Err(Busy)` if there are files open and `force` is not given.
     pub fn unmount(&self, force: bool) -> Result<(), Trouble> {
+        if !force {
+            let who = self.users();
+            if !who.is_empty() {
+                return Err(Trouble::Busy(who));
+            }
+        }
         let asked = Asked::default();
         let c = serve(Login { asked: asked.clone(), ..Default::default() }, Duration::from_secs(12))?;
         let own = c.unique_name().map(|n| n.to_string()).unwrap_or_default();

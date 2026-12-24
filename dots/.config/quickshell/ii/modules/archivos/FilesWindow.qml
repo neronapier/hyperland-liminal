@@ -412,7 +412,7 @@ ApplicationWindow {
     }
 
     function driveAction(what, drive, password) {
-        if (what === "connect") {
+        if (drive.connect) {
             root.connectDialog({});
             return;
         }

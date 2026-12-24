@@ -1,5 +1,6 @@
 pragma Singleton
 
+import qs
 import qs.modules.common
 import qs.modules.common.models
 import qs.modules.common.functions
@@ -423,7 +424,10 @@ Singleton {
                 name: Translation.tr("Show in folder"),
                 iconName: "folder_open",
                 iconType: LauncherSearchResult.IconType.Material,
-                execute: () => Quickshell.execDetached(["liminal", "files", "open", "--select", "--", file.u])
+                execute: () => {
+                    GlobalStates.overviewOpen = false;
+                    Quickshell.execDetached(["liminal", "files", "open", "--select", "--", file.u]);
+                }
             })]
         })));
 

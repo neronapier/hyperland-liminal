@@ -373,6 +373,9 @@ impl Engine {
             Ok(()) => Ok(Value::Null),
             Err(gvfs::Trouble::Busy(pids)) => {
                 let mut who: Vec<String> = processes().into_iter().filter(|p| pids.contains(&p.0)).map(|p| p.1).collect();
+                for own in who.iter_mut().filter(|n| ["liminal", "gio"].contains(&n.as_str())) {
+                    *own = "Archivos".into();
+                }
                 who.sort();
                 who.dedup();
                 Ok(json!({ "busy": who }))

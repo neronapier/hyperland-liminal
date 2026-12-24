@@ -10,7 +10,7 @@ use std::{
     ffi::OsStr,
     fs,
     io::Write,
-    net::UdpSocket,
+    net::{Ipv4Addr, UdpSocket},
     path::PathBuf,
     process::{Command, Stdio},
     time::{Duration, Instant},
@@ -230,7 +230,8 @@ pub fn connect(v: &Value) -> Res<Value> {
         id => find(id)?,
     };
     if !get("server").is_empty() && !get("user").is_empty() {
-        server = Server::read(&server.id(), server.kind, get("user"))?;
+        let who = Server::read(&server.id(), server.kind, get("user"))?;
+        (server.user, server.domain) = (who.user, who.domain);
     }
     if !get("share").is_empty() {
         server.share = get("share").into();
@@ -270,8 +271,20 @@ pub fn connect(v: &Value) -> Res<Value> {
         remote::clean(super::ops::remove_quietly);
     }
     let m = mounted().ok_or_else(|| format!("«{}» no responde", server.host))?;
+    settled(&m.path);
     remember(&server)?;
     Ok(json!({ "uri": uri::of(&m.path), "start": uri::of(&start(&m, &server)) }))
+}
+
+/// For a moment after coming back, the folder of gvfs still answers for the connection that is gone.
+fn settled(path: &PathBuf) {
+    let _flight = remote::enter([path]);
+    for _ in 0..50 {
+        match fs::metadata(path) {
+            Err(e) if e.raw_os_error() == Some(libc::EIO) => std::thread::sleep(Duration::from_millis(100)),
+            _ => return,
+        }
+    }
 }
 
 /// How the keyring knows the password of a server, which is also where gvfs looks for it.
@@ -604,7 +617,12 @@ fn windows() -> Vec<(String, String)> {
         let id = format!("{:08x}-0000-4000-8000-{:012x}", random(1 << 32), random(1 << 48));
         let text = PROBE.replace("%1", &id);
         for _ in 0..2 {
-            socket.send_to(text.as_bytes(), "239.255.255.250:3702")?;
+            // Through cable and through Wi-Fi: on its own it would only go through the one of the internet.
+            let sent: Vec<_> =
+                own_addresses().into_iter().filter(|a| send_through(&socket, *a, text.as_bytes()).is_ok()).collect();
+            if sent.is_empty() {
+                return Ok(());
+            }
             let end = Instant::now() + Duration::from_millis(1500);
             let mut buf = vec![0; 65536];
             while let Some(left) = end.checked_duration_since(Instant::now()).filter(|l| !l.is_zero()) {
@@ -618,15 +636,56 @@ fn windows() -> Vec<(String, String)> {
         Ok(())
     };
     if let Err(e) = ask() {
-        // Without a network there is nobody to ask.
-        if e.raw_os_error() != Some(libc::ENETUNREACH) {
-            eprintln!("liminal: equipos con Windows: {e}");
-        }
+        eprintln!("liminal: equipos con Windows: {e}");
     }
     std::thread::scope(|s| {
         let all: Vec<_> = found.iter().map(|(ip, at)| s.spawn(move || computer(ip, at).map(|n| (n, ip.clone())))).collect();
         all.into_iter().filter_map(|t| t.join().ok().flatten()).collect()
     })
+}
+
+fn send_through(socket: &UdpSocket, own: Ipv4Addr, text: &[u8]) -> std::io::Result<usize> {
+    use std::os::fd::AsRawFd;
+    let at = libc::in_addr { s_addr: u32::from(own).to_be() };
+    // SAFETY: the descriptor is open and the structure is given with its real size.
+    let r = unsafe {
+        libc::setsockopt(
+            socket.as_raw_fd(),
+            libc::IPPROTO_IP,
+            libc::IP_MULTICAST_IF,
+            (&raw const at).cast(),
+            size_of::<libc::in_addr>() as u32,
+        )
+    };
+    if r != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    socket.send_to(text, "239.255.255.250:3702")
+}
+
+/// The address of this computer in each network it is in.
+fn own_addresses() -> Vec<Ipv4Addr> {
+    let mut out = vec![];
+    let mut first: *mut libc::ifaddrs = std::ptr::null_mut();
+    // SAFETY: the list is only read between asking for it and giving it back, and each address is read as what its
+    // family says it is.
+    unsafe {
+        if libc::getifaddrs(&mut first) != 0 {
+            return out;
+        }
+        let mut at = first;
+        while let Some(one) = at.as_ref() {
+            let on = |flag: libc::c_int| one.ifa_flags & flag as u32 != 0;
+            let usable = on(libc::IFF_UP) && on(libc::IFF_MULTICAST) && !on(libc::IFF_LOOPBACK);
+            if usable && one.ifa_addr.as_ref().is_some_and(|a| a.sa_family == libc::AF_INET as u16) {
+                let address = one.ifa_addr.cast::<libc::sockaddr_in>().read_unaligned();
+                out.push(Ipv4Addr::from(u32::from_be(address.sin_addr.s_addr)));
+            }
+            at = one.ifa_next;
+        }
+        libc::freeifaddrs(first);
+    }
+    out
 }
 
 /// Several programs may listen on it at the same time.

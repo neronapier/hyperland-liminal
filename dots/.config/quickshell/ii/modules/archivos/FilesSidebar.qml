@@ -338,8 +338,7 @@ Item {
                 }
             }
             Place {
-                info: ({ uri: "", name: Translation.tr("Connect to a server…"), icon: "add_link" })
-                onClicked: root.driveAction("connect", null)
+                info: ({ uri: "", name: Translation.tr("Connect to a server…"), icon: "add_link", connect: true })
                 altAction: () => {}
             }
         }

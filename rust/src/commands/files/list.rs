@@ -112,6 +112,9 @@ pub fn short(p: &Path) -> String {
     let show = |p: &Path| p.components().map(|c| uri::shown(c.as_os_str())).collect::<Vec<_>>().join("/");
     if let Some(mount) = remote::mount_name(p) {
         let rest = p.strip_prefix(remote::base().join(&mount)).map(show).unwrap_or_default();
+        if remote::is_phone(p) {
+            return rest;
+        }
         return format!("{}/{rest}", remote::shown(&mount.to_string_lossy())).trim_end_matches('/').to_owned();
     }
     match p.strip_prefix(home()) {
