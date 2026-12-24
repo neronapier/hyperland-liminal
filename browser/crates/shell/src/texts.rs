@@ -80,6 +80,8 @@ texts! {
     OpenImage: "Abrir la imagen en una pestaña", "Open image in new tab";
     SaveImage: "Guardar la imagen", "Save image";
     CopyImage: "Copiar la dirección de la imagen", "Copy image address";
+    OpenPlayer: "Abrir en el reproductor", "Open in player";
+    CopyVideo: "Copiar la dirección del vídeo", "Copy video address";
     Undo: "Deshacer", "Undo";
     Redo: "Rehacer", "Redo";
     Cut: "Cortar", "Cut";

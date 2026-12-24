@@ -81,6 +81,8 @@ pub enum Effect {
     /// The window follows the mouse.
     Move,
     OpenFolder(PathBuf),
+    /// In the video player of the system.
+    Play(crate::player::Address),
     /// The dialog to choose files. What is chosen comes back in `Event::Picked`.
     Pick(u64, picker::Wanted),
     Quit,
@@ -1042,11 +1044,12 @@ impl App {
                 y,
                 link,
                 image,
+                media,
                 selection,
                 editable,
             } => {
                 if shown {
-                    self.page_menu((x, y), link, image, selection, editable);
+                    self.page_menu((x, y), [link, image, media], selection, editable);
                 }
             }
             ToShell::Found { current, total } => {

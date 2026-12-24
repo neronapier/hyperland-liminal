@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<title>Vídeos</title>
+<style>
+  body { margin: 0; font: 16px sans-serif }
+  video { display: block; width: 480px; height: 270px; background: #234 }
+  .claro { background: #f4f1ea }
+  .chico { width: 60px; height: 40px }
+  .tapado { position: relative; width: 480px }
+  .tapado div { position: absolute; inset: 0; background: #0005 }
+</style>
+<video id="directo" src="https://videos.invalid/pel%C3%ADcula.mp4?a=1&amp;b=--no" controls></video>
+<video class="claro"><source src="blob:nada"><source src="http://videos.invalid/otra.webm"></video>
+<video class="chico" src="https://videos.invalid/chico.mp4"></video>
+<div class="tapado"><video src="https://videos.invalid/tapado.mp4"></video><div></div></div>
+<video id="local" src="file:///etc/passwd"></video>

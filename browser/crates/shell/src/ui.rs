@@ -5,7 +5,7 @@ use crate::{
     downloads::Status,
     icons::Icon,
     line::Line,
-    pages,
+    pages, player,
     profile::short,
     texts::{self, T, t, with},
 };
@@ -88,6 +88,7 @@ pub enum Do {
     Search(String),
     Copy(String),
     Save(Url),
+    Play(player::Address),
     Page(Edit),
     PastePage,
     Line(Edit),
@@ -527,11 +528,14 @@ impl App {
         });
     }
 
+    pub fn has_menu(&self) -> bool {
+        matches!(self.ui.popup, Some(Popup::Menu { .. }))
+    }
+
     pub(crate) fn page_menu(
         &mut self,
         at: (f32, f32),
-        link: Option<Url>,
-        image: Option<Url>,
+        [link, image, media]: [Option<Url>; 3],
         selection: String,
         editable: bool,
     ) {
@@ -547,6 +551,13 @@ impl App {
             items.push(if first { open } else { open.apart() });
             items.push(item(t(T::CopyImage), "", Do::Copy(i.to_string())));
             items.push(item(t(T::SaveImage), "", Do::Save(i)));
+        }
+        if let Some(a) = media.as_ref().and_then(player::Address::new) {
+            let first = items.is_empty();
+            let copy = Do::Copy(a.text().into());
+            let open = item(t(T::OpenPlayer), "", Do::Play(a)).only_if(player::is_there());
+            items.push(if first { open } else { open.apart() });
+            items.push(item(t(T::CopyVideo), "", copy));
         }
         let some = !selection.trim().is_empty();
         if editable {
@@ -672,6 +683,7 @@ impl App {
             }
             Do::Copy(text) => self.effects.push(Effect::Clipboard(text)),
             Do::Save(u) => self.download(self.active, u, String::new()),
+            Do::Play(a) => self.effects.push(Effect::Play(a)),
             Do::Page(e) => self.tell_page(ToPage::Edit { edit: e }),
             Do::PastePage | Do::PasteLine => self.effects.push(Effect::Paste),
             Do::Line(e) => self.edit_line(e),

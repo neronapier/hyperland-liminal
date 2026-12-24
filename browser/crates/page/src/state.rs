@@ -312,6 +312,7 @@ pub struct State {
     /// The `#fragment` it was opened with: what loads on top moves it, and it has to go on being seen.
     pub aim: Option<String>,
     pub(crate) scrollers: Vec<NodeId>,
+    pub(crate) videos: Vec<NodeId>,
     told_caret: Option<lb_gfx::Rect>,
 }
 
@@ -417,6 +418,7 @@ impl State {
             restore: None,
             aim: None,
             scrollers: vec![],
+            videos: vec![],
             told_caret: None,
         };
         s.shown.base = Some(s.base.clone());
@@ -685,6 +687,9 @@ impl State {
             self.shown.base = Some(base.clone());
             self.base = base;
         }
+        self.videos = (nodes.iter().map(|n| n.1))
+            .filter(|n| tag(&self.doc, *n) == "video")
+            .collect();
         let marks = |l: &[Sheet]| l.iter().map(|s| (s.node, s.mark)).collect::<Vec<_>>();
         // Before those that stay are taken from the list.
         let before = marks(&self.sheets);
@@ -1422,6 +1427,7 @@ impl State {
                 });
             }
         }
+        self.draw_play_buttons(&mut list);
         self.draw_bars(&mut list);
         if let Some(o) = &self.overlay {
             list.items.extend(o.items.iter().cloned());

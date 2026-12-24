@@ -13,6 +13,7 @@ license=('GPL-3.0-or-later')
 depends=(fontconfig glibc libgcc tzdata xdg-utils)
 # llvm: junta lo que se aprende al entrenar. Ha de ser el mismo con el que se ha hecho rust; en Arch siempre lo es.
 makedepends=(llvm rust)
+optdepends=('mpv: open videos in a player')
 options=(!lto) # Cargo ya hace LTO; el de makepkg rompe el C de ring
 
 # Con --target, las opciones no llegan a los programas que solo sirven para compilar.

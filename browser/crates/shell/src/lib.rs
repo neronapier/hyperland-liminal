@@ -15,6 +15,7 @@ pub mod line;
 pub mod link;
 pub mod pages;
 pub mod picker;
+pub mod player;
 pub mod process;
 pub mod profile;
 pub mod sandbox;

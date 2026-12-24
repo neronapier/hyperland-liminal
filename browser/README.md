@@ -73,6 +73,7 @@ Qué protege todo esto, qué no y por qué no debe usarse aún con contraseñas:
 
 WebGL y WebGPU, audio y vídeo, `ServiceWorker` y `SharedWorker`, imágenes AVIF, tocar desde un programa el documento de un marco, extensiones, gestor de contraseñas e impresión.
 
+- Un `<video>` con archivo propio (`http` o `https`) lleva un botón que ofrece abrirlo en el reproductor del sistema, `mpv`. Los que monta un programa (`blob:`) y los que piden haber entrado en la web no se abren así.
 - Un `Worker` se ejecuta por turnos en el hilo de su página: no la acelera, y si tarda mucho la detiene. Hay ocho por documento como mucho.
 - Las animaciones y transiciones de las hojas y las de `element.animate()` se ven y avisan con sus sucesos. No se animan las propiedades propias (`--x`), y `composite` solo admite `replace`. Lo que cuelga de un elemento animado no hereda sus valores intermedios. Si dibujar la página cuesta mucho, van a menos fotogramas.
 - Al copiar solo sale el texto, sin su formato. Al escribir con formato no hay `designMode`, y los `Range` no se mueven solos cuando la página cambia. Lo que una web abre en otra pestaña con `blob:` (algunos PDF y vistas previas) no se ve; guardarlo sí funciona.

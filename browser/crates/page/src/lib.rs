@@ -11,6 +11,7 @@ pub mod frames;
 pub mod images;
 pub mod input;
 mod load;
+mod media;
 pub mod motion;
 pub mod page;
 mod parts;

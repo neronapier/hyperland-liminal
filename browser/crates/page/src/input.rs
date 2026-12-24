@@ -472,7 +472,7 @@ impl State {
         out
     }
 
-    fn cursor_for(&self, hit: Option<Hit>) -> Cursor {
+    fn cursor_for(&self, hit: Option<Hit>, at: Point) -> Cursor {
         let Some(h) = hit else { return Cursor::Default };
         let kind = self
             .engine
@@ -482,7 +482,7 @@ impl State {
             .unwrap_or_default();
         match kind {
             CursorKind::Auto => {
-                if self.link_of(h.element).is_some() {
+                if self.link_of(h.element).is_some() || self.on_play_button(h.element, at) {
                     Cursor::Pointer
                 } else if (h.text.is_some() && self.can_select(h.element))
                     || is_editable(&self.doc, h.element)
@@ -839,7 +839,7 @@ impl Run<'_> {
         let cursor = if p.selecting {
             Cursor::Text
         } else {
-            s.cursor_for(hit)
+            s.cursor_for(hit, p.at)
         };
         if cursor != p.cursor {
             p.cursor = cursor;
@@ -1030,6 +1030,10 @@ impl Run<'_> {
                 if !(selected && link) {
                     self.click(n, m);
                 }
+                // The page also gets its click, but it cannot press the button by itself.
+                if self.w.state.borrow().on_play_button(n, at) {
+                    self.menu(n, at);
+                }
             }
             1 => {
                 if self.fire(
@@ -1057,6 +1061,7 @@ impl Run<'_> {
             .link_of(n)
             .and_then(|l| s.resolve(attribute(&s.doc, l, "href")?));
         let image = s.shown.of_node.get(&n).and_then(|(k, _)| k.parse().ok());
+        let media = s.media_of(n);
         let editable = is_editable(&s.doc, n) || s.host_of(n).is_some();
         let selection = s.selected_text();
         let z = s.view.zoom;
@@ -1065,6 +1070,7 @@ impl Run<'_> {
             y: at.y * z,
             link,
             image,
+            media,
             selection,
             editable,
         });
