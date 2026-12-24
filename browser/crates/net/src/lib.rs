@@ -2,6 +2,8 @@
 //!
 //! `Fetcher` belongs to the main process: it is the only one that touches the network and the disk. Pages reach it
 //! with messages, and who they are (`Client`) is written down there, not told by them.
+#[cfg(test)]
+mod azar;
 pub mod cache;
 mod conn;
 pub mod cookies;

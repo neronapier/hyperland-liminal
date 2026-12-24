@@ -5,7 +5,7 @@ use crate::{
     downloads::{self, Download, Progress, Status},
     line::Line,
     pages,
-    process::{FromPage, Process},
+    process::{FromPage, Process, zones},
     profile::Profile,
     service::{Service, own_page},
     texts::{T, t, with},
@@ -29,6 +29,8 @@ const ZOOMS: [f32; 15] = [
     0.3, 0.5, 0.67, 0.8, 0.9, 1.0, 1.1, 1.2, 1.33, 1.5, 1.7, 2.0, 2.4, 3.0, 5.0,
 ];
 const MAX_ENTRIES: usize = 100;
+/// Bytes of what a page keeps in one of them.
+const MAX_STATE: usize = 2 << 20;
 /// Changes are written to the disk after this long without more.
 const SAVE: Duration = Duration::from_secs(3);
 
@@ -749,6 +751,9 @@ impl App {
                         return;
                     }
                     t.progress = 1.0;
+                    if !t.process.as_ref().is_none_or(Process::may_give_file) {
+                        return;
+                    }
                     // A tab that was opened only for this has nothing to show.
                     if t.entries.is_empty() && self.tabs.len() > 1 {
                         self.close_tab(i);
@@ -888,6 +893,9 @@ impl App {
                 state,
                 replace,
             } => {
+                if state.as_ref().is_some_and(|s| s.len() > MAX_STATE) {
+                    return;
+                }
                 // A page can only change its address inside its own origin.
                 let Some(now) = tab.url() else { return };
                 let same = url.origin() == now.origin() || url.equals_without_fragment(now);
@@ -916,6 +924,7 @@ impl App {
                 self.address_changed();
             }
             ToShell::Navigate {
+                document,
                 url,
                 method,
                 body,
@@ -924,7 +933,7 @@ impl App {
                 new_tab,
                 ..
             } => {
-                self.page_navigates(i, url, (method, body.0, kind), replace, new_tab);
+                self.page_navigates(i, document, url, (method, body.0, kind), replace, new_tab);
             }
             ToShell::Reload => {
                 let at = tab.at;
@@ -942,7 +951,7 @@ impl App {
             }
             ToShell::Paste => {
                 // Only right after the person asked for it: a page must not read the clipboard by itself.
-                if shown && tab.process.as_ref().is_some_and(Process::is_active) {
+                if shown && tab.process.as_mut().is_some_and(Process::may_paste) {
                     self.effects.push(Effect::Paste);
                 }
             }
@@ -964,7 +973,8 @@ impl App {
                 }
             }
             ToShell::Download { url, name } => {
-                if tab.process.as_ref().is_some_and(Process::is_active) {
+                let may = |p: &Process| p.is_active() && p.may_give_file();
+                if tab.process.as_ref().is_some_and(may) {
                     self.download(i, url, name);
                 }
             }
@@ -991,6 +1001,7 @@ impl App {
             return;
         }
         let before = (tab.pixels.width, tab.pixels.height);
+        let damage = &*zones(size, damage);
         if p.read_frame(size, damage, &mut tab.pixels).is_err() {
             // What it says of its own memory is not true.
             self.gone(i);
@@ -1011,6 +1022,9 @@ impl App {
                 height,
             });
             self.page_damage.extend(all);
+            if self.page_damage.len() > 4096 {
+                self.damage_page();
+            }
         }
     }
 
@@ -1035,6 +1049,7 @@ impl App {
     fn page_navigates(
         &mut self,
         i: usize,
+        document: u64,
         url: Url,
         (method, body, kind): (String, Arc<Vec<u8>>, String),
         replace: bool,
@@ -1043,7 +1058,10 @@ impl App {
         let tab = &self.tabs[i];
         let Some(p) = &tab.process else { return };
         let (own, active) = (tab.site == "liminal:", p.is_active());
-        let client = p.desk.client().cloned();
+        // A frame does not speak for the page it is in.
+        let Some(client) = p.desk.client_of(document) else {
+            return;
+        };
         let from_file = tab.site.starts_with("file:");
         match url.scheme() {
             "http" | "https" => {}
@@ -1062,10 +1080,11 @@ impl App {
             r.headers.set("content-type", kind);
         }
         // From one of ours it is as if the person had written it.
-        r.client = client.filter(|_| !own).map(Arc::new);
+        r.client = (!own).then(|| Arc::new(client));
         if new_tab {
             // Without having touched the page, it is an advertisement.
-            if active {
+            let process = self.tabs[i].process.as_mut();
+            if process.is_some_and(Process::may_open_tab) {
                 let n = self.new_tab(Some(r.url.clone()), !self.ui.ctrl);
                 if let Some(l) = self.tabs[n].load.take() {
                     l.cancel.cancel();
@@ -1138,7 +1157,7 @@ impl App {
             Question::Alert { text } => (text, None, DialogFor::Alert),
             Question::Confirm { text } => (text, None, DialogFor::Confirm),
             Question::Prompt { text, value } => {
-                let mut l = Line::new(&value);
+                let mut l = Line::new(&cut(value));
                 l.select_all();
                 (text, Some(l), DialogFor::Prompt)
             }

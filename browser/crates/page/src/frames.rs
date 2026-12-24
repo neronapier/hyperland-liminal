@@ -79,6 +79,7 @@ impl Host for Inside {
                 ..
             } => self.up.send(message),
             ToShell::Navigate {
+                document,
                 url,
                 method,
                 body,
@@ -97,6 +98,7 @@ impl Host for Inside {
                     method,
                     body,
                     headers,
+                    by: Some(document),
                     ..p.state.borrow().request(url, Destination::Frame, None)
                 };
                 p.frames.wanted.borrow_mut().push((self.node, f));
@@ -175,6 +177,7 @@ impl World {
         }
         let go = |w: &World| {
             w.state.borrow().host.send(ToShell::Navigate {
+                document: self.state.borrow().id,
                 url: url.clone(),
                 method: method.into(),
                 body: body.clone(),
@@ -445,7 +448,9 @@ impl World {
                 c.shown.base = Some(b.clone());
                 c.base = b;
             }
-            c.apart = apart || s.apart && base_is_ours;
+            c.apart |= apart || s.apart && base_is_ours;
+            let scripts = c.scripting;
+            let tied = tied || !c.policies.sandbox_allows("allow-top-navigation");
             (c, scripts, tied)
         };
         let w = World::inside(state, Rc::downgrade(self), n);

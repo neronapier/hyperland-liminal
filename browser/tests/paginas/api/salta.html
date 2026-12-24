@@ -1,0 +1,5 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Se va</title><script>
+const {url, datos} = JSON.parse(decodeURIComponent(location.search.slice(1)));
+if (datos) { const f = document.createElement('form'); f.method = 'post'; f.action = url; document.documentElement.append(f); f.submit(); }
+else location.href = url;
+</script></html>
