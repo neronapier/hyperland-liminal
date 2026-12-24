@@ -235,7 +235,7 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         name: "root-secure",
-        args: "<seal|prepare|enroll|off> [archivo...]",
+        args: "<seal|prepare|enroll|again|off> [archivo...]",
         about: "Firma el arranque con las claves de este equipo (lo hacen pacman, mkinitcpio y liminal-admin)",
         run: |a| secure::command(&a.rest[0], &a.rest[1..]),
         ..Command::BASE

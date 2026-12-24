@@ -49,5 +49,17 @@ RowLayout {
             wrapMode: Text.Wrap
             verticalAlignment: Text.AlignTop
         }
+        Check {
+            Layout.fillWidth: true
+            visible: Setup.info?.canSign ?? false
+            text: Translation.tr("Turn on Secure Boot with keys of this computer")
+            detail: Translation.tr("Liminal OS is signed and its keys are saved in the board, next to those of Microsoft. From then on, this computer does not start what someone has changed.")
+            checked: Setup.secure
+            onToggled: Setup.secure = checked
+        }
+        Hint {
+            Layout.fillWidth: true
+            text: Setup.info?.secureBoot === "off" ? Translation.tr("Secure Boot is off, and Liminal OS starts like that. To install with it, choose «Setup Mode» in the settings of the board and start the USB again. You can also do it later, in Settings › Firmware.") : ""
+        }
     }
 }

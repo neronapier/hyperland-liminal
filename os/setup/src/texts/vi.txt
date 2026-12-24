@@ -28,7 +28,6 @@ The next time it starts, Windows will check its disk. This is normal. = Lần kh
 Only the system is encrypted. Not encrypted: %1. = Chỉ hệ thống được mã hóa. Không mã hóa: %1.
 At the end you will see a recovery key for the disk. Without it or the password, your files cannot be recovered. = Khi xong bạn sẽ thấy khóa khôi phục của ổ đĩa. Không có khóa này hoặc mật khẩu thì không thể khôi phục tệp của bạn.
 With %1 no copies of the system are kept: if an update goes wrong, there is no going back. With Btrfs, there is. = Với %1 không có bản sao hệ thống nào được giữ: nếu cập nhật gặp lỗi thì không quay lại được. Với Btrfs thì được.
-This computer has Secure Boot turned on, which only lets signed systems start, and Liminal OS is not signed. Turn it off in the UEFI settings of the computer before starting the installed system. If you have a Windows with BitLocker, save its recovery key first, because it may ask for it. = Máy tính này đang bật Secure Boot, chỉ cho phép khởi động hệ thống được ký, mà Liminal OS không được ký. Hãy tắt nó trong cài đặt UEFI của máy trước khi khởi động hệ thống đã cài. Nếu bạn có Windows dùng BitLocker, hãy lưu khóa khôi phục trước, vì có thể sẽ được hỏi.
 There is no internet connection: the additional programs will not be installed. = Không có kết nối Internet: các chương trình bổ sung sẽ không được cài.
 The computer is running on battery: plug it in. = Máy đang chạy bằng pin: hãy cắm điện.
 it is read-only = chỉ đọc được
