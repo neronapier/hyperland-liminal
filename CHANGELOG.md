@@ -210,6 +210,8 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - **Comprobar este equipo:** página nueva en Configuración, también desde la bienvenida, que mira tarjetas gráficas, red, sonido, cámara, disco y lo demás, prueba a suspender dos veces y a hibernar, y pregunta lo que solo puede ver una persona. Se puede parar y sigue tras un reinicio.
 - El resultado de esa comprobación se lee antes de guardarlo, no lleva datos personales y no se envía a ningún sitio.
 - El informe de errores oculta también los números de serie de discos NVMe y los nombres de carpetas personales que aparecen en los servicios.
+- Una ventana que se abre con la pantalla bloqueada aparece al desbloquear, en el espacio de trabajo que se veía. Antes se quedaba en uno oculto. Con varias pantallas, se vuelve a la que estaba en uso.
+- Suspender y luego hibernar: si el reloj del equipo lo despierta un instante antes de tiempo, hiberna igualmente en vez de quedarse encendido.
 
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 
