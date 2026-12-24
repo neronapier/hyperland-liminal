@@ -121,6 +121,7 @@ La placa dice «Access Denied», «Security Violation» o «Invalid signature»,
 Otros casos:
 
 - **«Blake2b hash … does not match»** (Limine) o **«bad signature»** (GRUB): un núcleo o su imagen ha cambiado sin firmarse. Desactivar Secure Boot no basta, porque lo comprueba el propio menú. Elige «Volver a una copia anterior» u otro núcleo, y pulsa «Firmar otra vez». Desde una copia, vuelve a ella en Programas. Si no has sido tú, puede que alguien haya tenido el equipo.
+- **No arranca ninguna entrada del menú**: desactiva Secure Boot, arranca con el USB de instalación y [vuelve a firmar desde él](#firmar-desde-el-usb).
 - **No hay imagen al encender** después de guardar las claves: restablece los ajustes de la placa, con su opción de fábrica o quitándole la pila, y deja Secure Boot desactivado.
 - **La placa no guarda las claves**: tiene que estar en modo de configuración («Setup Mode»). Algunas piden además una contraseña de administrador o elegir «Custom» en lugar de «Standard».
 - **Actualizar la placa borra las claves** en algunos modelos: desactiva Secure Boot, repite los pasos de la página y actívalo.
@@ -131,6 +132,19 @@ Desde una terminal:
 ```bash
 bootctl status                 # «Secure Boot: enabled (user)»
 liminal system secure-boot     # lo que sabe Liminal OS
+```
+
+### Firmar desde el USB
+
+Mira con `lsblk -f` cuál es la partición de arranque (`vfat`) y cuál la del sistema (`btrfs`), y cambia los nombres del ejemplo:
+
+```bash
+sudo cryptsetup open /dev/nvme0n1p2 raiz          # solo si el disco está cifrado; después usa /dev/mapper/raiz
+sudo mount -o subvol=@ /dev/nvme0n1p2 /mnt
+sudo mount /dev/nvme0n1p1 /mnt/boot
+sudo arch-chroot /mnt mkinitcpio -P               # rehace las imágenes de inicio y las firma
+sudo arch-chroot /mnt liminal root-secure seal
+sudo umount -R /mnt
 ```
 
 ## Recuperar la configuración anterior

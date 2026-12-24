@@ -420,7 +420,9 @@ impl Chain {
                 eprintln!("{e}");
                 continue;
             }
-            let shown = format!("title {}\nsort-key {}\nefi /EFI/liminal/{id}.efi\n", get("title"), get("sort-key"));
+            // The note tells the installer whose this partition is.
+            let (title, sort) = (get("title"), get("sort-key"));
+            let shown = format!("title {title}\nsort-key {sort}\nefi /EFI/liminal/{id}.efi\n# {options}\n");
             let file = Path::new(ENTRIES).join(format!("{id}.conf"));
             if !fs::read_to_string(&file).is_ok_and(|old| old == shown) {
                 menu::put(&file, &shown)?;
@@ -1301,9 +1303,16 @@ pub fn command(what: &str, made: &[String]) -> Res<i32> {
     fs::create_dir_all("/run/liminal").map_err(|e| fail(Path::new("/run/liminal"), e))?;
     kernel::private_mounts()?;
     if what == "seal" {
-        // Where the new system is made, or a folder that someone repairs from outside.
-        if !active() || !kernel::here() {
+        // From a copy of the system, the files of `/usr` are not the ones that will start. Whoever has entered from a USB to
+        // repair this one does need it signed.
+        if !active() || copies::elsewhere().is_some() {
             return Ok(0);
+        }
+        if let Some(c) = Chain::open()?
+            && !c.app().is_file()
+        {
+            let hint = say("falta. ¿Está montada la partición de arranque?", "it is missing. Is the boot partition mounted?");
+            return Err(format!("{}: {hint}", c.word("app")));
         }
         vouch(made)?;
         // Whoever is changing the menus calls it at the end.

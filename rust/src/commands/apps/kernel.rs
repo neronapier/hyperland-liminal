@@ -94,10 +94,6 @@ fn on_previous() -> bool {
 
 /// The boot menus are the ones of this computer, and what is running is its usual system: not the USB, nor a folder that someone
 /// has entered to repair it from outside, nor a copy of the system.
-pub fn here() -> bool {
-    ours()
-}
-
 fn ours() -> bool {
     let id = |p: &str| fs::metadata(p).map(|m| (m.dev(), m.ino())).ok();
     let inside = id("/proc/1/root/").is_some_and(|r| Some(r) != id("/"));

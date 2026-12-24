@@ -102,7 +102,7 @@ Cómo queda cubierto cada archivo:
 
 - **Limine**: el menú lleva la suma de cada núcleo e imagen; la suma del menú va dentro de Limine, que es lo firmado. Con Secure Boot, Limine no arranca sin ella y no deja editar el menú.
 - **systemd-boot**: núcleo, imagen y opciones van juntos en un solo archivo firmado por entrada. Ocupan el doble en la partición de arranque; si no caben todas, las copias más antiguas no salen en el menú, pero se puede volver a ellas desde Programas.
-- **GRUB**: el menú, el tema y los módulos van dentro del archivo firmado, y cada núcleo e imagen llevan al lado una firma que GRUB comprueba. El menú no se puede editar. Windows no se abre desde él: usa el menú de arranque de la placa.
+- **GRUB**: el menú, el tema y los módulos van dentro del archivo firmado, y núcleo, imagen y opciones van juntos en otro, firmado para la placa y con una firma al lado para GRUB. También ocupan el doble. El menú no se puede editar. Windows no se abre desde él: usa el menú de arranque de la placa.
 
 Los módulos que se compilan en tu equipo, como los de NVIDIA, no necesitan firma: el núcleo de Arch no la exige aunque Secure Boot esté activado. Por lo mismo, hibernar sigue funcionando.
 
