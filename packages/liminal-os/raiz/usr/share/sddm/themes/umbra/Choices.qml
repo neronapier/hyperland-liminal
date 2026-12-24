@@ -8,6 +8,7 @@ Popup {
     property var items: []
     property int current: 0
     signal chosen(int index)
+    signal reached(int index)
     y: -height - 18
     x: parent ? Math.round((parent.width - width) / 2) : 0
     width: Math.max(220, Math.min(340, measure.width + 76))
@@ -19,6 +20,7 @@ Popup {
         list.currentIndex = current;
         list.positionViewAtIndex(current, ListView.Contain);
     }
+    onOpened: reached(list.currentIndex)
     enter: Transition {
         NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 140; easing.type: Easing.OutCubic }
     }
@@ -33,10 +35,13 @@ Popup {
     }
     contentItem: ListView {
         id: list
+        LayoutMirroring.enabled: root.theme.rightToLeft // A popup does not get it from the window
+        LayoutMirroring.childrenInherit: true
         clip: true
         focus: true
         model: root.items
         keyNavigationWraps: true
+        onCurrentIndexChanged: if (root.opened) root.reached(currentIndex)
         boundsBehavior: Flickable.StopAtBounds
         Keys.onReturnPressed: root.pick(currentIndex)
         Keys.onEnterPressed: root.pick(currentIndex)

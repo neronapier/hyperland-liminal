@@ -5,6 +5,7 @@ import Qt.labs.folderlistmodel
 // everybody can read. Without them, those of the default wallpaper.
 QtObject {
     id: root
+    property bool rightToLeft: false
     property string user
     property url fallback
     property url background: fallback

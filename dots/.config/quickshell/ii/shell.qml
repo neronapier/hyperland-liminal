@@ -27,6 +27,7 @@ ShellRoot {
         Directories.clean()
         MaterialThemeLoader.reapplyTheme()
         Hyprsunset.load()
+        Idle.load()
         FirstRunExperience.load()
         ConflictKiller.load()
         Cliphist.refresh()
@@ -36,6 +37,8 @@ ShellRoot {
         NvidiaCard.load()
     }
 
+    // One that was running goes on, and warns, although the panel that shows it has not been opened yet
+    readonly property bool pomodoro: Persistent.ready && Persistent.states.timer.pomodoro.running && TimerService.pomodoroRunning
 
     // Panel families. A Loader reads its file when it is created: with the components written here, both would be read at the start.
     property list<string> families: ["ii", "waffle"]

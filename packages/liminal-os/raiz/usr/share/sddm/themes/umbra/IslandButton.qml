@@ -12,7 +12,10 @@ Button {
     readonly property color ink: main ? theme.primaryInk : active ? theme.selectedInk : theme.subtext
     Layout.fillHeight: true
     implicitWidth: text.length > 0 ? row.implicitWidth + 24 : 40
-    Accessible.name: tip
+    // What the screen reader says of it
+    readonly property string spoken: label ? `${tip}: ${label}` : tip
+    property string label
+    Accessible.name: spoken
     Keys.onReturnPressed: clicked()
     Keys.onEnterPressed: clicked()
     scale: down ? 0.96 : 1

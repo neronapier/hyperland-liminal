@@ -1144,7 +1144,7 @@
   "Voice, speed and what it reads": "语音、语速和朗读内容",
   "Adjust": "调整",
   "Installing… %1 %": "正在安装… %1 %",
-  "Orca says what has the focus and what is written. It is not included: about 30 MB are downloaded.": "Orca 会读出当前焦点所在的项目和你输入的内容。系统未自带：需要下载约 30 MB。",
+  "Orca says what has the focus and what is written. It is not included: about 16 MB are downloaded.": "Orca 会读出当前焦点所在的项目和你输入的内容。系统未自带：需要下载约 16 MB。",
   "Sticky keys": "粘滞键",
   "Shift, Ctrl and Alt wait for the next key, without holding them. Twice in a row, they stay until pressed again.": "Shift、Ctrl 和 Alt 会等待下一个按键，无需按住。连按两次后会保持生效，直到你再次按下。",
   "Left panel": "左侧边栏",

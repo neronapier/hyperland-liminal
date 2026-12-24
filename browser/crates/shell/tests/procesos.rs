@@ -24,6 +24,32 @@ fn start() -> (Process, Receiver<FromPage>) {
     (p.unwrap(), rx)
 }
 
+/// A file that whoever launched the browser left open does not get to any closed process. The other end of a pipe says when
+/// nobody has it any more, while the process goes on.
+#[test]
+fn closed_processes_are_born_with_nothing_open() {
+    use std::io::Read;
+    for option in [child::OPTION, lb_shell::unpack::OPTION] {
+        let (mut reader, writer) = std::io::pipe().unwrap();
+        rustix::io::fcntl_setfd(&writer, rustix::io::FdFlags::empty()).unwrap();
+        let mut c = Command::new(PROGRAM)
+            .arg(option)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        drop(writer);
+        let (tx, rx) = channel();
+        std::thread::spawn(move || tx.send(reader.read(&mut [0; 1]).unwrap()));
+        let end = rx.recv_timeout(Duration::from_secs(5));
+        let alive = c.try_wait().unwrap().is_none();
+        let _ = c.kill();
+        let _ = c.wait();
+        assert_eq!(end, Ok(0), "{option}: lo tiene");
+        assert!(alive, "{option}");
+    }
+}
+
 fn until<T>(rx: &Receiver<FromPage>, mut f: impl FnMut(ToShell) -> Option<T>) -> T {
     loop {
         match rx

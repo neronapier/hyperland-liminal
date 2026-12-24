@@ -3,6 +3,7 @@ import QtQuick
 QtObject {
     readonly property string name: Qt.locale().name
     readonly property var words: all[name] ?? all[name.split("_")[0]] ?? all[({ pt: "pt_BR", zh: "zh_CN" })[name.split("_")[0]]] ?? all.en
+    readonly property bool rightToLeft: words !== all.en && Qt.locale().textDirection === Qt.RightToLeft
 
     readonly property string password: words[0]
     readonly property string wrong: words[1]
@@ -15,6 +16,17 @@ QtObject {
     readonly property string suspend: words[8]
     readonly property string reboot: words[9]
     readonly property string poweroff: words[10]
+    // Only the screen reader says them, except the first and the last one
+    readonly property string reader: words[11] ?? all.en[11]
+    readonly property string readerOn: words[12] ?? all.en[12]
+    readonly property string readerOff: words[13] ?? all.en[13]
+    readonly property string field: words[14] ?? all.en[14]
+    readonly property string cleared: words[15] ?? all.en[15]
+    readonly property string button: words[16] ?? all.en[16]
+    readonly property string option: words[17] ?? all.en[17]
+    readonly property string chosen: words[18] ?? all.en[18]
+    readonly property string help: words[19] ?? all.en[19]
+    readonly property string mute: words[20] ?? all.en[20]
 
     readonly property string dateFormat: ({
         en: "dddd, MMMM d", es: "dddd, d 'de' MMMM", pt: "dddd, d 'de' MMMM", de: "dddd, d. MMMM", he: "dddd, d 'ב'MMMM",
@@ -23,8 +35,12 @@ QtObject {
 
     // In the order of the properties
     readonly property var all: ({
-        en: ["Password", "Incorrect password", "Caps Lock is on", "Checking…", "Log in", "Switch user", "Keyboard layout", "Desktop session", "Suspend", "Restart", "Shut down"],
-        es: ["Contraseña", "Contraseña incorrecta", "Bloq Mayús está activado", "Comprobando…", "Iniciar sesión", "Cambiar de usuario", "Distribución del teclado", "Escritorio", "Suspender", "Reiniciar", "Apagar"],
+        en: ["Password", "Incorrect password", "Caps Lock is on", "Checking…", "Log in", "Switch user", "Keyboard layout", "Desktop session", "Suspend", "Restart", "Shut down",
+            "Screen reader", "Screen reader on", "Screen reader off", "%1, password field", "Password cleared", "%1, button", "%1, %2 of %3", "%1, selected",
+            "Type the password and press Enter. The Tab key goes through the buttons", "The voice does not start"],
+        es: ["Contraseña", "Contraseña incorrecta", "Bloq Mayús está activado", "Comprobando…", "Iniciar sesión", "Cambiar de usuario", "Distribución del teclado", "Escritorio", "Suspender", "Reiniciar", "Apagar",
+            "Lector de pantalla", "Lector de pantalla encendido", "Lector de pantalla apagado", "%1, campo de contraseña", "Contraseña borrada", "%1, botón", "%1, %2 de %3", "%1, elegido",
+            "Escribe la contraseña y pulsa Intro. Con el tabulador se recorren los botones", "La voz no arranca"],
         de: ["Passwort", "Falsches Passwort", "Feststelltaste ist aktiv", "Wird geprüft…", "Anmelden", "Benutzer wechseln", "Tastaturbelegung", "Desktop-Sitzung", "Bereitschaft", "Neu starten", "Herunterfahren"],
         fr: ["Mot de passe", "Mot de passe incorrect", "Verr. Maj est activé", "Vérification…", "Se connecter", "Changer d'utilisateur", "Disposition du clavier", "Session de bureau", "Mettre en veille", "Redémarrer", "Éteindre"],
         he: ["סיסמה", "סיסמה שגויה", "‏Caps Lock פעיל", "בודק…", "כניסה", "החלף משתמש", "פריסת מקלדת", "סביבת שולחן עבודה", "שינה", "הפעל מחדש", "כבה"],

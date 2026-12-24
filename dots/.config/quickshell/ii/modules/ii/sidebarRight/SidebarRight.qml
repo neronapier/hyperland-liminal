@@ -50,7 +50,10 @@ Scope {
 
         Loader {
             id: sidebarContentLoader
-            active: GlobalStates.sidebarRightOpen || Config?.options.sidebar.keepRightSidebarLoaded
+            // Once it has been opened, it stays
+            property bool used: false
+            active: GlobalStates.sidebarRightOpen || (used && Config.options.sidebar.keepRightSidebarLoaded)
+            onLoaded: used = true
             anchors {
                 fill: parent
                 margins: Appearance.sizes.hyprlandGapsOut

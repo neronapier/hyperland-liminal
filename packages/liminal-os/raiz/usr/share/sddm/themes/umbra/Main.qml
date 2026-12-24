@@ -7,6 +7,8 @@ FocusScope {
     width: 1600
     height: 900
     focus: true
+    LayoutMirroring.enabled: words.rightToLeft
+    LayoutMirroring.childrenInherit: true
 
     property int user: 0
     property int session: 0
@@ -21,6 +23,7 @@ FocusScope {
 
     Theme {
         id: look
+        rightToLeft: words.rightToLeft
         user: root.users[root.user]?.login ?? ""
         fallback: Qt.resolvedUrl(config.background || "fondo.jpg")
     }
@@ -76,7 +79,9 @@ FocusScope {
             else look.read("/etc/X11/xorg.conf.d/00-keyboard.conf", x11 => offerLayouts(x11.match(/"XkbLayout"\s+"([a-z,]+)"/i)?.[1] ?? "us"));
         });
         password.forceActiveFocus();
+        look.read("/var/lib/sddm/liminal-reader", text => { if (text === "on" && primaryScreen) remembered.start(); });
     }
+    Timer { id: remembered; interval: 500; onTriggered: root.reading = true } // Once the screen is painted: starting the voice stops it
 
     function offerLayouts(installed) {
         const own = installed.split(",");
@@ -86,8 +91,73 @@ FocusScope {
         setLayout(0);
     }
 
+    // The screen reader. It says what has the focus and what happens, never what is typed. The choice is kept for the next
+    // time in the folder of SDDM: whoever needs it cannot look for the button every day.
+    readonly property string readerFile: "file:///var/lib/sddm/liminal-reader"
+    property bool reading: false
+    property bool mute: false
+    property string news: "" // Goes before whatever is said next
+    function say(text) {
+        if (reading && voice.item) voice.item.say(news ? `${news}. ${text}` : text);
+        news = "";
+    }
+    function sayFocus() {
+        const item = root.Window.window?.activeFocusItem;
+        if (item === password) say(`${users[user]?.name ?? ""}. ${words.field.arg(words.password)}`);
+        else if (item?.spoken) say(words.button.arg(item.spoken));
+    }
+    function sayItem(items, i) {
+        if (items[i]) say(words.option.arg(items[i].name).arg(i + 1).arg(items.length));
+    }
+    function setReader(on) {
+        if (!primaryScreen) return;
+        password.forceActiveFocus();
+        mute = false;
+        if (!on) {
+            news = "";
+            say(words.readerOff);
+        }
+        reading = on;
+        const r = new XMLHttpRequest();
+        r.open("PUT", readerFile);
+        r.send(on ? "on" : "off");
+    }
+    function greet() {
+        news = words.readerOn;
+        say(`${users[user]?.name ?? ""}. ${words.field.arg(words.password)}. ${words.layout}: ${layouts[layout]?.name ?? ""}. ${words.help}`);
+    }
+    Loader {
+        id: voice
+        active: false
+        source: "Reader.qml"
+        onLoaded: {
+            if (item.understood) root.greet();
+            else root.mute = true;
+        }
+        onStatusChanged: if (status === Loader.Error) root.mute = true
+    }
+    onReadingChanged: {
+        if (reading && voice.item) greet();
+        else if (reading) voice.active = true;
+    }
+    Connections {
+        target: voice.item
+        function onErrorOccurred() { root.mute = root.reading; }
+    }
+    Connections {
+        target: root.Window.window
+        function onActiveFocusItemChanged() { root.sayFocus(); }
+    }
+    Shortcut { // The one of the desktop
+        sequences: ["Ctrl+Meta+Return", "Ctrl+Meta+Enter"]
+        context: Qt.ApplicationShortcut
+        onActivated: root.setReader(!root.reading)
+    }
+    onCapsChanged: if (caps) say(words.caps)
+
     function login() {
         if (busy || !users[user]) return;
+        say(words.checking);
         busy = true;
         failed = false;
         sddm.login(users[user].login, password.text, session);
@@ -95,10 +165,13 @@ FocusScope {
     Connections {
         target: sddm
         function onLoginFailed() {
-            root.busy = false;
+            if (!root.busy) return; // SDDM says it twice
+            root.news = words.wrong;
             root.failed = true;
+            root.busy = false;
             password.text = "";
             password.forceActiveFocus();
+            if (root.news) root.sayFocus();
             shake.restart();
         }
         function onLoginSucceeded() { cover.opacity = 1; }
@@ -150,17 +223,17 @@ FocusScope {
         height: 36
         radius: 18
         color: root.failed ? look.error : look.surface
-        opacity: root.failed || root.caps ? 1 : 0
+        opacity: root.failed || root.caps || root.mute ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 120 } }
         Row {
             id: note
             anchors.centerIn: parent
             spacing: 6
             readonly property color ink: root.failed ? look.errorInk : look.text
-            Icon { anchors.verticalCenter: parent.verticalCenter; size: 18; text: root.failed ? "error" : "keyboard_capslock"; color: note.ink }
+            Icon { anchors.verticalCenter: parent.verticalCenter; size: 18; text: root.failed ? "error" : root.caps ? "keyboard_capslock" : "volume_off"; color: note.ink }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.failed ? words.wrong : words.caps
+                text: root.failed ? words.wrong : root.caps ? words.caps : words.mute
                 color: note.ink
                 font { family: "Google Sans Flex"; pixelSize: 14 }
             }
@@ -213,6 +286,7 @@ FocusScope {
                     event.accepted = true;
                 } else if (event.key === Qt.Key_Escape) {
                     text = "";
+                    root.say(words.cleared);
                     event.accepted = true;
                 } else if (event.modifiers & (Qt.MetaModifier | Qt.AltModifier)) {
                     event.accepted = true;
@@ -227,7 +301,7 @@ FocusScope {
         IslandButton {
             theme: look
             main: true
-            symbol: "arrow_right_alt"
+            symbol: words.rightToLeft ? "arrow_left_alt" : "arrow_right_alt"
             tip: words.login
             enabled: !root.busy
             onClicked: root.login()
@@ -241,7 +315,8 @@ FocusScope {
         IslandButton {
             theme: look
             symbol: "account_circle"
-            text: root.compact ? "" : root.users[root.user]?.name ?? ""
+            text: root.compact ? "" : label
+            label: root.users[root.user]?.name ?? ""
             tip: words.user
             enabled: root.users.length > 1
             active: usersMenu.visible
@@ -256,6 +331,7 @@ FocusScope {
                     root.failed = false;
                     password.text = "";
                 }
+                onReached: i => root.sayItem(items, i)
                 onClosed: password.forceActiveFocus()
             }
         }
@@ -263,6 +339,7 @@ FocusScope {
             theme: look
             symbol: "keyboard_alt"
             text: root.layouts[root.layout]?.code ?? ""
+            label: root.layouts[root.layout]?.name ?? ""
             tip: words.layout
             active: layoutsMenu.visible
             onClicked: layoutsMenu.open()
@@ -271,7 +348,11 @@ FocusScope {
                 theme: look
                 items: root.layouts
                 current: root.layout
-                onChosen: i => root.setLayout(i)
+                onChosen: i => {
+                    root.news = words.chosen.arg(root.layouts[i].name);
+                    root.setLayout(i);
+                }
+                onReached: i => root.sayItem(items, i)
                 onClosed: password.forceActiveFocus()
             }
         }
@@ -293,9 +374,20 @@ FocusScope {
                 theme: look
                 items: root.sessions
                 current: root.sessions.findIndex(s => s.index === root.session)
-                onChosen: i => root.session = root.sessions[i].index
+                onChosen: i => {
+                    root.session = root.sessions[i].index;
+                    root.news = words.chosen.arg(root.sessions[i].name);
+                }
+                onReached: i => root.sayItem(items, i)
                 onClosed: password.forceActiveFocus()
             }
+        }
+        IslandButton {
+            theme: look
+            symbol: "record_voice_over"
+            tip: words.reader
+            active: root.reading
+            onClicked: root.setReader(!root.reading)
         }
         IslandButton { theme: look; visible: sddm.canSuspend; symbol: "dark_mode"; tip: words.suspend; onClicked: sddm.suspend() }
         IslandButton { theme: look; visible: sddm.canReboot; symbol: "restart_alt"; tip: words.reboot; onClicked: sddm.reboot() }

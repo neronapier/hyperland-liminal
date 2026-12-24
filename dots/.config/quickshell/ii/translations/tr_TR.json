@@ -1053,7 +1053,7 @@
   "Voice, speed and what it reads": "Ses, hız ve neyin okunacağı",
   "Adjust": "Ayarla",
   "Installing… %1 %": "Kuruluyor… %%1",
-  "Orca says what has the focus and what is written. It is not included: about 30 MB are downloaded.": "Orca, neyin odakta olduğunu ve ne yazdığınızı söyler. Sisteme dâhil değildir: yaklaşık 30 MB indirilir.",
+  "Orca says what has the focus and what is written. It is not included: about 16 MB are downloaded.": "Orca, neyin odakta olduğunu ve ne yazdığınızı söyler. Sisteme dâhil değildir: yaklaşık 16 MB indirilir.",
   "Sticky keys": "Yapışkan tuşlar",
   "Shift, Ctrl and Alt wait for the next key, without holding them. Twice in a row, they stay until pressed again.": "Shift, Ctrl ve Alt, basılı tutmanız gerekmeden sonraki tuşu bekler. Art arda iki kez basarsanız yeniden basana kadar etkin kalırlar.",
   "Left panel": "Sol kenar çubuğu",

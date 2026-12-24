@@ -264,3 +264,23 @@ fn the_search_of_the_settings_finds_every_option() {
     assert!(options > 150, "solo se reconocen {options} opciones");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// The voice of the login screen comes out of the loudspeakers: it can only know that there is a password.
+#[test]
+fn the_login_screen_never_says_the_password() {
+    let theme = Path::new(env!("CARGO_MANIFEST_DIR")).join("../packages/liminal-os/raiz/usr/share/sddm/themes/umbra");
+    let main = fs::read_to_string(theme.join("Main.qml")).unwrap();
+    let uses: Vec<_> = main.lines().map(str::trim).filter(|l| l.contains("password.text")).collect();
+    assert_eq!(
+        uses,
+        ["sddm.login(users[user].login, password.text, session);", "password.text = \"\";", "password.text = \"\";"]
+    );
+    // Neither from inside of the field, where it is only `text`, or a key
+    let said = Regex::new(r"(?:\bsay\(|\bnews\s*=)(.*)").unwrap();
+    let inner = Regex::new(r"(?:^|[^.\w])text\b|event").unwrap();
+    for line in main.lines().map(str::trim).filter(|l| !l.starts_with("function say(") && !l.contains("voice.item.say(")) {
+        if let Some(c) = said.captures(line) {
+            assert!(!inner.is_match(&c[1]), "{line}");
+        }
+    }
+}
