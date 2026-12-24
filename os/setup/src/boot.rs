@@ -12,6 +12,7 @@ use crate::{
     install::{inside, put},
     layout::Layout,
     partition::{ROOT, Volume, WORK, crypttab, fstab, uuid},
+    probe,
     sys::{cmd, log, replace, write},
     ui::{progress, t, warn},
 };
@@ -26,8 +27,8 @@ const GRUB: &str = "/usr/bin/grub-install";
 const SHELL: &str = "/usr/share/edk2-shell/x64/Shell_Full.efi";
 const WINDOWS: &str = "/EFI/Microsoft/Boot/bootmgfw.efi";
 /// Name in the menu of the firmware.
-const NAME: &str = "Liminal OS";
-const HOOKS: &str = "etc/pacman.d/hooks";
+pub const NAME: &str = "Liminal OS";
+pub const HOOKS: &str = "etc/pacman.d/hooks";
 /// Where the look of each menu comes from, if the image has it. `limine.conf` holds only global options.
 const LIMINE_THEME: &str = "usr/share/liminal-os/limine";
 const GRUB_THEME: &str = "usr/share/grub/themes/liminal";
@@ -54,7 +55,7 @@ pub fn available() -> Vec<&'static str> {
 }
 
 /// The partition where Windows starts, which is never written to.
-struct Windows {
+pub struct Windows {
     path: String,
     /// Identifiers of the partition and of its file system.
     partition: String,
@@ -76,17 +77,27 @@ fn windows(l: &Layout, disks: &[Disk]) -> Option<Windows> {
     })
 }
 
+/// The Windows that a menu written again has to go on offering. It looks inside the boot partitions, so none can be in use.
+pub fn any_windows(disks: &[Disk]) -> Option<Windows> {
+    disks.iter().find_map(|d| {
+        let boots = |p: &&Part| p.fs == "fat32" && probe::look(&p.path, &p.fs, p.size).windows_boot;
+        let p = d.parts.iter().find(boots)?;
+        let partition = d.layout.rows.iter().find(|r| r.path == p.path)?.field("uuid").to_lowercase();
+        Some(Windows { path: p.path.clone(), partition, files: uuid(&p.path).ok()? })
+    })
+}
+
 /// A file of the new system.
 fn installed(path: &str) -> Res<Vec<u8>> {
     let file = Path::new(ROOT).join(path.trim_start_matches('/'));
     fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))
 }
 
-fn inside_exists(path: &str) -> bool {
+pub fn inside_exists(path: &str) -> bool {
     Path::new(ROOT).join(path).exists()
 }
 
-fn options(volumes: &[Volume], plymouth: bool) -> Res<String> {
+pub fn options(volumes: &[Volume], plymouth: bool) -> Res<String> {
     let root = volumes.first().filter(|v| v.used.mount == "/").ok_or("/")?;
     let mut s = if root.mapper.is_empty() {
         format!("root=UUID={}", uuid(&root.device)?)
@@ -103,7 +114,7 @@ fn options(volumes: &[Volume], plymouth: bool) -> Res<String> {
     Ok(if plymouth { s + " splash" } else { s })
 }
 
-fn hooks(plymouth: bool, luks: bool) -> String {
+pub fn hooks(plymouth: bool, luks: bool) -> String {
     let (p, l) = (if plymouth { " plymouth" } else { "" }, if luks { " sd-encrypt" } else { "" });
     // Before «autodetect» it takes the drivers of every keyboard, not only of the one that is plugged in now: with another one,
     // the password of the disk could not be typed.
@@ -113,6 +124,13 @@ fn hooks(plymouth: bool, luks: bool) -> String {
     // The startup does not know the language. The animation asks for the password in Spanish if it finds these images.
     let spanish = format!("case $(sed -n 's/^LANG=//p' /etc/locale.conf) in es*) FILES+=({SPANISH}/*.png) ;; esac\n");
     if plymouth && luks { hooks + &spanish } else { hooks }
+}
+
+/// What tells mkinitcpio which images a kernel has.
+pub fn preset(package: &str) -> Res {
+    let from = format!("{ROOT}/usr/share/mkinitcpio/hook.preset");
+    let text = fs::read_to_string(&from).map_err(|e| format!("{from}: {e}"))?;
+    put(&format!("etc/mkinitcpio.d/{package}.preset"), &text.replace("%PKGBASE%", package))
 }
 
 /// The kernel in `/boot`, and the image that starts it.
@@ -128,9 +146,7 @@ pub fn kernel(l: &Layout, volumes: &[Volume]) -> Res {
     let file = file.ok_or_else(|| t("la imagen no trae el núcleo", "the image has no kernel"))?;
     // The image comes without it.
     cmd("install", &["-Dm644", &file.to_string_lossy(), &format!("{ROOT}/boot/vmlinuz-linux")])?;
-    let preset = format!("{ROOT}/usr/share/mkinitcpio/hook.preset");
-    let preset = fs::read_to_string(&preset).map_err(|e| format!("{preset}: {e}"))?;
-    put("etc/mkinitcpio.d/linux.preset", &preset.replace("%PKGBASE%", "linux"))?;
+    preset("linux")?;
     let luks = l.at("/").is_some_and(|(_, u)| u.encrypt);
     put("etc/mkinitcpio.conf.d/liminal.conf", &hooks(inside_exists("usr/bin/plymouth"), luks))?;
     // The driver of NVIDIA is not here yet: it changes this when it is installed.
@@ -257,9 +273,16 @@ impl Loader {
 
 /// In the menu of the firmware. If it does not let itself be written, a disk of ours still starts by its usual place.
 fn enter(l: &Layout, menu: &Menu, app: &str) -> Res {
-    if let Err(e) = register(l, &menu.esp_path, app) {
+    let left: Vec<String> = l.slots.iter().map(|s| s.uuid().to_lowercase()).collect();
+    let gone: Vec<String> =
+        l.disk.layout.rows.iter().map(|r| r.field("uuid").to_lowercase()).filter(|id| !left.contains(id)).collect();
+    listed(&l.disk.path, &gone, menu, app)
+}
+
+/// `gone`: partitions whose entries of ours are no longer good.
+pub fn listed(disk: &str, gone: &[String], menu: &Menu, app: &str) -> Res {
+    if let Err(e) = register(disk, gone, &menu.esp_path, app) {
         log(&e);
-        let disk = &l.disk.path;
         if menu.ours {
             warn(t(
                 &format!(
@@ -279,26 +302,26 @@ fn enter(l: &Layout, menu: &Menu, app: &str) -> Res {
     Ok(())
 }
 
-struct Menu {
-    language: String,
-    options: String,
-    timeout: u8,
-    windows: Option<Windows>,
+pub struct Menu {
+    pub language: String,
+    pub options: String,
+    pub timeout: u8,
+    pub windows: Option<Windows>,
     /// Folder of the EFI partition, without the first `/`, and its device.
-    esp: String,
-    esp_path: String,
+    pub esp: String,
+    pub esp_path: String,
     /// It has just been created. If not, other systems start from it and their files are left alone.
-    ours: bool,
+    pub ours: bool,
 }
 
 /// Look of Limine's menu when the image has no theme.
 const PLAIN: &str = "interface_branding:\ninterface_help_hidden: yes\ninterface_help_colour: 8f918c\nterm_font_scale: 2x2\nterm_palette: 141413;ffb4ab;b9ccb4;c8c8a9;a2ced9;d3bfe6;a2ced9;c6c7c1\nterm_background: 00141413\nterm_foreground: e4e2dd\n";
 
 /// Where `grub-install` leaves its loader.
-const GRUB_OWN: &str = "/EFI/liminal/grubx64.efi";
+pub const GRUB_OWN: &str = "/EFI/liminal/grubx64.efi";
 
 /// The place where any firmware looks, even without an entry.
-const FALLBACK: &str = "/EFI/BOOT/BOOTX64.EFI";
+pub const FALLBACK: &str = "/EFI/BOOT/BOOTX64.EFI";
 
 fn hook(name: &str, target: &str, when: &str, exec: &str) -> Res {
     put(
@@ -309,7 +332,64 @@ fn hook(name: &str, target: &str, when: &str, exec: &str) -> Res {
     )
 }
 
+/// Where systemd-boot is when it does not start by the usual place.
+pub const SYSTEMD_OWN: &str = "/EFI/systemd/systemd-bootx64.efi";
+
 impl Menu {
+    /// The boot loader again, over what is left of it, and its path in the partition. `keep`: its menu is right and may have been
+    /// changed by someone, so it stays. `signed`: the folder of the menus that are signed; then the loader is only put where there
+    /// is none, because the good one is made from it afterwards.
+    pub fn mend(&self, loader: &str, keep: bool, signed: Option<&str>) -> Res<&'static str> {
+        let app = match loader {
+            "limine" => self.limine_places().0,
+            "grub" if self.ours => FALLBACK,
+            "grub" => GRUB_OWN,
+            _ => SYSTEMD_OWN,
+        };
+        let there = signed.is_some() && self.file(app).is_file();
+        match loader {
+            "limine" => {
+                self.limine()?;
+                let look = limine_look(Path::new(ROOT), &Path::new(ROOT).join(&self.esp))?;
+                let conf = signed.map_or_else(|| self.at(self.limine_places().1), |dir| format!("{dir}/limine.conf"));
+                if !keep {
+                    // Before the loader, that without a menu only shows an error.
+                    replace(&Path::new(ROOT).join(conf), self.limine_conf(&look).as_bytes())?;
+                }
+                if !there {
+                    replace(&self.file(app), &installed(LIMINE)?)?;
+                }
+            }
+            "grub" => {
+                if !keep {
+                    self.grub_settings()?;
+                }
+                self.grub_menu(!there)?;
+                if !there {
+                    self.start_grub()?;
+                }
+            }
+            _ => {
+                if !keep {
+                    self.systemd()?;
+                }
+                if let Some(dir) = signed.filter(|_| !keep) {
+                    let entry = "loader/entries/liminal.conf";
+                    let text = fs::read(self.file(entry)).map_err(|e| format!("{entry}: {e}"))?;
+                    replace(&Path::new(ROOT).join(dir).join("entries/liminal.conf"), &text)?;
+                }
+                if !there {
+                    self.start_systemd()?;
+                }
+            }
+        }
+        if self.file(app).is_file() {
+            Ok(app)
+        } else {
+            Err(t("no se ha podido instalar el gestor de arranque", "the boot loader could not be installed"))
+        }
+    }
+
     fn at(&self, path: &str) -> String {
         format!("{}/{}", self.esp, path.trim_start_matches('/'))
     }
@@ -354,7 +434,7 @@ impl Menu {
     }
 
     fn start_systemd(&self) -> Res<&'static str> {
-        let own = "/EFI/systemd/systemd-bootx64.efi";
+        let own = SYSTEMD_OWN;
         if self.ours {
             cmd("bootctl", &["--esp-path", &format!("{ROOT}/{}", self.esp), "--no-variables", "install"])?;
         } else {
@@ -407,15 +487,18 @@ impl Menu {
     }
 
     fn grub(&self) -> Res {
+        self.grub_settings()?;
+        self.grub_menu(true)
+    }
+
+    fn grub_settings(&self) -> Res {
         let folder = format!("/{}", self.esp);
         let install = ["--target=x86_64-efi", "--efi-directory", &folder, "--no-nvram", "--bootloader-id=liminal", "--recheck"];
-        // GRUB cannot read an encrypted root, so it uses a copy next to its menu.
-        let mut theme = String::new();
-        if inside_exists(&format!("{GRUB_THEME}/theme.txt")) {
-            inside("mkdir", &["-p", "/boot/grub/themes"])?;
-            inside("cp", &["-rT", "--no-preserve=all", &format!("/{GRUB_THEME}"), "/boot/grub/themes/liminal"])?;
-            theme = "GRUB_THEME=\"/boot/grub/themes/liminal/theme.txt\"\n".into();
-        }
+        let theme = if inside_exists(&format!("{GRUB_THEME}/theme.txt")) {
+            "GRUB_THEME=\"/boot/grub/themes/liminal/theme.txt\"\n"
+        } else {
+            ""
+        };
         // The root is added by grub-mkconfig, except what it does not know: the encryption.
         let (luks, rest): (Vec<_>, Vec<_>) = self.options.split(' ').partition(|o| o.starts_with("rd.luks."));
         let own = |o: &&&str| !["root=", "rootflags="].iter().any(|p| o.starts_with(p)) && **o != "rw";
@@ -449,15 +532,6 @@ impl Menu {
         for [change, file] in &texts {
             inside("sed", &["-i", change, file])?;
         }
-        inside("grub-install", &install)?;
-        progress(0.85);
-        // Its texts come out in the language of whoever runs it.
-        let language = format!("LC_ALL={}", self.language);
-        inside("env", &[&language, "grub-mkconfig", "-o", "/boot/grub/grub.cfg"])?;
-        let config = Path::new(ROOT).join("boot/grub/grub.cfg");
-        if !fs::read_to_string(&config).is_ok_and(|c| c.contains("vmlinuz-linux")) {
-            return Err(t("GRUB no ha encontrado el núcleo", "GRUB did not find the kernel"));
-        }
         // The loader and its modules must be of the same version; other kernels get their entry.
         hook("91-liminal-grub", "usr/bin/grub-install", "", &format!("/usr/bin/grub-install {}", install.join(" ")))?;
         // A new version of GRUB brings its scripts again. Each change only finds something in its own.
@@ -475,16 +549,39 @@ impl Menu {
             "/usr/bin/liminal root-kernel menu",
         )
     }
+
+    /// Its menu, and the loader itself if `install`.
+    fn grub_menu(&self, install: bool) -> Res {
+        // GRUB cannot read an encrypted root, so it uses a copy next to its menu.
+        if inside_exists(&format!("{GRUB_THEME}/theme.txt")) {
+            inside("mkdir", &["-p", "/boot/grub/themes"])?;
+            inside("cp", &["-rT", "--no-preserve=all", &format!("/{GRUB_THEME}"), "/boot/grub/themes/liminal"])?;
+        }
+        if install {
+            let folder = format!("/{}", self.esp);
+            inside(
+                "grub-install",
+                &["--target=x86_64-efi", "--efi-directory", &folder, "--no-nvram", "--bootloader-id=liminal", "--recheck"],
+            )?;
+        }
+        progress(0.85);
+        // Its texts come out in the language of whoever runs it. Next to the one in use, which is replaced whole.
+        let language = format!("LC_ALL={}", self.language);
+        inside("env", &[&language, "grub-mkconfig", "-o", "/boot/grub/grub.cfg.liminal"])?;
+        let made = Path::new(ROOT).join("boot/grub/grub.cfg.liminal");
+        let text = fs::read(&made).map_err(|e| format!("{}: {e}", made.display()))?;
+        let _ = fs::remove_file(&made);
+        if !String::from_utf8_lossy(&text).contains("vmlinuz-linux") {
+            return Err(t("GRUB no ha encontrado el núcleo", "GRUB did not find the kernel"));
+        }
+        replace(&Path::new(ROOT).join("boot/grub/grub.cfg"), &text)
+    }
 }
 
 /// The entry of the firmware, that also puts it first.
-fn register(l: &Layout, partition: &str, app: &str) -> Res {
-    let disk = l.disk.path.as_str();
+fn register(disk: &str, gone: &[String], partition: &str, app: &str) -> Res {
     let number = partition.strip_prefix(disk).unwrap_or_default().trim_start_matches('p');
-    let left: Vec<String> = l.slots.iter().map(|s| s.uuid().to_lowercase()).collect();
-    let gone: Vec<String> =
-        l.disk.layout.rows.iter().map(|r| r.field("uuid").to_lowercase()).filter(|id| !left.contains(id)).collect();
-    for n in stale(&cmd("efibootmgr", &[] as &[&str])?, &gone) {
+    for n in stale(&cmd("efibootmgr", &[] as &[&str])?, gone) {
         cmd("efibootmgr", &["--quiet", "--bootnum", &n, "--delete-bootnum"])?;
     }
     let app = app.replace('/', "\\");

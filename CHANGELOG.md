@@ -228,6 +228,8 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - Lo que se copia de una web en Liminal Browser conserva negritas, enlaces, listas y tablas al pegarlo en un documento o un correo.
 - Liminal Browser corta los renglones y parte las palabras según el idioma del texto.
 - En Liminal Browser el puntero cambia al pasar sobre un enlace aunque lo que se mueva sea la página, y lo que una web marca como no copiable, como los números de línea, ya no se copia. Pulsar en lo vacío de una página corta quita lo que estaba elegido.
+- «Reparar un sistema», en el USB de instalación: si tu Liminal OS no arranca, dice qué le pasa y lo arregla con unos clics, también con el disco cifrado, después de cambiar la placa o volviendo a una copia anterior. No formatea nada ni toca tus archivos.
+- Si una instalación o una reparación falla, el registro se guarda en una memoria USB con un botón, sin tu nombre, contraseñas ni direcciones. Antes se perdía al apagar el equipo.
 
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 
