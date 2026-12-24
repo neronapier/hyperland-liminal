@@ -51,7 +51,7 @@ pub fn run(args: Vec<String>) -> ExitCode {
         _ => {}
     }
     let mut o = capture::Options::default();
-    let (mut target, mut out, mut tells, mut apart) = (None, None, false, false);
+    let (mut target, mut out, mut tells, mut apart) = (None, None, false, true);
     let mut args = args.into_iter();
     while let Some(a) = args.next() {
         let mut number = || {
@@ -77,8 +77,9 @@ pub fn run(args: Vec<String>) -> ExitCode {
                 tells = true;
                 true
             }
-            "--marcos-aparte" => {
-                apart = true;
+            // To compare, and to know whose a fault is.
+            "--marcos-juntos" => {
+                apart = false;
                 true
             }
             "--help" | "--ayuda" | "-h" => {

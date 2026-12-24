@@ -8,13 +8,14 @@ Se parte de lo peor: la página es hostil, controla su servidor y puede llegar a
 
 **Entre la página y el equipo**
 
-- Cada pestaña y sitio tiene un proceso sin red, sin archivos (salvo leer las fuentes del sistema y las zonas horarias), sin poder abrir programas ni conexiones. Son tres barreras: espacios de nombres, Landlock y una lista de llamadas al sistema con sus argumentos revisados. Sin las dos últimas, la página no se abre; la primera falta en los sistemas que no dejan crearla a los usuarios.
+- Cada pestaña y sitio tiene un proceso sin red, sin archivos (salvo leer las fuentes del sistema y las zonas horarias), sin poder abrir programas ni conexiones. Son tres barreras: espacios de nombres, Landlock y una lista de llamadas al sistema con sus argumentos revisados. Sin las dos últimas, la página no se abre; la primera falta en los sistemas que no dejan crearla a los usuarios. Con la primera, su disco solo contiene las fuentes y las zonas horarias: del resto no ve ni los nombres.
 - Ese proceso tiene 1 GB de memoria, más 256 MB para lo que dibuja, y no puede crear memoria ejecutable. No hay compilador de JavaScript a código máquina.
 - El proceso principal no se fía de sus mensajes: la identidad del documento, sus cookies y su almacén los decide él. Lo que una página pide y no lee, lo que dibuja y lo que guarda tiene tope.
 - El portapapeles solo se entrega después de pulsar Ctrl+V en la página o de elegir Pegar. Cada toque abre como mucho una pestaña y trae diez archivos.
 
 **Entre sitios**
 
+- Los marcos de otro sitio tienen su propio proceso, con las mismas barreras. Un anuncio que se haga con el suyo no llega a la página que lo enseña: ni a su contenido, ni a sus cookies, ni a su almacén. Cómo se hablan está más abajo.
 - Mismo origen, CORS, política de contenido (CSP), `X-Frame-Options`, `Referer`, contenido mixto, cookies con `SameSite`, `Secure`, `HttpOnly`, prefijos y lista de dominios públicos. Caché y conexiones separadas por sitio.
 - Un marco de otro sitio no recibe cookies ni almacenamiento, y lo que envía o abre va en su nombre, no en el de la página.
 - Las respuestas de otro sitio que no son imagen, estilo, guion ni fuente no llegan al proceso de la página.
@@ -32,7 +33,8 @@ Se parte de lo peor: la página es hostil, controla su servidor y puede llegar a
 
 **En la red**
 
-- Certificados comprobados con las autoridades del sistema. Un certificado que no vale no se puede saltar. HSTS.
+- Certificados comprobados con las autoridades del sistema. Un certificado que no vale no se puede saltar. HSTS, también en la primera visita para los sitios de la lista que trae.
+- Los certificados anulados se buscan en una lista que está en el equipo. No se pregunta a nadie, porque sería contar qué se visita. Se mira al terminar el saludo y antes de pedir nada.
 - Una página de internet no puede pedir nada a este equipo ni a la red de casa, tampoco con un nombre que cambie de dirección. Un enlace normal hacia ellos sí se puede seguir.
 - Cabeceras, cuerpos comprimidos y todo lo que llega a la vez tienen tope.
 - Los cuerpos comprimidos se abren en un proceso aparte por cada sitio que responde, no en el principal. No tiene red ni un solo archivo, ni las fuentes. El principal y él se hablan por turnos: solo dice «más», «toma estos bytes», «fin» o «no vale», y lo que no sea eso corta la respuesta. Quien se haga con él puede cambiar las respuestas de su propio sitio, que ya eran suyas. Hasta 32 cuerpos y 512 MB por proceso, ocho procesos por sitio y 64 en total; se cierran a los ocho segundos sin trabajo. Si no se puede abrir, la respuesta falla: no se descomprime en el principal.
@@ -44,21 +46,23 @@ Se parte de lo peor: la página es hostil, controla su servidor y puede llegar a
 
 ## Qué no protege
 
-- **Los marcos de otro sitio comparten proceso con la página.** Los separa el motor, no el sistema. Quien se haga con el proceso desde un anuncio puede ver esa página, leer sus cookies que no sean `HttpOnly` y su almacén, y pedir en su nombre. No llega a otras pestañas ni a los archivos.
-- Un proceso tomado puede averiguar si existe un archivo con un nombre dado, aunque no leerlo.
+- Los marcos del mismo sitio que la página, los de `srcdoc`, `data:` y `about:blank`, y los que lleven `sandbox` del mismo sitio siguen en el proceso de la página: los separa el motor, no el sistema.
+- La página recibe los píxeles de los marcos de otro sitio, y sus toques pasan por ella. Quien se haga con el proceso de la página puede ver lo que enseña el marco, aunque no su contenido ni su dirección.
+- Si una pestaña tiene marcos de más de 12 sitios, los que sobran comparten entre ellos el último proceso.
+- En los sistemas que no dejan a los usuarios crear espacios de nombres, un proceso tomado puede saber si existe un archivo con un nombre dado, su tamaño y su fecha, aunque no leerlo.
 - La cabecera de política de contenido que traiga el archivo de un `Worker` solo se aplica dentro del proceso de página; el principal aplica la del documento.
 - Los canales laterales del procesador (tipo Spectre) no se han estudiado.
-- Certificados revocados: no se consultan. No hay lista previa de sitios con HSTS, así que la primera visita a uno escrito con `http://` puede ir sin cifrar. Lo que se escribe en la barra sin `https://` se prueba cifrado y, si el sitio no contesta así, sin cifrar; la barra lo dice.
+- Un certificado anulado después de la última lista, o que no esté en los registros públicos que ella cubre, se da por bueno. Lo que se escribe en la barra sin `https://` se prueba cifrado y, si el sitio no contesta así, sin cifrar; la barra lo dice.
 - No hay avisos de sitios peligrosos ni de archivos bajados que lo sean. Los archivos no quedan ejecutables. Una descarga sin fin puede llenar el disco.
 - Una página puede gastar procesador, repetir avisos y llenar el historial de su pestaña.
-- `sandbox` en un marco quita origen, guiones y salir de la página; las opciones de ventanas, formularios y avisos se ignoran.
+- `sandbox` en un marco quita origen, guiones y salir de la página. Las opciones de formularios y avisos se ignoran, y la de ventanas solo se cumple en los marcos con proceso propio.
 - `--captura` abre la página sin encierro: solo para páginas propias.
 - Las pestañas abiertas se guardan en el perfil (`sesion.json`) con sus direcciones, títulos, posición y `history.state`, sin nombres ni claves de la dirección. Borrar los datos deja solo lo que se ve en cada una.
 - Lo guardado en el perfil no está cifrado. Lo protege la cuenta del usuario.
 
-## Los marcos de otro sitio: diseño
+## Los marcos de otro sitio
 
-Hoy los marcos comparten proceso con la página que los tiene. Esto es lo que lo cambia, por etapas y detrás de un interruptor (`--marcos-aparte`) hasta que todo salga igual con él que sin él.
+`--marcos-juntos` los devuelve al proceso de la página. Solo sirve para comparar y para saber de quién es un fallo.
 
 **Quién va dónde.** Cada pestaña tiene su proceso y, además, uno por cada sitio distinto que aparezca en sus marcos. Dos anuncios del mismo sitio en la misma pestaña comparten el suyo; el mismo sitio en dos pestañas, no. Lo decide el proceso principal al llegar la respuesta, por la dirección final, después de las redirecciones: ni la página ni el marco lo eligen. `srcdoc`, `about:blank`, `data:` y los marcos del mismo sitio siguen con quien los escribió. Hasta 12 procesos de marcos por pestaña; los sitios que no quepan comparten el último entre ellos, nunca con la página.
 
@@ -78,6 +82,22 @@ Hoy los marcos comparten proceso con la página que los tiene. Esto es lo que lo
 - Si un marco cambia de dirección, la pide el principal en nombre del documento que lo pidió, y vuelve a decidir dónde va. Título, historial, diálogos, menú y descargas de un marco se ignoran, como siempre.
 - Si el proceso de unos marcos se cae, en su sitio se dice que no se pueden mostrar, y la página sigue. Si se cae el de la página, se van todos.
 
+## Las listas que trae
+
+Van en el paquete `liminal-browser-datos`, que se prepara con `cargo run --release -p lb-net --example datos`. Se descargan con el propio navegador, sin ningún dato de quien lo hace. Cifras del 24 de diciembre de 2026:
+
+| Lista | De dónde sale | Ocupa |
+| --- | --- | --- |
+| Certificados anulados | CRLite, que Mozilla publica para Firefox cada doce horas: la última lista entera y lo añadido desde entonces (46 partes) | 17,3 MB; entre 7 y 17, según lo que haga de la última entera |
+| Intermedios anulados | OneCRL, también de Mozilla (947) | 30 KB, en el mismo archivo |
+| Sitios solo cifrados | La de Firefox, que sale de la de Chromium (128 732) | 0,8 MB |
+
+- **Cómo se renuevan:** con un paquete nuevo, sin compilar el navegador. Conviene cada semana. El navegador no las descarga por su cuenta.
+- **Si se hacen viejas:** la de anulados sigue valiendo para lo que sabía, y no da falsas alarmas con certificados más nuevos: de esos no dice nada. A los 45 días, el panel del candado avisa. La de sitios cifrados deja de contar en la fecha que trae (23 de abril de 2027).
+- **Si faltan:** se navega igual, y el panel del candado dice que no se sabe si el certificado fue anulado.
+- Al preparar el paquete se comprueba el SHA-256 de cada parte, pero no la firma con la que Mozilla las publica: se confía en su servidor y en HTTPS.
+- La lectura es propia. En 60 000 certificados al azar da lo mismo que la biblioteca de Mozilla, y tarda 11 µs en cada uno.
+
 ## Código `unsafe`
 
 Los módulos propios lo tienen prohibido por el compilador, menos una función de `crates/shell/src/trim.rs`: llama a `malloc_trim`, de la biblioteca de C, para devolver al sistema la memoria que la página ha soltado. No recibe datos de la página. Estas dependencias lo usan y tratan datos de la página:
@@ -96,14 +116,14 @@ PNG, GIF, WebP y las fuentes se leen con bibliotecas que también lo prohíben. 
 
 - `crates/net/tests/seguridad.rs` y `crates/shell/tests/seguridad.rs`: un fallo corregido, una prueba.
 - `crates/shell/tests/azar.rs` y `crates/net/src/azar.rs`: páginas, programas, imágenes, fuentes y respuestas hechas al azar. Para buscar más tiempo: `SEGUNDOS=600 SEMILLA=1000000 cargo test -p lb-shell --test azar`.
+- `crates/shell/tests/hostil.rs`: un programa hostil ocupa el sitio de la página, con sus mismas barreras, y lo intenta todo: archivos, procesos, memoria, todas las llamadas al sistema, los datos de otros documentos, el marco de otro sitio y mensajes falsos. La prueba falla si consigue algo que no esté escrito.
+- `crates/shell/tests/marcos.rs`: las mismas páginas con los marcos dentro y aparte.
 - `crates/shell/src/sandbox.rs`: qué llamadas y argumentos deja pasar el filtro.
 
 ## Qué falta para usarlo con contraseñas
 
-1. Un proceso para cada sitio también dentro de una página: componer el dibujo de varios procesos y pasar por el principal los toques y `postMessage`.
-2. Leer HTTP y TLS fuera del proceso principal, que es el que tiene las cookies. Descomprimir ya se hace fuera.
-3. Una carpeta raíz vacía para el proceso de página.
-4. Certificados revocados y lista previa de HSTS.
-5. Búsqueda de fallos continua, con cobertura y durante semanas, no segundos.
-6. Una forma de publicar un arreglo en horas y de que llegue a todos.
-7. Una revisión de alguien ajeno al proyecto.
+1. Leer HTTP y TLS fuera del proceso principal, que es el que tiene las cookies. Descomprimir ya se hace fuera.
+2. Publicar cada semana las listas de certificados, y comprobar la firma de Mozilla.
+3. Búsqueda de fallos continua, con cobertura y durante semanas, no segundos.
+4. Una forma de publicar un arreglo en horas y de que llegue a todos.
+5. Una revisión de alguien ajeno al proyecto.

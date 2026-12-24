@@ -46,7 +46,7 @@ impl Window {
     /// With the profile that another one left.
     #[allow(dead_code)]
     pub fn again(folder: PathBuf, dark: bool, size: (f32, f32)) -> Self {
-        let apart = std::env::var_os("MARCOS_APARTE").is_some();
+        let apart = std::env::var_os("MARCOS_JUNTOS").is_none();
         Self::with(folder, dark, size, apart)
     }
 
