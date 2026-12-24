@@ -1,0 +1,59 @@
+#data
+<p>a<b>b</p>c
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       "a"
+|       <b>
+|         "b"
+|     <b>
+|       "c"
+
+#data
+<b>1<p>2</b>3</p>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|       "1"
+|     <p>
+|       <b>
+|         "2"
+|       "3"
+
+#data
+<a href=1>x<div><a href=2>y
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <a>
+|       href="1"
+|       "x"
+|     <div>
+|       <a>
+|         href="1"
+|       <a>
+|         href="2"
+|         "y"
+
+#data
+<i><i><i><i>x<p>y
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <i>
+|       <i>
+|         <i>
+|           <i>
+|             "x"
+|             <p>
+|               "y"
