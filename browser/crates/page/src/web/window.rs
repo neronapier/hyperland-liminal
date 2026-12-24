@@ -870,7 +870,21 @@ pub fn classes(t: &mut Table) {
         get "availTop" { 0 }
         get "colorDepth" { 24 }
         get "pixelDepth" { 24 }
-        get "orientation" { let o = c.cx.new_object(); let t = c.cx.string("landscape-primary"); c.cx.set_str(o, "type", t)?; c.cx.set_str(o, "angle", 0)?; o }
+        get "orientation" {
+            let old = c.field("orientation")?;
+            if old.is_undefined() {
+                let o = c.make("ScreenOrientation", Data::Plain)?;
+                c.set_field("orientation", o)?;
+                o.into()
+            } else { old }
+        }
+    });
+    class!(t, "ScreenOrientation", "EventTarget", |c| {
+        get "type" { "landscape-primary" }
+        get "angle" { 0 }
+        fun "lock" 1 { refused(c, "NotSupportedError", "The screen cannot be turned")? }
+        fun "unlock" 0 { }
+        on "change";
     });
     class!(t, "VisualViewport", "EventTarget", |c| {
         get "width" { c.s().viewport().width }

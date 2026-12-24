@@ -47,6 +47,10 @@ pub enum Purpose {
     Script {
         node: NodeId,
     },
+    /// `<link rel=preload>` that is not a sheet: it only stays in the cache, and whoever listens finds out.
+    Preload {
+        node: NodeId,
+    },
     /// That of the tab. Nothing waits for it.
     Icon,
     /// What an `<iframe>` shows.
@@ -250,6 +254,10 @@ pub struct State {
     /// Those whose shadow tree has sheets of its own.
     shadow_hosts: HashSet<NodeId>,
     pub(crate) sheet_files: HashMap<String, Slot<Arc<Stylesheet>>>,
+    /// The address of each `<link rel=preload>`, that is asked for once.
+    preloads: HashMap<NodeId, String>,
+    /// The `<link>` that have what they asked for because it was here already, and if it is any good.
+    pub(crate) links_ready: Vec<(NodeId, bool)>,
     pub(crate) sheets_changed: bool,
     /// Sheets with a `media` attribute: the one that arrived, the attribute and the result, always the same one so
     /// that the rules are not made again.
@@ -363,6 +371,8 @@ impl State {
             sheets: vec![],
             shadow_hosts: HashSet::new(),
             sheet_files: HashMap::new(),
+            preloads: HashMap::new(),
+            links_ready: vec![],
             sheets_changed: true,
             limited: vec![],
             made_sheets: vec![],
@@ -592,7 +602,10 @@ impl State {
     }
 
     pub fn sheets_loading(&self) -> bool {
-        self.sheet_files.values().any(Slot::is_loading)
+        (self.sheet_files.iter())
+            .filter(|(_, s)| s.is_loading())
+            // Nothing waits for one that is only being brought forward.
+            .any(|(k, _)| !self.preloads.values().any(|p| p == k) || !self.links_to_sheet(k).is_empty())
     }
 
     pub fn is_loading(&self) -> bool {
@@ -660,6 +673,8 @@ impl State {
                     let has = |w: &str| rel.split_ascii_whitespace().any(|r| r == w);
                     if has("stylesheet") && !has("alternate") {
                         sheets.extend(self.sync_link(n).map(|s| Sheet { host, ..s }));
+                    } else if has("preload") {
+                        self.sync_preload(n);
                     } else if has("icon") && host.is_none() {
                         icon = attribute(&self.doc, n, "href")
                             .and_then(|h| self.resolve(h))
@@ -694,8 +709,17 @@ impl State {
                 _ => {}
             }
         }
-        if marks(&sheets) != before {
+        let now = marks(&sheets);
+        if now != before {
             self.sheets_changed = true;
+            for s in &sheets {
+                let slot = s.key.as_ref().and_then(|k| self.sheet_files.get(k));
+                if let Some(slot) = slot.filter(|s| !s.is_loading())
+                    && !before.contains(&(s.node, s.mark))
+                {
+                    self.links_ready.push((s.node, slot.ready().is_some()));
+                }
+            }
         }
         self.sheets = sheets;
         let title = title
@@ -829,6 +853,53 @@ impl State {
             key: Some(key),
             own: None,
         })
+    }
+
+    /// Pages use it to load a sheet without stopping: in its `load` it becomes one.
+    fn sync_preload(&mut self, n: NodeId) {
+        let kind = match attribute(&self.doc, n, "as").map(str::to_ascii_lowercase) {
+            Some(k) if k == "style" => Destination::Style,
+            Some(k) if k == "script" => Destination::Script,
+            Some(k) if k == "image" => Destination::Image,
+            Some(k) if k == "font" => Destination::Font,
+            Some(k) if k == "fetch" => Destination::Empty,
+            _ => return,
+        };
+        let href = attribute(&self.doc, n, "href").filter(|h| !h.trim().is_empty());
+        let Some(url) = href.and_then(|h| self.resolve(h)) else {
+            return;
+        };
+        let env = self.engine.environment();
+        let media = attribute(&self.doc, n, "media");
+        // Only for the cache it is not worth it: it will be asked for when it is needed.
+        let heard = has_attribute(&self.doc, n, "onload") || kind == Destination::Style;
+        if !heard
+            || self.preloads.len() > MAX_IMPORTS
+            || media.is_some_and(|m| !MediaList::parse(m).matches(env))
+        {
+            return;
+        }
+        let key = url.without_fragment().to_string();
+        if self.preloads.insert(n, key.clone()).as_ref() == Some(&key) {
+            return;
+        }
+        if kind == Destination::Style {
+            match self.sheet_files.get(&key) {
+                Some(s) if !s.is_loading() => {
+                    self.links_ready.push((n, s.ready().is_some()));
+                }
+                Some(_) => {}
+                None => self.load_sheet(&url, Some(n)),
+            }
+            return;
+        }
+        let mut f = self.request(url, kind, Some(n));
+        if kind == Destination::Font || has_attribute(&self.doc, n, "crossorigin") {
+            f.mode = lb_net::Mode::Cors;
+        }
+        if self.fetch(f, Purpose::Preload { node: n }).is_none() {
+            self.links_ready.push((n, false));
+        }
     }
 
     fn load_sheet(&mut self, url: &Url, node: Option<NodeId>) {
@@ -1448,7 +1519,17 @@ impl State {
         });
     }
 
+    /// Those that wait for an address, also only to have it ready.
     pub fn links_to(&self, key: &str) -> Vec<NodeId> {
+        let mut out = self.links_to_sheet(key);
+        let early = self.preloads.iter().filter(|p| p.1 == key);
+        out.extend(early.map(|p| *p.0).filter(|n| self.doc.is_alive(*n)));
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    fn links_to_sheet(&self, key: &str) -> Vec<NodeId> {
         self.sheets
             .iter()
             .filter(|s| s.key.as_deref() == Some(key))
@@ -1466,7 +1547,7 @@ impl State {
         out.extend(self.selection.iter().flat_map(|(a, b)| [a.node, b.node]));
         out.extend(self.editing.held());
         out.extend(self.pending.values().filter_map(|p| match p {
-            Purpose::Script { node } => Some(*node),
+            Purpose::Script { node } | Purpose::Preload { node } => Some(*node),
             _ => None,
         }));
         out

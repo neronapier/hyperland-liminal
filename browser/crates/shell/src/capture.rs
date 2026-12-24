@@ -134,7 +134,10 @@ impl Session {
         let end = Instant::now() + time;
         let mut quiet = None;
         loop {
-            while let Some(m) = self.host.kept.borrow_mut().pop_front() {
+            loop {
+                // Not in the `while`: what it does can keep more.
+                let m = self.host.kept.borrow_mut().pop_front();
+                let Some(m) = m else { break };
                 self.page.receive(m);
             }
             while let Ok(m) = self.host.inbox.try_recv() {

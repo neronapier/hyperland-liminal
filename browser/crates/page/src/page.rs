@@ -175,6 +175,9 @@ impl Page {
             }
         }
         let s = w.state.borrow();
+        if !s.links_ready.is_empty() {
+            at(now);
+        }
         if s.sheets_loading() && s.born.elapsed() < PATIENCE {
             at(s.born + PATIENCE);
         }
@@ -188,6 +191,7 @@ impl Page {
             for (id, result) in ready {
                 r.arrived_reply(id, result);
             }
+            r.tell_links();
             r.advance();
             r.timers(now);
             r.tell_selection();
