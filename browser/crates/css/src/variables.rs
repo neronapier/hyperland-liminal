@@ -228,7 +228,16 @@ fn substitute(
         out.push_str(before);
         let mut inner = p.inside();
         copied = start(p.at);
-        let name = inner.any_ident()?;
+        let name = if is_var && inner.peek() == Some(&Token::Brace) {
+            inner.next();
+            let mut block = inner.inside();
+            block.any_ident().filter(|_| block.at_end())?
+        } else {
+            inner.any_ident()?
+        };
+        if !(inner.at_end() || !is_var || inner.peek() == Some(&Token::Comma)) {
+            return None;
+        }
         while inner.integer(0).is_some() {}
         let value = if is_var {
             get(name, depth)

@@ -40,6 +40,7 @@ mod selectors;
 mod sheet;
 mod shorthands;
 pub mod style;
+mod table;
 mod tokens;
 mod update;
 mod values;
