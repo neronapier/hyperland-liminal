@@ -106,7 +106,7 @@ En todos los casos, después se confirma `packages/liminal-keyring` en git, se c
 | Según `clave.sh ver`, a la de cada día le quedan menos de seis meses | `packages/clave.sh renovar <usb 1> <usb 2>` y publicar **antes** de la fecha antigua |
 | Se te pasó la fecha de la de cada día | `packages/clave.sh cambiar <usb 1> <usb 2>`: los equipos ya conocen la de reserva y siguen actualizándose solos |
 | Ordenador nuevo | `packages/clave.sh diaria <usb>` |
-| Olvidas la contraseña de cada día | Borra esa subclave con `gpg --delete-secret-keys <principal>` y `packages/clave.sh diaria <usb>` |
+| Olvidas la contraseña de cada día | `gpg --batch --yes --delete-secret-keys "<subclave>!"` y después `packages/clave.sh diaria <usb>` |
 | Pierdes una memoria | Copia la carpeta `liminal-clave` de la otra a una nueva. Si pudo encontrarla alguien, y la contraseña estaba con ella, es el caso siguiente |
 | Alguien tiene una memoria y su contraseña | Esa clave ya no sirve: hay que [empezar con otra](#empezar-con-otra-clave) |
 | Pierdes las dos memorias o la contraseña del papel | Lo mismo, con calma: la de cada día sigue valiendo hasta que caduque |
