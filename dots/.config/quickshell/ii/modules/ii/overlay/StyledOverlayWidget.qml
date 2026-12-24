@@ -199,6 +199,8 @@ AbstractOverlayWidget {
 
     Rectangle {
         id: border
+        LayoutMirroring.enabled: Translation.rightToLeft
+        LayoutMirroring.childrenInherit: true
         anchors {
             fill: parent
             margins: root.resizeMargin

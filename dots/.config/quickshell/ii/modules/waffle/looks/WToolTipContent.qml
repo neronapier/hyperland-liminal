@@ -1,9 +1,12 @@
+import qs.services
 import QtQuick
 import Quickshell
 import qs.modules.waffle.looks
 
 Item {
     id: root
+    LayoutMirroring.enabled: Translation.rightToLeft
+    LayoutMirroring.childrenInherit: true
     anchors.centerIn: parent
     required property Item realContentItem
     property alias radius: realContent.radius

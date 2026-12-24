@@ -1,6 +1,6 @@
 //! Hours of use in a loop, with the memory written down every few minutes: what grows without end is a leak.
 use crate::{
-    stage::{Look, Program, Stage, wait},
+    stage::{Look, Program, Stage, WIDE, wait},
     windows::{PANELS, desktop},
     *,
 };
@@ -49,7 +49,7 @@ pub fn run(args: &[&str]) -> Res<bool> {
     let mut out = fs::File::create(&place).map_err(|e| format!("{}: {e}", place.display()))?;
     let mut note = |line: String| writeln!(out, "{line}").and_then(|()| out.flush()).map_err(|e| e.to_string());
     note("minuto,vueltas,escritorio_pss_mb,escritorio_propia_mb,escritorio_archivos,ajustes_pss_mb,ajustes_propia_mb,ajustes_archivos".into())?;
-    let s = Stage::new(Look { family: "ii", colors: "oscuro", language: "es_MX" }, false)?;
+    let s = Stage::new(Look { family: "ii", colors: "oscuro", language: "es_MX", size: WIDE }, false)?;
     let mut shell = desktop(&s)?;
     let mut settings = s.open("ajustes", "settings.qml", &[])?;
     wait(5000);

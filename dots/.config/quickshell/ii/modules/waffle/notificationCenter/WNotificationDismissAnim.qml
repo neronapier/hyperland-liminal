@@ -19,7 +19,7 @@ SequentialAnimation {
     NumberAnimation {
         target: root.target
         property: "x"
-        to: root.target.width
+        to: root.target.LayoutMirroring.enabled ? -root.target.width : root.target.width
         duration: 250
         easing.type: Easing.BezierSpline
         easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn

@@ -121,6 +121,7 @@ Column {
     spacing: titleSpacing
 
     StyledText {
+        anchors.left: parent.left
         text: root.titles[root.categoryName] ?? root.categoryName
         font.pixelSize: Math.round(Appearance.font.pixelSize.title * root.fit)
     }
@@ -170,6 +171,7 @@ Column {
     }
 
     Column {
+        anchors.left: parent.left // A column does not mirror by itself those of different widths
         spacing: 4
         Repeater {
             id: repeater
@@ -188,43 +190,51 @@ Column {
     }
 
     component BindLine: Row {
+        anchors.left: parent?.left
         id: bindLine
         required property var keyData
         property string categoryName: ""
 
         Row {
             spacing: 16 * root.fit
-            Row {
-                id: modRow
-                Component.onCompleted: root.maxBindWidth = Math.max(root.maxBindWidth, implicitWidth)
+            Item {
+                id: keys
                 width: root.maxBindWidth
-                spacing: 4
-                Repeater {
-                    model: {
-                        const modList = root.modMaskToStringList(bindLine.keyData.modmask).map(mod => root.keySubstitutions[mod] || mod)
-                        if (modList.length == 0) return []
-                        if (Config.options.cheatsheet.splitButtons) return modList;
-                        return [modList.join(" ")]
+                height: modRow.height
+                Row {
+                    id: modRow
+                    LayoutMirroring.enabled: false // Ctrl + C, as they are pressed
+                    LayoutMirroring.childrenInherit: true
+                    Component.onCompleted: root.maxBindWidth = Math.max(root.maxBindWidth, implicitWidth)
+                    x: Translation.rightToLeft ? keys.width - width : 0
+                    spacing: 4
+                    Repeater {
+                        model: {
+                            const modList = root.modMaskToStringList(bindLine.keyData.modmask).map(mod => root.keySubstitutions[mod] || mod)
+                            if (modList.length == 0) return []
+                            if (Config.options.cheatsheet.splitButtons) return modList;
+                            return [modList.join(" ")]
+                        }
+                        delegate: KeyboardKey {
+                            required property var modelData
+                            key: root.transformKey(modelData)
+                            pixelSize: Math.round(Config.options.cheatsheet.fontSize.key * root.fit)
+                        }
                     }
-                    delegate: KeyboardKey {
-                        required property var modelData
-                        key: root.transformKey(modelData)
+                    StyledText {
+                        id: keybindPlus
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: !keyBlacklist.includes(bindLine.keyData.key) && bindLine.keyData.modmask > 0
+                        text: "+"
+                    }
+                    KeyboardKey {
+                        id: keybindKey
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: !keyBlacklist.includes(bindLine.keyData.key)
+                        key: root.transformKey(bindLine.keyData.key)
                         pixelSize: Math.round(Config.options.cheatsheet.fontSize.key * root.fit)
+                        color: Appearance.colors.colOnLayer0
                     }
-                }
-                StyledText {
-                    id: keybindPlus
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: !keyBlacklist.includes(bindLine.keyData.key) && bindLine.keyData.modmask > 0
-                    text: "+"
-                }
-                KeyboardKey {
-                    id: keybindKey
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: !keyBlacklist.includes(bindLine.keyData.key)
-                    key: root.transformKey(bindLine.keyData.key)
-                    pixelSize: Math.round(Config.options.cheatsheet.fontSize.key * root.fit)
-                    color: Appearance.colors.colOnLayer0
                 }
             }
             Item {

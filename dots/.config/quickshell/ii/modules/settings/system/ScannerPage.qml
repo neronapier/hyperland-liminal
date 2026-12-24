@@ -327,7 +327,8 @@ SettingPage {
                         StyledText {
                             anchors.verticalCenter: parent.verticalCenter
                             text: sheet.index + 1
-                            rightPadding: 6
+                            leftPadding: Translation.rightToLeft ? 6 : 0
+                            rightPadding: Translation.rightToLeft ? 0 : 6
                             color: Appearance.colors.colOnSurfaceVariant
                         }
                         SettingButton {

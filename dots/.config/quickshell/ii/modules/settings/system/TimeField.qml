@@ -92,7 +92,7 @@ RowLayout {
     }
     SettingButton {
         visible: DateTime.twelveHours
-        buttonText: root.minutes >= 720 ? Qt.locale().pmText : Qt.locale().amText
+        buttonText: root.minutes >= 720 ? Translation.locale.pmText : Translation.locale.amText
         onClicked: root.set(root.minutes + 720)
     }
 }

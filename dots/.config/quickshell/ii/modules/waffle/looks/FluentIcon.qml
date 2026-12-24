@@ -14,6 +14,8 @@ Kirigami.Icon {
     implicitWidth: implicitSize
     implicitHeight: implicitSize
 
+    transform: Mirror.icons.has(root.icon) ? Mirror.turn(root) : []
+
     source: icon === "" ? "" : `${Looks.iconsPath}/${root.icon}${filled ? "-filled" : ""}.svg`
     fallback: root.icon
     roundToIconSize: false

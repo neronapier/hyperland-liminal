@@ -58,7 +58,7 @@ Item {
             }
         }
 
-        SwipeView {
+        StyledSwipeView {
             id: swipeView
             activeFocusOnTab: false
             Layout.topMargin: 10

@@ -101,6 +101,7 @@ Button {
 
     background: Rectangle {
         id: backgroundRect
+        transform: topLeftRadius === topRightRadius ? [] : Mirror.turn(backgroundRect)
         radius: Looks.radius.medium
         color: root.color
         Behavior on color {

@@ -10,6 +10,7 @@ import Quickshell
 
 PopupWindow {
     id: root
+    LayoutMirror {}
     required property QsMenuHandle trayItemMenuHandle
     property string trayItemId: ""
     property real popupBackgroundMargin: 0
@@ -97,7 +98,8 @@ PopupWindow {
                 id: stackView
                 focus: true
                 Keys.onEscapePressed: root.close()
-                Keys.onLeftPressed: if (stackView.depth > 1) stackView.pop()
+                Keys.onLeftPressed: if (!stackView.mirrored && stackView.depth > 1) stackView.pop()
+                Keys.onRightPressed: if (stackView.mirrored && stackView.depth > 1) stackView.pop()
                 Keys.onDownPressed: stackView.step(true)
                 Keys.onUpPressed: stackView.step(false)
                 function step(forward: bool) {

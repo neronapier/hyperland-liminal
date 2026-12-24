@@ -58,8 +58,8 @@ ApplicationWindow {
     }
 
     Shortcut { sequence: "Esc"; onActivated: root.close() }
-    Shortcut { sequences: ["Alt+Left", "Ctrl+PgUp"]; onActivated: root.go(root.page - 1) }
-    Shortcut { sequences: ["Alt+Right", "Ctrl+PgDown"]; onActivated: root.go(root.page + 1) }
+    Shortcut { sequences: [`Alt+${Mirror.back}`, "Ctrl+PgUp"]; onActivated: root.go(root.page - 1) }
+    Shortcut { sequences: [`Alt+${Mirror.forward}`, "Ctrl+PgDown"]; onActivated: root.go(root.page + 1) }
 
     ColumnLayout {
         anchors.fill: parent

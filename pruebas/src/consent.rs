@@ -25,7 +25,7 @@ fn named(s: &Stage, name: &str) -> Res<Item> {
     find(s, &format!("«{name}»"), |i| i.name == name)
 }
 
-fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
+pub fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
     fs::create_dir_all(to)?;
     for e in fs::read_dir(from)? {
         let e = e?;

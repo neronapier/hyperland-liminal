@@ -3,6 +3,7 @@ import QtQuick.Controls
 
 TextInput {
     id: root
+    horizontalAlignment: LayoutMirroring.enabled ? TextInput.AlignLeft : undefined // Empty, Qt puts it at the left
     renderType: Text.NativeRendering
     verticalAlignment: Text.AlignVCenter
     color: Looks.colors.fg

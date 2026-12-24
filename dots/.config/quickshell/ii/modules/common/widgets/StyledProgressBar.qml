@@ -36,7 +36,10 @@ ProgressBar {
 
     contentItem: Item {
         id: contentItem
+        LayoutMirroring.enabled: false // It is turned over whole
+        LayoutMirroring.childrenInherit: true
         anchors.fill: parent
+        transform: root.mirrored ? Mirror.turn(root) : []
 
         Loader {
             anchors {
@@ -50,7 +53,7 @@ ProgressBar {
                 color: root.highlightColor
                 amplitudeMultiplier: root.wavy ? 0.5 : 0
                 height: contentItem.height * 6
-                width: contentItem.width * root.visualPosition
+                width: contentItem.width * root.position
                 lineWidth: contentItem.height
                 fullLength: root.width
                 Connections {
@@ -71,7 +74,7 @@ ProgressBar {
             active: !root.wavy
             sourceComponent: Rectangle {
                 anchors.left: parent.left
-                width: contentItem.width * root.visualPosition
+                width: contentItem.width * root.position
                 height: contentItem.height
                 radius: height / 2
                 color: root.highlightColor
@@ -80,7 +83,7 @@ ProgressBar {
         
         Rectangle { // Right remaining part fill
             anchors.right: parent.right
-            width: (1 - root.visualPosition) * parent.width - valueBarGap
+            width: (1 - root.position) * parent.width - valueBarGap
             height: parent.height
             radius: height / 2
             color: root.trackColor

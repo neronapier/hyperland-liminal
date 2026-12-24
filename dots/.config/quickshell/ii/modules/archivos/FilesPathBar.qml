@@ -96,7 +96,7 @@ Rectangle {
             MaterialSymbol {
                 visible: crumb.index > 0
                 anchors.verticalCenter: parent.verticalCenter
-                text: Translation.rightToLeft ? "chevron_left" : "chevron_right"
+                text: "chevron_right"
                 iconSize: 18
                 color: Appearance.colors.colSubtext
             }

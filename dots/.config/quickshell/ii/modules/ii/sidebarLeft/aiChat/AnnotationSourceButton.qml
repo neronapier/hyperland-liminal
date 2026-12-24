@@ -13,8 +13,8 @@ RippleButton {
 
     property real faviconSize: 20
     implicitHeight: 30
-    leftPadding: (implicitHeight - faviconSize) / 2
-    rightPadding: 10
+    leftPadding: root.mirrored ? 10 : (implicitHeight - faviconSize) / 2
+    rightPadding: root.mirrored ? (implicitHeight - faviconSize) / 2 : 10
     buttonRadius: Appearance.rounding.full
     colBackground: Appearance.colors.colSurfaceContainerHighest
     colBackgroundHover: Appearance.colors.colSurfaceContainerHighestHover

@@ -3,7 +3,7 @@ import qs.services
 import QtQuick
 
 /**
- * A convenience MouseArea for handling drag events.
+ * A convenience MouseArea for handling drag events. To the side, it measures towards the end of the line: to the left if it is mirrored.
  */
 MouseArea {
     id: root
@@ -60,7 +60,7 @@ MouseArea {
             return;
         }
         if (mouse.buttons & Qt.LeftButton) {
-            root._dragDiffX = mouse.x - startX
+            root._dragDiffX = (mouse.x - startX) * (root.LayoutMirroring.enabled ? -1 : 1)
             root._dragDiffY = mouse.y - startY
             const dist = Math.sqrt(root._dragDiffX * root._dragDiffX + root._dragDiffY * root._dragDiffY);
             root.dragPressed(_dragDiffX, _dragDiffY);

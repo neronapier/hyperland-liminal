@@ -220,7 +220,7 @@ SettingPage {
         visible: root.info?.installed ?? false
         title: root.pending.length > 0 ? Translation.tr("Updates") : Translation.tr("Devices")
         description: [Translation.tr("Firmware is the program that each device carries inside."),
-            root.info?.checked ? Translation.tr("Last list of LVFS: %1.").arg(new Date(root.info.checked * 1000).toLocaleDateString(Qt.locale(), Locale.ShortFormat)) : ""].join(" ").trim()
+            root.info?.checked ? Translation.tr("Last list of LVFS: %1.").arg(new Date(root.info.checked * 1000).toLocaleDateString(Translation.locale, Locale.ShortFormat)) : ""].join(" ").trim()
         actions: SettingButton {
             symbol: "refresh"
             tip: list.busy ? Translation.tr("Checking…") : Translation.tr("Check again")

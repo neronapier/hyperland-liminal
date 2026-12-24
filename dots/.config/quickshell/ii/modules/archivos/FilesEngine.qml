@@ -214,14 +214,14 @@ Singleton {
 
     function date(seconds, long) {
         const d = new Date(seconds * 1000);
-        const time = d.toLocaleTimeString(Qt.locale(), "HH:mm");
-        if (long) return `${d.toLocaleDateString(Qt.locale(), "d MMM yyyy")}, ${time}`;
+        const time = d.toLocaleTimeString(Translation.locale, "HH:mm");
+        if (long) return `${d.toLocaleDateString(Translation.locale, "d MMM yyyy")}, ${time}`;
         const start = new Date();
         start.setHours(0, 0, 0, 0);
         const days = (start - d) / 86400000;
         if (days <= 0 && days > -1) return Translation.tr("Today, %1").arg(time);
         if (days > 0 && days <= 1) return Translation.tr("Yesterday, %1").arg(time);
-        return d.toLocaleDateString(Qt.locale(), d.getFullYear() === start.getFullYear() ? "d MMM" : "d MMM yyyy") + (d.getFullYear() === start.getFullYear() ? `, ${time}` : "");
+        return d.toLocaleDateString(Translation.locale, d.getFullYear() === start.getFullYear() ? "d MMM" : "d MMM yyyy") + (d.getFullYear() === start.getFullYear() ? `, ${time}` : "");
     }
 
     function duration(seconds) {

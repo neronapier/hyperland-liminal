@@ -45,11 +45,12 @@ MouseArea {
     drag {
         axis: Drag.XAxis
         target: contentItem
-        minimumX: 0
+        minimumX: root.LayoutMirroring.enabled ? -root.width : 0
+        maximumX: root.LayoutMirroring.enabled ? 0 : root.width
         onActiveChanged: {
             if (drag.active)
                 return;
-            if (contentItem.x > root.dragDismissThreshold) {
+            if (Math.abs(contentItem.x) > root.dragDismissThreshold) {
                 root.dismiss();
             } else {
                 contentItem.x = 0;

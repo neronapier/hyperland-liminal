@@ -75,11 +75,13 @@ MouseArea {
             spacing: 4
 
             Bar.StyledPopupHeaderRow {
+                anchors.left: parent.left
                 icon: "music_note"
                 label: Translation.tr("Media")
             }
 
             StyledText {
+                anchors.left: parent.left
                 color: Appearance.colors.colOnSurfaceVariant
                 text: `${cleanedTitle}${activePlayer?.trackArtist ? '\n' + activePlayer.trackArtist : ''}`
             }

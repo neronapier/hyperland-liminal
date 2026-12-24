@@ -58,6 +58,7 @@ WMouseAreaButton {
         WText {
             Layout.fillWidth: true
             Layout.fillHeight: false
+            LayoutMirroring.enabled: Translation.rightToLeft
             horizontalAlignment: Text.AlignLeft
             elide: Text.ElideRight
             text: root.newWorkspace ? Translation.tr("New desktop") : Translation.tr("Desktop %1").arg(root.workspace)

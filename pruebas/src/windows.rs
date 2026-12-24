@@ -1,6 +1,6 @@
 //! Opens every window for real and walks its pages: nothing may complain, and each one has to be on the screen.
 use crate::{
-    stage::{Look, Program, Stage, until, wait},
+    stage::{Look, Program, Stage, WIDE, until, wait},
     *,
 };
 use regex::Regex;
@@ -8,11 +8,11 @@ use serde_json::json;
 use std::{collections::BTreeSet, io::Write, os::unix::net::UnixListener, path::Path, thread};
 
 pub const LOOKS: [Look; 5] = [
-    Look { family: "ii", colors: "oscuro", language: "es_MX" },
-    Look { family: "ii", colors: "claro", language: "en_US" },
-    Look { family: "ii", colors: "claro", language: "es_MX" },
-    Look { family: "ii", colors: "oscuro", language: "en_US" },
-    Look { family: "waffle", colors: "claro", language: "es_MX" },
+    Look { family: "ii", colors: "oscuro", language: "es_MX", size: WIDE },
+    Look { family: "ii", colors: "claro", language: "en_US", size: WIDE },
+    Look { family: "ii", colors: "claro", language: "es_MX", size: WIDE },
+    Look { family: "ii", colors: "oscuro", language: "en_US", size: WIDE },
+    Look { family: "waffle", colors: "claro", language: "es_MX", size: WIDE },
 ];
 
 /// What is missing in a container and not in the interface.
@@ -79,7 +79,7 @@ fn installer(s: &Stage, _: &mut Program) -> Res {
     // What each page needs has its answer already. The one that installs is further on.
     for n in 0..4 {
         s.listen(&format!("instalador-{n}"))?;
-        s.press(&["Siguiente", "Next"])?;
+        s.press(&[&s.tr("Next")])?;
         wait(1300);
     }
     Ok(())
@@ -88,7 +88,7 @@ fn welcome(s: &Stage, _: &mut Program) -> Res {
     wait(1500);
     for n in 0..3 {
         s.listen(&format!("bienvenida-{n}"))?;
-        s.press(&["Empezar", "Get started", "Siguiente", "Next"])?;
+        s.press(&[&s.tr("Get started"), &s.tr("Next")])?;
         wait(1000);
     }
     Ok(())
@@ -214,7 +214,7 @@ fn panels(s: &Stage, p: &mut Program) -> Res {
         // Not all of them are in the two families.
         let Some(_) = s.call(p, &[target, call]) else { continue };
         wait(1000);
-        let _ = s.picture(&left(&format!("{}-panel-{target}.png", s.look.name())));
+        let _ = s.picture(&left(&format!("{}-panel-{target}-{call}.png", s.look.name())));
         if !p.alive() {
             return Err(format!("se ha cerrado al abrir «{target}»"));
         }
@@ -222,37 +222,59 @@ fn panels(s: &Stage, p: &mut Program) -> Res {
         s.call(p, &[target, call]);
         wait(500);
     }
+    if s.piled.is_some() {
+        passing(s, p)?;
+    }
     // The last one: from here it does not come back without a password.
     s.call(p, &["lock", "activate"]).ok_or("no se puede bloquear")?;
     wait(1500);
     s.listen("bloqueo")
 }
 
+/// What comes on its own and goes away.
+fn passing(s: &Stage, p: &mut Program) -> Res {
+    let (title, text) = (s.tr("Low battery"), s.tr("Please connect to a power source"));
+    s.output("notify-send", &["-a", "Umbra", "-t", "9000", "-A", "si=OK", &title, &text]);
+    wait(1200);
+    let _ = s.picture(&left(&format!("{}-panel-aviso.png", s.look.name())));
+    s.listen("aviso")?;
+    if s.call(p, &["osdVolume", "trigger"]).is_some() {
+        wait(600);
+        let _ = s.picture(&left(&format!("{}-panel-volumen.png", s.look.name())));
+    }
+    Ok(())
+}
+
 fn all(look: Look, only: &[&str]) -> Res<Vec<String>> {
     let s = Stage::new(look, true)?;
+    walk(&s, only)
+}
+
+pub fn walk(s: &Stage, only: &[&str]) -> Res<Vec<String>> {
+    let look = s.look;
     let mut bad = vec![];
     let wanted = |name: &str| only.is_empty() || only.contains(&name);
     // The windows are the same in both families.
     for c in CASES.iter().filter(|c| look.family == "ii" && wanted(c.name)) {
-        let mut p = s.open(c.name, c.qml, &start(&s, c.name)?)?;
+        let mut p = s.open(c.name, c.qml, &start(s, c.name)?)?;
         let shown = until(25, || !p.alive() || s.windows().iter().any(|w| c.id.is_empty() || w.0 == c.id));
-        let walked = if shown && p.alive() { (c.walk)(&s, &mut p) } else { Err("la ventana no ha salido".into()) };
-        judge(&s, c.name, walked, &mut p, &mut bad);
+        let walked = if shown && p.alive() { (c.walk)(s, &mut p) } else { Err("la ventana no ha salido".into()) };
+        judge(s, c.name, walked, &mut p, &mut bad);
     }
-    if s.heard() {
+    if s.heard() && s.piled.is_none() {
         for (name, walk) in consent::CASES.iter().filter(|c| wanted(c.0)) {
-            match walk(&s) {
-                Ok((mut p, walked)) => judge(&s, name, walked, &mut p, &mut bad),
+            match walk(s) {
+                Ok((mut p, walked)) => judge(s, name, walked, &mut p, &mut bad),
                 Err(e) => bad.push(format!("[{}] {name}: {e}", look.name())),
             }
         }
     }
     // At the end, because it leaves the session locked and nothing else would be drawn.
     if wanted("escritorio") {
-        match desktop(&s) {
+        match desktop(s) {
             Ok(mut p) => {
-                let walked = panels(&s, &mut p);
-                judge(&s, "escritorio", walked, &mut p, &mut bad);
+                let walked = panels(s, &mut p);
+                judge(s, "escritorio", walked, &mut p, &mut bad);
             }
             Err(e) => bad.push(format!("[{}] escritorio: {e}", look.name())),
         }

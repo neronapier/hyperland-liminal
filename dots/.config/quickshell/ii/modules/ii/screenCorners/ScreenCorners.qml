@@ -12,12 +12,6 @@ import Quickshell.Hyprland
 Scope {
     id: screenCorners
     readonly property Toplevel activeWindow: ToplevelManager.activeToplevel
-    property var actionForCorner: ({
-        [RoundCorner.CornerEnum.TopLeft]: () => GlobalStates.sidebarLeftOpen = !GlobalStates.sidebarLeftOpen,
-        [RoundCorner.CornerEnum.BottomLeft]: () => GlobalStates.sidebarLeftOpen = !GlobalStates.sidebarLeftOpen,
-        [RoundCorner.CornerEnum.TopRight]: () => GlobalStates.sidebarRightOpen = !GlobalStates.sidebarRightOpen,
-        [RoundCorner.CornerEnum.BottomRight]: () => GlobalStates.sidebarRightOpen = !GlobalStates.sidebarRightOpen
-    })
 
     // Both of an edge in one window: each window has its own graphics, which weigh more than the strip between them.
     component EdgePanelWindow: PanelWindow {
@@ -68,6 +62,12 @@ Scope {
     component SidebarCorner: RoundCorner {
         id: cornerWidget
         required property var panel
+        /** Of the side where the line starts: there are the left panel and the brightness. */
+        readonly property bool first: isLeft !== Translation.rightToLeft
+        function toggleSidebar() {
+            if (first) GlobalStates.sidebarLeftOpen = !GlobalStates.sidebarLeftOpen;
+            else GlobalStates.sidebarRightOpen = !GlobalStates.sidebarRightOpen;
+        }
         readonly property Item touchable: sidebarCornerOpenInteractionLoader.active ? sidebarCornerOpenInteractionLoader : null
         anchors {
             top: parent.top
@@ -101,19 +101,19 @@ Scope {
                     const correctX = (cornerWidget.isRight && mouseArea.mouseX >= mouseArea.width - 2) || (cornerWidget.isLeft && mouseArea.mouseX <= 2);
                     const correctY = (cornerWidget.isTop && mouseArea.mouseY > verticalOffset || cornerWidget.isBottom && mouseArea.mouseY < mouseArea.height - verticalOffset);
                     if (correctX && correctY)
-                        screenCorners.actionForCorner[cornerWidget.corner]();
+                        cornerWidget.toggleSidebar();
                 }
                 onEntered: {
                     if (Config.options.sidebar.cornerOpen.clickless)
-                        screenCorners.actionForCorner[cornerWidget.corner]();
+                        cornerWidget.toggleSidebar();
                 }
                 onPressed: {
-                    screenCorners.actionForCorner[cornerWidget.corner]();
+                    cornerWidget.toggleSidebar();
                 }
                 onScrollDown: {
                     if (!Config.options.sidebar.cornerOpen.valueScroll)
                         return;
-                    if (cornerWidget.isLeft)
+                    if (cornerWidget.first)
                         Brightness.decreaseBrightness()
                     else {
                         Audio.decrementVolume();
@@ -122,7 +122,7 @@ Scope {
                 onScrollUp: {
                     if (!Config.options.sidebar.cornerOpen.valueScroll)
                         return;
-                    if (cornerWidget.isLeft)
+                    if (cornerWidget.first)
                         Brightness.increaseBrightness()
                     else {
                         Audio.incrementVolume();
@@ -131,7 +131,7 @@ Scope {
                 onMovedAway: {
                     if (!Config.options.sidebar.cornerOpen.valueScroll)
                         return;
-                    if (cornerWidget.isLeft)
+                    if (cornerWidget.first)
                         GlobalStates.osdBrightnessOpen = false;
                     else
                         GlobalStates.osdVolumeOpen = false;

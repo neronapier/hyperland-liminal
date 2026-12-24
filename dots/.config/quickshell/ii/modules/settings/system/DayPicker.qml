@@ -16,7 +16,7 @@ RowLayout {
             id: button
             required property int index
             readonly property int day: (DateTime.firstDayOfWeek + index + 6) % 7 + 1
-            readonly property string name: Qt.locale().dayName(day % 7)
+            readonly property string name: Translation.locale.dayName(day % 7)
             implicitWidth: 40
             implicitHeight: 40
             checkable: false
@@ -35,7 +35,7 @@ RowLayout {
             contentItem: StyledText {
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
-                text: Qt.locale().dayName(button.day % 7, Locale.ShortFormat).charAt(0).toUpperCase() + Qt.locale().dayName(button.day % 7, Locale.ShortFormat).charAt(1)
+                text: Translation.locale.dayName(button.day % 7, Locale.ShortFormat).charAt(0).toUpperCase() + Translation.locale.dayName(button.day % 7, Locale.ShortFormat).charAt(1)
                 color: button.checked ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurface
             }
             StyledToolTip { text: button.name }

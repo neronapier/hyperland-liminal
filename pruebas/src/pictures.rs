@@ -1,7 +1,7 @@
 //! Pictures of a few screens that do not change on their own, compared with the ones that were approved. A caret that blinks, or an
 //! edge drawn a little differently on another processor, is not a difference; a button that has moved or changed its colour is.
 use crate::{
-    stage::{Look, Stage, until, wait},
+    stage::{Look, Stage, WIDE, until, wait},
     *,
 };
 use image::{RgbImage, imageops};
@@ -22,8 +22,9 @@ struct Shot {
     open: &'static str,
     page: &'static str,
 }
-const CLEAR: Look = Look { family: "ii", colors: "claro", language: "es_MX" };
-const DARK: Look = Look { family: "ii", colors: "oscuro", language: "en_US" };
+const CLEAR: Look = Look { family: "ii", colors: "claro", language: "es_MX", size: WIDE };
+const DARK: Look = Look { family: "ii", colors: "oscuro", language: "en_US", size: WIDE };
+const MIRRORED: Look = Look { family: "ii", colors: "claro", language: "he_HE", size: WIDE };
 const SHARE: &str = r#"{"screens":[{"name":"HEADLESS-1","size":"1600 × 900"}],"windows":[]}"#;
 const SHOTS: &[Shot] = &[
     Shot { name: "accesibilidad", qml: "settings.qml", look: CLEAR, open: "{}", page: "accessibility" },
@@ -33,6 +34,8 @@ const SHOTS: &[Shot] = &[
     Shot { name: "calculadora", qml: "calculadora.qml", look: DARK, open: "{}", page: "" },
     Shot { name: "compartir", qml: "compartir.qml", look: CLEAR, open: SHARE, page: "" },
     Shot { name: "bienvenida", qml: "welcome.qml", look: DARK, open: "{}", page: "" },
+    Shot { name: "accesibilidad", qml: "settings.qml", look: MIRRORED, open: "{}", page: "accessibility" },
+    Shot { name: "bienvenida", qml: "welcome.qml", look: MIRRORED, open: "{}", page: "" },
 ];
 
 fn small(p: &RgbImage) -> RgbImage {
@@ -75,7 +78,8 @@ fn take(s: &Stage, shot: &Shot) -> Res<RgbImage> {
             // The list of pages grows with each one that is added: it would be a difference in all of them.
             let list = if shot.page.is_empty() { 0 } else { 256 };
             let [x, y, w, h] = s.windows().first().ok_or("la ventana se ha cerrado")?.1.map(|n| n.max(0) as u32);
-            return Ok(imageops::crop_imm(&now, x + list, y, w.saturating_sub(list), h).to_image());
+            let left = if shot.look.name() == MIRRORED.name() { 0 } else { list }; // Reflejada, la lista está a la derecha
+            return Ok(imageops::crop_imm(&now, x + left, y, w.saturating_sub(list), h).to_image());
         }
         last = Some(now);
     }
@@ -84,7 +88,7 @@ fn take(s: &Stage, shot: &Shot) -> Res<RgbImage> {
 
 pub fn check(accept: bool) -> Res<bool> {
     let mut good = true;
-    for look in [CLEAR, DARK] {
+    for look in [CLEAR, DARK, MIRRORED] {
         let s = Stage::new(look, false)?;
         for shot in SHOTS.iter().filter(|x| x.look.name() == look.name()) {
             let name = format!("{}-{}.png", shot.name, look.name());

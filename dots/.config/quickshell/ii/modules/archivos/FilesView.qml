@@ -13,9 +13,6 @@ import qs.modules.common.functions
  */
 FocusScope {
     id: root
-    // What is under the mouse is worked out from the left
-    LayoutMirroring.enabled: false
-    LayoutMirroring.childrenInherit: true
     required property FilesTab tab
     readonly property bool grid: FilesEngine.settings.view === "grid"
     readonly property Flickable view: grid ? gridLoader.item : listLoader.item
@@ -219,7 +216,7 @@ FocusScope {
                 contentItem: Item {
                     Row {
                         anchors.verticalCenter: parent.verticalCenter
-                        x: header.toRight ? parent.width - width : 0
+                        x: header.toRight !== Translation.rightToLeft ? parent.width - width : 0
                         spacing: 4
                         StyledText {
                             text: header.title
@@ -238,9 +235,10 @@ FocusScope {
             }
 
             HeaderButton {
-                x: 14 + FilesEngine.settings.listSize
+                anchors.left: parent.left
+                anchors.leftMargin: 14 + FilesEngine.settings.listSize
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.max(90, headerRow.x - x)
+                width: Math.max(90, parent.width - headerRow.width - 32 - FilesEngine.settings.listSize)
                 key: "name"
                 title: Translation.tr("Name")
             }
@@ -257,7 +255,8 @@ FocusScope {
                         title: modelData.title
                         toRight: modelData.right
                         width: modelData.width
-                        rightPadding: modelData.right ? 0 : 12
+                        rightPadding: modelData.right && !Translation.rightToLeft ? 0 : 12
+                        leftPadding: modelData.right && Translation.rightToLeft ? 0 : 12
                     }
                 }
             }
@@ -412,7 +411,8 @@ FocusScope {
                         const i = Math.floor(cy / root.rowHeight);
                         return i < root.count ? i : -1;
                     }
-                    const col = Math.floor((x - root.view.leftMargin) / root.view.cellWidth);
+                    const place = Math.floor((x - root.view.leftMargin) / root.view.cellWidth);
+                    const col = Translation.rightToLeft ? root.perRow - 1 - place : place;
                     if (col < 0 || col >= root.perRow) return -1;
                     const i = Math.floor(cy / root.rowHeight) * root.perRow + col;
                     return i < root.count ? i : -1;
@@ -437,7 +437,7 @@ FocusScope {
                             const i = r * root.perRow + c;
                             if (i >= root.count) break;
                             if (root.grid) {
-                                const x0 = v.leftMargin + c * v.cellWidth + 8, y0 = r * v.cellHeight + 8;
+                                const x0 = v.leftMargin + (Translation.rightToLeft ? root.perRow - 1 - c : c) * v.cellWidth + 8, y0 = r * v.cellHeight + 8;
                                 if (x0 > right || x0 + v.cellWidth - 16 < left || y0 > bottom || y0 + v.cellHeight - 16 < top) continue;
                             }
                             ids.push(root.tab.order[i]);
@@ -679,8 +679,8 @@ FocusScope {
         switch (alt ? -1 : event.key) {
         case Qt.Key_Down: root.move(now < 0 ? 0 : now + root.perRow > root.count - 1 && Math.floor(now / root.perRow) === Math.floor((root.count - 1) / root.perRow) ? now : now + root.perRow, event); return;
         case Qt.Key_Up: root.move(now < 0 ? 0 : now - root.perRow < 0 ? now : now - root.perRow, event); return;
-        case Qt.Key_Left: if (root.grid) { root.move(now - 1, event); return; } break;
-        case Qt.Key_Right: if (root.grid) { root.move(now + 1, event); return; } break;
+        case Qt.Key_Left: if (root.grid) { root.move(Translation.rightToLeft ? now + 1 : now - 1, event); return; } break;
+        case Qt.Key_Right: if (root.grid) { root.move(Translation.rightToLeft ? now - 1 : now + 1, event); return; } break;
         case Qt.Key_Home: root.move(0, event); return;
         case Qt.Key_End: root.move(root.count - 1, event); return;
         case Qt.Key_PageDown: if (event.modifiers & Qt.ControlModifier) break; root.move(now + page, event); return;

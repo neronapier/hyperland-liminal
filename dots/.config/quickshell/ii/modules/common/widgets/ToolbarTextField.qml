@@ -6,6 +6,7 @@ import qs.modules.common.widgets
 
 TextField {
     id: filterField
+    horizontalAlignment: LayoutMirroring.enabled ? Text.AlignLeft : undefined // Empty, Qt puts it at the left
     Accessible.name: filterField.placeholderText
 
     property alias colBackground: background.color

@@ -215,7 +215,8 @@ SettingPage {
                     id: prompt
                     width: area.width
                     padding: 12
-                    rightPadding: 18
+                    leftPadding: Translation.rightToLeft ? 18 : 12
+                    rightPadding: Translation.rightToLeft ? 12 : 18
                     wrapMode: TextEdit.WrapAtWordBoundaryOrAnywhere
                     textFormat: TextEdit.PlainText
                     selectByMouse: true

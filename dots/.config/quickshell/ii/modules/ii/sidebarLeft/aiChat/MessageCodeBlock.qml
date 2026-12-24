@@ -125,6 +125,8 @@ ColumnLayout {
     }
 
     RowLayout { // Line numbers and code
+        LayoutMirroring.enabled: false // Code is written from the left
+        LayoutMirroring.childrenInherit: true
         spacing: codeBlockComponentSpacing
 
         Rectangle { // Line numbers

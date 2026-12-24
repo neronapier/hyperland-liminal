@@ -217,6 +217,8 @@ PanelWindow {
 
     ScreenTranslatorCard {
         id: card
+        LayoutMirroring.enabled: Translation.rightToLeft
+        LayoutMirroring.childrenInherit: true
         anchors.centerIn: parent
         width: Math.min(460, root.width - 48)
         visible: icon !== ""
@@ -269,6 +271,8 @@ PanelWindow {
 
     FocusScope {
         id: keys
+        LayoutMirroring.enabled: Translation.rightToLeft
+        LayoutMirroring.childrenInherit: true
         anchors.fill: parent
         focus: true
         Keys.onEscapePressed: {

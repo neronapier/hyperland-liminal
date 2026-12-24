@@ -3,6 +3,7 @@ import QtQuick
 QtObject {
     readonly property string name: Qt.locale().name
     readonly property var words: all[name] ?? all[name.split("_")[0]] ?? all[({ pt: "pt_BR", zh: "zh_CN" })[name.split("_")[0]]] ?? all.en
+    readonly property bool rightToLeft: words !== all.en && Qt.locale().textDirection === Qt.RightToLeft
 
     readonly property string password: words[0]
     readonly property string wrong: words[1]

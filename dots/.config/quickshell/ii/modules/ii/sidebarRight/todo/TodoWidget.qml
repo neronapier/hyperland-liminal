@@ -51,7 +51,7 @@ Item {
             }
         }
 
-        SwipeView {
+        StyledSwipeView {
             id: swipeView
             activeFocusOnTab: false
             Layout.topMargin: 10
@@ -180,6 +180,7 @@ Item {
 
                 TextField {
                     id: todoInput
+                    horizontalAlignment: LayoutMirroring.enabled ? Text.AlignLeft : undefined // Empty, Qt puts it at the left
                     Layout.fillWidth: true
                     Layout.leftMargin: 16
                     Layout.rightMargin: 16

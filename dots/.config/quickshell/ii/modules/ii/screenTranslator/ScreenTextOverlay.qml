@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.services
 
 /** Each translation over its paragraph, with the colors and the size of the original. */
 Item {
@@ -12,6 +13,8 @@ Item {
     required property var translations
     /** Of a point of the screenshot to one of this window, which are not the same with a scaled monitor. */
     required property real ratio
+    /** That of what is written, and not that of the interface. */
+    readonly property bool rightToLeft: Qt.locale(Translation.translatorTarget).textDirection === Qt.RightToLeft
 
     Repeater {
         model: root.paragraphs.length
@@ -52,7 +55,8 @@ Item {
                 anchors.fill: parent
                 anchors.leftMargin: box.margin
                 anchors.rightMargin: box.margin
-                text: box.text
+                text: (root.rightToLeft ? "\u200f" : "\u200e") + box.text // Or a first word in another alphabet would turn the sentence
+                horizontalAlignment: root.rightToLeft ? Text.AlignRight : Text.AlignLeft
                 color: box.paragraph.ink
                 renderType: Text.QtRendering // It is enlarged with the wheel
                 wrapMode: box.paragraph.lines > 1 ? Text.Wrap : Text.NoWrap

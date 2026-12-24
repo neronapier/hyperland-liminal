@@ -92,7 +92,7 @@ FilesDialog {
             onAccepted: root.accept()
         }
         MaterialSymbol {
-            text: Translation.rightToLeft ? "arrow_back" : "arrow_forward"
+            text: "arrow_forward"
             iconSize: 20
             color: Appearance.colors.colOnSurfaceVariant
         }
@@ -142,7 +142,7 @@ FilesDialog {
                     color: Appearance.colors.colOnSurfaceVariant
                 }
                 MaterialSymbol {
-                    text: Translation.rightToLeft ? "arrow_back" : "arrow_forward"
+                    text: "arrow_forward"
                     iconSize: 16
                     color: Appearance.colors.colOnSurfaceVariant
                 }

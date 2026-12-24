@@ -62,10 +62,10 @@ SettingPage {
         const today = new Date();
         const day = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
         const ago = Math.round((day(today) - day(when)) / 86400000);
-        const hour = Qt.locale().toString(when, Config.options?.time.format ?? "hh:mm");
+        const hour = Translation.locale.toString(when, Config.options?.time.format ?? "hh:mm");
         if (ago === 0) return Translation.tr("today at %1").arg(hour);
         if (ago === 1) return Translation.tr("yesterday at %1").arg(hour);
-        return Translation.tr("%1 at %2").arg(Qt.locale().toString(when, when.getFullYear() === today.getFullYear() ? Translation.tr("MMMM d") : Translation.tr("MMMM d, yyyy"))).arg(hour);
+        return Translation.tr("%1 at %2").arg(Translation.locale.toString(when, when.getFullYear() === today.getFullYear() ? Translation.tr("MMMM d") : Translation.tr("MMMM d, yyyy"))).arg(hour);
     }
     function short(path: string): string {
         return path.replace(/^\/home\/[^/]+/, "~");

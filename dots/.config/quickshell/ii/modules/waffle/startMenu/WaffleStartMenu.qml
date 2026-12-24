@@ -27,6 +27,7 @@ Scope {
         active: GlobalStates.searchOpen
         sourceComponent: PanelWindow {
             id: panelWindow
+            LayoutMirror {}
             exclusiveZone: 0
             WlrLayershell.namespace: "quickshell:wStartMenu"
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
@@ -41,7 +42,8 @@ Scope {
             anchors {
                 bottom: Config.options.waffles.bar.bottom
                 top: !Config.options.waffles.bar.bottom
-                left: Config.options.waffles.bar.leftAlignApps
+                left: Config.options.waffles.bar.leftAlignApps && !Translation.rightToLeft
+                right: Config.options.waffles.bar.leftAlignApps && Translation.rightToLeft
             }
 
             implicitWidth: content.implicitWidth

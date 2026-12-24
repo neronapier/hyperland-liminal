@@ -31,7 +31,7 @@ SettingPage {
         { value: "1440", name: Translation.tr("1 day before") }
     ]
     function dayText(date: var): string {
-        const t = date.toLocaleDateString(Qt.locale(), Locale.LongFormat);
+        const t = date.toLocaleDateString(Translation.locale, Locale.LongFormat);
         return t.charAt(0).toUpperCase() + t.slice(1);
     }
     function dateOf(iso: string): date {
@@ -228,7 +228,7 @@ SettingPage {
             }
             SettingButton {
                 symbol: "calendar_month"
-                buttonText: Qt.locale().toString(when.day, "ddd d MMM yyyy")
+                buttonText: Translation.locale.toString(when.day, "ddd d MMM yyyy")
                 onClicked: {
                     dayPicker.isEnd = when.isEnd;
                     dayPicker.day = when.day;

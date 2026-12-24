@@ -13,7 +13,7 @@ FilesDialog {
     wide: 720
     title: Translation.tr("Keyboard shortcuts")
     readonly property var keys: [
-        ["Alt+←  Alt+→", Translation.tr("Back and forward")], ["Alt+↑", Translation.tr("Up one folder")],
+        [`Alt+${Mirror.backKey}  Alt+${Mirror.forwardKey}`, Translation.tr("Back and forward")], ["Alt+↑", Translation.tr("Up one folder")],
         ["Ctrl+L", Translation.tr("Write a path")], ["Ctrl+F", Translation.tr("Filter and search")],
         ["Ctrl+T  Ctrl+W", Translation.tr("Open and close a tab")], ["Ctrl+Tab", Translation.tr("Next tab")],
         ["Ctrl+N", Translation.tr("New window")], ["Ctrl+1  Ctrl+2", Translation.tr("Tiles or list")],

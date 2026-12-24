@@ -1,3 +1,4 @@
+import qs.modules.common.widgets
 import qs
 import qs.services
 import qs.modules.common
@@ -13,6 +14,7 @@ Scope {
 
     PanelWindow {
         id: panelWindow
+        LayoutMirror {}
         visible: GlobalStates.sidebarRightOpen
 
         function hide() {
@@ -27,7 +29,8 @@ Scope {
 
         anchors {
             top: true
-            right: true
+            left: Translation.rightToLeft
+            right: !Translation.rightToLeft
             bottom: true
         }
 

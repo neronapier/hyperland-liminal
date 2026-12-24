@@ -4,6 +4,8 @@ import Quickshell
 
 Item {
     id: root
+    LayoutMirroring.enabled: false // It is the same table in every language
+    LayoutMirroring.childrenInherit: true
     readonly property var elements: PTable.elements
     readonly property var series: PTable.series
     property real spacing: 6

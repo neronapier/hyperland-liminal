@@ -6,6 +6,7 @@
 
 // Grabadora. Opened with `liminal recorder`.
 import QtQuick
+import QtQuick.Controls // Before any other, or Qt may start with the Material style
 import qs.modules.herramientas
 
 ToolShell {

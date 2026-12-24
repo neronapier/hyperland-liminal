@@ -16,6 +16,7 @@ Scope {
 
     PanelWindow {
         id: panelWindow
+        LayoutMirror {}
         readonly property string searchingText: searchLoader.item?.searchingText ?? ""
         readonly property HyprlandMonitor monitor: Hyprland.monitorFor(panelWindow.screen)
         property bool monitorIsFocused: (Hyprland.focusedMonitor?.id == monitor?.id)

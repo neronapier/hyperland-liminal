@@ -9,11 +9,12 @@ import qs.modules.common.functions
  */
 Slider {
     id: root
-    LayoutMirroring.enabled: false // The track is drawn from the left
     implicitHeight: 24
     focusPolicy: Qt.TabFocus
     Accessible.name: Translation.tr("Size of the icons")
     background: Rectangle {
+        id: track
+        transform: root.mirrored ? Mirror.turn(track) : []
         x: root.leftPadding
         y: (root.height - height) / 2
         width: root.availableWidth
@@ -21,7 +22,7 @@ Slider {
         radius: 2
         color: ColorUtils.applyAlpha(Appearance.colors.colOnLayer1, 0.2)
         Rectangle {
-            width: root.visualPosition * parent.width
+            width: root.position * parent.width
             height: parent.height
             radius: 2
             color: Appearance.colors.colPrimary

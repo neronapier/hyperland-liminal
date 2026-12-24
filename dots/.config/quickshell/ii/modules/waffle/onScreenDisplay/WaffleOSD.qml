@@ -84,11 +84,12 @@ Scope {
         }
         sourceComponent: PanelWindow {
             id: panelWindow
+            LayoutMirror {}
 
             Connections {
                 target: root
                 function onFocusedScreenChanged() {
-                    osdRoot.screen = root.focusedScreen;
+                    panelWindow.screen = root.focusedScreen;
                 }
             }
 
@@ -142,18 +143,31 @@ Scope {
         }
     }
 
+    // The same names as in the other family
     IpcHandler {
-        target: "osd"
+        target: "osdVolume"
 
         function trigger() {
-            root.trigger();
+            root.triggerVolumeOSD();
+        }
+
+        function hide() {
+            panelLoader.active = false;
+        }
+
+        function toggle() {
+            if (panelLoader.active) panelLoader.active = false;
+            else root.triggerVolumeOSD();
         }
     }
-
     GlobalShortcut {
-        name: "osdTrigger"
-        description: "Triggers OSD display"
-
-        onPressed: root.trigger()
+        name: "osdVolumeTrigger"
+        description: "Triggers volume OSD on press"
+        onPressed: root.triggerVolumeOSD()
+    }
+    GlobalShortcut {
+        name: "osdVolumeHide"
+        description: "Hides volume OSD on press"
+        onPressed: panelLoader.active = false
     }
 }

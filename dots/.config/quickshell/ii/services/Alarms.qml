@@ -52,7 +52,7 @@ Singleton {
         if (key === "1234567") return Translation.tr("Every day");
         if (key === "12345") return Translation.tr("Monday to Friday");
         if (key === "67") return Translation.tr("Weekends");
-        return [...days].sort().map(d => Qt.locale().dayName(d % 7, Locale.ShortFormat)).join(", ");
+        return [...days].sort().map(d => Translation.locale.dayName(d % 7, Locale.ShortFormat)).join(", ");
     }
 
     Process {

@@ -211,6 +211,8 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - El Wi-Fi usa los canales y la potencia del país de la zona horaria, al instalar y al cambiarla.
 - El cambio a HDR en pantalla completa se elige en Pantallas. Viene apagado, porque algunas pantallas HDMI se quedan en negro.
 - Impresoras antiguas, en Impresoras: se busca su controlador entre los libres, que se instalan al pedirlo.
+- En hebreo se reflejan también la barra, los paneles, los menús, los avisos y sus atajos, con las dos familias. Los relojes, los controles de la música, el código y los escritorios siguen de izquierda a derecha.
+- El selector de fondos ya no corta el nombre de las carpetas en los idiomas de palabras largas.
 - Las actualizaciones de Arch ya no quitan los arreglos que Liminal OS añade a su escritorio y a la pantalla de entrada.
 - Si el servidor de Liminal OS falla o envía algo que no es de fiar, el resto del sistema se actualiza igual, también cuando a la vez falla uno de los servidores de Arch.
 - La imagen llevará, además de su suma, una firma que dice quién la hizo. La guía explica cómo comprobarla.
@@ -225,6 +227,8 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - El instalador puede activar el arranque seguro sin depender de Microsoft: con la placa en «Setup Mode», crea las claves del equipo, firma Liminal OS y las guarda en la placa. Si algo falla, el sistema queda instalado y arranca con Secure Boot desactivado.
 - Al reparar un sistema firmado desde el USB, los núcleos rehechos se firman, y una placa que guarda solo parte de las claves ya no se da por buena.
 - Con GRUB y el disco cifrado, tardar más de minuto y medio en escribir la contraseña ya no deja el arranque en modo de emergencia.
+- Con «Bloquear con Hyprlock», Super+L ya no abre dos Hyprlock ni deja uno abierto después de desbloquear, y su fecha pone el día delante del mes.
+- La barra, el buscador y otras ventanas ya no se abren de vez en cuando con campos más altos y la etiqueta encima: Qt elegía otro estilo según qué archivo cargaba primero.
 - En Liminal Browser se puede escribir con formato en editores de correo, foros y notas: negrita, listas, enlaces, deshacer y pegar sin restos de otra web.
 - Liminal Browser tiene controles propios para fechas, horas, colores y deslizadores, con ratón y con teclado.
 - Las animaciones que las webs hacen con programas se ven en Liminal Browser.
@@ -238,6 +242,11 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - Abrir y guardar en Firefox y en la mayoría de los programas usa una ventana propia, con vista previa, recientes, búsqueda y todo el teclado. El programa solo recibe lo que eliges. Si esa ventana fallara, sale la de KDE.
 - En Archivos, el tabulador llega también a la lista, el lector de pantalla dice cada archivo y al abrir una ruta la lista baja hasta él.
 - Un disco de red que deja de responder ya no impide que se abra Archivos.
+- Si eliges para Umbra un idioma distinto del que tiene el sistema, las fechas, los días y el primer día de la semana salen también en él. Antes seguían en el del sistema.
+- En hebreo, Archivos y la ventana de abrir y guardar ponen los archivos, las columnas y los menús de derecha a izquierda, y el traductor de pantalla escribe cada idioma desde su lado.
+- En hebreo, la pantalla de entrada va de derecha a izquierda.
+- El reloj del escritorio va al lugar que eliges en Configuración. Antes iba al de la opción anterior.
+- El calendario de Waffle respeta el primer día de la semana que hayas elegido.
 
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 

@@ -93,6 +93,7 @@ Scope { // Scope
         
         sourceComponent: PanelWindow { // Window
             id: panelWindow
+            LayoutMirror {}
             visible: GlobalStates.sidebarLeftOpen
             
             property bool extend: false
@@ -113,7 +114,8 @@ Scope { // Scope
 
             anchors {
                 top: true
-                left: true
+                left: !Translation.rightToLeft
+                right: Translation.rightToLeft
                 bottom: true
             }
 
@@ -183,6 +185,7 @@ Scope { // Scope
 
         sourceComponent: FloatingWindow {
             id: detachedSidebarRoot
+            LayoutMirror {}
             property var contentParent: detachedSidebarBackground
             color: "transparent"
 

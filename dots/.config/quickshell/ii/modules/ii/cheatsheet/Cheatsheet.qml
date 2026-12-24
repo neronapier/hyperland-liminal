@@ -30,6 +30,7 @@ Scope { // Scope
 
         sourceComponent: PanelWindow { // Window
             id: cheatsheetRoot
+            LayoutMirror {}
             visible: cheatsheetLoader.active
 
             anchors {
@@ -153,7 +154,7 @@ Scope { // Scope
                         }
                     }
 
-                    SwipeView { // Content pages
+                    StyledSwipeView { // Content pages
                         id: swipeView
                         activeFocusOnTab: false
                         Layout.topMargin: 5

@@ -225,11 +225,14 @@ pub fn lock_now() -> Res<i32> {
         return Ok(0);
     }
     quiet("hyprctl", &["dispatch", "hl.dsp.global(\"quickshell:lock\")"]);
-    for _ in 0..30 {
+    // The shell may have been told to open hyprlock: a second one would stay behind after unlocking.
+    let mut waits = 0;
+    while waits < 30 || (waits < 100 && running(&["hyprlock"])) {
         if locked() {
             return Ok(0);
         }
         std::thread::sleep(Duration::from_millis(50));
+        waits += 1;
     }
     // If the shell locks at the same time, the compositor turns the second one away.
     if detach("hyprlock", &[]) { Ok(0) } else { Err("no se ha podido bloquear la pantalla".into()) }

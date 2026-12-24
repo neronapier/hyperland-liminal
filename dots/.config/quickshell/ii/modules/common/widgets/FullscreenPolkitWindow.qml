@@ -19,6 +19,7 @@ Scope {
             model: Quickshell.screens
             delegate: PanelWindow {
                 id: panelWindow
+                LayoutMirror {}
                 required property var modelData
                 readonly property bool focusedScreen: Quickshell.screens.length === 1 || Hyprland.focusedMonitor?.name === modelData.name
                 screen: modelData

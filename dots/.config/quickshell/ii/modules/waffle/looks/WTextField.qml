@@ -5,6 +5,7 @@ import QtQuick.Controls
 
 TextField {
     id: root
+    horizontalAlignment: LayoutMirroring.enabled ? Text.AlignLeft : undefined // Empty, Qt puts it at the left
     Accessible.name: root.placeholderText
     
     clip: true

@@ -87,6 +87,8 @@ WMouseAreaButton {
 
     ColumnLayout {
         id: contentItem
+        LayoutMirroring.enabled: Translation.rightToLeft
+        LayoutMirroring.childrenInherit: true
         z: 2
         anchors.fill: parent
         anchors.margins: 1

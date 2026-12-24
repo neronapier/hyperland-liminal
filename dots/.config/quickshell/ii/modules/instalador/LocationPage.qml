@@ -51,6 +51,7 @@ ColumnLayout {
             id: regionChoice
             Layout.fillWidth: true
             Layout.preferredWidth: 1
+            Accessible.name: current?.name ?? Translation.tr("Region:")
             options: [...new Set(root.zones.map(z => root.split(z.key)))].map(r => ({ key: r, name: root.regionNames[r] ?? r })).sort((a, b) => a.name.localeCompare(b.name))
             value: root.region
             onChosen: key => {
@@ -66,6 +67,7 @@ ColumnLayout {
         Choice {
             Layout.fillWidth: true
             Layout.preferredWidth: 1
+            Accessible.name: current?.name ?? Translation.tr("Time zone:")
             options: root.zones.filter(z => root.split(z.key) === root.region).map(z => ({ key: z.key, name: Setup.cityName(z.key) })).sort((a, b) => a.name.localeCompare(b.name))
             value: Setup.zone
             onChosen: key => Setup.chooseZone(key)

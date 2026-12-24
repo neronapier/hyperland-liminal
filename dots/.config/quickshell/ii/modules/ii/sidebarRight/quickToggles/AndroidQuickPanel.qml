@@ -69,6 +69,7 @@ AbstractQuickPanel {
         
         Column {
             id: usedRows
+            anchors.left: parent.left
             spacing: root.spacing
 
             Repeater {
@@ -78,6 +79,7 @@ AbstractQuickPanel {
                 }
                 delegate: ButtonGroup {
                     id: toggleRow
+                    anchors.left: parent?.left
                     required property int index
                     property var modelData: root.toggleRows[index]
                     property int startingIndex: {
@@ -127,6 +129,7 @@ AbstractQuickPanel {
         }
 
         FadeLoader {
+            anchors.left: parent.left
             shown: root.editMode
             sourceComponent: Column {
                 id: unusedRows
@@ -138,6 +141,7 @@ AbstractQuickPanel {
                     }
                     delegate: ButtonGroup {
                         id: unusedToggleRow
+                        anchors.left: parent?.left
                         required property int index
                         property var modelData: root.unusedToggleRows[index]
                         spacing: root.spacing

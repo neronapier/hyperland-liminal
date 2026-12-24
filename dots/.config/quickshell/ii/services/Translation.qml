@@ -47,8 +47,17 @@ Singleton {
         return chosen === "auto" ? root.languageCode.replace("_", "-").replace(/^(?!zh)(\w+)-.*/, "$1") : chosen;
     }
 
-    /** Hebrew. The windows of the programs are mirrored with it; the panels are not. */
+    /** Hebrew. What is mirrored with it is in `LayoutMirror` and `Mirror`. */
     readonly property bool rightToLeft: Qt.locale(root.languageCode).textDirection === Qt.RightToLeft
+
+    /** For dates and days. The formats of the system, unless they are in another language than the one chosen for the interface. */
+    readonly property var locale: {
+        const system = Qt.locale();
+        const chosen = Config?.options.language.ui ?? "auto";
+        const word = l => l.monthName(0, Locale.LongFormat);
+        const own = Qt.locale(root.languageCode);
+        return chosen === "auto" || word(system) === word(own) ? system : own;
+    }
 
     /** The texts that serve a locale: its own, else another variant of the same language (es_ES, es_PE... -> es_MX). */
     function variantOf(name) {

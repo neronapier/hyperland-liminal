@@ -86,7 +86,7 @@ ApplicationWindow {
     Shortcut { sequences: ["Ctrl+PgDown", "Ctrl+Tab"]; onActivated: root.step(1) }
     Shortcut { sequences: ["Ctrl+PgUp", "Ctrl+Shift+Tab"]; onActivated: root.step(-1) }
     Shortcut { sequences: ["F5", "Ctrl+R"]; onActivated: if (!Programs.busy) Programs.refresh(true) }
-    Shortcut { sequences: ["Alt+Left", "Back"]; enabled: root.program !== null; onActivated: root.program = null }
+    Shortcut { sequences: [`Alt+${Mirror.back}`, "Back"]; enabled: root.program !== null; onActivated: root.program = null }
     Shortcut {
         sequence: "Escape"
         enabled: root.sidebarOpen || root.program !== null

@@ -517,6 +517,7 @@ Inline w/ backslash and round brackets \\(e^{i\\pi} + 1 = 0\\)
 
                 ScrollView {
                     id: inputScrollView
+                    contentWidth: availableWidth
                     Layout.fillWidth: true
                     Layout.preferredHeight: Math.min((root?.height ?? 0) * 3/5, messageInputField.height)
                     clip: true

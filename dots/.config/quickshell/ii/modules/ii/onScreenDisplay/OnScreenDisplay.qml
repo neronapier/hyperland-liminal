@@ -98,6 +98,7 @@ Scope {
 
         sourceComponent: PanelWindow {
             id: osdRoot
+            LayoutMirror {}
             color: "transparent"
 
             Connections {

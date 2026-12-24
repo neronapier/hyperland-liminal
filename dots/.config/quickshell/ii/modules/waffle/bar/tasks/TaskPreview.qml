@@ -1,3 +1,4 @@
+import qs.modules.common.widgets
 import QtQuick
 import QtQuick.Layouts
 import Qt5Compat.GraphicalEffects
@@ -9,6 +10,7 @@ import Quickshell
 
 PopupWindow {
     id: root
+    LayoutMirror {}
 
     ///////////////////// Properties ////////////////////
     required property bool tasksHovered

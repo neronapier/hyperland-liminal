@@ -167,7 +167,8 @@ FilesDialog {
         Layout.fillWidth: true
         Accessible.name: Translation.tr("Password")
         Accessible.description: reveal.toggled ? "" : Translation.tr("Password") // Qt gives no name to those of passwords
-        rightPadding: 44
+        leftPadding: Translation.rightToLeft ? 44 : 12
+        rightPadding: Translation.rightToLeft ? 12 : 44
         echoMode: reveal.toggled ? TextInput.Normal : TextInput.Password
         invalid: root.asksWho && root.error !== ""
         onTextEdited: root.error = ""

@@ -69,7 +69,7 @@ Item {
             radius: Appearance.rounding.normal
             color: Appearance.colors.colLayer1
 
-            SwipeView { // Content pages
+            StyledSwipeView { // Content pages
                 id: swipeView
                 activeFocusOnTab: false
                 anchors.fill: parent

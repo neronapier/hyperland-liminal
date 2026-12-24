@@ -125,6 +125,8 @@ Item {
 
             Rectangle {
                 id: popupBackground
+                LayoutMirroring.enabled: Translation.rightToLeft
+                LayoutMirroring.childrenInherit: true
                 property real padding: 5
                 opacity: previewPopup.show ? 1 : 0
                 visible: opacity > 0

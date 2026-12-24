@@ -37,11 +37,12 @@ MouseArea {
     drag {
         axis: Drag.XAxis
         target: contentLayout
-        minimumX: 0
+        minimumX: root.LayoutMirroring.enabled ? -root.width : 0
+        maximumX: root.LayoutMirroring.enabled ? 0 : root.width
         onActiveChanged: {
             if (drag.active)
                 return;
-            if (contentLayout.x > root.dragDismissThreshold) {
+            if (Math.abs(contentLayout.x) > root.dragDismissThreshold) {
                 root.dismissAll();
             } else {
                 contentLayout.x = 0;
@@ -65,7 +66,7 @@ MouseArea {
         }
 
         WListView {
-            Layout.leftMargin: -Math.min(35, contentLayout.x)
+            Layout.leftMargin: -Math.min(35, Math.abs(contentLayout.x))
             Layout.rightMargin: -Layout.leftMargin
             Layout.fillWidth: true
             implicitWidth: notifHeader.implicitWidth

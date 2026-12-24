@@ -64,7 +64,7 @@ ColumnLayout {
         root.pick(new Date(s.getFullYear(), s.getMonth(), s.getDate() + days));
     }
 
-    readonly property bool mirrored: LayoutMirroring.enabled // In the windows with Hebrew, not in the panels
+    readonly property bool mirrored: LayoutMirroring.enabled
     spacing: 4
 
     RowLayout {
@@ -74,7 +74,7 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.leftMargin: 10
             text: {
-                const t = Qt.locale().toString(new Date(root.year, root.month, 1), "MMMM yyyy");
+                const t = Translation.locale.toString(new Date(root.year, root.month, 1), "MMMM yyyy");
                 return t.charAt(0).toUpperCase() + t.slice(1);
             }
             font.pixelSize: Appearance.font.pixelSize.normal
@@ -102,12 +102,12 @@ ColumnLayout {
             StyledToolTip { text: Translation.tr("Today") }
         }
         Arrow {
-            symbol: root.mirrored ? "chevron_right" : "chevron_left"
+            symbol: "chevron_left"
             Accessible.name: Translation.tr("Previous month")
             onClicked: root.move(-1)
         }
         Arrow {
-            symbol: root.mirrored ? "chevron_left" : "chevron_right"
+            symbol: "chevron_right"
             Accessible.name: Translation.tr("Next month")
             onClicked: root.move(1)
         }
@@ -138,7 +138,7 @@ ColumnLayout {
                 height: 26
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
-                text: Qt.locale().dayName((DateTime.firstDayOfWeek + index) % 7, Locale.ShortFormat).replace(".", "").slice(0, 2)
+                text: Translation.locale.dayName((DateTime.firstDayOfWeek + index) % 7, Locale.ShortFormat).split(" ").pop().replace(".", "").slice(0, 2) // In some languages it begins with «day»
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 color: Appearance.colors.colOnSurfaceVariant
             }
@@ -158,7 +158,7 @@ ColumnLayout {
                 height: root.cell - 2
                 focusPolicy: Qt.NoFocus
                 hoverEnabled: true
-                Accessible.name: Qt.locale().toString(day.date, "d MMMM yyyy")
+                Accessible.name: Translation.locale.toString(day.date, "d MMMM yyyy")
                 onClicked: root.pick(day.date)
                 onDoubleClicked: root.activated(day.date)
                 HoverHandler { cursorShape: Qt.PointingHandCursor }

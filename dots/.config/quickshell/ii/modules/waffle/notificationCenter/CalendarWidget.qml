@@ -18,7 +18,8 @@ BodyRectangle {
     property bool collapsed
 
     // Locale
-    property var locale: Config.options.calendar.locale ? Qt.locale(Config.options.calendar.locale) : Qt.locale()
+    property var locale: Config.options.calendar.locale ? Qt.locale(Config.options.calendar.locale) : Translation.locale
+    readonly property int firstDayOfWeek: Config.options.calendar.locale ? root.locale.firstDayOfWeek : DateTime.firstDayOfWeek
 
     implicitHeight: collapsed ? 0 : contentColumn.implicitHeight
     implicitWidth: contentColumn.implicitWidth
@@ -40,31 +41,32 @@ BodyRectangle {
             Layout.leftMargin: 5
             Layout.rightMargin: 5
             spacing: 1
-            DayOfWeekRow {
+            Row { // Not a DayOfWeekRow, which only knows the first day of its language
                 Layout.fillWidth: true
-                locale: root.locale
                 spacing: calendarView.buttonSpacing
-                implicitHeight: calendarView.buttonSize
-                delegate: Item {
-                    id: dayOfWeekItem
-                    required property var model
-                    implicitHeight: calendarView.buttonSize
-                    implicitWidth: calendarView.buttonSize
-                    WText {
-                        anchors.centerIn: parent
-                        text: {
-                            var result = dayOfWeekItem.model.shortName;
-                            if (Config.options.waffles.calendar.force2CharDayOfWeek) result = result.substring(0,2);
-                            return result;
+                Repeater {
+                    model: 7
+                    Item {
+                        id: dayOfWeekItem
+                        required property int index
+                        implicitHeight: calendarView.buttonSize
+                        implicitWidth: calendarView.buttonSize
+                        WText {
+                            anchors.centerIn: parent
+                            text: {
+                                const name = root.locale.standaloneDayName((root.firstDayOfWeek + dayOfWeekItem.index) % 7, Locale.ShortFormat);
+                                const result = name.split(" ").pop(); // In some languages it begins with «day»
+                                return Config.options.waffles.calendar.force2CharDayOfWeek ? result.substring(0, 2) : result;
+                            }
+                            color: Looks.colors.fg
+                            font.pixelSize: Looks.font.pixelSize.large
                         }
-                        color: Looks.colors.fg
-                        font.pixelSize: Looks.font.pixelSize.large
                     }
                 }
             }
             CalendarView {
                 id: calendarView
-                locale: root.locale
+                firstDayOfWeek: root.firstDayOfWeek
                 verticalPadding: 2
                 buttonSize: 41 // ???
                 buttonSpacing: 6
@@ -77,7 +79,7 @@ BodyRectangle {
 
     component DayButton: WButton {
         id: dayButton
-        Accessible.name: Qt.locale().toString(dayButton.model.date, "d MMMM yyyy")
+        Accessible.name: Translation.locale.toString(dayButton.model.date, "d MMMM yyyy")
         required property var model
         checked: model.today
         enabled: hovered || checked || model.month === calendarView.focusedMonth
@@ -106,12 +108,12 @@ BodyRectangle {
         WBorderlessButton {
             Layout.fillWidth: true
             implicitHeight: 34
-            Accessible.name: Qt.locale().toString(calendarView.focusedDate, "MMMM yyyy")
+            Accessible.name: Translation.locale.toString(calendarView.focusedDate, "MMMM yyyy")
             contentItem: Item {
                 WText {
                     anchors.fill: parent
                     horizontalAlignment: Text.AlignLeft
-                    text: Qt.locale().toString(calendarView.focusedDate, "MMMM yyyy")
+                    text: Translation.locale.toString(calendarView.focusedDate, "MMMM yyyy")
                     font.pixelSize: Looks.font.pixelSize.large
                     font.weight: Looks.font.weight.strong
                 }

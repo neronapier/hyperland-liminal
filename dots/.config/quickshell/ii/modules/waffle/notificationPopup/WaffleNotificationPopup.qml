@@ -15,6 +15,7 @@ Scope {
 
     PanelWindow {
         id: root
+        LayoutMirror {}
         visible: (Notifications.popupList.length > 0) && !GlobalStates.screenLocked
         screen: Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? null
 
@@ -24,7 +25,8 @@ Scope {
 
         anchors {
             top: true
-            right: true
+            left: Translation.rightToLeft
+            right: !Translation.rightToLeft
             bottom: true
         }
 

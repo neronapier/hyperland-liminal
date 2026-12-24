@@ -196,7 +196,7 @@ SettingPage {
             icon: "key"
             title: Translation.tr("Recovery key")
             subtitle: !encryption.result?.recovery ? Translation.tr("There is none. If you forget the password, everything on the disk is lost.")
-                : since > 0 ? Translation.tr("Created on %1. It opens the disk if you forget the password.").arg(new Date(since * 1000).toLocaleDateString(Qt.locale(), Locale.LongFormat))
+                : since > 0 ? Translation.tr("Created on %1. It opens the disk if you forget the password.").arg(new Date(since * 1000).toLocaleDateString(Translation.locale, Locale.LongFormat))
                 : Translation.tr("There is one. It opens the disk if you forget the password.")
             SettingButton {
                 buttonText: encryption.result?.recovery ? Translation.tr("Create another") : Translation.tr("Create")

@@ -8,9 +8,10 @@ import qs.modules.waffle.looks
 BarButton {
     id: root
 
-    rightInset: 12 // For now this is the rightmost button. Desktop peek is useless. (for now)
-    leftPadding: 12
-    rightPadding: 22
+    leftInset: root.mirrored ? 12 : 0
+    rightInset: root.mirrored ? 0 : 12 // For now this is the rightmost button. Desktop peek is useless. (for now)
+    leftPadding: root.mirrored ? 22 : 12
+    rightPadding: root.mirrored ? 12 : 22
 
     checked: GlobalStates.sidebarRightOpen
     onClicked: {
@@ -50,6 +51,6 @@ BarButton {
     BarToolTip {
         id: tooltip
         extraVisibleCondition: root.shouldShowTooltip
-        text: `${Qt.locale().toString(DateTime.clock.date, "dddd, " + Translation.tr("MMMM d, yyyy"))}\n\n${Qt.locale().toString(DateTime.clock.date, "ddd " + DateTime.shortTimeFormat)}`
+        text: `${Translation.locale.toString(DateTime.clock.date, "dddd, " + Translation.tr("MMMM d, yyyy"))}\n\n${Translation.locale.toString(DateTime.clock.date, "ddd " + DateTime.shortTimeFormat)}`
     }
 }

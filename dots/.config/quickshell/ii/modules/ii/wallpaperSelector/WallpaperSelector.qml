@@ -19,6 +19,7 @@ Scope {
 
         sourceComponent: PanelWindow {
             id: panelWindow
+            LayoutMirror {}
             readonly property HyprlandMonitor monitor: Hyprland.monitorFor(panelWindow.screen)
             property bool monitorIsFocused: (Hyprland.focusedMonitor?.id == monitor?.id)
 

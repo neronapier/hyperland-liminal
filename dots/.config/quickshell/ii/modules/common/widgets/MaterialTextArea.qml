@@ -10,6 +10,7 @@ import QtQuick.Controls
  */
 TextArea {
     id: root
+    horizontalAlignment: LayoutMirroring.enabled ? Text.AlignLeft : undefined // Empty, Qt puts it at the left
     Accessible.name: root.placeholderText
     Material.theme: Material.System
     Material.accent: Appearance.m3colors.m3primary

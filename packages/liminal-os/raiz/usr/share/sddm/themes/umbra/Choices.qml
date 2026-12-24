@@ -35,6 +35,8 @@ Popup {
     }
     contentItem: ListView {
         id: list
+        LayoutMirroring.enabled: root.theme.rightToLeft // A popup does not get it from the window
+        LayoutMirroring.childrenInherit: true
         clip: true
         focus: true
         model: root.items
@@ -57,6 +59,7 @@ Popup {
                 anchors { left: parent.left; right: check.left; verticalCenter: parent.verticalCenter; leftMargin: 14; rightMargin: 8 }
                 Text {
                     width: parent.width
+                    horizontalAlignment: Text.AlignLeft // Set, or a name would go to the side of its alphabet
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
                     text: item.modelData.name
@@ -65,6 +68,7 @@ Popup {
                 }
                 Text {
                     width: parent.width
+                    horizontalAlignment: Text.AlignLeft
                     visible: !!item.modelData.detail
                     elide: Text.ElideRight
                     textFormat: Text.PlainText

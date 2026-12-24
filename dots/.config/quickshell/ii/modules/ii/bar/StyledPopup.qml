@@ -1,3 +1,4 @@
+import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
@@ -60,6 +61,8 @@ LazyLoader {
 
         Rectangle {
             id: popupBackground
+            LayoutMirroring.enabled: Translation.rightToLeft
+            LayoutMirroring.childrenInherit: true
             readonly property real margin: 10
             anchors {
                 fill: parent

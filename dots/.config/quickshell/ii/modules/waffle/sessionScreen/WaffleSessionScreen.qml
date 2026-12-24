@@ -33,6 +33,7 @@ Scope {
 
         sourceComponent: PanelWindow { // Session menu
             id: sessionRoot
+            LayoutMirror {}
             visible: sessionLoader.active
             property string subtitle
             

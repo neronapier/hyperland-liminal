@@ -22,6 +22,7 @@ Scope { // Scope
 
         PanelWindow {
             id: dockRoot
+            LayoutMirror {}
             // Window
             required property var modelData
             screen: modelData

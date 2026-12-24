@@ -3,6 +3,7 @@ mod access;
 mod consent;
 mod hyprland;
 mod installer;
+mod languages;
 mod lint;
 mod pictures;
 mod soak;
@@ -24,9 +25,12 @@ const HELP: &str = "pruebas <orden> [opciones]
   analisis [--aceptar]      qmllint; falla con lo que no esté en base/qmllint.txt
   ventanas [nombre…]        Abre cada ventana, en claro y oscuro, en español e inglés
   imagenes [--aceptar]      Compara unas pantallas con las de imagenes/
+  idiomas [--aceptar] [combinación…]
+                            Textos cortados o encimados en hebreo y alemán a 1366×768; falla con lo que no esté en
+                            base/idiomas.txt. Con combinaciones (ii-claro-es_MX-1600x900) solo hace las capturas
   uso <minutos> [archivo]   Abre y cierra todo sin parar y anota la memoria
 
---aceptar da por bueno lo que hay ahora. Las tres últimas necesitan un contenedor o una máquina virtual.";
+--aceptar da por bueno lo que hay ahora. Las cuatro últimas necesitan un contenedor o una máquina virtual.";
 
 pub fn repo() -> PathBuf {
     let root = env::var_os("UMBRA_REPO").map(PathBuf::from);
@@ -77,6 +81,7 @@ fn run(args: &[String]) -> Res<bool> {
         Some("analisis") => lint::check(accept),
         Some("ventanas") => windows::check(&rest),
         Some("imagenes") => pictures::check(accept),
+        Some("idiomas") => languages::check(accept, &rest),
         Some("uso") => soak::run(&rest),
         _ => Err(HELP.into()),
     }

@@ -7,6 +7,8 @@ FocusScope {
     width: 1600
     height: 900
     focus: true
+    LayoutMirroring.enabled: words.rightToLeft
+    LayoutMirroring.childrenInherit: true
 
     property int user: 0
     property int session: 0
@@ -21,6 +23,7 @@ FocusScope {
 
     Theme {
         id: look
+        rightToLeft: words.rightToLeft
         user: root.users[root.user]?.login ?? ""
         fallback: Qt.resolvedUrl(config.background || "fondo.jpg")
     }
@@ -262,6 +265,7 @@ FocusScope {
             inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
             leftPadding: 16
             rightPadding: 16
+            horizontalAlignment: TextInput.AlignLeft // Set, or the caret would not follow the mirror
             verticalAlignment: TextInput.AlignVCenter
             placeholderText: root.busy ? words.checking : words.password
             placeholderTextColor: look.subtext
@@ -298,7 +302,7 @@ FocusScope {
         IslandButton {
             theme: look
             main: true
-            symbol: "arrow_right_alt"
+            symbol: words.rightToLeft ? "arrow_left_alt" : "arrow_right_alt"
             tip: words.login
             enabled: !root.busy
             onClicked: root.login()

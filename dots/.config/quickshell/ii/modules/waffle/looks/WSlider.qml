@@ -26,6 +26,9 @@ Slider {
 
     background: MouseArea {
         id: background
+        LayoutMirroring.enabled: false // It is turned over whole
+        LayoutMirroring.childrenInherit: true
+        transform: root.mirrored ? Mirror.turn(root) : []
         anchors.fill: parent
 
         onWheel: (event) => {
@@ -52,7 +55,7 @@ Slider {
             bottomLeftRadius: root.trackWidth / 2
             color: Looks.colors.accent
             implicitHeight: root.trackWidth
-            width: background.width * root.visualPosition
+            width: background.width * root.position
         }
 
         Rectangle {
@@ -65,7 +68,7 @@ Slider {
             bottomRightRadius: root.trackWidth / 2
             color: Looks.colors.controlBg
             implicitHeight: root.trackWidth
-            width: background.width * (1 - root.visualPosition)
+            width: background.width * (1 - root.position)
         }
     }
 

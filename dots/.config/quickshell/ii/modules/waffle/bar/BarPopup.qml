@@ -1,4 +1,5 @@
 pragma ComponentBehavior: Bound
+import qs.modules.common.widgets
 import QtQuick
 import QtQuick.Controls
 import Quickshell
@@ -42,6 +43,7 @@ Loader {
     visible: active
     sourceComponent: PopupWindow {
         id: popupWindow
+        LayoutMirror {}
         visible: true
         Component.onCompleted: {
             openAnim.start();
