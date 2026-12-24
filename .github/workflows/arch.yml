@@ -82,8 +82,10 @@ jobs:
             falla compila "Los equipos conservan el que tienen, pero no podremos publicar otro: arregla packages/$P antes de la próxima versión."
           rm -f /home/builder/*-debug-*
           pacman -U --noconfirm /home/builder/*.pkg.tar.zst
-          if ldd "/usr/bin/$P" | grep 'not found'; then falla arranca "Le faltan bibliotecas."; fi
-          QT_QPA_PLATFORM=offscreen "/usr/bin/$P" --version || falla arranca "«$P --version» termina con error."
+          if pacman -Qlq "$P" | grep -E '^/usr/(bin|lib)/.*[^/]$' | xargs ldd 2>/dev/null | grep 'not found'; then falla arranca "Le faltan bibliotecas."; fi
+          declare -A prueba=([quickshell]=--version [sddm]=--example-config) # Cualquier otra orden deja sddm en marcha
+          QT_QPA_PLATFORM=offscreen timeout 60 "/usr/bin/$P" "${prueba[$P]}" > /tmp/salida || falla arranca "«$P ${prueba[$P]}» termina con error."
+          head -n 3 /tmp/salida
 
   nvidia:
     runs-on: ubuntu-latest
