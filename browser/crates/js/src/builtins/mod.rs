@@ -14,6 +14,7 @@ mod reflect;
 mod regexp;
 mod string;
 pub mod typed;
+mod zone;
 mod views;
 
 use crate::atoms::{atom, sym};

@@ -36,3 +36,6 @@ pub(crate) fn collate(a: &Text, b: &Text) -> std::cmp::Ordering {
         .then_with(|| marks(&a).cmp(&marks(&b)))
         .then_with(|| case(&a).cmp(&case(&b)))
 }
+pub(crate) fn date_locale(_cx: &mut Cx, _a: &Args, _date: bool, _time: bool) -> JsResult {
+    Ok(Value::UNDEFINED)
+}
