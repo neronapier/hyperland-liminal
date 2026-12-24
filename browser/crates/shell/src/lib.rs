@@ -23,6 +23,7 @@ pub mod session;
 pub mod store;
 pub mod texts;
 pub mod theme;
+pub mod trim;
 pub mod ui;
 pub mod wayland;
 pub mod windows;

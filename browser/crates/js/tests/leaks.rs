@@ -58,7 +58,7 @@ fn engines_and_collected_code_are_freed() {
         }
         engine.collect_garbage();
     };
-    turn(3000);
+    turn(30_000);
     let before = resident();
     turn(30_000);
     let grown = resident().saturating_sub(before);

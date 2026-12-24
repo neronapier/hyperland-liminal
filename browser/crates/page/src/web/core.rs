@@ -6,7 +6,9 @@ use crate::{
     world::{Run, World},
 };
 use lb_dom::NodeId;
-use lb_js::{Args, ClassId, ClassSpec, Cx, Error, ExceptionInfo, HostData, JsResult, Object, Tracer, Value};
+use lb_js::{
+    Args, ClassId, ClassSpec, Cx, Error, ExceptionInfo, HostData, JsResult, Object, Tracer, Value,
+};
 use std::{
     cell::{Cell, RefMut},
     rc::Rc,

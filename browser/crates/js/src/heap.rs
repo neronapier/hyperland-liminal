@@ -1195,7 +1195,7 @@ impl Heap {
     }
     /// Frees some of what is dead. `true`: there is nothing left.
     pub fn sweep(&mut self) -> bool {
-        const PIECE: usize = 64;
+        const PIECE: usize = 16;
         self.strs.sweep(PIECE)
             && self.objs.sweep(PIECE)
             && self.envs.sweep(PIECE)
