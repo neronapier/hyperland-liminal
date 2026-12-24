@@ -167,6 +167,12 @@ prueba('el cursor sigue a su texto cuando la página lo cambia por delante', () 
   sel.collapse(t, 1); t.data = 'un mundo entero de texto do'; igual(hay(), '<p>un mundo entero de texto d|o</p>');
   t.data = 'do'; igual(hay(), '<p>d|o</p>'); t.data = ''; igual(hay(), '<p>|</p>');
 });
+prueba('varias palabras seguidas', async () => {
+  const letras = t => [...t].map(l => 'escribe ' + l);
+  await caso('<p>|</p>', letras('a b c'), '<p>a b c|</p>');
+  await caso('<p>hola|</p>', ['tecla b ctrl', ...letras('un dos')], '<p>hola<b>un dos|</b></p>');
+  await caso('<p>hola |</p>', ['tecla b ctrl', ...letras('un dos')], '<p>hola <b>un dos|</b></p>');
+});
 prueba('dentro del texto que respeta los espacios', async () => {
   e.style.whiteSpace = 'pre-wrap';
   await caso('<p>hola|</p>', ['escribe  ', 'escribe  '], '<p>hola  |</p>');
