@@ -12,7 +12,8 @@ import qs.modules.common.widgets
 Rectangle {
     id: root
     required property FilesTab tab
-    readonly property var folder: tab.isFolder && tab.error === "" && tab.head.name !== undefined
+    property bool folderToo: true // Without anything selected, the folder
+    readonly property var folder: folderToo && tab.isFolder && tab.error === "" && tab.head.name !== undefined
         ? { n: tab.title, u: tab.uri, d: true, k: "folder", s: 0, t: details.info.t ?? 0, m: "inode/directory" } : null
     readonly property var rows: tab.selected.length > 0 ? tab.selected : folder ? [folder] : []
     readonly property var one: rows.length === 1 ? rows[0] : null

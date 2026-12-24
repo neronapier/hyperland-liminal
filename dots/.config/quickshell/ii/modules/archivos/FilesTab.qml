@@ -36,6 +36,11 @@ QtObject {
     property string by: FilesEngine.settings.by
     property bool desc: FilesEngine.settings.desc
 
+    // For the dialog to choose files: what the program accepts ({ globs, types, dirs }), and whether only one can be chosen
+    property var accept: ({})
+    property bool single: false
+    onAcceptChanged: resort()
+
     readonly property bool isTrash: uri.startsWith("trash:")
     readonly property bool isRecent: uri.startsWith("recent:")
     readonly property bool isFolder: uri.startsWith("file:")
@@ -144,7 +149,7 @@ QtObject {
     property real pendingScroll: -1
     property string pendingItem: ""
 
-    readonly property var sorting: ({ by: by, desc: desc, hidden: FilesEngine.settings.hidden, filter: searching ? "" : filter })
+    readonly property var sorting: ({ by: by, desc: desc, hidden: FilesEngine.settings.hidden, filter: searching ? "" : filter, accept: accept })
 
     function load() {
         root.turn++;
@@ -311,7 +316,7 @@ QtObject {
     }
 
     function select(ids) {
-        root.selection = Ids.ids(ids);
+        root.selection = Ids.ids(root.single ? ids.slice(-1) : ids);
         root.selectionRevision++;
     }
 
@@ -332,6 +337,10 @@ QtObject {
 
     /** From the last one that was clicked to this one. */
     function selectTo(index, keep) {
+        if (root.single) {
+            root.selectOnly(index);
+            return;
+        }
         const from = root.anchor < 0 ? 0 : root.anchor;
         const range = root.order.slice(Math.min(from, index), Math.max(from, index) + 1);
         root.select(keep ? root.selection.list.concat(range) : range);
@@ -354,4 +363,19 @@ QtObject {
     }
 
     readonly property var selected: (selectionRevision, rowsRevision, order, selectedRows())
+
+    /** How many are selected, or how many there are. */
+    function summary() {
+        if (root.error !== "") return "";
+        const n = root.selection.size;
+        if (n > 0) {
+            const files = root.selected.filter(r => !r.d);
+            const size = files.length > 0 ? "  ·  " + FilesEngine.size(files.reduce((s, r) => s + r.s, 0)) : "";
+            return (n === 1 ? Translation.tr("1 selected") : Translation.tr("%1 selected").arg(n.toLocaleString(Qt.locale(), "f", 0))) + size;
+        }
+        if (root.loading) return root.searching ? Translation.tr("Searching…  %1").arg(FilesEngine.count(root.order.length)) : root.order.length > 0 ? Translation.tr("Loading…") : "";
+        const picky = root.accept.dirs || root.accept.globs?.length > 0 || root.accept.types?.length > 0;
+        const hidden = !root.showHidden && root.filter === "" && !picky ? root.total - root.order.length : 0;
+        return FilesEngine.count(root.order.length) + (hidden > 0 ? "  ·  " + (hidden === 1 ? Translation.tr("1 hidden") : Translation.tr("%1 hidden").arg(hidden)) : "");
+    }
 }

@@ -69,8 +69,8 @@ Item {
         id: translateProc
         command: ["trans", "-brief", "-no-bidi" //
             , "-source", root.sourceLanguage //
-            , "-target", root.targetLanguage === "auto" ? Translation.languageCode.replace("_", "-").replace(/^(?!zh)(\w+)-.*/, "$1") : root.targetLanguage //
-            , root.inputField.text.trim()]
+            , "-target", Translation.translatorTarget //
+            , "--", root.inputField.text.trim()]
         property string buffer: ""
         stdout: SplitParser {
             onRead: data => {

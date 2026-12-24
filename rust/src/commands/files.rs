@@ -7,6 +7,7 @@
 //! - [`remote`]: what is not in this computer and may stop answering. [`gvfs`], [`network`], [`phone`]: servers and phones.
 //! - [`finder`]: the search of the launcher.
 //! - [`apps`], [`clip`], [`drives`], [`service`], [`window`]: the rest of the desktop.
+//! - [`portal`], [`pick`]: the dialog to open and save files of the other programs.
 //! - [`engine`]: attends to the window.
 use crate::{
     cli::{Args, Command, flag, opt},
@@ -33,6 +34,8 @@ mod mime;
 mod network;
 mod ops;
 mod phone;
+mod pick;
+mod portal;
 mod remote;
 mod service;
 mod trash;
@@ -87,6 +90,13 @@ pub const COMMANDS: &[Command] = &[
         name: "files service",
         about: "Atiende a los programas que piden «Mostrar en la carpeta»; lo inicia D-Bus",
         run: |_| service::run(),
+        ..Command::BASE
+    },
+    Command {
+        name: "files portal",
+        about: "Atiende a los programas que piden abrir o guardar un archivo; lo inicia D-Bus",
+        needs: &["qs"],
+        run: |_| portal::run(),
         ..Command::BASE
     },
 ];

@@ -27,6 +27,8 @@ flate2 = "1.1.11"
 # Official interfaces of the system (accounts, network, time…); libdbus is already part of any Arch
 dbus = { version = "0.9.12", features = ["stdfd"] }
 # For the file manager: disks through UDisks2, and lists of files in the clipboard
+# What deriving the options of a message of D-Bus needs; zbus already brings it
+serde = "1"
 zbus = "5"
 wl-clipboard-rs = "0.9"
 

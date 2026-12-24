@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Choose a file
+Name[es]=Elegir un archivo
+Comment=Dialog with which the other programs open and save files
+Comment[es]=Diálogo con el que los demás programas abren y guardan archivos
+Exec=liminal files portal
+Icon=liminal-archivos
+Terminal=false
+NoDisplay=true
+StartupWMClass=liminal-elegir

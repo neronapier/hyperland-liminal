@@ -232,6 +232,10 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - En Liminal Browser el puntero cambia al pasar sobre un enlace aunque lo que se mueva sea la página, y lo que una web marca como no copiable, como los números de línea, ya no se copia. Pulsar en lo vacío de una página corta quita lo que estaba elegido.
 - «Reparar un sistema», en el USB de instalación: si tu Liminal OS no arranca, dice qué le pasa y lo arregla con unos clics, también con el disco cifrado, después de cambiar la placa o volviendo a una copia anterior. No formatea nada ni toca tus archivos.
 - Si una instalación o una reparación falla, el registro se guarda en una memoria USB con un botón, sin tu nombre, contraseñas ni direcciones. Antes se perdía al apagar el equipo.
+- El traductor de pantalla funciona sin clave ni cuenta de Google Cloud. La imagen se lee en tu equipo y no sale de él; solo se envía el texto, al mismo servicio que el traductor del panel, y la primera vez lo explica y pide permiso. Lee inglés de fábrica y otros 24 idiomas se instalan desde ahí.
+- Abrir y guardar en Firefox y en la mayoría de los programas usa una ventana propia, con vista previa, recientes, búsqueda y todo el teclado. El programa solo recibe lo que eliges. Si esa ventana fallara, sale la de KDE.
+- En Archivos, el tabulador llega también a la lista, el lector de pantalla dice cada archivo y al abrir una ruta la lista baja hasta él.
+- Un disco de red que deja de responder ya no impide que se abra Archivos.
 
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 

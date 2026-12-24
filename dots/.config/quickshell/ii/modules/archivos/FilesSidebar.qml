@@ -13,6 +13,7 @@ import qs.modules.common.functions
 Item {
     id: root
     required property string uri // Where the window is
+    property var without: [] // Places that are of no use to this window
     signal go(string uri, bool newTab)
     signal menu(var place, real x, real y)
     signal dropped(var uris, string to, bool ours)
@@ -26,7 +27,7 @@ Item {
         })),
         { uri: "recent:///", name: Translation.tr("Recent"), icon: "schedule" },
         { uri: "trash:///", name: Translation.tr("Trash"), icon: FilesEngine.trashFull ? "delete" : "delete_outline", trash: true }
-    ]
+    ].filter(p => !root.without.includes(p.uri))
 
     /** The place that best explains where one is. */
     readonly property string active: {

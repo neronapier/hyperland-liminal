@@ -299,9 +299,25 @@ pub fn check_name(name: &str) -> Res<&OsStr> {
     }
 }
 
+/// A network disk that no longer answers holds whoever looks at it. It is looked at apart, and after a while it is left
+/// there.
+pub fn soon<T: Send + 'static>(limit: std::time::Duration, look: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (say, hear) = std::sync::mpsc::channel();
+    std::thread::spawn(move || say.send(look()));
+    hear.recv_timeout(limit).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dead_disk_does_not_hold_it() {
+        assert_eq!(soon(std::time::Duration::from_secs(5), || 3), Some(3));
+        let since = std::time::Instant::now();
+        assert_eq!(soon(std::time::Duration::from_millis(50), || std::thread::sleep(std::time::Duration::from_secs(20))), None);
+        assert!(since.elapsed() < std::time::Duration::from_secs(4));
+    }
 
     #[test]
     fn names_of_copies() {
