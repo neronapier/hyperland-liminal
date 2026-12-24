@@ -13,6 +13,7 @@ mod boot;
 #[path = "../../../rust/src/cards.rs"]
 mod cards;
 #[path = "../../../rust/src/country.rs"]
+#[allow(dead_code, reason = "part of it is only for `liminal`")]
 mod country;
 mod data;
 mod disks;
