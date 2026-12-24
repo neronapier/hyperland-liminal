@@ -12,16 +12,24 @@ _first() {
     chmod 644 /etc/pacman.conf.liminal && mv /etc/pacman.conf.liminal /etc/pacman.conf
 }
 
-post_install() {
-  # En la imagen de instalación aún no hay claves: el instalador las crea después, y añade él el repositorio.
-  [ -d /etc/pacman.d/gnupg/private-keys-v1.d ] || return 0
+_keys() {
   pacman-key --populate liminal
+  # Si la clave llegó a caducar en este equipo, pacman-key no vuelve a calcular la confianza y la renovada seguiría sin valer.
+  gpg --homedir /etc/pacman.d/gnupg --no-permission-warning --quiet --check-trustdb 2>/dev/null || true
+}
+
+# En la imagen de instalación aún no hay claves: el instalador las crea después, y añade él el repositorio.
+_image() { [ ! -d /etc/pacman.d/gnupg/private-keys-v1.d ]; }
+
+post_install() {
+  _image && return
+  _keys
   _first
 }
 
 post_upgrade() {
-  [ -d /etc/pacman.d/gnupg/private-keys-v1.d ] || return 0
-  pacman-key --populate liminal
+  _image && return
+  _keys
   # Si alguien lo ha quitado, no vuelve.
   ! pacman-conf --repo-list | grep -qx liminal || _first
 }

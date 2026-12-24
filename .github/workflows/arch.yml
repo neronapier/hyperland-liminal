@@ -21,11 +21,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Ningún otro paquete nuestro está ya en Arch
         run: |
-          sed -i 's/^#\[multilib\]$/[multilib]\nInclude = \/etc\/pacman.d\/mirrorlist/' /etc/pacman.conf
-          pacman -Sy >/dev/null
-          for f in packages/*/PKGBUILD; do bash -c 'source "$1"; printf "%s\n" "${pkgname[@]}"' _ "$f"; done | sort -u > /tmp/nuestros
+          printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> /etc/pacman.conf # La imagen de Docker no lo trae
+          pacman -Sy
+          for f in packages/*/PKGBUILD; do bash -c 'source "$1"; printf "%s\n" "${pkgname[@]}"' _ "$f"; done | sort > /tmp/nuestros
+          pacman -Slq core extra multilib | sort -u > /tmp/arch
           # Los dos que tapamos a propósito, por sus correcciones: los revisa el trabajo siguiente
-          pacman -Slq core extra multilib | sort -u | comm -12 - /tmp/nuestros | grep -vxE 'quickshell|sddm' > /tmp/repetidos || true
+          comm -12 /tmp/arch /tmp/nuestros | sed '/^quickshell$/d; /^sddm$/d' > /tmp/repetidos
           while read -r p; do
             echo "::error title=Arch ya trae $p::El nuestro lo tapa, porque [liminal] va delante. Retíralo como dice docs/repositorio.md."
           done < /tmp/repetidos
