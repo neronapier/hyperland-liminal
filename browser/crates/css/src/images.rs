@@ -41,11 +41,22 @@ impl Css for Image {
                     color: s.color.as_ref().map(|c| c.compute(cx)),
                     at: s.at.as_ref().map(|l| l.compute(cx)),
                 });
+                let stops: Vec<_> = stops.collect();
+                // What a mix gives is not an old color, although it is made of them.
+                let modern = |s: &GradientStop| {
+                    s.color
+                        .as_ref()
+                        .is_some_and(|c| !c.absolute(&crate::color::Absolute::BLACK, false).legacy)
+                };
+                let mut space = g.space;
+                if space.implicit && stops.iter().any(modern) {
+                    space.space = Space::Oklab;
+                }
                 Self::Gradient(Arc::new(Gradient {
                     kind,
                     repeating: g.repeating,
-                    stops: stops.collect(),
-                    space: g.space,
+                    stops,
+                    space,
                 }))
             }
             Self::Set(options) => {
@@ -62,7 +73,22 @@ impl Css for Image {
                         best = Some(o);
                     }
                 }
-                best.map_or(Self::None, |b| b.0.compute(cx))
+                match best {
+                    None => Self::None,
+                    Some((i, 1.0)) => i.compute(cx),
+                    // How many of its points go in each pixel says how large it is.
+                    Some((i, x)) => Self::Set([(i.compute(cx), *x)].into()),
+                }
+            }
+            Self::Fade(all) => {
+                let said: f32 = all.iter().filter_map(|i| i.1).sum();
+                let quiet = all.iter().filter(|i| i.1.is_none()).count().max(1) as f32;
+                let rest = (1.0 - said).max(0.0) / quiet;
+                // More than everything does not fit.
+                let most = said.max(1.0);
+                let each =
+                    |i: &(Image, Option<f32>)| (i.0.compute(cx), Some(i.1.unwrap_or(rest) / most));
+                Self::Fade(all.iter().map(each).collect())
             }
         }
     }
@@ -79,6 +105,24 @@ impl Css for Image {
                     w.text(" ");
                     w.number(*x);
                     w.text("dppx");
+                });
+                w.text(")");
+            }
+            Self::Fade(all) => {
+                w.text("cross-fade(");
+                w.list(all, ", ", |w, (i, much)| {
+                    if let Some(p) = much {
+                        w.number(p * 100.0);
+                        w.text("% ");
+                    }
+                    match i {
+                        Self::Gradient(g) if g.kind == GradientKind::LinearTo(0, 0) => {
+                            if let Some(c) = g.stops.first().and_then(|s| s.color.as_ref()) {
+                                c.write(w);
+                            }
+                        }
+                        i => i.write(w),
+                    }
                 });
                 w.text(")");
             }
@@ -257,6 +301,9 @@ impl Parser<'_> {
             if matches!(&*name, "image-set" | "-webkit-image-set") {
                 return inner.image_set();
             }
+            if matches!(&*name, "cross-fade" | "-webkit-cross-fade") {
+                return inner.cross_fade();
+            }
             if name == "image" {
                 let color = inner.color()?;
                 return inner
@@ -281,6 +328,39 @@ impl Parser<'_> {
                 .at_end()
                 .then(|| Image::Gradient(Arc::new(Gradient { repeating, ..g })))
         })
+    }
+
+    fn cross_fade(mut self) -> Option<Image> {
+        const DEEPEST: usize = 8;
+        fn depth(i: &Image) -> usize {
+            match i {
+                Image::Fade(all) => 1 + all.iter().map(|i| depth(&i.0)).max().unwrap_or(0),
+                Image::Set(all) => all.iter().map(|i| depth(&i.0)).max().unwrap_or(0),
+                _ => 0,
+            }
+        }
+        let all = self.list(|p| {
+            let mut much = p.percentage(0.0, 1.0);
+            let color = |p: &mut Self| p.color().map(|c| Image::Gradient(Gradient::plain(c)));
+            let image = p.image().or_else(|| color(p));
+            if much.is_none() {
+                much = p.percentage(0.0, 1.0);
+            }
+            let fine = image
+                .as_ref()
+                .map_or(much.is_some(), |i| depth(i) < DEEPEST);
+            fine.then_some((image, much))
+        })?;
+        let all: Vec<_> = match &all[..] {
+            // The old way: two images, and how much of the second one.
+            [(Some(a), None), (Some(b), None), (None, much)] => {
+                vec![(a.clone(), None), (b.clone(), *much)]
+            }
+            _ => (all.into_iter())
+                .map(|(i, much)| Some((i?, much)))
+                .collect::<Option<_>>()?,
+        };
+        self.at_end().then(|| Image::Fade(all.into()))
     }
 
     fn image_set(mut self) -> Option<Image> {

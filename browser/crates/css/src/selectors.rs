@@ -525,7 +525,9 @@ impl Reader {
         match p.raw()? {
             Token::Ident(name) => {
                 let name = name.to_ascii_lowercase();
-                if let Some(kind) = Pseudo::from_keyword(&name) {
+                if let Some(kind) =
+                    Pseudo::from_keyword(&name).filter(|_| !name.starts_with("-internal-"))
+                {
                     *pseudo = Some(kind);
                     return Some(());
                 }

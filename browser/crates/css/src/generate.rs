@@ -336,14 +336,7 @@ fn walk(
                                     .content(items, e, marker, names, &|| language(document, id))
                             }
                             Content::None => vec![],
-                            Content::Normal => match (&s.text.list_image, &s.text.list_type) {
-                                (Image::None, ListStyleType::None) => vec![],
-                                (Image::None, style) => {
-                                    let value = counters.current(LIST_ITEM, depth).value;
-                                    vec![Piece::Text(names.marker(value, style).into())]
-                                }
-                                (i, _) => vec![Piece::Image(i.clone())],
-                            },
+                            Content::Normal => plain_marker(s, names, counters, depth),
                         };
                         if !pieces.is_empty() {
                             new.insert((id, Pseudo::Marker), pieces);
@@ -461,9 +454,35 @@ fn pseudo(
         return;
     };
     counters.apply(s, depth + 1, id, Some(which));
+    if s.layout.display.is_list_item() {
+        let pieces = plain_marker(s, names, counters, depth + 1);
+        if !pieces.is_empty() {
+            let marker = match which {
+                Pseudo::Before => Pseudo::BeforeMarker,
+                _ => Pseudo::AfterMarker,
+            };
+            out.insert((id, marker), pieces);
+        }
+    }
     if let Content::Items(items, _) = &s.content.content {
         let pieces = counters.content(items, e, s, names, &|| language(document, id));
         out.insert((id, which), pieces);
+    }
+}
+
+fn plain_marker(
+    s: &ComputedStyle,
+    names: &CounterStyles,
+    counters: &mut Counters,
+    depth: usize,
+) -> Vec<Piece> {
+    match (&s.text.list_image, &s.text.list_type) {
+        (Image::None, ListStyleType::None) => vec![],
+        (Image::None, style) => {
+            let value = counters.current(LIST_ITEM, depth).value;
+            vec![Piece::Text(names.marker(value, style).into())]
+        }
+        (i, _) => vec![Piece::Image(i.clone())],
     }
 }
 

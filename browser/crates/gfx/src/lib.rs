@@ -5,6 +5,7 @@ use std::sync::Arc;
 mod blend;
 mod damage;
 mod glyph;
+mod graph;
 mod image;
 mod path;
 mod raster;
@@ -15,6 +16,7 @@ pub fn glyph_outline(face: &FontFace, size: f32, id: u16) -> Option<Path> {
     glyph::Scaler::new(face, size)?.outline(face, id)
 }
 
+pub use graph::{Composite, Graph, Input, MOST_STEPS, Noise, Op, Primitive};
 pub use path::{Cap, Join, Path, Segment, Stroke};
 pub use raster::{PixelRect, Pixmap, Renderer};
 
@@ -339,6 +341,14 @@ pub enum Item {
         paint: Paint,
         glyphs: Vec<Glyph>,
     },
+    /// What there is below in the same layer, seen through the filters. `rect` and `corners` are before `transform`.
+    Backdrop {
+        rect: Rect,
+        corners: Corners,
+        transform: Transform,
+        opacity: f32,
+        filters: Vec<Filter>,
+    },
     /// Until its `Pop`, only what is inside is drawn. They nest.
     PushClip {
         rect: Rect,
@@ -397,7 +407,7 @@ pub enum Blend {
     Mask,
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub enum Filter {
     /// Standard deviation.
     Blur(f32),
@@ -408,6 +418,8 @@ pub enum Filter {
         blur: f32,
         color: Color,
     },
+    /// Several steps, as those of SVG.
+    Graph(Arc<Graph>),
 }
 
 /// In painting order: the last one is on top.
