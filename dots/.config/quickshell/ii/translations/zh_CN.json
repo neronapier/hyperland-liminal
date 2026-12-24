@@ -524,7 +524,6 @@
   "Liminal OS is installed": "Liminal OS 已安装",
   "Restart to start using it, and take out the USB drive when the screen turns off. You can also stay in this temporary session: nothing you do here is kept.": "重启后即可开始使用，屏幕变黑时请拔出 U 盘。你也可以留在这个临时会话中：在这里做的一切都不会保留。",
   "Restart now": "立即重启",
-  "The whole log is in %1": "完整日志位于 %1",
   "Stopping and leaving the disks closed…": "正在停止并关闭磁盘…",
   "Step %1 of %2: %3": "第 %1 步，共 %2 步：%3",
   "Progress": "进度",

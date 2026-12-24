@@ -123,6 +123,7 @@ pub struct Answers {
     pub packages: Vec<String>,
     /// Language of the texts for the user.
     #[serde(default)]
+    #[allow(dead_code, reason = "it is read before the rest, for the errors of the rest")]
     pub lang: String,
 }
 

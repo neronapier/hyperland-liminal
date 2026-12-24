@@ -110,6 +110,25 @@ La instalación solo incluye los datos en inglés. Añade los de español:
 sudo pacman -S tesseract-data-spa
 ```
 
+## Liminal OS no arranca
+
+Se arregla desde el USB de instalación, sin escribir órdenes:
+
+1. Enciende el equipo con el USB. Si usas Secure Boot, desactívalo mientras tanto en los ajustes de la placa.
+2. En el instalador, pulsa **Reparar un sistema**, elige el tuyo y, si está cifrado, escribe la contraseña del disco o la clave de recuperación.
+3. Verás qué le pasa y qué se va a hacer. Hasta que pulsas **Reparar** no cambia nada.
+4. Si una actualización se cortó o faltan archivos, ahí mismo puedes volver a una copia anterior del sistema, si el disco usa Btrfs.
+
+Rehace el núcleo, su imagen de inicio, el gestor de arranque y la entrada en la lista de la placa, y lo firma si usabas Secure Boot. Sirve también después de cambiar la placa o de pasar el disco a otro equipo. No formatea nada ni toca `/home`.
+
+Lo que no arregla:
+
+- **La partición de arranque ya no existe o está dañada**, o el sistema de archivos no se puede abrir: lo dice y no sigue. Copia tus archivos a otro disco, desde Archivos, e instala otra vez.
+- **El disco está fallando**: avisa antes de escribir. Copia tus archivos primero.
+- **Faltan programas del sistema** y no hay internet ni una copia a la que volver.
+
+Si falla, el botón **Guardar en un USB** guarda el registro sin tu nombre, contraseñas ni direcciones, para [pedir ayuda](#informar-de-un-fallo). El mismo registro queda en `/var/log/liminal-reparacion.log` del sistema reparado.
+
 ## Liminal OS no arranca con Secure Boot
 
 La placa dice «Access Denied», «Security Violation» o «Invalid signature», o vuelve a sus ajustes:
@@ -121,7 +140,7 @@ La placa dice «Access Denied», «Security Violation» o «Invalid signature»,
 Otros casos:
 
 - **«Blake2b hash … does not match»** (Limine) o **«bad signature»** (GRUB): un núcleo o su imagen ha cambiado sin firmarse. Desactivar Secure Boot no basta, porque lo comprueba el propio menú. Elige «Volver a una copia anterior» u otro núcleo, y pulsa «Firmar otra vez». Desde una copia, vuelve a ella en Programas. Si no has sido tú, puede que alguien haya tenido el equipo.
-- **No arranca ninguna entrada del menú**: desactiva Secure Boot, arranca con el USB de instalación y [vuelve a firmar desde él](#firmar-desde-el-usb).
+- **No arranca ninguna entrada del menú**: desactiva Secure Boot, arranca con el USB de instalación y [repara el sistema desde él](#liminal-os-no-arranca): también lo firma otra vez.
 - **No hay imagen al encender** después de guardar las claves: restablece los ajustes de la placa, con su opción de fábrica o quitándole la pila, y deja Secure Boot desactivado.
 - **La placa no guarda las claves**: tiene que estar en modo de configuración («Setup Mode»). Algunas piden además una contraseña de administrador o elegir «Custom» en lugar de «Standard».
 - **Actualizar la placa borra las claves** en algunos modelos: desactiva Secure Boot, repite los pasos de la página y actívalo.
@@ -134,18 +153,6 @@ Desde una terminal:
 ```bash
 bootctl status                 # «Secure Boot: enabled (user)»
 liminal system secure-boot     # lo que sabe Liminal OS
-```
-
-### Firmar desde el USB
-
-Mira con `lsblk -f` cuál es la partición de arranque (`vfat`) y cuál la del sistema (`btrfs`), y cambia los nombres del ejemplo:
-
-```bash
-sudo cryptsetup open /dev/nvme0n1p2 raiz          # solo si el disco está cifrado; después usa /dev/mapper/raiz
-sudo mount -o subvol=@ /dev/nvme0n1p2 /mnt
-sudo mount /dev/nvme0n1p1 /mnt/boot
-sudo arch-chroot /mnt liminal root-secure again   # rehace lo que haya cambiado y lo firma todo
-sudo umount -R /mnt
 ```
 
 ## Recuperar la configuración anterior
