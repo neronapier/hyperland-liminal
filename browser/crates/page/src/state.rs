@@ -207,6 +207,8 @@ pub struct State {
     pub apart: bool,
     /// The one that wrote it, if it is an `<iframe srcdoc>`: its origin is that one's.
     pub writer: Option<Url>,
+    /// And where its addresses start from.
+    pub outer_base: Option<Url>,
     pub policies: Policies,
     pub fonts: Fonts,
 
@@ -313,6 +315,7 @@ impl State {
             scripting,
             apart: false,
             writer: None,
+            outer_base: None,
             policies,
             engine: Engine::new(environment(&view, &fonts)),
             fonts,
@@ -559,7 +562,7 @@ impl State {
                 !matches!(b.scheme(), "data" | "javascript")
                     && self.policies.allows("base-uri", b, &self.url, "", false)
             })
-            .unwrap_or_else(|| self.url.clone());
+            .unwrap_or_else(|| self.outer_base.as_ref().unwrap_or(&self.url).clone());
         if base != self.base {
             self.shown.base = Some(base.clone());
             self.base = base;

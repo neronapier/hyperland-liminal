@@ -278,7 +278,7 @@ impl World {
         if let Some(html) = key.strip_prefix("doc ") {
             let (id, url, head) = {
                 let s = self.state.borrow();
-                (s.id, s.url.clone(), own_head(&s))
+                (s.id, s.base.clone(), own_head(&s))
             };
             // It is part of the one that wrote it: the same origin and the same rules.
             self.put_frame(n, id, head, Blob(Arc::new(html.as_bytes().to_vec())), Some(url));
@@ -341,6 +341,7 @@ impl World {
             if let Some(b) = base {
                 c.policies = s.policies.clone();
                 c.writer = Some(s.rights().clone());
+                c.outer_base = Some(b.clone());
                 c.shown.base = Some(b.clone());
                 c.base = b;
             }

@@ -159,6 +159,41 @@ fn a_frame_is_used_like_a_page() {
     assert_eq!(c.state.borrow().title, "Otra");
 }
 
+/// Those of `tests/esperadas` have to look like the photo next to them. With `LB_ESCRIBE=1` the photos are made again:
+/// they have to be looked at before keeping them.
+#[test]
+fn expected_captures() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap();
+    let folder = root.join("browser/tests/esperadas");
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("esperadas");
+    std::fs::create_dir_all(&out).unwrap();
+    let at = serve(root, 0);
+    let write = std::env::var_os("LB_ESCRIBE").is_some();
+    let mut bad = vec![];
+    for name in ["texto", "cajas", "rejilla", "formulario", "programa"] {
+        for (kind, width) in [("", 800), ("-estrecha", 400)] {
+            let url = format!("http://{at}/browser/tests/esperadas/{name}.html").parse().unwrap();
+            let (s, done) = capture(service(), Fonts::system(), url, &Options { width, ..Options::default() }).unwrap();
+            assert!(done, "{name} no terminó de cargar");
+            let new = s.page.with_pixels(lb_shell::capture::to_image).unwrap();
+            let file = format!("{name}{kind}.png");
+            if write {
+                new.save(folder.join(&file)).unwrap();
+                continue;
+            }
+            let old = image::open(folder.join(&file)).unwrap().into_rgb8();
+            // A little of the edge of a curve can change with the rounding of another processor.
+            let far = |a: &image::Rgb<u8>, b: &image::Rgb<u8>| a.0.iter().zip(b.0).any(|(a, b)| a.abs_diff(b) > 12);
+            let count = old.pixels().zip(new.pixels()).filter(|(a, b)| far(a, b)).count();
+            if old.dimensions() != new.dimensions() || count > 30 {
+                new.save(out.join(&file)).unwrap();
+                bad.push(format!("{file}: {count} puntos distintos, {:?} y se esperaba {:?}", new.dimensions(), old.dimensions()));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}\nLo que ha salido está en {}", bad.join("\n"), out.display());
+}
+
 /// To be looked at: the pages of the tests and the web of the project, that is in this same repository.
 #[test]
 fn photos() {
