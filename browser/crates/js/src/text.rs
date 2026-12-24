@@ -229,13 +229,6 @@ impl Builder {
             }
         }
     }
-    /// Bytes outside, its part of them if others have them too.
-    pub fn outside(&self) -> usize {
-        match self {
-            Text::L(s) => s.outside(),
-            Text::U(s) => s.outside(),
-        }
-    }
     pub fn len(&self) -> usize {
         self.units.as_ref().map_or(self.bytes.len(), Vec::len)
     }
