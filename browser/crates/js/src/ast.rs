@@ -126,6 +126,8 @@ pub struct Class {
     pub parent: Option<N>,
     pub constructor: Option<N>,
     pub members: Vec<Member>,
+    /// What it extends is not a plain name: it is evaluated out of the scope of the private names.
+    pub split: bool,
     pub start: u32,
     pub end: u32,
 }

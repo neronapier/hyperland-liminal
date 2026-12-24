@@ -592,8 +592,8 @@ impl<'a> Parser<'a> {
             return Ok(d);
         }
         if let Some(k) = self.using_decl(false)? {
-            if self.goal == Goal::Script && !self.c.func && self.labels.is_empty() && self.at_top_of_script() {
-                return err(pos, "'using' is not allowed at the top level of a script");
+            if self.goal != Goal::Module && !self.c.func && self.labels.is_empty() && self.at_top_of_script() {
+                return err(pos, "'using' is not allowed at the top level of a script or of eval");
             }
             if k == DeclKind::AwaitUsing {
                 self.note_await(pos)?;
@@ -1344,6 +1344,9 @@ impl<'a> Parser<'a> {
         for n in params {
             let p = match self.nodes[n as usize] {
                 Node::Spread(x) => {
+                    if matches!(self.nodes[x as usize], Node::Assign(..)) {
+                        return err(self.pos[x as usize], "Rest parameter may not have a default initializer");
+                    }
                     let x = self.to_pattern(x, true)?;
                     self.add(Node::Rest(x), self.pos[n as usize])
                 }
@@ -1406,10 +1409,18 @@ impl<'a> Parser<'a> {
         } else if decl {
             return self.unexpected();
         }
-        let parent = if self.eat(Tok::Kw(Kw::Extends))? { Some(self.lhs()?) } else { None };
+        let mut parent = None;
+        if self.eat(Tok::Kw(Kw::Extends))? {
+            let at = self.lx.start;
+            let p = self.lhs()?;
+            if self.is_arrow(p) {
+                return err(at, "Unexpected token '=>'");
+            }
+            parent = Some(p);
+        }
         self.expect(t!("{"))?;
         let cover = self.cover.take();
-        let mut out = Class { name, parent, constructor: None, members: vec![], start, end: 0 };
+        let mut out = Class { name, parent, constructor: None, members: vec![], split: false, start, end: 0 };
         // Name, whether it is static, and what it is.
         let mut private: Vec<(Str, bool, MemberKind)> = vec![];
         while !self.is(t!("}")) {
@@ -1419,6 +1430,7 @@ impl<'a> Parser<'a> {
             self.member(&mut out, &mut private)?;
         }
         out.end = self.lx.end;
+        out.split = !private.is_empty() && out.parent.is_some_and(|p| !matches!(self.nodes[p as usize], Node::Ident(_)));
         // The constructor is the class: its text is the one of the whole.
         let i = match out.constructor.map(|k| &self.nodes[k as usize]) {
             Some(Node::Function(i)) => *i,
@@ -1452,7 +1464,9 @@ impl<'a> Parser<'a> {
                 if key.is_none() && self.is_name($s) {
                     let at = self.lx.start;
                     self.next()?;
-                    if self.modifier($newline)? {
+                    // `get` and a line with `*g() {}`: a field and a generator.
+                    let field = ($s == atom::get || $s == atom::set) && self.is(t!("*"));
+                    if !field && self.modifier($newline)? {
                         true
                     } else {
                         key = Some((self.add(Node::Str($s), at), false));
@@ -1881,6 +1895,9 @@ impl<'a> Parser<'a> {
             _ => return None,
         })
     }
+    fn is_arrow(&self, n: N) -> bool {
+        matches!(self.nodes[n as usize], Node::Function(i) if self.funcs[i as usize].kind == FuncKind::Arrow)
+    }
     fn binary(&mut self, min: u8) -> P<N> {
         self.deep()?;
         let pos = self.lx.start;
@@ -1891,6 +1908,9 @@ impl<'a> Parser<'a> {
             }
             self.next()?;
             let r = self.binary(9)?;
+            if self.is_arrow(r) {
+                return self.unexpected();
+            }
             self.add(Node::PrivateIn(s, r), pos)
         } else {
             self.unary()?
@@ -1901,10 +1921,7 @@ impl<'a> Parser<'a> {
             }
             self.no_cover()?;
             let at = self.lx.start;
-            let arrow = |p: &Self, n: N| {
-                matches!(p.nodes[n as usize], Node::Function(i) if p.funcs[i as usize].kind == FuncKind::Arrow)
-            };
-            if arrow(self, left) {
+            if self.is_arrow(left) {
                 return self.unexpected();
             }
             if prec == 12
@@ -1914,6 +1931,9 @@ impl<'a> Parser<'a> {
             }
             self.next()?;
             let right = self.binary(if prec == 12 { 12 } else { prec + 1 })?;
+            if self.is_arrow(right) {
+                return self.unexpected();
+            }
             self.no_cover()?;
             left = match op {
                 Ok(o) => self.add(Node::Binary(o, left, right), at),

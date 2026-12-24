@@ -326,12 +326,13 @@ impl Compiler<'_> {
         Found { place, kind: VarKind::Var, tdz: true, assigned: true }
     }
     fn info(&mut self, s: u32) -> u32 {
+        let params = self.func.scope == s && self.func.body_scope != s;
         let s = &self.ast.scopes[s as usize];
         let mut names = vec![(atom::empty, VarKind::Pseudo); s.slots as usize];
         for v in s.vars.iter().filter(|v| v.captured && !matches!(v.kind, VarKind::Import(_))) {
             names[v.slot as usize] = (v.name, v.kind);
         }
-        self.infos.push(Rc::new(ScopeInfo { names, function: s.var_object }));
+        self.infos.push(Rc::new(ScopeInfo { names, function: s.var_object, params }));
         self.infos.len() as u32 - 1
     }
     /// Enters a scope of a block. Returns what `leave` needs.
@@ -574,6 +575,7 @@ impl Compiler<'_> {
         if has(atom::p_this) && f.kind != FuncKind::Top {
             if f.kind == FuncKind::DerivedCtor {
                 self.emit(Op::Hole { to: this });
+                self.init_name(atom::p_this, this);
             } else {
                 if !f.strict {
                     self.emit(Op::ThisSloppy);
@@ -1020,7 +1022,7 @@ impl Compiler<'_> {
             }
             Ref::Prop(obj, s) => self.get_prop(to, obj, s),
             Ref::Elem(obj, key) => {
-                self.emit(Op::ToKey { to: key, a: key });
+                self.emit(Op::ToKeyOf { key, obj });
                 self.emit(Op::GetElem { to, obj, key });
             }
             Ref::Private(obj, s) => {
@@ -1272,6 +1274,7 @@ impl Compiler<'_> {
         match self.node(n) {
             Node::Function(i) => self.ast.funcs[*i as usize].name.is_none(),
             Node::Class(c) => c.name.is_none(),
+            Node::Paren(x) => self.is_anonymous(*x),
             _ => false,
         }
     }
@@ -1992,6 +1995,16 @@ impl Compiler<'_> {
         let entered = self.enter(scope);
         let ctor = self.temp();
         let proto = self.temp();
+        let (mut scope, mut inner) = (scope, None);
+        if c.split {
+            if let Some(p) = c.parent {
+                self.expr(p, Some(ctor))?;
+            }
+            if let Some(&s) = c.constructor.and_then(|k| ast.scope_of.get(&k)) {
+                inner = Some(self.enter(s));
+                scope = s;
+            }
+        }
         for v in ast.scopes[scope as usize].vars.iter().filter(|v| v.kind == VarKind::Private) {
             let m = self.top;
             let r = self.temp();
@@ -2001,6 +2014,7 @@ impl Compiler<'_> {
             self.top = m;
         }
         match c.parent {
+            Some(_) if c.split => {}
             Some(p) => {
                 self.expr(p, Some(ctor))?;
             }
@@ -2133,6 +2147,9 @@ impl Compiler<'_> {
                 }
             }
             self.top = m;
+        }
+        if let Some(e) = inner {
+            self.leave(e);
         }
         self.leave(entered);
         self.mov(to, ctor);

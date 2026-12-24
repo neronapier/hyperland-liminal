@@ -179,6 +179,11 @@ pub enum Op {
         to: R,
         a: R,
     },
+    /// The same for what is read and then written: `null[key]` fails before converting the key.
+    ToKeyOf {
+        key: R,
+        obj: R,
+    },
     BitNot {
         to: R,
         a: R,

@@ -654,6 +654,18 @@ impl Cx {
                         r!(to) = x;
                     }
                 }
+                Op::ToKeyOf { key, obj } => {
+                    let x = r!(key);
+                    if !(x.is_string() || x.is_int() || x.as_symbol().is_some()) {
+                        let o = r!(obj);
+                        if o.is_nullish() {
+                            let d = self.describe(o);
+                            return Err(self.type_error(format!("Cannot read properties of {d}")));
+                        }
+                        let k = self.to_key(x)?;
+                        r!(key) = self.key_value(k);
+                    }
+                }
                 Op::BitNot { to, a } => {
                     let x = r!(a);
                     r!(to) = match x.as_int() {

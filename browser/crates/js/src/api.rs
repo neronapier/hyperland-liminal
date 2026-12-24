@@ -882,6 +882,22 @@ impl Cx {
                     cur = self.proto_of(x);
                 }
             }
+            if name.is_empty() {
+                // `throw new Mine()`: the name of the class says more than nothing.
+                let mut cur = Some(o);
+                while let Some(x) = cur {
+                    if let Some((l, _)) = self.find(x, PropKey::Str(atom::constructor)) {
+                        if let Some(f) = self.load(x, l).as_object().filter(|&f| self.is_callable(f.into())) {
+                            name = self.function_name(f);
+                        }
+                        break;
+                    }
+                    cur = self.proto_of(x);
+                }
+                if name == "Object" {
+                    name.clear();
+                }
+            }
             if !self.is_error(o) && name.is_empty() && message.is_empty() {
                 message = self.describe(error);
             }

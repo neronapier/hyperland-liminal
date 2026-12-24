@@ -333,6 +333,8 @@ impl Cell for PropTable {
 pub struct ScopeInfo {
     pub names: Vec<(Str, crate::analyze::VarKind)>,
     pub function: bool,
+    /// The names are the parameters, and the body has its own scope: what `eval` declares here is in one of them.
+    pub params: bool,
 }
 pub struct Env {
     pub parent: Option<EnvId>,

@@ -222,7 +222,7 @@ impl Cx {
                 let function = info.function;
                 for &(n, _) in &names {
                     let hit = info.names.iter().any(|&(m, k)| {
-                        m == n && (k.is_lexical() || k == VarKind::Function && !function)
+                        m == n && (k.is_lexical() || k == VarKind::Function && !function || info.params)
                     });
                     if hit {
                         return clash(self, n);

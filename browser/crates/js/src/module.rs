@@ -298,7 +298,8 @@ impl Cx {
         let mut stack = vec![];
         match self.evaluate(m, &mut stack, &mut 0) {
             Ok(()) => {
-                if self.modules[m as usize].order.is_none() {
+                let md = &self.modules[m as usize];
+                if md.order.is_none() || md.status == Status::Evaluated {
                     self.resolve_promise(p, Value::UNDEFINED);
                 }
             }
