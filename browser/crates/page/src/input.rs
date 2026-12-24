@@ -309,6 +309,9 @@ impl State {
     }
 
     fn can_select(&self, n: NodeId) -> bool {
+        if std::iter::once(n).chain(self.doc.ancestors(n)).any(|a| tag(&self.doc, a) == "button") {
+            return false;
+        }
         std::iter::once(n)
             .chain(self.doc.ancestors(n))
             .find_map(|a| {

@@ -126,7 +126,8 @@ impl Popup {
     }
 
     fn draw(&self, s: &State) -> lb_gfx::DisplayList {
-        let dark = s.view.dark;
+        // As the control it comes from, that may be light in a dark window.
+        let dark = s.engine.styles().get(self.select).is_some_and(|x| x.text.dark);
         let (paper, ink, edge) = if dark {
             (rgb(0x26_27_2b), rgb(0xec_ec_ee), rgb(0x45_46_4c))
         } else {

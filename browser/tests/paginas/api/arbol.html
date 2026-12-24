@@ -48,6 +48,10 @@ prueba('estilo y medidas', () => {
   igual(innerWidth > 0 && document.documentElement.clientHeight > 0, true);
   const r = c.getBoundingClientRect(); igual(document.elementFromPoint(r.x + r.width - 4, r.y + 4) === c, true);
 });
+prueba('lo que se desplaza por dentro', () => {
+  const d = document.createElement('div'); d.style.cssText = 'width:200px;height:60px;border:3px solid;padding:8px;overflow:auto'; d.innerHTML = '<p>1</p><p>2</p><p>3</p><p>4</p>'; document.body.append(d);
+  igual([d.clientWidth, d.scrollWidth], [216, 216]); igual(d.scrollHeight > d.clientHeight, true); d.scrollTop = 1e6; igual(d.scrollTop, d.scrollHeight - d.clientHeight); d.remove();
+});
 prueba('desplazar', async () => {
   let avisos = 0; addEventListener('scroll', () => avisos++); scrollTo(0, 500); igual(scrollY, 500); igual(document.documentElement.scrollTop, 500);
   scrollTo({top: 100}); igual(scrollY, 100); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); igual(avisos, 1); scrollTo(0, 0);

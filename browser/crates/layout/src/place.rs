@@ -331,7 +331,10 @@ impl Scene {
                     };
                     let n = s.items.len() as u32;
                     let children = s.enter(e, f, at, parent);
-                    over.push(s.items[n as usize].rect);
+                    let it = &s.items[n as usize];
+                    // Its own border is not something that sticks out of what it scrolls.
+                    let port = s.scrollers.get(&it.id).filter(|x| x.item == n).map(|x| x.port);
+                    over.push(port.unwrap_or(it.rect));
                     steps.push(Step::Leave(n));
                     let o = s.items[n as usize].rect;
                     steps.extend(children.into_iter().rev().map(|(g, p)| {
