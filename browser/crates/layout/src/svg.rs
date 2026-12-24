@@ -241,7 +241,7 @@ impl<'a> Reader<'a> {
 }
 
 /// As in the `d` of a `<path>`. If there is an error, up to it.
-pub(crate) fn path_data(d: &str) -> Path {
+pub fn path_data(d: &str) -> Path {
     path_with_joints(d).0
 }
 

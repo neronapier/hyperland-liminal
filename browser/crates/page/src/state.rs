@@ -117,6 +117,8 @@ pub struct Field {
 pub struct Shown {
     pub images: HashMap<String, Slot<Picture>>,
     pub of_node: HashMap<NodeId, (String, f32)>,
+    /// Images of other sites: they can be seen, but what a canvas makes of them cannot be read.
+    pub foreign: HashSet<String>,
     pub drawn: HashMap<NodeId, Picture>,
     pub fields: HashMap<NodeId, Field>,
     pub checked: HashMap<NodeId, bool>,
@@ -468,6 +470,9 @@ impl State {
         let picture = result.filter(|(_, b)| !b.is_empty()).and_then(|(h, b)| {
             images::decode(b, &mime::of(&h.headers, b).essence, 1.0, &self.fonts)
         });
+        if result.is_some_and(|(h, _)| h.tainting == lb_net::Tainting::Opaque) {
+            self.shown.foreign.insert(key.into());
+        }
         let ok = picture.is_some();
         self.shown
             .images

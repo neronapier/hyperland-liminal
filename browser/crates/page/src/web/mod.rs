@@ -95,6 +95,8 @@ pub struct Web {
     ran: Cell<Option<Instant>>,
     tasks: RefCell<VecDeque<Task>>,
     /// The windows of other documents that have been given to a script.
+    pub canvases: RefCell<HashMap<NodeId, Rc<RefCell<canvas::Context>>>>,
+    pub(crate) words: RefCell<Option<canvas::Words>>,
     pub peers: RefCell<Vec<(std::rc::Weak<World>, Global)>>,
     pub frames: RefCell<Vec<(usize, Global)>>,
     /// Whose `scroll` event is still to be told.
@@ -152,6 +154,8 @@ impl Default for Web {
             timer_depth: Cell::default(),
             ran: Cell::default(),
             tasks: RefCell::default(),
+            canvases: RefCell::default(),
+            words: RefCell::default(),
             peers: RefCell::default(),
             frames: RefCell::default(),
             scrolled: RefCell::default(),
@@ -236,7 +240,7 @@ impl Web {
     /// Everything that keeps values of the engine alive.
     fn forget(&self) {
         let Self {
-            peers, made, wrappers, custom, waiting_custom, timers, tasks, frames, media, observers, history, images, tickets,
+            peers, canvases, words, made, wrappers, custom, waiting_custom, timers, tasks, frames, media, observers, history, images, tickets,
             signals, rejected, modules, classes, heard, selectors, watching, measuring, ..
         } = self;
         *made.borrow_mut() = None;
@@ -257,7 +261,7 @@ impl Web {
         *modules.borrow_mut() = modules::Modules::default();
         // What they hold may ask for these same lists when it goes.
         let peers = std::mem::take(&mut *peers.borrow_mut());
-        drop(peers);
+        drop((peers, std::mem::take(&mut *canvases.borrow_mut()), words.borrow_mut().take()));
         let gone = (std::mem::take(&mut *tasks.borrow_mut()), std::mem::take(&mut *tickets.borrow_mut()));
         drop(gone);
         watching.set(0);

@@ -198,6 +198,10 @@ pub fn set_attribute(cx: &mut Cx, w: &Rc<World>, n: NodeId, name: &str, value: O
                 s.doc.remove_attribute(n, name);
             }
         }
+        if matches!(name, "width" | "height") && tag(&s.doc, n) == "canvas" {
+            // It starts again, even with the same size.
+            super::canvas::restart(w, &mut s, n);
+        }
         if matches!(name, "src" | "srcset") && tag(&s.doc, n) == "img" && old.as_deref() != value {
             s.sync_image(n);
         }

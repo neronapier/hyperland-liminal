@@ -34,6 +34,12 @@ pub enum Data {
     Window,
     /// The window of another document: only messages go there.
     Peer(std::rc::Weak<World>),
+    /// `getContext("2d")`.
+    Canvas(Rc<std::cell::RefCell<super::canvas::Context>>),
+    /// `CanvasGradient` and `CanvasPattern`.
+    Ink(super::canvas::Look),
+    /// `Path2D`.
+    Path(lb_gfx::Path),
     Node(NodeId),
     Event(Box<EventData>),
     List(super::lists::List),
@@ -86,7 +92,8 @@ impl HostData for Obj {
                 }
             }
             Data::Observer(o) => o.trace(t),
-            Data::Plain | Data::Peer(_) | Data::Net(_) => {}
+            Data::Canvas(c) => c.borrow().trace(t),
+            Data::Plain | Data::Ink(_) | Data::Path(_) | Data::Peer(_) | Data::Net(_) => {}
         }
     }
     fn heap_size(&self) -> usize {
@@ -94,6 +101,8 @@ impl HostData for Obj {
             // The node counts too: a script that makes them without end has to find its limit.
             Data::Node(_) => 400,
             Data::Net(n) => 200 + n.size(),
+            Data::Canvas(c) => 1000 + c.borrow().size(),
+            Data::Path(p) => 200 + p.segments.len() * 32,
             _ => 200,
         }
     }

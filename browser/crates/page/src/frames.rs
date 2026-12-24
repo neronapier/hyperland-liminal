@@ -407,6 +407,7 @@ impl World {
             if resized {
                 c.run(|r| r.fire(Target::Window, Event::plain("resize")));
             }
+            crate::web::canvas::show(&c);
             c.draw_frames();
             let mut cs = c.state.borrow_mut();
             if cs.body().is_none() || !cs.can_paint() {

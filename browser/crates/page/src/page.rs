@@ -192,6 +192,7 @@ impl Page {
         let w = self.world.as_ref()?;
         let blank = w.loader.borrow().phase == Phase::Empty;
         if !blank && w.state.borrow().view.visible {
+            crate::web::canvas::show(w);
             w.draw_frames();
         }
         let mut s = w.state.borrow_mut();

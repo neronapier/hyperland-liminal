@@ -1,0 +1,49 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Lienzo</title><script src="prueba.js"></script><body><canvas id="v" width="40" height="30"></canvas>
+<script>
+const nuevo = (w = 20, h = 20) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c.getContext('2d'); };
+const px = (x, a, b) => [...x.getImageData(a, b, 1, 1).data];
+const cerca = (a, b, que) => { if (a.some((v, i) => Math.abs(v - b[i]) > 3)) igual(a, b, que); };
+prueba('uno solo por elemento', () => { const c = document.getElementById('v'), x = c.getContext('2d'); igual(c.getContext('2d') === x && x.canvas === c, true); igual(c.getContext('webgl'), null); igual(x instanceof CanvasRenderingContext2D, true); });
+prueba('estilos', () => {
+  const x = nuevo(); x.fillStyle = 'red'; igual(x.fillStyle, '#ff0000'); x.fillStyle = 'nada'; igual(x.fillStyle, '#ff0000'); x.fillStyle = 'rgb(0 128 0 / 50%)'; igual(x.fillStyle, 'rgba(0, 128, 0, 0.5)');
+  x.lineWidth = -1; igual(x.lineWidth, 1); x.globalAlpha = 2; igual(x.globalAlpha, 1); x.lineCap = 'x'; igual(x.lineCap, 'butt'); x.save(); x.lineWidth = 9; x.restore(); igual(x.lineWidth, 1);
+  x.setLineDash([1, 2, 3]); igual(x.getLineDash(), [1, 2, 3, 1, 2, 3]); const g = x.createLinearGradient(0, 0, 1, 0); x.fillStyle = g; igual(x.fillStyle === g, true); lanza('SyntaxError', () => g.addColorStop(0, 'zz')); lanza('IndexSizeError', () => g.addColorStop(2, 'red'));
+});
+prueba('rectángulos y borrar', () => {
+  const x = nuevo(); x.fillStyle = '#0a0'; x.fillRect(2, 2, 10, 10); igual(px(x, 5, 5), [0, 170, 0, 255]); igual(px(x, 1, 1), [0, 0, 0, 0]); x.clearRect(4, 4, 3, 3); igual(px(x, 5, 5), [0, 0, 0, 0]); igual(px(x, 8, 8), [0, 170, 0, 255]);
+  x.globalAlpha = .5; x.fillStyle = '#00f'; x.fillRect(15, 15, 5, 5); cerca(px(x, 17, 17), [0, 0, 255, 128]); x.canvas.width = 20; igual(px(x, 8, 8), [0, 0, 0, 0]); igual(x.globalAlpha, 1);
+});
+prueba('caminos y giros', () => {
+  const x = nuevo(); x.beginPath(); x.arc(10, 10, 6, 0, Math.PI * 2); x.fill(); igual(px(x, 10, 10)[3], 255); igual(px(x, 4, 4)[3], 0); igual([x.isPointInPath(10, 10), x.isPointInPath(1, 1)], [true, false]);
+  const y = nuevo(); y.translate(10, 10); y.rotate(Math.PI / 2); y.fillRect(0, 0, 8, 2); igual([px(y, 9, 15)[3], px(y, 15, 11)[3]], [255, 0]); igual(Math.round(y.getTransform().b), 1);
+  const z = nuevo(); z.beginPath(); z.moveTo(0, 10); z.lineTo(20, 10); z.lineWidth = 4; z.stroke(); igual([px(z, 10, 9)[3], px(z, 10, 4)[3]], [255, 0]);
+  const p = new Path2D('M0 0h10v10h-10z'); const q = nuevo(); q.fill(p); igual([px(q, 5, 5)[3], px(q, 12, 12)[3]], [255, 0]); lanza('IndexSizeError', () => q.arc(0, 0, -1, 0, 1));
+});
+prueba('recorte y mezclas', () => {
+  const x = nuevo(); x.save(); x.beginPath(); x.rect(0, 0, 10, 20); x.clip(); x.fillStyle = 'red'; x.fillRect(0, 0, 20, 20); x.restore(); igual([px(x, 5, 5)[3], px(x, 15, 5)[3]], [255, 0]);
+  const con = op => { const x = nuevo(); x.fillStyle = 'red'; x.fillRect(0, 0, 12, 12); x.globalCompositeOperation = op; x.fillStyle = 'blue'; x.fillRect(6, 6, 12, 12); return [px(x, 3, 3), px(x, 9, 9), px(x, 15, 15)].map(p => p[3] ? (p[0] > 128 ? 'r' : '') + (p[2] > 128 ? 'a' : '') : '-').join(' '); };
+  igual(['source-over', 'source-in', 'source-out', 'source-atop', 'destination-over', 'destination-in', 'destination-out', 'destination-atop', 'copy', 'xor', 'lighter'].map(con), ['r a a', '- a -', '- - a', 'r a -', 'r r a', '- r -', 'r - -', '- r a', '- a a', 'r - a', 'r ra a']);
+});
+prueba('degradados y motivos', () => {
+  const x = nuevo(100, 10), g = x.createLinearGradient(0, 0, 100, 0); g.addColorStop(1, '#fff'); g.addColorStop(0, '#000'); x.fillStyle = g; x.fillRect(0, 0, 100, 10); cerca(px(x, 50, 5), [128, 128, 128, 255]);
+  const m = nuevo(4, 4); m.fillStyle = 'red'; m.fillRect(0, 0, 2, 4); const p = x.createPattern(m.canvas, 'repeat'); x.clearRect(0, 0, 100, 10); x.fillStyle = p; x.fillRect(0, 0, 100, 10); igual([px(x, 0, 0)[3], px(x, 3, 0)[3], px(x, 40, 5)[3], px(x, 43, 5)[3]], [255, 0, 255, 0]);
+});
+prueba('píxeles', () => {
+  const x = nuevo(), d = x.createImageData(2, 2); d.data.set([1, 2, 3, 255, 9, 9, 9, 0]); x.putImageData(d, 3, 3); igual([px(x, 3, 3), px(x, 4, 3)], [[1, 2, 3, 255], [0, 0, 0, 0]]);
+  const i = new ImageData(new Uint8ClampedArray(16), 2); igual([i.width, i.height, i.data.length], [2, 2, 16]); lanza('IndexSizeError', () => x.getImageData(0, 0, 0, 1)); igual(x.getImageData(-5, -5, 2, 2).data[0], 0);
+});
+prueba('imágenes', async () => {
+  const a = nuevo(10, 10); a.fillStyle = 'lime'; a.fillRect(0, 0, 10, 10); const u = a.canvas.toDataURL(); igual(u.slice(0, 22), 'data:image/png;base64,');
+  const i = new Image(); await new Promise((r, m) => { i.onload = r; i.onerror = m; i.src = u; }); const b = nuevo(); b.drawImage(i, 5, 5); b.drawImage(a.canvas, 0, 0, 5, 5, 16, 0, 4, 4); igual([px(b, 9, 9), px(b, 2, 2)[3], px(b, 18, 2)], [[0, 255, 0, 255], 0, [0, 255, 0, 255]]);
+  const g = await new Promise(r => a.canvas.toBlob(r)); igual([g.type, g.size > 50], ['image/png', true]);
+});
+prueba('lo de otro sitio no se lee', async () => {
+  const i = new Image(); await new Promise((r, m) => { i.onload = r; i.onerror = m; i.src = location.origin.replace('127.0.0.1', 'localhost') + '/paginas/api/punto.svg'; });
+  const x = nuevo(); x.drawImage(i, 0, 0); lanza('SecurityError', () => x.getImageData(0, 0, 1, 1)); lanza('SecurityError', () => x.canvas.toDataURL());
+});
+prueba('texto', () => {
+  const x = nuevo(200, 60); x.font = 'bold 30px sans-serif'; igual(x.font, 'bold 30px sans-serif'); const m = x.measureText('Hola'); igual(m.width > 50 && m.width < 100, true); igual(m.actualBoundingBoxAscent > 18 && m.actualBoundingBoxAscent < 30, true);
+  x.textBaseline = 'top'; x.fillText('Hola', 5, 5); const d = x.getImageData(0, 0, 200, 60).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i] > 200; igual(n > 300, true);
+});
+prueba('enorme: ni se cuelga ni se cae', () => { const c = document.createElement('canvas'); c.width = 60000; c.height = 60000; const x = c.getContext('2d'); x.fillRect(0, 0, 9, 9); igual(c.toDataURL(), 'data:,'); for (let i = 0; i < 30000; i++) { x.save(); x.lineTo(i, i); } x.stroke(); });
+</script></html>

@@ -61,6 +61,10 @@ fn network() {
     run("api/red.html");
 }
 #[test]
+fn canvas() {
+    run("api/lienzo.html");
+}
+#[test]
 fn frames() {
     run("api/marcos.html");
 }
@@ -95,7 +99,7 @@ fn a_greedy_page_only_harms_itself() {
 
 #[test]
 fn closing_a_page_frees_it_all() {
-    for name in ["api/arbol.html", "api/eventos.html", "api/red.html", "api/recoger.html", "api/marcos.html"] {
+    for name in ["api/arbol.html", "api/eventos.html", "api/red.html", "api/recoger.html", "api/marcos.html", "api/lienzo.html"] {
         let (mut s, mut all) = open(name);
         s.settle(Duration::from_millis(300));
         said(&s, &mut all);
