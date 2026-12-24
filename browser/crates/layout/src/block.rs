@@ -325,8 +325,12 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
             let mut tall = 1.0;
             let mut tries = 0;
             let (out, room) = loop {
-                let mut room = (left, right);
-                while !clear(top) {
+                let mut room;
+                loop {
+                    room = (left, right);
+                    if clear(top) {
+                        break;
+                    }
                     let fl = floats.borrow();
                     let (l, r) = fl.free(at.y + top, tall, f32::MIN, f32::MAX);
                     // Its margins can be under the floats, but not its border.

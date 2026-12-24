@@ -114,6 +114,32 @@ impl Tree {
     pub fn get(&self, id: BoxId) -> &LayoutBox {
         &self.boxes[id.index()]
     }
+    /// The `overflow` of `<html>`, or else that of `<body>`, is that of the window: the box itself cuts nothing.
+    fn free_viewport(&mut self) {
+        let visible = |b: &LayoutBox| {
+            let l = &b.style.layout;
+            l.overflow_x == Overflow::Visible && l.overflow_y == Overflow::Visible
+        };
+        let Some(html) = self.get(BoxId::ROOT).children.first().copied() else {
+            return;
+        };
+        let body = || {
+            let mut all = self.get(html).children.iter().copied();
+            all.find(|b| self.get(*b).tag.as_deref() == Some("body"))
+        };
+        let Some(id) = (if visible(self.get(html)) {
+            body().filter(|b| !visible(self.get(*b)))
+        } else {
+            Some(html)
+        }) else {
+            return;
+        };
+        let mut s = (*self.get(id).style).clone();
+        let l = Arc::make_mut(&mut s.layout);
+        (l.overflow_x, l.overflow_y) = (Overflow::Visible, Overflow::Visible);
+        self.boxes[id.index()].style = Arc::new(s);
+    }
+
     pub fn of(&self, node: NodeId) -> Option<BoxId> {
         // The index can be of another node by now; the whole id cannot.
         let id = self.of_node.get(node.index()).copied().flatten()?;
@@ -222,6 +248,7 @@ impl<'a> TreeBuilder<'a> {
             }
         }
         b.close_to(0);
+        b.tree.free_viewport();
         b.tree
     }
 
@@ -422,10 +449,11 @@ impl<'a> TreeBuilder<'a> {
         for b in self.open[i].inlines.iter().rev() {
             l.close(*b, &self.tree.get(*b).style, false);
         }
-        if !l.is_worth_it() {
+        let target = self.open[i].target;
+        let items = matches!(self.tree.get(target).kind, Kind::Flex | Kind::Grid);
+        if !l.is_worth_it() || (items && l.is_blank()) {
             return;
         }
-        let target = self.open[i].target;
         let style = Arc::new(self.tree.get(target).style.anonymous(Display::Block));
         let id = self.push_box(None, None, style, Kind::Block, Some(target));
         self.tree.boxes[id.index()].inline = Some(Box::new(l.finish()));

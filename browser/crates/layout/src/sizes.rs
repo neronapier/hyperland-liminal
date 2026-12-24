@@ -4,7 +4,7 @@ use crate::{
     task::Calls,
     tree::{BoxId, Kind},
 };
-use lb_css::style::{self, BoxSizing, FlexWrap, MaxSize};
+use lb_css::style::{self, BoxSizing, MaxSize};
 
 /// Of the content alone.
 pub async fn content<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId) -> MinMax {
@@ -21,33 +21,19 @@ pub async fn content<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId) -> MinMax {
     match b.kind {
         Kind::Replaced(_) => {
             let f = e.frame(id, 0.0);
-            let size = crate::replaced::size(e, id, Space::new(0.0, None), f, true);
+            let size = crate::replaced::size(
+                e,
+                id,
+                Space::new(0.0, None),
+                f,
+                crate::replaced::Ask::Measuring,
+            );
             out = MinMax::both((size.width - across(&f.inner())).max(0.0));
         }
         Kind::Table => out = c.call(crate::table::sizes(e, c.clone(), id)).await,
         Kind::Grid => out = c.call(crate::grid::sizes(e, c.clone(), id)).await,
         Kind::Flex => {
-            let gap = s.flex.column_gap.as_ref().map_or(0.0, |g| g.resolve(0.0));
-            let row = crate::flex::is_row(s);
-            let mut n = 0;
-            for k in &b.children {
-                if e.get(*k).is_out_of_flow() {
-                    continue;
-                }
-                let k = c.call(outer(e, c.clone(), *k, 0.0)).await;
-                if !row {
-                    out = out.union(k);
-                    continue;
-                }
-                let g = if n > 0 { gap } else { 0.0 };
-                n += 1;
-                out.max += k.max + g;
-                if s.flex.wrap == FlexWrap::NoWrap {
-                    out.min += k.min + g;
-                } else {
-                    out.min = out.min.max(k.min);
-                }
-            }
+            out = c.call(crate::flex::sizes(e, c.clone(), id)).await;
         }
         _ => {
             if b.inline.is_some() {
@@ -156,6 +142,14 @@ pub async fn border_box<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, base: f32)
             }
         }
     };
+    // A fixed table with a percentage wants all that there is.
+    if b.kind == Kind::Table
+        && !known
+        && matches!(&l.width, style::Size::Length(v) if v.has_percent())
+        && b.style.layout.table_layout == style::TableLayout::Fixed
+    {
+        out.max = out.max.max(1e6);
+    }
     // A table is never narrower than what is in it.
     if b.kind == Kind::Table
         && let style::Size::Length(v) = &l.width

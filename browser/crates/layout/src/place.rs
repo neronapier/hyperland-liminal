@@ -4,7 +4,7 @@ use crate::{
     Scroll, Size,
     flow::{BOTTOM, Edges, Flow, LEFT, RIGHT, TOP, scrolls},
     fragment::{Body, FragId, Fragment},
-    tree::{BoxId, Kind, Tree},
+    tree::{BoxId, Kind, LayoutBox, Tree},
 };
 use lb_css::{
     ComputedStyle, Length,
@@ -231,35 +231,14 @@ pub fn matrix(s: &ComputedStyle, r: Rect) -> Transform {
         .over(&Transform::translate(-ox, -oy))
 }
 
-fn clips(tree: &Tree, id: BoxId, view: Option<BoxId>) -> bool {
+fn clips(tree: &Tree, id: BoxId) -> bool {
     let b = tree.get(id);
     let l = &b.style.layout;
-    Some(id) != view
-        && !matches!(b.kind, Kind::Inline | Kind::RowGroup | Kind::Row)
+    !matches!(b.kind, Kind::Inline | Kind::RowGroup | Kind::Row)
         && (scrolls(b)
             || l.overflow_x == Overflow::Clip
             || l.overflow_y == Overflow::Clip
             || l.contain.paint)
-}
-
-/// The box whose `overflow` is that of the window: the one of `<html>`, or that of `<body>`.
-fn viewport_box(e: &Flow) -> Option<BoxId> {
-    let html = *e.tree.get(BoxId::ROOT).children.first()?;
-    let visible = |b: BoxId| {
-        let l = &e.style(b).layout;
-        l.overflow_x == Overflow::Visible && l.overflow_y == Overflow::Visible
-    };
-    if !visible(html) {
-        return Some(html);
-    }
-    let body = e.tree.get(html).children.iter().find(|b| {
-        e.tree
-            .get(**b)
-            .node
-            .and_then(|n| e.document.element(n))
-            .is_some_and(|e| e.name == "body")
-    });
-    body.copied()
 }
 
 /// How far shadows, outlines and letters go outside of a box.
@@ -321,7 +300,6 @@ impl Scene {
             }],
             ..Self::default()
         };
-        let view = viewport_box(e);
         // What there is to scroll in each open box.
         let mut over: Vec<Rect> = vec![];
         let mut steps = vec![Step::Enter(root, Point::default(), 0)];
@@ -332,7 +310,7 @@ impl Scene {
                         continue;
                     };
                     let n = s.items.len() as u32;
-                    let children = s.enter(e, f, at, parent, view);
+                    let children = s.enter(e, f, at, parent);
                     over.push(s.items[n as usize].rect);
                     steps.push(Step::Leave(n));
                     let o = s.items[n as usize].rect;
@@ -351,14 +329,7 @@ impl Scene {
         s
     }
 
-    fn enter(
-        &mut self,
-        e: &Flow,
-        f: Fragment,
-        at: Point,
-        parent: u32,
-        view: Option<BoxId>,
-    ) -> Vec<(FragId, Point)> {
+    fn enter(&mut self, e: &Flow, f: Fragment, at: Point, parent: u32) -> Vec<(FragId, Point)> {
         let n = self.items.len() as u32;
         let b = e.get(f.id);
         let s = &*b.style;
@@ -388,7 +359,7 @@ impl Scene {
         if own && s.layout.position == Position::Sticky {
             let mut up = b.parent;
             while let Some(p) = up
-                && !(scrolls(e.get(p)) && Some(p) != view)
+                && !scrolls(e.get(p))
             {
                 up = e.get(p).parent;
             }
@@ -428,7 +399,7 @@ impl Scene {
             clip = self.clips.len() as u32 - 1;
             inner_clip = clip;
         }
-        if matches!(f.body, Body::Box) && clips(e.tree, f.id, view) {
+        if matches!(f.body, Body::Box) && clips(e.tree, f.id) {
             let l = &s.layout;
             let mut port = shrunk(rect, &f.border);
             let corners = radii(s, rect).inset(f.border);
@@ -577,10 +548,11 @@ impl Scene {
             let up = e.get(id).parent.map_or(0, |p| of[p.index()]);
             self.layers[up as usize].children.push(n as u32);
         }
-        let keys: Vec<(i32, BoxId, u32)> = self
+        let rank = ranks(e.tree);
+        let keys: Vec<(i32, u32, u32)> = self
             .layers
             .iter()
-            .map(|l| (l.z, self.items[l.item as usize].id, l.item))
+            .map(|l| (l.z, rank[self.items[l.item as usize].id.index()], l.item))
             .collect();
         for l in &mut self.layers {
             l.children.sort_by_key(|c| keys[*c as usize]);
@@ -712,4 +684,39 @@ impl Scene {
 
 pub fn floats(s: &ComputedStyle) -> bool {
     s.layout.float != Float::None
+}
+
+/// The order of the document changed by `order`.
+fn ranks(tree: &Tree) -> Vec<u32> {
+    let n = tree.boxes.len();
+    let mut rank: Vec<u32> = (0..n as u32).collect();
+    let order = |id: &BoxId| tree.get(*id).style.flex.order;
+    let changed = |b: &LayoutBox| {
+        matches!(b.kind, Kind::Flex | Kind::Grid) && b.children.iter().any(|k| order(k) != 0)
+    };
+    if !tree.boxes.iter().any(changed) {
+        return rank;
+    }
+    // Where what is inside each one ends.
+    let mut end: Vec<usize> = (1..=n).collect();
+    for i in (0..n).rev() {
+        if let Some(p) = tree.boxes[i].parent {
+            end[p.index()] = end[p.index()].max(end[i]);
+        }
+    }
+    for b in tree.boxes.iter().filter(|b| changed(b)) {
+        let Some(mut next) = b.children.iter().map(|k| rank[k.index()]).min() else {
+            continue;
+        };
+        let mut list = b.children.clone();
+        list.sort_by_key(order);
+        for k in list {
+            let was = rank[k.index()];
+            for r in &mut rank[k.index()..end[k.index()]] {
+                *r = *r - was + next;
+            }
+            next += (end[k.index()] - k.index()) as u32;
+        }
+    }
+    rank
 }

@@ -54,7 +54,17 @@ fn natural(e: &Flow, id: BoxId) -> Natural {
     match kind {
         Replaced::Image | Replaced::Generated => match picture(e, id) {
             Some(p) => (p.width, p.height, p.ratio),
-            None => fixed(0.0, 0.0),
+            None => match b.tag.as_deref() {
+                Some(t @ ("canvas" | "video")) => {
+                    let side = |name, usual| {
+                        let v = b.node.filter(|_| t == "canvas");
+                        v.and_then(|n| number(e, n, name)).unwrap_or(usual)
+                    };
+                    let (w, h) = (side("width", 300.0), side("height", 150.0));
+                    (Some(w), Some(h), Some(w / h))
+                }
+                _ => fixed(0.0, 0.0),
+            },
         },
         Replaced::Svg => {
             let p = b.node.and_then(|n| crate::svg::natural_size(e.document, n));
@@ -104,8 +114,20 @@ fn natural(e: &Flow, id: BoxId) -> Natural {
     }
 }
 
-/// With border and padding. `measuring`: nothing is known of what contains it.
-pub fn size(e: &Flow, id: BoxId, space: Space, f: Frame, measuring: bool) -> Size {
+/// How the size of something replaced is asked for.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Ask {
+    Size,
+    /// Nothing is known of what contains it.
+    Measuring,
+    /// As if its style said nothing of its width, or of its height.
+    FreeWidth,
+    FreeHeight,
+}
+
+/// With border and padding.
+pub fn size(e: &Flow, id: BoxId, space: Space, f: Frame, ask: Ask) -> Size {
+    let measuring = ask == Ask::Measuring;
     let s = e.style(id);
     let l = &s.layout;
     let i = f.inner();
@@ -142,11 +164,11 @@ pub fn size(e: &Flow, id: BoxId, space: Space, f: Frame, measuring: bool) -> Siz
     let w = space
         .width
         .map(|w| (w - iw).max(0.0))
-        .or_else(|| of(&l.width, base, iw, nw, fill_w));
-    let h = space
-        .height
-        .map(|h| (h - ih).max(0.0))
-        .or_else(|| of(&l.height, space.base_height, ih, nh, fill_h));
+        .or_else(|| of(&l.width, base, iw, nw, fill_w).filter(|_| ask != Ask::FreeWidth));
+    let h = space.height.map(|h| (h - ih).max(0.0)).or_else(|| {
+        let h = of(&l.height, space.base_height, ih, nh, fill_h);
+        h.filter(|_| ask != Ask::FreeHeight)
+    });
     let (mut min_w, mut max_w) = (
         of(&l.min_width, base, iw, nw, fill_w).unwrap_or(0.0),
         most(&l.max_width, base, iw),
@@ -155,10 +177,10 @@ pub fn size(e: &Flow, id: BoxId, space: Space, f: Frame, measuring: bool) -> Siz
         of(&l.min_height, space.base_height, ih, nh, fill_h).unwrap_or(0.0),
         most(&l.max_height, space.base_height, ih),
     );
-    if space.width.is_some() {
+    if space.width.is_some() || ask == Ask::FreeWidth {
         (min_w, max_w) = (0.0, f32::INFINITY);
     }
-    if space.height.is_some() {
+    if space.height.is_some() || ask == Ask::FreeHeight {
         (min_h, max_h) = (0.0, f32::INFINITY);
     }
     let cw = |v: f32| v.min(max_w).max(min_w);
@@ -225,7 +247,7 @@ fn constrain(w: f32, h: f32, ratio: Option<f32>, wl: (f32, f32), hl: (f32, f32))
 
 pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) -> Out {
     let f = e.frame(id, space.base);
-    let size = size(e, id, space, f, false);
+    let size = size(e, id, space, f, Ask::Size);
     let b = e.get(id);
     // Marks stand on the line, whatever their margins are.
     let mut baseline = (b.kind == Kind::Replaced(Replaced::Check)).then_some(size.height);

@@ -174,6 +174,15 @@ impl Builder {
                 .any(|i| matches!(i, Item::Open { edge: true, .. }))
     }
 
+    /// Only spaces, also if they are kept.
+    pub fn is_blank(&self) -> bool {
+        self.items.iter().all(|i| matches!(i, Item::Text(_)))
+            && self
+                .text
+                .bytes()
+                .all(|b| matches!(b, b' ' | b'\n' | b'\t' | b'\r' | 12))
+    }
+
     pub fn finish(self) -> Inline {
         Inline {
             has_content: self.content,

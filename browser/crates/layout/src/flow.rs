@@ -63,6 +63,8 @@ pub struct Space {
     pub height: Option<f32>,
     /// The percentages inside can refer to that height.
     pub height_is_definite: bool,
+    /// As tall as its content, whatever its style says.
+    pub free_height: bool,
 }
 
 impl Space {
@@ -75,6 +77,7 @@ impl Space {
             width: None,
             height: None,
             height_is_definite: true,
+            free_height: false,
         }
     }
     pub fn shrink(mut self) -> Self {
@@ -92,11 +95,12 @@ impl Space {
             [o(self.base_height), o(self.width), o(self.height)],
             self.shrink,
             self.height_is_definite,
+            self.free_height,
         )
     }
 }
 
-type SpaceKey = ([u32; 2], [Option<u32>; 3], bool, bool);
+type SpaceKey = ([u32; 2], [Option<u32>; 3], bool, bool, bool);
 
 /// Something out of flow that waits for the box that places it.
 #[derive(Clone, Copy, Debug)]
@@ -370,7 +374,7 @@ impl<'a> Flow<'a> {
         }
         let b = self.get(id);
         if b.is_replaced() {
-            return crate::replaced::size(self, id, space, f, false).width;
+            return crate::replaced::size(self, id, space, f, crate::replaced::Ask::Size).width;
         }
         let l = &b.style.layout;
         let inner = across(&f.inner());
@@ -471,6 +475,9 @@ impl<'a> Flow<'a> {
         let s = self.style(id);
         let l = &s.layout;
         let inner = down(&f.inner());
+        if space.free_height {
+            return auto.map(|h| h.max(inner));
+        }
         let length = |v: &Length| -> Option<f32> {
             if v.has_percent() && space.base_height.is_none() {
                 return None;
@@ -497,11 +504,12 @@ impl<'a> Flow<'a> {
     /// If its height depends on what is inside.
     pub fn height_is_auto(&self, id: BoxId, space: Space) -> bool {
         space.height.is_none()
-            && match &self.style(id).layout.height {
-                style::Size::Length(l) => l.has_percent() && space.base_height.is_none(),
-                style::Size::Stretch => space.base_height.is_none(),
-                _ => true,
-            }
+            && (space.free_height
+                || match &self.style(id).layout.height {
+                    style::Size::Length(l) => l.has_percent() && space.base_height.is_none(),
+                    style::Size::Stretch => space.base_height.is_none(),
+                    _ => true,
+                })
     }
 
     /// The fragment of a box, once its content is known, and in its place what was waiting for it.
