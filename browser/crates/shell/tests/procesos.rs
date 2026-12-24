@@ -118,6 +118,49 @@ fn draws_from_its_process() {
     }
 }
 
+/// Its process cannot read `/etc/localtime`, and it still has to know what time it is here and in other places.
+#[test]
+fn knows_the_time_here_and_elsewhere() {
+    let (mut p, rx) = start();
+    p.send(ToPage::View {
+        view: view(320.0, 200.0),
+    });
+    let code = "const h = z => new Date(Date.UTC(2026, 0, 1, 12)).toLocaleTimeString('en-GB', {timeZone: z});\
+        const all = () => [h(), h('America/Lima'), h('Europe/Madrid'), new Date(1767268800000).getTimezoneOffset(),\
+        Intl.DateTimeFormat().resolvedOptions().timeZone].join(' ');";
+    let html = format!(
+        "<!doctype html><script>{code} addEventListener('message', e => document.title = all() + '|' + e.data)</script>\
+        <iframe srcdoc=\"<script>{code} parent.postMessage(all(), '*')</script>\"></iframe>"
+    );
+    let mut page = own_page("https://ejemplo.test/".parse().unwrap(), html);
+    page.head.headers = lb_net::Headers::default();
+    page.head
+        .headers
+        .set("content-type", "text/html; charset=utf-8");
+    p.desk.open(1, page, None, (0.0, 0.0), false);
+    let title = until(&rx, |m| match m {
+        ToShell::Title { title } => title.contains('|').then_some(title),
+        _ => None,
+    });
+    println!("{title}");
+    let (outer, inner) = title.split_once('|').unwrap();
+    assert_eq!(outer, inner);
+    let parts: Vec<&str> = outer.split(' ').collect();
+    assert_eq!(parts[1..3], ["07:00:00", "13:00:00"]);
+    let zone = std::fs::canonicalize("/etc/localtime").ok();
+    let zone = zone
+        .as_ref()
+        .and_then(|z| z.strip_prefix("/usr/share/zoneinfo").ok());
+    if let Some(z) = zone.filter(|_| std::env::var_os("TZ").is_none()) {
+        assert_eq!(parts[4], z.to_str().unwrap());
+        let out = Command::new("date")
+            .args(["-d", "@1767268800", "+%H:%M:%S"])
+            .output()
+            .unwrap();
+        assert_eq!(parts[0], String::from_utf8_lossy(&out.stdout).trim());
+    }
+}
+
 #[test]
 fn one_that_dies_is_noticed_and_does_not_affect_others() {
     let (p, rx) = start();

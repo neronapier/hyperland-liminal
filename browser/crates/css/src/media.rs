@@ -578,7 +578,7 @@ pub fn supports_condition(condition: &str) -> bool {
     let text = preprocess(condition);
     let tokens = tokenize(&text);
     let p = Parser::new(&text, &tokens, Options::default());
-    let bare = || p.whole(supports_declaration) == Some(true);
+    let bare = || supports_declaration(&mut { p }) == Some(true);
     supports(p, &Reader::default()) || bare()
 }
 

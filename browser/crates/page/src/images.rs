@@ -13,7 +13,7 @@ pub fn decode(data: &[u8], mime: &str, density: f32, fonts: &Fonts) -> Option<Pi
     if mime == "image/svg+xml" || looks_like_svg(data) {
         return svg_picture(&svg_document(data), fonts);
     }
-    pixels(data).map(|i| Picture::pixels(Arc::new(i), density))
+    pixels(data).map(|(i, turn)| Picture::pixels(Arc::new(i), density).turned(turn))
 }
 
 fn svg_document(data: &[u8]) -> lb_dom::Document {
@@ -39,7 +39,8 @@ fn looks_like_svg(data: &[u8]) -> bool {
     start.trim_ascii_start().starts_with(b"<") && start.windows(4).any(|w| w == b"<svg")
 }
 
-pub fn pixels(data: &[u8]) -> Option<Image> {
+/// Already turned as its Exif says, that is the second one.
+pub fn pixels(data: &[u8]) -> Option<(Image, u8)> {
     let mut reader = ImageReader::new(Cursor::new(data))
         .with_guessed_format()
         .ok()?;
@@ -55,11 +56,12 @@ pub fn pixels(data: &[u8]) -> Option<Image> {
         i.apply_orientation(t);
     }
     let i = i.into_rgba8();
-    Some(Image {
+    let image = Image {
         width: i.width(),
         height: i.height(),
         pixels: i.into_raw(),
-    })
+    };
+    Some((image, turn.map_or(1, |t| t.to_exif())))
 }
 
 /// The best of `srcset` for this window: its address and its density.
@@ -157,6 +159,20 @@ mod tests {
             Some("data:image/png;base64,AA")
         );
         assert_eq!(c("", None, Some(" "), 1.0, 1.0), None);
+    }
+
+    /// A camera held sideways: what is drawn is upright, and layout knows how it was in the file.
+    #[test]
+    fn turned_as_its_exif_says() {
+        use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
+        let mut file = vec![];
+        let mut e = PngEncoder::new(&mut file);
+        let exif = b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+        e.set_exif_metadata(exif.to_vec()).unwrap();
+        e.write_image(&[0; 3 * 2 * 4], 3, 2, ExtendedColorType::Rgba8)
+            .unwrap();
+        let p = decode(&file, "image/png", 1.0, &Fonts::default()).unwrap();
+        assert_eq!((p.width, p.height, p.turn), (Some(2.0), Some(3.0), 6));
     }
 
     #[test]

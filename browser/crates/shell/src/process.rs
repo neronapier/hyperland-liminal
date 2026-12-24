@@ -175,6 +175,10 @@ impl Process {
                 "en"
             },
         );
+        // Dates are given in the zone that the rest of the programs of the person use.
+        if let Some(zone) = std::env::var_os("TZ") {
+            command.env("TZ", zone);
+        }
         let mut child = command.spawn()?;
         if let Some(said) = child.stderr.take() {
             std::thread::Builder::new()

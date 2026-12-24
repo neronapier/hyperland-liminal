@@ -378,6 +378,25 @@ pub fn tell_rejected(cx: &mut Cx, w: &Rc<World>) {
     }
 }
 
+/// What `Window` has belongs to the window itself and not to its prototype: whoever looks for `setTimeout` with
+/// `getOwnPropertyDescriptor` has to find it, or believes that it is missing. Some can be replaced by assigning to them.
+const OWN_MEMBERS: &str = r#"(() => {
+    const from = Window.prototype, fixed = new Set(["window", "document", "location", "top"]);
+    const replaced = new Set(("self parent frames length origin screen performance visualViewport event innerWidth " +
+        "innerHeight outerWidth outerHeight devicePixelRatio scrollX scrollY pageXOffset pageYOffset screenX screenY " +
+        "screenLeft screenTop opener clientInformation").split(" "));
+    for (const k of Object.getOwnPropertyNames(from)) {
+        if (k === "constructor") continue;
+        const d = Object.getOwnPropertyDescriptor(from, k);
+        if (replaced.has(k)) d.set = { set(value) {
+            Object.defineProperty(globalThis, k, { value, writable: true, enumerable: true, configurable: true });
+        } }.set;
+        if (fixed.has(k)) d.configurable = false;
+        Object.defineProperty(globalThis, k, d);
+        delete from[k];
+    }
+})()"#;
+
 fn define(cx: &mut Cx, w: &Rc<World>) -> Result<(), Thrown> {
     let mut t = core::Table { cx, w };
     event::classes(&mut t);
@@ -416,6 +435,8 @@ fn define(cx: &mut Cx, w: &Rc<World>) -> Result<(), Thrown> {
     cx.set_prototype_of(proto, error.as_object())?;
     let console = core::make(cx, w, "Console", core::Data::Plain)?;
     cx.define_value(global, "console", console);
+    style::namespace(cx);
+    cx.eval_script(OWN_MEMBERS, "", 1)?;
     Ok(())
 }
 

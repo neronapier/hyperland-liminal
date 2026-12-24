@@ -783,6 +783,7 @@ dependencies = [
  "kbvm",
  "landlock",
  "lb-gfx",
+ "lb-js",
  "lb-net",
  "lb-page",
  "lb-text",

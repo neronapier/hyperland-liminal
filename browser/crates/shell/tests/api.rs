@@ -56,6 +56,10 @@ fn tree() {
     run("api/arbol.html");
 }
 #[test]
+fn window() {
+    run("api/ventana.html");
+}
+#[test]
 fn events() {
     run("api/eventos.html");
 }

@@ -123,6 +123,7 @@ pub struct Shown {
     pub fields: HashMap<NodeId, Field>,
     pub checked: HashMap<NodeId, bool>,
     pub base: Option<Url>,
+    pub focus: Option<NodeId>,
 }
 
 /// The address in a style: relative to its sheet, or to the document if it is inside of it.
@@ -165,6 +166,9 @@ impl Resources for Shown {
             .filter(|f| f.dirty)
             .map(|f| f.value.clone())
     }
+    fn editing(&self, node: NodeId) -> bool {
+        self.focus == Some(node)
+    }
     fn checked(&self, node: NodeId) -> Option<bool> {
         self.checked.get(&node).copied()
     }
@@ -188,6 +192,8 @@ impl lb_css::FontMetrics for Measurer {
 }
 
 thread_local! {
+    static NO_SCRIPTS: Arc<Stylesheet> =
+        Arc::new(Stylesheet::parse("noscript{display:none!important}", lb_css::Origin::Browser));
     /// The number of the last request. Pages inside others share it: the answers come all together.
     static NEXT: Cell<u64> = const { Cell::new(0) };
 }
@@ -1010,7 +1016,11 @@ impl State {
             let sheets = self.collect_sheets();
             let (inside, sheets): (Vec<_>, Vec<_>) =
                 sheets.into_iter().partition(|s| s.0.is_some());
-            let sheets: Vec<_> = sheets.into_iter().map(|s| s.1).collect();
+            let mut sheets: Vec<_> = sheets.into_iter().map(|s| s.1).collect();
+            if self.scripting {
+                // With scripts, what it has is only text, that nobody has to see.
+                sheets.push(NO_SCRIPTS.with(Arc::clone));
+            }
             self.load_faces(&sheets);
             self.engine.set_sheets(sheets);
             let mut hosts: HashMap<NodeId, Vec<Arc<Stylesheet>>> =
@@ -1053,6 +1063,13 @@ impl State {
     /// Everything up to date, for whoever asks for measures.
     pub fn relayout(&mut self) {
         self.restyle();
+        let focus = self.style_state.focus;
+        if self.shown.focus != focus {
+            // A field cuts with an ellipsis what does not fit only while nobody writes in it.
+            let field = |n| crate::forms::is_text_field(&self.doc, n);
+            self.stale_layout |= self.shown.focus.is_some_and(field) || focus.is_some_and(field);
+            self.shown.focus = focus;
+        }
         if !std::mem::take(&mut self.stale_layout) {
             return;
         }

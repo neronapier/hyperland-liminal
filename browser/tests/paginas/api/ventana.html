@@ -1,0 +1,24 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Ventana</title><script src="prueba.js"></script>
+<body><noscript><img src="nada.png" alt="nadie lo ve"></noscript><p id="x">x</p>
+<script>var parent = 5; var event; var status = 'algo'; function focus() { return 'mia'; }</script>
+<script>
+prueba('lo de la ventana es suyo', () => {
+  for (const k of ['setTimeout', 'queueMicrotask', 'fetch', 'document', 'innerWidth', 'localStorage', 'onload', 'structuredClone']) igual(Object.hasOwn(globalThis, k), true, k);
+  igual(Object.getOwnPropertyDescriptor(globalThis, 'document').configurable, false); igual('setTimeout' in Window.prototype, false);
+  igual(Object.prototype.toString.call(window), '[object Window]'); igual(window instanceof Window && window instanceof EventTarget, true); igual(typeof window.addEventListener, 'function');
+  igual(Object.getOwnPropertyDescriptor(globalThis, 'queueMicrotask').value.name, 'queueMicrotask');
+});
+prueba('lo que se puede cambiar por otro', () => {
+  igual(parent, 5); igual(status, 'algo' === status ? 'algo' : ''); igual(focus(), 'mia');
+  screenX = 7; igual(screenX, 7); window.self = 1; igual(self, 1); document = 3; igual(typeof document, 'object'); window.top = 4; igual(typeof top, 'object');
+});
+prueba('sin guiones no se ve', () => { const n = document.querySelector('noscript'); igual(getComputedStyle(n).display, 'none'); igual(n.offsetHeight, 0); });
+prueba('CSS', () => {
+  igual(CSS.supports('display', 'grid'), true); igual(CSS.supports('display', 'nada'), false); igual(CSS.supports('(display: flex) and (not (color: nada))'), true); igual(CSS.supports('color: red'), true);
+  igual(CSS.escape('1a.b c'), '\\31 a\\.b\\ c'); igual(CSS.escape('-'), '\\-'); igual(CSS.escape('-1ñ'), '-\\31 ñ');
+});
+prueba('horas de otras zonas', () => {
+  const h = z => new Date(Date.UTC(2026, 6, 1, 12)).toLocaleTimeString('es', {timeZone: z, hour: '2-digit', minute: '2-digit', hour12: false});
+  igual([h('America/Lima'), h('Europe/Madrid'), h('UTC')], ['07:00', '14:00', '12:00']);
+});
+</script></body></html>
