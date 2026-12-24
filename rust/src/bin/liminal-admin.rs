@@ -50,6 +50,7 @@ fn main() {
         ["disk-recovery"] => disk::recovery(),
         ["hibernation", "on"] => hibernation::on(),
         ["hibernation", "off"] => hibernation::off(),
+        ["hibernation", "after", minutes] => hibernation::after(minutes),
         ["secure-boot", what @ ("prepare" | "enroll" | "off")] => secure_boot(what),
         ["games", ref what @ ..] => games::run(what),
         ["add-user", account, name, kind @ ("admin" | "standard")] => add_user(account, name, kind == "admin"),
@@ -198,6 +199,8 @@ fn lid(action: &str) -> Result<(), String> {
     if !["suspend", "lock", "ignore"].contains(&action) {
         return Err(format!("valor no válido: {action}"));
     }
+    // What is chosen for suspending decides if it ends up hibernating, and if one day it can't, it only suspends.
+    let action = if action == "suspend" && space::after().is_some() { "sleep" } else { action };
     // With an external screen the default is still to do nothing.
     write(LID, &format!("[Login]\nHandleLidSwitch={action}\nHandleLidSwitchExternalPower={action}\n"))?;
     run("/usr/bin/systemctl", &["reload", "systemd-logind.service"])

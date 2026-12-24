@@ -109,7 +109,9 @@ SettingPage {
 3. **Una línea en `SettingsIndex.qml`**, en «Sistema»: `id` (el de `liminal settings <id>`), icono de Material Symbols, nombre, archivo, `words` (otras palabras con las que se busca) y `entries` (cada ajuste y el `section` de su grupo).
 4. **Los textos** en `translations/es_MX.json` y `en_US.json`.
 
-Las piezas están en esa misma carpeta: `SettingRow`, `SettingSwitch`, `SettingChoice` (lista corta), `SettingPicker` (lista larga con buscador), `SettingRadio`, `SettingSlider`, `SettingField`, `SettingButton`, `SettingDialog` y `SettingNotice`. Ya resuelven el teclado, el foco, los colores y los errores.
+Las piezas están en esa misma carpeta: `SettingRow`, `SettingSwitch`, `SettingChoice` (lista corta), `SettingPicker` (lista larga con buscador), `SettingRadio`, `SettingSlider`, `SettingText` (algo que se escribe y se guarda al momento), `SettingField`, `SettingButton`, `SettingDialog`, `FontPicker` y `SettingNotice`. Ya resuelven el teclado, el foco, los colores y los errores. Si un grupo se oculta, el que lo hace aparecer lleva su `section` en `leadsTo`: el buscador conduce a él mientras tanto.
+
+Las páginas de «Personalización» están en `modules/settings/`, usan las mismas piezas y guardan en `Config.options`. Lo que casi nadie necesita va en «Avanzado». Una prueba comprueba que el buscador encuentra cada opción.
 
 **Permisos.** Primero, el servicio del sistema que ya lo haga por D-Bus (`util/bus.rs`): pide permiso él mismo. Si no hay ninguno, una orden nueva y cerrada en `rust/src/bin/liminal-admin.rs`, que valida lo que recibe, y su acción en `packages/liminal/os.liminal.policy`. Nunca `sudo`, ni una orden que ejecute lo que le digan. Si se niega el permiso, `liminal` sale con el código 126 y la página lo dice sin tratarlo como un fallo.
 
@@ -157,6 +159,7 @@ El instalador y las herramientas propias están en Rust. El proyecto entero no: 
 | Lua | `~/.config/hypr` | Es el formato de configuración de Hyprland |
 | Bash | `install.sh` | Arranque mínimo: instala el paquete que contiene `liminal`, así que no puede depender de él |
 | Bash | `packages/*/PKGBUILD` y `packages/build.sh` | `makepkg` exige ese formato. Solo se usan para preparar los paquetes |
+| Bash | `packages/clave.sh` y `packages/ensayo-firma.sh` | Encadenan órdenes de `gpg` y `pacman`: así puede leerlos enteros quien vaya a confiarles la clave. Solo los usa quien publica |
 | Bash | `os/build.sh`, `os/profiledef.sh` y `customize_airootfs.sh` | Son los de `mkarchiso`. Solo se usan para preparar la imagen ISO |
 | Órdenes que escribe el usuario | `UserOrder.qml`, un solo sitio | Los programas de `apps` en la configuración, lo que sigue a `$` en el buscador y lo que propone la IA y se aprueba se escriben en el lenguaje de la shell. Todo lo demás son listas de argumentos u órdenes de `liminal`, y `rust/tests/interface.rs` lo comprueba |
 | fish y zsh | `~/.config/fish` y `~/.config/zshrc.d` | Configuración de esas shells |
@@ -195,7 +198,7 @@ Las que `liminal` usa directamente, según `rust/Cargo.toml`:
 | `sha1`, `sha2`, `md-5` | Sumas de archivos y nombres de las miniaturas |
 | `regex`, `libc` | Expresiones regulares y llamadas al sistema |
 
-Quedan enlazadas en el programa, no se instalan aparte. La lista completa, con sus licencias, está en [`licenses/rust-crates.txt`](../licenses/rust-crates.txt). Para compilar, consulta [Compilar desde el código](instalacion.md#compilar-desde-el-código).
+Quedan enlazadas en el programa, no se instalan aparte. La lista completa, con sus licencias, está en `/usr/share/licenses/liminal/rust-crates.txt`, que se genera al compilar el paquete. Para compilar, consulta [Compilar desde el código](instalacion.md#compilar-desde-el-código).
 
 ## Programas externos
 

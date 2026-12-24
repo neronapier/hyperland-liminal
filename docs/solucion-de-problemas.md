@@ -154,3 +154,5 @@ La copia de la primera instalación está en `~/ii-original-dots-backup`, y las 
 ## Informar de un fallo
 
 Usa las [incidencias de este repositorio](https://github.com/neronapier/hyperland-liminal/issues), no las de end-4, salvo que el fallo también ocurra en el proyecto original. Incluye la salida de `liminal doctor` y la de `qs -c ii`, y revisa que no contengan datos personales.
+
+Si el fallo permite atacar un equipo, no lo cuentes ahí: avisa en privado como explica [SECURITY.md](../SECURITY.md).

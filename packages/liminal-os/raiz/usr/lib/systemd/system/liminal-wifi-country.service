@@ -1,0 +1,7 @@
+[Unit]
+Description=Wi-Fi country of the time zone
+ConditionPathExists=/etc/conf.d/wireless-regdom
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/liminal root-wifi-country

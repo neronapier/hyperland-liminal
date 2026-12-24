@@ -1,287 +1,244 @@
 import QtQuick
+import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
-import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.settings.system
+import qs.services
 
-ContentPage {
-    forceWidth: true
+SettingPage {
+    id: root
+    title: Translation.tr("Services")
 
-    ContentSection {
-        icon: "neurology"
-        title: Translation.tr("AI")
+    function short(path: string): string {
+        const home = Directories.home.replace(/^file:\/\//, "");
+        return path === home || path.startsWith(home + "/") ? path.replace(home, "~") : path;
+    }
 
-        MaterialTextArea {
-            Layout.fillWidth: true
-            placeholderText: Translation.tr("System prompt")
-            text: Config.options.ai.systemPrompt
-            wrapMode: TextEdit.Wrap
-            onTextChanged: {
-                Qt.callLater(() => {
-                    Config.options.ai.systemPrompt = text;
-                });
+    SettingGroup {
+        section: "assistant"
+        title: Translation.tr("Artificial intelligence")
+        SettingChoice {
+            icon: "neurology"
+            title: Translation.tr("Assistant in the left panel")
+            subtitle: Translation.tr("With «Only in this computer», nothing you write leaves it")
+            value: Config.options.policies.ai
+            options: [
+                { value: 0, name: Translation.tr("Off") },
+                { value: 1, name: Translation.tr("On") },
+                { value: 2, name: Translation.tr("Only in this computer") }
+            ]
+            onPicked: value => Config.options.policies.ai = value
+        }
+        SettingRow {
+            enabled: Config.options.policies.ai !== 0
+            icon: "edit_note"
+            title: Translation.tr("Instructions for the assistant")
+            subtitle: Translation.tr("How it has to answer. They go with every question.")
+            clickable: enabled
+            onClicked: {
+                prompt.text = Config.options.ai.systemPrompt;
+                instructions.open();
             }
         }
     }
 
-    ContentSection {
-        icon: "music_cast"
-        title: Translation.tr("Music Recognition")
-
-        ConfigSpinBox {
-            icon: "timer_off"
-            text: Translation.tr("Total duration timeout (s)")
-            value: Config.options.musicRecognition.timeout
-            from: 10
-            to: 100
-            stepSize: 2
-            onValueChanged: {
-                Config.options.musicRecognition.timeout = value;
-            }
-        }
-        ConfigSpinBox {
-            icon: "av_timer"
-            text: Translation.tr("Polling interval (s)")
-            value: Config.options.musicRecognition.interval
-            from: 2
-            to: 10
-            stepSize: 1
-            onValueChanged: {
-                Config.options.musicRecognition.interval = value;
-            }
-        }
-    }
-
-    ContentSection {
-        icon: "cell_tower"
-        title: Translation.tr("Networking")
-
-        MaterialTextArea {
-            Layout.fillWidth: true
-            placeholderText: Translation.tr("User agent (for services that require it)")
-            text: Config.options.networking.userAgent
-            wrapMode: TextEdit.Wrap
-            onTextChanged: {
-                Config.options.networking.userAgent = text;
-            }
-        }
-    }
-
-    ContentSection {
-        icon: "memory"
-        title: Translation.tr("Resources")
-
-        ConfigSpinBox {
-            icon: "av_timer"
-            text: Translation.tr("Polling interval (ms)")
-            value: Config.options.resources.updateInterval
-            from: 100
-            to: 10000
-            stepSize: 100
-            onValueChanged: {
-                Config.options.resources.updateInterval = value;
-            }
-        }
-        
-    }
-
-    ContentSection {
-        icon: "file_open"
-        title: Translation.tr("Save paths")
-
-        MaterialTextArea {
-            Layout.fillWidth: true
-            placeholderText: Translation.tr("Video Recording Path")
-            text: Config.options.screenRecord.savePath
-            wrapMode: TextEdit.Wrap
-            onTextChanged: {
-                Config.options.screenRecord.savePath = text;
-            }
-        }
-        
-        MaterialTextArea {
-            Layout.fillWidth: true
-            placeholderText: Translation.tr("Screenshot Path (leave empty to just copy)")
-            text: Config.options.screenSnip.savePath
-            wrapMode: TextEdit.Wrap
-            onTextChanged: {
-                Config.options.screenSnip.savePath = text;
-            }
-        }
-    }
-
-    ContentSection {
-        icon: "search"
+    SettingGroup {
+        section: "search"
         title: Translation.tr("Search")
-
-        ConfigSwitch {
-            text: Translation.tr("Find files in the launcher")
+        SettingSwitch {
+            icon: "draft"
+            title: Translation.tr("Find files in the launcher")
+            subtitle: Translation.tr("By their name, in your home folder. Hidden files and those that programs generate are left out")
             checked: Config.options.search.files
-            onCheckedChanged: {
-                Config.options.search.files = checked;
-            }
-            StyledToolTip {
-                text: Translation.tr("By their name, in your home folder. Hidden files and those that programs generate are left out")
+            onChanged: on => Config.options.search.files = on
+        }
+        SettingChoice {
+            id: engine
+            readonly property string address: Config.options.search.engineBaseUrl
+            readonly property var known: [
+                { value: "https://www.google.com/search?q=", name: "Google" },
+                { value: "https://duckduckgo.com/?q=", name: "DuckDuckGo" },
+                { value: "https://www.bing.com/search?q=", name: "Bing" },
+                { value: "https://search.brave.com/search?q=", name: "Brave" },
+                { value: "https://www.startpage.com/do/search?q=", name: "Startpage" },
+                { value: "https://www.ecosia.org/search?q=", name: "Ecosia" }
+            ]
+            property bool other: !known.some(e => e.value === address)
+            icon: "travel_explore"
+            title: Translation.tr("Search engine")
+            value: other ? "" : address
+            options: [...known, { value: "", name: Translation.tr("Another one") }]
+            onPicked: value => {
+                engine.other = value.length === 0;
+                if (value.length > 0) Config.options.search.engineBaseUrl = value;
             }
         }
-        ConfigSwitch {
-            text: Translation.tr("Use Levenshtein distance-based algorithm instead of fuzzy")
-            checked: Config.options.search.sloppy
-            onCheckedChanged: {
-                Config.options.search.sloppy = checked;
-            }
-            StyledToolTip {
-                text: Translation.tr("Could be better if you make a ton of typos,\nbut results can be weird and might not work with acronyms\n(e.g. \"GIMP\" might not give you the paint program)")
-            }
+        SettingText {
+            visible: engine.other
+            wide: true
+            needed: true
+            icon: "link"
+            title: Translation.tr("Address of the search engine")
+            subtitle: Translation.tr("Up to where the words that are searched for go")
+            placeholder: "https://…/search?q="
+            value: engine.address
+            onEdited: text => Config.options.search.engineBaseUrl = text.trim()
         }
+    }
 
-        ContentSubsection {
-            title: Translation.tr("Prefixes")
-            ConfigRow {
-                uniform: true
-                MaterialTextArea {
-                    Layout.fillWidth: true
-                    placeholderText: Translation.tr("Action")
-                    text: Config.options.search.prefix.action
-                    wrapMode: TextEdit.Wrap
-                    onTextChanged: {
-                        Config.options.search.prefix.action = text;
-                    }
-                }
-                MaterialTextArea {
-                    Layout.fillWidth: true
-                    placeholderText: Translation.tr("Clipboard")
-                    text: Config.options.search.prefix.clipboard
-                    wrapMode: TextEdit.Wrap
-                    onTextChanged: {
-                        Config.options.search.prefix.clipboard = text;
-                    }
-                }
-                MaterialTextArea {
-                    Layout.fillWidth: true
-                    placeholderText: Translation.tr("Emojis")
-                    text: Config.options.search.prefix.emojis
-                    wrapMode: TextEdit.Wrap
-                    onTextChanged: {
-                        Config.options.search.prefix.emojis = text;
-                    }
-                }
-            }
+    SettingGroup {
+        id: weather
+        readonly property var options: Config.options.bar.weather
+        section: "weather"
+        title: Translation.tr("Weather")
+        description: Translation.tr("It is shown from Bar and from Desktop")
+        SettingSwitch {
+            icon: "my_location"
+            title: Translation.tr("Where the computer is")
+            subtitle: Translation.tr("If it can't be known, the city is used")
+            checked: weather.options.enableGPS
+            onChanged: on => weather.options.enableGPS = on
+        }
+        SettingText {
+            icon: "location_city"
+            title: Translation.tr("City name")
+            subtitle: Translation.tr("Empty, the one of your internet connection")
+            placeholder: "Arequipa"
+            value: weather.options.city
+            onEdited: text => weather.options.city = text
+        }
+        SettingChoice {
+            icon: "thermometer"
+            title: Translation.tr("Units")
+            choiceWidth: 260
+            value: weather.options.useUSCS
+            options: [
+                { value: false, name: Translation.tr("Celsius and kilometers") },
+                { value: true, name: Translation.tr("Fahrenheit and miles") }
+            ]
+            onPicked: value => weather.options.useUSCS = value
+        }
+        SettingSlider {
+            icon: "update"
+            title: Translation.tr("How often it is checked")
+            from: 5
+            to: 60
+            stepSize: 5
+            format: v => `${Math.round(v)} min`
+            value: weather.options.fetchInterval
+            onPicked: v => weather.options.fetchInterval = Math.round(v)
+        }
+    }
 
-            ConfigRow {
-                uniform: true
-                MaterialTextArea {
-                    Layout.fillWidth: true
-                    placeholderText: Translation.tr("Math")
-                    text: Config.options.search.prefix.math
-                    wrapMode: TextEdit.Wrap
-                    onTextChanged: {
-                        Config.options.search.prefix.math = text;
-                    }
-                }
-                MaterialTextArea {
-                    Layout.fillWidth: true
-                    placeholderText: Translation.tr("Shell command")
-                    text: Config.options.search.prefix.shellCommand
-                    wrapMode: TextEdit.Wrap
-                    onTextChanged: {
-                        Config.options.search.prefix.shellCommand = text;
-                    }
-                }
-                MaterialTextArea {
-                    Layout.fillWidth: true
-                    placeholderText: Translation.tr("Web search")
-                    text: Config.options.search.prefix.webSearch
-                    wrapMode: TextEdit.Wrap
-                    onTextChanged: {
-                        Config.options.search.prefix.webSearch = text;
-                    }
-                }
+    SettingGroup {
+        section: "saving"
+        title: Translation.tr("Recordings and screenshots")
+        SettingRow {
+            icon: "video_library"
+            title: Translation.tr("Screen recordings")
+            subtitle: root.short(Config.options.screenRecord.savePath)
+            SettingButton {
+                buttonText: Translation.tr("Change…")
+                Accessible.name: Translation.tr("Change the folder of the recordings")
+                onClicked: folder.pick(Config.options.screenRecord.savePath, path => Config.options.screenRecord.savePath = path)
             }
         }
-        ContentSubsection {
-            title: Translation.tr("Web search")
-            MaterialTextArea {
-                Layout.fillWidth: true
-                placeholderText: Translation.tr("Base URL")
-                text: Config.options.search.engineBaseUrl
-                wrapMode: TextEdit.Wrap
-                onTextChanged: {
-                    Config.options.search.engineBaseUrl = text;
-                }
+        SettingSwitch {
+            icon: "mic"
+            title: Translation.tr("Record the microphone with the screen")
+            subtitle: Translation.tr("In every recording of the screen, with or without the sound of the computer")
+            checked: Config.options.screenRecord.microphone
+            onChanged: on => Config.options.screenRecord.microphone = on
+        }
+        SettingRow {
+            readonly property string path: Config.options.screenSnip.savePath
+            icon: "photo_library"
+            title: Translation.tr("Screenshots")
+            subtitle: path.length > 0 ? root.short(path) : Translation.tr("They are only copied, to paste them")
+            SettingButton {
+                visible: Config.options.screenSnip.savePath.length > 0
+                symbol: "close"
+                tip: Translation.tr("Only copy the screenshots")
+                onClicked: Config.options.screenSnip.savePath = ""
+            }
+            SettingButton {
+                buttonText: Translation.tr("Change…")
+                Accessible.name: Translation.tr("Change the folder of the screenshots")
+                onClicked: folder.pick(Config.options.screenSnip.savePath, path => Config.options.screenSnip.savePath = path)
             }
         }
     }
 
-    // There's no update indicator in ii for now so we shouldn't show this yet
-    // ContentSection {
-    //     icon: "deployed_code_update"
-    //     title: Translation.tr("System updates (Arch only)")
-
-    //     ConfigSwitch {
-    //         text: Translation.tr("Enable update checks")
-    //         checked: Config.options.updates.enableCheck
-    //         onCheckedChanged: {
-    //             Config.options.updates.enableCheck = checked;
-    //         }
-    //     }
-
-    //     ConfigSpinBox {
-    //         icon: "av_timer"
-    //         text: Translation.tr("Check interval (mins)")
-    //         value: Config.options.updates.checkInterval
-    //         from: 60
-    //         to: 1440
-    //         stepSize: 60
-    //         onValueChanged: {
-    //             Config.options.updates.checkInterval = value;
-    //         }
-    //     }
-    // }
-
-    ContentSection {
-        icon: "weather_mix"
-        title: Translation.tr("Weather")
-        ConfigRow {
-            ConfigSwitch {
-                buttonIcon: "assistant_navigation"
-                text: Translation.tr("Enable GPS based location")
-                checked: Config.options.bar.weather.enableGPS
-                onCheckedChanged: {
-                    Config.options.bar.weather.enableGPS = checked;
-                }
-            }
-            ConfigSwitch {
-                buttonIcon: "thermometer"
-                text: Translation.tr("Fahrenheit unit")
-                checked: Config.options.bar.weather.useUSCS
-                onCheckedChanged: {
-                    Config.options.bar.weather.useUSCS = checked;
-                }
-                StyledToolTip {
-                    text: Translation.tr("It may take a few seconds to update")
-                }
-            }
+    FolderDialog {
+        id: folder
+        property var then: null
+        function pick(current: string, then: var) {
+            folder.then = then;
+            if (current.startsWith("/")) folder.currentFolder = `file://${current.split("/").map(encodeURIComponent).join("/")}`;
+            folder.open();
         }
-        
-        MaterialTextArea {
+        title: Translation.tr("Choose a folder")
+        onAccepted: then?.(decodeURIComponent(`${selectedFolder}`.replace(/^file:\/\//, "")))
+    }
+
+    SettingDialog {
+        id: instructions
+        title: Translation.tr("Instructions for the assistant")
+        description: Translation.tr("What is between braces, such as {DATETIME}, is replaced by its value.")
+        dialogWidth: 760
+        onOpened: {
+            prompt.cursorPosition = 0;
+            area.contentY = 0;
+            prompt.forceActiveFocus();
+        }
+        onAccepted: {
+            Config.options.ai.systemPrompt = prompt.text;
+            instructions.close();
+        }
+        Rectangle {
             Layout.fillWidth: true
-            placeholderText: Translation.tr("City name")
-            text: Config.options.bar.weather.city
-            wrapMode: TextEdit.Wrap
-            onTextChanged: {
-                Config.options.bar.weather.city = text;
-            }
-        }
-        ConfigSpinBox {
-            icon: "av_timer"
-            text: Translation.tr("Polling interval (m)")
-            value: Config.options.bar.weather.fetchInterval
-            from: 5
-            to: 50
-            stepSize: 5
-            onValueChanged: {
-                Config.options.bar.weather.fetchInterval = value;
+            implicitHeight: Math.max(180, (instructions.parent?.height ?? 700) - 330)
+            radius: Appearance.rounding.normal
+            color: Appearance.colors.colSurfaceContainerLow
+            border.width: prompt.activeFocus ? 2 : 1
+            border.color: prompt.activeFocus ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
+            StyledFlickable {
+                id: area
+                anchors { fill: parent; margins: 4 }
+                clip: true
+                contentWidth: width
+                contentHeight: prompt.implicitHeight
+                ScrollBar.vertical: StyledScrollBar {}
+                StyledTextArea {
+                    id: prompt
+                    width: area.width
+                    padding: 12
+                    rightPadding: 18
+                    wrapMode: TextEdit.WrapAtWordBoundaryOrAnywhere
+                    textFormat: TextEdit.PlainText
+                    selectByMouse: true
+                    background: null
+                    color: Appearance.colors.colOnSurface
+                    Accessible.name: instructions.title
+                    KeyNavigation.priority: KeyNavigation.BeforeItem
+                    Keys.onTabPressed: event => {
+                        event.accepted = true;
+                        nextItemInFocusChain().forceActiveFocus(Qt.TabFocusReason);
+                    }
+                    Keys.onBacktabPressed: event => {
+                        event.accepted = true;
+                        nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason);
+                    }
+                    // What is being written stays in sight.
+                    onCursorRectangleChanged: {
+                        if (!activeFocus) return;
+                        if (cursorRectangle.y < area.contentY) area.contentY = Math.max(0, cursorRectangle.y - 12);
+                        else if (cursorRectangle.y + cursorRectangle.height > area.contentY + area.height)
+                            area.contentY = cursorRectangle.y + cursorRectangle.height - area.height + 12;
+                    }
+                }
             }
         }
     }

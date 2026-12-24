@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Compila todos los paquetes en un Arch limpio, sin root, y los deja en packages/dist/ con SHA256SUMS.
 # Uso: packages/build.sh [paquete...]      Necesita pacman, unshare y un rango en /etc/subuid y /etc/subgid.
-#      packages/build.sh --repo <huella>  Con lo que hay en dist/, prepara en dist/repo/ el repositorio firmado con esa clave.
+#      packages/build.sh --repo <principal> <subclave>               Con lo que hay en dist/, prepara en dist/repo/ el repositorio firmado.
+#      packages/build.sh --iso <principal> <subclave> <imagen.iso>   Firma la imagen, ya fuera de la máquina que la construyó.
+#      Las dos huellas las da «packages/clave.sh ver». La clave privada solo la toca gpg, que pide su contraseña.
 #   LIMINAL_BUILD_DIR   carpeta de trabajo (por defecto ~/.cache/liminal-build/pkg)
 #   LIMINAL_BASE_ROOT   Arch ya preparado que copiar, en vez de descargar uno
 set -euo pipefail
@@ -33,31 +35,81 @@ in_root() {
     exec env -i PATH=/usr/bin HOME=/root LANG=C.UTF-8 TERM=dumb chroot "$R" "$@"' _ "$root" "$@"
 }
 
-# make_repo <huella>: lo que se sube al servidor. La clave privada solo la toca gpg, que pide su contraseña.
+# signer <principal> <subclave>: la subclave es de esa clave, los equipos la conocen, vale hoy y es la única que hay aquí.
+signer() {
+  main=$1 sub=$2
+  local keys=$here/liminal-keyring state have
+  [[ $main =~ ^[0-9A-F]{40}$ && $sub =~ ^[0-9A-F]{40}$ ]] || die "faltan las dos huellas completas, sin espacios: las da «packages/clave.sh ver»"
+  grep -qx "$main:4:" "$keys/liminal-trusted" 2>/dev/null || die "liminal-keyring no trae la clave $main (docs/repositorio.md)"
+  known=$(mktemp -d); trap 'rm -rf "$known"' EXIT
+  gpg --homedir "$known" --batch --quiet --import "$keys/liminal.gpg"
+  state=$(gpg --homedir "$known" --batch --with-colons --list-keys "$main" 2>/dev/null |
+    awk -F: -v f="$sub" '$1 == "sub" {s = $2 ":" $12} $1 == "fpr" && $10 == f && s {print s}')
+  case $state in
+    r:*) die "la subclave $sub está anulada" ;;
+    e:*) die "la subclave $sub ha caducado: packages/clave.sh renovar, o cambiar si los equipos ya no la aceptan" ;;
+    *:*s*) ;;
+    *) die "la subclave $sub no es de la clave $main" ;;
+  esac
+  # Campo 15: «#» si la parte secreta no está en este equipo.
+  have=$(gpg --batch --with-colons --list-secret-keys "$main" 2>/dev/null |
+    awk -F: '$1 == "sec" || $1 == "ssb" {ok = $15 != "#"} $1 == "fpr" && ok {print $10; ok = 0}' || true)
+  [[ " ${have//$'\n'/ } " == *" $sub "* ]] || die "en este equipo no está la subclave $sub: packages/clave.sh diaria <usb>"
+  [[ $have == "$sub" ]] || die "en este equipo está también la clave principal o la de reserva, que solo deben estar en las memorias USB.
+Quítalas con «gpg --delete-secret-keys $main» y vuelve a poner la de cada día con «packages/clave.sh diaria <usb>»"
+}
+
+# signed <firma> <archivo>: como lo verá quien solo tiene la clave pública. gpg da por buena una firma de una clave caducada.
+signed() {
+  local out
+  out=$(gpg --homedir "$known" --batch --status-fd 1 --verify "$1" "$2" 2>/dev/null) || die "firma no válida: $1"
+  [[ $out == *"[GNUPG:] GOODSIG "* && $out == *"[GNUPG:] VALIDSIG $sub "*" $main"* ]] || die "no está firmado con la subclave $sub: $1"
+}
+
+# make_repo: lo que se sube al servidor.
 make_repo() {
-  local key=$1 out=$dist/repo/x86_64 keys=$here/liminal-keyring home f
-  [[ $key =~ ^[0-9A-F]{40}$ ]] || die "la clave se indica con su huella completa, sin espacios"
-  grep -qx "$key:4:" "$keys/liminal-trusted" 2>/dev/null || die "liminal-keyring no trae esa clave (docs/repositorio.md)"
+  local out=$dist/repo/x86_64 f n names
   compgen -G "$dist/liminal-keyring-*.pkg.tar.zst" >/dev/null || die "falta liminal-keyring en dist: compílalo antes"
-  rm -rf "$out"; mkdir -p "$out"
+  bsdtar -xOf "$dist"/liminal-keyring-*.pkg.tar.zst usr/share/pacman/keyrings/liminal.gpg 2>/dev/null | cmp -s - "$here/liminal-keyring/liminal.gpg" ||
+    die "el liminal-keyring de dist no lleva la clave de ahora, o hay más de uno: confírmala en git y compílalo otra vez"
+  # Va delante de Arch: un paquete ya retirado de packages/ que siguiera en dist taparía el suyo para siempre.
+  names=$(for f in "$here"/*/PKGBUILD; do bash -c 'source "$1"; printf "%s\n" "${pkgname[@]}"' _ "$f"; done)
+  for f in "$dist"/*.pkg.tar.zst; do
+    n=$(bsdtar -xOf "$f" .PKGINFO | sed -n 's/^pkgname = //p')
+    grep -qxF -- "$n" <<<"$names" || die "$n no está en packages/: borra ${f##*/} de dist (docs/repositorio.md)"
+  done
+  rm -rf "$dist/repo"; mkdir -p "$out" "$dist/repo/fuentes"
   cp "$dist"/*.pkg.tar.zst "$out/"
-  for f in "$out"/*.pkg.tar.zst; do gpg --local-user "$key" --detach-sign --no-armor "$f"; done
-  repo-add --quiet --sign --key "$key" "$out/liminal.db.tar.gz" "$out"/*.pkg.tar.zst
+  # La GPL pide que el código fuente esté en el mismo sitio que el binario.
+  ! compgen -G "$dist/*.src.tar.gz" >/dev/null || cp "$dist"/*.src.tar.gz "$dist/repo/fuentes/"
+  for f in "$out"/*.pkg.tar.zst; do gpg --local-user "$sub!" --detach-sign --no-armor "$f"; done
+  repo-add --quiet --sign --key "$sub!" "$out/liminal.db.tar.gz" "$out"/*.pkg.tar.zst
   # Son enlaces, y no todos los servidores los siguen.
   for f in db files; do
     cp --remove-destination "$out/liminal.$f.tar.gz" "$out/liminal.$f"
     cp --remove-destination "$out/liminal.$f.tar.gz.sig" "$out/liminal.$f.sig"
   done
   rm -f "$out"/*.old "$out"/*.old.sig
-  # Como lo verá un equipo que solo tiene la clave pública del paquete.
-  home=$(mktemp -d); trap 'rm -rf "$home"' RETURN
-  gpg --homedir "$home" --quiet --import "$keys/liminal.gpg"
-  for f in "$out"/*.sig; do gpg --homedir "$home" --quiet --verify "$f" "${f%.sig}" 2>/dev/null || die "firma no válida: $f"; done
-  echo ":: Repositorio firmado y comprobado: $out"
+  for f in "$out"/*.pkg.tar.zst "$out"/liminal.{db,files}{,.tar.gz}; do signed "$f.sig" "$f"; done
+  echo ":: Repositorio firmado y comprobado: $dist/repo"
+}
+
+# sign_iso <imagen.iso>: antes comprueba que ha llegado entera desde la máquina que la construyó.
+sign_iso() {
+  local iso=$1
+  [[ -f $iso && -f $iso.sha256 ]] || die "hacen falta la imagen y su .sha256, los dos que deja os/build.sh"
+  ( cd "$(dirname "$iso")"; sha256sum --quiet --strict -c "${iso##*/}.sha256" ) || die "la imagen no coincide con su .sha256: cópiala otra vez"
+  rm -f "$iso.sig"
+  gpg --local-user "$sub!" --detach-sign --no-armor "$iso"
+  signed "$iso.sig" "$iso"
+  echo ":: Imagen firmada y comprobada: $iso.sig"
 }
 
 (( EUID != 0 )) || die "no lo ejecutes como root"
-if [[ ${1:-} == --repo ]]; then make_repo "${2:-}"; exit; fi
+case ${1:-} in
+  --repo) signer "${2:-}" "${3:-}"; make_repo; exit ;;
+  --iso) signer "${2:-}" "${3:-}"; sign_iso "${4:-}"; exit ;;
+esac
 [[ $(uname -m) == x86_64 ]] || die "solo x86_64"
 
 if (( $# )); then pkgs=("$@"); else
@@ -120,8 +172,8 @@ in_root bash -euc '
     # -d: las dependencias de liminal solo hacen falta al usarlo; las demás ya están instaladas.
     ( cd "$p"
       runuser -u builder -- env SOURCE_DATE_EPOCH="$epoch" MAKEFLAGS="-j$(nproc)" makepkg -d --noconfirm
-      # La licencia GPL/LGPL pide ofrecer el código fuente junto al binario.
-      [[ $p != @(darkly|breeze-plus|mpvpaper|quickshell|sddm) ]] || runuser -u builder -- makepkg -d --allsource --noconfirm
+      # La GPL y la LGPL piden ofrecer el código fuente junto al binario.
+      [[ $p != @(bibata-modern-classic|breeze-plus|darkly|microtex|mpvpaper|quickshell|sddm) ]] || runuser -u builder -- makepkg -d --allsource --noconfirm
     ) >"/build/logs/$p.log" 2>&1 &
     pids+=($!)
   done

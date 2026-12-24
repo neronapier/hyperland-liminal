@@ -63,29 +63,59 @@ StyledOverlayWidget {
                 }
             }
 
-            RippleButton {
-                Accessible.name: Translation.tr("Open recordings folder")
-                Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
-                Layout.fillWidth: false
-                buttonRadius: height / 2
-                colBackground: Appearance.colors.colLayer3
-                colBackgroundHover: Appearance.colors.colLayer3Hover
-                colRipple: Appearance.colors.colLayer3Active
-                onClicked: {
-                    GlobalStates.overlayOpen = false;
-                    Quickshell.execDetached(["liminal", "files", "open", "--", Config.options.screenRecord.savePath]);
-                }
-                contentItem: Row {
-                    anchors.centerIn: parent
-                    spacing: 6
-                    MaterialSymbol {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "animated_images"
+            RowLayout {
+                Layout.alignment: Qt.AlignHCenter
+                spacing: 8
+
+                RippleButton {
+                    id: micButton
+                    Layout.fillHeight: true
+                    implicitWidth: height
+                    buttonRadius: height / 2
+                    colBackground: Appearance.colors.colLayer3
+                    colBackgroundHover: Appearance.colors.colLayer3Hover
+                    colRipple: Appearance.colors.colLayer3Active
+                    toggled: Config.options.screenRecord.microphone
+                    Accessible.checkable: true
+                    Accessible.checked: toggled
+                    onClicked: Config.options.screenRecord.microphone = !Config.options.screenRecord.microphone
+                    contentItem: MaterialSymbol {
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        text: micButton.toggled ? "mic" : "mic_off"
+                        fill: micButton.toggled ? 1 : 0
                         iconSize: 20
+                        color: micButton.toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer3
                     }
-                    StyledText {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: Translation.tr("Open recordings folder")
+                    StyledToolTip {
+                        text: Translation.tr("Record the microphone")
+                    }
+                }
+
+                RippleButton {
+                    Accessible.name: Translation.tr("Open recordings folder")
+                    Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
+                    Layout.fillWidth: false
+                    buttonRadius: height / 2
+                    colBackground: Appearance.colors.colLayer3
+                    colBackgroundHover: Appearance.colors.colLayer3Hover
+                    colRipple: Appearance.colors.colLayer3Active
+                    onClicked: {
+                        GlobalStates.overlayOpen = false;
+                        Quickshell.execDetached(["liminal", "files", "open", "--", Config.options.screenRecord.savePath]);
+                    }
+                    contentItem: Row {
+                        anchors.centerIn: parent
+                        spacing: 6
+                        MaterialSymbol {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "animated_images"
+                            iconSize: 20
+                        }
+                        StyledText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: Translation.tr("Open recordings folder")
+                        }
                     }
                 }
             }

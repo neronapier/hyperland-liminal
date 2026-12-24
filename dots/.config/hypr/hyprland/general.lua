@@ -6,6 +6,16 @@ hl.monitor({
     scale = 1
 })
 
+-- With some HDMI screens, a video in full screen left everything black or with other colours.
+-- cm_auto_hdr: the change to HDR in full screen is chosen in Settings, Displays.
+-- send_content_type: does not tell the screen that it is a video, which changes its picture mode.
+hl.config({
+    render = {
+        cm_auto_hdr = 0,
+        send_content_type = false,
+    },
+})
+
 hl.gesture({
     fingers = 3,
     direction = "swipe",

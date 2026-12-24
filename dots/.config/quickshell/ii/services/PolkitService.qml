@@ -54,6 +54,7 @@ Singleton {
     }
     // Whoever does not manage the computer has to ask someone who does, and their own password is of no use.
     readonly property var other: flow?.selectedIdentity && flow.selectedIdentity.string !== Quickshell.env("USER") ? flow.selectedIdentity : null
+    readonly property bool canChange: root.other !== null && (root.flow?.identities.length ?? 0) > 1
     property string cleanPrompt: {
         if (root.other) return Translation.tr("Password of %1").arg(root.other.displayName || root.other.string);
         const inputPrompt = PolkitService.flow?.inputPrompt.trim() ?? "";

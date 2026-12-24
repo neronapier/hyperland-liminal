@@ -1,11 +1,13 @@
 # El de Arch, compilado con el Qt que hay ahora: usa partes internas de Qt, y con otra versión avisa de que puede cerrarse.
-# Cuando Arch publique uno más nuevo, ese lo sustituye:
-# antes de retirar esta carpeta, comprobar que trae el arreglo del parche y que su ventana de fallos no sale.
+# Tapa al de Arch, aunque sea más nuevo: cómo seguirle el paso y cómo retirarlo, en docs/repositorio.md.
+# Antes de retirarlo, comprobar que el suyo trae el arreglo del parche y que su ventana de fallos no sale.
 # Maintainer: Caleb Maclennan <caleb@alerque.com>
 
 pkgname=quickshell
 pkgver=0.3.2
 pkgrel=1.3
+# El Qt con el que se compiló lo publicado: lo compara con el de Arch .github/workflows/arch.yml
+_qt=6.12.1
 pkgdesc='Flexible toolkit for making desktop shells with QtQuick'
 arch=(x86_64)
 url="https://git.outfoxxed.me/$pkgname/$pkgname"

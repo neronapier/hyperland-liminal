@@ -1,0 +1,123 @@
+# Lo que Arch cambia cada semana y nos obliga a publicar algo, aunque aquí no se haya tocado nada. Si falla, el mensaje dice
+# qué hacer; el porqué está en docs/repositorio.md. No publica ni firma: no tiene ninguna clave.
+name: Arch de esta semana
+on:
+  schedule:
+    - cron: '30 6 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}
+defaults:
+  run:
+    shell: bash
+jobs:
+  nombres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ningún otro paquete nuestro está ya en Arch
+        run: |
+          printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> /etc/pacman.conf # La imagen de Docker no lo trae
+          pacman -Sy
+          for f in packages/*/PKGBUILD; do bash -c 'source "$1"; printf "%s\n" "${pkgname[@]}"' _ "$f"; done | sort > /tmp/nuestros
+          pacman -Slq core extra multilib | sort -u > /tmp/arch
+          # Los dos que tapamos a propósito, por sus correcciones: los revisa el trabajo siguiente
+          comm -12 /tmp/arch /tmp/nuestros | sed '/^quickshell$/d; /^sddm$/d' > /tmp/repetidos
+          while read -r p; do
+            echo "::error title=Arch ya trae $p::El nuestro lo tapa, porque [liminal] va delante. Retíralo como dice docs/repositorio.md."
+          done < /tmp/repetidos
+          test ! -s /tmp/repetidos
+
+  compilados:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container: archlinux:latest
+    strategy:
+      fail-fast: false
+      matrix:
+        paquete: [quickshell, sddm]
+    env:
+      P: ${{ matrix.paquete }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Paquetes
+        run: |
+          source "packages/$P/PKGBUILD"
+          pacman -Syu --noconfirm --needed base-devel git "${depends[@]}" "${makedepends[@]}"
+          useradd -m builder && cp -r "packages/$P" /home/builder/p && chown -R builder: /home/builder/p
+      - name: Versión y Qt, comparados con los de Arch
+        run: |
+          source "packages/$P/PKGBUILD"
+          nuestra=$pkgver-$pkgrel
+          arch=$(pacman -Sddp --print-format %v "extra/$P")
+          qt=$(pacman -Q qt6-base | sed 's/.* //; s/-[^-]*$//')
+          echo "$P: nuestro $nuestra con Qt $_qt; en Arch, $arch con Qt $qt"
+          mal=0
+          if (( $(vercmp "$arch" "$nuestra") > 0 )); then
+            echo "::error title=Arch publica $P $arch::El nuestro, $nuestra, lo tapa. Pasa nuestras correcciones a esa versión y publícala como $arch.1, o retira el paquete si Arch ya las trae (docs/repositorio.md)."
+            mal=1
+          fi
+          if [[ $qt != "$_qt" ]]; then
+            echo "::error title=Hay que recompilar $P::Lo publicado se compiló con Qt $_qt y Arch reparte Qt $qt. Sube pkgrel, pon _qt=$qt en packages/$P/PKGBUILD, compila y publica."
+            mal=1
+          fi
+          exit $mal
+      - name: Descarga
+        if: ${{ !cancelled() }}
+        working-directory: /home/builder/p
+        run: |
+          for _ in 1 2 3; do runuser -u builder -- makepkg -d --verifysource && exit; sleep 30; done
+          echo "::error title=No se pudo descargar el código de $P::Puede ser un corte del servidor: repite el trabajo antes de cambiar nada."
+          exit 1
+      - name: Compila y arranca con el Arch de hoy
+        if: ${{ !cancelled() }}
+        working-directory: /home/builder/p
+        run: |
+          falla() { echo "::error title=$P no $1 con el Arch de hoy::$2"; exit 1; }
+          runuser -u builder -- env MAKEFLAGS="-j$(nproc)" PKGDEST=/home/builder makepkg -d --noconfirm ||
+            falla compila "Los equipos conservan el que tienen, pero no podremos publicar otro: arregla packages/$P antes de la próxima versión."
+          rm -f /home/builder/*-debug-*
+          pacman -U --noconfirm /home/builder/*.pkg.tar.zst
+          if pacman -Qlq "$P" | grep -E '^/usr/(bin|lib)/.*[^/]$' | xargs ldd 2>/dev/null | grep 'not found'; then falla arranca "Le faltan bibliotecas."; fi
+          declare -A prueba=([quickshell]=--version [sddm]=--example-config) # Cualquier otra orden deja sddm en marcha
+          QT_QPA_PLATFORM=offscreen timeout 60 "/usr/bin/$P" "${prueba[$P]}" > /tmp/salida || falla arranca "«$P ${prueba[$P]}» termina con error."
+          head -n 3 /tmp/salida
+
+  nvidia:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container: archlinux:latest
+    strategy:
+      fail-fast: false
+      matrix:
+        nucleo: [linux, linux-lts]
+    env:
+      N: ${{ matrix.nucleo }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Paquetes
+        run: |
+          pacman -Syu --noconfirm --needed base-devel dkms "$N-headers"
+          useradd -m builder && cp -r packages/nvidia-580xx /home/builder/p && chown -R builder: /home/builder/p
+      - name: Descarga
+        working-directory: /home/builder/p
+        run: |
+          for _ in 1 2 3; do runuser -u builder -- makepkg -d --verifysource && exit; sleep 30; done
+          echo "::error title=No se pudo descargar el controlador 580::Puede ser un corte del servidor de NVIDIA: repite el trabajo antes de cambiar nada."
+          exit 1
+      - name: El módulo 580 compila con este núcleo, igual que en cada equipo
+        working-directory: /home/builder/p
+        run: |
+          source PKGBUILD
+          runuser -u builder -- makepkg -d --nobuild
+          cp -r "src/$_pkg/kernel" "/usr/src/nvidia-$pkgver"
+          version=$(cat /usr/lib/modules/*/build/version)
+          if ! dkms build "nvidia/$pkgver" -k "$version" || (( $(find "/var/lib/dkms/nvidia/$pkgver/$version" -name 'nvidia*.ko*' | wc -l) != 4 )); then
+            tail -n 60 "/var/lib/dkms/nvidia/$pkgver/build/make.log" || true
+            echo "::error title=NVIDIA 580 no compila con $N $version::Las GTX 750, 900 y 1000 arrancarán con nouveau al actualizar. Busca un parche para ese núcleo, añádelo a packages/nvidia-580xx, sube pkgrel y publica."
+            exit 1
+          fi

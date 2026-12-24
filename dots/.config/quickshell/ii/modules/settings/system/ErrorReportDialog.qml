@@ -10,13 +10,17 @@ import qs.services
 SettingDialog {
     id: root
     signal saved(string path)
+    /** Who writes it and who saves it. */
+    property var writer: ["liminal", "system", "report"]
+    property var saver: ["liminal", "system", "report", "save"]
+    property string waiting: Translation.tr("Looking for what has failed…")
     readonly property bool gathering: gather.busy
 
     function start() {
         text.text = "";
         root.error = "";
         root.open();
-        gather.ask(["liminal", "system", "report"], "", report => {
+        gather.ask(root.writer, "", report => {
             text.text = report ?? "";
             text.cursorPosition = 0;
             area.contentY = 0;
@@ -29,7 +33,7 @@ SettingDialog {
     dialogWidth: 860
     busy: saving.busy
     acceptEnabled: !root.gathering && text.text.trim().length > 0
-    onAccepted: saving.ask(["liminal", "system", "report", "save"], text.text, answer => {
+    onAccepted: saving.ask(root.saver, text.text, answer => {
         root.saved(answer.path);
         root.close();
     })
@@ -60,7 +64,7 @@ SettingDialog {
                 loading: visible
             }
             StyledText {
-                text: Translation.tr("Looking for what has failed…")
+                text: root.waiting
                 color: Appearance.colors.colOnSurfaceVariant
             }
         }
