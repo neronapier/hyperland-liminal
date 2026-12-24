@@ -57,7 +57,7 @@ struct NoHooks;
 impl Hooks for NoHooks {}
 
 pub struct Engine {
-    cx: Cx,
+    pub(crate) cx: Cx,
 }
 
 /// Stops the running script from any thread.

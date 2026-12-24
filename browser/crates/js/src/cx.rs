@@ -706,7 +706,7 @@ impl Cx {
                 }
             }
         }
-        self.heap.sweep(t.extra);
+        self.heap.sweep(t.programs);
         for c in codes {
             c.forget_dead(&self.heap);
         }

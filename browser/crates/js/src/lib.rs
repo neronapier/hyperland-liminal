@@ -17,6 +17,7 @@ mod atoms;
 mod bigint;
 mod builtins;
 mod bytecode;
+mod census;
 mod compiler;
 mod convert;
 mod coroutine;
@@ -36,6 +37,7 @@ mod value;
 mod vm;
 
 pub use api::*;
+pub use census::MemoryPart;
 pub use convert::Hint;
 pub use cx::{Args, Cx, RealmId};
 pub use kinds::{ElemType, NativeFn, PromiseState};

@@ -73,6 +73,16 @@ pub struct Arena<I, T> {
     id: PhantomData<I>,
 }
 impl<I: Id, T: Cell> Arena<I, T> {
+    /// Those in use.
+    pub fn all(&self) -> impl Iterator<Item = &T> {
+        self.cells.iter().filter(|c| !c.is_vacant())
+    }
+    /// The places without anything, and the bytes that they take with the marks and the list of the free ones.
+    pub fn spare(&self) -> (usize, usize) {
+        let n = self.cells.capacity() - self.live();
+        let lists = self.free.capacity() * 4 + self.marks.capacity();
+        (n, n * std::mem::size_of::<T>() + lists)
+    }
     fn new() -> Self {
         Arena {
             cells: vec![T::vacant()],
@@ -381,8 +391,8 @@ impl Cell for Pair {
 pub struct Tracer {
     values: Vec<Value>,
     pub(crate) codes: Vec<Rc<crate::bytecode::Code>>,
-    /// Bytes of the code that is still in use.
-    pub(crate) extra: usize,
+    /// Bytes of the source and what was read of it, and of the code, that are still in use.
+    pub(crate) programs: crate::census::Programs,
     /// Functions that nobody has called yet.
     pub(crate) infos: Vec<Rc<crate::bytecode::FuncInfo>>,
     pub(crate) realms: Vec<u32>,
@@ -422,7 +432,10 @@ impl Tracer {
     pub(crate) fn func(&mut self, f: &crate::bytecode::FuncProto) {
         match f.code.get() {
             Some(c) => self.codes.push(c.clone()),
-            None => self.infos.push(f.info.clone()),
+            None => {
+                self.programs.waiting += 1;
+                self.infos.push(f.info.clone());
+            }
         }
     }
 }
@@ -447,6 +460,7 @@ pub struct Heap {
     pub epoch: u32,
     pub collections: u32,
     pub longest_pause: std::time::Duration,
+    pub programs: crate::census::Programs,
     /// How much can be done before looking at the time again.
     pub fuel: u32,
 }
@@ -482,6 +496,7 @@ impl Heap {
             threshold: FIRST_THRESHOLD,
             epoch: 1,
             collections: 0,
+            programs: Default::default(),
             longest_pause: Default::default(),
             fuel: 1024,
         };
@@ -856,8 +871,23 @@ impl Heap {
             }
         }
     }
-    /// `extra`: what is alive outside the arenas.
-    pub fn sweep(&mut self, extra: usize) {
+    /// The places without anything in all the arenas.
+    pub fn spare(&self) -> (usize, usize) {
+        [
+            self.objs.spare(),
+            self.strs.spare(),
+            self.syms.spare(),
+            self.bigs.spare(),
+            self.shapes.spare(),
+            self.tables.spare(),
+            self.envs.spare(),
+            self.pairs.spare(),
+        ]
+        .iter()
+        .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
+    }
+    /// `programs`: what is alive outside the arenas.
+    pub fn sweep(&mut self, programs: crate::census::Programs) {
         let marked =
             |a: &Arena<Object, ObjCell>, o: Option<Object>| o.is_none_or(|o| a.is_marked(o));
         // The empty shape without prototype is what vacant cells point to.
@@ -897,7 +927,8 @@ impl Heap {
             + self.tables.sweep()
             + self.envs.sweep()
             + self.pairs.sweep();
-        self.bytes = bytes + extra;
+        self.programs = programs;
+        self.bytes = bytes + programs.total();
         self.threshold = (self.bytes * 2).max(FIRST_THRESHOLD);
         self.epoch += 1;
         self.collections += 1;

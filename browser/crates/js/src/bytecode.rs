@@ -864,7 +864,8 @@ impl Code {
             return false;
         }
         self.func.trace(epoch, t);
-        t.extra += self.size();
+        t.programs.code += self.size();
+        t.programs.compiled += 1;
         t.values(&self.consts);
         self.funcs.iter().for_each(|f| t.func(f));
         for i in &self.ics {
