@@ -160,7 +160,11 @@ pub struct Styles {
 
 impl Styles {
     pub fn get(&self, element: NodeId) -> Option<&Arc<ComputedStyle>> {
-        self.elements.get(element.index())?.as_ref().filter(|e| e.0 == element).map(|e| &e.1)
+        self.elements
+            .get(element.index())?
+            .as_ref()
+            .filter(|e| e.0 == element)
+            .map(|e| &e.1)
     }
     /// `None` if it generates nothing: there is no rule for it, or its `content` or `display` is `none`. A list item
     /// always has a `Marker`.
@@ -230,7 +234,11 @@ impl Engine {
 
     /// Those of the page, in order. The one of the browser is already there.
     pub fn set_sheets(&mut self, sheets: Vec<Arc<Stylesheet>>) {
-        let same = sheets.len() == self.sheets.len() && sheets.iter().zip(&self.sheets).all(|(a, b)| Arc::ptr_eq(a, b));
+        let same = sheets.len() == self.sheets.len()
+            && sheets
+                .iter()
+                .zip(&self.sheets)
+                .all(|(a, b)| Arc::ptr_eq(a, b));
         if !same {
             self.sheets = sheets;
             self.kept.forget_rules();

@@ -397,12 +397,12 @@ impl<'a> Tokenizer<'a> {
 
 /// Writes a name so that it is read again as the same one.
 pub(crate) fn write_ident(name: &str, out: &mut String) {
-    let mut chars = name.chars().enumerate().peekable();
+    let chars = name.chars().enumerate().peekable();
     let dash = name.starts_with('-');
     if name == "-" {
         return out.push_str("\\-");
     }
-    while let Some((n, c)) = chars.next() {
+    for (n, c) in chars {
         match c {
             '\0' => out.push('\u{fffd}'),
             '\x01'..='\x1f' | '\x7f' => out.push_str(&format!("\\{:x} ", c as u32)),

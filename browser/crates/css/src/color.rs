@@ -28,6 +28,8 @@ pub struct Color(pub(crate) Repr);
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) enum Repr {
     Absolute(Absolute),
+    /// Written by its name: by its place in the table, and `transparent` is after the last one.
+    Named(u8),
     Current,
     /// By its place in the table of system colors: it depends on `color-scheme`.
     System(u8),
@@ -36,9 +38,11 @@ pub(crate) enum Repr {
 
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) enum Expression {
-    /// Colors with their share, already normalized, and what the alpha is multiplied by.
-    Mix(Interpolation, Vec<(Color, f32)>, f32),
+    /// Colors with their share, as they were written: they may add up to anything.
+    Mix(Interpolation, Vec<(Color, f32)>),
     LightDark(Color, Color),
+    /// Black or white, the one that is read better over it.
+    Contrast(Color),
 }
 
 impl Default for Color {
@@ -84,16 +88,18 @@ impl Color {
     pub(crate) fn absolute(&self, current: &Absolute, dark: bool) -> Absolute {
         match &self.0 {
             Repr::Absolute(a) => a.clone(),
+            Repr::Named(n) => crate::color_syntax::by_name(*n),
             Repr::Current => current.clone(),
             Repr::System(n) => system_color(*n, dark),
             Repr::Expression(e) => match &**e {
                 Expression::LightDark(l, d) => if dark { d } else { l }.absolute(current, dark),
-                Expression::Mix(space, parts, alpha) => {
+                Expression::Contrast(c) => contrast(&c.absolute(current, dark)),
+                Expression::Mix(space, parts) => {
                     let parts: Vec<_> = parts
                         .iter()
                         .map(|(c, w)| (c.absolute(current, dark), *w))
                         .collect();
-                    mix_all(*space, &parts, *alpha)
+                    mix_all(*space, &parts)
                 }
             },
         }
@@ -101,11 +107,12 @@ impl Color {
 
     pub(crate) fn depends_on_current(&self) -> bool {
         match &self.0 {
-            Repr::Absolute(_) | Repr::System(_) => false,
+            Repr::Absolute(_) | Repr::Named(_) | Repr::System(_) => false,
             Repr::Current => true,
             Repr::Expression(e) => match &**e {
                 Expression::LightDark(a, b) => a.depends_on_current() || b.depends_on_current(),
-                Expression::Mix(_, parts, _) => parts.iter().any(|(c, _)| c.depends_on_current()),
+                Expression::Contrast(c) => c.depends_on_current(),
+                Expression::Mix(_, parts) => parts.iter().any(|(c, _)| c.depends_on_current()),
             },
         }
     }
@@ -116,11 +123,12 @@ impl Color {
             Repr::Absolute(_) | Repr::Current => self.clone(),
             Repr::Expression(e) if self.depends_on_current() => match &**e {
                 Expression::LightDark(l, d) => if dark { d } else { l }.computed(dark),
-                Expression::Mix(space, parts, alpha) => {
+                Expression::Contrast(c) => Self(Repr::Expression(Arc::new(Expression::Contrast(
+                    c.computed(dark),
+                )))),
+                Expression::Mix(space, parts) => {
                     let parts = parts.iter().map(|(c, w)| (c.computed(dark), *w)).collect();
-                    Self(Repr::Expression(Arc::new(Expression::Mix(
-                        *space, parts, *alpha,
-                    ))))
+                    Self(Repr::Expression(Arc::new(Expression::Mix(*space, parts))))
                 }
             },
             _ => Self(Repr::Absolute(self.absolute(&Absolute::BLACK, dark))),
@@ -330,7 +338,7 @@ const XYZ_REC2020: M = [
 ];
 const PROPHOTO_XYZ50: M = [
     [
-        0.797_766_644_906_464_23,
+        0.797_766_644_906_464_2,
         0.135_181_297_400_531_84,
         0.031_347_738_103_521_64,
     ],
@@ -648,10 +656,40 @@ impl Absolute {
         }
     }
 
-    /// As `convert`, but a missing component stays missing if the new space has one like it.
+    /// As `convert`, but a missing component stays missing if the new space has one like it, and a hue that means nothing
+    /// becomes missing.
     pub fn convert_keeping_none(&self, to: Space) -> Self {
-        let mut out = self.convert(to);
         if self.space == to {
+            return self.clone();
+        }
+        // So near to gray that the hue is only noise.
+        let mut gray = self.clone();
+        let c = gray.c;
+        let gray_already = match self.space {
+            Space::Hsl => c[1] <= 0.001_05,
+            Space::Hwb => c[1] + c[2] >= 99.998_5,
+            Space::Lch => c[1] <= 0.001_501,
+            Space::Oklch => c[1] <= 0.000_004_05,
+            _ => false,
+        };
+        match self.space {
+            Space::Hsl | Space::Lch | Space::Oklch if gray_already => gray.c[1] = 0.0,
+            Space::Hwb if gray_already => {
+                let v = c[1] / (c[1] + c[2]) * 100.0;
+                gray.c = [c[0], v, 100.0 - v];
+            }
+            _ => {}
+        }
+        let mut out = gray.convert(to);
+        if gray_already && let Some(h) = to.hue_index() {
+            out.c[h] = f32::NAN;
+            if to != Space::Hwb {
+                out.c[1] = 0.0;
+            }
+        }
+        let missing = self.c.map(f32::is_nan);
+        if missing == [true; 3] {
+            out.c = [f32::NAN; 3];
             return out;
         }
         let (from_kinds, to_kinds) = (self.space.kinds(), to.kinds());
@@ -664,6 +702,41 @@ impl Absolute {
                 }
             }
         }
+        // Pairs that say the same together, as `a b` and the chroma.
+        match (self.space, to) {
+            (Space::Lab | Space::Oklab, Space::Lch | Space::Oklch | Space::Hsl)
+                if missing[1] && missing[2] =>
+            {
+                out.c[1] = f32::NAN;
+            }
+            (Space::Hwb, Space::Lch | Space::Oklch) if missing[1] && missing[2] => {
+                out.c[0] = f32::NAN;
+                out.c[1] = f32::NAN;
+            }
+            (Space::Lch | Space::Oklch, Space::Hwb) if missing[0] && missing[1] => {
+                out.c = [f32::NAN; 3];
+            }
+            (Space::Hsl, Space::Hwb) | (Space::Hwb, Space::Hsl) if missing[1] && missing[2] => {
+                out.c = [self.c[0], f32::NAN, f32::NAN];
+                if to == Space::Hwb {
+                    out.c[0] = f32::NAN;
+                }
+            }
+            _ => {}
+        }
+        out
+    }
+
+    /// The result of an operation in `hsl` or `hwb` is written in sRGB, unless something is missing.
+    pub fn plain_polar(self) -> Self {
+        let missing = self.c.iter().any(|v| v.is_nan()) || self.alpha.is_nan();
+        let polar = matches!(self.space, Space::Hsl | Space::Hwb);
+        let mut out = if polar && !missing {
+            self.convert(Space::Srgb)
+        } else {
+            self
+        };
+        out.legacy = false;
         out
     }
 
@@ -735,27 +808,34 @@ pub(crate) fn mix(how: Interpolation, a: &Absolute, b: &Absolute, t: f32) -> Abs
     }
 }
 
-fn mix_all(how: Interpolation, parts: &[(Absolute, f32)], alpha: f32) -> Absolute {
-    let Some(((first, weight), rest)) = parts.split_first() else {
+fn contrast(c: &Absolute) -> Absolute {
+    let c = c.to_rgba();
+    let light = |v: f32| srgb_decode(f64::from(v));
+    let y = 0.2126 * light(c.r) + 0.7152 * light(c.g) + 0.0722 * light(c.b);
+    let white = 1.05 / (y + 0.05) >= (y + 0.05) / 0.05;
+    Absolute {
+        c: [if white { 1.0 } else { 0.0 }; 3],
+        ..Absolute::BLACK
+    }
+}
+
+fn mix_all(how: Interpolation, parts: &[(Absolute, f32)]) -> Absolute {
+    let Some((first, rest)) = parts.split_first() else {
         return Absolute {
-            c: [0.0; 3],
             alpha: 0.0,
             ..Absolute::BLACK
         };
     };
-    let (mut out, mut total) = (first.convert_keeping_none(how.space), *weight);
+    let sum: f32 = parts.iter().map(|p| p.1).sum();
+    let weight = |w: f32| if sum > 0.0 { w / sum } else { 1.0 };
+    let (mut out, mut total) = (first.0.convert_keeping_none(how.space), weight(first.1));
     for (color, w) in rest {
-        total += w;
-        let t = if total > 0.0 { w / total } else { 0.5 };
+        total += weight(*w);
+        let t = if total > 0.0 { weight(*w) / total } else { 0.5 };
         out = mix(how, &out, color, t);
     }
-    out.alpha *= alpha;
-    // The old polar forms have no way to be written out of range.
-    if matches!(out.space, Space::Hsl | Space::Hwb) {
-        out = out.convert(Space::Srgb);
-    }
-    out.legacy = false;
-    out
+    out.alpha *= sum.min(1.0);
+    out.plain_polar()
 }
 
 /// In order: name, light and dark.
@@ -839,7 +919,7 @@ pub(crate) fn between(a: &Color, b: &Color, t: f32) -> Option<Color> {
         };
         let parts = vec![(a.clone(), 1.0 - t), (b.clone(), t)];
         return Some(Color(Repr::Expression(Arc::new(Expression::Mix(
-            how, parts, 1.0,
+            how, parts,
         )))));
     }
     let legacy = old(a) && old(b);

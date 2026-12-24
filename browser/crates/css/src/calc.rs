@@ -266,7 +266,11 @@ pub(crate) fn write_number(v: f64, out: &mut String) {
     }
     let start = out.len();
     // Six figures in all: what comes from an `f32` is noise from there on.
-    let whole = if v.abs() < 1.0 { 0 } else { v.abs().log10() as usize + 1 };
+    let whole = if v.abs() < 1.0 {
+        0
+    } else {
+        v.abs().log10() as usize + 1
+    };
     let decimals = 6_usize.saturating_sub(whole);
     let _ = write!(out, "{v:.decimals$}");
     while decimals > 0 && out.ends_with('0') {
@@ -286,7 +290,11 @@ pub(crate) const LIMIT: f64 = 33_554_400.0;
 
 /// What a calculation gives when it goes out of what can be represented.
 pub(crate) fn sane(v: f64) -> f64 {
-    if v.is_nan() { 0.0 } else { v.clamp(-LIMIT, LIMIT) }
+    if v.is_nan() {
+        0.0
+    } else {
+        v.clamp(-LIMIT, LIMIT)
+    }
 }
 
 fn make_sum(items: Vec<Node>) -> Node {
@@ -368,8 +376,16 @@ fn make_invert(n: Node) -> Node {
 }
 
 fn make_call(f: Function, args: Vec<Node>) -> Node {
+    // The larger percentage is the larger length: nobody has to know of what.
+    let ordered = matches!(f, Function::Min | Function::Max | Function::Clamp);
+    if args.len() == 1 && matches!(f, Function::Min | Function::Max) {
+        return args
+            .into_iter()
+            .next()
+            .unwrap_or(Node::Value(0.0, Kind::Number));
+    }
     let kind = match args.first() {
-        Some(Node::Value(_, k)) if *k != Kind::Percent => *k,
+        Some(Node::Value(_, k)) if *k != Kind::Percent || ordered => *k,
         _ => return Node::Call(f, args),
     };
     let mut values = Vec::with_capacity(args.len());
@@ -603,13 +619,13 @@ fn function(p: &mut Parser, percent: Option<Kind>, depth: u32) -> Option<(Node, 
     }
     let (name, mut inner) = p.any_function()?;
     let p = &mut inner;
-    let (node, t) = if name.eq_ignore_ascii_case("calc") || name.eq_ignore_ascii_case("-webkit-calc")
-    {
-        sum(p, percent, depth)?
-    } else {
-        let f = FUNCTIONS.iter().find(|f| f.0.eq_ignore_ascii_case(name))?.1;
-        call_with_arguments(p, f, percent, depth)?
-    };
+    let (node, t) =
+        if name.eq_ignore_ascii_case("calc") || name.eq_ignore_ascii_case("-webkit-calc") {
+            sum(p, percent, depth)?
+        } else {
+            let f = FUNCTIONS.iter().find(|f| f.0.eq_ignore_ascii_case(name))?.1;
+            call_with_arguments(p, f, percent, depth)?
+        };
     p.at_end().then_some((node, t))
 }
 
@@ -621,11 +637,19 @@ fn call_with_arguments(
 ) -> Option<(Node, Type)> {
     const NUMBER: Type = [0; 7];
     if f == Function::Clamp {
-        let low = if p.ident("none") { None } else { Some(sum(p, percent, depth)?) };
+        let low = if p.ident("none") {
+            None
+        } else {
+            Some(sum(p, percent, depth)?)
+        };
         p.comma().then_some(())?;
         let (middle, t) = sum(p, percent, depth)?;
         p.comma().then_some(())?;
-        let high = if p.ident("none") { None } else { Some(sum(p, percent, depth)?) };
+        let high = if p.ident("none") {
+            None
+        } else {
+            Some(sum(p, percent, depth)?)
+        };
         if [&low, &high].into_iter().flatten().any(|e| e.1 != t) {
             return None;
         }
@@ -638,8 +662,12 @@ fn call_with_arguments(
         return Some((node, t));
     }
     if let Function::Round(how) = &mut f {
-        const HOW: [Rounding; 4] =
-            [Rounding::Nearest, Rounding::Up, Rounding::Down, Rounding::ToZero];
+        const HOW: [Rounding; 4] = [
+            Rounding::Nearest,
+            Rounding::Up,
+            Rounding::Down,
+            Rounding::ToZero,
+        ];
         if let Some(n) = p.one_of(&["nearest", "up", "down", "to-zero"]) {
             *how = HOW[n];
             p.comma().then_some(())?;
@@ -711,7 +739,14 @@ fn sum(p: &mut Parser, percent: Option<Kind>, depth: u32) -> Option<(Node, Type)
             n
         });
     }
-    Some((if items.len() == 1 { items.remove(0) } else { make_sum(items) }, t))
+    Some((
+        if items.len() == 1 {
+            items.remove(0)
+        } else {
+            make_sum(items)
+        },
+        t,
+    ))
 }
 
 fn product(p: &mut Parser, percent: Option<Kind>, depth: u32) -> Option<(Node, Type)> {
@@ -727,7 +762,11 @@ fn product(p: &mut Parser, percent: Option<Kind>, depth: u32) -> Option<(Node, T
         };
         let (n, other) = value(p, percent, depth)?;
         for (a, b) in t.iter_mut().zip(other) {
-            *a = if divide { a.checked_sub(b)? } else { a.checked_add(b)? };
+            *a = if divide {
+                a.checked_sub(b)?
+            } else {
+                a.checked_add(b)?
+            };
         }
         items.push(if divide { make_invert(n) } else { n });
     }
@@ -737,7 +776,14 @@ fn product(p: &mut Parser, percent: Option<Kind>, depth: u32) -> Option<(Node, T
     let node = make_product(items);
     // `10px / 2px` is a number, and it can be known now.
     let plain = t == [0; 7] && !node.has_units() && !node.has_percent();
-    Some((if plain { Node::Value(node.resolve(0.0), Kind::Number) } else { node }, t))
+    Some((
+        if plain {
+            Node::Value(node.resolve(0.0), Kind::Number)
+        } else {
+            node
+        },
+        t,
+    ))
 }
 
 fn value(p: &mut Parser, percent: Option<Kind>, depth: u32) -> Option<(Node, Type)> {
@@ -798,7 +844,11 @@ pub(crate) fn weighted(x: Node, a: f32, y: Node, b: f32) -> Node {
     let times = |n, v: f32| make_product(vec![Node::Value(f64::from(v), Kind::Number), n]);
     let (x, y) = (times(x, a), times(y, b));
     // An animation that starts over from where it was would make the tree grow forever.
-    if x.size() + y.size() > 200 { y } else { make_sum(vec![x, y]) }
+    if x.size() + y.size() > 200 {
+        y
+    } else {
+        make_sum(vec![x, y])
+    }
 }
 
 impl Node {
