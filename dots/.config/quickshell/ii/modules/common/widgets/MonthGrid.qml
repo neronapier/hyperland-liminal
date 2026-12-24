@@ -74,7 +74,7 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.leftMargin: 10
             text: {
-                const t = Qt.locale().toString(new Date(root.year, root.month, 1), "MMMM yyyy");
+                const t = Translation.locale.toString(new Date(root.year, root.month, 1), "MMMM yyyy");
                 return t.charAt(0).toUpperCase() + t.slice(1);
             }
             font.pixelSize: Appearance.font.pixelSize.normal
@@ -138,7 +138,7 @@ ColumnLayout {
                 height: 26
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
-                text: Qt.locale().dayName((DateTime.firstDayOfWeek + index) % 7, Locale.ShortFormat).split(" ").pop().replace(".", "").slice(0, 2) // In some languages it begins with «day»
+                text: Translation.locale.dayName((DateTime.firstDayOfWeek + index) % 7, Locale.ShortFormat).split(" ").pop().replace(".", "").slice(0, 2) // In some languages it begins with «day»
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 color: Appearance.colors.colOnSurfaceVariant
             }
@@ -158,7 +158,7 @@ ColumnLayout {
                 height: root.cell - 2
                 focusPolicy: Qt.NoFocus
                 hoverEnabled: true
-                Accessible.name: Qt.locale().toString(day.date, "d MMMM yyyy")
+                Accessible.name: Translation.locale.toString(day.date, "d MMMM yyyy")
                 onClicked: root.pick(day.date)
                 onDoubleClicked: root.activated(day.date)
                 HoverHandler { cursorShape: Qt.PointingHandCursor }

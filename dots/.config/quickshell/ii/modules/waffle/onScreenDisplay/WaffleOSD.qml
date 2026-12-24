@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import qs
@@ -89,7 +88,7 @@ Scope {
             Connections {
                 target: root
                 function onFocusedScreenChanged() {
-                    osdRoot.screen = root.focusedScreen;
+                    panelWindow.screen = root.focusedScreen;
                 }
             }
 
@@ -141,20 +140,5 @@ Scope {
                 }
             }
         }
-    }
-
-    IpcHandler {
-        target: "osd"
-
-        function trigger() {
-            root.trigger();
-        }
-    }
-
-    GlobalShortcut {
-        name: "osdTrigger"
-        description: "Triggers OSD display"
-
-        onPressed: root.trigger()
     }
 }

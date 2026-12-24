@@ -35,7 +35,7 @@ impl Look {
 pub struct Stage {
     pub dir: PathBuf,
     pub look: Look,
-    env: Vec<(&'static str, String)>,
+    pub env: Vec<(&'static str, String)>,
     children: Vec<Child>,
     /// Controls that a screen reader could not name, with the page where they are.
     pub mute: RefCell<BTreeSet<String>>,

@@ -61,7 +61,7 @@ Singleton {
         const time = DateTime.clockText(`${d.getHours()}:${d.getMinutes()}`);
         const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86400000);
         const day = days === 0 ? Translation.tr("Today") : days === 1 ? Translation.tr("Yesterday")
-            : Qt.locale().toString(d, Translation.tr("MMMM d"));
+            : Translation.locale.toString(d, Translation.tr("MMMM d"));
         return `${day}, ${time}`;
     }
 

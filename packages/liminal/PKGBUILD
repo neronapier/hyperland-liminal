@@ -87,6 +87,9 @@ package() {
   install -Dm644 "$_repo/packages/liminal/60-liminal.rules" -t "$pkgdir/usr/share/polkit-1/rules.d/"
   install -Dm644 "$_repo"/packages/liminal/liminal-*.desktop "$_repo"/packages/liminal/{hyprland-,}mimeapps.list -t "$pkgdir/usr/share/applications/"
   install -Dm644 "$_repo"/packages/liminal/liminal-*.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
+  # El selector de archivos de todos los programas: «liminal files portal»
+  install -Dm644 "$_repo/packages/liminal/liminal.portal" -t "$pkgdir/usr/share/xdg-desktop-portal/portals/"
+  install -Dm644 "$_repo/packages/liminal/org.freedesktop.impl.portal.desktop.liminal.service" -t "$pkgdir/usr/share/dbus-1/services/"
   install -Dm644 "$_repo"/packages/liminal/systemd/* -t "$pkgdir/usr/lib/systemd/user/"
   # ydotool escribe con el teclado virtual sin que nadie esté en el grupo «input», que lee todo lo que se teclea
   install -Dm644 "$_repo/packages/liminal/71-liminal-uinput.rules" -t "$pkgdir/usr/lib/udev/rules.d/"

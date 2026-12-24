@@ -22,7 +22,7 @@ Item {
 
     // Configuration
     property int paddingWeeks: 2 // 1 should be sufficient with proper clipping and no padding
-    property var locale: Qt.locale() // Should be of type Locale but QML is being funny
+    property int firstDayOfWeek: DateTime.firstDayOfWeek // As Date.getDay()
 
     // Scrolling
     function scrollMonthsAndSnap(x) { // Scroll x months and snap to month
@@ -79,7 +79,7 @@ Item {
         // The last day of 3rd week shown is considered the focused month
         const addedTime = (root.paddingWeeks + root.focusedWeekIndex) * root.millisPerWeek
         const dateInTargetWeek = new Date(root.dateInFirstWeek.getTime() + addedTime);
-        return DateUtils.getIthDayDateOfSameWeek(dateInTargetWeek, root.focusDayOfWeekIndex - root.locale.firstDayOfWeek, root.locale.firstdayOfWeek); // 4 = Thursday
+        return DateUtils.getIthDayDateOfSameWeek(dateInTargetWeek, root.focusDayOfWeekIndex - root.firstDayOfWeek, root.firstDayOfWeek); // 4 = Thursday
     }
     property int focusedMonth: focusedDate.getMonth() + 1 // 0-indexed -> 1-indexed
 
@@ -112,7 +112,7 @@ Item {
 
             WeekRow {
                 required property int index
-                locale: root.locale
+                firstDayOfWeek: root.firstDayOfWeek
                 date: new Date(root.dateInFirstWeek.getTime() + (index * root.millisPerWeek))
                 Layout.fillWidth: true
                 spacing: root.buttonSpacing

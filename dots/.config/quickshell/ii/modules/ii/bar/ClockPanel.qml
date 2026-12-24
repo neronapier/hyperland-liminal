@@ -149,7 +149,7 @@ LazyLoader {
                 Heading {
                     Layout.maximumWidth: month.implicitWidth
                     text: {
-                        const t = month.selected.toLocaleDateString(Qt.locale(), Locale.LongFormat);
+                        const t = month.selected.toLocaleDateString(Translation.locale, Locale.LongFormat);
                         return t.charAt(0).toUpperCase() + t.slice(1);
                     }
                 }
@@ -183,7 +183,7 @@ LazyLoader {
                         value: {
                             const now = DateTime.clock.date;
                             const there = zone?.offset;
-                            return there === undefined ? "" : Qt.locale().toString(new Date(now.getTime() + (there + now.getTimezoneOffset()) * 60000), DateTime.shortTimeFormat);
+                            return there === undefined ? "" : Translation.locale.toString(new Date(now.getTime() + (there + now.getTimezoneOffset()) * 60000), DateTime.shortTimeFormat);
                         }
                     }
                 }
@@ -192,7 +192,7 @@ LazyLoader {
                     Layout.topMargin: 6
                     icon: "alarm"
                     text: Alarms.next ? Alarms.next.label || Translation.tr("Alarm") : ""
-                    value: Alarms.next ? Qt.locale().toString(new Date(Alarms.next.next * 1000), `ddd ${DateTime.shortTimeFormat}`) : ""
+                    value: Alarms.next ? Translation.locale.toString(new Date(Alarms.next.next * 1000), `ddd ${DateTime.shortTimeFormat}`) : ""
                 }
                 RowLayout {
                     Layout.fillWidth: true

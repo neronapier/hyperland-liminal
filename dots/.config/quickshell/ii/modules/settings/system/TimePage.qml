@@ -74,7 +74,7 @@ SettingPage {
             StyledText {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
-                text: Qt.locale().toString(ticker.date, DateTime.shortTimeFormat)
+                text: Translation.locale.toString(ticker.date, DateTime.shortTimeFormat)
                 font.family: Appearance.font.family.numbers
                 font.pixelSize: 52
                 color: Appearance.colors.colOnLayer1
@@ -84,7 +84,7 @@ SettingPage {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 text: {
-                    const t = ticker.date.toLocaleDateString(Qt.locale(), Locale.LongFormat);
+                    const t = ticker.date.toLocaleDateString(Translation.locale, Locale.LongFormat);
                     return t.charAt(0).toUpperCase() + t.slice(1);
                 }
                 color: Appearance.colors.colOnSurfaceVariant
@@ -132,7 +132,7 @@ SettingPage {
         SettingSwitch {
             icon: "history_toggle_off"
             title: Translation.tr("24-hour clock")
-            subtitle: Translation.tr("Now it reads %1").arg(Qt.locale().toString(ticker.date, DateTime.shortTimeFormat))
+            subtitle: Translation.tr("Now it reads %1").arg(Translation.locale.toString(ticker.date, DateTime.shortTimeFormat))
             checked: !DateTime.twelveHours
             onChanged: on => root.setTwelveHours(!on)
         }
@@ -141,7 +141,7 @@ SettingPage {
             title: Translation.tr("First day of the week")
             value: Config.options.time.firstDayOfWeek
             options: [0, 1, 6, 7].map(d => {
-                const name = Qt.locale().dayName((d || Qt.locale().firstDayOfWeek) % 7);
+                const name = Translation.locale.dayName((d || Translation.locale.firstDayOfWeek) % 7);
                 return { value: d, name: d === 0 ? Translation.tr("Automatic (%1)").arg(name) : name.charAt(0).toUpperCase() + name.slice(1) };
             })
             onPicked: value => Config.options.time.firstDayOfWeek = value
@@ -185,7 +185,7 @@ SettingPage {
                 StyledText {
                     text: {
                         const here = ticker.date;
-                        return Qt.locale().toString(new Date(here.getTime() + (clockRow.offset - (root.info.offset ?? 0)) * 60000), DateTime.shortTimeFormat);
+                        return Translation.locale.toString(new Date(here.getTime() + (clockRow.offset - (root.info.offset ?? 0)) * 60000), DateTime.shortTimeFormat);
                     }
                     font.pixelSize: Appearance.font.pixelSize.larger
                     font.family: Appearance.font.family.numbers

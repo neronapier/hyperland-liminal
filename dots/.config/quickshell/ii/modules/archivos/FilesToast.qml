@@ -23,6 +23,7 @@ Rectangle {
         root.shown = true;
         hide.interval = failed ? 9000 : 5000;
         hide.restart();
+        root.Accessible.announce(text, failed ? Accessible.Assertive : Accessible.Polite);
     }
 
     Timer {

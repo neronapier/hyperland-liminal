@@ -15,7 +15,15 @@ const LOOKS: [Look; 4] = [
 /// Put in the text of each family, in the copy that is tested: only Qt knows if one has fitted. Icons are texts too, but not here.
 const PROBE: &str = r#"
     Timer {
-        readonly property string fault: !root.visible || root.width <= 0 || "iconSize" in root || !/[^\d\s%.,:]/.test(root.text) ? ""
+        // The system is in Spanish and the interface in another language: its dates are of the interface.
+        readonly property bool foreign: {
+            const system = Qt.locale();
+            if (system.monthName(0) === Qt.locale("LANGUAGE").monthName(0)) return false;
+            const words = [Locale.LongFormat, Locale.ShortFormat].flatMap(f => [
+                ...Array.from({ length: 12 }, (_, i) => system.monthName(i, f)), ...Array.from({ length: 7 }, (_, i) => system.dayName(i, f))]);
+            return root.text.toLowerCase().split(/[^a-záéíóú]+/).some(w => words.some(x => x.replace(".", "") === w));
+        }
+        readonly property string fault: root.visible && foreign ? "FOREIGN" : !root.visible || root.width <= 0 || "iconSize" in root || !/[^\d\s%.,:]/.test(root.text) ? ""
             : root.truncated && root.implicitWidth > root.width + 1 ? "cortado"
             : root.contentWidth > root.width + 2 || root.contentHeight > root.height + 4 ? "se sale" : ""
         interval: 600
@@ -24,6 +32,8 @@ const PROBE: &str = r#"
     }
 }
 "#;
+
+const FOREIGN: &str = "fecha en otro idioma";
 
 /// `ii-claro-es_MX-1600x900`
 fn look(name: &str) -> Option<Look> {
@@ -37,13 +47,18 @@ fn look(name: &str) -> Option<Look> {
 fn stage(look: Look) -> Res<Stage> {
     let mut s = Stage::new(look, true)?;
     s.piled = Some(RefCell::default());
+    // As who chooses another language only for the interface.
+    if look.language == "he_HE" {
+        s.env.iter_mut().filter(|e| e.0 == "LANG").for_each(|e| e.1 = "es_PE.UTF-8".into());
+    }
+    let probe = PROBE.replace("LANGUAGE", look.language).replace("FOREIGN", FOREIGN);
     let dir = s.home().join(".config/quickshell/ii");
     fs::remove_file(&dir).and_then(|()| consent::copy(&shell(), &dir)).map_err(|e| format!("{}: {e}", dir.display()))?;
     for text in ["modules/common/widgets/StyledText.qml", "modules/waffle/looks/WText.qml"] {
         let place = dir.join(text);
         let real = read(&place)?;
         let end = real.trim_end().strip_suffix('}').ok_or_else(|| format!("{text}: no acaba en una llave"))?;
-        write(&place, format!("{end}{PROBE}"))?;
+        write(&place, format!("{end}{probe}"))?;
     }
     Ok(s)
 }
@@ -86,6 +101,8 @@ pub fn check(accept: bool, only: &[&str]) -> Res<bool> {
         now.extend(texts);
         bad.extend(others);
     }
+    let foreign = format!("\t{FOREIGN}\t");
+    bad.extend(now.extract_if(.., |t| t.contains(&foreign)).map(|t| t.replace('\t', ": ")));
     let place = own("base/idiomas.txt");
     if accept {
         let head =
@@ -141,6 +158,23 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "sin `LayoutMirror {{}}`: {bad:?}");
+        Ok(())
+    }
+
+    /// `Qt.locale()` is that of the system, and the interface may be in another language.
+    #[test]
+    fn dates_are_of_the_interface() -> Res {
+        let date = Regex::new(
+            r"Qt\.locale\(\)\.(toString|\w*[dD]ayName|\w*[mM]onthName|firstDayOfWeek|amText|pmText)|toLocale(Date|Time)String\((Qt\.locale\(\)|\))",
+        )
+        .map_err(|e| e.to_string())?;
+        let mut bad = vec![];
+        for file in files(&shell(), ".qml") {
+            if date.is_match(&read(&file)?) {
+                bad.push(file.display().to_string());
+            }
+        }
+        assert!(bad.is_empty(), "con `Qt.locale()` en vez de `Translation.locale`: {bad:?}");
         Ok(())
     }
 

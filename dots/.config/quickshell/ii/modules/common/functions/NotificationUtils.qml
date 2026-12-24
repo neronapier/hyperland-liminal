@@ -83,7 +83,7 @@ Singleton {
             return Translation.tr("Yesterday");
 
         // Older dates
-        return Qt.locale().toString(messageTime, "d MMM");
+        return Translation.locale.toString(messageTime, "d MMM");
     }
 
     /**

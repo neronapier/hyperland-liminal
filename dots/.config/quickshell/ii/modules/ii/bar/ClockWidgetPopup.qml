@@ -6,7 +6,7 @@ import QtQuick.Layouts
 
 StyledPopup {
     id: root
-    property string formattedDate: DateTime.clock.date.toLocaleDateString(Qt.locale(), Locale.LongFormat)
+    property string formattedDate: DateTime.clock.date.toLocaleDateString(Translation.locale, Locale.LongFormat)
     property string formattedTime: DateTime.time
     property string formattedUptime: DateTime.uptime
     property string todosSection: getUpcomingTodos()
@@ -55,7 +55,7 @@ StyledPopup {
                 icon: "event"
                 label: modelData.title.length > 32 ? modelData.title.slice(0, 31) + "…" : modelData.title
                 value: {
-                    const day = modelData.firstDay === CalendarEvents.today ? "" : Qt.locale().toString(new Date(`${modelData.firstDay}T12:00`), "ddd d ");
+                    const day = modelData.firstDay === CalendarEvents.today ? "" : Translation.locale.toString(new Date(`${modelData.firstDay}T12:00`), "ddd d ");
                     return day + CalendarEvents.timeText(modelData);
                 }
             }
@@ -65,7 +65,7 @@ StyledPopup {
             visible: Alarms.next !== null
             icon: "alarm"
             label: Translation.tr("Alarm")
-            value: Alarms.next ? Qt.locale().toString(new Date(Alarms.next.next * 1000), `ddd ${DateTime.shortTimeFormat}`) : ""
+            value: Alarms.next ? Translation.locale.toString(new Date(Alarms.next.next * 1000), `ddd ${DateTime.shortTimeFormat}`) : ""
         }
 
         // Tasks

@@ -23,6 +23,9 @@ Singleton {
     /** The arrows that go back and forward, for the shortcuts: `Alt+${Mirror.back}`. */
     readonly property string back: Translation.rightToLeft ? "Right" : "Left"
     readonly property string forward: Translation.rightToLeft ? "Left" : "Right"
+    /** The same, as they are shown. */
+    readonly property string backKey: Translation.rightToLeft ? "→" : "←"
+    readonly property string forwardKey: Translation.rightToLeft ? "←" : "→"
 
     readonly property Component flip: Component {
         Scale {

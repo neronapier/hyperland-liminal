@@ -60,7 +60,7 @@ Singleton {
     /** The service always says "05:07 AM". */
     function hour(text: string): string {
         const date = Date.fromLocaleString(Qt.locale("C"), text, "hh:mm AP");
-        return isNaN(date) ? text : Qt.locale().toString(date, DateTime.shortTimeFormat);
+        return isNaN(date) ? text : Translation.locale.toString(date, DateTime.shortTimeFormat);
     }
 
     function refineData(data) {

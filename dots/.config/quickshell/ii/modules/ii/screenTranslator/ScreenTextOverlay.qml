@@ -1,343 +1,68 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Effects
-import Qt5Compat.GraphicalEffects
-import Quickshell
-import Quickshell.Io
-
-import qs
 import qs.modules.common
-import qs.modules.common.functions
-import qs.modules.common.models.gCloud
 import qs.modules.common.widgets
 import qs.services
 
+/** Each translation over its paragraph, with the colors and the size of the original. */
 Item {
     id: root
 
-    property double scaleFactor: 1
-    property color overlayColor: "#BB000000"
-    property color textColor: "white"
-    required property string screenshotPath
+    required property var paragraphs
+    required property var translations
+    /** Of a point of the screenshot to one of this window, which are not the same with a scaled monitor. */
+    required property real ratio
+    /** That of what is written, and not that of the interface. */
+    readonly property bool rightToLeft: Qt.locale(Translation.translatorTarget).textDirection === Qt.RightToLeft
 
-    readonly property string wikiLink: "https://ii.clsty.link/en/ii-qs/02usage/#setting-it-up" // TODO: write a page for this
+    Repeater {
+        model: root.paragraphs.length
+        delegate: Rectangle {
+            id: box
+            required property int index
+            readonly property var paragraph: root.paragraphs[box.index]
+            readonly property string text: root.translations[box.index] ?? ""
+            readonly property real margin: 3
+            readonly property real natural: box.paragraph.w * root.ratio + margin * 2
+            readonly property real size: Math.max(8, Math.round(box.paragraph.size * root.ratio))
+            /** What was read ends where its letters do, and a line needs the space of all of them. */
+            readonly property real over: Math.max(margin, box.size * 0.3)
 
-    property bool loading: true
-    property var visionParagraphs: []
-    property list<string> translationKeys: []
-    property var translation: ({})
+            /** A name stays as it was, and what is under is seen. */
+            readonly property bool same: box.text === box.paragraph.text
 
-    function translate(s: string): string {
-        return translation[s] ?? s;
-    }
+            visible: box.text !== ""
+            Accessible.role: Accessible.StaticText
+            Accessible.name: box.text
+            x: box.paragraph.x * root.ratio - margin
+            y: box.paragraph.y * root.ratio - over
+            // It may be longer in the other language: it goes on over what is empty to its right
+            width: box.paragraph.lines > 1 ? natural : Math.max(natural, Math.min(natural + Math.max(0, box.paragraph.room - 4) * root.ratio, full.advanceWidth + margin * 2 + 2))
+            height: box.paragraph.h * root.ratio + over * 2
+            radius: Appearance.rounding.unsharpen
+            color: box.same ? "transparent" : box.paragraph.background
 
-    property bool error: false
-    property string errorMessage: ""
-    function showError() {
-        error = true;
-    }
-
-    Component.onCompleted: {
-        if (GoogleCloud.tokenReady && GoogleCloud.tokenError) {
-            root.showError();
-        }
-        cloudVision.annotateImage(screenshotPath);
-    }
-
-    readonly property bool keyringLocked: KeyringStorage.locked
-    onKeyringLockedChanged: {
-        if (!keyringLocked) return;
-        root.errorMessage = Translation.tr("The keyring is locked. Unlock it and try again");
-        root.showError();
-    }
-
-    function reattemptAsNeeded() {
-        if (root.visionParagraphs == [] && GoogleCloud.tokenReady && !GoogleCloud.tokenError) {
-            root.error = false;
-            cloudVision.annotateImage(root.screenshotPath);
-        }
-    }
-
-    Connections {
-        target: GoogleCloud
-        function onTokenReadyChanged() {
-            root.reattemptAsNeeded();
-        }
-    }
-
-    Rectangle {
-        id: loadingOverlay
-        anchors.fill: parent
-        opacity: root.loading ? 1 : 0
-        Behavior on opacity {
-            animation: Appearance.animation.elementMoveSmall.numberAnimation.createObject(this)
-        }
-        color: root.overlayColor
-
-        Column {
-            visible: !root.error
-            anchors.centerIn: parent
-            spacing: 10 * root.scaleFactor
-            MaterialLoadingIndicator {
-                anchors.horizontalCenter: parent.horizontalCenter
-                implicitSize: 100 * root.scaleFactor
-                scale: 1 + ((1 - loadingOverlay.opacity) * 0.5) * root.scaleFactor
+            TextMetrics {
+                id: full
+                text: box.text
+                font: written.font
             }
             StyledText {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: {
-                    if (cloudVision.state == GCloudApi.State.Preparing)
-                        return Translation.tr("Uploading image");
-                    else if (cloudVision.state == GCloudApi.State.Processing)
-                        return Translation.tr("Reading image");
-                    else if (cloudVision.state == GCloudApi.State.Error)
-                        return Translation.tr("Error");
-                    else if (cloudTrans.state == GCloudApi.State.Preparing)
-                        return Translation.tr("Getting ready to translate");
-                    else if (cloudTrans.state == GCloudApi.State.Processing)
-                        return Translation.tr("Translating");
-                    else
-                        return " ";
-                }
-                font.pixelSize: Appearance.font.pixelSize.small * root.scaleFactor
-                animateChange: true
-                color: root.textColor
-            }
-        }
-
-        Column {
-            visible: root.error
-            anchors.centerIn: parent
-            spacing: 10 * root.scaleFactor
-
-            MaterialShapeWrappedMaterialSymbol {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: "exclamation"
-                iconSize: 80 * root.scaleFactor
-                padding: 6 * root.scaleFactor
-                color: Appearance.colors.colError
-                colSymbol: Appearance.colors.colOnError
-                shape: MaterialShape.Shape.Sunny
-            }
-            StyledText {
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: Math.min(root.windowWidth / 2, 800) * root.scaleFactor
-                horizontalAlignment: Text.AlignHCenter
-                textFormat: Text.MarkdownText
-                wrapMode: Text.Wrap
-                text: `**${Translation.tr("Screen Translator")}**\n\n${StringUtils.markdownWithoutImages(root.errorMessage)}\n\n__[${Translation.tr("See setup instructions on the wiki")}](${root.wikiLink})__`
-                font.pixelSize: Appearance.font.pixelSize.small * root.scaleFactor
-                color: root.textColor
-                onLinkActivated: (link) => {
-                    StringUtils.openWebLink(link)
-                    GlobalStates.screenTranslatorOpen = false
-                }
-
-                PointingHandLinkHover {}
-            }
-        }
-    }
-
-    GCloudVisionResult {
-        id: gcr
-    }
-
-    function handleError(msg) {
-        if (msg?.length > 0) root.errorMessage = msg;
-        else root.errorMessage = Translation.tr("Set your Google Cloud service account key");
-        root.showError();
-    }
-
-    GCloudVision {
-        id: cloudVision
-        onError: (msg) => {
-            root.handleError(msg);
-        }
-        onFinished: {
-            gcr.initializeWithData(outputData);
-            root.visionParagraphs = gcr.coherentParagraphs;
-            // print(gcr.coherentParagraphs)
-            if (gcr.coherentParagraphs.length === 0) {
-                root.handleError(outputData.responses?.[0]?.error?.message ?? Translation.tr("No text found"));
-                return;
-            }
-            root.translationKeys = gcr.coherentParagraphs.map(p => p.text);
-            // print("TRANSLATION KEYS:", JSON.stringify(root.translationKeys));
-            cloudTrans.translateStrings(root.translationKeys);
-        }
-    }
-
-    GCloudTranslate {
-        id: cloudTrans
-        onError: (msg) => {
-            root.handleError(msg);
-        }
-        onFinished: {
-            var values = outputData.translations.map(translation => translation.translatedText);
-            const keys = root.translationKeys;
-            root.translation = ({});
-            for (var i = 0; i < keys.length; i++) {
-                Object.assign(root.translation, {
-                    [keys[i]]: values[i]
-                });
-            }
-            // print("TRANSLATION:", JSON.stringify(root.translation));
-            root.loading = false;
-        }
-    }
-
-    property real windowWidth: QsWindow.window.screen.width
-    property real windowHeight: QsWindow.window.screen.height
-
-    StyledImage {
-        id: screenshotImage
-        z: 1
-        asynchronous: false
-        width: root.windowWidth
-        height: root.windowHeight
-        source: Qt.resolvedUrl(root.screenshotPath)
-        visible: false
-    }
-
-    Item {
-        id: blurMaskItem
-        z: 2
-        width: root.windowWidth
-        height: root.windowHeight
-        layer.enabled: true
-        visible: false
-        Repeater {
-            model: root.loading ? [] : root.visionParagraphs
-            delegate: VisionBoundingBoxRect {
-                readonly property string text: modelData.text
-                readonly property string translatedText: root.translate(text)
-                visible: translatedText != text
-                scaleFactor: 1
-            }
-        }
-    }
-
-    // I no longer need these but they were a fucking pain in the ass to figure out so they're staying
-    // GaussianBlur {
-    //     id: blurredImage
-    //     z: 3
-    //     width: root.windowWidth
-    //     height: root.windowHeight
-    //     transformOrigin: Item.TopLeft
-    //     scale: root.scaleFactor
-    //     source: screenshotImage
-    //     radius: 10
-    //     samples: radius * 2 + 1
-    //     visible: false
-    // }
-    // MultiEffect {
-    //     id: blurredImage
-    //     z: 3
-    //     source: screenshotImage
-    //     width: root.windowWidth
-    //     height: root.windowHeight
-    //     transformOrigin: Item.TopLeft
-    //     scale: root.scaleFactor
-
-    //     blurEnabled: true
-    //     blur: 1
-    //     blurMax: 64
-    //     visible: false
-    // }
-
-    MaskMultiEffect {
-        z: 4
-        implicitWidth: parent.width
-        implicitHeight: parent.height
-        width: parent.width
-        height: parent.height
-
-        // Mask
-        source: screenshotImage
-        maskSource: blurMaskItem
-
-        // Blur
-        blurEnabled: true
-        blur: 1
-        blurMax: 50
-        blurMultiplier: root.scaleFactor
-        autoPaddingEnabled: false
-    }
-
-    Item {
-        id: textItems
-        z: 999
-        Repeater {
-            model: root.loading ? [] : root.visionParagraphs
-            // An entry looks like this:
-            delegate: TextItem {}
-        }
-    }
-
-    component VisionBoundingBoxRect: Rectangle {
-        required property var modelData
-        property real scaleFactor: root.scaleFactor
-        property list<var> boundingVertices: modelData.boundingBox.vertices
-        property real unscaledX: boundingVertices[0].x
-        property real unscaledY: boundingVertices[0].y
-        property real unscaledWidth: boundingVertices[1].x - boundingVertices[0].x
-        property real unscaledHeight: boundingVertices[3].y - boundingVertices[0].y
-        
-        // Calculate rotation based on first two vertices (top-left to top-right)
-        property real dx: boundingVertices[1].x - boundingVertices[0].x
-        property real dy: boundingVertices[1].y - boundingVertices[0].y
-        transformOrigin: Item.TopLeft
-        rotation: {
-            // Note rotation in qml is degrees clockwise
-            var angle = Math.atan2(dy, dx) * 180 / Math.PI;
-            return angle;
-        }
-        
-        x: unscaledX * scaleFactor
-        y: unscaledY * scaleFactor
-        width: unscaledWidth * scaleFactor
-        height: unscaledHeight * scaleFactor
-        radius: 4
-    }
-
-    component TextItem: VisionBoundingBoxRect {
-        id: ti
-        // {"boundingPoly": {"vertices": [{"x": 536,"y": 236},{"x": 583,"y": 236},{"x": 583,"y": 262},{"x": 536,"y": 262}]},"description": "宮坂"}
-        readonly property string text: modelData.text
-        readonly property string translatedText: root.translate(text)
-        visible: translatedText != text
-
-        color: ColorUtils.transparentize(Appearance.colors.colSecondaryContainer, 0.4)
-        Behavior on color {
-            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-        }
-
-        Loader {
-            active: ti.visible
-            sourceComponent: Process {
-                running: true
-                command: ["liminal", "image", "text-color", "--", root.screenshotPath, [ti.unscaledX, ti.unscaledY, ti.unscaledWidth, ti.unscaledHeight].join(",")]
-                stdout: StdioCollector {
-                    onStreamFinished: {
-                        if (!text) return;
-                        const found = JSON.parse(text);
-                        ti.color = ColorUtils.transparentize(found.background, 0.4);
-                        tiText.color = found.text;
-                    }
-                }
-            }
-        }
-
-        SqueezedAnnotationStyledText {
-            id: tiText
-            width: parent.width
-            height: parent.height
-            text: ti.translatedText
-            scaleFactor: root.scaleFactor
-
-            Behavior on color {
-                animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
+                id: written
+                visible: !box.same
+                Accessible.ignored: true
+                anchors.fill: parent
+                anchors.leftMargin: box.margin
+                anchors.rightMargin: box.margin
+                text: (root.rightToLeft ? "\u200f" : "\u200e") + box.text // Or a first word in another alphabet would turn the sentence
+                horizontalAlignment: root.rightToLeft ? Text.AlignRight : Text.AlignLeft
+                color: box.paragraph.ink
+                renderType: Text.QtRendering // It is enlarged with the wheel
+                wrapMode: box.paragraph.lines > 1 ? Text.Wrap : Text.NoWrap
+                fontSizeMode: Text.Fit
+                minimumPixelSize: 6
+                font.pixelSize: box.size
             }
         }
     }

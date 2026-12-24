@@ -306,7 +306,7 @@ ToolWindow {
                                     color: Appearance.colors.colOnSurface
                                 }
                                 StyledText {
-                                    text: Qt.locale().toString(new Date(line.modelData.when * 1000), "d MMM yyyy, HH:mm")
+                                    text: Translation.locale.toString(new Date(line.modelData.when * 1000), "d MMM yyyy, HH:mm")
                                     font.pixelSize: Appearance.font.pixelSize.smaller
                                     color: Appearance.colors.colOnSurfaceVariant
                                 }

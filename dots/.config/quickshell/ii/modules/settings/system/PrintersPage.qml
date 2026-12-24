@@ -231,7 +231,7 @@ SettingPage {
                 readonly property var printer: root.printers.find(p => p.id === job.printer)
                 readonly property bool unreachable: (printer?.reasons ?? []).some(r => r.startsWith("offline"))
                 subtitle: [job.state === "printing" && !unreachable ? Translation.tr("Printing") : job.state === "waiting" || unreachable ? Translation.tr("Waiting") : Translation.tr("Stopped"),
-                    printer?.name ?? "", Qt.locale().toString(new Date(job.when * 1000), "HH:mm")].filter(t => t).join(" · ")
+                    printer?.name ?? "", Translation.locale.toString(new Date(job.when * 1000), "HH:mm")].filter(t => t).join(" · ")
                 SettingButton {
                     symbol: "close"
                     tip: Translation.tr("Cancel this document")

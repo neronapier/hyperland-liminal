@@ -51,6 +51,6 @@ BarButton {
     BarToolTip {
         id: tooltip
         extraVisibleCondition: root.shouldShowTooltip
-        text: `${Qt.locale().toString(DateTime.clock.date, "dddd, " + Translation.tr("MMMM d, yyyy"))}\n\n${Qt.locale().toString(DateTime.clock.date, "ddd " + DateTime.shortTimeFormat)}`
+        text: `${Translation.locale.toString(DateTime.clock.date, "dddd, " + Translation.tr("MMMM d, yyyy"))}\n\n${Translation.locale.toString(DateTime.clock.date, "ddd " + DateTime.shortTimeFormat)}`
     }
 }
