@@ -37,7 +37,6 @@
 1	modules/common/widgets/SecondaryTabButton.qml	property-override	Member "implicitWidth" shadows member "implicitWidth" from base type "QQuickItem", use a different name or add a final or override specifier.
 2	modules/common/widgets/SelectionGroupButton.qml	redundant-optional-chaining	Redundant optional chaining for lookup on non-voidable and non-nullable type QString
 6	modules/common/widgets/SineCookie.qml	block-scope-var-declaration	var declaration in block scope is hoisted to function scope Replace it with const or let to silence the warning
-1	modules/common/widgets/SqueezedAnnotationStyledText.qml	block-scope-var-declaration	var declaration in block scope is hoisted to function scope Replace it with const or let to silence the warning
 1	modules/common/widgets/StateLayer.qml	property-override	Property "state" already exists in base type "QQuickItem", use a different name.
 1	modules/common/widgets/StyledRadioButton.qml	Quick.layout-positioning	Detected height on an item that is managed by a layout. This is undefined behavior; use implictHeight or Layout.preferredHeight instead.
 1	modules/common/widgets/StyledRadioButton.qml	Quick.layout-positioning	Detected width on an item that is managed by a layout. This is undefined behavior; use implicitWidth or Layout.preferredWidth instead.
@@ -87,7 +86,6 @@
 4	modules/ii/regionSelector/RegionSelection.qml	unresolved-type	Type "HyprlandMonitor" of property "hyprlandMonitor" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
 1	modules/ii/screenCorners/ScreenCorners.qml	unresolved-type	Type "HyprlandMonitor" of property "monitor" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
 1	modules/ii/screenCorners/ScreenCorners.qml	unresolved-type	Type "HyprlandWorkspace" of property "workspacesForMonitor" not found. This is likely due to a missing dependency entry or a type not being exposed declaratively.
-1	modules/ii/screenTranslator/ScreenTextOverlay.qml	block-scope-var-declaration	var declaration in block scope is hoisted to function scope Replace it with const or let to silence the warning
 1	modules/ii/sidebarLeft/ApiInputBoxIndicator.qml	redundant-optional-chaining	Redundant optional chaining for lookup on non-voidable and non-nullable type QString
 1	modules/ii/sidebarLeft/aiChat/AttachedFileIndicator.qml	property-override	Property "scale" already exists in base type "QQuickItem", use a different name.
 1	modules/ii/sidebarLeft/aiChat/MessageCodeBlock.qml	unintentional-empty-block	Unintentional empty block, use ({}) for empty object literal

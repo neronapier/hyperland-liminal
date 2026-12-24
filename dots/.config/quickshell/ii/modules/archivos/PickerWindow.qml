@@ -316,6 +316,7 @@ ApplicationWindow {
                 elide: Text.ElideRight
                 color: Appearance.colors.colOnLayer0
                 Accessible.role: Accessible.Heading
+                Accessible.name: root.title
                 font {
                     family: Appearance.font.family.title
                     pixelSize: Appearance.font.pixelSize.larger
