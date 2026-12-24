@@ -3,6 +3,7 @@ use crate::{
     events::{Clip, Detail, Event, Target},
     forms::{is_text_field, step},
     protocol::Mods,
+    ranges::Swap,
     state::{State, tag},
     web::change,
     world::Run,
@@ -62,6 +63,8 @@ pub struct Editing {
     pub composing: Option<(TextPosition, usize)>,
     /// The one that the page knows of.
     pub told: Option<Span>,
+    /// Those that the page has made.
+    pub ranges: crate::ranges::Ranges,
 }
 
 const MAX_UNDO: usize = 200;
@@ -166,7 +169,7 @@ fn is_text(d: &Document, n: NodeId) -> bool {
     matches!(d.node(n).data, NodeData::Text(_))
 }
 
-fn holds(d: &Document, up: NodeId, n: NodeId) -> bool {
+pub fn holds(d: &Document, up: NodeId, n: NodeId) -> bool {
     up == n || d.ancestors(n).any(|a| a == up)
 }
 
@@ -565,6 +568,7 @@ impl State {
 
     /// Before a node goes away.
     pub fn selection_leaves(&mut self, node: NodeId) {
+        self.ranges_leave(node);
         if self.selection.is_none() {
             return;
         }
@@ -581,6 +585,7 @@ impl State {
 
     /// After some get in, from one on.
     pub fn selection_makes_room(&mut self, first: NodeId, many: usize) {
+        self.ranges_make_room(first, many);
         if self.selection.is_none() {
             return;
         }
@@ -678,7 +683,10 @@ impl Run<'_> {
 
     fn set_data(&mut self, node: NodeId, new: &str) {
         match &mut self.cx {
-            Some(cx) => change::set_data(cx, &self.w, node, new),
+            Some(cx) => {
+                let swap = Swap::between(&self.w.state.borrow().doc.text(node), new);
+                change::swap_data(cx, &self.w, node, new, swap);
+            }
             None => {
                 let mut s = self.w.state.borrow_mut();
                 let old = s.doc.text(node);
@@ -686,6 +694,7 @@ impl Run<'_> {
                     *t = new.into();
                 }
                 s.selection_follows_text(node, &old);
+                s.ranges_follow_text(node, Swap::between(&old, new));
             }
         }
     }

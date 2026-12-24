@@ -11,7 +11,7 @@ use lb_css::{
     },
 };
 use lb_dom::NodeId;
-use lb_text::{Break, BreakRules, Language, Shaped};
+use lb_text::{Break, BreakRules, Breaking, Language, Shaped, Speech, Strictness};
 use std::{
     collections::HashMap,
     ops::Range,
@@ -60,6 +60,8 @@ pub struct TextItem {
     pub map: Vec<(u32, u32)>,
     /// Where its words can be cut by themselves.
     pub language: Option<Language>,
+    /// It is in Chinese or in Japanese.
+    pub cjk: bool,
     /// How long what is written is, without what is added to make room for the caret.
     pub limit: usize,
 }
@@ -173,6 +175,8 @@ pub struct Builder {
     pub before: usize,
     /// With `hyphens: auto`, the one of the text that is given.
     pub language: Option<Language>,
+    /// What it is written in, if it can matter.
+    pub speech: Speech,
 }
 
 fn is_rtl_char(c: char) -> bool {
@@ -201,6 +205,7 @@ impl Builder {
             masked: false,
             before: 0,
             language: None,
+            speech: Speech::Other,
         }
     }
 
@@ -348,11 +353,16 @@ impl Builder {
             }
         };
         let starts = |text: &str| {
-            !text
+            let mut back = text
                 .chars()
                 .rev()
-                .find(|c| !matches!(c, '\u{ad}' | '\u{2066}'..='\u{2069}'))
-                .is_some_and(|c| c.is_alphanumeric() || matches!(c, '\'' | '’'))
+                .filter(|c| !matches!(c, '\u{ad}' | '\u{2066}'..='\u{2069}'));
+            // Between two letters these are part of the word; before the first one they are quotes.
+            let last = match back.next() {
+                Some('\'' | '’' | '·') => back.next(),
+                c => c,
+            };
+            !last.is_some_and(char::is_alphanumeric)
         };
         let mut rest = source.char_indices().peekable();
         while let Some((i, ch)) = rest.next() {
@@ -385,6 +395,7 @@ impl Builder {
                 continue;
             }
             mark(&mut map, self.text.len(), i);
+            let mut used = 1;
             match ch {
                 _ if self.masked => self.text.push('•'),
                 // The end of a line can come as one, as two or as the other one.
@@ -397,7 +408,10 @@ impl Builder {
                 _ if t.transform.full_width => self.text.push(full_width(ch)),
                 _ => match case {
                     TextCase::None => self.text.push(ch),
-                    TextCase::Uppercase => self.text.extend(ch.to_uppercase()),
+                    TextCase::Uppercase => {
+                        let before = source[..i].chars().next_back();
+                        used = self.speech.upper(&source[i..], before, &mut self.text);
+                    }
                     // At the end of a word the Greek sigma is another one.
                     TextCase::Lowercase
                         if ch == 'Σ'
@@ -406,14 +420,17 @@ impl Builder {
                     {
                         self.text.push('ς');
                     }
-                    TextCase::Lowercase => self.text.extend(ch.to_lowercase()),
+                    TextCase::Lowercase => {
+                        used = self.speech.lower(&source[i..], &mut self.text);
+                    }
                     TextCase::Capitalize if ch.is_alphabetic() && starts(&self.text) => {
-                        let mut up = ch.to_uppercase();
-                        self.text.extend(up.next());
-                        up.for_each(|c| self.text.extend(c.to_lowercase()));
+                        used = self.speech.title(&source[i..], &mut self.text);
                     }
                     TextCase::Capitalize => self.text.push(ch),
                 },
+            }
+            for _ in 1..used {
+                rest.next();
             }
             self.space = false;
             self.content = true;
@@ -429,6 +446,7 @@ impl Builder {
             parent: self.open.last().copied(),
             map,
             language: self.language,
+            cjk: self.speech == Speech::Cjk,
             limit: usize::MAX,
         }));
     }
@@ -454,6 +472,7 @@ impl Builder {
                 parent: None,
                 map: vec![(at as u32, 0)],
                 language: None,
+                cjk: false,
                 limit: 0,
             })),
         }
@@ -484,12 +503,24 @@ pub fn cuts_words(s: &ComputedStyle) -> (bool, bool) {
     )
 }
 
-fn rules(s: &ComputedStyle) -> BreakRules {
-    match (s.text.line_break, s.text.word_break) {
+fn rules(t: &TextItem) -> Breaking {
+    let s = &t.style;
+    let rules = match (s.text.line_break, s.text.word_break) {
         (LineBreak::Anywhere, _) => BreakRules::Anywhere,
         (_, WordBreak::BreakAll) => BreakRules::BreakAll,
         (_, WordBreak::KeepAll) => BreakRules::KeepAll,
         _ => BreakRules::Normal,
+    };
+    let strictness = match s.text.line_break {
+        LineBreak::Loose => Strictness::Loose,
+        LineBreak::Normal => Strictness::Normal,
+        LineBreak::Strict => Strictness::Strict,
+        LineBreak::Auto | LineBreak::Anywhere => Strictness::Auto,
+    };
+    Breaking {
+        rules,
+        strictness,
+        cjk: t.cjk,
     }
 }
 
@@ -620,7 +651,7 @@ impl Inline {
         let plain = |i: &Item| match i {
             Item::Text(t) => {
                 wraps(&t.style)
-                    && rules(&t.style) == BreakRules::Normal
+                    && rules(t) == Breaking::default()
                     && t.language.is_none()
                     && t.style.text.white_space != WhiteSpaceCollapse::BreakSpaces
                     && t.style.text.hyphens != Hyphens::None
@@ -649,22 +680,57 @@ impl Inline {
         if self.items.iter().all(plain) {
             return all;
         }
-        for i in &self.items {
-            let Item::Text(t) = i else { continue };
+        let texts: Vec<&TextItem> = (self.items.iter())
+            .filter_map(|i| match i {
+                Item::Text(t) => Some(t),
+                _ => None,
+            })
+            .collect();
+        // Those that follow each other with the same rules are read together.
+        for same in texts.chunk_by(|a, b| {
+            a.range.end == b.range.start
+                && rules(a) == rules(b)
+                && wraps(&a.style) == wraps(&b.style)
+        }) {
+            let (Some(a), Some(z)) = (same.first(), same.last()) else {
+                continue;
+            };
+            let how = rules(a);
+            if !wraps(&a.style) || how == Breaking::default() {
+                continue;
+            }
+            let (first, end) = (a.range.start, z.range.end);
+            let edge = all.iter().find(|b| b.at == end).copied();
+            all.retain(|b| b.forced || b.at <= first || b.at > end);
+            let mine = lb_text::breaks(&self.text[first..end], how);
+            all.extend(mine.iter().filter(|b| !b.forced).map(|b| Break {
+                at: b.at + first,
+                ..*b
+            }));
+            all.extend(edge.filter(|b| !b.forced));
+            // Its edges are also between two letters.
+            if how.rules != BreakRules::BreakAll {
+                continue;
+            }
+            for at in [first, end] {
+                let near = |c: Option<char>| c.map(String::from).unwrap_or_default();
+                let pair = near(self.text[..at].chars().next_back());
+                let after = near(self.text[at..].chars().next());
+                let found = lb_text::breaks(&format!("{pair}{after}"), how);
+                if after != OBJECT.to_string() && found.iter().any(|b| b.at == pair.len()) {
+                    all.push(Break {
+                        at,
+                        forced: false,
+                        hyphen: false,
+                    });
+                }
+            }
+        }
+        for t in &texts {
             let inside = |b: &Break| b.at > t.range.start && b.at <= t.range.end;
             if !wraps(&t.style) {
                 // The end of the text counts too: what decides is what goes before.
                 all.retain(|b| b.forced || !inside(b));
-            } else if rules(&t.style) != BreakRules::Normal {
-                let first = t.range.start;
-                let edge = all.iter().find(|b| b.at == t.range.end).copied();
-                all.retain(|b| b.forced || !inside(b));
-                let mine = lb_text::breaks(&self.text[t.range.clone()], rules(&t.style));
-                all.extend(mine.iter().filter(|b| !b.forced).map(|b| Break {
-                    at: b.at + first,
-                    ..*b
-                }));
-                all.extend(edge.filter(|b| !b.forced));
             }
             if t.style.text.white_space == WhiteSpaceCollapse::BreakSpaces && wraps(&t.style) {
                 // They take up room, and the line can end after any of them.
@@ -679,24 +745,47 @@ impl Inline {
             if t.style.text.hyphens == Hyphens::None {
                 all.retain(|b| b.forced || !b.hyphen || !inside(b));
             }
-            if let Some(l) = t.language.filter(|_| wraps(&t.style)) {
-                for (from, word) in lb_text::words(&self.text[t.range.clone()]) {
-                    // A word that has its own ones knows better.
-                    if word.contains('\u{ad}') || !word.chars().all(char::is_alphabetic) {
-                        continue;
-                    }
-                    all.extend(lb_text::hyphens(word, l).into_iter().map(|b| Break {
-                        at: t.range.start + from + b,
-                        forced: false,
-                        hyphen: true,
-                    }));
-                }
-            }
         }
+        self.cut_words(&texts, &mut all);
         all.sort_by_key(|b| (b.at, !b.forced, b.hyphen));
         all.dedup_by_key(|b| b.at);
         all.retain(|b| b.at < self.text.len() || b.forced);
         all
+    }
+
+    /// Where the words can be cut by themselves: whole, although they are in several inlines.
+    fn cut_words(&self, texts: &[&TextItem], all: &mut Vec<Break>) {
+        if texts.iter().all(|t| t.language.is_none()) {
+            return;
+        }
+        let mut n = 0;
+        for (from, word) in lb_text::words(&self.text) {
+            let end = from + word.len();
+            while texts.get(n).is_some_and(|t| t.range.end <= from) {
+                n += 1;
+            }
+            let Some(l) = texts.get(n).and_then(|t| t.language) else {
+                continue;
+            };
+            let mut over = texts[n..].iter().take_while(|t| t.range.start < end);
+            if !over.all(|t| t.language == Some(l) && wraps(&t.style)) {
+                continue;
+            }
+            // Each side of an apostrophe goes by itself.
+            let mut at = from;
+            for part in word.split_inclusive(['\'', '’']) {
+                let letters = part.trim_end_matches(['\'', '’']);
+                // One that has its own ones knows better.
+                if letters.chars().all(char::is_alphabetic) {
+                    all.extend(lb_text::hyphens(letters, l).into_iter().map(|b| Break {
+                        at: at + b,
+                        forced: false,
+                        hyphen: true,
+                    }));
+                }
+                at += part.len();
+            }
+        }
     }
 
     pub fn text_item(&self, n: usize) -> Option<&TextItem> {

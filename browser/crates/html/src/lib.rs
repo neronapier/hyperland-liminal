@@ -30,7 +30,7 @@ mod tree;
 
 pub use encoding::encoding_name;
 pub use parser::{Parser, Step, parse_fragment};
-pub use serialize::{SerializeOptions, inner_html, outer_html, serialize};
+pub use serialize::{SerializeOptions, escape, inner_html, outer_html, serialize};
 
 use lb_dom::Document;
 

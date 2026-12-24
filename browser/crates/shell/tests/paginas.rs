@@ -162,7 +162,7 @@ fn the_clipboard_goes_through_the_page() {
         edit: lb_page::protocol::Edit::Copy,
     });
     let copied = s.told().into_iter().find_map(|m| match m {
-        ToShell::Clipboard { text } => Some(text),
+        ToShell::Clipboard { text, .. } => Some(text),
         _ => None,
     });
     assert_eq!(copied.as_deref(), Some("de la página"));
