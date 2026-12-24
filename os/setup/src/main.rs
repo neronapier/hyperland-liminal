@@ -12,6 +12,8 @@ mod boot;
 /// The same cards as in the installed system.
 #[path = "../../../rust/src/cards.rs"]
 mod cards;
+#[path = "../../../rust/src/country.rs"]
+mod country;
 mod data;
 mod disks;
 mod extras;

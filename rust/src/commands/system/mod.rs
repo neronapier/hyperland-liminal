@@ -18,6 +18,7 @@ mod fingerprint;
 mod firewall;
 pub mod firmware;
 mod games;
+mod graphics;
 mod health;
 mod hotspot;
 pub use games::steam_language;
@@ -63,6 +64,7 @@ pub const TABLES: &[&[cli::Command]] = &[
     printers::COMMANDS,
     scanner::COMMANDS,
     games::COMMANDS,
+    graphics::COMMANDS,
     reader::COMMANDS,
     about::COMMANDS,
     kernel::COMMANDS,

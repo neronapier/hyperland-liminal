@@ -1,0 +1,5 @@
+[Unit]
+Description=Wi-Fi country, when the time zone changes
+
+[Path]
+PathChanged=/etc/localtime
