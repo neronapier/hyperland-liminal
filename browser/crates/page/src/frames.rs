@@ -61,7 +61,18 @@ impl Host for Inside {
     fn send(&self, message: ToShell) {
         match message {
             ToShell::Fetch { .. }
+            | ToShell::Flow { .. }
+            | ToShell::Taken { .. }
+            | ToShell::Socket { .. }
+            | ToShell::Say { .. }
+            | ToShell::Hang { .. }
+            | ToShell::Data { .. }
+            | ToShell::Post { .. }
+            | ToShell::Steer { .. }
+            | ToShell::Raise { .. }
+            | ToShell::Shut { .. }
             | ToShell::Cancel { .. }
+            | ToShell::PickFiles { .. }
             | ToShell::Policy { .. }
             | ToShell::Referrer { .. }
             | ToShell::SetCookie { .. }
@@ -110,9 +121,11 @@ impl Host for Inside {
 
     fn ask(&self, question: Question) -> Answer {
         match question {
-            Question::Cookies { .. } | Question::Storage { .. } | Question::Fetch { .. } => {
-                self.up.ask(question)
-            }
+            Question::Cookies { .. }
+            | Question::Storage { .. }
+            | Question::Fetch { .. }
+            | Question::OpenWindow { .. }
+            | Question::Where { .. } => self.up.ask(question),
             Question::Confirm { .. } => Answer::Yes { yes: false },
             _ => Answer::Text { text: None },
         }
@@ -239,7 +252,8 @@ impl World {
     pub fn leave(&self) {
         {
             let s = self.state.borrow();
-            for id in s.pending.keys() {
+            let (feeds, sockets) = (self.web.feeds.borrow(), self.web.sockets.borrow());
+            for id in s.pending.keys().chain(feeds.keys()).chain(sockets.keys()) {
                 s.host.send(ToShell::Cancel { id: *id });
             }
             if self.outer().is_none_or(|p| p.state.borrow().id != s.id) {
@@ -732,11 +746,41 @@ impl Run<'_> {
 
 /// Who asked for this.
 pub fn owner(w: &Rc<World>, message: &ToPage) -> Rc<World> {
-    let ToPage::Reply { id, .. } = message else {
+    let for_one = matches!(
+        message,
+        ToPage::Reply { .. }
+            | ToPage::Head { .. }
+            | ToPage::Piece { .. }
+            | ToPage::End { .. }
+            | ToPage::Connected { .. }
+            | ToPage::Message { .. }
+            | ToPage::Sent { .. }
+            | ToPage::Closed { .. }
+            | ToPage::Data { .. }
+            | ToPage::Posted { .. }
+            | ToPage::WindowGone { .. }
+            | ToPage::Files { .. }
+    );
+    if !for_one {
         return w.clone();
+    }
+    let waits = |x: &Rc<World>| match message {
+        ToPage::Reply { id, .. } | ToPage::Head { id, .. } => {
+            x.state.borrow().pending.contains_key(id)
+        }
+        ToPage::Piece { id, .. } | ToPage::End { id, .. } => x.web.feeds.borrow().contains_key(id),
+        ToPage::Connected { id, .. }
+        | ToPage::Message { id, .. }
+        | ToPage::Sent { id, .. }
+        | ToPage::Closed { id, .. } => x.web.sockets.borrow().contains_key(id),
+        ToPage::Data { conn, .. } => x.web.bases.has(*conn),
+        ToPage::Posted { document, .. } | ToPage::WindowGone { document, .. } => {
+            // A worker says that it is the document it is of.
+            x.state.borrow().id == *document && x.web.worker.number.get().is_none()
+        }
+        ToPage::Files { id, .. } => x.web.files.waits_for(*id),
+        _ => false,
     };
     let all = w.family();
-    all.into_iter()
-        .find(|x| x.state.borrow().pending.contains_key(id))
-        .unwrap_or_else(|| w.clone())
+    all.into_iter().find(waits).unwrap_or_else(|| w.clone())
 }

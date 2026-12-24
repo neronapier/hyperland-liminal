@@ -6,6 +6,7 @@ use crate::bytecode::*;
 use crate::cx::Cx;
 use crate::heap::{FxMap, FxSet, ScopeInfo};
 use crate::lexer::{P, SynErr, err};
+use crate::tree::*;
 use crate::value::*;
 use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
@@ -80,6 +81,10 @@ enum Ctl {
 struct Compiler<'a> {
     cx: &'a mut Cx,
     ast: Rc<Ast>,
+    /// The nodes of this function, and perhaps of the others.
+    tree: Rc<Tree>,
+    params: Vec<N>,
+    body: Vec<N>,
     module: Option<u32>,
     func: &'a Func,
     fi: u32,
@@ -118,10 +123,16 @@ struct Compiler<'a> {
 const UNSET: u32 = u32::MAX;
 
 pub fn compile(cx: &mut Cx, f: &Rc<FuncProto>) -> P<Rc<Code>> {
+    let Some((tree, params, body)) = f.ast.store.function(f.index) else {
+        return err(f.func().start, "This function is already compiled");
+    };
     for wide in [false, true] {
         let mut c = Compiler {
             cx,
             ast: f.ast.clone(),
+            tree: tree.clone(),
+            params: params.clone(),
+            body: body.clone(),
             module: f.module,
             func: &f.ast.funcs[f.index as usize],
             fi: f.index,
@@ -164,26 +175,43 @@ pub fn compile(cx: &mut Cx, f: &Rc<FuncProto>) -> P<Rc<Code>> {
             .any(|o| matches!(o, Op::Arguments { .. } | Op::Rest { .. }));
         let labels = &c.labels;
         let place = |t: Vec<(Value, Label)>| t.into_iter().map(|(v, l)| (v, labels[l].0)).collect();
-        let tables = c.tables.into_iter().map(place).collect();
+        let tables: Box<[FxMap<Value, u32>]> = c.tables.into_iter().map(place).collect();
+        f.ast.store.compiled(f.index);
+        let mut mapped = vec![];
+        if keeps_args && func.simple_params && !func.strict {
+            let scope = &f.ast.scopes[func.scope as usize];
+            let mut seen = vec![];
+            for &p in params.iter().rev() {
+                let name = match tree.nodes[p as usize] {
+                    Node::Ident(s) if !seen.contains(&s) => Some(s),
+                    _ => None,
+                };
+                seen.extend(name);
+                let var = name.and_then(|s| scope.find(s));
+                mapped.push(var.map(|v| scope.vars[v as usize].slot));
+            }
+            mapped.reverse();
+        }
         return Ok(Rc::new(Code {
             tables,
             func: f.info.clone(),
             mark: Default::default(),
-            ops: c.ops,
-            consts: c.consts,
-            funcs: c.funcs,
-            infos: c.infos,
-            ics: c.ics,
-            handlers: c.handlers,
-            lines: c.lines,
+            ops: c.ops.into(),
+            consts: c.consts.into(),
+            funcs: c.funcs.into(),
+            infos: c.infos.into(),
+            ics: c.ics.into(),
+            handlers: c.handlers.into(),
+            lines: Lines::new(&c.lines),
             regs: c.max as u16 + 1,
             vars,
-            params: func.params.len() as u16,
+            params: func.arity as u16,
+            mapped: mapped.into(),
             made: Default::default(),
             born: Default::default(),
             easy: !keeps_args && !matches!(func.kind, FuncKind::Ctor | FuncKind::DerivedCtor),
             keeps_args,
-            templates: c.templates,
+            templates: c.templates.into(),
             module: f.module,
             strict: func.strict,
             derived: func.kind == FuncKind::DerivedCtor,
@@ -196,10 +224,10 @@ pub fn compile(cx: &mut Cx, f: &Rc<FuncProto>) -> P<Rc<Code>> {
 impl Compiler<'_> {
     // --- Tools.
     fn node(&self, n: N) -> &Node {
-        &self.ast.nodes[n as usize]
+        &self.tree.nodes[n as usize]
     }
     fn at(&mut self, n: N) {
-        self.pos = self.ast.pos[n as usize];
+        self.pos = self.tree.pos[n as usize];
     }
     fn deep(&mut self) -> P<()> {
         if self.cx.stack_ok() {
@@ -275,8 +303,10 @@ impl Compiler<'_> {
         }
     }
     fn ic(&mut self, key: Str) -> Option<u16> {
-        let key = self.cx.key_of_str(key);
-        if !matches!(key, PropKey::Str(_)) || self.ics.len() >= u16::MAX as usize {
+        let PropKey::Str(key) = self.cx.key_of_str(key) else {
+            return None;
+        };
+        if self.ics.len() >= u16::MAX as usize {
             return None;
         }
         self.ics.push(Cell::new(Ic {
@@ -636,10 +666,11 @@ impl Compiler<'_> {
     // --- The function.
     fn function(&mut self) -> P<u16> {
         let f = self.func;
-        let ast = self.ast.clone();
+        let (params, body) = (self.params.clone(), self.body.clone());
+        let (ast, tree) = (self.ast.clone(), self.tree.clone());
         let this = self.temp();
         let simple = f.simple_params;
-        for _ in 0..f.params.len() {
+        for _ in 0..self.params.len() {
             self.temp();
         }
         let scope = &ast.scopes[f.scope as usize];
@@ -652,10 +683,9 @@ impl Compiler<'_> {
             if v.name == atom::p_this {
                 self.place(f.scope, i as u32, this);
             } else if simple && v.kind == VarKind::Param {
-                let at = f
-                    .params
-                    .iter()
-                    .rposition(|&p| matches!(ast.nodes[p as usize], Node::Ident(s) if s == v.name));
+                let at = params.iter().rposition(
+                    |&p| matches!(tree.nodes[p as usize], Node::Ident(s) if s == v.name),
+                );
                 self.place(f.scope, i as u32, at.unwrap_or(0) as R + 1);
             }
         }
@@ -732,12 +762,11 @@ impl Compiler<'_> {
             self.top -= 1;
         }
         if simple {
-            for (i, &p) in f.params.iter().enumerate() {
-                if let Node::Ident(s) = ast.nodes[p as usize] {
-                    let last = f
-                        .params
+            for (i, &p) in params.iter().enumerate() {
+                if let Node::Ident(s) = tree.nodes[p as usize] {
+                    let last = params
                         .iter()
-                        .rposition(|&q| matches!(ast.nodes[q as usize], Node::Ident(t) if t == s));
+                        .rposition(|&q| matches!(tree.nodes[q as usize], Node::Ident(t) if t == s));
                     if last == Some(i) && !matches!(self.find(s).place, Place::Reg(_)) {
                         self.init_name(s, i as R + 1);
                     }
@@ -752,11 +781,11 @@ impl Compiler<'_> {
             self.top -= 1;
         }
         if !simple {
-            for (i, &p) in f.params.iter().enumerate() {
+            for (i, &p) in params.iter().enumerate() {
                 self.at(p);
                 let m = self.top;
                 let raw = i as R + 1;
-                if let Node::Rest(t) = ast.nodes[p as usize] {
+                if let Node::Rest(t) = tree.nodes[p as usize] {
                     let to = self.temp();
                     self.emit(Op::Rest { to, from: i as u16 });
                     self.bind_pattern(t, to)?;
@@ -817,16 +846,16 @@ impl Compiler<'_> {
             return Ok(vars);
         }
         if f.concise {
-            let r = self.expr(f.body[0], None)?;
+            let r = self.expr(body[0], None)?;
             self.emit(Op::Return { a: r });
             return Ok(vars);
         }
-        self.hoist(&f.body)?;
+        self.hoist(&body)?;
         if top && self.ast.goal == Goal::Module {
             // Linking runs up to here; evaluating, the rest.
             self.emit(Op::Start);
         }
-        self.with_using(self.scope, |c| f.body.iter().try_for_each(|&n| c.stmt(n)))?;
+        self.with_using(self.scope, |c| body.iter().try_for_each(|&n| c.stmt(n)))?;
         self.pos = f.end.saturating_sub(1);
         match (f.kind, self.completion) {
             (FuncKind::DerivedCtor, _) => {
@@ -1253,8 +1282,8 @@ impl Compiler<'_> {
     fn expr(&mut self, n: N, dst: Option<R>) -> P<R> {
         self.deep()?;
         self.at(n);
-        let ast = self.ast.clone();
-        let node = &ast.nodes[n as usize];
+        let tree = self.tree.clone();
+        let node = &tree.nodes[n as usize];
         if let Node::Paren(x) = node {
             return self.expr(*x, dst);
         }
@@ -1297,7 +1326,7 @@ impl Compiler<'_> {
                 if self.callee(*tag, f)? {
                     self.emit(Op::Undef { to: f + 1 });
                 }
-                let Node::Template(t) = &ast.nodes[*quasi as usize] else {
+                let Node::Template(t) = &tree.nodes[*quasi as usize] else {
                     return Ok(to);
                 };
                 let (parts, exprs) = (t.0.clone(), &t.1);
@@ -1456,8 +1485,8 @@ impl Compiler<'_> {
         let Some(name) = name else {
             return self.expr(n, dst);
         };
-        let ast = self.ast.clone();
-        match &ast.nodes[n as usize] {
+        let (ast, tree) = (self.ast.clone(), self.tree.clone());
+        match &tree.nodes[n as usize] {
             Node::Function(i) if ast.funcs[*i as usize].name.is_none() => {
                 let to = dst.unwrap_or_else(|| self.temp());
                 self.at(n);
@@ -1535,7 +1564,7 @@ impl Compiler<'_> {
                     Some(r) => r,
                     None => self.expr(a, None)?,
                 };
-                self.pos = self.ast.pos[node as usize];
+                self.pos = self.tree.pos[node as usize];
                 let i = f as i16;
                 let d = if last {
                     to
@@ -2018,7 +2047,7 @@ impl Compiler<'_> {
         while let Node::Paren(y) = *self.node(x) {
             x = y;
         }
-        let pos = self.ast.pos[x as usize];
+        let pos = self.tree.pos[x as usize];
         match self.node(x).clone() {
             Node::Ident(s) => match self.find(s).place {
                 Place::Global | Place::Dynamic => {
@@ -2365,8 +2394,8 @@ impl Compiler<'_> {
         Ok(())
     }
     fn class(&mut self, n: N, c: &Class, name: Option<Str>, to: R) -> P<()> {
-        let ast = self.ast.clone();
-        let scope = ast.scope_of.get(&n).copied().unwrap_or(self.scope);
+        let (ast, tree) = (self.ast.clone(), self.tree.clone());
+        let scope = tree.scope_of.get(&n).copied().unwrap_or(self.scope);
         let entered = self.enter(scope);
         let ctor = self.temp();
         let proto = self.temp();
@@ -2375,7 +2404,7 @@ impl Compiler<'_> {
             if let Some(p) = c.parent {
                 self.expr(p, Some(ctor))?;
             }
-            if let Some(&s) = c.constructor.and_then(|k| ast.scope_of.get(&k)) {
+            if let Some(&s) = c.constructor.and_then(|k| tree.scope_of.get(&k)) {
                 inner = Some(self.enter(s));
                 scope = s;
             }
@@ -2457,13 +2486,16 @@ impl Compiler<'_> {
                     match mem.value {
                         None => self.emit(Op::Undef { to: v }),
                         Some(f) => {
-                            let body = self.field_body(f);
-                            match self.literal(body) {
+                            let constant = match *self.node(f) {
+                                Node::Function(i) => self.ast.funcs[i as usize].constant,
+                                _ => None,
+                            };
+                            match constant {
                                 Some(x) => self.load(x, v),
                                 None => {
                                     self.expr(f, Some(v))?;
                                     self.emit(Op::SetHome { f: v, home: obj });
-                                    flags = 1 | (self.is_anonymous(body) as i32) << 1;
+                                    flags = 1 | (self.nameless_field(f) as i32) << 1;
                                 }
                             }
                         }
@@ -2535,15 +2567,12 @@ impl Compiler<'_> {
                         n: 0,
                         to: f,
                     });
-                    if mem.kind == MemberKind::Field {
-                        let body = self.field_body(v);
-                        if self.is_anonymous(body) {
-                            self.emit(Op::SetName {
-                                f,
-                                key: k,
-                                prefix: 0,
-                            });
-                        }
+                    if mem.kind == MemberKind::Field && self.nameless_field(v) {
+                        self.emit(Op::SetName {
+                            f,
+                            key: k,
+                            prefix: 0,
+                        });
                     }
                 }
                 None => self.emit(Op::Undef { to: f }),
@@ -2572,10 +2601,11 @@ impl Compiler<'_> {
         self.mov(to, ctor);
         Ok(())
     }
-    fn field_body(&self, f: N) -> N {
+    /// The value of a field is a function or a class without a name, which takes that of the field.
+    fn nameless_field(&self, f: N) -> bool {
         match self.node(f) {
-            Node::Function(i) => self.ast.funcs[*i as usize].body[0],
-            _ => f,
+            Node::Function(i) => self.ast.funcs[*i as usize].anonymous,
+            _ => self.is_anonymous(f),
         }
     }
     fn literal(&self, n: N) -> Option<Value> {
@@ -3023,7 +3053,7 @@ impl Compiler<'_> {
         }
     }
     fn block(&mut self, n: N, body: &[N]) -> P<()> {
-        let Some(&s) = self.ast.clone().scope_of.get(&n) else {
+        let Some(&s) = self.tree.clone().scope_of.get(&n) else {
             return body.iter().try_for_each(|&x| self.stmt(x));
         };
         let m = self.top;
@@ -3039,8 +3069,8 @@ impl Compiler<'_> {
         self.at(n);
         let m = self.top;
         let labels = std::mem::take(&mut self.pending_labels);
-        let ast = self.ast.clone();
-        match &ast.nodes[n as usize] {
+        let tree = self.tree.clone();
+        match &tree.nodes[n as usize] {
             Node::Expr(x) => match self.completion {
                 Some(r) => {
                     self.expr(*x, Some(r))?;
@@ -3052,7 +3082,7 @@ impl Compiler<'_> {
             Node::Var(kind, list) => self.var(*kind, list)?,
             Node::Block(v) => self.block(n, v)?,
             Node::FuncDecl(i) => {
-                if self.ast.hoisted.contains_key(&n)
+                if self.tree.hoisted.contains_key(&n)
                     && let Some(name) = self.ast.funcs[*i as usize].name
                 {
                     self.copy_out(name);
@@ -3088,7 +3118,7 @@ impl Compiler<'_> {
                 let mut all = labels;
                 all.push(*s);
                 if matches!(
-                    ast.nodes[*x as usize],
+                    tree.nodes[*x as usize],
                     Node::For { .. }
                         | Node::ForIn { .. }
                         | Node::ForOf { .. }
@@ -3151,7 +3181,7 @@ impl Compiler<'_> {
                 body,
             } => {
                 self.clear_completion();
-                let scope = ast.scope_of.get(&n).copied();
+                let scope = tree.scope_of.get(&n).copied();
                 let entered = scope.map(|s| self.enter(s));
                 let run = |c: &mut Self| {
                     c.for_loop(
@@ -3249,7 +3279,7 @@ impl Compiler<'_> {
                 self.clear_completion();
                 let x = self.temp();
                 self.expr(*v, Some(x))?;
-                let entered = ast.scope_of.get(&n).map(|&s| self.enter(s));
+                let entered = tree.scope_of.get(&n).map(|&s| self.enter(s));
                 for (_, body) in cases {
                     self.hoist(body)?;
                 }
@@ -3316,7 +3346,7 @@ impl Compiler<'_> {
                 self.at(*o);
                 self.emit(Op::PushWith { obj });
                 let before = self.scope;
-                self.scope = ast.scope_of.get(&n).copied().unwrap_or(before);
+                self.scope = tree.scope_of.get(&n).copied().unwrap_or(before);
                 self.ctl.push(Ctl::Env);
                 self.stmt(*body)?;
                 self.leave((before, true));
@@ -3530,7 +3560,7 @@ impl Compiler<'_> {
     /// Evaluates what a `for` goes over, with the names of its declaration in sight but without value.
     fn for_right(&mut self, n: N, right: N) -> P<R> {
         let r = self.temp();
-        let Some(&s) = self.ast.clone().scope_of.get(&n) else {
+        let Some(&s) = self.tree.clone().scope_of.get(&n) else {
             self.expr(right, Some(r))?;
             return Ok(r);
         };
@@ -3546,12 +3576,12 @@ impl Compiler<'_> {
     }
     /// The body of a `for` over something, with `v` as the value of this turn.
     fn for_turn(&mut self, n: N, left: N, v: R, body: N) -> P<()> {
-        let ast = self.ast.clone();
-        let scope = ast.scope_of.get(&n).copied();
+        let tree = self.tree.clone();
+        let scope = tree.scope_of.get(&n).copied();
         let entered = scope.map(|s| self.enter(s));
         let turn = |c: &mut Self| -> P<()> {
             c.at(left);
-            match &ast.nodes[left as usize] {
+            match &tree.nodes[left as usize] {
                 Node::Var(k, list) => {
                     if let DeclKind::Using | DeclKind::AwaitUsing = k {
                         let list = c.get_name(atom::p_stack, None);
@@ -3722,7 +3752,7 @@ impl Compiler<'_> {
         let h = handler.unwrap_or(0);
         match param {
             Some(p) => {
-                let s = self.ast.scope_of.get(&h).copied().unwrap_or(self.scope);
+                let s = self.tree.scope_of.get(&h).copied().unwrap_or(self.scope);
                 let entered = self.enter(s);
                 self.pattern(p, e, true)?;
                 if let Node::Block(v) = self.node(h).clone() {

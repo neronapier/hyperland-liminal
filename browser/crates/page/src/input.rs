@@ -1042,6 +1042,7 @@ impl Run<'_> {
         match t.as_str() {
             "a" | "area" => self.follow(a, m.mods.ctrl),
             "input" | "button" => match (kind.as_str(), form) {
+                ("file", _) => self.ask_files(a),
                 ("submit" | "image", Some(f)) => self.submit(f, Some(a)),
                 ("reset", Some(f)) if self.fire(Target::Node(f), Event::cancelable("reset")) => {
                     self.w.state.borrow_mut().reset_form(f);
@@ -1598,13 +1599,17 @@ impl Run<'_> {
 }
 
 impl State {
-    /// `overflow: hidden` in the root: a dialog is open, for example.
+    /// `overflow: hidden` in the root: a dialog is open, for example. The one of `<body>` only counts if `<html>` has none.
     pub(crate) fn page_is_locked(&self) -> bool {
-        let hidden = |n: Option<NodeId>| {
-            n.and_then(|n| self.engine.styles().get(n))
-                .is_some_and(|s| matches!(s.layout.overflow_y, Overflow::Hidden | Overflow::Clip))
+        let styles = self.engine.styles();
+        let of = |n: Option<NodeId>| {
+            let l = &styles.get(n?)?.layout;
+            Some((l.overflow_x, l.overflow_y))
         };
-        hidden(self.document_element()) || hidden(self.body())
+        let none = (Overflow::Visible, Overflow::Visible);
+        let own = of(self.document_element()).filter(|o| *o != none);
+        own.or_else(|| of(self.body()))
+            .is_some_and(|o| matches!(o.1, Overflow::Hidden | Overflow::Clip))
     }
 
     pub fn labelled(&self, label: NodeId) -> Option<NodeId> {

@@ -23,6 +23,13 @@ Se parte de lo peor: la página es hostil, controla su servidor y puede llegar a
 - Una dirección `blob:` solo vale en el proceso y el origen que la hicieron. Para guardarla en un archivo viaja su contenido, y la pide el navegador, no la página. No se puede abrir en una pestaña, como tampoco `data:`: enseñaría una página sin decir de quién es.
 - `'strict-dynamic'` deja pasar solo los programas que añade otro ya permitido, no los que vienen escritos en la página.
 
+- Para elegir un archivo, el proceso principal abre el diálogo del sistema: solo si se acaba de tocar la página, una vez por toque, y con el nombre del sitio en el título. La página recibe nombre, tipo, fecha y contenido, nunca la carpeta. Si mientras tanto el documento ha cambiado, no los recibe nadie. Hasta 100 MB por vez, y solo archivos corrientes.
+- Una respuesta que la página lee según llega tiene 1 MB de adelanto como mucho: si la página no lee, el principal deja de leer del servidor. Decir que se ha leído de más no abre más hueco. Hasta 200 a la vez por página y 256 MB sin leer.
+- Un `WebSocket` lo abre el proceso principal con las mismas reglas que una petición: `connect-src`, sin cifrar desde una página cifrada no, red local no, y las cookies y el origen del documento que él conoce, no los que diga la página. La respuesta tiene que ser exacta; no sigue redirecciones ni acepta extensiones. Mensajes de hasta 64 MB, con el mismo adelanto que las respuestas, y 128 MB sin enviar.
+- Una ventana que abre una página («Entrar con…») es otra pestaña con su proceso. Lo que se dicen pasa por el principal, que pone el origen de quien habla y solo lo entrega si el destino tiene el origen pedido. Ninguna ve la dirección de la otra si no son del mismo origen, y la abierta no puede llevar a otro sitio ni cerrar a la de otro origen que la abrió. Se cumple `Cross-Origin-Opener-Policy`. Desde un marco encerrado no se abren. Una página solo cierra lo que abrió una página. Cada mensaje, hasta 16 MB; con 64 MB sin leer, se pierden.
+- `crypto.subtle` solo existe en páginas cifradas o de este equipo. Las cuentas las hace `ring`, dentro del proceso de la página. Una clave no extraíble no se le entrega a la página, pero está en su memoria.
+- Las bases de datos de IndexedDB las lleva el proceso principal, en un hilo por origen, y el origen lo decide él. Un marco de otro sitio tiene las suyas, en memoria, y se van con él. Para el principal, claves y valores son bytes que no interpreta. Hasta 128 MB por origen, 2 GB en disco entre todos y 256 MB en memoria; lo que pasa de ahí da `QuotaExceededError`. Se borran con los datos de navegación.
+
 **En la red**
 
 - Certificados comprobados con las autoridades del sistema. Un certificado que no vale no se puede saltar. HSTS.
@@ -45,16 +52,18 @@ Se parte de lo peor: la página es hostil, controla su servidor y puede llegar a
 - Una página puede gastar procesador, repetir avisos y llenar el historial de su pestaña.
 - `sandbox` en un marco quita origen, guiones y salir de la página; las opciones de ventanas, formularios y avisos se ignoran.
 - `--captura` abre la página sin encierro: solo para páginas propias.
+- Las pestañas abiertas se guardan en el perfil (`sesion.json`) con sus direcciones, títulos, posición y `history.state`, sin nombres ni claves de la dirección. Borrar los datos deja solo lo que se ve en cada una.
 - Lo guardado en el perfil no está cifrado. Lo protege la cuenta del usuario.
 
 ## Código `unsafe`
 
-Los módulos propios lo tienen prohibido por el compilador. Estas dependencias lo usan y tratan datos de la página:
+Los módulos propios lo tienen prohibido por el compilador, menos una función de `crates/shell/src/trim.rs`: llama a `malloc_trim`, de la biblioteca de C, para devolver al sistema la memoria que la página ha soltado. No recibe datos de la página. Estas dependencias lo usan y tratan datos de la página:
 
 | Dependencia | Dónde | Proceso |
 | --- | --- | --- |
-| `ring` | Cifrado | Principal |
-| `zlib-rs`, `brotli-decompressor`, `ruzstd` | Cuerpos comprimidos | Principal |
+| `ring` | Cifrado, `crypto.subtle` | Los dos |
+| `zlib-rs` | Cuerpos comprimidos, `DecompressionStream` | Los dos |
+| `brotli-decompressor`, `ruzstd` | Cuerpos comprimidos | Principal |
 | `memchr`, `idna` | Texto y nombres | Los dos |
 | `zune-jpeg`, `encoding_rs`, `simdutf8` | Imágenes y texto | Página |
 

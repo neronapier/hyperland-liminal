@@ -37,6 +37,13 @@ texts! {
     Unbookmark: "Quitar de marcadores", "Remove bookmark";
     Bookmarks: "Marcadores", "Bookmarks";
     History: "Historial", "History";
+    NotSent: "No se ha enviado nada", "Nothing was sent";
+    PickFile: "Elegir un archivo para {}", "Choose a file for {}";
+    PickFiles: "Elegir archivos para {}", "Choose files for {}";
+    FilesAsked: "Los que pide la página", "Requested by the page";
+    FilesAny: "Todos los archivos", "All files";
+    NoFiles: "No se pudo leer lo que elegiste. Cada vez se pueden enviar hasta 100 MB.", "What you chose could not be read. Up to 100 MB can be sent at a time.";
+    NoPicker: "No se pudo abrir la ventana para elegir archivos.", "The window to choose files could not be opened.";
     Downloads: "Descargas", "Downloads";
     Menu: "Menú", "Menu";
     FindInPage: "Buscar en la página", "Find in page";
