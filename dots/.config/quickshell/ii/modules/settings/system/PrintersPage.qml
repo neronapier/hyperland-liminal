@@ -412,7 +412,7 @@ SettingPage {
             spacing: 12
             SettingField {
                 id: modelField
-                label: Translation.tr("Brand and model, such as HP LaserJet 1020")
+                label: Translation.tr("Brand and model, such as HP LaserJet 1200")
                 enabled: !adder.busy && !seeker.busy && !installer.busy
                 onAccepted: adding.submit()
             }
@@ -447,7 +447,7 @@ SettingPage {
                 }
             }
             PackageProgress {
-                Layout.leftMargin: -46
+                indent: 0
                 job: installer
             }
         }

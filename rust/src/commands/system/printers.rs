@@ -393,7 +393,8 @@ fn add(a: Args) -> Res<i32> {
         // It may have been left half done.
         let _ = tool("lpadmin", &["-x", &id]);
     }
-    last?;
+    // Asking again for what has just been given would go round in circles.
+    last.map_err(|e| if driver.is_some() && e == DRIVER { "ese controlador no existe".into() } else { e })?;
     if taken.is_empty() {
         tool("lpadmin", &["-d", &id])?;
     }
@@ -413,7 +414,7 @@ const DRIVERS: [&str; 5] = ["gutenprint", "foomatic-db", "foomatic-db-nonfree", 
 fn drivers(model: &str) -> Res<Value> {
     let model = model.split_whitespace().collect::<Vec<_>>().join(" ");
     if model.is_empty() || model.len() > 200 || model.starts_with('-') || model.contains(char::is_control) {
-        return Err("escribe la marca y el modelo, como «HP LaserJet 1020»".into());
+        return Err("escribe la marca y el modelo, como «HP LaserJet 1200»".into());
     }
     let hp = ["hp ", "hewlett"].iter().any(|b| model.to_lowercase().starts_with(b));
     let there = cards::installed(Path::new("/"));
@@ -429,7 +430,7 @@ fn drivers(model: &str) -> Res<Value> {
 }
 
 /// Of `identifier name` lines, those of this model: CUPS also gives the ones that look like it, and a similar number is another
-/// printer. First the ones that their authors recommend.
+/// printer. First the ones that their authors recommend, then those of HP for its own and those of Gutenprint.
 fn fitting(list: &str, model: &str) -> Vec<(String, String)> {
     let words = |s: &str| {
         let s = s.to_lowercase().replace("hewlett-packard", "hp");
@@ -440,11 +441,18 @@ fn fitting(list: &str, model: &str) -> Vec<(String, String)> {
     let mut found: Vec<(String, String)> = vec![];
     for (id, name) in list.lines().filter_map(|l| l.split_once(' ')) {
         let has = words(name);
-        if id != "everywhere" && wanted.iter().all(|w| has.contains(w)) && !found.iter().any(|f| f.1 == name) {
+        // Those of HP that need its closed part are accepted and then print nothing.
+        let whole = !name.contains("proprietary plugin");
+        if id != "everywhere" && whole && wanted.iter().all(|w| has.contains(w)) && !found.iter().any(|f| f.1 == name) {
             found.push((id.to_owned(), name.to_owned()));
         }
     }
-    found.sort_by_key(|f| (!f.1.contains("recommended"), f.1.len()));
+    found.sort_by_key(|(id, name)| match () {
+        () if name.contains("recommended") => 0,
+        () if id.contains("hpcups.drv") || id.contains("/HP/") => 1,
+        () if id.starts_with("gutenprint") => 2,
+        () => 3,
+    });
     found.truncate(6);
     found
 }
@@ -592,6 +600,9 @@ mod tests {
         let found = fitting(list, "HP LaserJet 1200");
         assert_eq!(found.len(), 3);
         assert!(found[0].0.ends_with("Postscript.ppd"));
+        assert!(found[1].0.starts_with("gutenprint"));
+        let closed = "drv:///hp/hpcups.drv/hp-laserjet_1020.ppd HP LaserJet 1020, hpcups 3.26.10, requires proprietary plugin";
+        assert!(fitting(closed, "HP LaserJet 1020").is_empty());
         assert_eq!(fitting(list, "Hewlett-Packard HP LaserJet 1020").len(), 1);
         assert!(fitting(list, "HP LaserJet 102").is_empty());
     }

@@ -287,5 +287,5 @@ el tiempo va de 5 minutos a 24 horas = the time goes from 5 minutes to 24 hours
 activa antes la hibernación = turn hibernation on first
 este equipo no tiene una tarjeta NVIDIA aparte, o le falta su controlador = this computer has no separate NVIDIA card, or its driver is missing
 ese controlador no existe = that driver does not exist
-escribe la marca y el modelo, como «HP LaserJet 1020» = write the brand and the model, such as “HP LaserJet 1020”
+escribe la marca y el modelo, como «HP LaserJet 1200» = write the brand and the model, such as “HP LaserJet 1200”
 %1: %2 = %1: %2
