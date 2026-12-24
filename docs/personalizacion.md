@@ -39,6 +39,19 @@ Con `language.ui` en `auto`, la interfaz busca una traducción con el nombre exa
 "language": { "ui": "es_MX" }
 ```
 
+Hay catorce idiomas. El español y el inglés son los de origen, y se escriben junto con la interfaz. Alemán, chino simplificado, francés, hebreo, indonesio, italiano, japonés, portugués de Brasil, ruso, turco, ucraniano y vietnamita están completos, pero son una traducción automática que no ha revisado ningún hablante nativo: puede haber frases raras. El portugués de Portugal usa el de Brasil, y el chino tradicional, el simplificado.
+
+En esos doce idiomas sigue en inglés:
+
+- el menú de arranque y las imágenes del instalador;
+- los errores poco frecuentes (los habituales están traducidos);
+- los permisos de administrador;
+- la descripción de los programas propios en otros menús (el nombre sí está traducido);
+- la búsqueda de emojis y los nombres de las ciudades;
+- los mensajes de `liminal` en la terminal que no son errores.
+
+Para corregir o añadir textos, mira `dots/.config/quickshell/ii/translations/tools/README.md`.
+
 ## Fondo y colores
 
 `Ctrl+Super+T` abre el selector de fondos. Los colores se generan a partir de la imagen y se aplican a la interfaz, el terminal y las aplicaciones Qt; cada destino se puede desactivar en `appearance.wallpaperTheming`.

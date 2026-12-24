@@ -38,8 +38,11 @@ Singleton {
         const name = Qt.locale().name;
         return root.variantOf(name) ?? name;
     }
-    /** Spanish and English are written by hand; the rest is automatic and no native speaker has gone over it. */
+    /** Spanish and English come with the interface; the rest is automatic and no native speaker has gone over it. */
     readonly property bool automatic: !["es", "en"].includes(root.languageCode.split("_")[0]) && Object.keys(root.translations).length > 0
+
+    /** Hebrew. The windows of the programs are mirrored with it; the panels are not. */
+    readonly property bool rightToLeft: Qt.locale(root.languageCode).textDirection === Qt.RightToLeft
 
     /** The texts that serve a locale: its own, else another variant of the same language (es_ES, es_PE... -> es_MX). */
     function variantOf(name) {
