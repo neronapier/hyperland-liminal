@@ -99,6 +99,7 @@ impl Engine {
                 stack_limit: config.stack_limit,
                 stack_base: stack_here(),
                 thrown: None,
+                regexps: Default::default(),
                 syntax_at: None,
                 joining: vec![],
                 sources: 0,

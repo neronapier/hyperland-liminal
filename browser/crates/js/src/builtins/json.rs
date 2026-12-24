@@ -1,7 +1,7 @@
 //! `JSON`.
 use super::base::is_array;
 use super::*;
-use crate::text::{Text, push_code_point};
+use crate::text::{Builder, Text, push_code_point};
 
 impl Cx {
     pub(crate) fn init_json(&mut self) {
@@ -415,9 +415,7 @@ fn raw(cx: &mut Cx, a: &Args) -> JsResult {
 }
 
 struct Writer {
-    out: Vec<u8>,
-    /// From the first character that does not fit in a byte.
-    wide: Option<Vec<u16>>,
+    out: Builder,
     gap: Text,
     replacer: Value,
     only: Option<Vec<PropKey>>,
@@ -425,29 +423,7 @@ struct Writer {
 }
 impl Writer {
     fn ascii(&mut self, s: &[u8]) {
-        match &mut self.wide {
-            Some(w) => w.extend(s.iter().map(|&c| c as u16)),
-            None => self.out.extend_from_slice(s),
-        }
-    }
-    fn unit(&mut self, c: u16) {
-        if c > 255 && self.wide.is_none() {
-            self.wide = Some(self.out.iter().map(|&c| c as u16).collect());
-            self.out = vec![];
-        }
-        match &mut self.wide {
-            Some(w) => w.push(c),
-            None => self.out.push(c as u8),
-        }
-    }
-    fn text(&mut self, t: &Text) {
-        match t {
-            Text::L(s) => self.ascii(s),
-            Text::U(s) => s.iter().for_each(|&c| self.unit(c)),
-        }
-    }
-    fn len(&self) -> usize {
-        self.wide.as_ref().map_or(self.out.len(), Vec::len)
+        self.out.ascii(s);
     }
     fn quote(&mut self, t: &Text) {
         self.ascii(b"\"");
@@ -478,14 +454,14 @@ impl Writer {
                         i > 0 && matches!(t.get(i - 1), Some(0xD800..=0xDBFF))
                     };
                     if pair {
-                        self.unit(c);
+                        self.out.unit(c);
                     } else {
                         self.ascii(format!("\\u{c:04x}").as_bytes());
                     }
                     continue;
                 }
                 _ => {
-                    self.unit(c);
+                    self.out.unit(c);
                     continue;
                 }
             };
@@ -500,12 +476,12 @@ impl Writer {
         self.ascii(b"\n");
         let gap = self.gap.clone();
         for _ in 0..self.stack.len() {
-            self.text(&gap);
+            self.out.text(&gap);
         }
     }
     /// False if the value has no JSON.
     fn value(&mut self, cx: &mut Cx, holder: Option<Object>, key: PropKey, mut v: Value) -> JsResult<bool> {
-        if self.len() > MAX_STRING {
+        if self.out.len() > cx.max_string() {
             return Err(cx.range_error("Invalid string length"));
         }
         cx.poll()?;
@@ -542,7 +518,7 @@ impl Writer {
             Kind::RawJson => {
                 let t = cx.get_v(v, PropKey::Str(atom::raw_json))?;
                 let t = cx.to_text(t)?;
-                self.text(&t);
+                self.out.text(&t);
                 return Ok(true);
             }
             _ => {}
@@ -627,7 +603,7 @@ impl Writer {
                 let v = cx.get(o, k)?;
                 cx.root(v);
                 // If it turns out to have no value, what was written goes away.
-                let mark = self.len();
+                let mark = self.out.len();
                 if any {
                     self.ascii(b",");
                 }
@@ -641,10 +617,7 @@ impl Writer {
                 if self.value(cx, Some(o), k, v)? {
                     any = true;
                 } else {
-                    match &mut self.wide {
-                        Some(w) => w.truncate(mark),
-                        None => self.out.truncate(mark),
-                    }
+                    self.out.truncate(mark);
                 }
                 cx.tmp.truncate(n);
             }
@@ -657,7 +630,7 @@ impl Writer {
         Ok(())
     }
     fn new() -> Writer {
-        Writer { out: vec![], wide: None, gap: "".into(), replacer: Value::UNDEFINED, only: None, stack: vec![] }
+        Writer { out: Builder::default(), gap: "".into(), replacer: Value::UNDEFINED, only: None, stack: vec![] }
     }
 }
 fn write_json(cx: &mut Cx, v: Value, replacer: Value, space: Value) -> JsResult {
@@ -704,11 +677,8 @@ fn write_json(cx: &mut Cx, v: Value, replacer: Value, space: Value) -> JsResult 
     if !w.value(cx, None, PropKey::Str(atom::empty), v)? {
         return Ok(Value::UNDEFINED);
     }
-    let t = match w.wide {
-        Some(w) => Text::from_units(&w),
-        None => Text::L(w.out.into()),
-    };
-    if t.len() > MAX_STRING {
+    let t = w.out.finish();
+    if t.len() > cx.max_string() {
         return Err(cx.range_error("Invalid string length"));
     }
     Ok(cx.text_value(t))

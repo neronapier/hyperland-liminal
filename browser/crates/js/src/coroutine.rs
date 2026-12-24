@@ -645,7 +645,7 @@ impl Cx {
     /// A string from pieces, without going through each concatenation.
     pub(crate) fn join_texts(&mut self, parts: &[Text], sep: &Text) -> JsResult {
         let len: usize = parts.iter().map(Text::len).sum::<usize>() + sep.len() * parts.len().saturating_sub(1);
-        if len > MAX_STRING {
+        if len > self.max_string() {
             return Err(self.range_error("Invalid string length"));
         }
         self.reserve(len)?;

@@ -5,7 +5,7 @@
 //! new objects and the results of `Cx::get` and `Cx::call` are, until the native function returns.
 use crate::atoms::{atom, sym};
 use crate::kinds::Kind;
-use crate::text::Text;
+use crate::text::{Builder, Text};
 use crate::value::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
@@ -138,6 +138,8 @@ pub enum StrData {
 pub struct StrCell {
     pub data: StrData,
     pub len: u32,
+    /// Some unit does not fit in a byte.
+    pub wide: bool,
     /// The interned string with the same text, once somebody has needed it.
     pub atom: Option<Str>,
 }
@@ -146,6 +148,7 @@ impl Cell for StrCell {
         StrCell {
             data: StrData::Vacant,
             len: 0,
+            wide: false,
             atom: None,
         }
     }
@@ -474,6 +477,7 @@ impl Heap {
         let len = t.len() as u32;
         self.bytes += 48 + len as usize;
         self.strs.alloc(StrCell {
+            wide: matches!(t, Text::U(_)),
             data: StrData::Flat(t),
             len,
             atom: None,
@@ -508,6 +512,7 @@ impl Heap {
         self.strs.alloc(StrCell {
             data: StrData::Rope(a, b),
             len: la + lb,
+            wide: self.strs[a].wide || self.strs[b].wide,
             atom: None,
         })
     }
@@ -527,40 +532,19 @@ impl Heap {
             _ => unreachable!("the empty string is made with the heap"),
         }
     }
+    /// Straight to its place: a rope that shares pieces has many more leaves than nodes.
     fn flatten(&mut self, s: Str) {
-        let mut wide = false;
-        let mut leaves = vec![];
+        let mut out = Builder::with_capacity(self.strs[s].len as usize, self.strs[s].wide);
         let mut todo = vec![s];
         while let Some(x) = todo.pop() {
             match &self.strs[x].data {
                 StrData::Rope(a, b) => todo.extend([*b, *a]),
-                StrData::Flat(t) => {
-                    wide |= matches!(t, Text::U(_));
-                    leaves.push(t.clone());
-                }
+                StrData::Flat(t) => out.text(t),
                 StrData::Vacant => {}
             }
         }
-        let len = self.strs[s].len as usize;
-        let t = if wide {
-            let mut v: Vec<u16> = Vec::with_capacity(len);
-            for l in &leaves {
-                match l {
-                    Text::L(x) => v.extend(x.iter().map(|&c| c as u16)),
-                    Text::U(x) => v.extend_from_slice(x),
-                }
-            }
-            Text::U(v.into())
-        } else {
-            let mut v: Vec<u8> = Vec::with_capacity(len);
-            for l in &leaves {
-                if let Text::L(x) = l {
-                    v.extend_from_slice(x);
-                }
-            }
-            Text::L(v.into())
-        };
-        self.bytes += len;
+        let t = out.finish();
+        self.bytes += t.len();
         self.strs[s].data = StrData::Flat(t);
     }
     pub fn intern(&mut self, s: &str) -> Str {

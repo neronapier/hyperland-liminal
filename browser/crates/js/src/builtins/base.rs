@@ -158,8 +158,8 @@ impl Cx {
                     let s = this_symbol(cx, a)?;
                     let d = cx.heap.syms[s].desc.unwrap_or(atom::empty);
                     let (l, r) = (cx.string("Symbol("), Heap::char_str(b')'));
-                    let s = cx.heap.concat(l, d);
-                    Ok(cx.heap.concat(s, r).into())
+                    let s = cx.concat(l, d)?;
+                    Ok(cx.concat(s, r)?.into())
                 }),
                 ("valueOf", 0, |cx, a| this_symbol(cx, a).map(Into::into)),
             ],
@@ -538,8 +538,8 @@ fn object_to_string(cx: &mut Cx, a: &Args) -> JsResult {
         None => cx.string(base),
     };
     let (l, r) = (cx.string("[object "), Heap::char_str(b']'));
-    let s = cx.heap.concat(l, t);
-    Ok(cx.heap.concat(s, r).into())
+    let s = cx.concat(l, t)?;
+    Ok(cx.concat(s, r)?.into())
 }
 /// IsArray: sees through proxies.
 pub(crate) fn is_array(cx: &mut Cx, v: Value) -> JsResult<bool> {
@@ -604,7 +604,7 @@ fn bind(cx: &mut Cx, a: &Args) -> JsResult {
     cx.add_prop(f, PropKey::Str(atom::length), Value::number(len), C);
     let name = cx.get(target, PropKey::Str(atom::name))?.as_string().unwrap_or(atom::empty);
     let p = cx.string("bound ");
-    let name = cx.heap.concat(p, name);
+    let name = cx.concat(p, name)?;
     cx.add_prop(f, PropKey::Str(atom::name), name.into(), C);
     Ok(f.into())
 }

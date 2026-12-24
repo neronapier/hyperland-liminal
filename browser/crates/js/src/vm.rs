@@ -1720,10 +1720,7 @@ impl Cx {
             }
             (self.to_string(a)?, self.to_string(b)?)
         };
-        if self.heap.strs[x].len as usize + self.heap.strs[y].len as usize > MAX_STRING {
-            return Err(self.range_error("Invalid string length"));
-        }
-        Ok(self.heap.concat(x, y).into())
+        Ok(self.concat(x, y)?.into())
     }
     #[cold]
     fn arith_slow(&mut self, op: Op, a: Value, b: Value) -> JsResult {
@@ -2063,7 +2060,7 @@ impl Cx {
         };
         if prefix > 0 {
             let p = self.string(if prefix == 1 { "get " } else { "set " });
-            n = self.heap.concat(p, n);
+            n = self.concat(p, n)?;
         }
         // A class with a static `name` keeps it.
         if let Some((l, a)) = self.find(o, PropKey::Str(atom::name)) {

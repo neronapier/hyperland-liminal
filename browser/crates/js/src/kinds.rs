@@ -340,7 +340,6 @@ impl Kind {
             Kind::Error(s) => s.0.iter().for_each(|f| t.code(&f.0)),
             Kind::RegExp(r) => {
                 t.values(&[r.source.into(), r.flags.into()]);
-                r.program.names().iter().for_each(|n| t.value(n.0.into()));
             }
             Kind::Map(m) | Kind::Set(m) => {
                 for (k, v) in &m.entries {

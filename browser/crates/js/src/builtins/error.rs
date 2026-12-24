@@ -93,8 +93,8 @@ fn to_string(cx: &mut Cx, a: &Args) -> JsResult {
         return Ok(name.into());
     }
     let sep = cx.string(": ");
-    let s = cx.heap.concat(name, sep);
-    Ok(cx.heap.concat(s, msg).into())
+    let s = cx.concat(name, sep)?;
+    Ok(cx.concat(s, msg)?.into())
 }
 fn get_stack(cx: &mut Cx, a: &Args) -> JsResult {
     let Some(o) = a.this.as_object() else { return Err(cx.wrong_this(a, "Error")) };

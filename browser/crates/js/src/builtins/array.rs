@@ -873,7 +873,7 @@ fn join(cx: &mut Cx, o: Object, n: u64, sep: Text, locale: bool) -> JsResult {
     if cx.joining.contains(&o) {
         return Ok(atom::empty.into());
     }
-    if sep.len() as u64 * n.saturating_sub(1) > MAX_STRING as u64 {
+    if sep.len() as u64 * n.saturating_sub(1) > cx.max_string() as u64 {
         return Err(cx.range_error("Invalid string length"));
     }
     cx.check_stack()?;
@@ -896,7 +896,7 @@ fn join_inner(cx: &mut Cx, o: Object, n: u64, sep: Text, locale: bool) -> JsResu
         let t = if v.is_nullish() { "".into() } else { cx.to_text(v)? };
         cx.tmp.truncate(top);
         size += t.len();
-        if size > MAX_STRING {
+        if size > cx.max_string() {
             return Err(cx.range_error("Invalid string length"));
         }
         parts.push(t);

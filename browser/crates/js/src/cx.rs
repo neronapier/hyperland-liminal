@@ -38,7 +38,7 @@ intrinsics! {
     Object, Function, Array, Promise, RegExp, Map, Set, Buffer, SharedBuffer, Typed, Symbol, Iterator,
     I8, U8, U8C, I16, U16, I32, U32, F16, F32, F64, I64, U64,
     ThrowTypeError, ArrayValues, ArrayIteratorNext, MapIteratorNext, SetIteratorNext, GeneratorNext, PromiseThen,
-    PromiseResolve, Eval, ObjectToString, ArrayToString, RegExpExec, MapSet, SetAdd, StringIteratorNext,
+    PromiseResolve, Eval, ObjectToString, ArrayToString, RegExpExec, MapSet, SetAdd, StringIteratorNext, RegExpSnapshot,
     MapEntries, SetValues, StringIterator,
 }
 
@@ -168,6 +168,8 @@ pub struct Cx {
     pub(crate) syntax_at: Option<(Value, String, u32, u32)>,
     /// The arrays whose text is being made, to notice those that contain themselves.
     pub(crate) joining: Vec<Object>,
+    /// The last expressions compiled, by the hash of their text.
+    pub(crate) regexps: FxMap<u64, (Text, Text, Rc<crate::regexp::Program>)>,
     pub(crate) sources: u32,
     pub(crate) gc_epoch: u32,
     pub(crate) async_order: u64,
@@ -233,6 +235,18 @@ impl Cx {
     }
     pub fn string_from_units(&mut self, u: &[u16]) -> Str {
         self.heap.text_str(Text::from_units(u))
+    }
+    /// How long a string may be. The bytes of one in UTF-16 are half of the limit of memory at most.
+    #[inline]
+    pub(crate) fn max_string(&self) -> usize {
+        MAX_STRING.min(self.memory_limit / 4)
+    }
+    #[inline]
+    pub(crate) fn concat(&mut self, a: Str, b: Str) -> JsResult<Str> {
+        if self.heap.strs[a].len as usize + self.heap.strs[b].len as usize > self.max_string() {
+            return Err(self.range_error("Invalid string length"));
+        }
+        Ok(self.heap.concat(a, b))
     }
     pub(crate) fn text_value(&mut self, t: Text) -> Value {
         self.heap.text_str(t).into()
