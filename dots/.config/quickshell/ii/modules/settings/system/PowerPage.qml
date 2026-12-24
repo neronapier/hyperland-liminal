@@ -99,6 +99,21 @@ SettingPage {
     }
 
     SettingGroup {
+        section: "limit"
+        visible: !!root.info.limit
+        title: Translation.tr("Care of the battery")
+        SettingSwitch {
+            icon: "battery_profile"
+            title: Translation.tr("Limit the charge")
+            subtitle: root.info.limit?.end ? Translation.tr("It stops charging at %1 %, so that the battery lasts more years. Best if it is almost always plugged in.").arg(root.info.limit.end)
+                : Translation.tr("It stops charging before it is full, so that the battery lasts more years. Best if it is almost always plugged in.")
+            checked: root.info.limit?.on ?? false
+            busy: change.busy
+            onChanged: on => change.ask(["liminal", "system", "power", "limit", on ? "on" : "off"])
+        }
+    }
+
+    SettingGroup {
         section: "mode"
         title: Translation.tr("Power mode")
         component Mode: SettingRadio {

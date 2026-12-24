@@ -25,7 +25,7 @@ SettingPage {
     readonly property int onCount: root.draft.filter(d => d.on).length
 
     function values(list: var): var {
-        return list.map(d => ({ name: d.name, on: d.on, mode: d.mode, x: d.x, y: d.y, scale: d.scale, transform: d.transform, vrr: d.vrr }));
+        return list.map(d => ({ name: d.name, on: d.on, mode: d.mode, x: d.x, y: d.y, scale: d.scale, transform: d.transform, vrr: d.vrr, hdr: d.hdr }));
     }
     function load(result: var) {
         root.draft = result.displays;
@@ -281,6 +281,15 @@ SettingPage {
             checked: root.screen?.vrr ?? false
             onChanged: on => root.set({ vrr: on })
         }
+        SettingSwitch {
+            visible: root.screen?.hdrCapable ?? false
+            icon: "hdr_on"
+            title: "HDR"
+            subtitle: Translation.tr("More brightness and more colors in the games and videos made for it")
+            enabled: root.screen?.on ?? false
+            checked: root.screen?.hdr ?? false
+            onChanged: on => root.set({ hdr: on })
+        }
         SettingRow {
             visible: root.changed
             title: Translation.tr("The changes have not been applied yet")
@@ -295,6 +304,44 @@ SettingPage {
                 onClicked: change.ask(["liminal", "system", "displays", "try"], JSON.stringify(root.values(root.draft)), result => confirm.start(result.seconds))
             }
         }
+    }
+
+    SettingGroup {
+        id: turning
+        section: "turn"
+        readonly property bool ready: status.result?.follower ?? false
+        visible: (status.result?.sensor ?? false) && root.draft.some(d => d.builtin)
+        title: Translation.tr("Automatic rotation")
+        PackageJob {
+            id: job
+            onDone: {
+                followNow.running = true;
+                status.ask(["liminal", "system", "displays"]);
+            }
+        }
+        Process {
+            id: followNow
+            command: ["qs", "-p", Quickshell.shellPath("shell.qml"), "ipc", "call", "autoRotation", "start"]
+        }
+        SettingSwitch {
+            icon: "screen_rotation_alt"
+            title: Translation.tr("Turn the screen by itself")
+            subtitle: turning.ready ? Translation.tr("As you hold the computer") : Translation.tr("A small program has to be installed to read the sensor")
+            enabled: turning.ready
+            checked: turning.ready && Config.options.screen.autoRotate
+            onChanged: on => Config.options.screen.autoRotate = on
+        }
+        SettingRow {
+            visible: !turning.ready
+            icon: "download"
+            title: Translation.tr("Program to read the sensor")
+            SettingButton {
+                enabled: !job.busy
+                buttonText: Translation.tr("Install")
+                onClicked: job.install(["iio-sensor-proxy"], false)
+            }
+        }
+        PackageProgress { job: job }
     }
 
     SettingGroup {

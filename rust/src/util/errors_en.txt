@@ -245,4 +245,6 @@ no se han podido dar direcciones a los demás aparatos = the other devices could
 la tarjeta Wi-Fi no ha podido crear la red = the Wi-Fi card could not create the network
 la batería de este equipo no admite un límite de carga = the battery of this computer does not support a charge limit
 la batería no ha aceptado el cambio = the battery did not accept the change
+no se puede seguir al sensor: %1 = the sensor could not be followed: %1
+el sensor ha dejado de responder = the sensor stopped responding
 %1: %2 = %1: %2
