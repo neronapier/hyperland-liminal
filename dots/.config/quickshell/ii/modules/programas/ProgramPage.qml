@@ -253,7 +253,7 @@ StyledFlickable {
                     id: place
                     required property var modelData
                     readonly property bool chosen: place.modelData.flathub === root.flathub
-                    readonly property bool there: (place.chosen ? root.info : root.info.other).installed.length > 0
+                    readonly property bool there: ((place.chosen ? root.info : root.info.other)?.installed ?? "").length > 0
                     clickable: !place.chosen
                     arrowSpace: false
                     icon: place.chosen ? "radio_button_checked" : "radio_button_unchecked"
