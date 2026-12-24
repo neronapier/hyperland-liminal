@@ -1,0 +1,10 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Cursor</title>
+<style>a{position:fixed;inset:0;background:#cde}</style>
+<a href="basica.html">Un enlace que ocupa todo</a>
+<script>
+// It is taken away and put back while the mouse is still.
+const a = document.querySelector('a');
+a.addEventListener('mouseenter', () => {
+  setTimeout(() => { a.style.display = 'none'; setTimeout(() => { a.style.display = ''; }, 800); }, 300);
+}, { once: true });
+</script>
