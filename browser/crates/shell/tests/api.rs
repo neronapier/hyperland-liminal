@@ -189,6 +189,11 @@ fn fields() {
     run("api/campos.html");
 }
 #[test]
+fn table_headers_that_stay() {
+    run("api/cabeceras.html");
+}
+
+#[test]
 fn rich_text() {
     run("api/escribir.html");
 }

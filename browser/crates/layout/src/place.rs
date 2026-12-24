@@ -434,7 +434,16 @@ impl Scene {
             .flatten();
         // The joined lines of a table are seen over its cells, also over those that are layers.
         let part = |l: &&Layer| {
-            l.item > parent && matches!(e.get(l.of).kind, Kind::Cell | Kind::Row | Kind::RowGroup)
+            // Not over a header that stays: the lines go on moving below it.
+            let (mut up, mut some, mut stays) = (Some(l.of), false, false);
+            while let Some(b) = up.map(|b| e.get(b))
+                && matches!(b.kind, Kind::Cell | Kind::Row | Kind::RowGroup)
+            {
+                some = true;
+                stays |= b.style.layout.position == Position::Sticky;
+                up = b.parent;
+            }
+            l.item > parent && some && !stays
         };
         let under = matches!(f.body, Body::Collapsed(_))
             .then(|| self.layers.iter().rev().find(part).map(|l| l.of))
@@ -768,8 +777,16 @@ impl Scene {
             None => Rect::new(0.0, 0.0, viewport.width, viewport.height),
         };
         let here = it.rect.moved(base.x, base.y);
-        // It does not leave the box that contains it.
-        let up = &self.items[it.parent as usize];
+        // It does not leave the box that contains it: for the cells and rows, the table and not their row.
+        let mut up = &self.items[it.parent as usize];
+        if matches!(
+            tree.get(it.id).kind,
+            Kind::Cell | Kind::Row | Kind::RowGroup
+        ) {
+            while matches!(tree.get(up.id).kind, Kind::Row | Kind::RowGroup) {
+                up = &self.items[up.parent as usize];
+            }
+        }
         let room = shrunk(shrunk(up.rect, &up.border), &up.padding).moved(base.x, base.y);
         let l = &s.layout;
         let m = &l.margin;
