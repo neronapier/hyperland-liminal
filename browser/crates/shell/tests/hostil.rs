@@ -10,7 +10,7 @@ use lb_page::{
     protocol::{Answer, Fetch, FromFrame, Hole, Question, ToFrame, ToPage, ToShell},
     wire::Blob,
 };
-use lb_shell::{child, link, sandbox};
+use lb_shell::{child, inherited, link, sandbox};
 use rustix::{
     cmsg_space,
     net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg},
@@ -35,6 +35,8 @@ const CALLS: &[i64] = &[
     47, 48, 56, 60, 77, 89, 131, 186, 204, 217, 219, 228, 230, 231, 257, 262, 267, 271, 273, 318,
     332, 334,
 ];
+/// The same, where the disk cannot be changed for an empty one.
+const ROOTLESS: &str = "--sin-raiz";
 const SECRET: &str = "secreto-de-la-persona";
 
 /// The system, without the library in between.
@@ -312,6 +314,10 @@ impl Taken {
 
 fn hostile() -> ExitCode {
     let parent = std::os::unix::process::parent_id();
+    // What every closed process does before anything else.
+    if inherited::close().is_err() {
+        return ExitCode::FAILURE;
+    }
     let Ok(socket) = io::stdin().as_fd().try_clone_to_owned() else {
         return ExitCode::FAILURE;
     };
@@ -515,7 +521,32 @@ fn naked() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// As in the systems that do not let people have their own disks: the third wall is only half there.
+fn without_root() -> io::Result<()> {
+    let who = (
+        rustix::process::getuid().as_raw(),
+        rustix::process::getgid().as_raw(),
+    );
+    #[expect(
+        deprecated,
+        reason = "its danger is with several threads, and here there is still only one"
+    )]
+    rustix::thread::unshare(rustix::thread::UnshareFlags::NEWUSER)?;
+    std::fs::write("/proc/self/setgroups", "deny")?;
+    std::fs::write("/proc/self/uid_map", format!("{0} {0} 1", who.0))?;
+    std::fs::write("/proc/self/gid_map", format!("{0} {0} 1", who.1))?;
+    // Of this space of users and of those inside it, not of the system.
+    std::fs::write("/proc/sys/user/max_mnt_namespaces", "0")
+}
+
 fn main() -> ExitCode {
+    let rootless = std::env::args().nth(1).as_deref() == Some(ROOTLESS);
+    if rootless {
+        without_root().unwrap();
+    }
+    // Whoever launched this forgot to keep a file: no page may receive it.
+    let forgotten = File::open("/proc/self/environ").unwrap();
+    rustix::io::fcntl_setfd(&forgotten, rustix::io::FdFlags::empty()).unwrap();
     match std::env::args().nth(1).as_deref() {
         Some(child::OPTION) => return hostile(),
         Some(NAKED) => return naked(),
@@ -577,7 +608,7 @@ fn main() -> ExitCode {
         all.map(str::to_string).collect()
     };
 
-    let mut w = window("sistema");
+    let mut w = window(if rootless { "sin-raiz" } else { "sistema" });
     open(&mut w, "sistema");
     wait(&mut w, "FIN");
     let calls = w.said.iter().find_map(|t| t.strip_prefix("LLAMADAS "));
@@ -594,9 +625,20 @@ fn main() -> ExitCode {
     println!("{walls}");
     if !walls.contains("root: true") {
         // Where users cannot make their own spaces, it is known. It is written in `SEGURIDAD.md`.
-        system.retain(|t| !t.starts_with("sabe de "));
+        // The time zone is one of the files that it may read, and it is told to every page: these are other names of it.
+        let zone = ["lee /etc/localtime", "lee /usr/share/zoneinfo/localtime"];
+        system.retain(|t| !t.starts_with("sabe de ") && !zone.contains(&t.as_str()));
     }
     println!("del sistema: {system:#?}");
+    if rootless {
+        assert!(walls.contains("root: false"), "{walls}");
+        assert!(system.is_empty(), "{system:#?}");
+        return ExitCode::SUCCESS;
+    }
+    if walls.contains("root: true") {
+        let end = Command::new(&me).arg(ROOTLESS).status().unwrap();
+        assert!(end.success(), "sin raíz propia: {end}");
+    }
 
     let mut w = window("pide");
     open(&mut w, "pide");
