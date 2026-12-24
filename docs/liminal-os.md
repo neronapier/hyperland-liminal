@@ -9,7 +9,7 @@ Todavía no hay una imagen publicada. Cuando la haya estará en la [web](https:/
 - Un equipo de 64 bits que arranque en **UEFI**. En modo BIOS el USB arranca, pero no se puede instalar.
 - 4 GiB de memoria y un disco con al menos 20 GiB libres; mejor 40 o más.
 - Una memoria USB de 4 GiB. Se borra entera.
-- **Secure Boot desactivado** en la placa para instalar, porque la imagen no lleva la firma que pide la placa. Una vez instalado se puede [activar](#arranque-seguro).
+- **Secure Boot desactivado o en «Setup Mode»** para arrancar el USB, porque la imagen no lleva la firma que pide la placa. En «Setup Mode», el instalador lo deja [preparado](#arranque-seguro); si no, se puede activar después.
 
 ## Preparar el USB
 
@@ -85,7 +85,21 @@ No hace falta tocar el gestor de arranque: systemd anota en una variable de UEFI
 
 ## Arranque seguro
 
-Con Secure Boot, la placa solo arranca lo que está firmado. En **Configuración › Firmware › Arranque seguro** se activa con claves propias de tu equipo, paso a paso:
+Con Secure Boot, la placa solo arranca lo que está firmado. Liminal OS usa claves propias de tu equipo, que se crean en su disco y no salen de él. No depende de la firma de Microsoft.
+
+### Al instalar
+
+1. En los ajustes de la placa, elige «Setup Mode», «Clear Secure Boot keys» o «Delete all keys», y guarda. Haz antes una foto de esa pantalla. Así la placa arranca el USB y acepta claves nuevas.
+2. Arranca el USB. En el paso **Arranque** del instalador, marca «Activar el arranque seguro con claves de este equipo». La opción solo sale si la placa está esperando claves.
+3. Al terminar, reinicia y quita el USB. La mayoría de las placas activan Secure Boot solas; si la tuya no, actívalo en sus ajustes. **Configuración › Firmware** dice cómo está.
+
+El sistema se instala entero antes de firmar, y las claves se guardan en la placa lo último, cuando ya está todo firmado y comprobado. Si algo falla o se va la luz en ese punto, el equipo arranca igual con Secure Boot desactivado y se termina en Configuración. En «Setup Mode» la placa arranca cualquier cosa: no dejes el equipo así.
+
+Con el disco cifrado, las claves quedan dentro del cifrado; el instalador no deja ponerlas en una partición `/var` sin cifrar. Si otro sistema sigue en el equipo, solo arrancará si lo firma Microsoft, como Windows y las distribuciones con `shim`. BitLocker puede pedir su clave de recuperación.
+
+### Después de instalar
+
+En **Configuración › Firmware › Arranque seguro**, paso a paso:
 
 1. **Crear las claves y firmar el arranque.** Instala `sbctl` si falta. El equipo sigue arrancando igual con Secure Boot desactivado.
 2. **Dejar que la placa acepte claves nuevas.** En sus ajustes, la opción suele llamarse «Setup Mode», «Clear Secure Boot keys» o «Delete all keys». Haz antes una foto de esa pantalla.
@@ -123,8 +137,8 @@ La otra vía es `shim`, un cargador firmado por Microsoft que acepta después cl
 
 ## Límites conocidos
 
-- La imagen no arranca con Secure Boot, y no hay instalación en modo BIOS.
-- El arranque seguro del sistema instalado está sin probar en placas físicas: cada una guarda las claves a su manera.
+- La imagen no arranca con Secure Boot activado: hace falta desactivarlo o ponerlo en «Setup Mode». No hay instalación en modo BIOS.
+- El arranque seguro, también al instalar, está sin probar en placas físicas: cada una guarda las claves a su manera.
 - Probado en máquinas virtuales. Faltan por probar en equipos físicos las tarjetas NVIDIA, los juegos, la suspensión, la hibernación, el Wi-Fi, el Bluetooth, las impresoras, los escáneres y la actualización del firmware de una placa.
 - En una máquina virtual de QEMU con placa `q35`, hibernar necesita `-action watchdog=none`: si no, su temporizador la reinicia pocos segundos después de volver.
 - Las NVIDIA GTX 750, 900 y 1000 necesitan la serie 580 del controlador, que Arch ya no tiene. Está preparada en el repositorio de Liminal OS, que aún no está publicado: hasta entonces usan el controlador libre, más lento, y el instalador y Configuración › Juegos lo dicen. Las anteriores solo tienen el libre.

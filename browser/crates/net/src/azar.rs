@@ -302,3 +302,13 @@ fn certificates() {
         x509::read(&d.broken(&der));
     });
 }
+
+#[test]
+fn sockets() {
+    let good = b"\x01\x02ho\x89\x01!\x80\x02la\x82\x7e\x00\x03abc\x88\x05\x03\xe8fin";
+    assert_eq!(crate::ws::tests::read_in(good, 1), 4);
+    try_all(|d| {
+        let b = d.broken(good);
+        crate::ws::tests::read_in(&b, 1 + d.below(9));
+    });
+}

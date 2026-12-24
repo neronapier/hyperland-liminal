@@ -46,3 +46,20 @@ pub fn assigned_nodes(document: &Document, slot: NodeId) -> Vec<NodeId> {
     };
     document.children(host).filter(wanted).collect()
 }
+
+/// The `<slot>` that shows `node`, a child of a host.
+pub fn assigned_slot(document: &Document, node: NodeId) -> Option<NodeId> {
+    let shadow = document.shadow(document.parent(node)?)?;
+    let name = match document.element(node) {
+        Some(e) => e.attribute("slot").unwrap_or(""),
+        None => "",
+    };
+    let slot = document.subtree(shadow.root).find(|n| {
+        document
+            .element(*n)
+            .is_some_and(|e| e.name == "slot" && e.attribute("name").unwrap_or("") == name)
+    })?;
+    assigned_nodes(document, slot)
+        .contains(&node)
+        .then_some(slot)
+}

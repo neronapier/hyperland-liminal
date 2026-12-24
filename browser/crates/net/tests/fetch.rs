@@ -517,3 +517,42 @@ const BROTLI: &str =
     "1f2700f81d076e2ccd5b5ed2196b9030b43751d62c646c727a104d3c91471ee08e46b313d0b5786f7d";
 const ZSTD: &str =
     "28b52ffd0458f50000c0686f6c612c2020646573646520656c207365727669646f720100414a11cdc00ce2";
+
+/// A network where IPv6 seems to work, but nothing comes back.
+#[test]
+fn a_silent_ipv6_does_not_make_anyone_wait() {
+    use std::net::{SocketAddr, TcpListener, TcpStream};
+    let Ok(mute) = TcpListener::bind("[::1]:0") else {
+        eprintln!("este equipo no tiene IPv6: no se prueba");
+        return;
+    };
+    // With nobody to accept them and no room to wait, the system does not even answer those that come next.
+    rustix::net::listen(&mute, 0).unwrap();
+    let six = mute.local_addr().unwrap();
+    let wait = Duration::from_millis(300);
+    let full: Vec<_> = (0..20)
+        .map(|_| TcpStream::connect_timeout(&six, wait))
+        .take_while(|r| r.is_ok())
+        .collect();
+    assert!(full.len() < 20, "sigue contestando");
+    let s = Server::start(|_| ok("Content-Type: text/plain", "vivo"));
+    let with = |all: Vec<SocketAddr>| {
+        Fetcher::new(Config {
+            roots: Some(rustls::RootCertStore::empty()),
+            addresses: [("dos.example".to_string(), all)].into(),
+            ..Config::default()
+        })
+        .unwrap()
+    };
+    let start = std::time::Instant::now();
+    let f = with(vec![six, s.address]);
+    assert_eq!(text(&get(&f, "http://dos.example/").unwrap()), "vivo");
+    let took = start.elapsed();
+    assert!(took < Duration::from_secs(2), "{took:?}");
+    // And one that refuses does not even take that.
+    drop(mute);
+    let start = std::time::Instant::now();
+    let f = with(vec![six, s.address]);
+    assert_eq!(text(&get(&f, "http://dos.example/").unwrap()), "vivo");
+    assert!(start.elapsed() < Duration::from_millis(250));
+}

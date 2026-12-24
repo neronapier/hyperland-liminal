@@ -759,7 +759,8 @@ const _: () = assert!(std::mem::size_of::<Op>() == 8);
 /// What an access to a property found the last time.
 #[derive(Clone, Copy, Debug)]
 pub struct Ic {
-    pub key: PropKey,
+    /// An interned string that is not a number.
+    pub key: Str,
     pub shape: Option<ShapeId>,
     /// For something found in a prototype: who has it. For an addition: nothing.
     pub holder: Option<Object>,
@@ -776,28 +777,76 @@ pub struct Handler {
     pub to: R,
 }
 
+/// Which position of the source each instruction comes from: pairs of an instruction and the position from it on,
+/// each as the difference with the one before. It is only read to tell where something has failed.
+pub struct Lines(Box<[u8]>);
+impl Lines {
+    pub fn new(all: &[(u32, u32)]) -> Lines {
+        let mut out = vec![];
+        let mut last = (0, 0);
+        for &(pc, at) in all {
+            for (from, to) in [(last.0, pc), (last.1, at)] {
+                let d = i64::from(to) - i64::from(from);
+                let mut d = (d << 1 ^ d >> 63) as u64;
+                while d > 127 {
+                    out.push(d as u8 | 128);
+                    d >>= 7;
+                }
+                out.push(d as u8);
+            }
+            last = (pc, at);
+        }
+        Lines(out.into())
+    }
+    pub fn at(&self, pc: u32) -> u32 {
+        let mut bytes = self.0.iter();
+        let mut next = || {
+            let (mut d, mut shift) = (0u64, 0);
+            loop {
+                let b = *bytes.next()?;
+                d |= u64::from(b & 127) << shift;
+                shift += 7;
+                if b < 128 {
+                    return Some((d >> 1) as i64 ^ -((d & 1) as i64));
+                }
+            }
+        };
+        let (mut from, mut at) = (0, 0);
+        while let (Some(a), Some(b)) = (next(), next()) {
+            from += a;
+            if from > i64::from(pc) {
+                break;
+            }
+            at += b;
+        }
+        at as u32
+    }
+}
+
 pub struct Code {
     /// Not the `FuncProto`, which owns this: the two would never be freed.
     pub func: Rc<FuncInfo>,
     pub mark: Cell<u32>,
-    pub ops: Vec<Op>,
-    pub consts: Vec<Value>,
-    pub funcs: Vec<Rc<FuncProto>>,
-    pub infos: Vec<Rc<ScopeInfo>>,
-    pub ics: Vec<Cell<Ic>>,
-    pub handlers: Vec<Handler>,
+    pub ops: Box<[Op]>,
+    pub consts: Box<[Value]>,
+    pub funcs: Box<[Rc<FuncProto>]>,
+    pub infos: Box<[Rc<ScopeInfo>]>,
+    pub ics: Box<[Cell<Ic>]>,
+    pub handlers: Box<[Handler]>,
     /// Where each case of a `switch` is.
-    pub tables: Vec<FxMap<Value, u32>>,
+    pub tables: Box<[FxMap<Value, u32>]>,
     /// Source position of the instructions from the given one on.
-    pub lines: Vec<(u32, u32)>,
+    pub lines: Lines,
     pub regs: u16,
     /// Registers that hold variables: they start undefined.
     pub vars: u16,
     /// How many of them are parameters: the arguments beyond them are not left in the other variables.
     pub params: u16,
+    /// For `arguments` in sloppy code: where in the environment each parameter is.
+    pub mapped: Box<[Option<u32>]>,
     /// It reads the arguments beyond its parameters.
     pub keeps_args: bool,
-    pub templates: Vec<(Vec<Option<Str>>, Vec<Str>, Cell<Option<Object>>)>,
+    pub templates: Box<[(Vec<Option<Str>>, Vec<Str>, Cell<Option<Object>>)]>,
     pub module: Option<u32>,
     pub strict: bool,
     pub derived: bool,
@@ -856,7 +905,14 @@ impl FuncInfo {
 }
 impl Code {
     pub fn size(&self) -> usize {
-        512 + self.ops.len() * 8 + self.ics.len() * 28 + (self.consts.len() + self.lines.len()) * 8
+        size_of::<Code>()
+            + size_of_val(&*self.ops)
+            + size_of_val(&*self.ics)
+            + size_of_val(&*self.consts)
+            + size_of_val(&*self.funcs)
+            + size_of_val(&*self.infos)
+            + size_of_val(&*self.handlers)
+            + self.lines.0.len()
     }
     /// Marks what the code needs. False if it had been done in this collection.
     pub fn trace(&self, epoch: u32, t: &mut Tracer) -> bool {
@@ -864,15 +920,12 @@ impl Code {
             return false;
         }
         self.func.trace(epoch, t);
-        t.extra += self.size();
+        t.programs.code += self.size();
+        t.programs.compiled += 1;
         t.values(&self.consts);
         self.funcs.iter().for_each(|f| t.func(f));
         for i in &self.ics {
-            match i.get().key {
-                PropKey::Str(s) => t.value(s.into()),
-                PropKey::Sym(s) => t.value(s.into()),
-                PropKey::Index(_) => {}
-            }
+            t.value(i.get().key.into());
         }
         self.templates
             .iter()
@@ -894,10 +947,37 @@ impl Code {
     }
     /// File, line and column of an instruction.
     pub fn position(&self, pc: u32) -> (String, u32, u32) {
-        let i = self.lines.partition_point(|l| l.0 <= pc);
-        let at = self.lines.get(i.wrapping_sub(1)).map_or(0, |l| l.1);
+        let at = self.lines.at(pc);
         let source = &self.func.ast.source;
         let (l, c) = source.position(at);
         (source.name.clone(), l, c)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Lines;
+
+    #[test]
+    fn lines_say_the_same_as_the_pairs() {
+        let mut seed = 7u32;
+        let mut any = |n: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) % n
+        };
+        for _ in 0..300 {
+            let mut pc = 0;
+            let mut all = vec![];
+            for _ in 0..any(40) {
+                pc += any(300);
+                let far = [9, 2000, 1 << 24][any(3) as usize];
+                all.push((pc, any(far)));
+            }
+            let lines = Lines::new(&all);
+            for pc in 0..pc + 3 {
+                let i = all.partition_point(|l| l.0 <= pc);
+                assert_eq!(lines.at(pc), i.checked_sub(1).map_or(0, |i| all[i].1));
+            }
+        }
     }
 }

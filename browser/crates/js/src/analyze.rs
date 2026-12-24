@@ -317,10 +317,10 @@ impl Analyzer<'_> {
     fn declare_pattern(&mut self, n: N, kind: VarKind) -> P<()> {
         let mut todo = vec![n];
         while let Some(n) = todo.pop() {
-            match &self.ast.nodes[n as usize] {
+            match &self.ast.tree.nodes[n as usize] {
                 Node::Ident(s) => {
                     let s = *s;
-                    self.declare(s, kind, self.ast.pos[n as usize])?;
+                    self.declare(s, kind, self.ast.tree.pos[n as usize])?;
                 }
                 Node::ArrayPat(v) | Node::ObjectPat(v) => todo.extend(v.iter().rev()),
                 Node::Prop { value, .. } => todo.push(*value),
@@ -335,7 +335,7 @@ impl Analyzer<'_> {
         let t = self.tick();
         let mut todo = vec![n];
         while let Some(n) = todo.pop() {
-            match &self.ast.nodes[n as usize] {
+            match &self.ast.tree.nodes[n as usize] {
                 Node::Ident(s) => {
                     let s = *s;
                     self.enliven_name(s, t);
@@ -358,11 +358,11 @@ impl Analyzer<'_> {
     fn hoist_items(&mut self, body: &[N]) -> P<()> {
         for &n in body {
             let mut x = n;
-            while let Node::Export(d) | Node::Labeled(_, d) = &self.ast.nodes[x as usize] {
+            while let Node::Export(d) | Node::Labeled(_, d) = &self.ast.tree.nodes[x as usize] {
                 x = *d;
             }
-            let pos = self.ast.pos[x as usize];
-            match &self.ast.nodes[x as usize] {
+            let pos = self.ast.tree.pos[x as usize];
+            match &self.ast.tree.nodes[x as usize] {
                 Node::Var(k, list) if *k != DeclKind::Var => {
                     let (k, list) = (*k, list.clone());
                     let kind = if k == DeclKind::Let {
@@ -560,7 +560,7 @@ impl Analyzer<'_> {
                 ok &= self.ast.scopes[p as usize].find(c.name).is_none();
             }
             if ok && self.declare(c.name, VarKind::Var, 0).is_ok() {
-                self.ast.hoisted.insert(c.node, ());
+                self.ast.tree.hoisted.insert(c.node, ());
             }
         }
     }
@@ -660,7 +660,7 @@ impl Analyzer<'_> {
         if self.cx.stack_ok() {
             return Ok(());
         }
-        let pos = self.ast.pos[n as usize];
+        let pos = self.ast.tree.pos[n as usize];
         Err(Box::new(SynErr {
             msg: "Maximum call stack size exceeded".into(),
             pos,
@@ -709,7 +709,7 @@ impl Analyzer<'_> {
     /// The expressions inside a pattern of a declaration: defaults and computed keys.
     fn pattern_exprs(&mut self, n: N) -> P<()> {
         self.deep(n)?;
-        match self.ast.nodes[n as usize].clone() {
+        match self.ast.tree.nodes[n as usize].clone() {
             Node::ArrayPat(v) | Node::ObjectPat(v) => {
                 v.iter().try_for_each(|&x| self.pattern_exprs(x))
             }
@@ -735,8 +735,8 @@ impl Analyzer<'_> {
     /// The left side of an assignment.
     fn target(&mut self, n: N) -> P<()> {
         self.deep(n)?;
-        let pos = self.ast.pos[n as usize];
-        match self.ast.nodes[n as usize].clone() {
+        let pos = self.ast.tree.pos[n as usize];
+        match self.ast.tree.nodes[n as usize].clone() {
             Node::Ident(s) => {
                 self.used(s, pos, true);
                 Ok(())
@@ -765,10 +765,10 @@ impl Analyzer<'_> {
     fn has_lexical(&self, body: &[N]) -> bool {
         body.iter().any(|&n| {
             let mut x = n;
-            while let Node::Labeled(_, d) = &self.ast.nodes[x as usize] {
+            while let Node::Labeled(_, d) = &self.ast.tree.nodes[x as usize] {
                 x = *d;
             }
-            match &self.ast.nodes[x as usize] {
+            match &self.ast.tree.nodes[x as usize] {
                 Node::Var(k, _) => *k != DeclKind::Var,
                 Node::FuncDecl(_) | Node::ClassDecl(_) => true,
                 _ => false,
@@ -782,7 +782,7 @@ impl Analyzer<'_> {
         }
         let func = self.s().func;
         let s = self.open(ScopeKind::Block, func);
-        self.ast.scope_of.insert(n, s);
+        self.ast.tree.scope_of.insert(n, s);
         self.catch_block = catch;
         self.hoist_items(body)?;
         self.catch_block = false;
@@ -792,7 +792,7 @@ impl Analyzer<'_> {
     fn class(&mut self, n: N, c: &Class) -> P<()> {
         let func = self.s().func;
         let s = self.open(ScopeKind::Class, func);
-        self.ast.scope_of.insert(n, s);
+        self.ast.tree.scope_of.insert(n, s);
         if let Some(name) = c.name {
             self.declare(name, VarKind::Const, c.start)?;
         }
@@ -803,10 +803,10 @@ impl Analyzer<'_> {
                 self.visit(p)?;
             }
             let s = self.open(ScopeKind::Class, func);
-            self.ast.scope_of.insert(k, s);
+            self.ast.tree.scope_of.insert(k, s);
         }
         for m in &c.members {
-            if let Node::PrivateName(s) = self.ast.nodes[m.key as usize]
+            if let Node::PrivateName(s) = self.ast.tree.nodes[m.key as usize]
                 && m.kind != MemberKind::StaticBlock
                 && self.s().find(s).is_none()
             {
@@ -851,8 +851,8 @@ impl Analyzer<'_> {
         self.close()
     }
     fn visit_list(&mut self, n: N, pos: u32, list: &[N]) -> P<()> {
-        if let Node::Call { callee: c, .. } | Node::New(c, _) = self.ast.nodes[n as usize] {
-            if let Node::Super = self.ast.nodes[c as usize] {
+        if let Node::Call { callee: c, .. } | Node::New(c, _) = self.ast.tree.nodes[n as usize] {
+            if let Node::Super = self.ast.tree.nodes[c as usize] {
                 self.used(atom::p_this, pos, true);
                 self.used(atom::p_new_target, pos, false);
                 self.used(atom::p_callee, pos, false);
@@ -861,11 +861,11 @@ impl Analyzer<'_> {
             }
         }
         self.list(list)?;
-        if let Node::Call { mut callee, .. } = self.ast.nodes[n as usize] {
-            while let Node::Paren(x) = self.ast.nodes[callee as usize] {
+        if let Node::Call { mut callee, .. } = self.ast.tree.nodes[n as usize] {
+            while let Node::Paren(x) = self.ast.tree.nodes[callee as usize] {
                 callee = x;
             }
-            if let Node::Ident(atom::eval) = self.ast.nodes[callee as usize] {
+            if let Node::Ident(atom::eval) = self.ast.tree.nodes[callee as usize] {
                 self.direct_eval();
             }
         }
@@ -873,7 +873,7 @@ impl Analyzer<'_> {
     }
     fn visit(&mut self, n: N) -> P<()> {
         self.deep(n)?;
-        let pos = self.ast.pos[n as usize];
+        let pos = self.ast.tree.pos[n as usize];
         fn list_of(n: &mut Node) -> Option<&mut Vec<N>> {
             match n {
                 Node::Template(t) => Some(&mut t.1),
@@ -883,15 +883,15 @@ impl Analyzer<'_> {
             }
         }
         // The lists are taken out instead of copied.
-        if let Some(v) = list_of(&mut self.ast.nodes[n as usize]) {
+        if let Some(v) = list_of(&mut self.ast.tree.nodes[n as usize]) {
             let v = std::mem::take(v);
             let r = self.visit_list(n, pos, &v);
-            if let Some(x) = list_of(&mut self.ast.nodes[n as usize]) {
+            if let Some(x) = list_of(&mut self.ast.tree.nodes[n as usize]) {
                 *x = v;
             }
             return r;
         }
-        match self.ast.nodes[n as usize].clone() {
+        match self.ast.tree.nodes[n as usize].clone() {
             Node::Ident(s) => self.used(s, pos, false),
             Node::This => self.used(atom::p_this, pos, false),
             Node::NewTarget => self.used(atom::p_new_target, pos, false),
@@ -922,7 +922,7 @@ impl Analyzer<'_> {
                 let mut right = vec![b];
                 let mut left = a;
                 while let Node::Binary(_, a, b) | Node::Logical(_, a, b) =
-                    self.ast.nodes[left as usize]
+                    self.ast.tree.nodes[left as usize]
                 {
                     right.push(b);
                     left = a;
@@ -1035,11 +1035,11 @@ impl Analyzer<'_> {
                 update,
                 body,
             } => {
-                let lexical = init.is_some_and(|i| matches!(&self.ast.nodes[i as usize], Node::Var(k, _) if *k != DeclKind::Var));
+                let lexical = init.is_some_and(|i| matches!(&self.ast.tree.nodes[i as usize], Node::Var(k, _) if *k != DeclKind::Var));
                 if lexical {
                     let func = self.s().func;
                     let s = self.open(ScopeKind::Block, func);
-                    self.ast.scope_of.insert(n, s);
+                    self.ast.tree.scope_of.insert(n, s);
                     self.hoist_items(&[init.unwrap_or(0)])?;
                 }
                 for x in [init, test, update, Some(body)].into_iter().flatten() {
@@ -1052,7 +1052,7 @@ impl Analyzer<'_> {
             Node::ForIn { left, right, body }
             | Node::ForOf {
                 left, right, body, ..
-            } => match self.ast.nodes[left as usize].clone() {
+            } => match self.ast.tree.nodes[left as usize].clone() {
                 Node::Var(DeclKind::Var, list) => {
                     let (t, init) = list[0];
                     self.declare_pattern(t, VarKind::Var)?;
@@ -1066,7 +1066,7 @@ impl Analyzer<'_> {
                 Node::Var(_, list) => {
                     let func = self.s().func;
                     let s = self.open(ScopeKind::Block, func);
-                    self.ast.scope_of.insert(n, s);
+                    self.ast.tree.scope_of.insert(n, s);
                     self.hoist_items(&[left])?;
                     self.visit(right)?;
                     self.pattern_exprs(list[0].0)?;
@@ -1096,8 +1096,8 @@ impl Analyzer<'_> {
                         Some(p) => {
                             let func = self.s().func;
                             let s = self.open(ScopeKind::Catch, func);
-                            self.ast.scope_of.insert(h, s);
-                            let simple = matches!(self.ast.nodes[p as usize], Node::Ident(_));
+                            self.ast.tree.scope_of.insert(h, s);
+                            let simple = matches!(self.ast.tree.nodes[p as usize], Node::Ident(_));
                             self.declare_pattern(
                                 p,
                                 if simple {
@@ -1111,7 +1111,7 @@ impl Analyzer<'_> {
                             }
                             self.pattern_exprs(p)?;
                             self.enliven(p);
-                            if let Node::Block(v) = self.ast.nodes[h as usize].clone() {
+                            if let Node::Block(v) = self.ast.tree.nodes[h as usize].clone() {
                                 // The block has a scope of its own, kept under the node of the parameter.
                                 self.catch_block = true;
                                 self.block(p, &v)?;
@@ -1132,7 +1132,7 @@ impl Analyzer<'_> {
                 if lexical {
                     let func = self.s().func;
                     let s = self.open(ScopeKind::Switch, func);
-                    self.ast.scope_of.insert(n, s);
+                    self.ast.tree.scope_of.insert(n, s);
                     self.hoist_items(&all)?;
                 }
                 for (test, body) in &cases {
@@ -1149,7 +1149,7 @@ impl Analyzer<'_> {
                 self.visit(o)?;
                 let func = self.s().func;
                 let s = self.open(ScopeKind::With, func);
-                self.ast.scope_of.insert(n, s);
+                self.ast.tree.scope_of.insert(n, s);
                 self.visit(b)?;
                 self.close()?;
             }
