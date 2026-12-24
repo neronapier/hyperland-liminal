@@ -1,4 +1,5 @@
 //! From a document and its sheets to the style of each element.
+use crate::rules::QuickMap;
 use crate::sheet::Stylesheet;
 use crate::style::{Atom, ComputedStyle, Font, Image};
 use crate::update::Kept;
@@ -154,8 +155,8 @@ pub enum Piece {
 pub struct Styles {
     /// By place in the document; places are used again, so each one with its whole id.
     pub(crate) elements: Vec<Option<(NodeId, Arc<ComputedStyle>)>>,
-    pub(crate) pseudos: HashMap<(NodeId, Pseudo), Arc<ComputedStyle>>,
-    pub(crate) generated: HashMap<(NodeId, Pseudo), Vec<Piece>>,
+    pub(crate) pseudos: QuickMap<(NodeId, Pseudo), Arc<ComputedStyle>>,
+    pub(crate) generated: QuickMap<(NodeId, Pseudo), Vec<Piece>>,
 }
 
 impl Styles {

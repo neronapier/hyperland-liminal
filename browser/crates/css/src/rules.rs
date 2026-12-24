@@ -183,25 +183,65 @@ pub(crate) struct Reach {
     pub siblings_descendants: bool,
     /// Because of `:has()` and the like, there is no telling where.
     pub everywhere: bool,
-    /// Those that are not itself have to have one of these names. Empty: any.
-    targets: Vec<u32>,
-    any_target: bool,
+    /// What those that are not itself have to have.
+    near: Targets,
+    /// And those that can be everywhere.
+    far: Targets,
 }
 
-const MAX_TARGETS: usize = 24;
+/// One of these names, or whatever.
+#[derive(Clone, Debug, Default)]
+struct Targets {
+    names: Vec<u32>,
+    any: bool,
+}
+
+impl Targets {
+    fn add(&mut self, name: u32) {
+        self.any |= name == 0;
+        if !self.any && !self.names.contains(&name) {
+            self.names.push(name);
+            self.any = self.names.len() > MAX_TARGETS;
+        }
+    }
+    /// The features are as `update` keeps them: `[tag, id, classes, class…, attribute, value…]`.
+    fn fit(&self, features: &[u32]) -> bool {
+        let (names, attributes) = features.split_at(3 + features[2] as usize);
+        self.any
+            || self.names.iter().any(|t| {
+                names[..2].contains(t)
+                    || names[3..].contains(t)
+                    || attributes.iter().step_by(2).any(|a| a == t)
+            })
+    }
+}
+
+const MAX_TARGETS: usize = 48;
 
 impl Reach {
     pub fn anything() -> Self {
         Self {
-            any_target: true,
+            near: Targets {
+                any: true,
+                ..Default::default()
+            },
             ..Default::default()
         }
     }
-    pub fn is_target(&self, n: &Names) -> bool {
-        self.any_target
-            || self.targets.iter().any(|t| {
-                *t == n.tag || *t == n.id || n.classes.contains(t) || n.attributes.contains(t)
-            })
+    pub fn is_target(&self, features: &[u32]) -> bool {
+        self.near.fit(features)
+    }
+    pub fn is_far_target(&self, features: &[u32]) -> bool {
+        self.far.fit(features)
+    }
+    /// The near targets of them all. `None` if there are not any.
+    pub fn of_all(all: &[&Self]) -> Option<Self> {
+        let mut out = Self::default();
+        for r in all {
+            r.near.names.iter().for_each(|n| out.near.add(*n));
+            out.near.any |= r.near.any;
+        }
+        (!all.is_empty()).then_some(out)
     }
 }
 
@@ -218,6 +258,9 @@ pub(crate) const CHILDREN: u32 = 1;
 pub(crate) const EMPTINESS: u32 = 2;
 /// An attribute that some pseudo-class looks at.
 pub(crate) const ANY_ATTRIBUTE_STATE: u32 = 3;
+/// What `:dir()` and `:lang()` look at.
+pub(crate) const DIRECTION: u32 = 5;
+pub(crate) const LANGUAGE: u32 = 6;
 /// Something, whatever it is, under what `:has()` looks at.
 pub(crate) const HAS: u32 = 4;
 
@@ -456,13 +499,11 @@ impl Index {
                 Path::SiblingsDescendants => r.siblings_descendants = true,
                 Path::Everywhere => r.everywhere = true,
             }
-            for t in targets {
-                r.any_target |= *t == 0;
-                if !r.any_target && !r.targets.contains(t) {
-                    r.targets.push(*t);
-                    r.any_target = r.targets.len() > MAX_TARGETS;
-                }
-            }
+            let to = match path {
+                Path::Everywhere => &mut r.far,
+                _ => &mut r.near,
+            };
+            targets.iter().for_each(|t| to.add(*t));
         };
         match s {
             Simple::Id(_, h) | Simple::Class(_, h) => add(*h, path),
@@ -484,9 +525,13 @@ impl Index {
                     self.reach_of(&href(), path, targets, depth);
                 }
             }
-            Simple::Lang(_) | Simple::Dir(_) => {
-                add(ANY_ATTRIBUTE_STATE, path);
-                add(ANY_ATTRIBUTE_STATE, join(Path::Descendants, path));
+            Simple::Lang(_) => {
+                add(LANGUAGE, path);
+                add(LANGUAGE, join(Path::Descendants, path));
+            }
+            Simple::Dir(_) => {
+                add(DIRECTION, path);
+                add(DIRECTION, join(Path::Descendants, path));
             }
             Simple::Nth(n) => {
                 // All the siblings are looked at again: it can depend on those after it.

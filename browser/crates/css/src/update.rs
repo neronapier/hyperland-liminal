@@ -6,11 +6,11 @@ use crate::context::{Context, Root};
 use crate::declaration::Declarations;
 use crate::engine::{Changes, Damage, Engine, Pseudo, State};
 use crate::hints;
-use crate::matching::Matcher;
+use crate::matching::{Matcher, direction_is_of_text, text_is_rtl};
 use crate::media::{Container, ContainerQuery};
 use crate::rules::{
-    ANY_ATTRIBUTE_STATE, Bloom, CHILDREN, EMPTINESS, HAS, Index, Names, Reach, Rule, Traits,
-    attribute_key, state_key,
+    ANY_ATTRIBUTE_STATE, Bloom, CHILDREN, DIRECTION, EMPTINESS, HAS, Index, LANGUAGE, Names, Reach,
+    Rule, Traits, attribute_key, state_key,
 };
 use crate::selectors::{List, PseudoClass, hash};
 use crate::sheet::{Keyframes, Limit, Origin, Stylesheet, Within};
@@ -62,6 +62,8 @@ struct Entry {
     features: Box<[u32]>,
     children: u64,
     uses: Uses,
+    /// The place of the host of the shadow tree it is in: a slot can have what is put in it and what was already there.
+    host: u32,
     /// How `Frame` was for it.
     blockify: bool,
     visited: bool,
@@ -91,13 +93,38 @@ fn quick_hash(text: &str) -> u32 {
     (h ^ h >> 32) as u32
 }
 
-fn features(e: &Element, out: &mut Vec<u32>) {
+/// In the place of an attribute, what the text inside says.
+const OF_TEXT: &str = " text";
+/// Those that pseudo-classes look at, without `dir` and `lang`.
+const STATE_ATTRIBUTES: &[&str] = &[
+    "checked",
+    "contenteditable",
+    "disabled",
+    "href",
+    "max",
+    "min",
+    "open",
+    "placeholder",
+    "readonly",
+    "required",
+    "selected",
+    "type",
+    "value",
+    "xlink:href",
+];
+
+fn features(d: &Document, id: NodeId, e: &Element, out: &mut Vec<u32>) {
     out.clear();
     out.extend([hash(&e.name), e.attribute("id").map_or(0, hash), 0]);
     out.extend(e.classes().map(hash));
     out[2] = out.len() as u32 - 3;
     for a in &e.attributes {
         out.extend([hash(&a.name), quick_hash(&a.value)]);
+    }
+    if direction_is_of_text(e) {
+        out.extend([hash(OF_TEXT), u32::from(text_is_rtl(d, id))]);
+    } else if e.name == "textarea" {
+        out.extend([hash(OF_TEXT), u32::from(d.text(id).is_empty())]);
     }
 }
 
@@ -131,7 +158,7 @@ fn unseen(d: &Document, entries: &[Option<Entry>]) -> u64 {
             {
                 continue;
             }
-            features(e, &mut now);
+            features(d, n, e, &mut now);
             now.hash(&mut h);
             d.parent(n).hash(&mut h);
         }
@@ -157,6 +184,8 @@ pub(crate) struct Kept {
     unseen: u64,
     /// There is some shadow tree.
     shadows: bool,
+    /// The attributes that go in the texts of `content`.
+    asked: Vec<u32>,
     matched: HashMap<MatchedKey, Arc<Matched>>,
     inline: HashMap<Box<str>, Arc<Read>>,
     hints: HashMap<Box<str>, Arc<Read>>,
@@ -277,6 +306,8 @@ const GONE: u32 = u32::MAX;
 const MARKED: u8 = 1;
 /// Something that hangs from it is marked.
 const BELOW: u8 = 2;
+/// Its children are others.
+const MOVED: u8 = 4;
 
 impl Engine {
     /// Brings the styles up to date with the document, the sheets and the state. It finds out by itself what has
@@ -306,16 +337,24 @@ impl Engine {
         let mut marks = vec![0; self.kept.entries.len()];
         let mut all = everything || self.kept.containers_changed;
         let mut shortcuts = false;
+        // The texts of `content` can be others, or there can be other elements without a style.
+        let (mut texts, mut others) = (all, all);
+        let mut away = vec![];
         if !all {
             let mut m = Marker {
                 document,
                 rules: &rules,
                 entries: &self.kept.entries,
                 marks: &mut marks,
+                marked: vec![],
+                asked: &self.kept.asked,
                 steps: 0,
                 limit: 4 * self.kept.entries.len() + 10_000,
                 everywhere: vec![],
                 moved: false,
+                trees: self.kept.shadows,
+                texts: false,
+                away: vec![],
             };
             if !same_document {
                 m.compare_document();
@@ -331,7 +370,23 @@ impl Engine {
             m.finish();
             // Beside what is put in a slot there can be brothers that are not in any.
             all = m.steps > m.limit || (other && self.kept.shadows);
-            shortcuts = !m.moved && !all;
+            let root = document.children(document.root());
+            let same_root = root
+                .filter(|n| document.element(*n).is_some())
+                .take(1)
+                .any(|n| {
+                    let entry = self.kept.entries.get(n.index()).and_then(Option::as_ref);
+                    entry.is_some_and(|e| e.id == n && e.parent.is_none())
+                });
+            shortcuts = !m.trees && !all && same_root;
+            texts = m.texts || m.moved || m.trees || all;
+            others = other || m.moved || m.trees || all;
+            away = m.away;
+        }
+        if shortcuts {
+            for root in &away {
+                self.kept.leave(document, *root);
+            }
         }
         let mut updater = Updater {
             document,
@@ -353,7 +408,7 @@ impl Engine {
             quirks,
             slots: HashMap::new(),
             shortcuts: false,
-            gone: false,
+            gone: !away.is_empty(),
         };
         let mut changes = Changes::default();
         updater.shortcuts = shortcuts && self.shadow_sheets.is_empty();
@@ -387,15 +442,15 @@ impl Engine {
             }
         }
         let boxes = changes.elements.iter().any(|c| c.1 == Damage::Boxes);
-        if !same_document || everything || boxes {
-            crate::generate::generate(
+        if texts || boxes {
+            self.kept.asked = crate::generate::generate(
                 document,
                 &mut self.styles,
                 &rules.indexes[0].counters,
                 &mut changes,
             );
         }
-        if !same_document || everything || boxes {
+        if others || boxes {
             let mut nodes = document.subtree(document.root());
             self.kept.shadows = nodes.any(|n| document.shadow(n).is_some());
             if self.kept.shadows || rules.see_inside() {
@@ -438,6 +493,20 @@ impl Engine {
 }
 
 impl Kept {
+    /// What was there is somewhere else, or nowhere: if nobody finds it again, it goes.
+    fn leave(&mut self, d: &Document, root: NodeId) {
+        let mut leave = |n: NodeId| {
+            let entry = self.entries.get_mut(n.index()).and_then(Option::as_mut);
+            if let Some(e) = entry.filter(|e| e.id == n) {
+                e.seen = GONE;
+            }
+        };
+        if d.is_alive(root) {
+            d.subtree(root).for_each(leave);
+        } else {
+            leave(root);
+        }
+    }
     /// Lets go of what nobody uses.
     fn clean(&mut self) {
         let used = self.entries.iter().flatten().count();
@@ -476,12 +545,21 @@ struct Marker<'a> {
     rules: &'a Rules,
     entries: &'a [Option<Entry>],
     marks: &'a mut Vec<u8>,
+    marked: Vec<NodeId>,
+    /// See `Kept::asked`.
+    asked: &'a [u32],
     /// Looking for what is affected can cost more than doing it all.
     steps: usize,
     limit: usize,
     everywhere: Vec<&'a Reach>,
-    /// Some element has other children, or there are shadow trees: there are no shortcuts.
+    /// Some element has other children.
     moved: bool,
+    /// There are shadow trees, and no shortcuts.
+    trees: bool,
+    /// What `content` takes from an attribute can be another thing.
+    texts: bool,
+    /// Those that are not where they were.
+    away: Vec<NodeId>,
 }
 
 /// Its element children, those of its shadow tree, and whether it is empty.
@@ -518,8 +596,15 @@ fn chains(d: &Document, s: &State) -> [Vec<NodeId>; 4] {
 
 impl<'a> Marker<'a> {
     fn mark(&mut self, id: NodeId) {
-        if let Some(m) = self.marks.get_mut(id.index()) {
-            *m |= MARKED;
+        self.mark_as(id, MARKED);
+    }
+
+    fn mark_as(&mut self, id: NodeId, what: u8) {
+        if let Some(m) = self.marks.get_mut(id.index())
+            && *m & what == 0
+        {
+            *m |= what;
+            self.marked.push(id);
         }
     }
 
@@ -529,7 +614,7 @@ impl<'a> Marker<'a> {
             .get(id.index())
             .and_then(|e| e.as_ref())
             .filter(|e| e.id == id);
-        if entry.is_some_and(|e| r.is_target(&names_of(&e.features))) {
+        if entry.is_some_and(|e| r.is_target(&e.features)) {
             self.mark(id);
         }
     }
@@ -598,30 +683,29 @@ impl<'a> Marker<'a> {
                 return;
             }
             let id = entry.id;
-            if !self.document.is_alive(id) {
-                continue;
-            }
+            // A place that is empty now, or that has another thing.
             let Some(e) = self.document.element(id) else {
+                self.away.push(id);
                 continue;
             };
-            features(e, &mut now);
+            let parent = entry.parent.unwrap_or(self.document.root());
+            if self.document.parent(id) != Some(parent) {
+                self.away.push(id);
+            }
+            features(self.document, id, e, &mut now);
             if *now != *entry.features {
                 self.compare_features(id, &entry.features, &now);
             }
-            // What depends on the text inside is few, and it is quicker to look at it again than to know.
-            if e.name == "bdi"
-                || e.name == "textarea"
-                || e.attribute("dir")
-                    .is_some_and(|d| d.eq_ignore_ascii_case("auto"))
-            {
-                self.mark(id);
-                self.apply(ANY_ATTRIBUTE_STATE, id);
-            }
-            self.moved |= self.document.shadow(id).is_some();
+            self.trees |= self.document.shadow(id).is_some();
             let children = signature(self.document, id);
             if children != entry.children {
                 self.moved = true;
+                self.mark_as(id, MOVED);
                 self.apply(HAS, id);
+                // Which legend is the first says what is disabled.
+                if e.name == "fieldset" {
+                    self.below(id, &Reach::anything());
+                }
                 if children & 1 != entry.children & 1 {
                     self.apply(EMPTINESS, id);
                 }
@@ -633,24 +717,20 @@ impl<'a> Marker<'a> {
     }
 
     fn compare_children(&mut self, id: NodeId) {
-        let reaches = |f: fn(&Reach) -> bool| {
-            self.rules.indexes.iter().any(|i| {
-                i.reaches
-                    .iter()
-                    .any(|(k, r)| r.siblings_descendants || (*k == CHILDREN && f(r)))
-            })
-        };
-        let deep = reaches(|r| r.descendants);
+        let rules = self.rules;
+        let all = rules.indexes.iter().flat_map(|i| &i.reaches);
+        let deep: Vec<&Reach> = all
+            .filter(|(k, r)| r.siblings_descendants || (**k == CHILDREN && r.descendants))
+            .map(|r| r.1)
+            .collect();
+        let deep = Reach::of_all(&deep);
         let shadow = self.document.shadow(id).map(|s| s.root);
         for parent in [Some(id), shadow].into_iter().flatten() {
             for c in self.document.children(parent) {
                 self.steps += 1;
                 self.mark(c);
-                if deep {
-                    for n in self.document.subtree(c) {
-                        self.steps += 1;
-                        self.mark(n);
-                    }
+                if let Some(r) = &deep {
+                    self.below(c, r);
                 }
             }
         }
@@ -688,13 +768,21 @@ impl<'a> Marker<'a> {
             .map(|p| p.0)
             .collect();
         keys.extend(changed.iter().map(|h| h ^ attribute_key("") ^ hash("")));
-        let plain = [hash("class"), hash("id"), hash("style")];
-        if changed.iter().any(|h| !plain.contains(h)) {
+        self.texts |= changed.iter().any(|h| self.asked.contains(h));
+        let any = |names: &[&str]| names.iter().any(|n| changed.contains(&hash(n)));
+        if any(STATE_ATTRIBUTES) || any(&[OF_TEXT]) {
             keys.push(ANY_ATTRIBUTE_STATE);
-            // What a table says of its cells, or `slot`.
-            if a.tag == hash("table") {
-                self.below(id, &Reach::anything());
-            }
+        }
+        if any(&["dir", OF_TEXT]) {
+            keys.push(DIRECTION);
+        }
+        if any(&["lang", "xml:lang"]) {
+            keys.push(LANGUAGE);
+        }
+        // What a table says of its cells.
+        let plain = [hash("class"), hash("id"), hash("style")];
+        if a.tag == hash("table") && changed.iter().any(|h| !plain.contains(h)) {
+            self.below(id, &Reach::anything());
         }
         keys.into_iter().for_each(|k| self.apply(k, id));
     }
@@ -773,20 +861,16 @@ impl<'a> Marker<'a> {
             if all.is_empty() {
                 break;
             }
-            let names = names_of(&e.features);
-            if all.iter().any(|r| r.is_target(&names)) {
+            if all.iter().any(|r| r.is_far_target(&e.features)) {
                 self.mark(e.id);
             }
         }
-        if self.moved || self.steps > self.limit {
+        if self.trees || self.steps > self.limit {
             return;
         }
         // The way to each one from the root.
-        for e in self.entries.iter().flatten() {
-            if self.marks[e.id.index()] & MARKED == 0 {
-                continue;
-            }
-            for a in self.document.ancestors(e.id) {
+        for id in std::mem::take(&mut self.marked) {
+            for a in self.document.ancestors(id) {
                 match self.marks.get_mut(a.index()) {
                     Some(m) if *m & BELOW == 0 => *m |= BELOW,
                     Some(_) => break,
@@ -846,7 +930,8 @@ impl<'a> Updater<'a> {
                 });
             }
             let mut has_pseudos = old.as_ref().is_some_and(|o| o.has_pseudos);
-            let old = old.filter(|e| e.parent == parent_id);
+            let host = work.host.map_or(u32::MAX, |h| h.index() as u32);
+            let old = old.filter(|e| e.parent == parent_id && e.host == host);
             let old_style = styles.get(id).cloned();
             let marked = marks.get(n).is_some_and(|m| *m & MARKED != 0);
             let again = all
@@ -865,7 +950,7 @@ impl<'a> Updater<'a> {
             let names;
             let matched;
             if again {
-                features(e, &mut buffer);
+                features(d, id, e, &mut buffer);
                 names = names_of(&buffer);
                 matched = self.find(&work, e, &names, kept);
             } else {
@@ -999,7 +1084,11 @@ impl<'a> Updater<'a> {
             let passes = old
                 .as_ref()
                 .is_none_or(|o| o.blockify != blockify || o.visited != visited);
-            let children = signature(d, id);
+            let mark = marks.get(n).copied().unwrap_or(0);
+            let children = match &old {
+                Some(o) if self.shortcuts && mark & MOVED == 0 => o.children,
+                _ => signature(d, id),
+            };
             let features = match old {
                 Some(o) if !again => o.features,
                 _ => buffer.as_slice().into(),
@@ -1011,6 +1100,7 @@ impl<'a> Updater<'a> {
                 features,
                 children,
                 uses,
+                host,
                 blockify,
                 visited,
                 has_pseudos,
@@ -1033,8 +1123,31 @@ impl<'a> Updater<'a> {
                 }
                 continue;
             }
-            let below = marks.get(n).is_some_and(|m| *m & BELOW != 0);
-            if self.shortcuts && !below && !changed && !passes && !match_below && !root_changed {
+            if self.shortcuts && !passes && !frame.inherit_again && !match_below && !root_changed {
+                if mark & (BELOW | MOVED) == 0 && !changed {
+                    continue;
+                }
+                let start = stack.len();
+                for c in d.children(id) {
+                    if d.element(c).is_none() {
+                        continue;
+                    }
+                    let entry = kept.entries.get(c.index()).and_then(Option::as_ref);
+                    let same = entry.is_some_and(|o| {
+                        o.id == c
+                            && o.seen != GONE
+                            && !(changed && (o.uses.parent || o.uses.container))
+                    });
+                    if !same || marks.get(c.index()).is_some_and(|m| *m != 0) {
+                        stack.push(Work {
+                            id: c,
+                            frame: Some(frame.clone()),
+                            scope: work.scope,
+                            host: work.host,
+                        });
+                    }
+                }
+                stack[start..].reverse();
                 continue;
             }
             self.push_children(&work, e, &frame, &mut stack);

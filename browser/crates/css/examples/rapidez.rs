@@ -1,4 +1,5 @@
 //! How long the styles of a large page take, and how much memory: `cargo run --release -p lb-css --example rapidez`.
+//! With the path of a page kept in the disk, it is that one, with the sheets that are beside it.
 use lb_css::{Engine, Environment, Origin, State, Stylesheet};
 use lb_dom::{Attribute, Document, Element, Namespace, NodeData, NodeId};
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -152,24 +153,60 @@ fn time(f: impl FnOnce()) -> f64 {
     start.elapsed().as_secs_f64() * 1000.0
 }
 
+/// A page of the disk, with the sheets that it names and are in its folder.
+fn from_disk(path: &str) -> (Document, Vec<Arc<Stylesheet>>) {
+    let bytes = std::fs::read(path).expect("the page");
+    let folder = std::path::Path::new(path).parent().expect("its folder");
+    let document = lb_html::parse(&bytes, None, &lb_html::Options::default()).document;
+    let mut sheets = vec![];
+    for n in document.subtree(document.root()) {
+        let Some(e) = document.element(n) else {
+            continue;
+        };
+        let text = match &*e.name {
+            "style" => document.text(n),
+            "link" if e.attribute("rel") == Some("stylesheet") => {
+                let name = e.attribute("href").unwrap_or("").replace(['/', '\\'], "");
+                std::fs::read_to_string(folder.join(name)).unwrap_or_default()
+            }
+            _ => continue,
+        };
+        sheets.push(Arc::new(Stylesheet::parse(&text, Origin::Author)));
+    }
+    (document, sheets)
+}
+
 fn main() {
-    let mut dice = Dice(0x1234_5678_9abc_def1);
-    let (mut document, all) = page(10_000, &mut dice);
-    let css = rules(5_000, &mut dice);
-    println!(
-        "{} elements, 5000 rules ({} KiB)",
-        all.len(),
-        css.len() / 1024
-    );
-    println!(
-        "parse the sheet       {:8.3} ms",
-        median(|| time(|| drop(Stylesheet::parse(&css, Origin::Author))))
-    );
-    let sheet = Arc::new(Stylesheet::parse(&css, Origin::Author));
+    let (mut document, all, sheets) = if let Some(path) = std::env::args().nth(1) {
+        let (document, sheets) = from_disk(&path);
+        let all: Vec<NodeId> = document
+            .subtree(document.root())
+            .filter(|n| document.element(*n).is_some())
+            .collect();
+        println!("{} elements, {} sheets", all.len(), sheets.len());
+        (document, all, sheets)
+    } else {
+        let mut dice = Dice(0x1234_5678_9abc_def1);
+        let (document, all) = page(10_000, &mut dice);
+        let css = rules(5_000, &mut dice);
+        println!(
+            "{} elements, 5000 rules ({} KiB)",
+            all.len(),
+            css.len() / 1024
+        );
+        println!(
+            "parse the sheet       {:8.3} ms",
+            median(|| time(|| drop(Stylesheet::parse(&css, Origin::Author))))
+        );
+        let sheet = Arc::new(Stylesheet::parse(&css, Origin::Author));
+        (document, all, vec![sheet])
+    };
+    // Twenty-one of them, all over the page.
+    let some = |n: usize| all[n * (all.len() / 22)];
     let state = State::default();
     let new = || {
         let mut e = Engine::new(Environment::default());
-        e.set_sheets(vec![sheet.clone()]);
+        e.set_sheets(sheets.clone());
         e
     };
     new().update(&document, &state);
@@ -210,7 +247,7 @@ fn main() {
     };
     changes("nothing", &mut document, &mut engine, &mut |_, _| {});
     changes("a class of one", &mut document, &mut engine, &mut |d, n| {
-        if let NodeData::Element(e) = d.data_mut(all[n * 400]) {
+        if let NodeData::Element(e) = d.data_mut(some(n)) {
             e.attributes.retain(|a| a.name != "class");
             e.attributes.push(Attribute {
                 name: "class".into(),
@@ -219,7 +256,7 @@ fn main() {
         }
     });
     changes("a style of one", &mut document, &mut engine, &mut |d, n| {
-        if let NodeData::Element(e) = d.data_mut(all[n * 401]) {
+        if let NodeData::Element(e) = d.data_mut(some(n)) {
             e.attributes.retain(|a| a.name != "style");
             e.attributes.push(Attribute {
                 name: "style".into(),
@@ -235,14 +272,14 @@ fn main() {
             template: None,
         };
         let id = d.create(NodeData::Element(e));
-        d.append(all[n * 402], id);
+        d.append(some(n), id);
     });
     let mut n = 0;
     let mut computed = 0;
     let t = median(|| {
         n += 1;
         let state = State {
-            hover: Some(all[n * 450]),
+            hover: Some(some(n)),
             ..Default::default()
         };
         time(|| computed += engine.update(&document, &state).computed)
