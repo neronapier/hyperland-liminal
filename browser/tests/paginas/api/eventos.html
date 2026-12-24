@@ -1,0 +1,50 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Eventos</title><script src="prueba.js"></script>
+<div id="a"><p id="b"><button id="c" onclick="window.puesto = event.type + this.id">Pulsa</button></p></div><a id="d" href="#sitio">x</a><input id="e" type="checkbox"><p id="sitio">y
+<script>
+const $ = id => document.getElementById(id);
+prueba('captura y subida', () => {
+  const v = []; const f = e => v.push([e.currentTarget.id || 'doc', e.eventPhase]);
+  document.addEventListener('mio', f, true); $('a').addEventListener('mio', f); $('b').addEventListener('mio', f, {capture: true}); $('c').addEventListener('mio', f);
+  $('c').dispatchEvent(new CustomEvent('mio', {bubbles: true, detail: 5})); igual(v, [['doc', 1], ['b', 1], ['c', 2], ['a', 3]]);
+  $('a').removeEventListener('mio', f); v.length = 0; $('c').dispatchEvent(new Event('mio')); igual(v.length, 3);
+});
+prueba('parar, cancelar y una vez', () => {
+  let n = 0; $('b').addEventListener('x', e => { n++; e.stopPropagation(); }, {once: true}); $('a').addEventListener('x', () => n += 10);
+  $('c').dispatchEvent(new Event('x', {bubbles: true})); igual(n, 1); $('c').dispatchEvent(new Event('x', {bubbles: true})); igual(n, 11);
+  $('c').addEventListener('y', e => e.preventDefault()); igual($('c').dispatchEvent(new Event('y', {cancelable: true})), false); igual($('c').dispatchEvent(new Event('y')), true);
+});
+prueba('pulsar', () => {
+  $('c').click(); igual(window.puesto, 'clickc'); $('e').click(); igual($('e').checked, true); $('e').onclick = () => false; $('e').click(); igual($('e').checked, true);
+  let bien = false; $('d').addEventListener('click', e => { bien = e instanceof MouseEvent && e.target === $('d'); }); $('d').click(); igual(bien, true); igual(location.hash, '#sitio');
+});
+prueba('señales', () => {
+  let n = 0; const c = new AbortController(); addEventListener('z', () => n++, {signal: c.signal}); dispatchEvent(new Event('z')); c.abort(); dispatchEvent(new Event('z')); igual(n, 1); igual(c.signal.aborted, true); igual(c.signal.reason.name, 'AbortError');
+});
+prueba('orden de tareas', async () => {
+  const v = []; setTimeout(() => v.push('t'), 0); Promise.resolve().then(() => v.push('m')); queueMicrotask(() => v.push('q')); v.push('s'); await espera(20); igual(v, ['s', 'm', 'q', 't']);
+  let n = 0; const i = setInterval(() => { if (++n == 3) clearInterval(i); }, 5); await espera(80); igual(n, 3);
+  const c = new MessageChannel(); const r = new Promise(s => c.port1.onmessage = e => s(e.data)); c.port2.postMessage({a: [1, new Date(0)]}); igual((await r).a[0], 1);
+  const t = await new Promise(r => requestAnimationFrame(r)); igual(typeof t, 'number');
+});
+prueba('errores sin atender', async () => {
+  const v = []; const f = e => { v.push(e.message || String(e.reason)); e.preventDefault(); }; addEventListener('error', f); addEventListener('unhandledrejection', f);
+  setTimeout(() => { throw new Error('uno'); }); Promise.reject('dos'); await espera(30); removeEventListener('error', f); removeEventListener('unhandledrejection', f); igual(v.sort(), ['Uncaught Error: uno', 'dos'].sort());
+});
+prueba('observar cambios', async () => {
+  const v = []; const o = new MutationObserver(l => v.push(...l.map(r => [r.type, r.attributeName, r.oldValue, r.addedNodes.length]))); o.observe($('a'), {childList: true, attributes: true, attributeOldValue: true, subtree: true});
+  $('b').append('z'); $('b').title = 'k'; $('b').title = 'j'; igual(v.length, 0); await 0; await 0; igual(v, [['childList', null, null, 1], ['attributes', 'title', null, 0], ['attributes', 'title', 'k', 0]]); o.disconnect(); $('b').title = ''; igual(o.takeRecords().length, 0);
+});
+prueba('observar tamaños', async () => {
+  const v = []; const d = document.createElement('div'); d.style.cssText = 'width:50px;height:20px'; document.body.append(d);
+  const o = new ResizeObserver(l => v.push(l[0].contentRect.width)); o.observe(d); const i = await new Promise(r => new IntersectionObserver(r).observe(d)); igual(i[0].isIntersecting, true);
+  await espera(50); d.style.width = '70px'; await espera(50); igual(v, [50, 70]); o.disconnect(); d.remove();
+});
+prueba('historial', async () => {
+  const n = history.length; history.pushState({a: 1}, '', '?x=1'); igual(location.search, '?x=1'); igual(history.state, {a: 1}); igual(history.length, n + 1); history.replaceState(null, '', location.pathname); igual(history.state, null); lanza('SecurityError', () => history.pushState(0, '', 'https://otro.example/'));
+});
+prueba('ventana', () => {
+  igual(self === window && window.window === globalThis && top === window, true); igual(navigator.userAgent.includes('Liminal'), true); igual(matchMedia('(min-width: 10px)').matches, true); igual(matchMedia('print').matches, false);
+  igual(atob(btoa('hola')), 'hola'); igual(structuredClone({a: new Map([[1, {b: 2}]])}).a.get(1), {b: 2}); lanza('DataCloneError', () => structuredClone(() => 1)); igual(crypto.randomUUID().length, 36); igual(performance.now() > 0, true);
+  igual(crypto.getRandomValues(new Uint8Array(4)).length, 4); igual(document.readyState, 'complete'); igual(typeof console.log, 'function'); igual(document.documentElement.lang, 'es');
+});
+</script>

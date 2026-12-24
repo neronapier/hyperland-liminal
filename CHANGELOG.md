@@ -179,6 +179,7 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - SFTP enseña la huella del servidor la primera vez y no se conecta si cambia.
 - Móviles por USB en Archivos: ver, copiar en los dos sentidos y expulsar.
 - El lanzador encuentra archivos por su nombre, sin distinguir tildes ni mayúsculas. Ctrl+Intro abre su carpeta. Se desactiva en Configuración, Servicios.
+- Liminal Browser, un navegador con motor propio, está en desarrollo en el repositorio. No viene instalado: Firefox sigue siendo el navegador.
 
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 

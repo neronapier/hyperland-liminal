@@ -758,7 +758,18 @@ impl<'a> Painter<'a> {
                         height: None,
                         ratio: None,
                     };
+                    let round = !e.corners.is_square();
+                    if round {
+                        let inner = [0, 1, 2, 3].map(|i| it.border[i] + it.padding[i]);
+                        out.push(Item::PushClip {
+                            rect: area,
+                            corners: e.corners.inset(inner),
+                        });
+                    }
                     background::draw_picture(out, &p, area, background::sampling(s));
+                    if round {
+                        out.push(Item::Pop);
+                    }
                 }
             }
             _ => {
@@ -1093,7 +1104,7 @@ impl Decoration {
             thickness,
             underline,
             over: -m.ascent,
-            strike: m.strike,
+            strike: -m.strike,
         }
     }
 }

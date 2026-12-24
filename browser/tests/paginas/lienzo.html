@@ -1,0 +1,16 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Lienzo</title><style>body{margin:20px;font:15px sans-serif}canvas{border:1px solid #ccc;border-radius:8px}</style>
+<h1>Lienzo</h1><canvas id="a" width="640" height="360"></canvas>
+<script>
+const x = document.getElementById('a').getContext('2d');
+let g = x.createLinearGradient(0, 0, 0, 360); g.addColorStop(0, '#eef4ff'); g.addColorStop(1, '#fff'); x.fillStyle = g; x.fillRect(0, 0, 640, 360);
+x.font = '600 20px sans-serif'; x.fillStyle = '#123'; x.fillText('Visitas por mes', 24, 38);
+const v = [12, 19, 9, 24, 30, 22, 35]; x.strokeStyle = '#ccd'; x.font = '13px sans-serif'; x.textAlign = 'right'; x.textBaseline = 'middle';
+for (let i = 0; i <= 4; i++) { const y = 300 - i * 55; x.beginPath(); x.setLineDash([4, 4]); x.moveTo(60, y + .5); x.lineTo(420, y + .5); x.stroke(); x.fillStyle = '#567'; x.fillText(i * 10, 50, y); }
+x.setLineDash([]); x.textAlign = 'center'; x.textBaseline = 'top';
+v.forEach((n, i) => { const h = n * 5.5; x.fillStyle = i === 6 ? '#1f6feb' : '#9cc2ff'; x.beginPath(); x.roundRect(72 + i * 50, 300 - h, 32, h, [6, 6, 0, 0]); x.fill(); x.fillStyle = '#567'; x.fillText('EFMAMJJ'[i], 88 + i * 50, 308); });
+x.save(); x.shadowColor = 'rgba(0,0,0,.35)'; x.shadowBlur = 14; x.shadowOffsetY = 5; x.fillStyle = '#fff'; x.beginPath(); x.arc(530, 120, 62, 0, 7); x.fill(); x.restore();
+let de = -Math.PI / 2; [['#1f6feb', .5], ['#2da44e', .3], ['#e3b341', .2]].forEach(([c, p]) => { x.fillStyle = c; x.beginPath(); x.moveTo(530, 120); x.arc(530, 120, 56, de, de += p * 2 * Math.PI); x.closePath(); x.fill(); });
+x.globalCompositeOperation = 'destination-out'; x.beginPath(); x.arc(530, 120, 26, 0, 7); x.fill(); x.globalCompositeOperation = 'source-over';
+x.save(); x.translate(530, 270); x.rotate(-.12); x.lineWidth = 2; x.strokeStyle = '#c33'; x.font = 'italic 34px serif'; x.textBaseline = 'middle'; x.strokeText('Contorno', 0, 0); x.restore();
+x.lineWidth = 8; x.lineJoin = x.lineCap = 'round'; x.strokeStyle = '#7a3cff'; x.beginPath(); x.moveTo(450, 330); x.bezierCurveTo(490, 290, 520, 370, 560, 320); x.quadraticCurveTo(590, 290, 615, 330); x.stroke();
+</script></html>

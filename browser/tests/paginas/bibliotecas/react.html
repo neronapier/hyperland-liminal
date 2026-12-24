@@ -1,0 +1,18 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>React</title><script src="../api/prueba.js"></script><style>body{font:16px sans-serif;margin:24px}li.hecho{text-decoration:line-through;color:#667}</style><div id="raiz"></div>
+<script src="../../externas/bibliotecas/react_18.3.1_umd_react.production.min.js"></script><script src="../../externas/bibliotecas/react-dom_18.3.1_umd_react-dom.production.min.js"></script>
+<script>
+const h = React.createElement, {useState, useEffect, useRef} = React;
+function Lista() {
+  const [todo, pon] = useState([{t: 'Leer', h: false}, {t: 'Escribir', h: true}]), [texto, ponTexto] = useState(''), veces = useRef(0);
+  useEffect(() => { document.title = 'Quedan ' + todo.filter(x => !x.h).length; veces.current++; }, [todo]);
+  return h('main', null, h('h1', null, 'Tareas'), h('ul', null, todo.map((x, i) => h('li', {key: x.t, className: x.h ? 'hecho' : '', onClick: () => pon(todo.map((y, j) => j === i ? {...y, h: !y.h} : y))}, x.t))),
+    h('form', {onSubmit: e => { e.preventDefault(); pon([...todo, {t: texto, h: false}]); ponTexto(''); }}, h('input', {value: texto, onChange: e => ponTexto(e.target.value)}), h('button', null, 'Añadir')));
+}
+ReactDOM.createRoot(document.getElementById('raiz')).render(h(Lista));
+prueba('dibuja', async () => { await espera(50); igual(document.querySelectorAll('li').length, 2); igual(document.title, 'Quedan 1'); });
+prueba('responde', async () => { document.querySelector('li').click(); await espera(50); igual(document.querySelector('li').className, 'hecho'); igual(document.title, 'Quedan 0'); });
+prueba('formulario', async () => {
+  const i = document.querySelector('input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'Dormir'); i.dispatchEvent(new Event('input', {bubbles: true})); await espera(20);
+  document.querySelector('button').click(); await espera(50); igual(document.querySelectorAll('li').length, 3); igual(i.value, '');
+});
+</script>
