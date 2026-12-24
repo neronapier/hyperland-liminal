@@ -194,6 +194,8 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - Al recorrer una lista desplegable con el teclado se ve la opción en la que se está.
 - Las actualizaciones de Arch ya no quitan los arreglos que Liminal OS añade a su escritorio y a la pantalla de entrada.
 - Si el servidor de Liminal OS falla o envía algo que no es de fiar, el resto del sistema se actualiza igual, también cuando a la vez falla uno de los servidores de Arch.
+- La imagen llevará, además de su suma, una firma que dice quién la hizo. La guía explica cómo comprobarla.
+- Al instalar solo Umbra sobre Arch no se descarga lo que es de Liminal OS ni los controladores de NVIDIA.
 
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 

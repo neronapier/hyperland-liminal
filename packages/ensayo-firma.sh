@@ -79,7 +79,7 @@ home=$(getent passwd "$user" | cut -d: -f6)
 install -d -m 700 -o "$user" "$home/.gnupg"
 echo allow-preset-passphrase > "$home/.gnupg/gpg-agent.conf"
 repo=$home/liminal
-mkdir -p "$repo/packages/dist" "$repo/packages/ensayo-liminal"
+mkdir -p "$repo"/packages/{dist,ensayo-liminal}
 cp -r "$src"/{build.sh,clave.sh,liminal-keyring} "$repo/packages/"
 rm -f "$repo"/packages/liminal-keyring/{liminal.gpg,liminal-trusted,liminal-revoked,*.pkg.tar.zst}
 # shellcheck disable=SC2016 # lo sustituye pacman
