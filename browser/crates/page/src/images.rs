@@ -13,7 +13,7 @@ pub fn decode(data: &[u8], mime: &str, density: f32, fonts: &Fonts) -> Option<Pi
     if mime == "image/svg+xml" || looks_like_svg(data) {
         return svg_picture(&svg_document(data), fonts);
     }
-    pixels(data).map(|(i, turn)| Picture::pixels(Arc::new(i), density).turned(turn))
+    photo(data).map(|(i, turn)| Picture::pixels(Arc::new(i), density).turned(turn))
 }
 
 fn svg_document(data: &[u8]) -> lb_dom::Document {
@@ -39,8 +39,10 @@ fn looks_like_svg(data: &[u8]) -> bool {
     start.trim_ascii_start().starts_with(b"<") && start.windows(4).any(|w| w == b"<svg")
 }
 
-/// Already turned as its Exif says, that is the second one.
-pub fn pixels(data: &[u8]) -> Option<(Image, u8)> {
+/// Smaller ones take little more than their file: they are read once and for all.
+const SMALL: u64 = 64 * 1024;
+
+fn reader(data: &[u8]) -> Option<impl ImageDecoder> {
     let mut reader = ImageReader::new(Cursor::new(data))
         .with_guessed_format()
         .ok()?;
@@ -49,19 +51,37 @@ pub fn pixels(data: &[u8]) -> Option<(Image, u8)> {
     limits.max_image_height = Some(MAX_SIDE);
     limits.max_alloc = Some(MAX_BYTES);
     reader.limits(limits);
-    let mut decoder = reader.into_decoder().ok()?;
+    reader.into_decoder().ok()
+}
+
+/// Turned as its Exif says, that is the second one. Of a large one only its size is read here: the rest, when it has to
+/// be drawn.
+fn photo(data: &[u8]) -> Option<(Image, u8)> {
+    let mut decoder = reader(data)?;
+    let turn = decoder.orientation().map_or(1, |t| t.to_exif());
+    let (w, h) = decoder.dimensions();
+    let (w, h) = if turn >= 5 { (h, w) } else { (w, h) };
+    let bytes = w as u64 * h as u64 * 4;
+    if bytes == 0 || bytes > MAX_BYTES {
+        return None;
+    }
+    let image = if bytes <= SMALL {
+        Image::new(w, h, pixels(data)?)
+    } else {
+        let file = data.to_vec();
+        Image::later(w, h, move || pixels(&file))
+    };
+    Some((image, turn))
+}
+
+fn pixels(data: &[u8]) -> Option<Vec<u8>> {
+    let mut decoder = reader(data)?;
     let turn = decoder.orientation().ok();
     let mut i = image::DynamicImage::from_decoder(decoder).ok()?;
     if let Some(t) = turn {
         i.apply_orientation(t);
     }
-    let i = i.into_rgba8();
-    let image = Image {
-        width: i.width(),
-        height: i.height(),
-        pixels: i.into_raw(),
-    };
-    Some((image, turn.map_or(1, |t| t.to_exif())))
+    Some(i.into_rgba8().into_raw())
 }
 
 /// The best of `srcset` for this window: its address and its density.
@@ -177,6 +197,6 @@ mod tests {
 
     #[test]
     fn not_an_image() {
-        assert!(pixels(b"hola").is_none() && pixels(b"\x89PNG\r\n\x1a\n").is_none());
+        assert!(photo(b"hola").is_none() && photo(b"\x89PNG\r\n\x1a\n").is_none());
     }
 }

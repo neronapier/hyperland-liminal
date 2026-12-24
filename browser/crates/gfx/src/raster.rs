@@ -3,6 +3,7 @@
 use crate::{
     Blend, Color, Corners, DisplayList, Filter, FontFace, Image, Item, Line, Paint, Path, Point,
     Rect, Sampling, Transform,
+    ahead::{Ahead, Wish},
     blend::{blend, mul, mul8, over, pack},
     glyph::{self, Mask, Pixels, Scaler},
     image::{self, Scaled},
@@ -81,7 +82,7 @@ impl Pixmap {
 
 /// Bytes that each cache can keep from one frame to the next.
 const GLYPH_BYTES: usize = 24 << 20;
-const IMAGE_BYTES: usize = 192 << 20;
+const IMAGE_BYTES: usize = 64 << 20;
 /// Of the layers that are open at once in each thread. One inside another, all blurred, would fill any memory.
 const LAYER_PIXELS: usize = 24 << 20;
 /// Farther than this, what a filter brings cannot be told from nothing.
@@ -91,13 +92,16 @@ pub(crate) fn threads() -> usize {
     std::thread::available_parallelism().map_or(1, |n| n.get().min(8))
 }
 
+/// Asked for at once to the other thread.
+const MOST_WISHES: usize = 200;
+
 struct Kept<T> {
     value: Arc<T>,
     frame: u64,
 }
 
 #[derive(PartialEq, Eq, Hash)]
-struct ImageKey {
+pub(crate) struct ImageKey {
     at: usize,
     source: [u32; 4],
     size: (u32, u32),
@@ -113,6 +117,9 @@ pub(crate) struct Cache {
     /// While the `Weak` is alive nobody else can be at that address.
     images: HashMap<ImageKey, (Kept<Scaled>, Weak<Image>)>,
     image_bytes: usize,
+    ahead: Ahead,
+    /// While looking at what is going to be seen soon, nothing is made: what is missing is written down here.
+    wishes: Option<Vec<Wish>>,
 }
 
 impl Cache {
@@ -164,14 +171,40 @@ impl Cache {
             k.frame = self.frame;
             return Some(k.value.clone());
         }
-        let value = Arc::new(image::scale(image, s, width, height, sampling)?);
+        if let Some(w) = &mut self.wishes {
+            if width > 0 && height > 0 && w.len() < MOST_WISHES && w.iter().all(|w| w.key != key) {
+                w.push(Wish {
+                    key,
+                    image: image.clone(),
+                    source: s,
+                    size: (width, height),
+                    sampling,
+                });
+            }
+            return None;
+        }
+        let value = image::scale(image, s, width, height, sampling)?;
+        Some(self.keep_image(key, Arc::downgrade(image), value))
+    }
+
+    fn keep_image(&mut self, key: ImageKey, image: Weak<Image>, value: Scaled) -> Arc<Scaled> {
+        let value = Arc::new(value);
         self.image_bytes += value.pixels.len() * 4;
         let kept = Kept {
             value: value.clone(),
             frame: self.frame,
         };
-        self.images.insert(key, (kept, Arc::downgrade(image)));
-        Some(value)
+        self.images.insert(key, (kept, image));
+        value
+    }
+
+    /// What the other thread has finished.
+    fn take_ready(&mut self) {
+        while let Ok((key, image, value)) = self.ahead.ready.try_recv() {
+            if image.strong_count() > 0 {
+                self.keep_image(key, image, value);
+            }
+        }
     }
 
     /// At the end of a frame: what has not been used for longest goes first.
@@ -247,6 +280,19 @@ impl Renderer {
         Self::default()
     }
 
+    /// Makes ready, in another thread, the images of what is going to be seen soon in a window of that size. The first
+    /// lists go first.
+    pub fn prepare(&mut self, lists: &[DisplayList], width: u32, height: u32, scale: f32) {
+        self.cache.take_ready();
+        let zone = PixelRect::new(0, 0, width as i32, height as i32);
+        self.cache.wishes = Some(vec![]);
+        for l in lists {
+            Preparation::new(&mut self.cache, zone).run(l, scale);
+        }
+        let wishes = self.cache.wishes.take().unwrap_or_default();
+        self.cache.ahead.ask(wishes);
+    }
+
     /// Draws over what `target` has. `scale` is pixels of the screen for each CSS pixel. Only the pixels of `zone`
     /// change; with `None`, all of them.
     pub fn draw(
@@ -268,6 +314,7 @@ impl Renderer {
             return;
         }
         self.cache.frame += 1;
+        self.cache.take_ready();
         // What is outside can be needed to know what is seen inside.
         let around = |i: &Item| matches!(i, Item::Backdrop { .. });
         let needed = if list.items.iter().any(around) {
@@ -475,6 +522,9 @@ impl<'a> Preparation<'a> {
     }
 
     fn item(&mut self, item: &Item, t: &Transform, clip: PixelRect) {
+        if self.cache.wishes.is_some() && !matches!(item, Item::Image { .. } | Item::Fill { .. }) {
+            return;
+        }
         match item {
             Item::Backdrop {
                 rect,
@@ -1591,6 +1641,40 @@ mod tests {
         p.pixels.fill(0xffff_ffff);
         Renderer::new().draw(&DisplayList { items }, &mut p, 1.0, None);
         p
+    }
+    /// What was made ready is not made again, and drawing without waiting for it leaves no gap.
+    #[test]
+    fn images_ready_before_they_are_seen() {
+        let times = Arc::new(AtomicUsize::new(0));
+        let photo = || {
+            let t = times.clone();
+            Arc::new(Image::later(40, 40, move || {
+                t.fetch_add(1, Ordering::Relaxed);
+                Some([0, 0, 255, 255].repeat(40 * 40))
+            }))
+        };
+        let list = |image: &Arc<Image>| DisplayList {
+            items: vec![Item::Image {
+                rect: Rect::new(0.0, 0.0, 20.0, 20.0),
+                source: Rect::new(0.0, 0.0, 40.0, 40.0),
+                image: image.clone(),
+                sampling: Sampling::Smooth,
+            }],
+        };
+        let mut r = Renderer::new();
+        let (a, b) = (list(&photo()), list(&photo()));
+        r.prepare(std::slice::from_ref(&a), 20, 20, 1.0);
+        let start = std::time::Instant::now();
+        while r.cache.images.is_empty() && start.elapsed().as_secs() < 20 {
+            std::thread::yield_now();
+            r.cache.take_ready();
+        }
+        for (l, asked) in [(&a, 1), (&b, 2), (&a, 2)] {
+            let mut p = Pixmap::new(20, 20);
+            r.draw(l, &mut p, 1.0, None);
+            assert!(p.pixels.iter().all(|p| *p == 0xff00_00ff));
+            assert_eq!(times.load(Ordering::Relaxed), asked);
+        }
     }
     fn layer(opacity: f32, filters: Vec<Filter>) -> Item {
         Item::PushLayer {

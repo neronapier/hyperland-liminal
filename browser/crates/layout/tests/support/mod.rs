@@ -96,11 +96,7 @@ pub fn decode(bytes: &[u8], fonts: &Fonts) -> Option<Picture> {
     let mut all = image::DynamicImage::from_decoder(decoder).ok()?;
     all.apply_orientation(turn);
     let all = all.into_rgba8();
-    let image = Image {
-        width: all.width(),
-        height: all.height(),
-        pixels: all.into_raw(),
-    };
+    let image = Image::new(all.width(), all.height(), all.into_raw());
     Some(Picture::pixels(Arc::new(image), 1.0).turned(turn.to_exif()))
 }
 

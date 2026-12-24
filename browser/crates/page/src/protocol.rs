@@ -304,7 +304,7 @@ wire! {
         Clipboard { text: String, html: String },
         /// Asks for what is in the clipboard, that arrives as `Input::Text`.
         Paste,
-        Menu { x: f32, y: f32, link: Option<Url>, image: Option<Url>, selection: String, editable: bool },
+        Menu { x: f32, y: f32, link: Option<Url>, image: Option<Url>, media: Option<Url>, selection: String, editable: bool },
         Found { current: u32, total: u32 },
         Download { url: Url, name: String },
         /// The dialog to choose files. It always has an answer, `Files`, even if it is not opened. `accept` as in the element.

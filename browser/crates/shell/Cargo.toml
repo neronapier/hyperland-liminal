@@ -23,6 +23,7 @@ workspace = true
 
 [dependencies]
 lb-gfx.workspace = true
+lb-layout.workspace = true
 lb-js.workspace = true
 lb-text.workspace = true
 lb-page.workspace = true

@@ -90,6 +90,8 @@ pub enum Effect {
     /// The window follows the mouse.
     Move,
     OpenFolder(PathBuf),
+    /// In the video player of the system.
+    Play(crate::player::Address),
     /// The dialog to choose files. What is chosen comes back in `Event::Picked`.
     Pick(u64, picker::Wanted),
     Quit,
@@ -985,11 +987,7 @@ impl App {
                             [c(p[2]), c(p[1]), c(p[0]), p[3]]
                         })
                         .collect();
-                    tab.icon = Some(Arc::new(Image {
-                        width: 32,
-                        height: 32,
-                        pixels: rgba,
-                    }));
+                    tab.icon = Some(Arc::new(Image::new(32, 32, rgba)));
                 }
             }
             ToShell::Progress { value } => {
@@ -1098,11 +1096,12 @@ impl App {
                 y,
                 link,
                 image,
+                media,
                 selection,
                 editable,
             } => {
                 if shown {
-                    self.page_menu((x, y), link, image, selection, editable);
+                    self.page_menu((x, y), [link, image, media], selection, editable);
                 }
             }
             ToShell::Found { current, total } => {

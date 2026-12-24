@@ -226,6 +226,11 @@ pub fn next_number() -> u64 {
 
 pub type Reply = Result<(Head, crate::wire::Blob), lb_net::Error>;
 
+/// What was taken out of the file of an image and has not been drawn for this long is let go: at its size on the
+/// screen, it is kept apart.
+const UNUSED_PIXELS: Duration = Duration::from_secs(2);
+const LOOK_AGAIN: Duration = Duration::from_millis(200);
+
 pub struct State {
     /// Answers that did not have to go out to look for.
     pub ready: Vec<(u64, Reply)>,
@@ -297,6 +302,10 @@ pub struct State {
     pub refresh: Option<(Instant, Url)>,
 
     renderer: Renderer,
+    /// The layout, the place and the moment when the images around were last made ready.
+    looked: (u64, f32, Option<Instant>),
+    /// How many broken images there were the last time that they were looked for.
+    broken_seen: u64,
     pub pixmap: Pixmap,
     list: DisplayList,
     pub overlay: Option<DisplayList>,
@@ -305,6 +314,7 @@ pub struct State {
     /// The `#fragment` it was opened with: what loads on top moves it, and it has to go on being seen.
     pub aim: Option<String>,
     pub(crate) scrollers: Vec<NodeId>,
+    pub(crate) videos: Vec<NodeId>,
     told_caret: Option<lb_gfx::Rect>,
 }
 
@@ -403,12 +413,15 @@ impl State {
             icon: None,
             refresh: None,
             renderer: Renderer::new(),
+            looked: (0, 0.0, None),
+            broken_seen: 0,
             pixmap: Pixmap::default(),
             list: DisplayList::default(),
             overlay: None,
             restore: None,
             aim: None,
             scrollers: vec![],
+            videos: vec![],
             told_caret: None,
         };
         s.shown.base = Some(s.base.clone());
@@ -581,6 +594,23 @@ impl State {
         ok
     }
 
+    /// The photos that have turned out to be broken are like those that never came: with their `alt`.
+    pub(crate) fn drop_broken(&mut self) {
+        let now = lb_gfx::broken_images();
+        if std::mem::replace(&mut self.broken_seen, now) == now {
+            return;
+        }
+        for slot in self.shown.images.values_mut() {
+            if let Slot::Ready(p) = slot
+                && let lb_layout::Content::Pixels(i) = &p.content
+                && i.is_broken()
+            {
+                *slot = Slot::Failed;
+                self.stale_layout = true;
+            }
+        }
+    }
+
     pub fn sheet_arrived(&mut self, key: &str, result: Option<(&Head, &[u8])>) -> bool {
         let quirks = self.doc.quirks == lb_dom::QuirksMode::Quirks;
         let good = result.filter(|(h, _)| {
@@ -677,6 +707,9 @@ impl State {
             self.shown.base = Some(base.clone());
             self.base = base;
         }
+        self.videos = (nodes.iter().map(|n| n.1))
+            .filter(|n| tag(&self.doc, *n) == "video")
+            .collect();
         let marks = |l: &[Sheet]| l.iter().map(|s| (s.node, s.mark)).collect::<Vec<_>>();
         // Before those that stay are taken from the list.
         let before = marks(&self.sheets);
@@ -772,6 +805,11 @@ impl State {
         else {
             return;
         };
+        if let lb_layout::Content::Pixels(i) = &p.content
+            && i.pixels().is_empty()
+        {
+            return;
+        }
         let side = SIDE as f32;
         let full = lb_gfx::Rect::new(0.0, 0.0, side, side);
         let mut list = DisplayList::default();
@@ -1355,7 +1393,32 @@ impl State {
                 .draw(&list, &mut self.pixmap, scale, Some(*zone));
         }
         self.list = list;
+        lb_gfx::forget_pixels(UNUSED_PIXELS);
+        self.look_ahead(w, h, scale);
         (!damage.is_empty()).then_some(damage)
+    }
+
+    /// The images of the next windows, in the direction it is moving, are made ready before they are seen.
+    fn look_ahead(&mut self, w: u32, h: u32, scale: f32) {
+        let (y, high) = (self.scroll.page.y, self.view.height / self.view.zoom);
+        let (turn, from, at) = self.looked;
+        let moved = y - from;
+        let far = moved.abs() >= high / 4.0;
+        // While it loads there is a new layout every moment: not each time.
+        if !far && (turn == self.layout_turn || at.is_some_and(|t| t.elapsed() < LOOK_AGAIN)) {
+            return;
+        }
+        self.looked = (self.layout_turn, y, Some(Instant::now()));
+        let way = if moved < 0.0 { -high } else { high };
+        let end = self.layout.page_size().height;
+        let next = |n: f32| {
+            let mut s = self.scroll.clone();
+            s.page.y = y + way * n;
+            let any = s.page.y > -high && s.page.y < end;
+            any.then(|| self.layout.display_list_with(&s, &Marks::default()))
+        };
+        let lists: Vec<_> = [1.0, 2.0].into_iter().filter_map(next).collect();
+        self.renderer.prepare(&lists, w, h, scale);
     }
 
     /// The same for one inside another: only if something has changed.
@@ -1389,6 +1452,7 @@ impl State {
                 });
             }
         }
+        self.draw_play_buttons(&mut list);
         self.draw_bars(&mut list);
         if let Some(o) = &self.overlay {
             list.items.extend(o.items.iter().cloned());

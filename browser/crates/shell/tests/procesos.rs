@@ -94,8 +94,10 @@ fn a_page_process_cannot_reach_anything() {
     let open: Vec<&str> = said
         .lines()
         .filter(|l| !l.starts_with("espacios") && !l.ends_with(": no"))
+        .filter(|l| *l != "abrir una foto en otro hilo: sí")
         .collect();
-    assert_eq!(said.lines().count(), 7);
+    assert_eq!(said.lines().count(), 9);
+    assert!(said.contains("abrir una foto en otro hilo: sí"), "{said}");
     assert!(open.is_empty(), "{open:?}");
 }
 

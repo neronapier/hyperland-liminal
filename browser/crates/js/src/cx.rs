@@ -522,15 +522,19 @@ impl Cx {
     #[cold]
     fn poll_slow(&mut self) -> JsResult<()> {
         self.heap.fuel = 1024;
+        self.stop_if_told()?;
+        // A native function that creates without end: the collector cannot run inside it.
+        if self.heap.bytes > self.memory_limit + (self.memory_limit >> 3) {
+            return Err(self.range_error("Out of memory"));
+        }
+        Ok(())
+    }
+    pub(crate) fn stop_if_told(&mut self) -> JsResult<()> {
         if self.stop.load(Ordering::Relaxed) || self.deadline.is_some_and(|d| Instant::now() >= d) {
             if let Error::Throw(e) = self.type_error("") {
                 self.stopped_at = self.exception_info(e).stack;
             }
             return Err(Error::Fatal(Fatal::Interrupted));
-        }
-        // A native function that creates without end: the collector cannot run inside it.
-        if self.heap.bytes > self.memory_limit + (self.memory_limit >> 3) {
-            return Err(self.range_error("Out of memory"));
         }
         Ok(())
     }

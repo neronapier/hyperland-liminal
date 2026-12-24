@@ -219,11 +219,10 @@ impl Scaler {
         let k = self.size / g.ppem_y;
         let picture = match g.data {
             BitmapData::Png(data) => decode(data)?,
-            BitmapData::Bgra(data) => crate::Image {
-                width: g.width,
-                height: g.height,
-                pixels: data
-                    .as_chunks::<4>()
+            BitmapData::Bgra(data) => crate::Image::new(
+                g.width,
+                g.height,
+                data.as_chunks::<4>()
                     .0
                     .iter()
                     .flat_map(|p| {
@@ -232,7 +231,7 @@ impl Scaler {
                         [un(p[2]) as u8, un(p[1]) as u8, un(p[0]) as u8, p[3]]
                     })
                     .collect(),
-            },
+            ),
             BitmapData::Mask(_) => return None,
         };
         let (w, h) = (picture.width as f32, picture.height as f32);
@@ -310,11 +309,7 @@ fn decode(data: &[u8]) -> Option<crate::Image> {
             .collect(),
         _ => return None,
     };
-    Some(crate::Image {
-        width: i.width,
-        height: i.height,
-        pixels,
-    })
+    Some(crate::Image::new(i.width, i.height, pixels))
 }
 
 fn palette(f: &FontRef) -> Vec<Color> {

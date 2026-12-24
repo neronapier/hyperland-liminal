@@ -17,6 +17,7 @@ pub mod line;
 pub mod link;
 pub mod pages;
 pub mod picker;
+pub mod player;
 pub mod process;
 pub mod profile;
 pub mod sandbox;
@@ -57,6 +58,7 @@ pub fn run(args: Vec<String>) -> ExitCode {
         eprintln!("liminal-browser: no se pudieron soltar los archivos heredados: {e}");
         return ExitCode::FAILURE;
     }
+    trim::large_apart();
     match first {
         Some(child::OPTION) => return child::run(false),
         Some(child::CHECK) => return child::run(true),

@@ -28,8 +28,8 @@ impl Scaled {
     }
 }
 
-fn is_sound(i: &Image) -> bool {
-    i.width > 0 && i.height > 0 && i.pixels.len() as u64 >= i.width as u64 * i.height as u64 * 4
+fn is_sound(i: &Image, pixels: &[u8]) -> bool {
+    i.width > 0 && i.height > 0 && pixels.len() as u64 >= i.width as u64 * i.height as u64 * 4
 }
 
 #[inline(always)]
@@ -48,7 +48,11 @@ pub fn scale(
 ) -> Option<Scaled> {
     let all = Rect::new(0.0, 0.0, image.width as f32, image.height as f32);
     let s = source.intersect(&all);
-    if !is_sound(image) || s.is_empty() || width == 0 || height == 0 {
+    if s.is_empty() || width == 0 || height == 0 {
+        return None;
+    }
+    let raw = image.pixels();
+    if !is_sound(image, &raw) {
         return None;
     }
     let iw = image.width as usize;
@@ -57,7 +61,7 @@ pub fn scale(
         let mut pixels = Vec::with_capacity(width as usize * height as usize);
         for y in 0..height as usize {
             let at = ((s.y as usize + y) * iw + s.x as usize) * 4;
-            let row = &image.pixels[at..at + width as usize * 4];
+            let row = &raw[at..at + width as usize * 4];
             pixels.extend(row.as_chunks::<4>().0.iter().map(premultiplied));
         }
         return Some(Scaled {
@@ -75,7 +79,7 @@ pub fn scale(
             .collect();
         let pixels = (0..height).flat_map(|y| {
             let y = near(y, height, s.y, s.height, image.height);
-            let line = image.pixels.as_chunks::<4>().0;
+            let line = raw.as_chunks::<4>().0;
             xs.iter().map(move |x| premultiplied(&line[y * iw + x]))
         });
         return Some(Scaled {
@@ -93,7 +97,7 @@ pub fn scale(
     let mut middle = vec![[0.0f32; 4]; w * (last - first)];
     in_parallel(&mut middle, w, |n, row| {
         let from = (first + n) * iw * 4;
-        let line: Vec<[f32; 4]> = image.pixels[from..from + iw * 4]
+        let line: Vec<[f32; 4]> = raw[from..from + iw * 4]
             .as_chunks::<4>()
             .0
             .iter()
@@ -211,11 +215,7 @@ mod tests {
     use super::*;
 
     fn plain(w: u32, h: u32, p: [u8; 4]) -> Image {
-        Image {
-            width: w,
-            height: h,
-            pixels: p.repeat((w * h) as usize),
-        }
+        Image::new(w, h, p.repeat((w * h) as usize))
     }
 
     #[test]
@@ -229,20 +229,20 @@ mod tests {
 
     #[test]
     fn reducing_counts_every_pixel() {
-        let mut i = plain(64, 64, [0, 0, 0, 255]);
-        for (n, p) in i.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let mut pixels = [0, 0, 0, 255].repeat(64 * 64);
+        for (n, p) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             if (n % 64 + n / 64) % 2 == 0 {
                 p[..3].fill(255);
             }
         }
+        let i = Image::new(64, 64, pixels);
         let s = scale(&i, Rect::new(0.0, 0.0, 64.0, 64.0), 8, 8, Sampling::Smooth).unwrap();
         assert!(s.pixels.iter().all(|p| (p & 255).abs_diff(128) < 6));
     }
 
     #[test]
     fn broken_images_are_not_drawn() {
-        let mut i = plain(4, 4, [0; 4]);
-        i.pixels.truncate(10);
+        let i = Image::new(4, 4, vec![0; 10]);
         assert_eq!(
             scale(&i, Rect::new(0.0, 0.0, 4.0, 4.0), 4, 4, Sampling::Smooth),
             None

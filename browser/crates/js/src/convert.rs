@@ -55,33 +55,39 @@ pub(crate) fn number_to_string(f: f64) -> String {
     if f.trunc() == f && f.abs() < 1e15 {
         return (f as i64).to_string();
     }
-    let (d, n) = digits(f.abs());
-    let k = d.len() as i32;
-    let d = String::from_utf8_lossy(&d).into_owned();
-    let mut s = String::new();
-    if f < 0.0 {
-        s.push('-');
-    }
-    if k <= n && n <= 21 {
-        s += &d;
-        s.extend(std::iter::repeat_n('0', (n - k) as usize));
-    } else if 0 < n && n <= 21 {
-        s += &d[..n as usize];
-        s.push('.');
-        s += &d[n as usize..];
-    } else if -6 < n && n <= 0 {
-        s += "0.";
-        s.extend(std::iter::repeat_n('0', -n as usize));
-        s += &d;
-    } else {
-        s += &d[..1];
-        if k > 1 {
-            s.push('.');
-            s += &d[1..];
+    if (1e-6..1e21).contains(&f.abs()) {
+        let s = f.to_string();
+        let decimals = s.split_once('.').map_or(0, |(_, d)| d.len());
+        // With fewer digits there is nothing in the middle: it would be further than the next number.
+        if s.len() < 16 || s.trim_end_matches('0').len() < 16 {
+            return s;
         }
-        s += &format!("e{}{}", if n > 0 { '+' } else { '-' }, (n - 1).abs());
+        return even(f, decimals).unwrap_or(s);
     }
-    s
+    let s = format!("{f:e}");
+    if s.contains("e-") {
+        s
+    } else {
+        s.replace('e', "e+")
+    }
+}
+/// When `f` is just in the middle of the two shortest texts, Rust takes the one further from zero, and browsers the
+/// even one.
+fn even(f: f64, decimals: usize) -> Option<String> {
+    // In the middle, `f` has just one more digit: few numbers have so few.
+    if (f * 2f64.powi(decimals as i32 + 1)).fract() != 0.0 {
+        return None;
+    }
+    let s = if decimals > 0 {
+        format!("{f:.decimals$}")
+    } else {
+        let (d, n) = digits(f.abs());
+        let exact = format!("{f:.*e}", d.len() - 1);
+        let mut s = exact.split_once('e')?.0.replace('.', "");
+        s.extend(std::iter::repeat_n('0', (n as usize).checked_sub(d.len())?));
+        s
+    };
+    (s.parse() == Ok(f)).then_some(s)
 }
 pub(crate) fn number_to_radix(f: f64, radix: u32) -> String {
     if !f.is_finite() || radix == 10 {

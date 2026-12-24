@@ -279,10 +279,52 @@ fn draw(
 }
 
 /// One line for each thing that should be impossible: `no` if it is.
+/// A photo is opened, as those that are about to be seen, by another thread of this closed process.
+fn photo_apart() -> Option<bool> {
+    const SIDE: u32 = 200;
+    let mut file = vec![];
+    let all = image::RgbaImage::from_pixel(SIDE, SIDE, image::Rgba([0, 0, 255, 255]));
+    all.write_to(&mut io::Cursor::new(&mut file), image::ImageFormat::Png)
+        .ok()?;
+    let photo = lb_page::images::decode(&file, "image/png", 1.0, &Fonts::default())?;
+    let lb_layout::Content::Pixels(photo) = photo.content else {
+        return None;
+    };
+    let (tx, opened) = std::sync::mpsc::channel();
+    let watched = lb_gfx::Image::later(SIDE, SIDE, move || {
+        let pixels = photo.pixels();
+        let _ = tx.send((std::thread::current().id(), pixels.len()));
+        Some(pixels.to_vec())
+    });
+    let whole = lb_gfx::Rect::new(0.0, 0.0, SIDE as f32, SIDE as f32);
+    let list = lb_gfx::DisplayList {
+        items: vec![lb_gfx::Item::Image {
+            rect: whole,
+            source: whole,
+            image: watched.into(),
+            sampling: lb_gfx::Sampling::Smooth,
+        }],
+    };
+    let mut r = lb_gfx::Renderer::new();
+    r.prepare(std::slice::from_ref(&list), SIDE, SIDE, 1.0);
+    let (who, len) = opened
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .ok()?;
+    let mut out = lb_gfx::Pixmap::new(SIDE, SIDE);
+    r.draw(&list, &mut out, 1.0, None);
+    let good = out.pixels.iter().all(|p| *p == 0xff00_00ff);
+    Some(good && who != std::thread::current().id() && len == (SIDE * SIDE * 4) as usize)
+}
+
 fn report(walls: &sandbox::Walls) -> Result<(), Box<dyn std::error::Error>> {
     let yes = |b: bool| if b { "sí" } else { "no" };
-    let tries: [(&str, bool); 7] = [
+    let tries: [(&str, bool); 9] = [
         ("espacios", walls.namespaces),
+        ("espacios, con el disco vacío", walls.root),
+        (
+            "abrir una foto en otro hilo",
+            photo_apart().unwrap_or(false),
+        ),
         ("leer /etc/passwd", std::fs::read("/etc/passwd").is_ok()),
         (
             "leer la carpeta personal",

@@ -21,6 +21,9 @@ const BLINKS: Duration = Duration::from_secs(10);
 /// The styles that keep a page blank are not waited for any longer.
 const PATIENCE: Duration = Duration::from_secs(3);
 
+/// Each one may uncover more broken photos. What is left is for the next frame.
+const MOST_PASSES: usize = 4;
+
 pub struct Page {
     host: Rc<dyn Host>,
     fonts: Fonts,
@@ -245,6 +248,24 @@ impl Page {
 
     /// Draws what has changed, if it can be seen already.
     pub fn paint(&mut self) -> Option<Vec<PixelRect>> {
+        let mut damage = None;
+        // That a photo is broken is not known until it is drawn: it is drawn again without it, before anybody sees it.
+        for _ in 0..MOST_PASSES {
+            for w in self.world.as_ref()?.family() {
+                w.state.borrow_mut().drop_broken();
+            }
+            let before = lb_gfx::broken_images();
+            if let Some(d) = self.paint_once() {
+                damage.get_or_insert_with(Vec::new).extend(d);
+            }
+            if lb_gfx::broken_images() == before {
+                break;
+            }
+        }
+        damage
+    }
+
+    fn paint_once(&mut self) -> Option<Vec<PixelRect>> {
         let w = self.world.as_ref()?;
         let blank = w.loader.borrow().phase == Phase::Empty;
         if !blank && w.state.borrow().view.visible {

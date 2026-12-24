@@ -11,7 +11,10 @@ use lb_css::{Styles, Url};
 use lb_dom::{Document, NodeId};
 use lb_gfx::{Color, DisplayList, Image, Point, Rect};
 use lb_text::Fonts;
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::HashMap,
+    sync::{Arc, OnceLock},
+};
 
 mod background;
 mod block;
@@ -70,6 +73,8 @@ pub struct Picture {
     pub ratio: Option<f32>,
     /// How the file said that it had to be turned, as Exif counts it. It is already turned: 1 is as it was.
     pub turn: u8,
+    /// As it was in the file, once somebody has wanted it. Always the same one, so that nobody thinks it has changed.
+    pub stored: Arc<OnceLock<Arc<Image>>>,
 }
 
 impl Picture {
@@ -83,6 +88,7 @@ impl Picture {
             height: Some(h),
             ratio: (w > 0.0 && h > 0.0).then_some(w / h),
             turn: 1,
+            stored: Arc::default(),
         }
     }
 
@@ -100,31 +106,32 @@ impl Picture {
         if !(2..=8).contains(&self.turn) {
             return self;
         }
-        let across = self.turn >= 5;
+        let (image, turn) = (image.clone(), self.turn);
         let (w, h) = (image.width as usize, image.height as usize);
-        let (a, b) = if across { (h, w) } else { (w, h) };
-        let mut pixels = Vec::with_capacity(a * b * 4);
-        for v in 0..b {
-            for u in 0..a {
-                let (x, y) = match self.turn {
-                    2 => (w - 1 - u, v),
-                    3 => (w - 1 - u, h - 1 - v),
-                    4 => (u, h - 1 - v),
-                    5 => (v, u),
-                    6 => (w - 1 - v, u),
-                    7 => (w - 1 - v, h - 1 - u),
-                    _ => (v, h - 1 - u),
-                };
-                let at = (y * w + x) * 4;
-                pixels.extend_from_slice(image.pixels.get(at..at + 4).unwrap_or(&[0; 4]));
+        let (a, b) = if turn >= 5 { (h, w) } else { (w, h) };
+        let pixels = move || {
+            let from = image.pixels();
+            let mut out = Vec::with_capacity(a * b * 4);
+            for v in 0..b {
+                for u in 0..a {
+                    let (x, y) = match turn {
+                        2 => (w - 1 - u, v),
+                        3 => (w - 1 - u, h - 1 - v),
+                        4 => (u, h - 1 - v),
+                        5 => (v, u),
+                        6 => (w - 1 - v, u),
+                        7 => (w - 1 - v, h - 1 - u),
+                        _ => (v, h - 1 - u),
+                    };
+                    let at = (y * w + x) * 4;
+                    out.extend_from_slice(from.get(at..at + 4)?);
+                }
             }
-        }
-        let image = Image {
-            width: a as u32,
-            height: b as u32,
-            pixels,
+            Some(out)
         };
-        self.with_size_of_stored(Content::Pixels(Arc::new(image)))
+        let made = || Arc::new(Image::later(a as u32, b as u32, pixels));
+        let image = self.stored.get_or_init(made).clone();
+        self.with_size_of_stored(Content::Pixels(image))
     }
 
     /// Only its size, that is what layout wants.
@@ -143,6 +150,7 @@ impl Picture {
             height: self.width,
             ratio: self.ratio.map(|r| 1.0 / r),
             turn: self.turn,
+            stored: self.stored,
         }
     }
 }

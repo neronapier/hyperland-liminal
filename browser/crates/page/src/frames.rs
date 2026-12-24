@@ -210,13 +210,9 @@ impl World {
         let same = |i: &Arc<lb_gfx::Image>| (i.width, i.height) == size;
         let picture = match &mut a.picture {
             Some(i) if same(i) => i,
-            other => other.insert(Arc::new(lb_gfx::Image {
-                width: size.0,
-                height: size.1,
-                pixels: vec![0; need],
-            })),
+            other => other.insert(Arc::new(lb_gfx::Image::new(size.0, size.1, vec![0; need]))),
         };
-        let pixels = &mut Arc::make_mut(picture).pixels;
+        let pixels = Arc::make_mut(picture).pixels_mut();
         let mut rest = from;
         for &(x, (y, (dw, dh))) in damage {
             let [x, y, dw, dh] = [x, y, dw, dh].map(|v| usize::try_from(v).unwrap_or(usize::MAX));

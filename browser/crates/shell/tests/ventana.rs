@@ -145,6 +145,45 @@ fn wheel_keys_and_links_move_the_page() {
     w.photo("sin-pagina");
 }
 
+/// The button of a video opens a menu of the browser, and only what the person chooses there goes to the player.
+#[test]
+fn a_video_can_be_opened_in_the_player() {
+    use lb_shell::player::{self, Address};
+    let mut w = Window::new("video", false, (1000.0, 760.0));
+    w.app.open_text(&page("video.html"), true);
+    w.loaded();
+    w.photo("video");
+    let top = w.app.page_rect().y;
+    let address = "https://videos.invalid/pel%C3%ADcula.mp4?a=1&b=--no";
+    // Out of the button there is nothing, nor when something of the page is over it.
+    for (x, y) in [(60.0, 60.0), (240.0, 270.0 * 2.5 + 40.0)] {
+        w.press(x, top + y, 0);
+        w.pump(std::time::Duration::from_millis(300));
+        w.pump(std::time::Duration::from_millis(100));
+        assert!(!w.app.has_menu(), "{x} {y}");
+    }
+    w.press(240.0, top + 135.0, 0);
+    w.until("el menú", |a| a.has_menu());
+    w.photo("video-menu");
+    if player::is_there() {
+        w.key("ArrowDown", NONE);
+        w.key("Enter", NONE);
+        let url = address.parse().unwrap();
+        let wanted = Effect::Play(Address::new(&url).unwrap());
+        assert!(w.effects.contains(&wanted), "{:?}", w.effects);
+    }
+    // The second one, with the other button: the `<source>` that can be opened.
+    w.press(240.0, top + 405.0, 2);
+    w.until("el otro menú", |a| a.has_menu());
+    w.key("ArrowDown", NONE);
+    w.key("ArrowDown", NONE);
+    w.key("Enter", NONE);
+    let copied = Effect::Clipboard("http://videos.invalid/otra.webm".into());
+    if player::is_there() {
+        assert!(w.effects.contains(&copied), "{:?}", w.effects);
+    }
+}
+
 /// The shape of the mouse goes by what it has under it, although it is the page that moves.
 #[test]
 fn the_cursor_follows_the_page() {
@@ -162,9 +201,10 @@ fn the_cursor_follows_the_page() {
     w.app.pointer_move(300.0, 300.0, NONE);
     w.until("la mano", |a| a.tab().unwrap().cursor == Cursor::Pointer);
     w.until("quitar el enlace", |a| {
-        a.tab().unwrap().cursor == Cursor::Default
+        // They are two messages.
+        let t = a.tab().unwrap();
+        t.cursor == Cursor::Default && t.hover.is_empty()
     });
-    assert!(w.app.tab().unwrap().hover.is_empty());
     w.until("ponerlo otra vez", |a| {
         let t = a.tab().unwrap();
         t.cursor == Cursor::Pointer && t.hover.ends_with("basica.html")

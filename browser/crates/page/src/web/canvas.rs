@@ -176,11 +176,11 @@ impl Context {
 
     fn image(&mut self) -> Image {
         self.flush();
-        Image {
-            width: self.pixmap.width,
-            height: self.pixmap.height,
-            pixels: plain(&self.pixmap.pixels),
-        }
+        Image::new(
+            self.pixmap.width,
+            self.pixmap.height,
+            plain(&self.pixmap.pixels),
+        )
     }
 
     fn paint(&self, look: &Look) -> Option<Paint> {
@@ -558,7 +558,7 @@ fn png(i: &Image) -> Option<Vec<u8>> {
     let kind = image::ImageFormat::Png;
     image::write_buffer_with_format(
         &mut out,
-        &i.pixels,
+        &i.pixels(),
         i.width,
         i.height,
         image::ColorType::Rgba8,
@@ -1174,22 +1174,14 @@ fn source(c: &mut Call, i: usize) -> JsResult<Option<Source>> {
             items.extend(list.items.iter().cloned());
             items.push(Item::Pop);
             Renderer::new().draw(&DisplayList { items }, &mut p, 1.0, None);
-            let i = Image {
-                width: p.width,
-                height: p.height,
-                pixels: plain(&p.pixels),
-            };
+            let i = Image::new(p.width, p.height, plain(&p.pixels));
             Some((Arc::new(i), (size.width, size.height), foreign))
         }
     })
 }
 
 fn blank(width: u32, height: u32) -> Image {
-    Image {
-        width,
-        height,
-        pixels: vec![0; width as usize * height as usize * 4],
-    }
+    Image::new(width, height, vec![0; width as usize * height as usize * 4])
 }
 
 fn draw_image(c: &mut Call) -> JsResult<()> {
@@ -1456,7 +1448,7 @@ fn to_png(c: &mut Call) -> JsResult<Option<Vec<u8>>> {
             }
         }
     };
-    Ok(if i.pixels.is_empty() { None } else { png(&i) })
+    Ok(if i.pixels().is_empty() { None } else { png(&i) })
 }
 
 impl Call<'_> {

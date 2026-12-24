@@ -67,6 +67,7 @@ pub fn svg_picture(document: &Document, fonts: &Fonts) -> Option<Picture> {
         height: h,
         ratio,
         turn: 1,
+        stored: Arc::default(),
     })
 }
 
@@ -84,6 +85,7 @@ pub(crate) fn inline_picture(
         height: Some(size.height),
         ratio: None,
         turn: 1,
+        stored: Arc::default(),
     };
     (p, w.parts)
 }

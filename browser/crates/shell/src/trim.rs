@@ -42,6 +42,7 @@ impl Trim {
             return Some(next.map_or(due, |n| n.min(due)));
         }
         if next.is_none_or(|n| n > now + QUIET) {
+            lb_gfx::forget_pixels(ALONE);
             give_back();
             self.last = Instant::now();
             self.busy = false;
@@ -50,8 +51,8 @@ impl Trim {
     }
 }
 
-/// The only `unsafe` of the program. `malloc_trim` takes a number and touches nothing that is in use: it may be called
-/// at any time and from any thread, and there is no safe way to it.
+/// `malloc_trim` takes a number and touches nothing that is in use: it may be called at any time and from any thread, and
+/// there is no safe way to it.
 #[cfg(target_env = "gnu")]
 #[allow(unsafe_code)]
 fn give_back() {
@@ -62,3 +63,20 @@ fn give_back() {
 }
 #[cfg(not(target_env = "gnu"))]
 fn give_back() {}
+
+/// What is large, such as the pixels of a photo, is asked to the system and given back to it at once. The library does it
+/// at first, but it raises that size up to 32 MB when it sees large ones go: then they stay among the rest.
+#[cfg(target_env = "gnu")]
+#[allow(unsafe_code)]
+pub fn large_apart() {
+    const LARGE: libc::c_int = 256 << 10;
+    /// Free at the end before it is given back: with less, it would be asking for it again and again.
+    const SPARE: libc::c_int = 8 << 20;
+    // SAFETY: two numbers for the allocator, that takes them with its own lock, before there are other threads.
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, LARGE);
+        libc::mallopt(libc::M_TRIM_THRESHOLD, SPARE);
+    }
+}
+#[cfg(not(target_env = "gnu"))]
+pub fn large_apart() {}

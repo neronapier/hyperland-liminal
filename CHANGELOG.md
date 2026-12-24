@@ -187,6 +187,8 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - En Liminal Browser funcionan los botones «Entrar con…» que abren otra web y vuelven solos.
 - Liminal Browser cifra, firma y guarda datos para las webs que lo piden (Web Crypto e IndexedDB), con un límite de espacio por web.
 - Liminal Browser gasta menos memoria en las webs con muchos programas y ya no se para un instante mientras la limpia.
+- Liminal Browser gasta menos de la mitad de memoria en las webs con muchas fotos y las carga antes.
+- En Liminal Browser, un vídeo suelto se puede abrir en el reproductor: tiene un botón encima. Los de YouTube y parecidos, no.
 - En Liminal Browser, los anuncios y demás marcos de otras webs van en su propio proceso: si uno falla, la página sigue, y si es malicioso no llega a ella.
 - Liminal Browser rechaza los certificados anulados y abre cifrados, desde la primera visita, los sitios que solo se deben visitar así. No pregunta a nadie: las listas van en el paquete `liminal-browser-datos`.
 - Los otros doce idiomas están completos: interfaz, instalador, pantalla de entrada, nombres de los programas y errores habituales. Son traducciones automáticas sin revisar por hablantes nativos, y Configuración lo dice. En hebreo, las ventanas se leen de derecha a izquierda.

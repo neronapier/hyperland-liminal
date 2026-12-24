@@ -412,3 +412,128 @@ fn neither_believes_the_other() {
     quiet(&mut w);
     assert!(!w.app.tab().unwrap().crashed);
 }
+
+/// A photo of one color, and the same one spoiled after its head.
+fn photos(name: &str, side: u32) {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-web"));
+    let all = image::RgbaImage::from_pixel(side, side, image::Rgba([0, 255, 0, 255]));
+    let good = folder.join("foto.png");
+    all.save(&good).unwrap();
+    let mut bytes = std::fs::read(good).unwrap();
+    bytes[45..].fill(0x55);
+    std::fs::write(folder.join("rota.png"), bytes).unwrap();
+}
+
+/// What its process has come to need, in MB.
+fn most(w: &Window, guest: bool) -> usize {
+    let t = w.app.tab().unwrap();
+    let id = if guest {
+        t.guest_processes()[0]
+    } else {
+        t.process().unwrap().id()
+    };
+    let s = std::fs::read_to_string(format!("/proc/{id}/status")).unwrap();
+    let l = s.lines().find(|l| l.starts_with("VmHWM")).unwrap();
+    let kb = l.split_whitespace().nth(1).unwrap();
+    kb.parse::<usize>().unwrap() / 1024
+}
+fn resident(w: &Window) -> usize {
+    let id = w.app.tab().unwrap().guest_processes()[0];
+    let s = std::fs::read_to_string(format!("/proc/{id}/statm")).unwrap();
+    s.split(' ').nth(1).unwrap().parse::<usize>().unwrap() / 256
+}
+
+/// Those of a frame are of its process: they are opened when they are near, not before, and are let go.
+#[test]
+fn photos_in_a_frame_are_opened_late() {
+    // Open, it takes 100 MB.
+    let host = "<body style='margin:0;background:#0000ff'>
+        <iframe src='OTRO/dentro.html' style='width:300px;height:200px;border:0'></iframe>";
+    let guest = "<body style='margin:0;background:#ff0000'><div style='height:3000px'></div>
+        <img src=foto.png style='display:block;width:300px;height:200px' onload='console.log(`llega ${this.naturalWidth}`)'>
+        <script>addEventListener('scroll', () => console.log('dentro ' + scrollY));</script>";
+    let at = serve("fotos", &[("index.html", host), ("dentro.html", guest)]);
+    photos("fotos", 5000);
+    let mut w = window("fotos", true);
+    open(&mut w, at, "index.html");
+    hear(&mut w, "llega 5000");
+    let r = w.app.page_rect();
+    paint(&mut w, (r.x + 150.0, r.y + 100.0), 0xff_0000);
+    quiet(&mut w);
+    let before = most(&w, true);
+    w.app.pointer_move(r.x + 150.0, r.y + 100.0, NONE);
+    w.app.wheel(0.0, 5000.0, false, NONE);
+    paint(&mut w, (r.x + 150.0, r.y + 100.0), 0x00_ff00);
+    let after = most(&w, true);
+    // The page around only has what is seen of it.
+    let page = most(&w, false);
+    let end = std::time::Instant::now() + Duration::from_secs(20);
+    while resident(&w) + 80 > after && std::time::Instant::now() < end {
+        w.pump(Duration::from_millis(100));
+    }
+    let left = resident(&w);
+    println!("antes {before}, al verla {after}, después {left}; la página {page} MB");
+    assert!(before + 80 < after, "{before} {after}");
+    assert!(left + 80 < after, "{left} {after}");
+    assert!(page + 80 < after, "{page} {after}");
+    paint(&mut w, (r.x + 150.0, r.y + 100.0), 0x00_ff00);
+}
+
+/// A large photo that is broken shows its `alt`, as one that does not come: alone, inside a frame of the same process and
+/// of another one, and when it comes into sight.
+#[test]
+fn a_broken_photo_shows_its_alt() {
+    let show = |src: &str| {
+        format!(
+            "<body style='margin:0;font:20px sans-serif'><img src={src} alt='Una playa al atardecer'><p>Lo que sigue</p>
+            <div style='height:3000px'></div><img src={src}?2 alt='Otra playa, más abajo'>"
+        )
+    };
+    let around = "<iframe src='DONDE' style='width:600px;height:300px;border:0'></iframe>";
+    let (bad, none) = (show("rota.png"), show("nada.png"));
+    let pages = [("sola", "ESTE"), ("dentro", "ESTE"), ("fuera", "OTRO")];
+    let host = |of: &str, page: &str| around.replace("DONDE", &format!("{of}/{page}"));
+    let texts: Vec<(String, String)> = vec![
+        ("sola-rota.html".into(), bad.clone()),
+        ("sola-nada.html".into(), none.clone()),
+        ("dentro-rota.html".into(), host("ESTE", "sola-rota.html")),
+        ("dentro-nada.html".into(), host("ESTE", "sola-nada.html")),
+        ("fuera-rota.html".into(), host("OTRO", "sola-rota.html")),
+        ("fuera-nada.html".into(), host("OTRO", "sola-nada.html")),
+    ];
+    let texts: Vec<_> = texts
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    let at = serve("rotas", &texts);
+    // It fits: until one is near it is not known that it is broken, and it has its size.
+    photos("rotas", 400);
+    for (kind, _) in pages {
+        let mut seen = vec![];
+        for how in ["rota", "nada"] {
+            let mut w = window(&format!("rotas-{kind}-{how}"), true);
+            open(&mut w, at, &format!("{kind}-{how}.html"));
+            quiet(&mut w);
+            let r = w.app.page_rect();
+            let mut looks = vec![];
+            for down in [0.0, 9000.0] {
+                w.app.pointer_move(r.x + 300.0, r.y + 150.0, NONE);
+                w.app.wheel(0.0, down, false, NONE);
+                quiet(&mut w);
+                quiet(&mut w);
+                w.photo(&format!("rotas-{kind}-{how}-{down}"));
+                w.app.draw();
+                let p = w.app.pixels();
+                let rows = r.y as usize..(r.y + r.height) as usize;
+                let part = |y: usize| &p.pixels[y * p.width as usize..][..580];
+                looks.push(rows.flat_map(|y| part(y).to_vec()).collect::<Vec<u32>>());
+            }
+            seen.push(looks);
+        }
+        for n in 0..2 {
+            // There is a text, and it is that of the photo that never came.
+            assert!(seen[1][n].iter().any(|p| p & 0xff < 0x60), "{kind} {n}");
+            assert!(seen[0][n] == seen[1][n], "{kind} {n}");
+        }
+    }
+}

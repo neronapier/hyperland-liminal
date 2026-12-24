@@ -415,6 +415,7 @@ impl Window {
                 Effect::Formatted(text, html) => self.copy(text, html),
                 Effect::Paste => self.paste(),
                 Effect::OpenFolder(f) => downloads::open_folder(&f),
+                Effect::Play(a) => crate::player::open(&a),
                 Effect::Pick(n, wanted) => {
                     let post = self.post.clone();
                     // The person takes as long as they want.

@@ -50,6 +50,7 @@ t('gen',()=>{function*g(){let x=yield 1;try{yield x*2}finally{yield 'f'}}let i=g
 t('gen*',()=>{function*a(){let r=yield*b();yield r}function*b(){yield 1;return 2}return [...a()]},[1,2]);
 t('helpers',()=>[1,2,3,4].values().filter(x=>x%2).map(x=>x*10).toArray(),[10,30]);
 t('take',()=>{function*n(){let i=0;while(1)yield i++}return n().drop(2).take(3).toArray()},[2,3,4]);
+t('numeros a medias',()=>[796640971404680.25,-106075081072311.125,1e20,1e-6,1e-7,-1.5e-7,1.5e21,123456789012345680000,5e-324].map(String),['796640971404680.2','-106075081072311.12','100000000000000000000','0.000001','1e-7','-1.5e-7','1.5e+21','123456789012345680000','5e-324']);
 t('num',()=>[(1234.5678).toFixed(2),(0.000001234).toExponential(2),(123.456).toPrecision(4),(255).toString(16),(0.1+0.2)+'',(1e21)+'',(-1.5).toFixed(0),(1.005).toFixed(2),(0.5).toString(2)],['1234.57','1.23e-6','123.5','ff','0.30000000000000004','1e+21','-2','1.00','0.1']);
 t('parseN',()=>[parseInt('12px'),parseInt('0x1f'),parseFloat('3.14abc'),parseFloat('.5e1'),Number(''),Number('0b11'),Number('x')],[12,31,3.14,5,0,3,NaN]);
 t('math',()=>[Math.max(1,3,2),Math.min(),Math.round(-0.5),Math.round(2.5),Math.sign(-3),Math.hypot(3,4),Math.clz32(1),Math.imul(3,-2),Math.trunc(-4.7)],[3,Infinity,-0,3,-1,5,31,-6,-4]);
