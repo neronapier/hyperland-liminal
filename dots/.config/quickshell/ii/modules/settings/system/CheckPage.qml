@@ -31,6 +31,8 @@ SettingPage {
     readonly property var questions: (root.info?.questions ?? []).filter(q => q.open)
     readonly property bool slept: (root.info?.slept ?? []).some(r => r.id === "suspend")
     readonly property bool canSleep: root.info?.closed.suspend === null
+    /** What was stopped by hand: it is said in its own row, so that nothing moves under the pointer. */
+    readonly property string stopped: root.job || !root.info?.cut || root.info.cut.restarted ? "" : root.info.cut.kind
     /** The part that comes now: its button is the one that stands out. */
     readonly property string next: !root.ended ? "auto" : !root.slept && root.canSleep ? "suspend" : root.questions.some(q => !q.answer) ? "questions" : "report"
 
@@ -98,8 +100,7 @@ SettingPage {
         icon: "restart_alt"
         text: {
             const cut = root.info?.cut;
-            if (!cut || root.job) return "";
-            if (!cut.restarted) return cut.kind === "auto" ? Translation.tr("You stopped it halfway. What was already checked is kept.") : Translation.tr("You stopped it before it ended.");
+            if (!cut?.restarted || root.job) return "";
             return cut.kind === "auto" ? Translation.tr("The computer was restarted while it was being checked. It can go on where it was.")
                 : Translation.tr("The computer was restarted while it was being checked. It is written down in the report.");
         }
@@ -118,6 +119,7 @@ SettingPage {
                 : root.ended ? (root.wrong.length > 0 ? Translation.tr("Finished. There is something to look at") : Translation.tr("Finished. Everything that could be checked works"))
                 : Translation.tr("Graphics card, network, sound, disk and everything else")
             subtitle: root.looking ? Translation.tr("You can go on using the computer.")
+                : root.stopped === "auto" ? Translation.tr("You stopped it halfway. What was already checked is kept.")
                 : Translation.tr("It takes less than a minute and changes nothing. The camera and the microphone are tried for a second and nothing is recorded.")
             SettingButton {
                 visible: root.looking
@@ -201,7 +203,7 @@ SettingPage {
             readonly property bool mine: root.job?.kind === nap.kind
             readonly property string closed: root.info?.closed[nap.kind] ?? ""
             subtitle: {
-                if (!nap.mine) return nap.closed || nap.about;
+                if (!nap.mine) return nap.closed || (root.stopped === nap.kind ? Translation.tr("You stopped it before it ended.") + " " : "") + nap.about;
                 const time = root.job.rounds > 1 ? " " + Translation.tr("Time %1 of %2.").arg(root.job.round).arg(root.job.rounds) : "";
                 switch (root.job.phase) {
                 case "countdown": return Translation.tr("The screen will turn off in %1 s.").arg(root.remaining) + time;
@@ -254,7 +256,7 @@ SettingPage {
                 id: question
                 required property var modelData
                 readonly property var places: ({ hdr: "displays", printing: "printers" })
-                icon: ({ image: "monitor", speakers: "volume_up", hdr: "hdr_on", printing: "print", controller: "sports_esports", game: "stadia_controller" })[question.modelData.id]
+                icon: ({ suspend: "bedtime", hibernate: "mode_standby", image: "monitor", speakers: "volume_up", hdr: "hdr_on", printing: "print", controller: "sports_esports", game: "stadia_controller" })[question.modelData.id]
                 title: question.modelData.title
                 subtitle: question.modelData.text
                 SettingButton {

@@ -124,6 +124,10 @@ fn change(how: impl FnOnce(&mut Value)) -> Res<Value> {
     let mut v = load();
     how(&mut v);
     write_json(&file(), &v)?;
+    // What is being tried can hang the computer, and then this is all that is left.
+    for p in [Some(file().as_path()), file().parent()].into_iter().flatten() {
+        let _ = fs::File::open(p).and_then(|f| f.sync_all());
+    }
     Ok(v)
 }
 
@@ -172,6 +176,10 @@ fn end(s: &mut Value, restarted: bool, proof: &Value) {
         let round = json!({ "result": "restarted", "before": job["before"], "last": proof["last"] });
         push(&mut s["sleep"][kind], round);
     }
+    // It may be what hung the computer: it is written down and not tried again on going on.
+    if let Some(step) = job["step"].as_str().filter(|_| restarted && job["phase"] == "looking") {
+        s["facts"][step] = json!({ "hung": true });
+    }
 }
 
 fn push(list: &mut Value, v: Value) {
@@ -204,6 +212,7 @@ fn start(kind: &str, again: bool) -> Res<i32> {
             s["ended"] = Value::Null;
         } else {
             s["sleep"][kind] = json!([]);
+            s["answers"][kind] = Value::Null;
         }
         s["cut"] = Value::Null;
         s["job"] = json!({ "kind": kind, "phase": "start", "since": clock(), "boot": boot() });
@@ -346,7 +355,9 @@ fn nap(kind: &str, round: u64, times: u64) -> Res<bool> {
     }
     let since = clock();
     phase("sleeping", json!({ "before": before, "since": since }))?;
-    // If it does not come back, this has to be in the disk.
+    // If it does not come back, this has to be in the disk, and also what the kernel had said until now.
+    let mut c = std::process::Command::new("journalctl");
+    let _ = run_for(Duration::from_secs(5), c.arg("--sync").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()));
     // SAFETY: it takes nothing and always works.
     unsafe { libc::sync() };
     // With the memory in the disk the computer is off, and that clock does not turn it on.
@@ -439,7 +450,8 @@ fn closed(kind: &str) -> Option<String> {
 /// What the interface shows.
 fn view(s: &Value) -> Value {
     let results = judge::judge(&s["facts"]);
-    let slept: Vec<Value> = ["suspend", "hibernate"].iter().filter_map(|k| judge::slept(k, &s["sleep"][*k])).collect();
+    let slept: Vec<Value> =
+        ["suspend", "hibernate"].iter().filter_map(|k| judge::slept(k, &s["sleep"][*k], &s["answers"][*k])).collect();
     let mut job = s["job"].clone();
     if let Some(j) = job.as_object_mut() {
         let done = facts::STEPS.iter().filter(|f| s["facts"].get(**f).is_some()).count();
@@ -459,7 +471,7 @@ fn view(s: &Value) -> Value {
         "results": results,
         "slept": slept,
         "closed": why,
-        "questions": judge::questions(&s["facts"], &s["answers"]),
+        "questions": judge::questions(&s["facts"], &s["sleep"], &s["answers"]),
     })
 }
 
@@ -573,7 +585,7 @@ mod tests {
         let mut s = job("sleeping");
         end(&mut s, true, &json!({"last": ["PM: suspend entry (deep)"]}));
         assert!(s["job"].is_null() && s["cut"]["restarted"] == true);
-        let result = judge::slept("suspend", &s["sleep"]["suspend"]).unwrap();
+        let result = judge::slept("suspend", &s["sleep"]["suspend"], &Value::Null).unwrap();
         assert_eq!((&result["state"], &result["lines"][0]), (&json!("bad"), &json!("PM: suspend entry (deep)")));
         // Turned off on purpose before sleeping, or stopped: nothing is known.
         for (phase, restarted) in [("countdown", true), ("rest", true), ("sleeping", false)] {
@@ -582,6 +594,18 @@ mod tests {
             assert_eq!(s["sleep"]["suspend"], json!([]), "{phase}");
             assert_eq!(s["cut"]["kind"], "suspend");
         }
+    }
+
+    #[test]
+    fn what_hangs_the_computer_is_written_down() {
+        let mut s = json!({"job": {"kind": "auto", "phase": "looking", "step": "graphics"}, "facts": {"live": false}});
+        let mut stopped = s.clone();
+        end(&mut s, true, &Value::Null);
+        let v = judge::judge(&s["facts"]);
+        assert_eq!((v.len(), &v[0]["id"], &v[0]["state"]), (1, &json!("graphics"), &json!("bad")));
+        // Stopped by hand: it is tried again.
+        end(&mut stopped, false, &Value::Null);
+        assert_eq!(judge::judge(&stopped["facts"]).len(), 0);
     }
 
     /// Everything that a log can say of somebody goes through the same door as the report of errors.
@@ -597,7 +621,7 @@ mod tests {
         ]});
         f["services"] = json!(["home-gonzales-Fotos.mount", "run-media-gonzales-VACACIONES.mount"]);
         f["camera"] = json!([{"name": "Cámara de Alberto", "ok": true}]);
-        let v = json!({"live": false, "ended": true, "results": judge::judge(&f), "slept": [], "questions": judge::questions(&f, &json!({"image": "yes"}))});
+        let v = json!({"live": false, "ended": true, "results": judge::judge(&f), "slept": [], "questions": judge::questions(&f, &Value::Null, &json!({"image": "yes"}))});
         let known: report::Private =
             ["gonzales", "Alberto", "Casa Gonzales 5G"].iter().map(|w| ((*w).to_owned(), "[x]")).collect();
         let t = report::clean(&text(&v, "Equipo: X\n", "2026-12-24"), &known);

@@ -66,6 +66,14 @@ pub fn judge(facts: &Value) -> Vec<Value> {
     let done = STEPS.iter().filter(|s| facts.get(**s).is_some());
     done.flat_map(|s| {
         let f = &facts[*s];
+        if f["hung"] == true {
+            return vec![item(
+                s,
+                "bad",
+                name(s),
+                tr("The computer stopped or was restarted while this was being checked. If you did not do it, save the report."),
+            )];
+        }
         match *s {
             "graphics" => graphics(facts),
             "screens" => screens(f),
@@ -469,7 +477,9 @@ fn disk(f: &Value) -> Vec<Item> {
 }
 
 /// How the computer came back from each time it slept, in one result. None if it has not been tried.
-pub fn slept(kind: &str, rounds: &Value) -> Option<Value> {
+///
+/// `seen` is what the person says of the image: a black screen is not noticed from inside, and it is the most usual failure.
+pub fn slept(kind: &str, rounds: &Value, seen: &Value) -> Option<Value> {
     let last = items(rounds).last()?;
     let title = name(kind);
     let times = items(rounds).count();
@@ -525,6 +535,12 @@ pub fn slept(kind: &str, rounds: &Value) -> Option<Value> {
             notes.push(tr("It did not wake up by itself at the time it was asked to."));
         }
     }
+    let woke = last["result"] == "back";
+    if woke && seen == "no" {
+        wrong.insert(0, tr("The image did not come back."));
+    } else if woke && seen.is_null() {
+        notes.insert(0, tr("Say below whether the image came back: it is the only thing that it cannot see by itself."));
+    }
     let known = tr("The image can be lost on waking up in a virtual machine: it is a known fault of its graphics card.");
     for all in [&mut wrong, &mut notes] {
         let mut seen: Vec<String> = vec![];
@@ -545,14 +561,28 @@ pub fn slept(kind: &str, rounds: &Value) -> Option<Value> {
     Some(item(kind, state, title, text).lines(&json!(lines)).0)
 }
 
-pub const QUESTIONS: [&str; 6] = ["image", "speakers", "hdr", "printing", "controller", "game"];
+pub const QUESTIONS: [&str; 8] = ["suspend", "hibernate", "image", "speakers", "hdr", "printing", "controller", "game"];
 
 /// `{id, title, text, answer, open}`. `open`: false if here it cannot be answered, and `text` says why.
-pub fn questions(facts: &Value, answers: &Value) -> Vec<Value> {
+pub fn questions(facts: &Value, sleep: &Value, answers: &Value) -> Vec<Value> {
     let live = facts["live"] == true;
     let hdr = items(&facts["screens"]).any(|s| s["hdr"] == true);
     let one = |id: &&str| {
         let (title, text, open) = match *id {
+            "suspend" | "hibernate" => {
+                let title = if *id == "suspend" {
+                    tr("Did the image come back after suspending?")
+                } else {
+                    tr("Did the image come back after hibernating?")
+                };
+                let woke = items(&sleep[*id]).last().is_some_and(|r| r["result"] == "back");
+                let text = if woke {
+                    tr("If the screen stayed black and you had to restart, the answer is no.")
+                } else {
+                    tr("It has not slept and come back yet.")
+                };
+                (title, text, woke)
+            }
             "image" => (tr("Does the image look right?"), tr("Sharp, without flickering, stripes or strange colors."), true),
             "speakers" => {
                 (tr("Is the sound heard?"), tr("Press “Play”: first it sounds on the left and then on the right."), true)
@@ -697,7 +727,9 @@ pub mod tests {
     fn coming_back() {
         let quiet = json!({"serious": [], "others": [], "machine": 0});
         let back = |after: Value| json!({"result": "back", "alone": true, "before": moment(), "after": after, "errors": quiet});
-        let of = |r: Value| slept("suspend", &r).map(|i| (i["state"].as_str().unwrap().to_owned(), i["text"].to_string()));
+        let of = |r: Value| {
+            slept("suspend", &r, &json!("yes")).map(|i| (i["state"].as_str().unwrap().to_owned(), i["text"].to_string()))
+        };
         assert_eq!(of(json!([])), None);
         assert_eq!(of(json!([back(moment()), back(moment())])).unwrap().0, "good");
         for (at, to) in [
@@ -716,6 +748,19 @@ pub mod tests {
         assert_eq!(of(json!([change(back(moment()), "/errors/serious", json!(["Oops"]))])).unwrap().0, "bad");
         assert_eq!(of(json!([{"result": "restarted", "last": ["PM: suspend entry (deep)"]}])).unwrap().0, "bad");
         assert_eq!(of(json!([{"result": "failed", "error": "x"}])).unwrap().0, "bad");
+    }
+
+    /// The computer answers, but with the screen black: from inside everything looks well.
+    #[test]
+    fn the_image_is_said_by_the_person() {
+        let back = json!([{"result": "back", "alone": true, "before": moment(), "after": moment(), "errors": {}}]);
+        let of = |seen: Value| slept("suspend", &back, &seen).unwrap()["state"].clone();
+        assert_eq!([of(Value::Null), of(json!("no")), of(json!("yes")), of(json!("skip"))], ["warn", "bad", "good", "good"]);
+        let open = |sleep: Value| questions(&json!({}), &sleep, &json!({}))[0]["open"].clone();
+        assert_eq!(
+            [open(json!({"suspend": back})), open(json!({"suspend": [{"result": "failed"}]})), open(Value::Null)],
+            [true, false, false]
+        );
     }
 
     #[test]
