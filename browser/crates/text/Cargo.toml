@@ -10,4 +10,11 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+harfrust = "0.16"
 lb-gfx.workspace = true
+skrifa = "0.50"
+unicode-bidi = "0.3.18"
+unicode-linebreak = "0.1.5"
+unicode-properties = "0.1.5"
+unicode-script = "0.5.9"
+unicode-segmentation = "1.14.0"
