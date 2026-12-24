@@ -288,11 +288,12 @@ impl Run<'_> {
 
     fn finish(&mut self) -> bool {
         {
+            self.w.sync_frames();
             // Images of the styles are only asked for once these are known.
             let mut s = self.w.state.borrow_mut();
             s.restyle();
             let l = self.w.loader.borrow();
-            if s.is_loading() || self.w.web.modules.borrow().is_busy() || !l.free.is_empty() || !l.ordered.is_empty() {
+            if s.is_loading() || self.w.frames_loading() || self.w.web.modules.borrow().is_busy() || !l.free.is_empty() || !l.ordered.is_empty() {
                 return false;
             }
         }
@@ -539,6 +540,7 @@ impl Run<'_> {
                 );
             }
             Purpose::Script { node } => self.script_arrived(node, good),
+            Purpose::Frame { node, key } => self.w.frame_arrived(id, node, &key, result),
             Purpose::Icon => self.w.state.borrow_mut().icon_arrived(good),
             Purpose::Script2 { ticket } => self.ticket_arrived(ticket, result),
         }

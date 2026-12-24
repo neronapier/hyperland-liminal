@@ -534,8 +534,8 @@ pub fn classes(t: &mut Table) {
         text "srcdoc" = "srcdoc", "name" = "name", "allow" = "allow", "width" = "width", "height" = "height",
             "loading" = "loading", "referrerPolicy" = "referrerpolicy", "sandbox" = "sandbox";
         flag "allowFullscreen" = "allowfullscreen";
-        // It is drawn by itself, and its page cannot be reached from this one.
-        get "contentWindow" { None::<bool> }
+        // Its document cannot be touched from this one, not even if it is of the same origin.
+        get "contentWindow" { let n = c.node()?; super::window::window_of(c, n)? }
         get "contentDocument" { None::<bool> }
     });
     class!(t, "HTMLMediaElement", "HTMLElement", |c| {

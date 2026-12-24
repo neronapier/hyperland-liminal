@@ -32,6 +32,8 @@ pub enum Data {
     /// Only its listeners and its fields matter.
     Plain,
     Window,
+    /// The window of another document: only messages go there.
+    Peer(std::rc::Weak<World>),
     Node(NodeId),
     Event(Box<EventData>),
     List(super::lists::List),
@@ -84,7 +86,7 @@ impl HostData for Obj {
                 }
             }
             Data::Observer(o) => o.trace(t),
-            Data::Plain | Data::Net(_) => {}
+            Data::Plain | Data::Peer(_) | Data::Net(_) => {}
         }
     }
     fn heap_size(&self) -> usize {

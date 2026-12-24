@@ -1,8 +1,8 @@
 //! The network and the storage, on behalf of the pages. It is the only one that touches them, and it believes nothing of
 //! what a page says about itself: who asks is known from the document that was sent to it.
 use lb_net::{
-    Cancel, Config, Error, Fetcher, Head, Mode, Origin, Request, Response, Url, csp::Policies,
-    fetch::escape_html, types::Client,
+    Blocked, Cancel, Config, Credentials, Destination, Error, Headers, Fetcher, Head, Mode, Origin, Request, Response, Url, csp::Policies,
+    fetch::{allows_framing, escape_html}, types::Client,
 };
 use lb_page::{
     protocol::{Answer, Fetch, Question, ToPage, ToShell},
@@ -159,8 +159,24 @@ pub struct Desk {
     service: Arc<Service>,
     reply: Arc<dyn Fn(ToPage) + Send + Sync>,
     document: Option<(u64, Client)>,
+    /// Those of its `<iframe>`, by the number of the request that brought them.
+    frames: Arc<Mutex<HashMap<u64, Inner>>>,
     asked: Arc<Mutex<HashMap<u64, Cancel>>>,
 }
+
+/// The document of an `<iframe>`.
+#[derive(Clone)]
+struct Inner {
+    client: Client,
+    /// It is of another site than the tab, or it is in a sandbox: the process that has it is not its own, so it gets
+    /// nothing that is of the user, neither cookies nor what is stored.
+    stranger: bool,
+    /// From the closest one to the tab.
+    parents: Vec<Url>,
+}
+
+/// In one page, at any depth.
+const MAX_FRAMES: usize = 200;
 
 /// A change in a `localStorage`, that the other pages of the same origin have to know.
 pub struct Stored {
@@ -174,6 +190,7 @@ impl Desk {
             service,
             reply,
             document: None,
+            frames: Arc::default(),
             asked: Arc::default(),
         }
     }
@@ -196,6 +213,7 @@ impl Desk {
         scripts: bool,
     ) {
         self.cancel_all();
+        self.frames = Arc::default();
         let client = self.service.fetcher.client_of(&response.head, None);
         self.document = Some((id, client));
         (self.reply)(ToPage::Open {
@@ -216,8 +234,6 @@ impl Desk {
 
     /// `None`: it was something for the network or the storage. The rest is for the window.
     pub fn handle(&mut self, message: ToShell) -> Result<Option<Stored>, ToShell> {
-        let now = self.document.as_ref().map(|d| d.0);
-        let mine = |d: &u64| now == Some(*d);
         match message {
             ToShell::Fetch {
                 id,
@@ -226,8 +242,9 @@ impl Desk {
             } => {
                 let reply = self.reply.clone();
                 let answer = move |result| reply(ToPage::Reply { id, result });
-                match self.document.as_ref().filter(|_| mine(&document)) {
-                    Some((_, c)) => self.fetch(Some(id), request(fetch, c), answer),
+                match self.who(document) {
+                    Some(d) if fetch.destination == Destination::Frame => self.fetch_frame(id, fetch, d, answer),
+                    Some(d) => self.fetch(Some(id), request(fetch, &d), answer),
                     None => answer(Err(Error::Cancelled)),
                 }
             }
@@ -236,43 +253,53 @@ impl Desk {
                     c.cancel();
                 }
             }
-            ToShell::Policy { document, text } if mine(&document) => {
-                if let Some((_, c)) = &mut self.document {
-                    let mut p = Policies::clone(&c.policies);
-                    p.add(&text, true);
-                    c.policies = Arc::new(p);
+            ToShell::Policy { document, text } => self.change(document, |c| {
+                let mut p = Policies::clone(&c.policies);
+                p.add(&text, true);
+                c.policies = Arc::new(p);
+            }),
+            ToShell::Referrer { document, policy } => self.change(document, |c| c.referrer = policy),
+            ToShell::Apart { document, of } => {
+                if let Some(mut d) = self.who(of) {
+                    d.stranger = true;
+                    d.client.origin = Origin::new_opaque();
+                    let mut all = lock(&self.frames);
+                    if all.len() < MAX_FRAMES || all.contains_key(&document) {
+                        all.insert(document, d);
+                    }
                 }
             }
-            ToShell::Referrer { document, policy } if mine(&document) => {
-                if let Some((_, c)) = &mut self.document {
-                    c.referrer = policy;
-                }
+            ToShell::Gone { document } => {
+                lock(&self.frames).remove(&document);
             }
-            ToShell::SetCookie { document, text } if mine(&document) => {
-                if let Some((_, c)) = &self.document {
-                    self.service.fetcher.set_script_cookie(c, &text);
+            ToShell::SetCookie { document, text } => {
+                if let Some(d) = self.who(document).filter(|d| !d.stranger) {
+                    self.service.fetcher.set_script_cookie(&d.client, &text);
                 }
             }
             ToShell::Store {
                 document,
                 key,
                 value,
-            } if mine(&document) => return Ok(self.store(key, value)),
-            ToShell::Policy { .. }
-            | ToShell::Referrer { .. }
-            | ToShell::SetCookie { .. }
-            | ToShell::Store { .. } => {}
+            } => {
+                let d = self.who(document).filter(|d| !d.stranger);
+                return Ok(d.and_then(|d| self.store(&d.client, key, value)));
+            }
             ToShell::Ask { question } => {
-                let c = self.document.as_ref();
-                let of = |d: &u64| c.filter(|c| c.0 == *d).map(|c| &c.1);
                 let answer = match question {
                     Question::Cookies { document } => Answer::Text {
-                        text: of(&document).map(|c| self.service.fetcher.script_cookies(c)),
+                        text: self
+                            .who(document)
+                            .filter(|d| !d.stranger)
+                            .map(|d| self.service.fetcher.script_cookies(&d.client)),
                     },
                     Question::Storage { document } => Answer::Items {
-                        items: match of(&document).filter(|c| !c.origin.is_opaque()) {
-                            Some(c) => lock(&self.service.storage)
-                                .of(&c.origin.to_string())
+                        items: match self
+                            .who(document)
+                            .filter(|d| !d.stranger && !d.client.origin.is_opaque())
+                        {
+                            Some(d) => lock(&self.service.storage)
+                                .of(&d.client.origin.to_string())
                                 .items
                                 .clone(),
                             None => vec![],
@@ -285,8 +312,8 @@ impl Desk {
                                 answer: Answer::Fetched { result },
                             })
                         };
-                        match of(&document) {
-                            Some(c) => self.fetch(None, request(fetch, c), answer),
+                        match self.who(document) {
+                            Some(d) => self.fetch(None, request(fetch, &d), answer),
                             None => answer(Err(Error::Cancelled)),
                         }
                         return Ok(None);
@@ -300,10 +327,92 @@ impl Desk {
         Ok(None)
     }
 
+    /// The document that says it is `id`, if this process has it.
+    fn who(&self, id: u64) -> Option<Inner> {
+        match &self.document {
+            Some((n, c)) if *n == id => Some(Inner {
+                client: c.clone(),
+                stranger: false,
+                parents: vec![],
+            }),
+            _ => lock(&self.frames).get(&id).cloned(),
+        }
+    }
+
+    fn change(&mut self, id: u64, f: impl FnOnce(&mut Client)) {
+        match &mut self.document {
+            Some((n, c)) if *n == id => f(c),
+            _ => {
+                if let Some(d) = lock(&self.frames).get_mut(&id) {
+                    f(&mut d.client);
+                }
+            }
+        }
+    }
+
+    /// What an `<iframe>` of `of` will show. From its answer on, there is one more document that can ask.
+    fn fetch_frame(
+        &self,
+        id: u64,
+        f: Fetch,
+        of: Inner,
+        answer: impl FnOnce(Result<(Head, Blob), Error>) + Send + 'static,
+    ) {
+        let parent = of.client.clone();
+        let apart = of.stranger;
+        let mut r = request(f, &of);
+        r.mode = Mode::Navigate;
+        let foreign = move |u: &Url| apart || !lb_net::site::is_same_site(u, &parent.top);
+        if foreign(&r.url) {
+            r.credentials = Credentials::Omit;
+        }
+        let with = r.credentials != Credentials::Omit;
+        let (fetcher, frames) = (self.service.fetcher.clone(), self.frames.clone());
+        let again = Request { method: "GET".into(), body: vec![], headers: Headers::default(), ..r.clone() };
+        let parents: Vec<Url> = std::iter::once(of.client.url.clone()).chain(of.parents).collect();
+        let parent = of.client;
+        self.fetch_then(
+            Some(id),
+            r,
+            move |fetcher2, first, cancel| {
+                let mut out = first?;
+                // It ended up in another site: what was asked for with the cookies of the user is not for this process.
+                if with && foreign(&out.head.url) {
+                    let url = out.head.url.clone();
+                    out = fetcher2.fetch(Request { url, credentials: Credentials::Omit, ..again }, cancel)?;
+                }
+                let stranger = foreign(&out.head.url) || out.head.url.origin().is_opaque();
+                let client = fetcher.client_of(&out.head, Some(&parent));
+                if !allows_framing(&out.head, &client, &parents) {
+                    return Err(Error::Blocked(Blocked::Framing));
+                }
+                let mut all = lock(&frames);
+                if all.len() >= MAX_FRAMES {
+                    return Err(Error::Cancelled);
+                }
+                all.insert(id, Inner { client, stranger, parents });
+                Ok(out)
+            },
+            answer,
+        );
+    }
+
     fn fetch(
         &self,
         id: Option<u64>,
         request: Request,
+        answer: impl FnOnce(Result<(Head, Blob), Error>) + Send + 'static,
+    ) {
+        self.fetch_then(id, request, |_, r, _| r, answer);
+    }
+
+    fn fetch_then(
+        &self,
+        id: Option<u64>,
+        request: Request,
+        then: impl FnOnce(&Arc<Fetcher>, Result<Response, Error>, &Cancel) -> Result<Response, Error>
+        + Send
+        + 'static,
         answer: impl FnOnce(Result<(Head, Blob), Error>) + Send + 'static,
     ) {
         let cancel = Cancel::default();
@@ -322,6 +431,7 @@ impl Desk {
             let result = cancel
                 .check()
                 .and_then(|()| fetcher.fetch(request, &cancel));
+            let result = then(&fetcher, result, &cancel);
             if let Some(id) = id {
                 lock(&asked).remove(&id);
             }
@@ -329,8 +439,7 @@ impl Desk {
         });
     }
 
-    fn store(&self, key: Option<String>, value: Option<String>) -> Option<Stored> {
-        let (_, c) = self.document.as_ref()?;
+    fn store(&self, c: &Client, key: Option<String>, value: Option<String>) -> Option<Stored> {
         if c.origin.is_opaque() {
             return None;
         }
@@ -375,7 +484,7 @@ impl Drop for Desk {
     }
 }
 
-fn request(f: Fetch, client: &Client) -> Request {
+fn request(f: Fetch, who: &Inner) -> Request {
     // Only the window navigates: this would bring back what a page may not read.
     let mode = if f.mode == Mode::Navigate {
         Mode::NoCors
@@ -383,7 +492,7 @@ fn request(f: Fetch, client: &Client) -> Request {
         f.mode
     };
     let destination = match f.destination {
-        lb_net::Destination::Document => lb_net::Destination::Empty,
+        Destination::Document => Destination::Empty,
         d => d,
     };
     Request {
@@ -392,11 +501,15 @@ fn request(f: Fetch, client: &Client) -> Request {
         body: Arc::unwrap_or_clone(f.body.0),
         destination,
         mode,
-        credentials: f.credentials,
+        credentials: if who.stranger {
+            Credentials::Omit
+        } else {
+            f.credentials
+        },
         redirect: f.redirect,
         cache: f.cache,
         referrer: f.referrer,
-        client: Some(Arc::new(client.clone())),
+        client: Some(Arc::new(who.client.clone())),
         nonce: f.nonce,
         ..Request::get(f.url)
     }

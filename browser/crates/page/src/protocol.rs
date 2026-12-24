@@ -166,6 +166,11 @@ wire! {
         Menu { x: f32, y: f32, link: Option<Url>, image: Option<Url>, selection: String, editable: bool },
         Found { current: u32, total: u32 },
         Download { url: Url, name: String },
+        /// `document` is part of `of`, but with no rights of its own: an `<iframe sandbox srcdoc>`, or the one of an
+        /// answer that has to lose them (`of` is then the same).
+        Apart { document: u64, of: u64 },
+        /// The one of an `<iframe>` that is not there any more.
+        Gone { document: u64 },
         SetCookie { document: u64, text: String },
         /// Without `value` it is deleted, and without `key` everything is.
         Store { document: u64, key: Option<String>, value: Option<String> },

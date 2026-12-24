@@ -16,6 +16,7 @@ use lb_net::{
 };
 use lb_text::Fonts;
 use std::{
+    cell::Cell,
     collections::{HashMap, HashSet},
     hash::{DefaultHasher, Hash, Hasher},
     rc::Rc,
@@ -48,6 +49,11 @@ pub enum Purpose {
     },
     /// That of the tab. Nothing waits for it.
     Icon,
+    /// What an `<iframe>` shows.
+    Frame {
+        node: NodeId,
+        key: String,
+    },
     /// Something of a script: `fetch`, `XMLHttpRequest`, a module.
     Script2 {
         ticket: u64,
@@ -175,6 +181,16 @@ impl lb_css::FontMetrics for Measurer {
     }
 }
 
+thread_local! {
+    /// The number of the last request. Pages inside others share it: the answers come all together.
+    static NEXT: Cell<u64> = const { Cell::new(0) };
+}
+
+pub fn next_number() -> u64 {
+    NEXT.set(NEXT.get() + 1);
+    NEXT.get()
+}
+
 pub struct State {
     pub host: Rc<dyn Host>,
     /// Its number, to tell its messages from those of the one before.
@@ -185,6 +201,10 @@ pub struct State {
     pub encoding: &'static str,
     pub doc: Document,
     pub scripting: bool,
+    /// In a sandbox: it is not of any origin.
+    pub apart: bool,
+    /// The one that wrote it, if it is an `<iframe srcdoc>`: its origin is that one's.
+    pub writer: Option<Url>,
     pub policies: Policies,
     pub fonts: Fonts,
 
@@ -220,7 +240,6 @@ pub struct State {
     pub found: Vec<(TextPosition, TextPosition)>,
 
     pub pending: HashMap<u64, Purpose>,
-    next_request: u64,
     pub born: Instant,
     pub title: String,
     pub icon: Option<Url>,
@@ -275,6 +294,7 @@ impl State {
         view: View,
         scripting: bool,
     ) -> Self {
+        NEXT.set(NEXT.get().max(id << 32));
         let mut policies = Policies::default();
         for h in head.headers.all("content-security-policy") {
             policies.add(h, false);
@@ -289,6 +309,8 @@ impl State {
             encoding: "UTF-8",
             doc: Document::new(),
             scripting,
+            apart: false,
+            writer: None,
             policies,
             engine: Engine::new(environment(&view, &fonts)),
             fonts,
@@ -316,7 +338,6 @@ impl State {
             caret_on: true,
             found: vec![],
             pending: HashMap::new(),
-            next_request: id << 32,
             born: Instant::now(),
             title: String::new(),
             icon: None,
@@ -369,6 +390,15 @@ impl State {
 
     // --- Asking for things.
 
+    pub fn origin_text(&self) -> String {
+        if self.apart { "null".into() } else { self.rights().origin().to_string() }
+    }
+
+    /// The address whose permissions it has.
+    pub fn rights(&self) -> &Url {
+        self.writer.as_ref().unwrap_or(&self.url)
+    }
+
     pub fn resolve(&self, text: &str) -> Option<Url> {
         self.base.join(text).ok()
     }
@@ -377,8 +407,7 @@ impl State {
         if self.pending.len() >= MAX_REQUESTS {
             return None;
         }
-        self.next_request += 1;
-        let id = self.next_request;
+        let id = next_number();
         self.pending.insert(id, purpose);
         self.host.send(ToShell::Fetch {
             id,
@@ -1054,17 +1083,7 @@ impl State {
         if !std::mem::take(&mut self.stale_paint) && !resized {
             return None;
         }
-        let marks = Marks {
-            selection: self.selection.filter(|(a, b)| a != b),
-            // The text keeps its color, so what is behind has to go well with light and with dark.
-            selection_color: Some(lb_gfx::Color { a: 0.45, ..crate::draw::rgb(0x3b_82f6) }),
-            caret: self.caret(),
-        };
-        let mut list = self.layout.display_list_with(&self.scroll, &marks);
-        self.draw_bars(&mut list);
-        if let Some(o) = &self.overlay {
-            list.items.extend(o.items.iter().cloned());
-        }
+        let list = self.make_list();
         let whole = PixelRect {
             x: 0,
             y: 0,
@@ -1087,6 +1106,27 @@ impl State {
         }
         self.list = list;
         (!damage.is_empty()).then_some(damage)
+    }
+
+    /// The same for one inside another: only if something has changed.
+    pub fn list_for_frame(&mut self) -> Option<DisplayList> {
+        self.relayout();
+        std::mem::take(&mut self.stale_paint).then(|| self.make_list())
+    }
+
+    fn make_list(&self) -> DisplayList {
+        let marks = Marks {
+            selection: self.selection.filter(|(a, b)| a != b),
+            // The text keeps its color, so what is behind has to go well with light and with dark.
+            selection_color: Some(lb_gfx::Color { a: 0.45, ..crate::draw::rgb(0x3b_82f6) }),
+            caret: self.caret(),
+        };
+        let mut list = self.layout.display_list_with(&self.scroll, &marks);
+        self.draw_bars(&mut list);
+        if let Some(o) = &self.overlay {
+            list.items.extend(o.items.iter().cloned());
+        }
+        list
     }
 
     pub fn redraw(&mut self) {

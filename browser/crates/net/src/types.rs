@@ -335,6 +335,8 @@ pub enum Blocked {
     Scheme,
     BadPort,
     FileAccess,
+    /// The page does not want to be inside another.
+    Framing,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -393,6 +395,7 @@ impl fmt::Display for Error {
             Self::Blocked(Blocked::Cors) => "el otro sitio no permite leerlo desde este",
             Self::Blocked(Blocked::Scheme) => "ese tipo de dirección no se puede abrir",
             Self::Blocked(Blocked::BadPort) => "ese puerto está reservado para otros usos",
+            Self::Blocked(Blocked::Framing) => "la página no se deja poner dentro de otra",
             Self::Blocked(Blocked::FileAccess) => "una página no puede leer archivos del equipo",
             Self::FileNotFound => "el archivo no existe",
             Self::FileDenied => "no hay permiso para leer el archivo",

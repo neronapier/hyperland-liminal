@@ -169,7 +169,7 @@ fn with_items<R>(w: &World, local: bool, f: impl FnOnce(&mut Items) -> R) -> R {
         });
         return f(items);
     }
-    let origin = w.state.borrow().url.origin().to_string();
+    let origin = w.state.borrow().origin_text();
     SESSION.with(|s| f(s.borrow_mut().entry(origin).or_default()))
 }
 
@@ -346,8 +346,83 @@ fn copy(cx: &mut Cx, w: &Rc<World>, v: Value, seen: &mut HashMap<Value, Value>, 
     })
 }
 
+/// The window of another document, seen from this one. Always the same object, as many compare it.
+fn peer(cx: &mut Cx, w: &Rc<World>, of: Option<Rc<World>>) -> JsResult<Value> {
+    let Some(of) = of else { return Ok(Value::NULL) };
+    if Rc::ptr_eq(&of, w) {
+        return Ok(cx.global().into());
+    }
+    let weak = Rc::downgrade(&of);
+    let known = w.web.peers.borrow().iter().find(|p| p.0.ptr_eq(&weak)).map(|p| p.1.get());
+    if let Some(v) = known {
+        return Ok(v);
+    }
+    let v: Value = super::core::make(cx, w, "WindowProxy", Data::Peer(weak.clone()))?.into();
+    let held = cx.global_handle(v);
+    let mut all = w.web.peers.borrow_mut();
+    all.retain(|p| p.0.strong_count() > 0);
+    all.push((weak, held));
+    Ok(v)
+}
+
+fn outermost(w: &Rc<World>) -> Rc<World> {
+    let mut top = w.clone();
+    while let Some(x) = top.outer() {
+        top = x;
+    }
+    top
+}
+
+/// `contentWindow` of an `<iframe>`.
+pub fn window_of(c: &mut Call, n: lb_dom::NodeId) -> JsResult<Value> {
+    let to = c.w.frame(n).filter(|_| super::change::is_connected(&c.w, n));
+    peer(c.cx, &c.w.clone(), to)
+}
+
+/// Each document has an engine of its own, so what is sent travels as text.
+fn send_message(c: &mut Call, to: Rc<World>) -> JsResult<()> {
+    let v = c.arg(0);
+    let text = if v.is_undefined() { None } else { c.cx.stringify_json(v)? };
+    let options = c.arg(1);
+    let target = match options.as_object() {
+        Some(o) => c.cx.get_str(o, "targetOrigin")?,
+        None => options,
+    };
+    let target = if target.is_undefined() { "/".to_string() } else { c.cx.to_rust_string(target)? };
+    let own = c.s().origin_text();
+    let there = to.state.borrow().origin_text();
+    let right = match target.as_str() {
+        "*" => true,
+        "/" => own == there && own != "null",
+        t => match t.parse::<lb_net::Url>() {
+            Ok(u) => u.origin().to_string() == there && there != "null",
+            Err(_) => return c.fail("SyntaxError", "The target origin is not valid."),
+        },
+    };
+    if !right {
+        return Ok(());
+    }
+    let from = Rc::downgrade(&c.w);
+    to.web.later(move |cx, w| {
+        let sent = (|| {
+            let data = match &text {
+                Some(t) => cx.parse_json(t)?,
+                None => Value::UNDEFINED,
+            };
+            let source = peer(cx, w, from.upgrade())?;
+            let mut f = message(cx, w, data, source)?;
+            let origin = own.js(cx, w)?;
+            f.iter_mut().filter(|x| x.0 == "origin").for_each(|x| x.1 = origin);
+            JsResult::Ok(f)
+        })();
+        let g = cx.global();
+        if let Ok(f) = sent { event::tell(cx, w, g, "MessageEvent", "message", f); }
+    });
+    Ok(())
+}
+
 fn message(cx: &mut Cx, w: &Rc<World>, data: Value, from: Value) -> JsResult<Vec<(&'static str, Value)>> {
-    let origin = w.state.borrow().url.origin().to_string().js(cx, w)?;
+    let origin = w.state.borrow().origin_text().js(cx, w)?;
     let ports = cx.new_array(vec![]).into();
     let empty = "".js(cx, w)?;
     Ok(vec![("data", data), ("origin", origin), ("lastEventId", empty), ("source", from), ("ports", ports)])
@@ -433,18 +508,31 @@ fn location(c: &mut Call) -> JsResult<lb_net::Url> {
 
 pub fn classes(t: &mut Table) {
     class!(t, "WindowProperties", "EventTarget", |c| { exotic (NamedElements) });
+    class!(t, "WindowProxy", "", |c| {
+        get "closed" { c.peer()?.is_none() }
+        get "window" { c.me }
+        get "self" { c.me }
+        get "frames" { c.me }
+        get "parent" { let to = c.peer()?.and_then(|w| w.outer()); peer(c.cx, &c.w.clone(), to)? }
+        get "top" { let to = c.peer()?.map(|w| outermost(&w)); peer(c.cx, &c.w.clone(), to)? }
+        get "length" { c.peer()?.map_or(0, |w| w.frame_count()) }
+        fun "postMessage" 1 { if let Some(w) = c.peer()? { send_message(c, w)?; } }
+        fun "focus" 0 { }
+        fun "blur" 0 { }
+        fun "close" 0 { }
+    });
     class!(t, "Window", "EventTarget", |c| {
         get "window" { c.cx.global() }
         get "self" { c.cx.global() }
         get "frames" { c.cx.global() }
-        get "parent" { c.cx.global() }
-        get "top" { c.cx.global() }
+        get "parent" { let to = c.w.outer().unwrap_or_else(|| c.w.clone()); peer(c.cx, &c.w.clone(), Some(to))? }
+        get "top" { let to = outermost(&c.w); peer(c.cx, &c.w.clone(), Some(to))? }
         get "opener" { None::<bool> }
         get "frameElement" { None::<bool> }
-        get "length" { 0 }
+        get "length" { c.w.frame_count() }
         get "closed" { false }
-        get "origin" { c.s().url.origin().to_string() }
-        get "isSecureContext" { c.s().url.origin().is_trustworthy() }
+        get "origin" { c.s().origin_text() }
+        get "isSecureContext" { c.s().rights().origin().is_trustworthy() }
         get "crossOriginIsolated" { false }
         rw "name" { let v = c.field("name")?; if v.is_undefined() { c.cx.string("").into() } else { v } } { let v = c.arg(0); c.set_field("name", v)?; }
         rw "status" { "" } { let _ = c; }
@@ -852,7 +940,8 @@ pub fn classes(t: &mut Table) {
 fn storage_of(c: &mut Call, local: bool) -> JsResult {
     let field = if local { "localStorage" } else { "sessionStorage" };
     // A page without an address of its own has nowhere to keep things.
-    if c.s().url.origin().is_opaque() && c.s().url.scheme() != "file" {
+    let shut = { let s = c.s(); s.apart || s.rights().origin().is_opaque() && s.rights().scheme() != "file" };
+    if shut {
         return c.fail("SecurityError", "Access is denied for this document.");
     }
     let old = c.field(field)?;
@@ -1030,5 +1119,15 @@ impl super::Web {
     pub fn origin_time(&self) -> f64 {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         (now.as_millis() as f64 - self.now()).round()
+    }
+}
+
+impl Call<'_> {
+    /// The other document, if it is still there.
+    fn peer(&mut self) -> JsResult<Option<Rc<World>>> {
+        match &self.obj()?.data {
+            Data::Peer(w) => Ok(w.upgrade()),
+            _ => Ok(None),
+        }
     }
 }

@@ -107,6 +107,58 @@ fn containers_and_shadow_trees_have_their_styles() {
     assert!(height("fuera") < 30.0);
 }
 
+/// What is pressed, written and scrolled over an `<iframe>` is for the page inside.
+#[test]
+fn a_frame_is_used_like_a_page() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/paginas");
+    let at = serve(folder.canonicalize().unwrap(), 0);
+    let url = format!("http://{at}/marcos.html").parse().unwrap();
+    let o = Options { whole: false, width: 800, height: 600, ..Options::default() };
+    let (mut s, done) = capture(service(), Fonts::system(), url, &o).unwrap();
+    assert!(done);
+    let w = s.page.world().unwrap().clone();
+    let place = |id: &str| {
+        let s = w.state.borrow();
+        let n = s.doc.by_id(id).unwrap();
+        (n, s.layout.bounding_rect(&s.scroll, n).unwrap())
+    };
+    let (a, r) = place("a");
+    let press = |s: &mut Session, x: f32, y: f32| {
+        let mods = Mods::default();
+        s.send(ToPage::Input { input: Input::Move { x, y, mods } });
+        s.send(ToPage::Input { input: Input::Down { x, y, button: 0, clicks: 1, mods } });
+        s.send(ToPage::Input { input: Input::Up { x, y, button: 0, mods } });
+    };
+    press(&mut s, r.x + 40.0, r.y + 28.0);
+    for c in ["l", "o", "r", "o"] {
+        key(&mut s, c, c);
+    }
+    press(&mut s, r.x + 250.0, r.y + 28.0);
+    let wheel = |dy| Input::Wheel { x: r.x + 60.0, y: r.y + 60.0, dx: 0.0, dy, smooth: false, mods: Mods::default() };
+    s.send(ToPage::Input { input: wheel(30.0) });
+    s.settle(std::time::Duration::from_millis(200));
+    let c = w.frame(a).expect("el marco no tiene página");
+    {
+        let s = c.state.borrow();
+        assert_eq!(s.shown.fields.values().next().unwrap().value, "loro");
+        let button = s.doc.subtree(s.doc.root()).find(|n| lb_page::state::tag(&s.doc, *n) == "button").unwrap();
+        assert_eq!(s.doc.text(button), "Pulsado");
+        assert_eq!((s.scroll.page.y, w.state.borrow().scroll.page.y), (30.0, 0.0));
+    }
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("marcos.png");
+    s.page.with_pixels(|p| lb_shell::capture::save(p, &out)).unwrap().unwrap();
+    // A link of the page outside, for the first of them.
+    let l = {
+        let s = w.state.borrow();
+        let n = s.doc.subtree(s.doc.root()).find(|n| lb_page::state::tag(&s.doc, *n) == "a").unwrap();
+        s.layout.bounding_rect(&s.scroll, n).unwrap()
+    };
+    press(&mut s, l.x + 20.0, l.y + 8.0);
+    s.settle(std::time::Duration::from_secs(1));
+    let c = w.frame(a).unwrap();
+    assert_eq!(c.state.borrow().title, "Otra");
+}
+
 /// To be looked at: the pages of the tests and the web of the project, that is in this same repository.
 #[test]
 fn photos() {

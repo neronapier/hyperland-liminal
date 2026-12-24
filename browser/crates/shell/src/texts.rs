@@ -317,7 +317,7 @@ pub fn error(e: &Error) -> (&'static str, &'static str) {
                     "Liminal Browser no sabe abrir este tipo de dirección.",
                     "Liminal Browser cannot open this kind of address.",
                 ),
-                Blocked::MixedContent | Blocked::Csp | Blocked::Cors => (
+                Blocked::Framing | Blocked::MixedContent | Blocked::Csp | Blocked::Cors => (
                     "Lo impiden las normas de seguridad.",
                     "Security rules do not allow it.",
                 ),

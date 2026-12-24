@@ -25,7 +25,7 @@ pub struct Pointer {
     pressed: Option<NodeId>,
     selecting: bool,
     bar: Option<bars::Held>,
-    buttons: u16,
+    pub buttons: u16,
     cursor: Cursor,
     hover_link: String,
 }
@@ -538,6 +538,12 @@ impl State {
 
 impl Run<'_> {
     pub fn input(&mut self, input: Input) {
+        if !self.input_to_frame(&input) {
+            self.input_here(input);
+        }
+    }
+
+    pub(crate) fn input_here(&mut self, input: Input) {
         let zoom = self.w.state.borrow().view.zoom;
         let p = |x: f32, y: f32| Point {
             x: x / zoom,
@@ -1069,9 +1075,12 @@ impl Run<'_> {
             });
             return;
         }
-        let blank =
-            attribute(&s.doc, l, "target").is_some_and(|t| t.eq_ignore_ascii_case("_blank"));
+        let target = attribute(&s.doc, l, "target").unwrap_or_default().to_string();
+        let blank = target.trim().eq_ignore_ascii_case("_blank");
         drop(s);
+        if !new_tab && url.scheme() != "javascript" && self.w.send_to(&target, &url, "GET", &Blob::default(), "") {
+            return;
+        }
         self.navigate(url, new_tab || blank, false);
     }
 

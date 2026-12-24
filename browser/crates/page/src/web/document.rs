@@ -284,7 +284,7 @@ pub fn classes(t: &mut Table) {
         get "pointerLockElement" { None::<NodeId> }
         get "pictureInPictureElement" { None::<NodeId> }
         get "designMode" { "off" }
-        rw "cookie" { if c.s().url.scheme().starts_with("http") { c.s().cookies() } else { String::new() } } {
+        rw "cookie" { if c.s().rights().scheme().starts_with("http") { c.s().cookies() } else { String::new() } } {
             let t = c.str(0)?;
             let s = c.s();
             s.host.send(ToShell::SetCookie { document: s.id, text: t });

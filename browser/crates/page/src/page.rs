@@ -26,6 +26,7 @@ pub struct Page {
     view: View,
     world: Option<Rc<World>>,
     blink: Instant,
+    caret_on: bool,
     touched: Instant,
 }
 
@@ -38,6 +39,7 @@ impl Page {
             view,
             world: None,
             blink: now,
+            caret_on: true,
             touched: now,
         }
     }
@@ -95,9 +97,10 @@ impl Page {
         if matches!(message, ToPage::Input { .. } | ToPage::Edit { .. }) {
             self.touched = Instant::now();
             self.blink = self.touched + BLINK;
-            w.state.borrow_mut().caret_on = true;
+            self.caret_on = true;
         }
-        w.run(|r| r.receive(message));
+        let to = crate::frames::owner(&w, &message);
+        to.run(|r| r.receive(message));
     }
 
     fn close(&mut self) {
@@ -106,7 +109,7 @@ impl Page {
                 r.fire(Target::Window, Event::plain("pagehide"));
                 r.fire(Target::Window, Event::plain("unload"));
             });
-            w.stop_scripts();
+            w.close();
         }
     }
 
@@ -115,8 +118,54 @@ impl Page {
     pub fn turn(&mut self, can_draw: bool) -> Option<Instant> {
         let w = self.world.clone()?;
         let now = Instant::now();
+        let mut blinks = false;
         let mut next: Option<Instant> = None;
         let mut at = |t: Instant| next = Some(next.map_or(t, |n: Instant| n.min(t)));
+        for f in w.family() {
+            Self::step(&f, now, can_draw);
+            let s = f.state.borrow();
+            if let Some((t, _)) = &s.refresh {
+                at(*t);
+            }
+            if can_draw && s.view.visible && (s.glide.is_some() || f.web.wants_frame()) {
+                at(now + FRAME);
+            }
+            if s.has_caret() {
+                blinks = true;
+            }
+        }
+        // Once all have run: one can have left something for another.
+        for t in w.family().iter().filter_map(|f| f.web.next_timer(self.view.visible)) {
+            at(t);
+        }
+        if blinks {
+            let shown = if self.touched.elapsed() > BLINKS {
+                true
+            } else {
+                if self.blink <= now {
+                    self.caret_on = !self.caret_on;
+                    self.blink = now + BLINK;
+                }
+                at(self.blink);
+                self.caret_on
+            };
+            for f in w.family() {
+                let mut s = f.state.borrow_mut();
+                if s.has_caret() && s.caret_on != shown {
+                    s.caret_on = shown;
+                    s.stale_paint = true;
+                }
+            }
+        }
+        let s = w.state.borrow();
+        if s.sheets_loading() && s.born.elapsed() < PATIENCE {
+            at(s.born + PATIENCE);
+        }
+        next
+    }
+
+    /// What a document has to do now. Those inside go before the one they are in.
+    fn step(w: &Rc<World>, now: Instant, can_draw: bool) {
         w.run(|r| {
             r.advance();
             r.timers(now);
@@ -130,44 +179,21 @@ impl Page {
                 }
                 r.frame_callbacks();
             }
+            r.w.sync_frames();
+            for n in r.w.frames_done() {
+                r.fire(Target::Node(n), Event::plain("load"));
+            }
         });
         w.collect();
-        if let Some(t) = w.web.next_timer(self.view.visible) {
-            at(t);
-        }
-        let mut s = w.state.borrow_mut();
-        if let Some((t, _)) = &s.refresh {
-            at(*t);
-        }
-        let animating = s.glide.is_some() || w.web.wants_frame();
-        if animating && can_draw && s.view.visible {
-            at(now + FRAME);
-        }
-        if s.has_caret() {
-            if self.touched.elapsed() > BLINKS {
-                if !s.caret_on {
-                    s.caret_on = true;
-                    s.stale_paint = true;
-                }
-            } else {
-                if self.blink <= now {
-                    s.caret_on = !s.caret_on;
-                    s.stale_paint = true;
-                    self.blink = now + BLINK;
-                }
-                at(self.blink);
-            }
-        }
-        if s.sheets_loading() && s.born.elapsed() < PATIENCE {
-            at(s.born + PATIENCE);
-        }
-        next
     }
 
     /// Draws what has changed, if it can be seen already.
     pub fn paint(&mut self) -> Option<Vec<PixelRect>> {
         let w = self.world.as_ref()?;
         let blank = w.loader.borrow().phase == Phase::Empty;
+        if !blank && w.state.borrow().view.visible {
+            w.draw_frames();
+        }
         let mut s = w.state.borrow_mut();
         if blank || !s.view.visible || !s.can_paint() || s.body().is_none() {
             return None;
@@ -199,7 +225,7 @@ impl Page {
 impl Drop for Page {
     fn drop(&mut self) {
         if let Some(w) = self.world.take() {
-            w.stop_scripts();
+            w.close();
         }
     }
 }
@@ -231,7 +257,11 @@ impl Run<'_> {
             }
             ToPage::Redraw => self.w.state.borrow_mut().redraw(),
             ToPage::Input { input } => self.input(input),
-            ToPage::Edit { edit } => self.edit(edit),
+            ToPage::Edit { edit } => {
+                if !self.edit_in_frame(edit) {
+                    self.edit(edit);
+                }
+            }
             ToPage::Traverse { url, state, scroll } => {
                 let old = {
                     let mut s = self.w.state.borrow_mut();

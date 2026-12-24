@@ -4,10 +4,11 @@ use crate::{
     state::State,
     web,
 };
+use lb_dom::NodeId;
 use lb_js::{Cx, Engine, RealmId};
 use std::{
     cell::{Cell, RefCell},
-    rc::Rc,
+    rc::{Rc, Weak},
     time::{Duration, Instant},
 };
 
@@ -20,6 +21,11 @@ pub struct World {
     pub web: web::Web,
     pub loader: RefCell<crate::load::Loader>,
     pub activated: Cell<Option<Instant>>,
+    pub frames: crate::frames::Frames,
+    /// It is in a sandbox that does not let it take the whole window somewhere else.
+    pub boxed: Cell<bool>,
+    /// If it is inside another: which one, and the element it is in.
+    pub up: Option<(Weak<World>, NodeId)>,
 }
 
 /// Something that is being done to a page. `cx` is there if it has scripts, that will find out.
@@ -30,7 +36,16 @@ pub struct Run<'a> {
 
 impl World {
     pub fn new(state: State) -> Rc<Self> {
+        Self::with(state, None)
+    }
+    pub fn inside(state: State, up: Weak<World>, node: NodeId) -> Rc<Self> {
+        Self::with(state, Some((up, node)))
+    }
+    fn with(state: State, up: Option<(Weak<World>, NodeId)>) -> Rc<Self> {
         Rc::new(Self {
+            up,
+            frames: Default::default(),
+            boxed: Cell::default(),
             state: RefCell::new(state),
             js: RefCell::new(None),
             web: web::Web::default(),

@@ -3,6 +3,7 @@ mod bars;
 pub mod draw;
 pub mod events;
 pub mod fonts;
+pub mod frames;
 pub mod forms;
 pub mod images;
 pub mod input;

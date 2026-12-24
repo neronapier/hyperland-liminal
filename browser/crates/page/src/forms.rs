@@ -542,7 +542,8 @@ impl Run<'_> {
             get("formmethod", "method").to_ascii_lowercase(),
         );
         let kind = get("formenctype", "enctype").to_ascii_lowercase();
-        let new_tab = get("formtarget", "target").eq_ignore_ascii_case("_blank");
+        let target = get("formtarget", "target");
+        let new_tab = target.trim().eq_ignore_ascii_case("_blank");
         let url = if action.trim().is_empty() {
             Some(s.url.clone())
         } else {
@@ -565,11 +566,16 @@ impl Run<'_> {
             let q = String::from_utf8_lossy(&q).into_owned();
             url.set_query(if q.is_empty() { "?" } else { &q });
         }
-        s.host.send(ToShell::Navigate {
+        drop(s);
+        let body = Blob(m.2.into());
+        if self.w.send_to(&target, &url, &m.0, &body, &m.1) {
+            return;
+        }
+        self.w.state.borrow().host.send(ToShell::Navigate {
             url,
             method: m.0,
             kind: m.1,
-            body: Blob(m.2.into()),
+            body,
             replace: false,
             new_tab,
             user: self.w.user_active(),
