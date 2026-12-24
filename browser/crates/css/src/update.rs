@@ -767,7 +767,8 @@ impl<'a> Updater<'a> {
                 has_pseudos,
                 seen: self.round,
             });
-            if display == Display::None {
+            // What is inside of `<defs>` and the like is not shown there, but drawings use it from elsewhere.
+            if display == Display::None && !has_drawings(d, id) {
                 continue;
             }
             self.push_children(&work, e, &frame, &mut stack);
@@ -1213,6 +1214,10 @@ impl<'a> Updater<'a> {
 fn is_host(rule: &Rule) -> bool {
     let first = rule.selector().parts.first();
     first.is_some_and(|p| p.simples.iter().any(|s| matches!(s, crate::selectors::Simple::Host(_))))
+}
+
+fn has_drawings(d: &Document, id: NodeId) -> bool {
+    d.subtree(id).any(|n| d.element(n).is_some_and(|e| e.namespace == lb_dom::Namespace::Svg))
 }
 
 fn is_link(e: &Element) -> bool {

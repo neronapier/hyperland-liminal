@@ -408,3 +408,39 @@ fn old_attributes() {
     p.is("path", "d", "path(\"M0 0L1 1\")");
     p.is("li", "list-style-type", "upper-alpha");
 }
+
+#[test]
+fn hidden_drawings_have_styles() {
+    let mut p = Page::new(
+        "<!DOCTYPE html><svg><defs><linearGradient><stop id=a stop-color=red /></linearGradient></defs></svg>
+         <div hidden><svg><symbol><path id=b fill=lime /></symbol></svg></div><p hidden><i>x</i></p>",
+    );
+    p.is("#a", "stop-color", "rgb(255, 0, 0)");
+    p.is("#b", "fill", "rgb(0, 255, 0)");
+    assert!(p.engine.styles().get(p.find("i")).is_none());
+    p.check();
+}
+
+#[test]
+fn initial_values() {
+    let s = ComputedStyle::initial();
+    for (name, value) in [
+        ("margin", "0px"), ("padding", "0px"), ("inset", "auto"), ("width", "auto"), ("min-width", "auto"),
+        ("max-width", "none"), ("border-top-width", "0px"), ("border-top-style", "none"), ("outline-width", "0px"),
+        ("background-color", "rgba(0, 0, 0, 0)"), ("background-image", "none"), ("background-repeat", "repeat"),
+        ("background-position", "0% 0%"), ("background-size", "auto"), ("display", "inline"), ("position", "static"),
+        ("flex", "0 1 auto"), ("align-items", "normal"), ("align-self", "auto"), ("gap", "normal"), ("opacity", "1"),
+        ("transform", "none"), ("transform-origin", "50% 50%"), ("z-index", "auto"), ("float", "none"),
+        ("overflow", "visible"), ("line-height", "normal"), ("letter-spacing", "normal"), ("text-align", "start"),
+        ("white-space", "normal"), ("vertical-align", "baseline"), ("visibility", "visible"), ("box-sizing", "content-box"),
+        ("fill", "rgb(0, 0, 0)"), ("stroke", "none"), ("stroke-width", "1px"), ("object-fit", "fill"),
+        ("object-position", "50% 50%"), ("font-weight", "400"), ("font-size", "16px"), ("order", "0"),
+        ("grid-template-columns", "none"), ("grid-auto-rows", "auto"), ("border-spacing", "0px"), ("tab-size", "8"),
+        ("scroll-padding-top", "auto"), ("scroll-margin-top", "0px"), ("text-indent", "0px"), ("content", "normal"),
+        ("transition-duration", "0s"), ("animation-name", "none"), ("orphans", "2"), ("cx", "0px"), ("rx", "auto"),
+        ("stroke-miterlimit", "4"), ("stop-color", "rgb(0, 0, 0)"), ("flood-opacity", "1"), ("pointer-events", "auto"),
+        ("lighting-color", "rgb(255, 255, 255)"), ("text-decoration", "none"), ("list-style-type", "disc"),
+    ] {
+        assert_eq!(s.property(name).as_deref(), Some(value), "{name}");
+    }
+}

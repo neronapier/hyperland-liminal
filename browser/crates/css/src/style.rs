@@ -1691,6 +1691,7 @@ impl ComputedStyle {
             border.outline_width = Length::ZERO;
             let mut layout = Layout::default();
             layout.columns.rule_width = ColumnRuleWidth(Length::ZERO);
+            layout.margin = Sides::all(LengthOrAuto::Length(Length::ZERO));
             ComputedStyle {
                 font: Default::default(),
                 text: Default::default(),
