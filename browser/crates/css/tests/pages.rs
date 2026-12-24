@@ -1,12 +1,16 @@
 //! Whole pages: from the HTML and its `<style>` to what each element ends up with.
 use lb_css::{ComputedStyle, Engine, Environment, Origin, Pseudo, Selector, State, Stylesheet};
 use lb_dom::{Document, NodeData, NodeId};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 pub struct Page {
     pub document: Document,
     pub engine: Engine,
     pub state: State,
+    /// With what is inside of each shadow tree.
+    shadows: Vec<(NodeId, Arc<Stylesheet>)>,
+    containers: HashMap<NodeId, (f32, f32)>,
 }
 
 impl Page {
@@ -23,7 +27,8 @@ impl Page {
             .filter(|n| document.element(*n).is_some_and(|e| e.name == "style"))
             .map(|n| Arc::new(Stylesheet::parse_from(&document.text(n), Origin::Author, None, quirks)));
         engine.set_sheets(sheets.collect());
-        let mut page = Self { document, engine, state: State::default() };
+        let state = State::default();
+        let mut page = Self { document, engine, state, shadows: vec![], containers: HashMap::new() };
         page.update();
         page
     }
@@ -60,8 +65,13 @@ impl Page {
             .filter(|n| self.document.element(*n).is_some_and(|e| e.name == "style"))
             .map(|n| Arc::new(Stylesheet::parse_from(&self.document.text(n), Origin::Author, None, quirks)));
         fresh.set_sheets(sheets.collect());
+        for (host, sheet) in &self.shadows {
+            fresh.set_shadow_sheets(*host, vec![sheet.clone()]);
+        }
+        fresh.set_container_sizes(self.containers.clone());
         fresh.update(&self.document, &self.state);
-        for id in self.document.subtree(self.document.root()) {
+        let trees = self.shadows.iter().filter_map(|s| self.document.shadow(s.0)).map(|s| s.root);
+        for id in std::iter::once(self.document.root()).chain(trees).flat_map(|r| self.document.subtree(r)) {
             let (a, b) = (self.engine.styles().get(id), fresh.styles().get(id));
             assert_eq!(a.is_some(), b.is_some(), "{:?}", self.document.element(id));
             if a != b {
@@ -189,6 +199,16 @@ impl Dice {
 
 #[test]
 fn little_by_little_is_the_same_as_at_once() {
+    change_at_random(false);
+}
+
+/// With shadow trees, slots, `::part()`, containers, scopes and sheets that come and go.
+#[test]
+fn little_by_little_in_shadow_trees() {
+    change_at_random(true);
+}
+
+fn change_at_random(shadows: bool) {
     const CSS: &str = "
         .a { color: red } .b .c { width: 5px } .a > .b { font-size: 1.2em } .c + .a { height: 1em } .b ~ i { left: 3px }
         .a ~ .b .c { top: 1px } p:first-child { right: 1px } i:last-child { bottom: 2px } :nth-child(3n+1) b { order: 3 }
@@ -199,16 +219,26 @@ fn little_by_little_is_the_same_as_at_once() {
         input:disabled { width: 1px } .c { display: contents } .n { display: none } i:nth-child(2 of .a) { order: 7 } li.a { list-style: upper-roman }
         a:visited { color: green } a:visited .b { background: red } :where(.a .b, .c) > b { left: 8px } b:only-child { order: 9 } * + b { flex-grow: 2 }
         fieldset:disabled .a { top: 7px } :lang(es) .b { bottom: 4px } p:dir(rtl) .a { left: 5px }";
+    const MORE: &str = "::part(k) { top: 8px } .a::part(k):hover { width: 8px } .b::part(k)::before { content: 'k' }
+        div { container-type: inline-size } @container (width > 150px) { .a { left: 7px } i { width: 10cqw } }
+        @scope (.a) to (.b) { p, i { bottom: 8px } } p:has(slot) { top: 6px } .c { all: revert } @layer z { .b { z-index: 3 !important } }";
+    const INSIDE: &str = ":host { color: blue } :host(.a) .b { left: 1px } :host(:hover) i { top: 1px } ::slotted(.a) { right: 7px }
+        ::slotted(p)::before { content: 's' } .a .b { width: 6px } i:first-child { order: 1 } i + b { order: 2 } :host > .c { color: red }
+        slot { display: block } slot[name=s]::slotted(*) { height: 3px } .n { display: none } b { --v: 1px; width: inherit }";
     let tags = ["p", "i", "b", "div", "ul", "li", "a", "input", "table", "td", "fieldset"];
     let classes = ["a", "b", "c", "a b", "b c", "n", "", "a c"];
-    for seed in 1..60 {
+    let inside = Arc::new(Stylesheet::parse(INSIDE, Origin::Author));
+    let more = if shadows { MORE } else { "" };
+    // More of them, to look for something: `LIMINAL_SEEDS=2000`.
+    let seeds = std::env::var("LIMINAL_SEEDS").ok().and_then(|s| s.parse().ok()).unwrap_or(60);
+    for seed in 1..seeds {
         let mut dice = Dice(seed * 7919);
-        let mut p = Page::new(&format!("<!DOCTYPE html><style>{CSS}</style><body><p class=a>x<i>y</i></p>"));
+        let mut p = Page::new(&format!("<!DOCTYPE html><style>{CSS}{more}</style><body><p class=a>x<i>y</i></p>"));
         let mut nodes = vec![p.find("body"), p.find("p"), p.find("i")];
         for step in 0..60 {
             for _ in 0..=dice.roll(3) {
                 let at = nodes[dice.roll(nodes.len())];
-                match dice.roll(12) {
+                match dice.roll(if shadows { 16 } else { 12 }) {
                     0..=3 => {
                         let new = p.document.create(NodeData::Element(lb_dom::Element {
                             namespace: lb_dom::Namespace::Html,
@@ -243,8 +273,32 @@ fn little_by_little_is_the_same_as_at_once() {
                         let v = dice.roll(2) == 0;
                         p.state.checked.insert(at, v);
                     }
+                    12 => {
+                        let size = (100.0 * dice.roll(3) as f32, 50.0);
+                        p.containers.insert(at, size);
+                        p.engine.set_container_sizes(p.containers.clone());
+                    }
+                    13 if p.shadows.len() < 4 && p.document.shadow(at).is_none() => {
+                        let Some(shadow) = p.document.attach_shadow(at, lb_dom::ShadowMode::Open) else { continue };
+                        let root = shadow.root;
+                        for name in ["slot", "slot", "i", "b"] {
+                            let new = p.document.create(NodeData::Element(lb_dom::Element {
+                                namespace: lb_dom::Namespace::Html,
+                                name: name.into(),
+                                attributes: vec![],
+                                template: None,
+                            }));
+                            p.document.append(root, new);
+                            nodes.push(new);
+                        }
+                        p.shadows.push((at, inside.clone()));
+                        p.engine.set_shadow_sheets(at, vec![inside.clone()]);
+                    }
                     _ => {
-                        let (name, value) = match dice.roll(9) {
+                        let (name, value) = match dice.roll(if shadows { 12 } else { 9 }) {
+                            9 => ("part", ["k", "k l"][dice.roll(2)]),
+                            10 => ("slot", "s"),
+                            11 => ("name", "s"),
                             0 => ("title", ["x", "y"][dice.roll(2)]),
                             1 => ("id", ["x", "z"][dice.roll(2)]),
                             2 => ("style", ["top: 1em", "display: flex; color: inherit", "font-size: 2em"][dice.roll(3)]),

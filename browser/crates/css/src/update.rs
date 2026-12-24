@@ -17,6 +17,7 @@ use crate::variables::Budget;
 use lb_dom::{Document, Element, NodeData, NodeId, QuirksMode};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
@@ -101,6 +102,33 @@ struct Rules {
     scopes: HashMap<NodeId, u32>,
 }
 
+impl Rules {
+    /// There is some `:has()`.
+    fn see_inside(&self) -> bool {
+        self.indexes.iter().any(|i| i.reach_named(HAS).is_some())
+    }
+}
+
+/// What there is in the elements without a style, that `:has()` and those beside them can also look at.
+fn unseen(d: &Document, entries: &[Option<Entry>]) -> u64 {
+    let mut h = crate::rules::Quick::default();
+    let mut roots = vec![d.root()];
+    let mut now = vec![];
+    while let Some(root) = roots.pop() {
+        for n in d.subtree(root) {
+            let Some(e) = d.element(n) else { continue };
+            roots.extend(d.shadow(n).map(|s| s.root));
+            if entries.get(n.index()).and_then(Option::as_ref).is_some_and(|e| e.id == n) {
+                continue;
+            }
+            features(e, &mut now);
+            now.hash(&mut h);
+            d.parent(n).hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
 /// What is kept from one update to the next.
 #[derive(Default)]
 pub(crate) struct Kept {
@@ -115,6 +143,10 @@ pub(crate) struct Kept {
     chains: [Vec<NodeId>; 4],
     round: u32,
     containers_changed: bool,
+    /// Of `unseen()`.
+    unseen: u64,
+    /// There is some shadow tree.
+    shadows: bool,
     matched: HashMap<MatchedKey, Arc<Matched>>,
     inline: HashMap<Box<str>, Arc<Read>>,
     hints: HashMap<Box<str>, Arc<Read>>,
@@ -264,8 +296,16 @@ impl Engine {
                 m.compare_document();
             }
             m.compare_state(&self.kept.state, state, &self.kept.chains);
+            let mut other = false;
+            if !same_document && (rules.see_inside() || self.kept.shadows) {
+                other = unseen(document, &self.kept.entries) != self.kept.unseen;
+                if other && let Some(n) = document.children(document.root()).next() {
+                    m.apply(HAS, n);
+                }
+            }
             m.finish();
-            all = m.steps > m.limit;
+            // Beside what is put in a slot there can be brothers that are not in any.
+            all = m.steps > m.limit || (other && self.kept.shadows);
             shortcuts = !m.moved && !all;
         }
         let mut updater = Updater {
@@ -315,6 +355,13 @@ impl Engine {
         let boxes = changes.elements.iter().any(|c| c.1 == Damage::Boxes);
         if !same_document || everything || boxes {
             crate::generate::generate(document, &mut self.styles, &rules.indexes[0].counters, &mut changes);
+        }
+        if !same_document || everything || boxes {
+            let mut nodes = document.subtree(document.root());
+            self.kept.shadows = nodes.any(|n| document.shadow(n).is_some());
+            if self.kept.shadows || rules.see_inside() {
+                self.kept.unseen = unseen(document, &self.kept.entries);
+            }
         }
         self.kept.clean();
         self.kept.version = Some(document.version());
@@ -390,21 +437,25 @@ struct Marker<'a> {
     moved: bool,
 }
 
-/// Its element children, and whether it is empty.
+/// Its element children, those of its shadow tree, and whether it is empty.
 fn signature(d: &Document, id: NodeId) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut h = crate::rules::Quick::default();
     let mut empty = true;
+    if let Some(s) = d.shadow(id) {
+        d.children(s.root).filter(|c| d.element(*c).is_some()).for_each(|c| c.hash(&mut h));
+        h.write_u64(1);
+    }
     for c in d.children(id) {
         match &d.node(c).data {
             NodeData::Element(_) => {
-                h = (h ^ c.index() as u64).wrapping_mul(0x0100_0000_01b3).rotate_left(17);
+                c.hash(&mut h);
                 empty = false;
             }
             NodeData::Text(t) => empty &= t.is_empty(),
             _ => {}
         }
     }
-    h << 1 | u64::from(empty)
+    h.finish() << 1 | u64::from(empty)
 }
 
 /// Those that are under the pointer, being pressed, with the focus inside and with the target inside.
@@ -802,6 +853,8 @@ impl<'a> Updater<'a> {
             if kept.entries.len() <= n {
                 kept.entries.resize_with(n + 1, || None);
             }
+            // What it passes down without being its own, as through `display: contents`.
+            let passes = old.as_ref().is_none_or(|o| o.blockify != blockify || o.visited != visited);
             let children = signature(d, id);
             let features = match old {
                 Some(o) if !again => o.features,
@@ -832,7 +885,7 @@ impl<'a> Updater<'a> {
                 continue;
             }
             let below = marks.get(n).is_some_and(|m| *m & BELOW != 0);
-            if self.shortcuts && !below && !changed && !match_below && !root_changed {
+            if self.shortcuts && !below && !changed && !passes && !match_below && !root_changed {
                 continue;
             }
             self.push_children(&work, e, &frame, &mut stack);
