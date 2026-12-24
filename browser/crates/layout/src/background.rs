@@ -4,7 +4,7 @@ use lb_css::{
     ComputedStyle, Length, Rgba,
     style::{
         self, Attachment, BackgroundBox, BackgroundSize, BorderStyle, Gradient, GradientKind,
-        Image, ImageRendering, Layer, LengthOrAuto, NumberOrLength, RadialSize, Repeat,
+        Image, ImageRendering, Layer, NumberOrLength, RadialSize, Repeat,
     },
 };
 use lb_gfx::{Color, Corners, Item, Line, Paint, Path, Point, Rect, Sampling, Stop, Transform};
@@ -322,7 +322,7 @@ pub fn masks(
         let mut now = vec![];
         let op = layers[k].1.2;
         let last = k + 1 == layers.len();
-        let mut only = |out: &mut Vec<Item>, what: &[Item], by: &[Item], without: bool| {
+        let only = |out: &mut Vec<Item>, what: &[Item], by: &[Item], without: bool| {
             let mut f = vec![];
             if without {
                 f.push(lb_gfx::Filter::Matrix(OPPOSITE));
@@ -1172,11 +1172,6 @@ pub fn object_rect(s: &ComputedStyle, area: Rect, p: &Picture) -> Rect {
         w,
         h,
     )
-}
-
-/// Only to say that these lengths are never automatic.
-pub fn length(l: &LengthOrAuto, base: f32) -> f32 {
-    l.resolve(base).unwrap_or(0.0)
 }
 
 pub fn path_item(path: Path, color: Color) -> Item {

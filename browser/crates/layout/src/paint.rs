@@ -1,7 +1,7 @@
 //! The order in which things are painted (CSS 2, appendix E), and what each one is. Looking for what is under a point
 //! is the same traversal without drawing.
 use crate::{
-    Layout, Marks, Scroll, Size, TextPosition,
+    Layout, Marks, Scroll, TextPosition,
     background::{self, Edged, col},
     flow::Edges,
     fragment::{Body, TextPiece},
@@ -487,9 +487,7 @@ impl<'a> Painter<'a> {
             return;
         };
         let find = |i: &Image| self.l.find(i);
-        let mut e = self.edged(root);
-        let origin = e;
-        e.corners = Corners::default();
+        let origin = self.edged(root);
         let mut out = vec![];
         for l in s.background.layers().rev() {
             // Cut by the window and not by the box.
@@ -1136,9 +1134,4 @@ pub fn inside(p: Point, r: Rect, c: Corners) -> bool {
         }
         ((rx - dx) / rx).powi(2) + ((ry - dy) / ry).powi(2) <= 1.0
     })
-}
-
-/// To know what is needed of an empty size.
-pub fn is_empty(s: Size) -> bool {
-    s.width <= 0.0 || s.height <= 0.0
 }

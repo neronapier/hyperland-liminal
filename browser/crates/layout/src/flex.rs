@@ -195,8 +195,8 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
     };
     let mut from = 0;
     let mut used = 0.0;
-    for n in 0..items.len() {
-        let w = items[n].hypothetical + items[n].margins;
+    for (n, i) in items.iter().enumerate() {
+        let w = i.hypothetical + i.margins;
         let g = if n > from { main_gap } else { 0.0 };
         if n > from && used + g + w > limit + 0.01 {
             lines.push(from..n);

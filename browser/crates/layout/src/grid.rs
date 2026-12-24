@@ -129,7 +129,7 @@ fn explicit(
             }
         })
         .sum();
-    let mut add = |out: &mut Explicit, t: &Written| match t {
+    let add = |out: &mut Explicit, t: &Written| match t {
         Written::Names(n) => {
             for n in n {
                 let at = out.tracks.len() as i32;

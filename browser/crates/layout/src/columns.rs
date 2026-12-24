@@ -76,7 +76,7 @@ struct Long {
 }
 
 impl Long {
-    fn new(e: &Flow, root: FragId) -> Self {
+    fn new(e: &Flow, root: FragId, content: f32) -> Self {
         let mut nodes: Vec<Node> = vec![];
         let mut forced = vec![];
         // The parent of the first ones is itself, so that nobody has to ask.
@@ -166,7 +166,7 @@ impl Long {
             .collect();
         tops.sort_by(|a, b| a.0.total_cmp(&b.0));
         forced.sort_by(f32::total_cmp);
-        let end = nodes.iter().map(|n| n.bottom).fold(0.0, f32::max);
+        let end = nodes.iter().map(|n| n.bottom).fold(content, f32::max);
         Self {
             nodes,
             solid,
@@ -280,6 +280,9 @@ impl Long {
 
     /// Without the margins that remain at the end of a piece.
     fn used(&self, p: Piece) -> f32 {
+        if p.1 >= self.end {
+            return p.1 - p.0;
+        }
         let n = self.tops.partition_point(|t| t.0 < p.1 - 0.01);
         let from = self.tops.partition_point(|t| t.0 < p.0 - 0.01);
         let low = self.tops[from.min(n)..n]
@@ -336,6 +339,7 @@ fn cut(
     e: &Flow,
     mut long: Long,
     pieces: &[Piece],
+    height: f32,
     x: &dyn Fn(usize) -> f32,
     pending: Vec<Pending>,
 ) -> Cut {
@@ -389,7 +393,13 @@ fn cut(
                     let y = top_in(n, k);
                     let size = Size {
                         width: f.size.width,
-                        height: (n.bottom.min(pieces[k].1) - y).max(0.0),
+                        // What goes on in the next one reaches the end of this one.
+                        height: if k < b {
+                            pieces[k].1.max(pieces[k].0 + height) - y
+                        } else {
+                            n.bottom.min(pieces[k].1) - y
+                        }
+                        .max(0.0),
                     };
                     let mut new = Fragment::new(f.id, Body::Box, size);
                     (new.border, new.padding) = (f.border, f.padding);
@@ -425,8 +435,7 @@ fn cut(
         }
         made.push(mine);
     }
-    for (k, p) in pieces.iter().enumerate() {
-        let _ = k;
+    for p in pieces {
         out.height = out.height.max(long.used(*p));
     }
     for p in pending {
@@ -491,7 +500,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space, 
                 part: Some(at..end),
             };
             let out = c.call(block(e, c.clone(), part)).await;
-            let long = Long::new(e, out.frag);
+            let long = Long::new(e, out.frag, out.size.height);
             let left = most.map(|m| (m - y).max(1.0));
             let fills = s.layout.columns.fill == ColumnFill::Auto && end == total;
             let height = match left {
@@ -507,7 +516,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space, 
                 i[LEFT] + if rtl { inner - w - x } else { x }
             };
             let first_end = pieces[0].1;
-            let done = cut(e, long, &pieces, &x, out.pending);
+            let done = cut(e, long, &pieces, height, &x, out.pending);
             let by = Point {
                 x: 0.0,
                 y: i[TOP] + y,

@@ -21,7 +21,6 @@ use lb_text::Shaped;
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,
-    sync::Arc,
 };
 
 pub struct Lines {
@@ -1219,10 +1218,11 @@ impl Maker<'_, '_> {
     fn trim_end(&self, line: &mut Line) -> f32 {
         for p in line.pieces.iter_mut().rev() {
             match (&mut p.kind, &self.units.list[p.unit]) {
-                (PieceKind::Item, Unit::Item(n, _)) => match &self.inline.items[*n] {
-                    Item::Atomic { .. } => break,
-                    _ => {}
-                },
+                (PieceKind::Item, Unit::Item(n, _)) => {
+                    if matches!(self.inline.items[*n], Item::Atomic { .. }) {
+                        break;
+                    }
+                }
                 (
                     PieceKind::Text { range, .. },
                     Unit::Text {

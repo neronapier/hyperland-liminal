@@ -673,6 +673,9 @@ fn vertical(v: &VerticalAlign) -> VerticalAlign {
     }
 }
 
+/// The row group being filled: which one, its rows and what waits to be placed.
+type OpenGroup = (usize, Vec<(FragId, Point)>, Vec<crate::flow::Pending>);
+
 pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) -> Out {
     let g = grid_of(e, id);
     let s = e.style(id);
@@ -881,7 +884,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
     for (n, k) in g.cells.iter().enumerate() {
         in_row[k.row].push(n);
     }
-    let mut group: Option<(usize, Vec<(FragId, Point)>, Vec<_>)> = None;
+    let mut group: Option<OpenGroup> = None;
     for (n, r) in g.rows.iter().enumerate() {
         let mut cells = vec![];
         let mut waiting = vec![];

@@ -8,7 +8,7 @@ use crate::{
 };
 use lb_css::{
     ComputedStyle, Length,
-    style::{Backface, Float, Overflow, Position, TransformOp, TransformStyle},
+    style::{Backface, Overflow, Position, TransformOp, TransformStyle},
 };
 use lb_gfx::{Corners, Point, Rect, Transform};
 use std::collections::HashMap;
@@ -717,10 +717,6 @@ impl Scene {
         let i = [TOP, RIGHT, BOTTOM, LEFT].map(|n| item.border[n] + item.padding[n]);
         shrunk(item.rect, &i)
     }
-}
-
-pub fn floats(s: &ComputedStyle) -> bool {
-    s.layout.float != Float::None
 }
 
 /// The order of the document changed by `order`.

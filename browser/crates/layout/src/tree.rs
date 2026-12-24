@@ -534,9 +534,7 @@ impl<'a> TreeBuilder<'a> {
     /// If there is something inside to go through, where it has been opened: the anonymous boxes made for it stay for
     /// what comes next.
     fn enter(&mut self, node: NodeId) -> Option<usize> {
-        let Some(style) = self.styles.get(node).cloned() else {
-            return None;
-        };
+        let style = self.styles.get(node).cloned()?;
         let e = self.document.element(node)?;
         if e.namespace == Namespace::Html && style.layout.display != Display::None {
             let i = self.container();
@@ -544,14 +542,14 @@ impl<'a> TreeBuilder<'a> {
                 "br" if style.layout.display != Display::Contents => {
                     self.make_room(None);
                     let i2 = self.container();
-                    let id = self.push_box(
+                    self.push_box(
                         Some(node),
                         None,
                         style.clone(),
                         Kind::Inline,
                         Some(self.parent_box()),
                     );
-                    self.lines(i2).line_break(id, style.layout.clear);
+                    self.lines(i2).line_break(style.layout.clear);
                     return None;
                 }
                 "wbr" => {

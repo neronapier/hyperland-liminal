@@ -44,7 +44,6 @@ pub enum Item {
         at: usize,
     },
     Break {
-        id: BoxId,
         clear: Clear,
         at: usize,
     },
@@ -73,7 +72,7 @@ impl TextItem {
         let most = self.map.get(i).map_or(usize::MAX, |n| n.1 as usize);
         (m.1 as usize + d).min(most).min(self.limit)
     }
-    pub fn from_node(&self, byte: usize) -> usize {
+    pub fn byte_of(&self, byte: usize) -> usize {
         let i = self.map.partition_point(|m| m.1 as usize <= byte);
         let Some(m) = i.checked_sub(1).map(|i| self.map[i]) else {
             return self.range.start;
@@ -255,11 +254,11 @@ impl Builder {
         self.items.push(Item::Moved { id, float, at });
     }
 
-    pub fn line_break(&mut self, id: BoxId, clear: Clear) {
+    pub fn line_break(&mut self, clear: Clear) {
         self.trim_space();
         let at = self.text.len();
         self.text.push('\n');
-        self.items.push(Item::Break { id, clear, at });
+        self.items.push(Item::Break { clear, at });
         self.space = true;
         self.content = true;
     }

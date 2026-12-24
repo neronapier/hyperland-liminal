@@ -12,7 +12,7 @@ const VIEW: Size = Size {
 };
 
 fn page(name: &str, html: &str) -> Page {
-    let folder = std::env::temp_dir().join("lb-layout");
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("lb-layout");
     std::fs::create_dir_all(&folder).expect("folder");
     let path = folder.join(format!("{name}-{}.html", std::process::id()));
     let html = format!(

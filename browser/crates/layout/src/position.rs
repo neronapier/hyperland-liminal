@@ -1,8 +1,7 @@
 //! What is out of flow: `absolute` and `fixed`.
 use crate::{
-    Size,
     block::inline_rect,
-    flow::{BOTTOM, Flow, LEFT, Pending, RIGHT, Space, TOP, across, down, is_rtl, moved},
+    flow::{BOTTOM, Flow, LEFT, Pending, RIGHT, Space, TOP, down, is_rtl, moved},
     fragment::FragId,
     task::Calls,
     tree::{BoxId, Kind},
@@ -165,12 +164,4 @@ async fn one<'a>(
         y: area.y + y,
     };
     (out.frag, at, out.pending)
-}
-
-/// The space a box takes, with its margins.
-pub fn outer(size: Size, margin: &[f32; 4]) -> Size {
-    Size {
-        width: size.width + across(margin),
-        height: size.height + down(margin),
-    }
 }
