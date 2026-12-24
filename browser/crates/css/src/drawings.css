@@ -1,0 +1,18 @@
+/* Drawings inside a page (SVG 2, appendix "User agent style sheet") and formulas. */
+@namespace "http://www.w3.org/2000/svg";
+@namespace math "http://www.w3.org/1998/Math/MathML";
+
+svg:not(:root), image, marker, pattern, symbol { overflow: hidden; }
+*:not(svg), *:not(foreignObject) > svg { transform-origin: 0 0; }
+:root { overflow: hidden; }
+text, foreignObject { display: block; }
+text { white-space-collapse: collapse; text-indent: 0; }
+defs, linearGradient, radialGradient, clipPath, mask, marker, desc, title, metadata, pattern, filter, symbol,
+hatch, animate, animateMotion, animateTransform, set, script, style { display: none !important; }
+tspan, textPath { white-space-collapse: inherit; }
+a:any-link { cursor: pointer; }
+
+math|math { display: math; font-family: math; font-style: normal; direction: ltr; text-indent: 0; }
+math|math[display=block i] { display: block math; text-align: center; }
+math|mi { font-style: italic; }
+math|annotation, math|annotation-xml { display: none; }
