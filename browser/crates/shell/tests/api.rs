@@ -84,6 +84,10 @@ fn streams() {
     run("api/flujos.html");
 }
 #[test]
+fn sockets() {
+    run("api/enchufes.html");
+}
+#[test]
 fn canvas() {
     run("api/lienzo.html");
 }

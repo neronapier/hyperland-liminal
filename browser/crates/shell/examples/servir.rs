@@ -1,6 +1,6 @@
 //! A small server of files for the tests: `servir FOLDER PORT`. Only for this computer.
 use std::{
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, Read, Write},
     net::TcpStream,
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
@@ -14,6 +14,45 @@ fn main() {
     println!("http://{}/", serve(folder, port));
     loop {
         std::thread::park();
+    }
+}
+
+/// A WebSocket that gives back what it is told. `galletas`, `adios` and `corta` are orders.
+fn socket(key: &str, protocol: &str, cookies: &str, c: &mut TcpStream) -> Option<()> {
+    let accept = lb_net::ws::accept(key);
+    let head = format!(
+        "HTTP/1.1 101 X\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n{protocol}Sec-WebSocket-Accept: {accept}\r\n\r\n"
+    );
+    c.write_all(head.as_bytes()).ok()?;
+    loop {
+        let mut h = [0; 2];
+        c.read_exact(&mut h).ok()?;
+        let mut n = usize::from(h[1] & 127);
+        if n > 125 {
+            let mut b = vec![0; if n == 126 { 2 } else { 8 }];
+            c.read_exact(&mut b).ok()?;
+            n = b.iter().fold(0, |a, b| a << 8 | usize::from(*b));
+        }
+        let mut b = vec![0; n + 4];
+        c.read_exact(&mut b).ok()?;
+        let mask: Vec<u8> = b.drain(..4).collect();
+        (b.iter_mut().zip(mask.iter().cycle())).for_each(|(b, m)| *b ^= m);
+        match &b[..] {
+            b"galletas" => b = cookies.into(),
+            b"adios" => (h[0], b) = (0x88, b"\x0f\xa0hasta luego".into()),
+            b"corta" => return None,
+            _ => {}
+        }
+        let mut out = vec![h[0], 127];
+        out.extend((b.len() as u64).to_be_bytes());
+        if b.len() < 126 {
+            out = vec![h[0], b.len() as u8];
+        }
+        out.extend(b);
+        c.write_all(&out).ok()?;
+        if h[0] & 15 == 8 {
+            return None;
+        }
     }
 }
 
@@ -78,13 +117,23 @@ pub fn serve(folder: PathBuf, port: u16) -> std::net::SocketAddr {
             let folder = folder.clone();
             std::thread::spawn(move || {
                 let mut out = c.try_clone().unwrap();
-                let mut lines = BufReader::new(c).lines().map_while(Result::ok);
+                // Without room for more than what is asked for: what follows is for whoever speaks next.
+                let mut lines = BufReader::with_capacity(1, c).lines().map_while(Result::ok);
                 while let Some(first) = lines.next() {
                     let mut cookies = String::new();
                     let mut last = String::new();
+                    let mut key = String::new();
+                    let mut protocol = String::new();
                     while let Some(l) = lines.next().filter(|l| !l.is_empty()) {
                         if let Some(c) = l.to_ascii_lowercase().strip_prefix("cookie:") {
                             cookies = c.trim().into();
+                        }
+                        let lower = l.to_ascii_lowercase();
+                        if lower.starts_with("sec-websocket-key:") {
+                            key = l["sec-websocket-key:".len()..].trim().into();
+                        }
+                        if lower.starts_with("sec-websocket-protocol:") {
+                            protocol = format!("{l}\r\n");
                         }
                         if let Some(id) = l.to_ascii_lowercase().strip_prefix("last-event-id:") {
                             last = id.trim().into();
@@ -104,6 +153,10 @@ pub fn serve(folder: PathBuf, port: u16) -> std::net::SocketAddr {
                     } else {
                         path
                     };
+                    if !key.is_empty() {
+                        socket(&key, &protocol, &cookies, &mut out);
+                        break;
+                    }
                     if flows(&path, &query, &last, &mut out) {
                         break;
                     }

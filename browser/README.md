@@ -71,7 +71,7 @@ Qué protege todo esto, qué no y por qué no debe usarse aún con contraseñas:
 
 ## Qué falta en `lb-page` y `lb-shell`
 
-WebGL y WebGPU, audio y vídeo, `ServiceWorker` y `SharedWorker`, `WebSocket`, IndexedDB, imágenes AVIF, tocar desde un programa el documento de un marco, `element.animate()`, extensiones, gestor de contraseñas e impresión.
+WebGL y WebGPU, audio y vídeo, `ServiceWorker` y `SharedWorker`, IndexedDB, imágenes AVIF, tocar desde un programa el documento de un marco, `element.animate()`, extensiones, gestor de contraseñas e impresión.
 
 - Un `Worker` se ejecuta por turnos en el hilo de su página: no la acelera, y si tarda mucho la detiene. Hay ocho por documento como mucho.
 - Las animaciones y transiciones de las hojas se ven y avisan con sus sucesos. Lo que cuelga de un elemento animado no hereda sus valores intermedios. Si dibujar la página cuesta mucho, van a menos fotogramas.

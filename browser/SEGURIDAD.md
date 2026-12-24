@@ -25,6 +25,7 @@ Se parte de lo peor: la página es hostil, controla su servidor y puede llegar a
 
 - Para elegir un archivo, el proceso principal abre el diálogo del sistema: solo si se acaba de tocar la página, una vez por toque, y con el nombre del sitio en el título. La página recibe nombre, tipo, fecha y contenido, nunca la carpeta. Si mientras tanto el documento ha cambiado, no los recibe nadie. Hasta 100 MB por vez, y solo archivos corrientes.
 - Una respuesta que la página lee según llega tiene 1 MB de adelanto como mucho: si la página no lee, el principal deja de leer del servidor. Decir que se ha leído de más no abre más hueco. Hasta 200 a la vez por página y 256 MB sin leer.
+- Un `WebSocket` lo abre el proceso principal con las mismas reglas que una petición: `connect-src`, sin cifrar desde una página cifrada no, red local no, y las cookies y el origen del documento que él conoce, no los que diga la página. La respuesta tiene que ser exacta; no sigue redirecciones ni acepta extensiones. Mensajes de hasta 64 MB, con el mismo adelanto que las respuestas, y 128 MB sin enviar.
 
 **En la red**
 

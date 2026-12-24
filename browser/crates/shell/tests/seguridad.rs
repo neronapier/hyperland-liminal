@@ -617,3 +617,99 @@ fn an_endless_answer_waits_for_its_reader() {
         }
     ));
 }
+
+#[test]
+fn a_socket_is_of_the_document_that_the_main_process_knows() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = l.local_addr().unwrap();
+    let asked = Arc::new(Mutex::new(vec![]));
+    let log = asked.clone();
+    std::thread::spawn(move || {
+        for mut c in l.incoming().flatten() {
+            let mut r = BufReader::new(c.try_clone().unwrap());
+            let mut t = String::new();
+            while !t.ends_with("\r\n\r\n") && r.read_line(&mut t).unwrap_or(0) > 0 {}
+            log.lock().unwrap().push(t.clone());
+            let out = match header(&t, "sec-websocket-key") {
+                // A server that does not stop talking.
+                Some(k) => {
+                    let head = format!("HTTP/1.1 101 X\r\nUpgrade: websocket\r\nConnection: upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n", lb_net::ws::accept(&k));
+                    [head.as_bytes(), &[&[0x82, 0x7e, 0xff, 0xff][..], &[7; 65535]].concat().repeat(200)].concat()
+                }
+                None => format!("HTTP/1.1 200 X\r\nConnection: close\r\n{COOKIES}Content-Type: text/html\r\n\r\nx").into(),
+            };
+            std::thread::spawn(move || c.write_all(&out));
+        }
+    });
+    let mut t = Taken::with(&[("banco.example", at), ("malo.example", at)]);
+    let service = t.desk.service().clone();
+    t.open(&service, 1, "http://banco.example/");
+    assert!(t.frame(10, wants("http://malo.example/anuncio", Destination::Frame)));
+    let ask = |t: &mut Taken, id, document, url: &str| {
+        let _ = t.desk.handle(ToShell::Socket {
+            id,
+            document,
+            url: u(url),
+            protocols: vec![],
+        });
+        t.next()
+    };
+    let refused = |m| {
+        matches!(
+            m,
+            ToPage::Closed {
+                clean: false,
+                error: Some(_),
+                ..
+            }
+        )
+    };
+    let before = asked.lock().unwrap().len();
+    // One that does not exist, this computer, and something that is not a socket.
+    assert!(refused(ask(&mut t, 20, 99, "ws://banco.example/")));
+    assert!(refused(ask(
+        &mut t,
+        21,
+        1,
+        &format!("ws://127.0.0.1:{}/", at.port())
+    )));
+    assert!(refused(ask(&mut t, 22, 1, "file:///etc/passwd")));
+    assert_eq!(asked.lock().unwrap().len(), before);
+    // The advertisement speaks in its own name, and without the cookies of the bank.
+    assert!(matches!(
+        ask(&mut t, 23, 10, "ws://banco.example/"),
+        ToPage::Connected { id: 23, .. }
+    ));
+    let r = asked.lock().unwrap().last().unwrap().clone();
+    assert_eq!(header(&r, "cookie"), None, "{r}");
+    assert_eq!(header(&r, "origin").as_deref(), Some("http://malo.example"));
+    // And what it is told waits for it.
+    let mut n = 0;
+    while let Ok(m) = t.rx.recv_timeout(Duration::from_millis(500)) {
+        assert!(matches!(m, ToPage::Message { id: 23, .. }));
+        n += 1;
+    }
+    assert!((1..=16).contains(&n), "{n}");
+    // Nobody connects to a number that is not theirs, nor speaks through one that has closed.
+    let _ = t.desk.handle(ToShell::Cancel { id: 23 });
+    assert!(matches!(t.next(), ToPage::Closed { id: 23, .. }));
+    for id in [23, 99] {
+        let data = Blob(Arc::new(vec![0; 10]));
+        let _ = t.desk.handle(ToShell::Say {
+            id,
+            text: false,
+            data,
+        });
+        let _ = t.desk.handle(ToShell::Hang {
+            id,
+            code: Some(1000),
+            reason: String::new(),
+        });
+    }
+    assert!(matches!(
+        ask(&mut t, 24, 1, "ws://banco.example/"),
+        ToPage::Connected { .. }
+    ));
+    let r = asked.lock().unwrap().last().unwrap().clone();
+    assert_eq!(header(&r, "cookie").as_deref(), Some("estricta=1; laxa=1"));
+}

@@ -1,11 +1,12 @@
 //! The network and the storage, on behalf of the pages. It is the only one that touches them, and it believes nothing of
 //! what a page says about itself: who asks is known from the document that was sent to it.
 use lb_net::{
-    Blocked, Cancel, Config, Credentials, Destination, Error, Fetcher, Head, Headers, Mode, Origin,
-    Request, Response, Url,
+    Blocked, Cancel, Config, Credentials, Destination, Error, Fetcher, Head, Headers, Held, Mode,
+    Origin, Request, Response, Url,
     csp::Policies,
     fetch::{Opened, allows_framing, escape_html},
     types::Client,
+    ws::{Order, Said},
 };
 use lb_page::{
     protocol::{Answer, Fetch, Question, ToPage, ToShell},
@@ -17,6 +18,7 @@ use std::{
     sync::{
         Arc, Condvar, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc::{Sender, channel},
     },
     time::Duration,
 };
@@ -34,7 +36,9 @@ pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Bytes of an answer that a page has not read yet. With more, its server waits.
 const WINDOW: usize = 1 << 20;
-/// Answers that arrive little by little, in one page.
+/// What a page can say without anyone hearing it.
+const MAX_UNSENT: usize = 128 << 20;
+/// Answers that arrive little by little and sockets, in one page.
 const MAX_FLOWS: usize = 200;
 
 /// Something that a page has asked for.
@@ -42,6 +46,8 @@ const MAX_FLOWS: usize = 200;
 struct Asked {
     cancel: Cancel,
     credit: Arc<Credit>,
+    /// Of a WebSocket: what it has to do, and how much has been said and has not gone out.
+    line: Option<(Sender<Order>, Arc<AtomicUsize>)>,
 }
 
 /// How much has been sent and not read.
@@ -383,6 +389,34 @@ impl Desk {
                     a.cancel.cancel();
                 }
             }
+            ToShell::Socket {
+                id,
+                document,
+                url,
+                protocols,
+            } => self.socket(id, self.who(document), url, protocols),
+            ToShell::Say { id, text, data } => {
+                let mut all = lock(&self.asked);
+                let Some((line, unsent)) = all.get(&id).and_then(|a| a.line.as_ref()) else {
+                    return Ok(None);
+                };
+                let (data, n) = (data.0.clone(), data.0.len());
+                let full = unsent.fetch_add(n, Ordering::Relaxed) + n > MAX_UNSENT;
+                let big = n > lb_net::ws::MAX_MESSAGE;
+                if full || big || line.send(Order::Send { text, data }).is_err() {
+                    all.remove(&id).inspect(|a| a.cancel.cancel());
+                }
+            }
+            ToShell::Hang { id, code, reason } => {
+                let mut all = lock(&self.asked);
+                let code = code.filter(|c| lb_net::ws::is_real_code(*c));
+                match all.get(&id).map(|a| &a.line) {
+                    Some(Some((line, _))) => drop(line.send(Order::Close { code, reason })),
+                    // It had not connected yet.
+                    Some(None) => drop(all.remove(&id).inspect(|a| a.cancel.cancel())),
+                    None => {}
+                }
+            }
             ToShell::Taken { id, bytes } => {
                 if let Some(a) = lock(&self.asked).get(&id) {
                     a.credit.give(bytes as usize);
@@ -615,6 +649,87 @@ impl Desk {
             a.insert(id, new.clone());
         }
         Some(new)
+    }
+
+    fn socket(&self, id: u64, who: Option<Inner>, url: Url, protocols: Vec<String>) {
+        let (reply, running) = (self.reply.clone(), self.flows.clone());
+        let closed = move |error| ToPage::Closed {
+            id,
+            code: 1006,
+            reason: String::new(),
+            clean: false,
+            error,
+        };
+        let (Some(who), Some(a)) = (who, self.note(Some(id))) else {
+            return reply(closed(Some(Error::Cancelled)));
+        };
+        let (fetcher, asked) = (self.service.fetcher.clone(), self.asked.clone());
+        self.workers.spawn(move || {
+            let gone = |e| {
+                lock(&asked).remove(&id);
+                reply(closed(Some(e)));
+            };
+            if running.load(Ordering::Relaxed) >= MAX_FLOWS {
+                return gone(Error::TooBig);
+            }
+            let client = Arc::new(who.client);
+            let s = match fetcher.socket(client, url, !who.stranger, &protocols, &a.cancel) {
+                Ok(s) => s,
+                Err(e) => return gone(e),
+            };
+            let (line, orders) = channel();
+            let unsent = Arc::new(AtomicUsize::new(0));
+            let line = Some((line, unsent.clone()));
+            let there = lock(&asked).get_mut(&id).map(|a| a.line = line);
+            if there.is_none() {
+                return gone(Error::Cancelled);
+            }
+            running.fetch_add(1, Ordering::Relaxed);
+            let (reply, asked, count) = (reply.clone(), asked.clone(), running.clone());
+            let made = std::thread::Builder::new()
+                .name("socket".into())
+                .stack_size(256 << 10)
+                .spawn(move || {
+                    let protocol = s.protocol.clone();
+                    reply(ToPage::Connected { id, protocol });
+                    let mut held = Held::new(fetcher);
+                    let say = move |m| {
+                        reply(match m {
+                            Said::Message { text, data } => {
+                                a.credit.take(data.len(), &a.cancel)?;
+                                let data = Blob(data.into());
+                                ToPage::Message { id, text, data }
+                            }
+                            Said::Sent(n) => {
+                                unsent.fetch_sub(n, Ordering::Relaxed);
+                                let bytes = u32::try_from(n).unwrap_or(u32::MAX);
+                                ToPage::Sent { id, bytes }
+                            }
+                            Said::Closed {
+                                code,
+                                reason,
+                                clean,
+                            } => {
+                                lock(&asked).remove(&id);
+                                running.fetch_sub(1, Ordering::Relaxed);
+                                ToPage::Closed {
+                                    id,
+                                    code,
+                                    reason,
+                                    clean,
+                                    error: None,
+                                }
+                            }
+                        });
+                        Ok(())
+                    };
+                    s.run(orders, move |n| held.set(n), say);
+                });
+            if made.is_err() {
+                count.fetch_sub(1, Ordering::Relaxed);
+                gone(Error::Offline);
+            }
+        });
     }
 
     /// Answers with `Head`, `Piece` and `End`; or with `Reply`, if it has to be whole.

@@ -37,6 +37,7 @@ pub mod node;
 pub mod observer;
 pub mod packed;
 pub mod range;
+pub mod socket;
 pub mod source;
 pub mod stream;
 pub mod style;
@@ -129,6 +130,7 @@ pub struct Web {
     pub images: RefCell<Vec<(String, Global)>>,
     pub tickets: RefCell<HashMap<u64, (u64, Done)>>,
     pub feeds: RefCell<HashMap<u64, feed::Feed>>,
+    pub sockets: RefCell<HashMap<u64, Global>>,
     /// What gives the functions of `streams.js`.
     pub streams: RefCell<Option<Global>>,
     pub signals: RefCell<Vec<(Global, u64, Global)>>,
@@ -190,6 +192,7 @@ impl Default for Web {
             images: RefCell::default(),
             tickets: RefCell::default(),
             feeds: RefCell::default(),
+            sockets: RefCell::default(),
             streams: RefCell::default(),
             signals: RefCell::default(),
             rejected: RefCell::default(),
@@ -274,6 +277,7 @@ impl Web {
             canvases,
             words,
             made,
+            sockets,
             streams,
             wrappers,
             custom,
@@ -298,6 +302,7 @@ impl Web {
         } = self;
         *made.borrow_mut() = None;
         *streams.borrow_mut() = None;
+        sockets.borrow_mut().clear();
         feed::forget(self);
         *history.borrow_mut() = None;
         wrappers.borrow_mut().clear();
@@ -434,6 +439,7 @@ fn define(cx: &mut Cx, w: &Rc<World>) -> Result<(), Thrown> {
     range::classes(&mut t);
     net::classes(&mut t);
     source::classes(&mut t);
+    socket::classes(&mut t);
     canvas::classes(&mut t);
     node::classes(&mut t);
     let all: Vec<(&'static str, ClassId)> = w

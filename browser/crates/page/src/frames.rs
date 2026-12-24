@@ -63,6 +63,9 @@ impl Host for Inside {
             ToShell::Fetch { .. }
             | ToShell::Flow { .. }
             | ToShell::Taken { .. }
+            | ToShell::Socket { .. }
+            | ToShell::Say { .. }
+            | ToShell::Hang { .. }
             | ToShell::Cancel { .. }
             | ToShell::PickFiles { .. }
             | ToShell::Policy { .. }
@@ -242,7 +245,8 @@ impl World {
     pub fn leave(&self) {
         {
             let s = self.state.borrow();
-            for id in s.pending.keys().chain(self.web.feeds.borrow().keys()) {
+            let (feeds, sockets) = (self.web.feeds.borrow(), self.web.sockets.borrow());
+            for id in s.pending.keys().chain(feeds.keys()).chain(sockets.keys()) {
                 s.host.send(ToShell::Cancel { id: *id });
             }
             if self.outer().is_none_or(|p| p.state.borrow().id != s.id) {
@@ -741,6 +745,10 @@ pub fn owner(w: &Rc<World>, message: &ToPage) -> Rc<World> {
             | ToPage::Head { .. }
             | ToPage::Piece { .. }
             | ToPage::End { .. }
+            | ToPage::Connected { .. }
+            | ToPage::Message { .. }
+            | ToPage::Sent { .. }
+            | ToPage::Closed { .. }
             | ToPage::Files { .. }
     );
     if !for_one {
@@ -751,6 +759,10 @@ pub fn owner(w: &Rc<World>, message: &ToPage) -> Rc<World> {
             x.state.borrow().pending.contains_key(id)
         }
         ToPage::Piece { id, .. } | ToPage::End { id, .. } => x.web.feeds.borrow().contains_key(id),
+        ToPage::Connected { id, .. }
+        | ToPage::Message { id, .. }
+        | ToPage::Sent { id, .. }
+        | ToPage::Closed { id, .. } => x.web.sockets.borrow().contains_key(id),
         ToPage::Files { id, .. } => x.web.files.waits_for(*id),
         _ => false,
     };

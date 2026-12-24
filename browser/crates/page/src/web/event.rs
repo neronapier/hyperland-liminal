@@ -249,6 +249,7 @@ pub fn classes(t: &mut Table) {
     carrier!(t, "FocusEvent", "UIEvent", [UI], { "relatedTarget" = NULL });
     carrier!(t, "SubmitEvent", "Event", [], { "submitter" = NULL });
     carrier!(t, "FormDataEvent", "Event", [], { "formData" = NULL });
+    carrier!(t, "CloseEvent", "Event", [], { "wasClean" = NO, "code" = ZERO, "reason" = UNDEFINED });
     carrier!(t, "ProgressEvent", "Event", [], { "lengthComputable" = NO, "loaded" = ZERO, "total" = ZERO });
     carrier!(t, "PopStateEvent", "Event", [], { "state" = NULL });
     carrier!(t, "HashChangeEvent", "Event", [], { "oldURL" = NULL, "newURL" = NULL });

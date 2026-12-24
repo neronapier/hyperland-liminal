@@ -4,6 +4,7 @@ use crate::{
     load::Phase,
     protocol::{Host, ToPage, View},
     state::State,
+    web::socket::News,
     world::{Run, World},
 };
 use lb_gfx::{PixelRect, Pixmap, Point};
@@ -280,6 +281,24 @@ impl Run<'_> {
             ToPage::Head { id, head } => self.head_arrived(id, head),
             ToPage::Piece { id, data } => self.piece_arrived(id, data.0),
             ToPage::End { id, error } => self.end_arrived(id, error),
+            ToPage::Connected { id, protocol } => self.socket_news(id, News::Connected(protocol)),
+            ToPage::Message { id, text, data } => self.socket_news(id, News::Message(text, data)),
+            ToPage::Sent { id, bytes } => self.socket_news(id, News::Sent(bytes as usize)),
+            ToPage::Closed {
+                id,
+                code,
+                reason,
+                clean,
+                error,
+            } => {
+                let news = News::Closed {
+                    code,
+                    reason,
+                    clean,
+                    error,
+                };
+                self.socket_news(id, news);
+            }
             ToPage::View { view } => {
                 let old = self.w.state.borrow().view;
                 self.w.state.borrow_mut().set_view(view);

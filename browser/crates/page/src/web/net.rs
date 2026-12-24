@@ -50,6 +50,7 @@ pub enum Net {
     },
     Xhr(Box<Xhr>),
     Source(Box<super::source::Source>),
+    Socket(Box<super::socket::Socket>),
     Decoder {
         label: &'static encoding_rs::Encoding,
         fatal: bool,

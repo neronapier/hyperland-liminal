@@ -91,6 +91,14 @@ wire! {
         /// No more come than those that have been read, plus some: see `Taken`.
         Piece { id: u64, data: Blob },
         End { id: u64, error: Option<Error> },
+        /// To `Socket`, if it could be.
+        Connected { id: u64, protocol: String },
+        /// No more come than those that have been read, plus some: see `Taken`.
+        Message { id: u64, text: bool, data: Blob },
+        /// So much of what was said has gone out.
+        Sent { id: u64, bytes: u32 },
+        /// Nothing else will come from it. `error`: it did not get to connect.
+        Closed { id: u64, code: u16, reason: String, clean: bool, error: Option<Error> },
         View { view: View },
         Input { input: Input },
         Edit { edit: Edit },
@@ -169,6 +177,11 @@ wire! {
         Cancel { id: u64 },
         /// Bytes of an answer that have been read: as many can come.
         Taken { id: u64, bytes: u32 },
+        /// A `WebSocket`. It is answered with `Connected` and always, in the end, with `Closed`. `Cancel` cuts it.
+        Socket { id: u64, document: u64, url: Url, protocols: Vec<String> },
+        Say { id: u64, text: bool, data: Blob },
+        /// Says goodbye.
+        Hang { id: u64, code: Option<u16>, reason: String },
         /// `replace`: without leaving the current one in the history.
         /// `document` is the one that asks for it, that may be inside of the one that goes away.
         Navigate { document: u64, url: Url, method: String, body: Blob, kind: String, replace: bool, new_tab: bool, user: bool },
