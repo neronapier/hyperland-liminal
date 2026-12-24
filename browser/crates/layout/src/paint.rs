@@ -520,7 +520,11 @@ impl<'a> Painter<'a> {
                 self.background(&mut out, n, s, &e);
             }
             background::shadows(&mut out, s, &e, true);
-            background::border(&mut out, s, &e, &|i| l.find(i));
+            let joined = matches!(b.kind, Kind::Cell | Kind::Table)
+                && s.text.border_collapse == lb_css::style::BorderCollapse::Collapse;
+            if !joined {
+                background::border(&mut out, s, &e, &|i| l.find(i));
+            }
         }
         if let Kind::Replaced(kind) = b.kind {
             let area = {

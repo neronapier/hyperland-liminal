@@ -435,6 +435,10 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
             (height - i[BOTTOM] - content) / 2.0,
         );
     }
+    if it.kind == Kind::Cell && space.height.is_none() {
+        // What it says is only the least.
+        height = height.max(content + i[BOTTOM]);
+    }
     let size = Size { width, height };
     let (frag, pending) = c
         .call(e.finish(

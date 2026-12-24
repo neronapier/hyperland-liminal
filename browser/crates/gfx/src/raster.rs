@@ -384,7 +384,7 @@ impl<'a> Preparation<'a> {
                         continue;
                     };
                     (now, clip) = (t, c);
-                    self.close(o, &mut open);
+                    self.close(o, &mut open, clip);
                 }
                 _ => {
                     if clip.is_empty() {
@@ -400,8 +400,8 @@ impl<'a> Preparation<'a> {
                 }
             }
         }
-        while let Some((o, ..)) = open.pop() {
-            self.close(o, &mut open);
+        while let Some((o, _, c)) = open.pop() {
+            self.close(o, &mut open, c);
         }
         self.ops
     }
@@ -410,7 +410,7 @@ impl<'a> Preparation<'a> {
         self.ops.push(Op { bounds, kind });
     }
 
-    fn close(&mut self, o: Open, open: &mut [(Open, Transform, PixelRect)]) {
+    fn close(&mut self, o: Open, open: &mut [(Open, Transform, PixelRect)], clip: PixelRect) {
         let here = self.ops.len();
         match o {
             Open::Transform => {}
@@ -425,6 +425,12 @@ impl<'a> Preparation<'a> {
                     *end = here;
                     if !b.is_empty() {
                         b = b.grown(l.reach);
+                    }
+                    if l.blend == Blend::Mask {
+                        // It also takes away what is where it has nothing.
+                        self.ops[i].bounds = clip;
+                        self.push(PixelRect::default(), Kind::Pop);
+                        return;
                     }
                 }
                 self.ops[i].bounds = b;
@@ -1180,6 +1186,14 @@ impl<'p, 's> Band<'p, 's> {
             let from = ((y - rect.y) * rect.width + r.x - rect.x) as usize;
             let at = ((y - to.y) * to.width + r.x - to.x) as usize;
             let mask = clip.row(r.x, y, w);
+            if l.blend == Blend::Mask {
+                for (i, (d, c)) in px[at..at + w].iter_mut().zip(&own[from..]).enumerate() {
+                    let keep = (*c >> 24) * l.opacity / 255;
+                    let m = mask.map_or(255, |m| m[i] as u32);
+                    *d = mul(*d, 255 - m + keep * m / 255);
+                }
+                continue;
+            }
             for (i, (d, c)) in px[at..at + w].iter_mut().zip(&own[from..]).enumerate() {
                 if *c == 0 {
                     continue;
@@ -1389,6 +1403,38 @@ mod tests {
         );
         assert!(p.pixels.iter().all(|p| *p == 0xffff_0000));
     }
+
+    #[test]
+    fn a_mask_keeps_only_what_it_covers() {
+        let p = draw(
+            vec![
+                layer(1.0, vec![Filter::Matrix(SAME)]),
+                fill(Rect::new(0.0, 0.0, 20.0, 10.0), RED),
+                Item::PushLayer {
+                    opacity: 1.0,
+                    transform: Transform::default(),
+                    blend: Blend::Mask,
+                    filters: vec![],
+                },
+                fill(Rect::new(5.0, 0.0, 5.0, 10.0), Color::BLACK),
+                Item::Pop,
+                Item::Pop,
+            ],
+            20,
+            10,
+        );
+        assert_eq!(p.pixels[2], 0xffff_ffff);
+        assert_eq!(p.pixels[7], 0xffff_0000);
+        assert_eq!(p.pixels[12], 0xffff_ffff);
+    }
+
+    #[rustfmt::skip]
+    const SAME: [f32; 20] = [
+        1.0, 0.0, 0.0, 0.0, 0.0,
+        0.0, 1.0, 0.0, 0.0, 0.0,
+        0.0, 0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 0.0, 1.0, 0.0,
+    ];
 
     #[test]
     fn a_group_is_transparent_as_one() {

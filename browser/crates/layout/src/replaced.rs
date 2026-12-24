@@ -18,9 +18,6 @@ pub fn picture(e: &Flow, id: BoxId) -> Option<Picture> {
     let b = e.get(id);
     match (b.kind, b.node) {
         (Kind::Replaced(Replaced::Image), Some(n)) => e.resources.picture(n),
-        (Kind::Replaced(Replaced::Svg), Some(n)) => {
-            crate::svg::inline_picture(e.document, e.styles, e.fonts, n)
-        }
         (Kind::Replaced(Replaced::Generated), _) => match &b.image {
             Some(Image::Url(u)) => e.resources.picture_at(u),
             _ => None,
