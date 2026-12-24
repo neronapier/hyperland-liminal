@@ -4,7 +4,7 @@ mod comun;
 use comun::Window;
 use lb_net::{Destination, Request, Url};
 use lb_page::{
-    protocol::{Fetch, Mods, ToPage, ToShell},
+    protocol::{Answer, Fetch, Mods, Question, ToPage, ToShell},
     wire::Blob,
 };
 use lb_shell::service::{Desk, Service};
@@ -91,14 +91,20 @@ struct Taken {
 
 impl Taken {
     fn new(s: &Site, names: &[&str]) -> Self {
-        let service = Service::new(lb_net::Config {
-            names: names
-                .iter()
-                .map(|n| ((*n).to_string(), s.at))
-                .collect::<HashMap<_, _>>(),
+        let names: Vec<_> = names.iter().map(|n| (*n, s.at)).collect();
+        Self::with(&names)
+    }
+
+    fn with(names: &[(&str, SocketAddr)]) -> Self {
+        let names: HashMap<_, _> = names.iter().map(|n| (n.0.to_string(), n.1)).collect();
+        let config = lb_net::Config {
+            names,
             ..Default::default()
-        })
-        .unwrap();
+        };
+        Self::on(Service::new(config).unwrap())
+    }
+
+    fn on(service: Arc<Service>) -> Self {
         let (tx, rx) = channel();
         let tx = Mutex::new(tx);
         let desk = Desk::new(
@@ -266,5 +272,108 @@ fn a_policy_with_sandbox_also_stops_the_scripts() {
             ToPage::Open { scripts, .. } => assert_eq!(scripts, runs, "{path}"),
             _ => panic!("no abre"),
         }
+    }
+}
+
+/// A server that accepts and never answers.
+fn silent() -> (SocketAddr, TcpListener) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    (l.local_addr().unwrap(), l)
+}
+
+#[test]
+fn a_page_cannot_ask_without_end() {
+    let s = site(|_| (String::new(), "x".into()));
+    let (at, _alive) = silent();
+    let mut t = Taken::with(&[("web.example", s.at), ("mudo.example", at)]);
+    let service = t.desk.service().clone();
+    t.open(&service, 1, "http://web.example/");
+    let ask = |id| ToShell::Fetch {
+        id,
+        document: 1,
+        fetch: wants("http://mudo.example/", Destination::Image),
+    };
+    // With the same number, they were not counted.
+    for _ in 0..5 {
+        let _ = t.desk.handle(ask(7));
+    }
+    for _ in 0..4 {
+        assert!(matches!(
+            t.next(),
+            ToPage::Reply {
+                id: 7,
+                result: Err(_)
+            }
+        ));
+    }
+    // Nor those that a script waits for.
+    let _ = t.desk.handle(ToShell::Cancel { id: 7 });
+    let stop = || ToShell::Ask {
+        question: Question::Fetch {
+            document: 1,
+            fetch: wants("http://web.example/dos", Destination::Empty),
+        },
+    };
+    for id in 100..140 {
+        let _ = t.desk.handle(ask(id));
+    }
+    for _ in 0..10 {
+        let _ = t.desk.handle(stop());
+    }
+    t.desk.cancel_all();
+    let mut answers = 0;
+    while let Ok(m) = t.rx.recv_timeout(Duration::from_secs(2)) {
+        answers += usize::from(matches!(m, ToPage::Answer { .. }));
+    }
+    assert_eq!(answers, 1);
+}
+
+#[test]
+fn a_page_that_waits_does_not_leave_the_others_without_network() {
+    let s = site(|_| (String::new(), "x".into()));
+    let (at, _alive) = silent();
+    let names: Vec<(String, SocketAddr)> = (0..60)
+        .map(|i| (format!("mudo{i}.example"), at))
+        .chain([("web.example".into(), s.at)])
+        .collect();
+    let names: Vec<(&str, SocketAddr)> = names.iter().map(|n| (n.0.as_str(), n.1)).collect();
+    let mut a = Taken::with(&names);
+    let service = a.desk.service().clone();
+    a.open(&service, 1, "http://web.example/");
+    for i in 0..60 {
+        let _ = a.desk.handle(ToShell::Fetch {
+            id: 100 + i,
+            document: 1,
+            fetch: wants(&format!("http://mudo{i}.example/"), Destination::Image),
+        });
+    }
+    let mut b = Taken::on(service.clone());
+    b.open(&service, 1, "http://web.example/");
+    let start = std::time::Instant::now();
+    assert!(b.frame(10, wants("http://web.example/b", Destination::Frame)));
+    assert!(start.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn what_is_stored_has_an_end() {
+    let s = site(|_| (String::new(), "x".into()));
+    let mut t = Taken::new(&s, &["web.example"]);
+    let service = t.desk.service().clone();
+    t.open(&service, 1, "http://web.example/");
+    for i in 0..50_100 {
+        let _ = t.desk.handle(ToShell::Store {
+            document: 1,
+            key: Some(i.to_string()),
+            value: Some(String::new()),
+        });
+    }
+    let _ = t.desk.handle(ToShell::Ask {
+        question: Question::Storage { document: 1 },
+    });
+    match t.next() {
+        ToPage::Answer {
+            answer: Answer::Items { items },
+        } => assert_eq!(items.len(), 50_000),
+        _ => panic!("no contesta"),
     }
 }

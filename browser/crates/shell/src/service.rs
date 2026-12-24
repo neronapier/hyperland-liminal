@@ -14,12 +14,15 @@ use lb_page::{
 use std::{
     collections::{HashMap, VecDeque},
     path::PathBuf,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 /// `localStorage` of one origin, in UTF-8 bytes.
 const MAX_STORAGE: usize = 5 << 20;
-/// Requests at the same time, among all pages.
+/// Requests at the same time, of each page and, apart, of the window.
 const WORKERS: usize = 32;
 /// Those of one page that wait for their turn.
 const MAX_WAITING: usize = 4000;
@@ -28,18 +31,58 @@ pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// One policy of a page.
+const MAX_POLICY: usize = 64 << 10;
+/// Of one origin: they are looked for one by one.
+const MAX_ITEMS: usize = 50_000;
+
 type Job = Box<dyn FnOnce() + Send>;
 
 /// Threads that end when there is nothing to do.
+#[derive(Clone, Default)]
+struct Workers(Arc<Mutex<Line>>);
+
 #[derive(Default)]
-struct Workers {
+struct Line {
     waiting: VecDeque<Job>,
     running: usize,
 }
 
+impl Workers {
+    fn spawn(&self, job: impl FnOnce() + Send + 'static) {
+        let mut w = lock(&self.0);
+        w.waiting.push_back(Box::new(job));
+        if w.running >= WORKERS {
+            return;
+        }
+        let workers = self.0.clone();
+        let started = std::thread::Builder::new()
+            .name("red".into())
+            .spawn(move || {
+                loop {
+                    let job = {
+                        let mut w = lock(&workers);
+                        match w.waiting.pop_front() {
+                            Some(j) => j,
+                            None => {
+                                w.running -= 1;
+                                return;
+                            }
+                        }
+                    };
+                    // One that fails must not take the thread, and with it the count, away.
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+                }
+            });
+        if started.is_ok() {
+            w.running += 1;
+        }
+    }
+}
+
 pub struct Service {
     pub fetcher: Arc<Fetcher>,
-    workers: Arc<Mutex<Workers>>,
+    workers: Workers,
     storage: Mutex<Storage>,
 }
 
@@ -89,7 +132,7 @@ impl Service {
         let folder = config.profile.as_ref().map(|p| p.join("almacen"));
         Ok(Arc::new(Self {
             fetcher: Fetcher::new(config)?,
-            workers: Arc::default(),
+            workers: Workers::default(),
             storage: Mutex::new(Storage {
                 folder,
                 origins: HashMap::new(),
@@ -98,33 +141,7 @@ impl Service {
     }
 
     pub fn spawn(&self, job: impl FnOnce() + Send + 'static) {
-        let mut w = lock(&self.workers);
-        w.waiting.push_back(Box::new(job));
-        if w.running >= WORKERS {
-            return;
-        }
-        let workers = self.workers.clone();
-        let started = std::thread::Builder::new()
-            .name("red".into())
-            .spawn(move || {
-                loop {
-                    let job = {
-                        let mut w = lock(&workers);
-                        match w.waiting.pop_front() {
-                            Some(j) => j,
-                            None => {
-                                w.running -= 1;
-                                return;
-                            }
-                        }
-                    };
-                    // One that fails must not take the thread, and with it the count, away.
-                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
-                }
-            });
-        if started.is_ok() {
-            w.running += 1;
-        }
+        self.workers.spawn(job);
     }
 
     pub fn save(&self) -> std::io::Result<()> {
@@ -165,6 +182,10 @@ pub struct Desk {
     /// Those of its `<iframe>`, by the number of the request that brought them.
     frames: Arc<Mutex<HashMap<u64, Inner>>>,
     asked: Arc<Mutex<HashMap<u64, Cancel>>>,
+    /// Its script is stopped until the answer to one arrives: there cannot be two.
+    stopped: Arc<AtomicBool>,
+    /// Its own, so that one that waits for a server that does not answer does not leave the others without network.
+    workers: Workers,
 }
 
 /// The document of an `<iframe>`.
@@ -195,6 +216,8 @@ impl Desk {
             document: None,
             frames: Arc::default(),
             asked: Arc::default(),
+            stopped: Arc::default(),
+            workers: Workers::default(),
         }
     }
 
@@ -266,6 +289,11 @@ impl Desk {
                 }
             }
             ToShell::Policy { document, text } => self.change(document, |c| {
+                // One that is not understood whole does not let anything through.
+                let text = match text.len() > MAX_POLICY {
+                    true => "default-src 'none'".into(),
+                    false => text,
+                };
                 let mut p = Policies::clone(&c.policies);
                 p.add(&text, true);
                 c.policies = Arc::new(p);
@@ -320,8 +348,12 @@ impl Desk {
                         },
                     },
                     Question::Fetch { document, fetch } => {
-                        let reply = self.reply.clone();
+                        let (reply, stopped) = (self.reply.clone(), self.stopped.clone());
+                        if stopped.swap(true, Ordering::Relaxed) {
+                            return Ok(None);
+                        }
                         let answer = move |result| {
+                            stopped.store(false, Ordering::Relaxed);
                             reply(ToPage::Answer {
                                 answer: Answer::Fetched { result },
                             })
@@ -485,7 +517,7 @@ impl Desk {
         let asked = self.asked.clone();
         if let Some(id) = id {
             let mut a = lock(&asked);
-            if a.len() >= MAX_WAITING {
+            if a.len() >= MAX_WAITING || a.contains_key(&id) {
                 drop(a);
                 answer(Err(Error::Cancelled));
                 return;
@@ -493,7 +525,7 @@ impl Desk {
             a.insert(id, cancel.clone());
         }
         let fetcher = self.service.fetcher.clone();
-        self.service.spawn(move || {
+        self.workers.spawn(move || {
             let result = cancel
                 .check()
                 .and_then(|()| fetcher.fetch(request, &cancel));
@@ -518,7 +550,8 @@ impl Desk {
         match (&key, &value) {
             (Some(k), Some(v)) => {
                 let size: usize = i.items.iter().map(|x| x.0.len() + x.1.len()).sum();
-                if size + k.len() + v.len() > MAX_STORAGE {
+                let full = place.is_none() && i.items.len() >= MAX_ITEMS;
+                if full || size + k.len() + v.len() > MAX_STORAGE {
                     return None;
                 }
                 match place {
