@@ -212,7 +212,7 @@ fn what_was_open_comes_back() {
     let page = |p: &str| -> Url { format!("http://{at}{p}").parse().unwrap() };
     let size = (900.0, 600.0);
     let mut w = Window::new("sesion", false, size);
-    assert!(!w.app.restore());
+    assert!(!w.app.restore(true));
     w.app.new_tab(Some(page("/uno")), true);
     w.loaded();
     w.app.new_tab(Some(page("/dos")), true);
@@ -243,7 +243,7 @@ fn what_was_open_comes_back() {
     asked.lock().unwrap().clear();
 
     let mut w = Window::again(folder.clone(), false, size);
-    assert!(w.app.restore());
+    assert!(w.app.restore(true));
     w.loaded();
     let names = |w: &Window| {
         w.app
@@ -266,11 +266,23 @@ fn what_was_open_comes_back() {
     w.app.close();
     drop(w);
 
-    // Three times that it does not last: something of there closes it.
     asked.lock().unwrap().clear();
+    // With an address to open, nothing of the old is asked for.
+    let mut w = Window::again(folder.clone(), false, size);
+    assert!(w.app.restore(false));
+    let i = w.app.new_tab(Some(pages::HOME.parse().unwrap()), true);
+    w.loaded();
+    assert!(i == 2 && w.app.tabs[..2].iter().all(|t| t.asleep));
+    assert!(asked.lock().unwrap().is_empty());
+    w.app.close_tab(i);
+    w.app.close();
+    drop(w);
+    asked.lock().unwrap().clear();
+
+    // Three times that it does not last: something of there closes it.
     for n in 0..3 {
         let mut w = Window::again(folder.clone(), false, size);
-        assert!(w.app.restore());
+        assert!(w.app.restore(true));
         assert_eq!(w.app.tabs.len(), if n == 2 { 3 } else { 2 });
         if n == 2 {
             w.loaded();
@@ -291,7 +303,7 @@ fn what_was_open_comes_back() {
     ] {
         std::fs::write(folder_of("sesion"), bad).unwrap();
         let mut w = Window::again(folder.clone(), false, size);
-        assert_eq!(w.app.restore(), bad.contains("nueva"), "{bad}");
+        assert_eq!(w.app.restore(true), bad.contains("nueva"), "{bad}");
     }
 }
 

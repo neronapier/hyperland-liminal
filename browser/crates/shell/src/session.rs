@@ -50,7 +50,8 @@ fn is_kept(u: &Url) -> bool {
 impl App {
     /// Opens what was open the last time. Only the tab in front asks the network; the others, when they are looked at.
     /// `false`: there was nothing.
-    pub fn restore(&mut self) -> bool {
+    /// `look`: the one that was in front is seen, and so it is asked for. Without it, something else is about to be opened.
+    pub fn restore(&mut self, look: bool) -> bool {
         let read = |p: &PathBuf| std::fs::read(p).ok();
         let Some(data) = self.session.path.as_ref().and_then(read) else {
             return false;
@@ -101,7 +102,9 @@ impl App {
         self.session.failures += 1;
         // Now, and not later: what comes next may be what fails.
         self.save_session();
-        if self.session.failures > 2 {
+        if !look {
+            self.active = self.tabs.len() - 1;
+        } else if self.session.failures > 2 {
             // Something of what was open closes the browser. It is all there, but nothing is opened by itself.
             self.active = self.tabs.len() - 1;
             self.new_tab(None, true);
