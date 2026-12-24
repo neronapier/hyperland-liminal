@@ -3,7 +3,7 @@
 //! D-Bus starts this service when a program asks for a file. The dialog is drawn by `elegir.qml`, which connects to a
 //! socket of ours, and both exchange one JSON object per line. Whatever happens to it, the program gets an answer: if it
 //! can't start, another portal attends to the request; if it dies half way, it is as if it had been cancelled.
-use super::{apps, uri};
+use super::{apps, disk::soon, uri};
 use crate::util::*;
 use serde_json::{Value, json};
 use std::{
@@ -34,6 +34,8 @@ const CHOOSER: &str = "org.freedesktop.impl.portal.FileChooser";
 const REQUEST: &str = "org.freedesktop.impl.portal.Request";
 /// Those that attend if our window can't, in order.
 const RESERVE: [&str; 2] = ["org.freedesktop.impl.portal.desktop.kde", "org.freedesktop.impl.portal.desktop.gtk"];
+/// How long a disk may take to answer.
+const DISK: Duration = Duration::from_secs(2);
 /// How long the window may take to start. In a slow computer that has just been turned on, several seconds.
 const START: Duration = Duration::from_secs(20);
 /// How long it is kept afterwards: whoever attaches one file usually attaches another.
@@ -191,8 +193,12 @@ fn pair(v: &Value) -> Option<(i64, i64)> {
     Some((v[0].as_i64()?, v[1].as_i64()?))
 }
 
-/// Where a window of this size is in the middle of that one, without leaving its screen.
-fn middle(parent: &Value, monitor: &Value, (w, h): (i64, i64)) -> Option<(i64, i64)> {
+/// Position and size.
+type Place = ((i64, i64), (i64, i64));
+
+/// Where a window of this size is in the middle of that one, without leaving its screen, and its size if it has to be
+/// smaller to fit: it was given that of the screen where it was opened, which may not be this one.
+fn middle(parent: &Value, monitor: &Value, (w, h): (i64, i64)) -> Option<Place> {
     let ((px, py), (pw, ph)) = (pair(&parent["at"])?, pair(&parent["size"])?);
     let scale = monitor["scale"].as_f64().filter(|s| *s > 0.0).unwrap_or(1.0);
     let side = |k: &str| monitor[k].as_f64().map(|n| (n / scale) as i64);
@@ -201,9 +207,10 @@ fn middle(parent: &Value, monitor: &Value, (w, h): (i64, i64)) -> Option<(i64, i
         (mw, mh) = (mh, mw);
     }
     let edge = |i: usize| monitor["reserved"][i].as_i64().unwrap_or(0) + 8;
+    let (w, h) = (w.min(mw - edge(0) - edge(2)), h.min(mh - edge(1) - edge(3)));
     let (left, top) = (monitor["x"].as_i64()? + edge(0), monitor["y"].as_i64()? + edge(1));
     let (right, bottom) = (monitor["x"].as_i64()? + mw - edge(2) - w, monitor["y"].as_i64()? + mh - edge(3) - h);
-    Some(((px + (pw - w) / 2).min(right).max(left), (py + (ph - h) / 2).min(bottom).max(top)))
+    Some((((px + (pw - w) / 2).min(right).max(left), (py + (ph - h) / 2).min(bottom).max(top)), (w, h)))
 }
 
 /// The label of a button of GTK: `_Abrir` marks its shortcut key.
@@ -329,16 +336,20 @@ impl Portal {
         let (filters, filter) = filters(&o);
         let (question, who) = self.question(member, handle.as_str(), &app, &title, &o, &filters, filter);
         let outcome = self.ask(handle.as_str(), question);
+        let mut whole = false;
         let (code, results) = match outcome {
             Outcome::Nobody => return self.reserve(m, handle.as_str(), member),
             Outcome::Cancelled => (1, Results::default()),
-            Outcome::Answer(v) => match results(&v, member, &o, filters) {
-                Some(r) => (0, r),
-                None => (1, Results::default()),
-            },
+            Outcome::Answer(v) => {
+                whole = o.directory == Some(true) && member == "OpenFile";
+                let member = member.to_owned();
+                match soon(DISK, move || results(&v, &member, &o, filters)).flatten() {
+                    Some(r) => (0, r),
+                    None => (1, Results::default()),
+                }
+            }
         };
         if let Some(first) = results.uris.iter().flatten().next().and_then(|u| uri::path(u)) {
-            let whole = o.directory == Some(true) && member == "OpenFile";
             remember(&who, if whole { &first } else { first.parent().unwrap_or(Path::new("/")) });
         }
         self.bus.reply(&h, &(code as u32, results)).map_err(wrong)
@@ -374,7 +385,10 @@ impl Portal {
         let asked = file.as_ref().and_then(|f| f.parent().map(Path::to_path_buf));
         let asked = asked.or_else(|| o.current_folder.as_deref().and_then(path));
         let last = || read_json(&memory())?[who]["folder"].as_str().and_then(uri::path);
-        let start = existing(asked.or_else(last).unwrap_or_else(super::disk::home));
+        let start = asked.or_else(last).unwrap_or_else(super::disk::home);
+        let there = file.clone();
+        let (start, there) =
+            soon(DISK, move || (existing(start), there.filter(|f| f.exists()))).unwrap_or_else(|| (super::disk::home(), None));
         let name = file.as_ref().map(|f| uri::name(f)).or_else(|| o.current_name.clone());
         let choices: Vec<Value> = o
             .choices
@@ -389,7 +403,7 @@ impl Portal {
         let v = json!({
             "do": "pick", "kind": kind, "title": short(title), "accept": o.accept_label.as_deref().map(|l| short(&label(l))),
             "multiple": o.multiple == Some(true) && member == "OpenFile", "start": uri::of(&start),
-            "select": file.iter().filter(|f| f.exists()).map(|f| uri::of(f)).collect::<Vec<_>>(),
+            "select": there.iter().map(|f| uri::of(f)).collect::<Vec<_>>(),
             "name": name.unwrap_or_default(), "filters": filters.iter().map(filter_json).collect::<Vec<_>>(), "filter": filter,
             "choices": choices, "program": program(who), "parent": parent.as_ref().map(|w| w["address"].clone()),
         });
@@ -455,20 +469,22 @@ impl Portal {
             let address = mine["address"].as_str().unwrap_or_default();
             held(&self.placed).insert(address.into());
             let Some(parent) = items(&all).find(|w| parent.is_some() && w["address"].as_str() == parent) else { return };
-            let to = |what: String| {
-                quiet("hyprctl", &["dispatch", &format!("hl.dsp.window.move({{ {what}, window = \"address:{address}\" }})")])
+            let order = |what: &str, how: String| {
+                quiet("hyprctl", &["dispatch", &format!("hl.dsp.window.{what}({{ {how}, window = \"address:{address}\" }})")])
             };
             let space = parent["workspace"]["id"].as_i64().filter(|id| *id > 0 && mine["workspace"]["id"].as_i64() != Some(*id));
             if let Some(id) = space {
-                to(format!("workspace = {id}, follow = false"));
+                order("move", format!("workspace = {id}, follow = false"));
             }
             let monitors = monitors();
             let monitor = monitors.iter().find(|m| m["id"] == parent["monitor"]);
             let (Some(size), Some(at)) = (pair(&mine["size"]), pair(&mine["at"])) else { return };
-            if let Some((x, y)) = monitor.and_then(|m| middle(parent, m, size))
-                && (at.0 - x).abs().max((at.1 - y).abs()) > 24
-            {
-                to(format!("x = {x}, y = {y}"));
+            let Some(((x, y), (w, h))) = monitor.and_then(|m| middle(parent, m, size)) else { return };
+            if (w, h) != size {
+                order("resize", format!("x = {w}, y = {h}, \"exact\""));
+            }
+            if (w, h) != size || (at.0 - x).abs().max((at.1 - y).abs()) > 24 {
+                order("move", format!("x = {x}, y = {y}"));
             }
             return;
         }
@@ -511,6 +527,8 @@ impl Portal {
         }
         let mut c = Command::new("qs");
         c.args(["-n", "-p"]).arg(&file).env("LIMINAL_PICKER", &self.socket).env("QT_IMAGEIO_MAXALLOC", "1536").process_group(0);
+        // Nothing of the theme of KDE is seen in it, and loading it is part of what the user waits for
+        c.env("QT_QPA_PLATFORMTHEME", "");
         let c = c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
         link.child = Some(c.map_err(|e| format!("qs: {e}"))?);
         let since = Instant::now();
@@ -663,14 +681,18 @@ mod tests {
         let screen =
             json!({ "x": 0, "y": 0, "width": 1600, "height": 900, "scale": 1.0, "transform": 0, "reserved": [0, 40, 0, 0] });
         let of = |x, y, w, h| json!({ "at": [x, y], "size": [w, h] });
-        assert_eq!(middle(&of(6, 46, 1588, 848), &screen, (1080, 700)), Some((260, 120)));
-        assert_eq!(middle(&of(805, 46, 789, 848), &screen, (1080, 700)), Some((512, 120)));
-        assert_eq!(middle(&of(6, 46, 789, 848), &screen, (1080, 700)), Some((8, 120)));
+        assert_eq!(middle(&of(6, 46, 1588, 848), &screen, (1080, 700)), Some(((260, 120), (1080, 700))));
+        assert_eq!(middle(&of(805, 46, 789, 848), &screen, (1080, 700)), Some(((512, 120), (1080, 700))));
+        assert_eq!(middle(&of(6, 46, 789, 848), &screen, (1080, 700)), Some(((8, 120), (1080, 700))));
         // Upright and scaled, with another screen on its left
         let screen =
             json!({ "x": 1600, "y": 0, "width": 2160, "height": 1440, "scale": 1.5, "transform": 1, "reserved": [0, 0, 0, 0] });
-        assert_eq!(middle(&of(1600, 0, 960, 1440), &screen, (800, 600)), Some((1680, 420)));
+        assert_eq!(middle(&of(1600, 0, 960, 1440), &screen, (800, 600)), Some(((1680, 420), (800, 600))));
         assert_eq!(middle(&json!({}), &screen, (1, 1)), None);
+        // From a big screen to a small one
+        let screen =
+            json!({ "x": 0, "y": 0, "width": 1920, "height": 1080, "scale": 1.5, "transform": 0, "reserved": [0, 40, 0, 0] });
+        assert_eq!(middle(&of(6, 46, 1268, 668), &screen, (1080, 700)), Some(((100, 48), (1080, 664))));
     }
 
     #[test]

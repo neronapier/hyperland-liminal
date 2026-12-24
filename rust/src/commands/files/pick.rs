@@ -9,6 +9,7 @@ use std::{
     fs,
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 /// The files that a program accepts. Without anything, all of them.
@@ -108,8 +109,14 @@ fn access(p: &Path, how: libc::c_int) -> bool {
     disk::c(p).is_ok_and(|p| unsafe { libc::faccessat(libc::AT_FDCWD, p.as_ptr(), how, libc::AT_EACCESS) == 0 })
 }
 
-/// The answer to one of the questions of the dialog.
+/// The answer to one of the questions of the dialog. If the disk does not answer it says so, instead of leaving the user
+/// in front of a button that does nothing.
 pub fn check(v: &Value) -> Res<Value> {
+    let v = v.clone();
+    disk::soon(Duration::from_secs(6), move || answer(&v)).unwrap_or_else(|| Err("el disco no responde".into()))
+}
+
+fn answer(v: &Value) -> Res<Value> {
     let text = |k: &str| v[k].as_str().unwrap_or_default();
     let paths = || items(&v["uris"]).filter_map(Value::as_str).filter_map(uri::path).collect::<Vec<PathBuf>>();
     match text("what") {

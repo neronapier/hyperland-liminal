@@ -376,11 +376,12 @@ impl Engine {
     }
 
     fn hello(&self) -> Value {
+        let dirs = disk::soon(Duration::from_secs(1), info::user_dirs).unwrap_or_default();
         let dirs: Vec<Value> =
-            info::user_dirs().into_iter().map(|(k, p)| json!({ "key": k, "uri": uri::of(&p), "name": uri::name(&p) })).collect();
+            dirs.into_iter().map(|(k, p)| json!({ "key": k, "uri": uri::of(&p), "name": uri::name(&p) })).collect();
         json!({
             "home": uri::of(&home()), "dirs": dirs, "prefs": read_prefs(), "formats": archive::FORMATS,
-            "trash": !trash::list().is_empty(), "drives": held(&self.drives).clone(), "net": held(&self.net).clone(),
+            "trash": trash::is_full(), "drives": held(&self.drives).clone(), "net": held(&self.net).clone(),
         })
     }
 
@@ -704,7 +705,7 @@ impl Engine {
         let last = |l: &Mutex<Vec<Past>>| held(l).last().map(|p| p.kind.clone());
         (o["undo"], o["redo"]) = (last(&self.undo).into(), last(&self.redo).into());
         (o["ev"], o["job"], o["kind"], o["state"]) = ("done".into(), v["job"].clone(), kind.into(), state.into());
-        o["trash"] = (!trash::list().is_empty()).into();
+        o["trash"] = trash::is_full().into();
         self.out.send(o);
         self.views.refresh_trash();
         self.send_drives();
