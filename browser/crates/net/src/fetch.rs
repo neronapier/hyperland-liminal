@@ -350,8 +350,8 @@ impl Fetcher {
                 *url = to_https(url);
             }
             if r.destination != Destination::Document
-                && c.url.origin().is_trustworthy()
-                && c.url.scheme() == "https"
+                // One of `data:` is as safe as the page it is in.
+                && (c.url.scheme() == "https" || c.top.scheme() == "https")
                 && url.scheme() == "http"
         if !p.sandbox_allows("allow-same-origin") {
             c.origin = Origin::new_opaque();

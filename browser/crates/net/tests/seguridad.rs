@@ -166,3 +166,26 @@ fn a_policy_with_sandbox_takes_the_origin_away() {
     assert_eq!(f.script_cookies(&of("/caja")), "");
     assert!(!of("/propia").origin.is_opaque());
 }
+
+#[test]
+fn a_document_without_address_inside_a_safe_page_is_as_safe() {
+    let ca = Authority::new();
+    let s = Server::tls(ca.server("web.example", (2020, 2040)), |_| ok("", "x"));
+    let plain = echo();
+    let f = configured(
+        &[("web.example", &s), ("otra.example", &plain)],
+        Config {
+            roots: Some(ca.roots),
+            ..Config::default()
+        },
+    );
+    let top = run(&f, Request::navigate(u("https://web.example/"))).unwrap();
+    let top = f.client_of(&top.head, None);
+    let inner = run(&f, Request::navigate(u("data:text/html,x"))).unwrap();
+    let inner = Arc::new(f.client_of(&inner.head, Some(&top)));
+    let r = Request::resource(u("http://otra.example/a.js"), Destination::Script, inner);
+    assert_eq!(
+        run(&f, r).unwrap_err(),
+        Error::Blocked(Blocked::MixedContent)
+    );
+}
