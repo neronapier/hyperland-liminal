@@ -1,6 +1,7 @@
 //! Printers, with CUPS and without drivers: any printer of the last ten years speaks IPP, by the network or by
-//! USB (ipp-usb). CUPS lets the administrators of the computer make changes without asking for anything.
+//! USB (ipp-usb). For the older ones, there are drivers that are installed when asked for. CUPS lets the administrators of the computer make changes without asking for anything.
 use crate::{
+    cards,
     cli::{Args, Command, opt},
     util::*,
 };
@@ -31,9 +32,20 @@ pub const COMMANDS: &[Command] = &[
         name: "system printers add",
         args: "<dirección>",
         about: "Añade una impresora por la dirección que da «find», o por su IP o nombre en la red",
-        options: &[opt(&["--name"], "<nombre>", "como se verá")],
+        options: &[
+            opt(&["--name"], "<nombre>", "como se verá"),
+            opt(&["--driver"], "<controlador>", "uno de los de «printers driver», para las antiguas"),
+        ],
         needs: &["lpadmin"],
         run: add,
+        ..Command::BASE
+    },
+    Command {
+        name: "system printers driver",
+        args: "<modelo>",
+        about: "Controladores para una impresora antigua, y los paquetes que faltan para buscarlos, en JSON",
+        needs: &["lpinfo"],
+        run: |a| answer(&drivers(&a.rest[0])?),
         ..Command::BASE
     },
     Command {
@@ -116,6 +128,9 @@ fn queue(name: &str) -> Res<&str> {
     if fine { Ok(name) } else { Err("esa impresora no existe".into()) }
 }
 
+/// It can't print without a driver. A word: the interface has a page for it.
+const DRIVER: &str = "driver";
+
 fn tool(program: &str, args: &[&str]) -> Res {
     let mut c = std::process::Command::new(program);
     c.args(args).env("LC_ALL", "C.UTF-8").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
@@ -135,9 +150,7 @@ fn tool(program: &str, args: &[&str]) -> Res {
         () if has(&["bad file descriptor", "scheduler", "cups.sock"]) => "el servicio de impresión no está en marcha".into(),
         () if has(&["not accepting jobs"]) => "la impresora está parada: reanúdala antes de imprimir".into(),
         () if has(&["does not exist", "unknown destination"]) => "esa impresora ya no existe".into(),
-        () if has(&["everywhere", "ppd", "not support", "not-supported"]) => {
-            "esta impresora no admite imprimir sin controlador: busca el de su fabricante".into()
-        }
+        () if has(&["everywhere", "ppd", "not support", "not-supported"]) => DRIVER.into(),
         () => why.lines().last().unwrap_or("algo ha fallado").trim_start_matches(&format!("{program}: ")).to_owned(),
     })
 }
@@ -347,9 +360,25 @@ fn percent(text: &str) -> String {
 fn add(a: Args) -> Res<i32> {
     let given = a.rest[0].trim();
     let label = a.value("--name").map(str::trim).filter(|n| !n.is_empty());
-    let uris = addresses(given)?;
-    if !given.contains("._ipp") {
-        reachable(&uris[0])?;
+    let driver = a.value("--driver");
+    if driver.is_some_and(|d| d.is_empty() || d.starts_with('-') || d.contains(char::is_control)) {
+        return Err("ese controlador no existe".into());
+    }
+    let mut uris = if usb(given) { vec![given.to_owned()] } else { addresses(given)? };
+    if usb(given) && driver.is_none() {
+        return Err(DRIVER.into());
+    }
+    if !usb(given)
+        && !given.contains("._ipp")
+        && let Err(e) = reachable(&uris[0], 631)
+    {
+        // The oldest ones only listen here, and take whatever they are given as already prepared for them.
+        let raw = format!("socket://{}", host(&uris[0]));
+        reachable(&raw, 9100).map_err(|_| e)?;
+        if driver.is_none() {
+            return Err(DRIVER.into());
+        }
+        uris = vec![raw];
     }
     let printers = ipp::ask(ipp::GET_PRINTERS, &["printer-name"])?;
     let taken: Vec<&str> = printers.iter().map(|p| ipp::first(p, "printer-name")).filter(|n| !n.is_empty()).collect();
@@ -357,7 +386,7 @@ fn add(a: Args) -> Res<i32> {
     let label = label.map_or_else(|| tr("Printer"), str::to_owned);
     let mut last = Err(String::new());
     for uri in &uris {
-        last = tool("lpadmin", &["-p", &id, "-E", "-v", uri, "-m", "everywhere", "-D", &label]);
+        last = tool("lpadmin", &["-p", &id, "-E", "-v", uri, "-m", driver.unwrap_or("everywhere"), "-D", &label]);
         if last.is_ok() {
             break;
         }
@@ -370,6 +399,59 @@ fn add(a: Args) -> Res<i32> {
     }
     println!("{id}");
     Ok(0)
+}
+
+fn usb(uri: &str) -> bool {
+    uri.strip_prefix("usb://").is_some_and(|r| {
+        !r.is_empty() && r.len() < 400 && r.chars().all(|c| c.is_ascii_alphanumeric() || "/%?=&.-_:,+;()".contains(c))
+    })
+}
+
+/// All free: those of Gutenprint and Foomatic, which know thousands, and those that HP makes for its own.
+const DRIVERS: [&str; 5] = ["gutenprint", "foomatic-db", "foomatic-db-nonfree", "foomatic-db-engine", "ghostscript"];
+
+fn drivers(model: &str) -> Res<Value> {
+    let model = model.split_whitespace().collect::<Vec<_>>().join(" ");
+    if model.is_empty() || model.len() > 200 || model.starts_with('-') || model.contains(char::is_control) {
+        return Err("escribe la marca y el modelo, como «HP LaserJet 1020»".into());
+    }
+    let hp = ["hp ", "hewlett"].iter().any(|b| model.to_lowercase().starts_with(b));
+    let there = cards::installed(Path::new("/"));
+    let missing: Vec<&str> = DRIVERS.into_iter().chain(hp.then_some("hplip")).filter(|p| !there.iter().any(|t| t == p)).collect();
+    let mut c = std::process::Command::new("lpinfo");
+    c.args(["--make-and-model", &model, "-m"]).env("LC_ALL", "C.UTF-8");
+    c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    // The first time it reads thousands of files.
+    let list = run_for(Duration::from_secs(120), &mut c)?;
+    let found = fitting(&String::from_utf8_lossy(&list.stdout), &model);
+    let found: Vec<Value> = found.into_iter().map(|(id, name)| json!({"id": id, "name": name})).collect();
+    Ok(json!({"missing": missing, "found": found}))
+}
+
+/// Of `identifier name` lines, those of this model: CUPS also gives the ones that look like it, and a similar number is another
+/// printer. First the ones that their authors recommend.
+fn fitting(list: &str, model: &str) -> Vec<(String, String)> {
+    let words = |s: &str| {
+        let s = s.to_lowercase().replace("hewlett-packard", "hp");
+        let all = s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty() && *w != "series");
+        all.map(str::to_owned).collect::<Vec<_>>()
+    };
+    let wanted = words(model);
+    let mut found: Vec<(String, String)> = vec![];
+    for (id, name) in list.lines().filter_map(|l| l.split_once(' ')) {
+        let has = words(name);
+        if id != "everywhere" && wanted.iter().all(|w| has.contains(w)) && !found.iter().any(|f| f.1 == name) {
+            found.push((id.to_owned(), name.to_owned()));
+        }
+    }
+    found.sort_by_key(|f| (!f.1.contains("recommended"), f.1.len()));
+    found.truncate(6);
+    found
+}
+
+fn host(uri: &str) -> &str {
+    let place = uri.split("://").nth(1).and_then(|r| r.split('/').next()).unwrap_or_default();
+    place.rsplit_once(':').filter(|(_, p)| p.parse::<u16>().is_ok()).map_or(place, |(h, _)| h)
 }
 
 /// Where the printer may be answering, best first.
@@ -400,12 +482,12 @@ fn addresses(given: &str) -> Res<Vec<String>> {
 }
 
 /// lpadmin insists for a long time when nobody is there.
-fn reachable(uri: &str) -> Res {
+fn reachable(uri: &str, port: u16) -> Res {
     let place = uri.split("://").nth(1).and_then(|r| r.split('/').next()).unwrap_or_default();
     let place = if place.rsplit(':').next().is_some_and(|p| p.parse::<u16>().is_ok()) && !place.ends_with(']') {
         place.to_owned()
     } else {
-        format!("{place}:631")
+        format!("{place}:{port}")
     };
     let found = place.to_socket_addrs().map(|all| all.collect::<Vec<_>>()).unwrap_or_default();
     if found.iter().any(|a| TcpStream::connect_timeout(a, Duration::from_secs(4)).is_ok()) {
@@ -499,6 +581,27 @@ fn page(title: &str, body: &str, printer: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drivers_of_that_model_only() {
+        let list = "everywhere IPP Everywhere\n\
+            foomatic:HP-LaserJet_1020-foo2zjs.ppd HP LaserJet 1020 Foomatic/foo2zjs-z1\n\
+            foomatic:HP-LaserJet_1200-ljet4.ppd HP LaserJet 1200 Foomatic/ljet4\n\
+            gutenprint.5.3://hp-lj_1200/expert Hewlett-Packard LaserJet 1200 - CUPS+Gutenprint v5.3.5\n\
+            foomatic:HP-LaserJet_1200-Postscript.ppd HP LaserJet 1200 Foomatic/Postscript (recommended)\n";
+        let found = fitting(list, "HP LaserJet 1200");
+        assert_eq!(found.len(), 3);
+        assert!(found[0].0.ends_with("Postscript.ppd"));
+        assert_eq!(fitting(list, "Hewlett-Packard HP LaserJet 1020").len(), 1);
+        assert!(fitting(list, "HP LaserJet 102").is_empty());
+    }
+
+    #[test]
+    fn old_addresses() {
+        assert!(usb("usb://HP/LaserJet%201020?serial=JL0"));
+        assert!(!usb("usb://") && !usb("usb://a b") && !usb("file:///etc/passwd"));
+        assert_eq!((host("ipps://192.168.1.5/ipp/print"), host("ipp://cola:8631/x")), ("192.168.1.5", "cola"));
+    }
 
     #[test]
     fn printers_of_the_network() {
