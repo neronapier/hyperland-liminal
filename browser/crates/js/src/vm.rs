@@ -7,7 +7,7 @@ use crate::convert::{Hint, f64_to_i32};
 use crate::cx::*;
 use crate::heap::*;
 use crate::kinds::*;
-use crate::object::Loc;
+use crate::object::{ABSENT, Loc, Memo};
 use crate::small::Slots;
 use crate::value::*;
 use std::cell::Cell;
@@ -2075,11 +2075,25 @@ impl Cx {
             && !self.has_flag(o, EXOTIC)
             && let Some(v) = self.remembered(o, key)
         {
+            // Also here, or the place would come this way every time.
+            let m = &self.memo[Memo::at(self.o(o).shape, key)];
+            if m.slot != ABSENT {
+                ic.set(Ic {
+                    key,
+                    shape: m.shape,
+                    holder: m.holder,
+                    next: None,
+                    slot: m.slot,
+                    epoch: m.epoch,
+                });
+            }
             return Ok(v);
         }
         let numeric = matches!(self.kind(o), Kind::Typed(_)) && self.typed_key(key).is_some();
         let mut cur = o;
-        while self.cacheable(cur) && !numeric {
+        // `String.prototype` is itself a string, empty: only its `length` and its indices are special.
+        let text = x.is_string() && matches!(key, PropKey::Str(k) if k != atom::length);
+        while (self.cacheable(cur) || text && cur == o) && !numeric {
             if let Some((l, a)) = self.find(cur, key) {
                 let v = self.load(cur, l);
                 // What has a getter is never remembered, so that nobody has to ask.

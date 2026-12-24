@@ -111,6 +111,18 @@ impl Cx {
     }
     /// Marks the functions that the interpreter knows how to do by itself.
     fn mark_quick(&mut self) {
+        // What is found in them is remembered from the first moment, before any object inherits from them.
+        use Intr::{BigIntProto, BooleanProto, NumberProto, StringProto, SymbolProto};
+        for p in [
+            StringProto,
+            NumberProto,
+            BooleanProto,
+            SymbolProto,
+            BigIntProto,
+        ] {
+            let p = self.intr(p);
+            self.om(p).flags |= IS_PROTO;
+        }
         for (path, q) in [
             ("String.prototype.charCodeAt", Quick::CharCodeAt),
             ("String.prototype.charAt", Quick::CharAt),

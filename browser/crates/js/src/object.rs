@@ -23,15 +23,15 @@ enum Own {
 
 const MAX_SHARED: u32 = 128;
 
-const ABSENT: u32 = u32::MAX;
+pub(crate) const ABSENT: u32 = u32::MAX;
 /// One entry of the memory of lookups that all the accesses share.
 #[derive(Clone, Copy)]
 pub(crate) struct Memo {
-    shape: Option<ShapeId>,
+    pub shape: Option<ShapeId>,
     key: PropKey,
-    holder: Option<Object>,
-    slot: u32,
-    epoch: u32,
+    pub holder: Option<Object>,
+    pub slot: u32,
+    pub epoch: u32,
 }
 impl Memo {
     pub const NONE: Memo = Memo {
@@ -42,7 +42,7 @@ impl Memo {
         epoch: 0,
     };
     pub const COUNT: usize = 1024;
-    fn at(shape: ShapeId, key: PropKey) -> usize {
+    pub fn at(shape: ShapeId, key: PropKey) -> usize {
         let k = match key {
             PropKey::Str(s) => s.index(),
             PropKey::Sym(s) => s.index(),
