@@ -161,6 +161,25 @@ fn follow(name: &str, mut s: Session, mut all: Vec<String>) {
     assert!(good, "{name}:\n{}", all.join("\n"));
 }
 
+/// The name and the message of a `DOMException` are getters of its prototype, unlike those of an `Error`.
+#[test]
+fn the_console_says_what_an_exception_says() {
+    let (mut s, mut all) = open("api/consola.html");
+    let end = Instant::now() + Duration::from_secs(20);
+    while !all.iter().any(|t| t == "FIN") && Instant::now() < end {
+        s.settle(Duration::from_millis(100));
+        said(&mut s, &mut all);
+    }
+    for text in [
+        "uno AbortError: se ha roto",
+        "DataError: mía",
+        "Promesa rechazada sin atender: NetworkError: promesa rota",
+        "visto: Uncaught HierarchyRequestError: ",
+    ] {
+        assert!(all.iter().any(|t| t.starts_with(text)), "{text}: {all:#?}");
+    }
+}
+
 #[test]
 fn tree() {
     run("api/arbol.html");

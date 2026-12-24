@@ -135,9 +135,9 @@ impl Session {
         let mut quiet = None;
         loop {
             loop {
-                // Not in the `while`: what it does can keep more.
-                let m = self.host.kept.borrow_mut().pop_front();
-                let Some(m) = m else { break };
+                // Apart: receiving may keep more messages.
+                let kept = self.host.kept.borrow_mut().pop_front();
+                let Some(m) = kept else { break };
                 self.page.receive(m);
             }
             while let Ok(m) = self.host.inbox.try_recv() {

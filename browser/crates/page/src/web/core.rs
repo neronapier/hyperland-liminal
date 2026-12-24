@@ -6,7 +6,9 @@ use crate::{
     world::{Run, World},
 };
 use lb_dom::NodeId;
-use lb_js::{Args, ClassId, ClassSpec, Cx, Error, HostData, JsResult, Object, Tracer, Value};
+use lb_js::{
+    Args, ClassId, ClassSpec, Cx, Error, ExceptionInfo, HostData, JsResult, Object, Tracer, Value,
+};
 use std::{
     cell::{Cell, RefMut},
     rc::Rc,
@@ -309,6 +311,25 @@ pub fn exception(cx: &mut Cx, w: &Rc<World>, name: &str, message: &str) -> JsRes
     o.fields = vec![("name", n.into()), ("message", m.into())];
     let id = class_id(cx, w, "DOMException")?;
     Ok(cx.new_host(id, o))
+}
+
+/// The two fields of a `DOMException`, or of a class of the page that extends it.
+fn exception_fields(cx: &Cx, v: Value) -> Option<(Value, Value)> {
+    let o = cx.host::<Obj>(v.as_object()?)?;
+    let field = |name| o.fields.iter().find(|f| f.0 == name).map(|f| f.1);
+    Some((field("name")?, field("message")?))
+}
+pub fn is_exception(cx: &Cx, v: Value) -> bool {
+    exception_fields(cx, v).is_some()
+}
+/// `Cx::exception_info`, which does not run getters: those of a `DOMException` are looked at here.
+pub fn exception_info(cx: &mut Cx, v: Value) -> ExceptionInfo {
+    let mut info = cx.exception_info(v);
+    if let Some((name, message)) = exception_fields(cx, v) {
+        info.name = cx.to_rust_string(name).unwrap_or_default();
+        info.message = cx.to_rust_string(message).unwrap_or_default();
+    }
+    info
 }
 
 /// What a member returns.

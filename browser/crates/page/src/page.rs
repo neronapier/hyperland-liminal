@@ -100,6 +100,10 @@ impl Page {
             self.view = view;
         }
         let Some(w) = self.world.clone() else { return };
+        if message == ToPage::Memory {
+            w.family().iter().for_each(|f| f.tell_memory());
+            return;
+        }
         if matches!(message, ToPage::Input { .. } | ToPage::Edit { .. }) {
             self.touched = Instant::now();
             self.blink = self.touched + BLINK;
@@ -289,7 +293,11 @@ impl Run<'_> {
 
     fn receive(&mut self, message: ToPage) {
         match message {
-            ToPage::Open { .. } | ToPage::Opened | ToPage::Shown | ToPage::Answer { .. } => {}
+            ToPage::Open { .. }
+            | ToPage::Opened
+            | ToPage::Shown
+            | ToPage::Memory
+            | ToPage::Answer { .. } => {}
             ToPage::Data { conn, news } => self.base_news(conn, news),
             ToPage::Posted {
                 document,

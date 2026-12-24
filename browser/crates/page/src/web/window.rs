@@ -582,8 +582,8 @@ pub fn show(cx: &mut Cx, v: Value) -> String {
             None => cx.describe(v),
         };
     };
-    if cx.class_name(o) == "Error" || cx.class_name(o) == "DOMException" {
-        return cx.exception_info(v).to_string();
+    if cx.class_name(o) == "Error" || super::core::is_exception(cx, v) {
+        return super::core::exception_info(cx, v).to_string();
     }
     if let Some(n) = node_of(cx, v)
         && let Some(w) = super::core::world(cx)

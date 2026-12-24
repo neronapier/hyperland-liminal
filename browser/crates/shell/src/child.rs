@@ -129,6 +129,7 @@ fn start(check: bool) -> Result<(), Box<dyn std::error::Error>> {
     // Whether the main process has already taken the last frame.
     let mut free = true;
     let mut size = 0;
+    let mut trim = crate::trim::Trim::default();
     while !link.closed.get() {
         let next = page.turn(free);
         if free
@@ -147,10 +148,12 @@ fn start(check: bool) -> Result<(), Box<dyn std::error::Error>> {
             });
             free = false;
         }
+        let next = trim.quiet(next);
         let kept = link.kept.borrow_mut().pop_front();
         let Some(first) = kept.or_else(|| link.receive(next)) else {
             continue;
         };
+        trim.arrived();
         let mut message = Some(first);
         // Everything that has already arrived goes before drawing: with a slow page, ten moves of the mouse are one frame.
         let end = Instant::now() + std::time::Duration::from_millis(8);

@@ -1272,7 +1272,7 @@ pub fn report(cx: &mut Cx, w: &Rc<World>, e: Error) {
             return;
         }
     };
-    let info = cx.exception_info(v);
+    let info = super::core::exception_info(cx, v);
     let (file, line, column) = info
         .stack
         .first()

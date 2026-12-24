@@ -94,6 +94,8 @@ pub struct Web {
     pub wrappers: RefCell<HashMap<NodeId, Weak>>,
     /// Trees that the last collection of the engine has found someone in.
     pub reached: RefCell<HashSet<NodeId>>,
+    /// Turns that the collection for the nodes has been going on.
+    pub waited: Cell<u32>,
     pub selectors: RefCell<HashMap<String, Rc<Selector>>>,
     pub names: RefCell<(u64, Vec<(String, NodeId)>)>,
     pub shadows_taken: RefCell<HashSet<NodeId>>,
@@ -166,6 +168,7 @@ impl Default for Web {
             heard: RefCell::default(),
             wrappers: RefCell::default(),
             reached: RefCell::default(),
+            waited: Cell::default(),
             selectors: RefCell::default(),
             names: RefCell::new((u64::MAX, vec![])),
             shadows_taken: RefCell::default(),
@@ -414,7 +417,7 @@ pub fn tell_rejected(cx: &mut Cx, w: &Rc<World>) {
         match go {
             Ok(false) => {}
             Ok(true) => {
-                let info = cx.exception_info(reason.get());
+                let info = core::exception_info(cx, reason.get());
                 w.state
                     .borrow()
                     .console(3, &format!("Promesa rechazada sin atender: {info}"));
@@ -502,6 +505,9 @@ fn define(cx: &mut Cx, w: &Rc<World>) -> Result<(), Thrown> {
     Ok(())
 }
 
+/// How long a turn may spend looking for what is dead.
+const PIECE: Duration = Duration::from_millis(2);
+
 impl World {
     pub fn start_scripts(self: &Rc<Self>, state: Option<String>) {
         let locale = if window::language() == "es" {
@@ -518,7 +524,7 @@ impl World {
         let realm = engine.new_realm();
         let made = engine.enter(realm, |cx| {
             define(cx, self).map_err(|e| match e {
-                Thrown::Throw(v) => cx.exception_info(v).to_string(),
+                Thrown::Throw(v) => core::exception_info(cx, v).to_string(),
                 Thrown::Fatal(f) => format!("{f:?}"),
             })
         });
@@ -545,19 +551,59 @@ impl World {
         self.web.forget();
     }
 
-    /// Frees the nodes that nobody can reach any more, not even a script.
+    /// Frees the nodes that nobody can reach any more, not even a script: a little each time.
     pub fn collect(&self) {
-        if !self.state.borrow().doc.wants_collect() {
-            return;
+        let wants = self.state.borrow().doc.wants_collect();
+        // A script that never rests may finish every collection by itself, and then nobody is told.
+        let waited = if wants { self.web.waited.get() + 1 } else { 0 };
+        self.web.waited.set(waited);
+        if waited > 300 {
+            self.web.waited.set(0);
+            return self.collect_now();
         }
-        self.collect_now();
+        let known = match &mut *self.js.borrow_mut() {
+            Some((engine, _)) if wants || engine.is_collecting() => {
+                if !engine.is_collecting() {
+                    self.web.reached.borrow_mut().clear();
+                }
+                // The rest, in the next turns: the page may be moving.
+                engine.collect_some_garbage(PIECE)
+            }
+            Some(_) => false,
+            None => true,
+        };
+        if known && wants {
+            self.web.waited.set(0);
+            self.forget_unreached();
+        }
+    }
+    /// What the memory of the programs goes in, for the console.
+    pub fn tell_memory(&self) {
+        let parts = match &mut *self.js.borrow_mut() {
+            Some((engine, _)) => engine.memory_report(),
+            None => return,
+        };
+        let mb = |b: usize| format!("{:.1} MB", b as f64 / (1 << 20) as f64);
+        let total = parts.iter().map(|p| p.bytes).sum();
+        let mut text = format!("JavaScript: {}", mb(total));
+        for p in parts.iter().filter(|p| p.bytes > 100 << 10) {
+            text += &format!("; {} {}", p.name, mb(p.bytes));
+        }
+        self.state.borrow().console(1, &text);
     }
 
     pub fn collect_now(&self) {
-        let mut held = vec![];
-        if let Some((engine, realm)) = &mut *self.js.borrow_mut() {
+        if let Some((engine, _)) = &mut *self.js.borrow_mut() {
             self.web.reached.borrow_mut().clear();
             engine.collect_garbage();
+        }
+        self.forget_unreached();
+    }
+
+    /// Right after the engine has found out what is dead, before anything else runs.
+    fn forget_unreached(&self) {
+        let mut held = vec![];
+        if let Some((engine, realm)) = &mut *self.js.borrow_mut() {
             self.web
                 .wrappers
                 .borrow_mut()

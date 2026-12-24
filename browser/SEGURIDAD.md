@@ -57,7 +57,7 @@ Se parte de lo peor: la página es hostil, controla su servidor y puede llegar a
 
 ## Código `unsafe`
 
-Los módulos propios lo tienen prohibido por el compilador. Estas dependencias lo usan y tratan datos de la página:
+Los módulos propios lo tienen prohibido por el compilador, menos una función de `crates/shell/src/trim.rs`: llama a `malloc_trim`, de la biblioteca de C, para devolver al sistema la memoria que la página ha soltado. No recibe datos de la página. Estas dependencias lo usan y tratan datos de la página:
 
 | Dependencia | Dónde | Proceso |
 | --- | --- | --- |

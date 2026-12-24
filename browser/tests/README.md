@@ -113,6 +113,49 @@ No están: `Atomics.waitAsync` y los agentes de prueba, `ShadowRealm`, las letra
 los módulos de fuente y de bytes, los decoradores y las llamadas de cola. `Intl` solo sabe inglés y español, con
 calendario gregoriano, y no tiene `DisplayNames` ni `DurationFormat`.
 
+### Memoria, pausas y velocidad
+
+Medido el 24 de diciembre de 2026, con el equipo ocupado en otras cosas: los tiempos varían hasta un 10 % de una vez a
+otra; la memoria y las instrucciones, casi nada. «Antes» es el motor del 23 de diciembre.
+
+Páginas guardadas con su red y repetidas igual, a 1366×768, sin aislar. «JavaScript» es lo que baja la memoria del
+proceso al cerrar el motor, en MB; la pausa es la más larga del recolector, en milisegundos:
+
+| Página | Proceso, antes | Ahora | JavaScript, antes | Ahora | Pausa, antes | Ahora |
+|---|---|---|---|---|---|---|
+| El País | 447 | 378 | 127 | 50 | 26 | 5 |
+| GitHub | 240 | 184 | 94 | 40 | 16 | 8 |
+| BBC | 237 | 204 | 112 | 53 | 39 | 6 |
+| Genbeta | 389 | 278 | 179 | 85 | 30 | 9 |
+| IKEA | 287 | 247 | 117 | 52 | 39 | 6 |
+| Mercado Libre | 247 | 238 | 32 | 20 | 9 | 2 |
+| The Guardian | 142 | 128 | 24 | 13 | 5 | 2 |
+| React | 134 | 118 | 38 | 23 | 10 | 2 |
+| Wikipedia | 126 | 121 | 23 | 14 | 7 | 2 |
+
+RPP queda fuera de la tabla porque no se carga igual cada vez: no para de pedir anuncios. JavaScript pasó de entre 264 y
+386 MB a entre 97 y 139, y su pausa más larga, de 147 ms a entre 11 y 21.
+
+El resto no es JavaScript: en El País, 310 MB son documento, estilos, imágenes y dibujo. En calma, el proceso devuelve
+además al sistema lo que el repartidor de memoria retiene (de 1 a 29 MB en estas páginas), que aquí no está restado.
+
+Velocidad, en miles de millones de instrucciones (menos es mejor), y en milisegundos frente a `node --jitless`:
+
+| Programa | Antes | Ahora |
+|---|---|---|
+| React en el servidor | 5,05 | 5,40 |
+| React DOM | 5,11 | 5,45 |
+| jQuery | 1,77 | 1,90 |
+| Vue | 3,18 | 3,40 |
+| acorn, marked y lodash | 24,45 | 25,33 |
+| TypeScript | 24,64 | 25,88 |
+
+El motor calcula un 5 % más despacio que antes: es lo que cuestan las celdas en bloques. Los nueve programas suman
+4382 ms, por 3480 de `node --jitless`. En Octane, la nota pasa de unos 2700 a unos 2820: `SplayLatency`, que mide las
+pausas, se dobla, y `Splay`, que crea objetos sin parar, baja cerca de un 20 %.
+
+`liminal-browser --consola` escribe al acabar la carga en qué se va la memoria de los programas de la página.
+
 ## URL: web-platform-tests
 
 ```sh

@@ -951,6 +951,7 @@ impl App {
                     tab.progress = value.clamp(0.1, 1.0);
                     if self.tells && value >= 1.0 {
                         eprintln!("{}: {} ms", t(T::Loaded), tab.since.elapsed().as_millis());
+                        tab.send(ToPage::Memory);
                     }
                     if shown && value >= 1.0 {
                         // Nothing moves any more: what is under the mouse may be something else.
