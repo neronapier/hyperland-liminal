@@ -108,6 +108,7 @@ impl Engine {
                 syntax_at: None,
                 joining: vec![],
                 sources: 0,
+                fresh: vec![],
                 zones: Default::default(),
                 gc_epoch: 0,
                 memo: vec![crate::object::Memo::NONE; crate::object::Memo::COUNT],
@@ -142,6 +143,7 @@ impl Engine {
         self.cx.realm = realm;
         let r = f(&mut self.cx);
         self.cx.tmp.clear();
+        self.cx.pack_programs();
         r
     }
     pub fn interrupt_handle(&self) -> InterruptHandle {

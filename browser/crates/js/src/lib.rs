@@ -32,6 +32,7 @@ mod regexp;
 mod script;
 mod small;
 mod text;
+mod tree;
 mod unicode;
 mod value;
 mod vm;

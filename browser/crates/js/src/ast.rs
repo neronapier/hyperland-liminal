@@ -1,7 +1,8 @@
 //! The syntax tree. Nodes live in one vector and name each other by index: freeing a tree never recurses.
 use crate::analyze::{Scope, Var};
-use crate::heap::{FxMap, Tracer};
-use crate::value::Str;
+use crate::heap::Tracer;
+use crate::tree::{Store, Tree};
+use crate::value::{Str, Value};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -282,6 +283,12 @@ pub struct Func {
     pub is_expr: bool,
     pub params: Vec<N>,
     pub body: Vec<N>,
+    /// How many parameters it has: the lists above end up in `Tree`.
+    pub arity: u32,
+    /// The value of a field is a function or a class without a name.
+    pub anonymous: bool,
+    /// The value of a field is written there: it needs no function.
+    pub constant: Option<Value>,
     /// The body of an arrow without braces.
     pub concise: bool,
     /// A constructor that nobody wrote.
@@ -323,34 +330,60 @@ pub struct ModuleInfo {
 }
 
 pub struct Ast {
-    pub nodes: Vec<Node>,
-    pub pos: Vec<u32>,
+    /// While it is being read and studied. `settle` moves it to `store`.
+    pub tree: Tree,
+    pub store: Store,
     pub funcs: Vec<Func>,
     pub scopes: Vec<Scope>,
-    /// The scope that a node opens.
-    pub scope_of: FxMap<N, u32>,
-    /// Sloppy functions in blocks that are also a `var` of the function around.
-    pub hoisted: FxMap<N, ()>,
-    pub strings: Vec<Str>,
     pub source: Rc<Source>,
     pub goal: Goal,
     pub module: ModuleInfo,
     pub mark: Cell<u32>,
 }
 impl Ast {
+    /// Nothing is going to change any more.
+    pub fn settle(mut self, strings: Vec<Str>) -> Ast {
+        let mut tree = std::mem::take(&mut self.tree);
+        let lists = self.funcs.iter_mut();
+        tree.lists = lists
+            .map(|f| (std::mem::take(&mut f.params), std::mem::take(&mut f.body)))
+            .collect();
+        for v in &mut self.scopes {
+            v.vars.shrink_to_fit();
+        }
+        self.scopes.shrink_to_fit();
+        self.store = Store::new(tree, strings);
+        self
+    }
+    /// After running for the first time: the functions not called yet take less room.
+    pub fn pack(&self) {
+        // The strings of the clauses of a module are not in its nodes.
+        let module = (self.goal == Goal::Module).then(|| self.store.strings.borrow().clone());
+        let vars = self
+            .scopes
+            .iter()
+            .flat_map(|s| s.vars.iter().map(|v| v.name));
+        let constants = self.funcs.iter().filter_map(|f| f.constant?.as_string());
+        let names = self.funcs.iter().filter_map(|f| f.name).chain(constants);
+        self.store
+            .pack(vars.chain(names).chain(module.into_iter().flatten()));
+    }
     pub fn trace(&self, epoch: u32, t: &mut Tracer) {
         if self.mark.replace(epoch) != epoch {
             t.programs.tree += self.size();
             t.programs.source += self.source.text.len();
-            self.strings.iter().for_each(|s| t.value((*s).into()));
+            for s in &*self.store.strings.borrow() {
+                t.value((*s).into());
+            }
         }
     }
     /// About how many bytes it takes, without its source.
     pub fn size(&self) -> usize {
-        let nodes = self.nodes.capacity() * (std::mem::size_of::<Node>() + 4);
-        let rest = self.funcs.len() * std::mem::size_of::<Func>()
-            + self.scopes.len() * (std::mem::size_of::<Scope>() + 2 * std::mem::size_of::<Var>());
-        1024 + nodes + rest + self.strings.len() * 4
+        let vars: usize = self.scopes.iter().map(|s| s.vars.capacity()).sum();
+        512 + self.store.size()
+            + self.funcs.len() * size_of::<Func>()
+            + self.scopes.len() * size_of::<Scope>()
+            + vars * size_of::<Var>()
     }
 }
 const _: () = assert!(std::mem::size_of::<Node>() <= 32);

@@ -795,6 +795,8 @@ pub struct Code {
     pub vars: u16,
     /// How many of them are parameters: the arguments beyond them are not left in the other variables.
     pub params: u16,
+    /// For `arguments` in sloppy code: where in the environment each parameter is.
+    pub mapped: Vec<Option<u32>>,
     /// It reads the arguments beyond its parameters.
     pub keeps_args: bool,
     pub templates: Vec<(Vec<Option<Str>>, Vec<Str>, Cell<Option<Object>>)>,

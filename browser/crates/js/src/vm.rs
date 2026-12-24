@@ -2981,21 +2981,7 @@ impl Cx {
         };
         let mut map = None;
         if mapped && let Some(env) = env {
-            let f = code.func.func();
-            let ast = &code.func.ast;
-            let scope = &ast.scopes[f.scope as usize];
-            let mut slots: Vec<Option<u32>> = vec![None; args.len().min(f.params.len())];
-            let mut seen = vec![];
-            for (i, &p) in f.params.iter().enumerate().rev() {
-                if let crate::ast::Node::Ident(s) = ast.nodes[p as usize]
-                    && !seen.contains(&s)
-                {
-                    seen.push(s);
-                    if let (Some(x), Some(v)) = (slots.get_mut(i), scope.find(s)) {
-                        *x = Some(scope.vars[v as usize].slot);
-                    }
-                }
-            }
+            let slots: Vec<_> = code.mapped.iter().take(args.len()).copied().collect();
             if slots.iter().any(Option::is_some) {
                 map = Some(Box::new(MappedArgs { env, slots }));
             }

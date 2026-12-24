@@ -1,5 +1,6 @@
 //! `Cx`: everything a script or a native function can reach. It is the engine once somebody has entered it.
 use crate::api::{ClassInfo, Hooks};
+use crate::ast::Ast;
 use crate::atoms::atom;
 use crate::heap::*;
 use crate::kinds::*;
@@ -178,6 +179,8 @@ pub struct Cx {
     /// The last expressions compiled, by the hash of their text.
     pub(crate) regexps: FxMap<u64, (Text, Text, Rc<crate::regexp::Program>)>,
     pub(crate) sources: u32,
+    /// Programs that take as much as when they were read. `pack_programs` empties it.
+    pub(crate) fresh: Vec<std::rc::Weak<Ast>>,
     /// The time zones that have been used, by their name.
     pub(crate) zones: FxMap<String, Rc<crate::builtins::date::TimeZone>>,
     pub(crate) gc_epoch: u32,
@@ -584,6 +587,20 @@ impl Cx {
         }
         self.heap.threshold = self.heap.threshold.min(self.memory_limit);
         Ok(())
+    }
+
+    /// What has been run for the first time leaves the functions that it has not called in little space.
+    pub(crate) fn pack_programs(&mut self) {
+        for a in std::mem::take(&mut self.fresh) {
+            if let Some(a) = a.upgrade() {
+                let before = a.size();
+                a.pack();
+                self.heap.bytes = self
+                    .heap
+                    .bytes
+                    .saturating_sub(before - a.size().min(before));
+            }
+        }
     }
 
     // --- Collector.
