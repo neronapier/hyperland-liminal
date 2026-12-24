@@ -220,6 +220,8 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - **Comprobar este equipo:** página nueva en Configuración, también desde la bienvenida, que mira tarjetas gráficas, red, sonido, cámara, disco y lo demás, prueba a suspender dos veces y a hibernar, y pregunta lo que solo puede ver una persona. Se puede parar y sigue tras un reinicio.
 - El resultado de esa comprobación se lee antes de guardarlo, no lleva datos personales y no se envía a ningún sitio.
 - El informe de errores oculta también los números de serie de discos NVMe y los nombres de carpetas personales que aparecen en los servicios.
+- Una ventana que se abre con la pantalla bloqueada aparece al desbloquear, en el espacio de trabajo que se veía. Antes se quedaba en uno oculto. Con varias pantallas, se vuelve a la que estaba en uso.
+- Suspender y luego hibernar: si el reloj del equipo lo despierta un instante antes de tiempo, hiberna igualmente en vez de quedarse encendido.
 - El instalador puede activar el arranque seguro sin depender de Microsoft: con la placa en «Setup Mode», crea las claves del equipo, firma Liminal OS y las guarda en la placa. Si algo falla, el sistema queda instalado y arranca con Secure Boot desactivado.
 - Al reparar un sistema firmado desde el USB, los núcleos rehechos se firman, y una placa que guarda solo parte de las claves ya no se da por buena.
 - Con GRUB y el disco cifrado, tardar más de minuto y medio en escribir la contraseña ya no deja el arranque en modo de emergencia.
