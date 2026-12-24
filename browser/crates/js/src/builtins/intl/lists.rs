@@ -245,9 +245,9 @@ pub(super) fn init(cx: &mut Cx, intl: Object) {
             if !matches!(cx.intl_data(a.this), Some(What::Plural(_))) {
                 return Err(cx.wrong_this(a, "Intl.PluralRules"));
             }
-            let x = cx.to_number(a.get(0))?;
+            let x = cx.intl_number(a.get(0))?;
             let s = match cx.intl_data(a.this) {
-                Some(What::Plural(p)) => p.select(&Decimal::from_f64(x)),
+                Some(What::Plural(p)) => p.select(&x),
                 _ => "other",
             };
             Ok(cx.str_value(s))
@@ -259,14 +259,14 @@ pub(super) fn init(cx: &mut Cx, intl: Object) {
             if a.get(0).is_undefined() || a.get(1).is_undefined() {
                 return Err(cx.type_error("Invalid argument"));
             }
-            let x = cx.to_number(a.get(0))?;
-            let y = cx.to_number(a.get(1))?;
-            if x.is_nan() || y.is_nan() {
+            let x = cx.intl_number(a.get(0))?;
+            let y = cx.intl_number(a.get(1))?;
+            if x.class == Class::Nan || y.class == Class::Nan {
                 return Err(cx.range_error("Invalid argument"));
             }
             // In both languages the end of the range decides.
             let s = match cx.intl_data(a.this) {
-                Some(What::Plural(p)) if x == y || p.loc.lang == Lang::Es => p.select(&Decimal::from_f64(y)),
+                Some(What::Plural(p)) if x == y || p.loc.lang == Lang::Es => p.select(&y),
                 _ => "other",
             };
             Ok(cx.str_value(s))

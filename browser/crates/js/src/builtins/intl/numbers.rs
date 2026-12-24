@@ -656,7 +656,7 @@ impl Format {
                 if !space.is_empty() {
                     out.push(("literal", space.into()));
                 }
-                out.push((if name == "%" { "percentSign" } else { "unit" }, name));
+                out.push(("unit", name));
             }
             _ => {
                 out.extend(sign_part);
@@ -709,7 +709,8 @@ impl Format {
             v.extend(a.into_iter().map(|p| (p.0, p.1, "shared")));
             return v;
         }
-        let same = a.first() == b.first() && a.first().is_some_and(|p| p.0 == "currency");
+        // `+$2 – 3`: with a sign in front, what goes before both numbers is written once.
+        let same = a.first() == b.first() && a.first().is_some_and(|p| p.0.ends_with("Sign")) && a.len() > 2 && a.get(1) == b.get(1);
         let mut a: Vec<_> = a.into_iter().map(|p| (p.0, p.1, "startRange")).collect();
         let mut b: Vec<_> = b.into_iter().map(|p| (p.0, p.1, "endRange")).collect();
         let mut dash = " – ";
@@ -719,7 +720,7 @@ impl Format {
             v.last().is_some_and(|p| ["currency", "percentSign", "unit"].contains(&p.0))
         };
         if same {
-            let shared = b.iter().take_while(|p| ["currency", "literal"].contains(&p.0)).count();
+            let shared = b.iter().take_while(|p| ["plusSign", "minusSign", "currency", "literal"].contains(&p.0)).count();
             b.drain(..shared);
             a.iter_mut().take(shared).for_each(|p| p.2 = "shared");
         } else if ends(&a) && a.last().map(|p| &p.1) == b.last().map(|p| &p.1) {
@@ -733,10 +734,7 @@ impl Format {
         }
         let signs = |v: &[(&str, String, &str)]| v.iter().any(|p| p.0.ends_with("Sign") || p.0 == "currency");
         if !signs(&a) && !signs(&b) || same || !tail.is_empty() {
-            dash = if self.loc.lang == Lang::Es || !same { "–" } else { " – " };
-            if self.loc.lang == Lang::Es {
-                dash = "-";
-            }
+            dash = if self.loc.lang == Lang::Es { "-" } else { "–" };
         }
         a.push(("literal", dash.into(), "shared"));
         a.extend(b);
@@ -746,7 +744,7 @@ impl Format {
 }
 impl Cx {
     /// ToIntlMathematicalValue: what a text or a big integer say, without going through a `f64`.
-    fn intl_number(&mut self, v: Value) -> JsResult<Decimal> {
+    pub(super) fn intl_number(&mut self, v: Value) -> JsResult<Decimal> {
         let v = self.to_primitive(v, crate::convert::Hint::Number)?;
         if let Some(b) = v.as_bigint() {
             let b = self.big(b);

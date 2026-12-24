@@ -11,6 +11,7 @@ use super::*;
 use crate::atoms::sym;
 pub(crate) use collate::collate;
 pub(crate) use dates::date_locale;
+pub(crate) use locale::dotted;
 pub(crate) use numbers::number_locale;
 use locale::{Lang, Loc, Tag};
 

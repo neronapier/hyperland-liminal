@@ -122,7 +122,13 @@ impl Tag {
                 return None;
             }
             match s {
-                "u" => t.unicode(&parts[start..i]),
+                "u" => {
+                    let bad = |p: &&str| p.len() == 2 && p.as_bytes()[1].is_ascii_digit();
+                    if parts[start..i].iter().any(bad) {
+                        return None;
+                    }
+                    t.unicode(&parts[start..i]);
+                }
                 "t" => t.others.push(format!("t-{}", transformed(&parts[start..i])?)),
                 _ => t.others.push(format!("{s}-{}", parts[start..i].join("-"))),
             }
@@ -390,6 +396,11 @@ impl Cx {
             words: vec![],
         })
     }
+}
+/// Whether the case of the letters has to follow the rules of Turkish, with its two i.
+pub(crate) fn dotted(cx: &mut Cx, locales: Value) -> JsResult<bool> {
+    let list = cx.locale_list(locales)?;
+    Ok(list.first().is_some_and(|t| matches!(t.language.as_str(), "tr" | "az")))
 }
 pub(super) fn supported(cx: &mut Cx, a: &Args) -> JsResult {
     let list = cx.locale_list(a.get(0))?;

@@ -143,10 +143,10 @@ impl Cx {
                     let to = (from as f64 + len.clamp(0.0, n as f64)).min(n as f64) as usize;
                     Ok(cx.text_value(t.slice(from as usize, to)))
                 }),
-                ("toLowerCase", 0, |cx, a| change_case(cx, a, false)),
-                ("toUpperCase", 0, |cx, a| change_case(cx, a, true)),
-                ("toLocaleLowerCase", 0, |cx, a| change_case(cx, a, false)),
-                ("toLocaleUpperCase", 0, |cx, a| change_case(cx, a, true)),
+                ("toLowerCase", 0, |cx, a| this_string(cx, a).and_then(|s| change_case(cx, s, false))),
+                ("toUpperCase", 0, |cx, a| this_string(cx, a).and_then(|s| change_case(cx, s, true))),
+                ("toLocaleLowerCase", 0, |cx, a| locale_case(cx, a, false)),
+                ("toLocaleUpperCase", 0, |cx, a| locale_case(cx, a, true)),
                 ("toString", 0, |cx, a| this_primitive(cx, a).map(Into::into)),
                 ("valueOf", 0, |cx, a| this_primitive(cx, a).map(Into::into)),
                 ("trim", 0, |cx, a| {
@@ -358,8 +358,40 @@ fn by_pieces(t: &Text, out: &mut Builder, mut f: impl FnMut(&str, &mut Builder))
     }
     f(&s, out);
 }
-fn change_case(cx: &mut Cx, a: &Args, up: bool) -> JsResult {
+fn locale_case(cx: &mut Cx, a: &Args, up: bool) -> JsResult {
     let s = this_string(cx, a)?;
+    if !super::intl::dotted(cx, a.get(0))? {
+        return change_case(cx, s, up);
+    }
+    let t = cx.text(s);
+    cx.reserve(t.len() * 4)?;
+    let mut out: Vec<u16> = Vec::with_capacity(t.len());
+    // After a capital I, a dot above that belongs to it goes away.
+    let mut open = false;
+    for i in 0..t.len() {
+        let c = t.at(i);
+        let marks = (0x300..0x370).contains(&c) || (0xD800..0xE000).contains(&c);
+        match (c, up) {
+            (0x69, true) => out.push(0x130),
+            (0x130, false) => out.push(0x69),
+            (0x49, false) => {
+                let mut rest = (i + 1..t.len()).map(|j| t.at(j));
+                let dot = rest.find(|c| !(0x316..0x334).contains(c) && !(0xD800..0xE000).contains(c)) == Some(0x307);
+                out.push(if dot { 0x69 } else { 0x131 });
+                open = dot;
+                continue;
+            }
+            (0x307, false) if open => open = false,
+            _ => {
+                out.push(c);
+                open &= marks;
+            }
+        }
+    }
+    let s = cx.string_from_units(&out);
+    change_case(cx, s, up)
+}
+fn change_case(cx: &mut Cx, s: Str, up: bool) -> JsResult {
     let t = cx.text(s);
     if let Text::L(b) = &t
         && b.is_ascii()
