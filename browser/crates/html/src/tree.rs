@@ -94,7 +94,8 @@ pub(crate) struct Tree {
     skip_newline: bool,
     table_text: String,
     patches: HashMap<NodeId, Patch>,
-    has_selected_content: bool,
+    /// The `<selectedcontent>` there have been.
+    showing: Vec<NodeId>,
     /// The `<select>` that already have their first option.
     chosen: HashSet<NodeId>,
     script: Option<NodeId>,
@@ -129,7 +130,7 @@ impl Tree {
             skip_newline: false,
             table_text: String::new(),
             patches: HashMap::new(),
-            has_selected_content: false,
+            showing: vec![],
             chosen: HashSet::new(),
             script: None,
             encoding: None,
@@ -383,7 +384,7 @@ impl Builder<'_> {
     /// An element has left the stack: it has all its children.
     fn closed(&mut self, e: &Entry) {
         self.tree.unopen(e);
-        if self.tree.has_selected_content && e.is(Name::OPTION) {
+        if !self.tree.showing.is_empty() && e.is(Name::OPTION) {
             self.show_selected(e.node);
         }
     }
@@ -889,32 +890,29 @@ impl Builder<'_> {
         }
         self.tree.chosen.insert(select);
 
-        let mut shown = vec![];
-        let mut at = self.doc.first_child(select);
-        let mut looked = 0;
-        while let Some(n) = at {
-            looked += 8;
-            let name = self.doc.element(n).map(|e| e.name.as_str());
-            if name == Some("selectedcontent") {
-                shown.push(n);
-            }
-            let inside = match name {
-                Some("option" | "selectedcontent") => None,
-                _ => self.doc.first_child(n),
-            };
-            at = inside.or_else(|| {
-                std::iter::once(n)
-                    .chain(self.doc.ancestors(n))
-                    .take_while(|n| *n != select)
-                    .find_map(|n| self.doc.next_sibling(n))
-            });
+        // Looking at them is not free either: a page can have many of both.
+        if !self.tree.afford(self.tree.showing.len() * NODE_COST) {
+            return;
         }
+        let shown: Vec<_> = self
+            .tree
+            .showing
+            .iter()
+            .copied()
+            .filter(|s| {
+                let around = self.doc.ancestors(*s).find(|a| {
+                    let name = self.doc.element(*a).map(|e| e.name.as_str());
+                    matches!(name, Some("select" | "option" | "selectedcontent"))
+                });
+                around == Some(select)
+            })
+            .collect();
         let children: Vec<_> = self.doc.children(option).collect();
         let nodes = self.doc.subtree(option).map(|n| match self.doc.element(n) {
             Some(e) => size_of_tag(&e.attributes),
             None => NODE_COST + self.doc.text(n).len(),
         });
-        let cost = nodes.sum::<usize>() * shown.len() + looked;
+        let cost = nodes.sum::<usize>() * shown.len();
         if !self.tree.afford(cost) {
             return;
         }
@@ -1748,9 +1746,11 @@ impl Builder<'_> {
             Name::FRAME | Name::HEAD => {}
             _ if TABLE_PARTS.contains(&name) => {}
             _ => {
-                self.tree.has_selected_content |= name == Name::SELECTEDCONTENT;
                 self.reconstruct();
-                self.insert(name, tag);
+                let node = self.insert(name, tag);
+                if name == Name::SELECTEDCONTENT {
+                    self.tree.showing.push(node);
+                }
             }
         }
         GO
