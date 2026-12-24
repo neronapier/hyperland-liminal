@@ -7,6 +7,7 @@ mod kernel;
 pub mod menu;
 mod pacman;
 mod root;
+pub mod secure;
 
 pub use kernel::LENT;
 
@@ -230,6 +231,13 @@ pub const COMMANDS: &[Command] = &[
         args: "<packages|begin|end|modules|graphics|prove|menu|loader> [de] [a]",
         about: "Conserva el núcleo anterior mientras cambia (lo hacen pacman y un servicio)",
         run: |a| kernel::command(&a),
+        ..Command::BASE
+    },
+    Command {
+        name: "root-secure",
+        args: "<seal|prepare|enroll|off> [archivo...]",
+        about: "Firma el arranque con las claves de este equipo (lo hacen pacman, mkinitcpio y liminal-admin)",
+        run: |a| secure::command(&a.rest[0], &a.rest[1..]),
         ..Command::BASE
     },
     Command {
@@ -694,6 +702,31 @@ pub fn safe() -> bool {
             "Turning off or suspending now could leave the system half changed. Try again when it ends.",
         )
     };
+    detach("notify-send", &["-u", "critical", "-i", "umbra", "-a", "Umbra", title, text]);
+    false
+}
+
+/// Whether the computer is going to start again. If not, it says so once: whoever insists, turns it off.
+pub fn startable() -> bool {
+    let Some(problem) = secure::problem() else { return true };
+    let told = runtime_file("arranque-avisado");
+    let recent = fs::metadata(&told).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e.as_secs() < 120));
+    if recent {
+        return true;
+    }
+    let _ = write(&told, "");
+    let (title, text) = if spanish() {
+        (
+            "No reinicies todavía",
+            "Parte del arranque no está firmada y el equipo podría no encender. Ve a Configuración › Firmware › Arranque seguro y pulsa «Firmar otra vez». Para apagar igualmente, vuelve a pedirlo.",
+        )
+    } else {
+        (
+            "Do not restart yet",
+            "Part of the startup is not signed and the computer might not start. Go to Settings › Firmware › Secure Boot and press “Sign again”. To turn it off all the same, ask for it again.",
+        )
+    };
+    eprintln!("{problem}");
     detach("notify-send", &["-u", "critical", "-i", "umbra", "-a", "Umbra", title, text]);
     false
 }

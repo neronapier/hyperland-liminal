@@ -16,7 +16,15 @@ fn main() {
     // SAFETY: called before any thread exists.
     unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
     let mut args = std::env::args_os().map(|a| a.to_string_lossy().into_owned());
-    let share = args.next().is_some_and(|name| name.ends_with(commands::share::LINK));
-    let args = if share { vec!["share".into()] } else { args.collect() };
+    // Two programs call it by the name of a link, with arguments of their own.
+    let name = args.next().unwrap_or_default();
+    let args = if name.ends_with(commands::share::LINK) {
+        vec!["share".into()]
+    } else if name.ends_with(commands::apps::secure::LINK) {
+        // The kernel, that can be missing, and the images that it has made.
+        ["root-secure".into(), "seal".into()].into_iter().chain(args.filter(|a| a.starts_with('/'))).collect()
+    } else {
+        args.collect()
+    };
     std::process::exit(cli::run(args));
 }

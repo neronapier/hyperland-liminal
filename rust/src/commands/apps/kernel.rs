@@ -10,7 +10,7 @@
 use super::{
     STATE,
     copies::{self, Disk, KERNEL, run},
-    menu, pacman, root,
+    menu, pacman, root, secure,
 };
 use crate::{cli::Args, hibernation, util::*};
 use serde_json::{Value, json};
@@ -94,6 +94,10 @@ fn on_previous() -> bool {
 
 /// The boot menus are the ones of this computer, and what is running is its usual system: not the USB, nor a folder that someone
 /// has entered to repair it from outside, nor a copy of the system.
+pub fn here() -> bool {
+    ours()
+}
+
 fn ours() -> bool {
     let id = |p: &str| fs::metadata(p).map(|m| (m.dev(), m.ino())).ok();
     let inside = id("/proc/1/root/").is_some_and(|r| Some(r) != id("/"));
@@ -176,7 +180,9 @@ pub fn mend_extras() -> bool {
 /// What has to be freed in `/boot` to change the kernel without being left without one, or None if there is enough. `more`: how
 /// many other kernels are going to be added.
 pub fn lacking(more: u64) -> Option<u64> {
-    let kept = bytes(&current()) * (u64::from(previous().is_none()) + more);
+    let times = secure::times();
+    // Joined and signed, the new one is written before the old one goes.
+    let kept = bytes(&current()) * ((u64::from(previous().is_none()) + more) * times + (times - 1));
     // Those of the copies of the system leave when their place is needed.
     let copies = if copies::place().is_ok() { root::size(&Path::new("/boot").join(copies::KERNELS)) } else { 0 };
     let free = copies::free(Path::new("/boot")) + copies;
@@ -235,8 +241,9 @@ fn keep(files: &[PathBuf]) -> Res<Previous> {
             format!("There is no room in /boot to keep the current kernel while it changes: free {mib} MiB. Nothing has changed.")
         });
     }
-    if copies::free(Path::new("/boot")) < bytes(files) + GROWTH && copies::place().is_ok() {
-        Disk::open()?.room_in_boot(bytes(files));
+    let size = bytes(files) * secure::times();
+    if copies::free(Path::new("/boot")) < size + GROWTH && copies::place().is_ok() {
+        Disk::open()?.room_in_boot(size);
     }
     let version = copies::modules(Path::new("/")).ok_or("no se encuentran los módulos del núcleo")?;
     // What only serves to build others is not needed to start.
@@ -493,6 +500,26 @@ fn driver(version: &str) -> Option<String> {
     run("modinfo", &["-k", version, "-F", "version", "nvidia"]).ok().filter(|v| !v.is_empty())
 }
 
+/// The kernels of `/boot` and their images again, from what the system has.
+pub fn remake() -> Res {
+    let modules = Path::new(MODULES);
+    let mut all: Vec<(String, String)> = extras(Path::new("/")).into_iter().map(|e| (e.package, e.version)).collect();
+    all.extend(copies::modules(Path::new("/")).map(|v| ("linux".to_owned(), v)));
+    for (package, version) in all {
+        copies::replace(&modules.join(version).join("vmlinuz"), &Path::new("/boot").join(format!("vmlinuz-{package}")))?;
+    }
+    run("mkinitcpio", &["-P"]).map(drop)
+}
+
+/// The disk of the copies is mounted to look at it, and nobody else has to see it.
+pub fn private_mounts() -> Res {
+    // SAFETY: there is only one thread, and nothing depends on the mounts of the others.
+    if unsafe { libc::unshare(libc::CLONE_NEWNS) } == 0 {
+        run("mount", &["--make-rslave", "/"])?;
+    }
+    Ok(())
+}
+
 /// Reads the names that pacman gives to its hooks.
 fn packages() -> Res {
     // SAFETY: it has no conditions.
@@ -507,12 +534,8 @@ pub fn command(a: &Args) -> Res<i32> {
         return Err("hacen falta permisos de administrador".into());
     }
     let what = a.rest[0].as_str();
-    if ["begin", "end", "prove"].contains(&what) {
-        // The disk of the copies is mounted to look at it, and nobody else has to see it.
-        // SAFETY: there is only one thread, and nothing depends on the mounts of the others.
-        if unsafe { libc::unshare(libc::CLONE_NEWNS) } == 0 {
-            run("mount", &["--make-rslave", "/"])?;
-        }
+    if ["begin", "end", "prove", "menu", "loader"].contains(&what) {
+        private_mounts()?;
     }
     // From the window, it already has it.
     let _turn = if ["begin", "end", "prove"].contains(&what) && !root::busy() { Some(copies::turn()?) } else { None };
@@ -525,7 +548,9 @@ pub fn command(a: &Args) -> Res<i32> {
         // Not while something is changing.
         ("prove", []) if Path::new("/var/lib/pacman/db.lck").exists() || !ours() => Ok(()),
         ("prove", []) => prove(),
-        ("menu", []) => menu::remake_grub(Path::new("/boot/grub/grub.cfg")),
+        ("menu", []) => menu::remake_grub(Path::new("/boot/grub/grub.cfg")).and_then(|()| secure::seal()),
+        // The one of the package is not signed.
+        ("loader", [_, _]) if secure::active() => secure::seal(),
         ("loader", [from, to]) => {
             copies::replace(Path::new(from), Path::new(to)).and_then(|()| run("sync", &["-f", to]).map(drop))
         }

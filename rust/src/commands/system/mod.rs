@@ -29,6 +29,7 @@ pub mod power;
 mod printers;
 mod report;
 mod scanner;
+mod secure_boot;
 mod storage;
 mod time;
 mod users;
@@ -63,6 +64,7 @@ pub const TABLES: &[&[cli::Command]] = &[
     games::COMMANDS,
     about::COMMANDS,
     kernel::COMMANDS,
+    secure_boot::COMMANDS,
     report::COMMANDS,
 ];
 
