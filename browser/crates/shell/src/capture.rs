@@ -171,19 +171,17 @@ impl Session {
         }
     }
 
-    /// Makes the window as high as the page.
+    /// Shows the whole page.
     pub fn grow(&mut self) {
         let Some(w) = self.page.world().cloned() else {
             return;
         };
-        let size = {
+        {
             let mut s = w.state.borrow_mut();
             s.relayout();
-            s.layout.page_size()
-        };
-        self.view.height = size.height.ceil().clamp(self.view.height, MAX_HEIGHT);
-        let view = self.view;
-        self.page.receive(ToPage::View { view });
+            let height = s.layout.page_size().height * s.view.zoom;
+            s.show_more(height.ceil().clamp(self.view.height, MAX_HEIGHT));
+        }
         self.page.paint();
     }
 }

@@ -18,7 +18,20 @@ pub fn decode(data: &[u8], mime: &str, density: f32, fonts: &Fonts) -> Option<Pi
 
 fn svg_document(data: &[u8]) -> lb_dom::Document {
     let options = lb_html::Options::default();
-    lb_html::parse(data, Some("utf-8"), &options).document
+    let mut d = lb_html::parse(data, Some("utf-8"), &options).document;
+    // The parser of pages puts it inside `<body>`, and here it is the whole document.
+    let root = d.root();
+    let svg = d
+        .subtree(root)
+        .find(|n| d.element(*n).is_some_and(|e| e.name == "svg"));
+    if let Some(svg) = svg {
+        while let Some(c) = d.first_child(root) {
+            d.detach(c);
+        }
+        d.detach(svg);
+        d.append(root, svg);
+    }
+    d
 }
 
 fn looks_like_svg(data: &[u8]) -> bool {

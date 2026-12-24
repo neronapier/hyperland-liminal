@@ -345,6 +345,14 @@ impl State {
         self.stale_paint = true;
     }
 
+    /// For photos of whole pages: there is more room to lay out and draw, but for the styles the window is as it was. If
+    /// not, whatever measures `100vh` would grow too.
+    pub fn show_more(&mut self, height: f32) {
+        self.view.height = height;
+        self.stale_layout = true;
+        self.stale_paint = true;
+    }
+
     // --- Asking for things.
 
     pub fn resolve(&self, text: &str) -> Option<Url> {
