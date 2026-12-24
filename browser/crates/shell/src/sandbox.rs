@@ -80,7 +80,8 @@ fn calls() -> Result<BpfProgram, Box<dyn Error>> {
         l::SYS_munmap, l::SYS_mremap, l::SYS_madvise, l::SYS_brk, l::SYS_futex, l::SYS_getrandom,
         l::SYS_clock_gettime, l::SYS_clock_nanosleep, l::SYS_nanosleep, l::SYS_sched_yield, l::SYS_sched_getaffinity,
         l::SYS_getpid, l::SYS_gettid, l::SYS_tgkill, l::SYS_sigaltstack, l::SYS_rt_sigaction, l::SYS_rt_sigprocmask,
-        l::SYS_rt_sigreturn, l::SYS_restart_syscall, l::SYS_exit, l::SYS_exit_group,
+        l::SYS_rt_sigreturn, l::SYS_restart_syscall, l::SYS_exit, l::SYS_exit_group, l::SYS_set_robust_list,
+        l::SYS_rseq,
     ];
     #[cfg(target_arch = "x86_64")]
     free.extend([l::SYS_poll, l::SYS_open, l::SYS_stat, l::SYS_lstat, l::SYS_readlink]);
@@ -93,9 +94,15 @@ fn calls() -> Result<BpfProgram, Box<dyn Error>> {
     for c in [l::SYS_mmap, l::SYS_mprotect] {
         rules.insert(c, vec![not_executable()?]);
     }
+    // Threads yes, to draw with several; processes no.
+    let threads = (l::CLONE_VM | l::CLONE_THREAD | l::CLONE_SIGHAND) as u64;
+    let c = SeccompCondition::new(0, SeccompCmpArgLen::Qword, SeccompCmpOp::MaskedEq(threads), threads)?;
+    rules.insert(l::SYS_clone, vec![SeccompRule::new(vec![c])?]);
     let filter = SeccompFilter::new(
         rules,
-        SeccompAction::Errno(l::EPERM as u32),
+        // As in a kernel without that call. For `clone3`, whose flags cannot be read from here, the C library then
+        // uses `clone`.
+        SeccompAction::Errno(l::ENOSYS as u32),
         SeccompAction::Allow,
         std::env::consts::ARCH.try_into()?,
     )?;

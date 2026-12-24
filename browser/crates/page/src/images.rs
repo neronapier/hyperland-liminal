@@ -54,11 +54,11 @@ pub fn choose(
     srcset: &str,
     sizes: Option<&str>,
     src: Option<&str>,
-    viewport: f32,
-    scale: f32,
+    env: &lb_css::Environment,
 ) -> Option<(String, f32)> {
     let mut all: Vec<(String, f32)> = vec![];
     let mut rest = srcset;
+    let mut widths = false;
     loop {
         rest = rest.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == ',');
         if rest.is_empty() || all.len() > 100 {
@@ -87,7 +87,8 @@ pub fn choose(
             .next()
             .and_then(|d| d.strip_suffix('w'))
         {
-            number(w).map(|w| w / source_size(sizes, viewport))
+            widths = true;
+            number(w).map(|w| w / lb_css::source_size(sizes.unwrap_or("100vw"), env).max(1.0))
         } else {
             None
         };
@@ -97,7 +98,7 @@ pub fn choose(
     }
     if let Some(s) = src.filter(|s| !s.trim().is_empty())
         && !all.iter().any(|a| a.1 == 1.0)
-        && !srcset.contains("w")
+        && !widths
     {
         all.push((s.into(), 1.0));
     }
@@ -107,45 +108,8 @@ pub fn choose(
             .map(|s| (s.into(), 1.0));
     }
     all.sort_by(|a, b| a.1.total_cmp(&b.1));
-    let enough = all.iter().position(|a| a.1 >= scale * 0.95);
+    let enough = all.iter().position(|a| a.1 >= env.scale * 0.95);
     Some(all.swap_remove(enough.unwrap_or(all.len() - 1)))
-}
-
-/// `sizes`, in pixels. It understands the usual: a list of `(max-width: …) size`.
-fn source_size(sizes: Option<&str>, viewport: f32) -> f32 {
-    let length = |s: &str| -> Option<f32> {
-        let s = s.trim();
-        let cut = s.find(|c: char| c.is_ascii_alphabetic() || c == '%')?;
-        let n: f32 = s[..cut].trim().parse().ok()?;
-        Some(match &s[cut..] {
-            "px" => n,
-            "vw" => n * viewport / 100.0,
-            "em" | "rem" => n * 16.0,
-            _ => return None,
-        })
-    };
-    for part in sizes.unwrap_or("100vw").split(',') {
-        let part = part.trim();
-        let (condition, size) = match part.rfind(')') {
-            Some(i) if part.starts_with('(') => (&part[..=i], &part[i + 1..]),
-            _ => ("", part),
-        };
-        let fits = condition.split("and").all(|c| {
-            let c = c.trim().trim_matches(['(', ')']);
-            let Some((k, v)) = c.split_once(':') else {
-                return c.is_empty();
-            };
-            match (k.trim(), length(v)) {
-                ("max-width", Some(v)) => viewport <= v,
-                ("min-width", Some(v)) => viewport >= v,
-                _ => false,
-            }
-        });
-        if fits && let Some(l) = length(size) {
-            return l.max(1.0);
-        }
-    }
-    viewport.max(1.0)
 }
 
 #[cfg(test)]
@@ -154,7 +118,10 @@ mod tests {
 
     #[test]
     fn choosing() {
-        let c = |set: &str, sizes, src, w, s| choose(set, sizes, src, w, s).map(|(u, _)| u);
+        let c = |set: &str, sizes, src, width, scale| {
+            let env = lb_css::Environment { width, scale, ..Default::default() };
+            choose(set, sizes, src, &env).map(|(u, _)| u)
+        };
         assert_eq!(
             c("a.png 1x, b.png 2x", None, None, 800.0, 2.0).as_deref(),
             Some("b.png")

@@ -54,7 +54,7 @@ fn a_page_process_cannot_reach_anything() {
     println!("{said}");
     assert!(out.status.success(), "{said}");
     let open: Vec<&str> = said.lines().filter(|l| !l.starts_with("espacios") && !l.ends_with(": no")).collect();
-    assert_eq!(said.lines().count(), 8);
+    assert_eq!(said.lines().count(), 7);
     assert!(open.is_empty(), "{open:?}");
 }
 
@@ -93,7 +93,7 @@ fn one_that_dies_is_noticed_and_does_not_affect_others() {
     let (mut other, other_rx) = start();
     rustix::process::kill_process(
         rustix::process::Pid::from_raw(p.id() as i32).unwrap(),
-        rustix::process::Signal::SEGV,
+        rustix::process::Signal::KILL,
     )
     .unwrap();
     assert!(matches!(rx.recv_timeout(Duration::from_secs(10)), Ok(FromPage::Gone)));

@@ -1,11 +1,11 @@
 //! What there is of a document apart from its scripts: tree, styles, layout, what it has asked for and what the
 //! person has done with it.
 use crate::{
-    cssx, images,
+    images,
     protocol::{Answer, Fetch, Host, Question, ToShell, View},
     wire::Blob,
 };
-use lb_css::{Engine, Environment, Stylesheet};
+use lb_css::{Engine, Environment, MediaList, Stylesheet};
 use lb_dom::{Document, NodeData, NodeId};
 use lb_gfx::{DisplayList, PixelRect, Pixmap, Point, Renderer};
 use lb_layout::{Input, Layout, Marks, Picture, Resources, Scroll, Size, TextPosition};
@@ -110,13 +110,17 @@ pub struct Shown {
     pub base: Option<Url>,
 }
 
+/// The address in a style: relative to its sheet, or to the document if it is inside of it.
+pub fn css_url(u: &lb_css::Url, base: &Url) -> Option<Url> {
+    match &u.base {
+        Some(b) => b.parse::<Url>().ok()?.join(&u.text).ok(),
+        None => base.join(&u.text).ok(),
+    }
+}
+
 impl Shown {
     pub fn css_key(&self, u: &lb_css::Url) -> Option<String> {
-        let base = match &u.base {
-            Some(b) => b.parse().ok()?,
-            None => self.base.clone()?,
-        };
-        Some(base.join(&u.text).ok()?.without_fragment().to_string())
+        Some(css_url(u, self.base.as_ref()?)?.without_fragment().to_string())
     }
 }
 
@@ -428,9 +432,8 @@ impl State {
                     .and_then(mime::Mime::parse)
                     .and_then(|m| m.charset);
                 let text = decode_text(b, charset.as_deref(), self.encoding);
-                let mut s = Stylesheet::parse(&text, lb_css::Origin::Author);
-                s.url = Some(h.url.to_string().into());
-                Slot::Ready(Arc::new(s))
+                let url = Some(h.url.to_string().into());
+                Slot::Ready(Arc::new(Stylesheet::parse_from(&text, lb_css::Origin::Author, url, quirks)))
             }
             None => Slot::Failed,
         };
@@ -582,7 +585,12 @@ impl State {
             node: n,
             mark,
             key: None,
-            own: Some(Arc::new(Stylesheet::parse(&text, lb_css::Origin::Author))),
+            own: Some(Arc::new(Stylesheet::parse_from(
+                &text,
+                lb_css::Origin::Author,
+                None,
+                self.doc.quirks == lb_dom::QuirksMode::Quirks,
+            ))),
         })
     }
 
@@ -617,8 +625,7 @@ impl State {
     }
 
     pub fn sync_image(&mut self, n: NodeId) {
-        let view = self.viewport().width;
-        let scale = self.view.scale * self.view.zoom;
+        let env = self.engine.environment();
         let get = |x: NodeId, a: &str| attribute(&self.doc, x, a);
         let mut chosen = None;
         if let Some(p) = self
@@ -635,14 +642,13 @@ impl State {
                     .iter()
                     .any(|k| kind.strip_prefix("image/") == Some(k));
                 let media = get(s, "media")
-                    .is_none_or(|m| cssx::matches_media(m, self.engine.environment()));
+                    .is_none_or(|m| MediaList::parse(m).matches(env));
                 if known && media {
                     chosen = images::choose(
                         get(s, "srcset").unwrap_or_default(),
                         get(s, "sizes"),
                         None,
-                        view,
-                        scale,
+ env,
                     );
                 }
                 if chosen.is_some() {
@@ -655,8 +661,7 @@ impl State {
                 get(n, "srcset").unwrap_or_default(),
                 get(n, "sizes"),
                 get(n, "src"),
-                view,
-                scale,
+ env,
             )
         });
         let Some((url, density)) = chosen.and_then(|(u, d)| Some((self.resolve(&u)?, d))) else {
@@ -719,69 +724,61 @@ impl State {
 
     // --- Styles, layout and painting.
 
-    /// The sheets in order, each one after those it imports.
+    /// The sheets in order, with those they import inside.
     fn collect_sheets(&mut self) -> Vec<Arc<Stylesheet>> {
-        let roots: Vec<(Option<String>, Option<Arc<Stylesheet>>, String)> = self
+        let roots: Vec<(Option<String>, Option<Arc<Stylesheet>>, Option<MediaList>)> = self
             .sheets
             .iter()
             .map(|s| {
-                let media = attribute(&self.doc, s.node, "media")
-                    .unwrap_or_default()
-                    .to_string();
-                (s.key.clone(), s.own.clone(), media)
+                let media = attribute(&self.doc, s.node, "media").filter(|m| !m.trim().is_empty());
+                (s.key.clone(), s.own.clone(), media.map(MediaList::parse))
             })
             .collect();
+        let mut left = MAX_IMPORTS;
         let mut out = vec![];
         for (key, own, media) in roots {
-            let sheet = match key {
-                Some(k) => self.sheet_files.get(&k).and_then(Slot::ready).cloned(),
+            let sheet = match &key {
+                Some(k) => self.sheet_files.get(k).and_then(Slot::ready).cloned(),
                 None => own,
             };
             let Some(sheet) = sheet else { continue };
-            if !media.trim().is_empty() && !cssx::matches_media(&media, self.engine.environment()) {
-                continue;
+            let mut sheet = self.with_imports(sheet, &mut key.into_iter().collect(), &mut left);
+            if media.is_some() {
+                Arc::make_mut(&mut sheet).media = media;
             }
-            self.with_imports(sheet, &mut out, &mut vec![]);
+            out.push(sheet);
         }
         out
     }
 
-    fn with_imports(
-        &mut self,
-        sheet: Arc<Stylesheet>,
-        out: &mut Vec<Arc<Stylesheet>>,
-        path: &mut Vec<String>,
-    ) {
-        if out.len() > MAX_IMPORTS || path.len() > 16 {
-            return;
-        }
-        for import in cssx::imports(&sheet, self.engine.environment()) {
-            let base = sheet
-                .url
-                .as_ref()
-                .and_then(|u| u.parse::<Url>().ok())
-                .unwrap_or_else(|| self.base.clone());
-            let Ok(url) = base.join(&import) else {
-                continue;
-            };
+    fn with_imports(&mut self, mut sheet: Arc<Stylesheet>, path: &mut Vec<String>, left: &mut usize) -> Arc<Stylesheet> {
+        let wanted: Vec<(usize, Url)> = sheet
+            .imports()
+            .into_iter()
+            .filter(|(_, i)| !i.unsupported)
+            .filter_map(|(n, i)| Some((n, css_url(&i.url, &self.base)?)))
+            .collect();
+        for (n, url) in wanted {
             let key = url.without_fragment().to_string();
-            if path.contains(&key) {
+            if path.contains(&key) || path.len() > 16 || *left == 0 {
                 continue;
             }
+            *left -= 1;
             self.load_sheet(&url, None);
             if let Some(s) = self.sheet_files.get(&key).and_then(Slot::ready).cloned() {
                 path.push(key);
-                self.with_imports(s, out, path);
+                let s = self.with_imports(s, path, left);
                 path.pop();
+                Arc::make_mut(&mut sheet).set_import(n, s);
             }
         }
-        out.push(sheet);
+        sheet
     }
 
     fn load_faces(&mut self, sheets: &[Arc<Stylesheet>]) {
         for s in sheets {
-            for f in cssx::font_faces(s, self.engine.environment()) {
-                let (info, sources) = crate::fonts::face(&f, s.url.as_deref(), &self.base);
+            for f in s.font_faces(self.engine.environment()) {
+                let (info, sources) = crate::fonts::face(&f, &self.base);
                 if self.faces.insert(format!("{info:?}{sources:?}")) {
                     self.next_face(Box::new(info), sources);
                 }
@@ -854,7 +851,7 @@ impl State {
         if self.laid != self.doc.version() || !changes.elements.is_empty() {
             self.stale_layout = true;
             self.laid = self.doc.version();
-            for u in cssx::images(self.engine.styles()) {
+            for (_, _, u) in self.engine.styles().images() {
                 if let Some(url) = self.shown.css_key(&u).and_then(|k| k.parse().ok()) {
                     self.load_image(&url, None);
                 }

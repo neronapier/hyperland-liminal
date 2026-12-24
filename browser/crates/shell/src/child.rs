@@ -180,7 +180,7 @@ fn draw(to: &File, size: &mut u64, p: &lb_gfx::Pixmap, damage: &[lb_gfx::PixelRe
 /// One line for each thing that should be impossible: `no` if it is.
 fn report(walls: &sandbox::Walls) -> Result<(), Box<dyn std::error::Error>> {
     let yes = |b: bool| if b { "sí" } else { "no" };
-    let tries: [(&str, bool); 8] = [
+    let tries: [(&str, bool); 7] = [
         ("espacios", walls.namespaces),
         ("leer /etc/passwd", std::fs::read("/etc/passwd").is_ok()),
         ("leer la carpeta personal", std::fs::read_dir("/home").is_ok()),
@@ -188,7 +188,6 @@ fn report(walls: &sandbox::Walls) -> Result<(), Box<dyn std::error::Error>> {
         ("conectar", std::net::TcpStream::connect("127.0.0.1:9").is_err_and(|e| e.kind() == io::ErrorKind::ConnectionRefused)),
         ("socket local", UnixStream::pair().is_ok()),
         ("ejecutar", std::process::Command::new("/bin/true").status().is_ok()),
-        ("hilos", std::thread::Builder::new().spawn(|| ()).is_ok()),
     ];
     for (name, ok) in tries {
         eprintln!("{name}: {}", yes(ok));

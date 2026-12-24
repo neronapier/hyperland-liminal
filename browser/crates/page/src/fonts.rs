@@ -1,7 +1,8 @@
 //! Between the fonts that a style names and those that `lb-text` finds.
-use crate::{cssx::FontFace, state::FontSource};
-use lb_css::style::{
-    Font, FontCaps, FontFamily, FontStyle, GenericFamily, OpticalSizing, Synthesis,
+use crate::state::FontSource;
+use lb_css::{
+    FontFace,
+    style::{Font, FontCaps, FontFamily, FontStyle, GenericFamily, OpticalSizing, Synthesis},
 };
 use lb_net::Url;
 use lb_text::{FaceInfo, Family, Generic, Query};
@@ -43,33 +44,24 @@ pub fn query(f: &Font) -> Query {
 }
 
 /// What a `@font-face` says, and from where it can be taken, in order.
-pub fn face(f: &FontFace, sheet: Option<&str>, base: &Url) -> (FaceInfo, Vec<FontSource>) {
-    let base = sheet
-        .and_then(|s| s.parse().ok())
-        .unwrap_or_else(|| base.clone());
+pub fn face(f: &FontFace, base: &Url) -> (FaceInfo, Vec<FontSource>) {
     let info = FaceInfo {
-        family: f.family.clone(),
         weight: f.weight,
-        italic: f.italic,
+        italic: f.style != FontStyle::Normal,
         stretch: f.stretch,
-        ranges: f.ranges.clone(),
+        ranges: f.unicode_range.clone(),
+        ..FaceInfo::new(&f.family)
     };
     let sources = f
         .sources
         .iter()
         .filter_map(|s| match s {
-            crate::cssx::Source::Local(n) => Some(FontSource::Local(n.clone())),
-            crate::cssx::Source::Url { url, format } => {
+            lb_css::FontSource::Local(n) => Some(FontSource::Local(n.to_string())),
+            lb_css::FontSource::Url { url, format, .. } => {
                 let known = format.as_deref().is_none_or(|f| {
-                    let f = f.to_ascii_lowercase();
-                    ["woff2", "woff", "truetype", "opentype"]
-                        .iter()
-                        .any(|k| f.starts_with(k))
+                    ["woff2", "woff", "truetype", "opentype"].iter().any(|k| f.starts_with(k))
                 });
-                known
-                    .then(|| base.join(url).ok())
-                    .flatten()
-                    .map(FontSource::Url)
+                known.then(|| crate::state::css_url(url, base)).flatten().map(FontSource::Url)
             }
         })
         .collect();
