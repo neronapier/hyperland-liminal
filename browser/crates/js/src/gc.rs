@@ -53,7 +53,10 @@ impl Cx {
             self.collect_for(PIECE);
             return Ok(());
         }
-        self.collect();
+        let began = Instant::now();
+        let whole = self.collect_or_stop();
+        self.heap.longest_pause = self.heap.longest_pause.max(began.elapsed());
+        whole?;
         if self.heap.bytes > self.memory_limit {
             // The script may let go of something; if it insists, it is over.
             let last = self.memory_limit + (self.memory_limit >> 2);
@@ -62,6 +65,19 @@ impl Cx {
             }
             self.heap.threshold = last;
             return Err(self.range_error("Out of memory"));
+        }
+        Ok(())
+    }
+    /// As `collect`, but with a full memory it may be long: whoever wants the script to stop does not wait for it.
+    fn collect_or_stop(&mut self) -> JsResult<()> {
+        for from_the_start in [false, true] {
+            if from_the_start {
+                self.start_cycle();
+            }
+            while self.cycle.phase != Phase::Rest {
+                self.collect_for(PIECE * 4);
+                self.stop_if_told()?;
+            }
         }
         Ok(())
     }
@@ -379,5 +395,33 @@ impl MapData {
         self.entries.shrink_to_fit();
         self.index.values_mut().for_each(|i| *i = to[*i as usize]);
         to
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Config, Engine};
+
+    /// With the memory full, what is in use is all looked at before giving up. If the time ends then, it does not wait.
+    #[test]
+    fn a_full_memory_does_not_delay_the_end() {
+        let mut e = Engine::new(Config::default());
+        let r = e.new_realm();
+        e.enter(r, |cx| {
+            let fill = "var e; for (let i = 0; i < 1e6; i++) e = { e }";
+            assert!(cx.eval_script(fill, "lleno.js", 1).is_ok());
+            cx.collect();
+            cx.memory_limit = cx.heap.bytes / 2;
+            cx.deadline = Some(Instant::now());
+            let out = cx.collect_some();
+            assert!(matches!(out, Err(Error::Fatal(Fatal::Interrupted))));
+            assert!(cx.collecting(), "ha esperado a mirarlo todo");
+            // It goes on where it was, and nothing that is used is lost.
+            (cx.deadline, cx.memory_limit) = (None, usize::MAX);
+            cx.collect();
+            let count = "let n = 0; for (let x = e; x; x = x.e) n++; if (n != 1e6) throw n";
+            assert!(cx.eval_script(count, "lleno.js", 1).is_ok());
+        });
     }
 }
