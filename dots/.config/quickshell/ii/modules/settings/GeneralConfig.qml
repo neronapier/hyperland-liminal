@@ -151,7 +151,7 @@ ContentPage {
                     },
                     ...Translation.allAvailableLanguages.map(lang => {
                         return {
-                            displayName: lang,
+                            displayName: Translation.nameOf(lang),
                             value: lang
                         };
                     })]

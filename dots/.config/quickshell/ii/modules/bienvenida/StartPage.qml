@@ -58,10 +58,7 @@ RowLayout {
             value: Config.options.language.ui
             options: [
                 { key: "auto", name: Translation.tr("The one of the system") },
-                ...Translation.allAvailableLanguages.map(code => {
-                    const locale = Qt.locale(code), name = locale.nativeLanguageName || code;
-                    return { key: code, name: name.charAt(0).toUpperCase() + name.slice(1), detail: locale.nativeTerritoryName };
-                })
+                ...Translation.allAvailableLanguages.map(code => ({ key: code, name: Translation.nameOf(code), detail: Qt.locale(code).nativeTerritoryName }))
             ]
             onChosen: key => Config.options.language.ui = key
         }

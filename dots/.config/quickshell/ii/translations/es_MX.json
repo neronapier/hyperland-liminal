@@ -2759,5 +2759,6 @@
   "The computer is running on battery: plug it in before continuing.": "El equipo funciona con la batería: enchúfalo antes de continuar.",
   "Could not reach %1. Check that the server is running.": "No se ha podido conectar con %1. Comprueba que el servidor esté en marcha.",
   "Could not reach %1. Check your internet connection.": "No se ha podido conectar con %1. Revisa tu conexión a internet.",
-  "%1% remaining": "Queda un %1%"
+  "%1% remaining": "Queda un %1%",
+  "The texts in this language are an automatic translation that no native speaker has reviewed yet. Some may sound odd.": "Los textos en este idioma son una traducción automática que todavía no ha revisado un hablante nativo. Alguno puede sonar raro."
 }

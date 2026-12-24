@@ -1564,7 +1564,7 @@
   "What there was before going back": "Geri dönmeden önceki durum",
   "In use": "Kullanımda",
   "Delete this copy": "Bu kopyayı sil",
-  "If the computer does not start, they are also in the startup menu, under “Go back to an earlier copy”. The oldest are deleted by themselves: at most three of updates and three of other changes are kept, up to %1.": "Bilgisayar başlamazsa bunlar başlangıç menüsünde “Önceki bir kopyaya dön” altında da bulunur. En eskileri kendiliğinden silinir: en çok üç güncelleme kopyası ve üç başka değişiklik kopyası, toplam %1 sınırına kadar saklanır.",
+  "If the computer does not start, they are also in the startup menu, under “Go back to an earlier copy”. The oldest are deleted by themselves: at most three of updates and three of other changes are kept, up to %1.": "Bilgisayar başlamazsa bunlar başlangıç menüsünde “Go back to an earlier copy” altında da bulunur. En eskileri kendiliğinden silinir: en çok üç güncelleme kopyası ve üç başka değişiklik kopyası, toplam %1 sınırına kadar saklanır.",
   "There are no copies yet": "Henüz kopya yok",
   "The first one will be made when you install, remove or update something.": "İlki, bir şey kurduğunuzda, kaldırdığınızda veya güncellediğinizde oluşturulur.",
   "Explore": "Keşfet",

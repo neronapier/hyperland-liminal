@@ -1564,7 +1564,7 @@
   "What there was before going back": "元に戻す前の状態",
   "In use": "使用中",
   "Delete this copy": "このコピーを削除",
-  "If the computer does not start, they are also in the startup menu, under “Go back to an earlier copy”. The oldest are deleted by themselves: at most three of updates and three of other changes are kept, up to %1.": "コンピューターが起動しない場合、起動メニューの「以前のコピーに戻す」にもあります。古いものは自動的に削除されます。保存されるのは更新3つとその他の変更3つまで、合計%1までです。",
+  "If the computer does not start, they are also in the startup menu, under “Go back to an earlier copy”. The oldest are deleted by themselves: at most three of updates and three of other changes are kept, up to %1.": "コンピューターが起動しない場合、起動メニューの「Go back to an earlier copy」にもあります。古いものは自動的に削除されます。保存されるのは更新3つとその他の変更3つまで、合計%1までです。",
   "There are no copies yet": "コピーはまだありません",
   "The first one will be made when you install, remove or update something.": "何かをインストール、削除、更新すると、最初のコピーが作成されます。",
   "Explore": "見つける",

@@ -1564,7 +1564,7 @@
   "What there was before going back": "Trạng thái trước khi quay lại",
   "In use": "Đang dùng",
   "Delete this copy": "Xóa bản sao này",
-  "If the computer does not start, they are also in the startup menu, under “Go back to an earlier copy”. The oldest are deleted by themselves: at most three of updates and three of other changes are kept, up to %1.": "Nếu máy không khởi động, các bản sao cũng có trong menu khởi động, ở mục “Quay về bản sao trước”. Bản cũ nhất tự bị xóa: giữ tối đa ba bản của các lần cập nhật và ba bản của thay đổi khác, đến %1.",
+  "If the computer does not start, they are also in the startup menu, under “Go back to an earlier copy”. The oldest are deleted by themselves: at most three of updates and three of other changes are kept, up to %1.": "Nếu máy không khởi động, các bản sao cũng có trong menu khởi động, ở mục “Go back to an earlier copy”. Bản cũ nhất tự bị xóa: giữ tối đa ba bản của các lần cập nhật và ba bản của thay đổi khác, đến %1.",
   "There are no copies yet": "Chưa có bản sao nào",
   "The first one will be made when you install, remove or update something.": "Bản đầu tiên sẽ được tạo khi bạn cài, gỡ hoặc cập nhật thứ gì đó.",
   "Explore": "Khám phá",

@@ -1564,7 +1564,7 @@
   "What there was before going back": "Keadaan sebelum kembali",
   "In use": "Sedang digunakan",
   "Delete this copy": "Hapus salinan ini",
-  "If the computer does not start, they are also in the startup menu, under “Go back to an earlier copy”. The oldest are deleted by themselves: at most three of updates and three of other changes are kept, up to %1.": "Jika komputer tidak mau menyala, salinan juga ada di menu boot, di “Kembali ke salinan sebelumnya”. Yang terlama dihapus sendiri: paling banyak tersimpan tiga salinan pembaruan dan tiga salinan perubahan lain, hingga %1.",
+  "If the computer does not start, they are also in the startup menu, under “Go back to an earlier copy”. The oldest are deleted by themselves: at most three of updates and three of other changes are kept, up to %1.": "Jika komputer tidak mau menyala, salinan juga ada di menu boot, di “Go back to an earlier copy”. Yang terlama dihapus sendiri: paling banyak tersimpan tiga salinan pembaruan dan tiga salinan perubahan lain, hingga %1.",
   "There are no copies yet": "Belum ada salinan",
   "The first one will be made when you install, remove or update something.": "Yang pertama dibuat saat Anda memasang, menghapus, atau memperbarui sesuatu.",
   "Explore": "Jelajahi",

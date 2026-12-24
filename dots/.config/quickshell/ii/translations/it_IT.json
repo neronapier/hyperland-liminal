@@ -1564,7 +1564,7 @@
   "What there was before going back": "Ciò che c'era prima di tornare indietro",
   "In use": "In uso",
   "Delete this copy": "Elimina questa copia",
-  "If the computer does not start, they are also in the startup menu, under “Go back to an earlier copy”. The oldest are deleted by themselves: at most three of updates and three of other changes are kept, up to %1.": "Se il computer non si avvia, si trovano anche nel menu di avvio, in «Torna a una copia precedente». Le più vecchie si eliminano da sole: se ne conservano al massimo tre di aggiornamenti e tre di altre modifiche, fino a %1.",
+  "If the computer does not start, they are also in the startup menu, under “Go back to an earlier copy”. The oldest are deleted by themselves: at most three of updates and three of other changes are kept, up to %1.": "Se il computer non si avvia, si trovano anche nel menu di avvio, in «Go back to an earlier copy». Le più vecchie si eliminano da sole: se ne conservano al massimo tre di aggiornamenti e tre di altre modifiche, fino a %1.",
   "There are no copies yet": "Non ci sono ancora copie",
   "The first one will be made when you install, remove or update something.": "La prima verrà fatta quando installerai, rimuoverai o aggiornerai qualcosa.",
   "Explore": "Esplora",

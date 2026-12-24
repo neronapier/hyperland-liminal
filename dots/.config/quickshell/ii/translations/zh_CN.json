@@ -1666,7 +1666,7 @@
   "What there was before going back": "回退之前的状态",
   "In use": "使用中",
   "Delete this copy": "删除此副本",
-  "If the computer does not start, they are also in the startup menu, under “Go back to an earlier copy”. The oldest are deleted by themselves: at most three of updates and three of other changes are kept, up to %1.": "如果电脑无法启动，也可以在启动菜单的“恢复到之前的副本”中找到它们。最旧的会自动删除：最多保留三份更新副本和三份其他更改的副本，上限为 %1。",
+  "If the computer does not start, they are also in the startup menu, under “Go back to an earlier copy”. The oldest are deleted by themselves: at most three of updates and three of other changes are kept, up to %1.": "如果电脑无法启动，也可以在启动菜单的“Go back to an earlier copy”中找到它们。最旧的会自动删除：最多保留三份更新副本和三份其他更改的副本，上限为 %1。",
   "There are no copies yet": "还没有副本",
   "The first one will be made when you install, remove or update something.": "安装、移除或更新任何内容时会创建第一份。",
   "Explore": "浏览",

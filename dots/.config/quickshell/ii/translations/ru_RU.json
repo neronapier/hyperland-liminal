@@ -1692,7 +1692,7 @@
   "What there was before going back": "То, что было до возврата",
   "In use": "Используется",
   "Delete this copy": "Удалить эту копию",
-  "If the computer does not start, they are also in the startup menu, under “Go back to an earlier copy”. The oldest are deleted by themselves: at most three of updates and three of other changes are kept, up to %1.": "Если компьютер не запускается, копии есть и в меню загрузки: «Вернуться к прежней копии». Самые старые удаляются сами: хранится не больше трёх копий обновлений и трёх копий других изменений, до %1.",
+  "If the computer does not start, they are also in the startup menu, under “Go back to an earlier copy”. The oldest are deleted by themselves: at most three of updates and three of other changes are kept, up to %1.": "Если компьютер не запускается, копии есть и в меню загрузки: «Go back to an earlier copy». Самые старые удаляются сами: хранится не больше трёх копий обновлений и трёх копий других изменений, до %1.",
   "There are no copies yet": "Копий пока нет",
   "The first one will be made when you install, remove or update something.": "Первая появится, когда вы что-нибудь установите, удалите или обновите.",
   "Explore": "Обзор",

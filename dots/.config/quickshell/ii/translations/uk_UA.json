@@ -1564,7 +1564,7 @@
   "What there was before going back": "Те, що було до повернення",
   "In use": "Використовується",
   "Delete this copy": "Видалити цю копію",
-  "If the computer does not start, they are also in the startup menu, under “Go back to an earlier copy”. The oldest are deleted by themselves: at most three of updates and three of other changes are kept, up to %1.": "Якщо комп’ютер не запускається, копії є і в меню завантаження: «Повернутися до попередньої копії». Найстаріші видаляються самі: зберігається щонайбільше три копії оновлень і три інших змін, до %1.",
+  "If the computer does not start, they are also in the startup menu, under “Go back to an earlier copy”. The oldest are deleted by themselves: at most three of updates and three of other changes are kept, up to %1.": "Якщо комп’ютер не запускається, копії є і в меню завантаження: «Go back to an earlier copy». Найстаріші видаляються самі: зберігається щонайбільше три копії оновлень і три інших змін, до %1.",
   "There are no copies yet": "Копій ще немає",
   "The first one will be made when you install, remove or update something.": "Перша з’явиться, коли ви щось установите, вилучите або оновите.",
   "Explore": "Огляд",
