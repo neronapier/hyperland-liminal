@@ -540,3 +540,410 @@ fn files_are_for_who_asked_for_them() {
     w.app.answer(true);
     w.until("cancelado", |a| a.tab().unwrap().title == "nada");
 }
+
+/// An answer that never ends: it is the main process who has to hold it, not the page.
+#[test]
+fn an_endless_answer_waits_for_its_reader() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = l.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for mut c in l.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut first = String::new();
+                let mut r = BufReader::new(c.try_clone().unwrap());
+                let _ = r.read_line(&mut first);
+                let more = if first.contains(" / ") {
+                    "Content-Length: 1\r\n\r\nx"
+                } else {
+                    "\r\n"
+                };
+                let _ = write!(c, "HTTP/1.1 200 X\r\nContent-Type: text/html\r\n{more}");
+                while !first.contains(" / ") && c.write_all(&[b'x'; 65536]).is_ok() {}
+            });
+        }
+    });
+    let mut t = Taken::with(&[("web.example", at)]);
+    let service = t.desk.service().clone();
+    t.open(&service, 1, "http://web.example/");
+    let ask = |t: &mut Taken, id, document| {
+        let _ = t.desk.handle(ToShell::Flow {
+            id,
+            document,
+            fetch: wants("http://web.example/sinfin", Destination::Empty),
+        });
+    };
+    // A document that does not exist cannot ask either.
+    ask(&mut t, 5, 99);
+    assert!(matches!(t.next(), ToPage::Reply { result: Err(_), .. }));
+    ask(&mut t, 6, 1);
+    assert!(matches!(t.next(), ToPage::Head { id: 6, .. }));
+    let arrived = |t: &Taken| {
+        let mut n = 0;
+        while let Ok(m) = t.rx.recv_timeout(Duration::from_millis(500)) {
+            match m {
+                ToPage::Piece { id: 6, data } => n += data.0.len(),
+                _ => panic!("no es un trozo"),
+            }
+        }
+        n
+    };
+    let window = 1 << 20;
+    let n = arrived(&t);
+    assert!(n > 0 && n <= window, "{n}");
+    // It says that it has read more than there was: that does not open the door for the rest.
+    for id in [6, 6, 7] {
+        let _ = t.desk.handle(ToShell::Taken {
+            id,
+            bytes: u32::MAX,
+        });
+    }
+    let n = arrived(&t);
+    assert!(n > 0 && n <= 2 * window, "{n}");
+    // Neither does repeating its number.
+    ask(&mut t, 6, 1);
+    assert!(matches!(
+        t.next(),
+        ToPage::Reply {
+            id: 6,
+            result: Err(_)
+        }
+    ));
+    let _ = t.desk.handle(ToShell::Cancel { id: 6 });
+    assert!(matches!(
+        t.next(),
+        ToPage::End {
+            id: 6,
+            error: Some(_)
+        }
+    ));
+}
+
+#[test]
+fn a_socket_is_of_the_document_that_the_main_process_knows() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = l.local_addr().unwrap();
+    let asked = Arc::new(Mutex::new(vec![]));
+    let log = asked.clone();
+    std::thread::spawn(move || {
+        for mut c in l.incoming().flatten() {
+            let mut r = BufReader::new(c.try_clone().unwrap());
+            let mut t = String::new();
+            while !t.ends_with("\r\n\r\n") && r.read_line(&mut t).unwrap_or(0) > 0 {}
+            log.lock().unwrap().push(t.clone());
+            let out = match header(&t, "sec-websocket-key") {
+                // A server that does not stop talking.
+                Some(k) => {
+                    let head = format!("HTTP/1.1 101 X\r\nUpgrade: websocket\r\nConnection: upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n", lb_net::ws::accept(&k));
+                    [head.as_bytes(), &[&[0x82, 0x7e, 0xff, 0xff][..], &[7; 65535]].concat().repeat(200)].concat()
+                }
+                None => format!("HTTP/1.1 200 X\r\nConnection: close\r\n{COOKIES}Content-Type: text/html\r\n\r\nx").into(),
+            };
+            std::thread::spawn(move || c.write_all(&out));
+        }
+    });
+    let mut t = Taken::with(&[("banco.example", at), ("malo.example", at)]);
+    let service = t.desk.service().clone();
+    t.open(&service, 1, "http://banco.example/");
+    assert!(t.frame(10, wants("http://malo.example/anuncio", Destination::Frame)));
+    let ask = |t: &mut Taken, id, document, url: &str| {
+        let _ = t.desk.handle(ToShell::Socket {
+            id,
+            document,
+            url: u(url),
+            protocols: vec![],
+        });
+        t.next()
+    };
+    let refused = |m| {
+        matches!(
+            m,
+            ToPage::Closed {
+                clean: false,
+                error: Some(_),
+                ..
+            }
+        )
+    };
+    let before = asked.lock().unwrap().len();
+    // One that does not exist, this computer, and something that is not a socket.
+    assert!(refused(ask(&mut t, 20, 99, "ws://banco.example/")));
+    assert!(refused(ask(
+        &mut t,
+        21,
+        1,
+        &format!("ws://127.0.0.1:{}/", at.port())
+    )));
+    assert!(refused(ask(&mut t, 22, 1, "file:///etc/passwd")));
+    assert_eq!(asked.lock().unwrap().len(), before);
+    // The advertisement speaks in its own name, and without the cookies of the bank.
+    assert!(matches!(
+        ask(&mut t, 23, 10, "ws://banco.example/"),
+        ToPage::Connected { id: 23, .. }
+    ));
+    let r = asked.lock().unwrap().last().unwrap().clone();
+    assert_eq!(header(&r, "cookie"), None, "{r}");
+    assert_eq!(header(&r, "origin").as_deref(), Some("http://malo.example"));
+    // And what it is told waits for it.
+    let mut n = 0;
+    while let Ok(m) = t.rx.recv_timeout(Duration::from_millis(500)) {
+        assert!(matches!(m, ToPage::Message { id: 23, .. }));
+        n += 1;
+    }
+    assert!((1..=16).contains(&n), "{n}");
+    // Nobody connects to a number that is not theirs, nor speaks through one that has closed.
+    let _ = t.desk.handle(ToShell::Cancel { id: 23 });
+    assert!(matches!(t.next(), ToPage::Closed { id: 23, .. }));
+    for id in [23, 99] {
+        let data = Blob(Arc::new(vec![0; 10]));
+        let _ = t.desk.handle(ToShell::Say {
+            id,
+            text: false,
+            data,
+        });
+        let _ = t.desk.handle(ToShell::Hang {
+            id,
+            code: Some(1000),
+            reason: String::new(),
+        });
+    }
+    assert!(matches!(
+        ask(&mut t, 24, 1, "ws://banco.example/"),
+        ToPage::Connected { .. }
+    ));
+    let r = asked.lock().unwrap().last().unwrap().clone();
+    assert_eq!(header(&r, "cookie").as_deref(), Some("estricta=1; laxa=1"));
+}
+
+/// Two tabs that know each other and what a taken process would say from each one.
+#[test]
+fn a_window_only_gets_what_is_for_it() {
+    let s = site(|p| {
+        let header = match p {
+            "/sola" => "Cross-Origin-Opener-Policy: same-origin\r\n",
+            "/caja" => "Content-Security-Policy: sandbox allow-scripts allow-popups\r\n",
+            _ => "",
+        };
+        let body = match p {
+            "/" | "/caja" => {
+                "<title>Una</title><body style=height:500px onclick=\"p = window.open('about:blank'); document.title = String(p)\">x"
+            }
+            _ => "<title>Otra</title>x",
+        };
+        (header.into(), body.into())
+    });
+    let mut w = Window::new("para-ella", true, (1000.0, 700.0));
+    let one = format!("http://{}", s.at);
+    let two = format!("http://localhost:{}", s.at.port());
+    let r = w.app.page_rect();
+    // In a sandbox, not even the window.
+    w.app.new_tab(Some(u(&format!("{one}/caja"))), true);
+    w.until("la caja", |a| a.tab().unwrap().title == "Una");
+    w.loaded();
+    w.press(r.x + 200.0, r.y + 200.0, 0);
+    w.until("que diga que no", |a| a.tab().unwrap().title == "null");
+    assert_eq!(w.app.tabs.len(), 1);
+
+    let say = |w: &mut Window, tab: usize, m: ToShell| w.app.pretend(tab, m);
+    for (path, together) in [("/otra", true), ("/sola", false)] {
+        w.app.new_tab(Some(u(&format!("{one}/"))), true);
+        w.until("la página", |a| a.tab().unwrap().title == "Una");
+        w.loaded();
+        let (a, opener) = (w.app.active, w.app.tab().unwrap().id);
+        w.press(r.x + 200.0, r.y + 200.0, 0);
+        w.until("la ventana", |x| x.tab().unwrap().id != opener);
+        w.loaded();
+        let b = w.app.active;
+        let number = w.app.links()[0];
+        let document = |w: &Window, i: usize| {
+            let p = w.app.tabs[i].process().unwrap();
+            p.desk.document().unwrap()
+        };
+        let from = document(&w, a);
+        let steer = |peer, url: &str| ToShell::Steer {
+            document: from,
+            peer,
+            url: Some(u(url)),
+        };
+        // Neither a number that is not its own nor another kind of address.
+        say(&mut w, a, steer(number + 1, &format!("{two}/mal")));
+        say(&mut w, a, steer(number, "file:///etc/passwd"));
+        say(&mut w, a, steer(number, "liminal:historial"));
+        assert_eq!(w.app.tabs[b].url().unwrap().to_string(), "about:blank");
+        assert!(!w.app.tabs[b].is_loading());
+        say(&mut w, a, steer(number, &format!("{two}{path}")));
+        w.until("la otra", |a| a.tab().unwrap().title == "Otra");
+        w.loaded();
+        assert_eq!(w.app.links().len(), usize::from(together), "{path}");
+        let to = document(&w, b);
+        let titles = |w: &mut Window| {
+            for _ in 0..10 {
+                w.pump(Duration::from_millis(20));
+            }
+            (
+                w.app.tabs[a].url().unwrap().to_string(),
+                w.app.tabs[b].url().unwrap().to_string(),
+            )
+        };
+        let before = titles(&mut w);
+        // Another site does not take the first one anywhere, nor closes it, nor speaks as if it were a frame of it.
+        for m in [
+            ToShell::Steer {
+                document: to,
+                peer: 0,
+                url: Some(u(&format!("{two}/mal"))),
+            },
+            ToShell::Shut {
+                document: to,
+                peer: Some(0),
+            },
+            ToShell::Shut {
+                document: from,
+                peer: None,
+            },
+            ToShell::Steer {
+                document: from,
+                peer: number,
+                url: Some(u(&format!("{two}/mal"))),
+            },
+        ] {
+            say(&mut w, b, m);
+        }
+        // Nor does the first one close itself: a person opened it.
+        say(
+            &mut w,
+            a,
+            ToShell::Shut {
+                document: from,
+                peer: None,
+            },
+        );
+        assert_eq!(titles(&mut w), before);
+        // What is not understood is not a message.
+        let post = ToShell::Post {
+            document: from,
+            peer: number,
+            target: "*".into(),
+            data: Blob(vec![9; 40].into()),
+        };
+        say(&mut w, a, post);
+        titles(&mut w);
+        assert!(!w.app.tabs[b].crashed);
+        say(
+            &mut w,
+            b,
+            ToShell::Shut {
+                document: to,
+                peer: None,
+            },
+        );
+        assert!(w.app.links().is_empty());
+        assert_eq!(w.app.active, if together { a } else { w.app.active });
+    }
+    assert!(s.last("/mal").is_none());
+}
+
+/// The page process has very few system calls, and `ring` asks the processor and the system for things.
+#[test]
+fn makes_keys_inside_its_walls() {
+    let s = site(|_| {
+        let script = "const a = {name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256'}, s = crypto.subtle; (async () => { \
+            const k = await s.generateKey(a, false, ['sign', 'verify']), d = new Uint8Array(9); \
+            document.title = 'firma ' + await s.verify(a, k.publicKey, await s.sign(a, k.privateKey, d), d); })()";
+        (String::new(), format!("<script>{script}</script>x"))
+    });
+    let mut w = Window::new("claves", true, (600.0, 400.0));
+    w.app.new_tab(Some(u(&format!("http://{}/", s.at))), true);
+    w.until("la firma", |a| a.tab().unwrap().title == "firma true");
+}
+
+#[test]
+fn the_databases_are_of_the_origin_that_the_main_process_knows() {
+    use lb_page::data::{News, Order, Store, Work};
+    let s = site(|_| (String::new(), "x".into()));
+    let mut t = Taken::new(&s, &["web.example", "sub.web.example", "malo.example"]);
+    let service = t.desk.service().clone();
+    let say = |t: &mut Taken, document: u64, conn: u64, order: Order| {
+        t.desk
+            .handle(ToShell::Data {
+                document,
+                conn,
+                order,
+            })
+            .unwrap();
+    };
+    let next = |t: &Taken| match t.next() {
+        ToPage::Data { conn, news } => (conn, news),
+        m => panic!("{m:?}"),
+    };
+    let names = |t: &mut Taken, document: u64| {
+        say(t, document, 99, Order::List);
+        match next(t).1 {
+            News::Names { all } => all.len(),
+            n => panic!("{n:?}"),
+        }
+    };
+    t.open(&service, 1, "http://web.example/");
+    let open = |name: &str| Order::Open {
+        name: name.into(),
+        version: None,
+    };
+    say(&mut t, 1, 5, open("cuentas"));
+    assert!(matches!(next(&t), (5, News::Upgrade { .. })));
+    // Without the page of the browser, anything can be said: none of it is a reason to stop.
+    let work = |tx, work| Order::Do {
+        tx,
+        request: 6,
+        work,
+    };
+    let store = |name: &str| Work::NewStore {
+        store: Store {
+            name: name.into(),
+            path: String::new(),
+            numbers: false,
+            indexes: vec![],
+        },
+    };
+    say(&mut t, 1, 5, work(5, store("a")));
+    assert_eq!(next(&t).1, News::Done { request: 6 });
+    say(&mut t, 1, 5, work(8, store("b")));
+    assert!(matches!(next(&t).1, News::Failed { .. }));
+    say(&mut t, 1, 5, open("otra"));
+    assert!(matches!(next(&t).1, News::Failed { .. }));
+    let put = Work::Put {
+        store: "a".into(),
+        key: None,
+        value: Blob::default(),
+        entries: vec![("nada".into(), Blob::default())],
+        add: true,
+    };
+    say(&mut t, 1, 5, work(5, put));
+    assert!(matches!(next(&t).1, News::Failed { .. }));
+    say(&mut t, 1, 5, Order::Commit { tx: 5 });
+    assert_eq!(next(&t).1, News::Finished { tx: 5, error: None });
+    assert_eq!(names(&mut t, 1), 1);
+    // A document that is not its own, and a part of its own with no rights.
+    say(&mut t, 2, 7, open("cuentas"));
+    assert!(matches!(next(&t), (7, News::Failed { .. })));
+    t.desk
+        .handle(ToShell::Apart { document: 3, of: 1 })
+        .unwrap();
+    assert_eq!(names(&mut t, 3), 0);
+
+    // Neither does another origin see them, even of the same site; and the same one does, after closing.
+    t.open(&service, 10, "http://sub.web.example/");
+    assert_eq!(names(&mut t, 10), 0);
+    t.open(&service, 11, "http://malo.example/");
+    assert_eq!(names(&mut t, 11), 0);
+    // This profile is not kept, so someone has to be looking.
+    let mut other = Taken::on(service.clone());
+    other.open(&service, 20, "http://web.example/");
+    say(&mut other, 20, 1, open("cuentas"));
+    next(&other);
+    say(&mut other, 20, 1, Order::Commit { tx: 1 });
+    next(&other);
+    t.open(&service, 12, "http://web.example/");
+    assert_eq!(names(&mut t, 12), 1);
+    service.clear_data().unwrap();
+    assert_eq!(next(&other), (1, News::Lost));
+    assert_eq!(names(&mut t, 12), 0);
+}

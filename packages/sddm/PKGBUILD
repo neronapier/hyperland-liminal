@@ -3,7 +3,7 @@
 # - dadf4e0: pedirla cuando ya está delante la dejaba colgada.
 # - dfa5315: volver a la sesión propia si se entró en ella sin contraseña, en vez de abrir otra.
 # - sesion-cortada.patch: tras «loginctl terminate-user» quedaba la pantalla negra. Es nuestra.
-# Cuando Arch publique uno más nuevo, ese lo sustituye y esta carpeta sobra.
+# Tapa al de Arch, aunque sea más nuevo: cómo seguirle el paso y cómo retirarlo, en docs/repositorio.md.
 # Maintainer: Felix Yan <felixonmars@archlinux.org>
 # Maintainer: Antonio Rojas <arojas@archlinux.org>
 # Contributor: Andrea Scarpino <andrea@archlinux.org>
@@ -11,6 +11,8 @@
 pkgname=sddm
 pkgver=0.21.0
 pkgrel=7.1
+# El Qt con el que se compiló lo publicado: lo compara con el de Arch .github/workflows/arch.yml
+_qt=6.12.1
 pkgdesc='QML based X11 and Wayland display manager'
 arch=(x86_64)
 url='https://github.com/sddm/sddm'

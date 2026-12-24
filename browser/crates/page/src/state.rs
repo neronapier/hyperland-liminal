@@ -470,6 +470,13 @@ impl State {
     }
 
     pub fn fetch(&mut self, fetch: Fetch, purpose: Purpose) -> Option<u64> {
+        self.ask(fetch, purpose, false)
+    }
+    /// Its answer comes in pieces.
+    pub fn fetch_flow(&mut self, fetch: Fetch, purpose: Purpose) -> Option<u64> {
+        self.ask(fetch, purpose, true)
+    }
+    fn ask(&mut self, fetch: Fetch, purpose: Purpose, flows: bool) -> Option<u64> {
         if self.pending.len() >= MAX_REQUESTS {
             return None;
         }
@@ -479,10 +486,19 @@ impl State {
             self.ready.push((id, r));
             return Some(id);
         }
-        self.host.send(ToShell::Fetch {
-            id,
-            document: self.id,
-            fetch,
+        let document = self.id;
+        self.host.send(if flows {
+            ToShell::Flow {
+                id,
+                document,
+                fetch,
+            }
+        } else {
+            ToShell::Fetch {
+                id,
+                document,
+                fetch,
+            }
         });
         Some(id)
     }

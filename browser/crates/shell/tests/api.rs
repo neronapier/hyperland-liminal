@@ -206,8 +206,24 @@ fn events() {
     run("api/eventos.html");
 }
 #[test]
+fn databases() {
+    run("api/bases.html");
+}
+#[test]
+fn keys() {
+    run("api/claves.html");
+}
+#[test]
 fn network() {
     run("api/red.html");
+}
+#[test]
+fn streams() {
+    run("api/flujos.html");
+}
+#[test]
+fn sockets() {
+    run("api/enchufes.html");
 }
 #[test]
 fn canvas() {
@@ -216,6 +232,28 @@ fn canvas() {
 #[test]
 fn frames() {
     run("api/marcos.html");
+}
+#[test]
+fn slots() {
+    run("api/ranuras.html");
+}
+/// The `overflow` of `<body>` is only that of the window when `<html>` has none.
+#[test]
+fn a_body_that_hides_does_not_lock_the_page() {
+    let (mut s, _) = open("api/ranuras.html");
+    let input = Input::Wheel {
+        x: 200.0,
+        y: 300.0,
+        dx: 0.0,
+        dy: 400.0,
+        smooth: false,
+        mods: Mods::default(),
+    };
+    s.send(ToPage::Input { input });
+    s.settle(Duration::from_secs(1));
+    let w = s.page.world().unwrap().clone();
+    let y = w.state.borrow().scroll.page.y;
+    assert!(y > 100.0, "la página sigue en {y}");
 }
 #[test]
 fn what_a_script_has_is_not_collected() {

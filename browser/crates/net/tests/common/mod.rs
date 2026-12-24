@@ -95,6 +95,10 @@ impl Server {
                             return;
                         }
                         let _ = s.get_mut().flush();
+                        if out.starts_with(b"HTTP/1.1 101") {
+                            let _ = echo(&mut s);
+                            return;
+                        }
                         // Without a length, the end is that of the connection.
                         let head =
                             String::from_utf8_lossy(&out[..out.len().min(2000)]).to_lowercase();
@@ -115,6 +119,64 @@ impl Server {
     pub fn asked(&self) -> Vec<Asked> {
         self.log.lock().unwrap().clone()
     }
+}
+
+/// Gives back each message of a WebSocket until the goodbye, that it also gives back.
+fn echo(s: &mut (impl Read + GetWrite)) -> std::io::Result<()> {
+    loop {
+        let mut h = [0; 2];
+        s.read_exact(&mut h)?;
+        assert!(h[1] & 0x80 != 0, "sin máscara");
+        let mut n = u64::from(h[1] & 127);
+        if n > 125 {
+            let mut b = vec![0; if n == 126 { 2 } else { 8 }];
+            s.read_exact(&mut b)?;
+            n = b.iter().fold(0, |a, b| a << 8 | u64::from(*b));
+        }
+        let mut b = vec![0; n as usize + 4];
+        s.read_exact(&mut b)?;
+        let mask: Vec<u8> = b.drain(..4).collect();
+        b.iter_mut()
+            .zip(mask.iter().cycle())
+            .for_each(|(b, m)| *b ^= m);
+        let mut out = vec![h[0]];
+        match n {
+            0..=125 => out.push(n as u8),
+            _ => {
+                out.push(127);
+                out.extend(n.to_be_bytes());
+            }
+        }
+        out.extend(b);
+        s.out().write_all(&out)?;
+        s.out().flush()?;
+        if h[0] & 15 == 8 {
+            return Ok(());
+        }
+    }
+}
+
+trait GetWrite {
+    fn out(&mut self) -> &mut dyn Write;
+}
+impl GetWrite for BufReader<Box<dyn Both>> {
+    fn out(&mut self) -> &mut dyn Write {
+        self.get_mut()
+    }
+}
+
+/// What a server that speaks WebSocket answers, and what it says next.
+pub fn agrees(a: &Asked, headers: &str, then: &[u8]) -> Vec<u8> {
+    let key = lb_net::ws::accept(a.header("sec-websocket-key"));
+    let mut out = format!(
+        "HTTP/1.1 101 X\r\nUpgrade: WebSocket\r\nConnection: keep-alive, Upgrade\r\nSec-WebSocket-Accept: {key}\r\n"
+    );
+    for h in headers.split('|').filter(|h| !h.is_empty()) {
+        out += h;
+        out += "\r\n";
+    }
+    out += "\r\n";
+    [out.as_bytes(), then].concat()
 }
 
 fn read(s: &mut impl BufRead) -> Option<Asked> {

@@ -286,6 +286,11 @@ impl Process {
         self.out.put(&m);
     }
 
+    /// What it has been sent and has not gone out yet.
+    pub fn pending(&self) -> usize {
+        lock(&self.out.inside).bytes
+    }
+
     /// Whether the person has just done something in it. It is not asked to the page, that could lie.
     pub fn is_active(&self) -> bool {
         self.touched.is_some_and(|t| t.elapsed() < ACTIVE)

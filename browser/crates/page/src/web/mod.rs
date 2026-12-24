@@ -22,6 +22,7 @@ use std::{
 };
 
 pub mod animation;
+pub mod base;
 pub mod blobs;
 pub mod canvas;
 pub mod change;
@@ -30,6 +31,8 @@ pub mod document;
 pub mod elements;
 pub mod event;
 pub mod internals;
+pub mod far;
+pub mod feed;
 pub mod lists;
 pub mod measure;
 pub mod modules;
@@ -38,9 +41,12 @@ pub mod node;
 pub mod observer;
 pub mod packed;
 pub mod range;
+pub mod socket;
+pub mod source;
 pub mod stream;
 pub mod style;
 pub mod transfer;
+pub mod subtle;
 pub mod window;
 pub mod worker;
 
@@ -60,7 +66,7 @@ pub struct Timer {
 }
 
 type Task = Box<dyn FnOnce(&mut Cx, &Rc<World>)>;
-type Done = Box<dyn FnOnce(&mut Cx, &Rc<World>, Result<(Head, Blob), Error>)>;
+type Done = Box<dyn FnOnce(&mut Cx, &Rc<World>, Result<(Head, feed::Came), Error>)>;
 /// What observers saw the last time: which layout, how far it was scrolled and how many they were.
 type Measured = ((u64, Point, f32, usize), usize);
 
@@ -130,6 +136,12 @@ pub struct Web {
     pub local: RefCell<Option<window::Items>>,
     pub images: RefCell<Vec<(String, Global)>>,
     pub tickets: RefCell<HashMap<u64, (u64, Done)>>,
+    pub feeds: RefCell<HashMap<u64, feed::Feed>>,
+    pub windows: far::Windows,
+    pub bases: base::Bases,
+    pub sockets: RefCell<HashMap<u64, Global>>,
+    /// What gives the functions of `streams.js`.
+    pub streams: RefCell<Option<Global>>,
     pub signals: RefCell<Vec<(Global, u64, Global)>>,
     /// Promises that nobody listens to, until the turn ends.
     rejected: RefCell<Vec<(Global, Global)>>,
@@ -189,6 +201,11 @@ impl Default for Web {
             local: RefCell::default(),
             images: RefCell::default(),
             tickets: RefCell::default(),
+            feeds: RefCell::default(),
+            windows: Default::default(),
+            bases: Default::default(),
+            sockets: RefCell::default(),
+            streams: RefCell::default(),
             signals: RefCell::default(),
             rejected: RefCell::default(),
             modules: RefCell::default(),
@@ -272,6 +289,10 @@ impl Web {
             canvases,
             words,
             made,
+            windows,
+            bases,
+            sockets,
+            streams,
             wrappers,
             custom,
             waiting_custom,
@@ -294,6 +315,11 @@ impl Web {
             ..
         } = self;
         *made.borrow_mut() = None;
+        *streams.borrow_mut() = None;
+        sockets.borrow_mut().clear();
+        windows.forget();
+        bases.forget();
+        feed::forget(self);
         *history.borrow_mut() = None;
         wrappers.borrow_mut().clear();
         custom.borrow_mut().clear();
@@ -421,6 +447,7 @@ fn define(cx: &mut Cx, w: &Rc<World>) -> Result<(), Thrown> {
     let mut t = core::Table { cx, w };
     event::classes(&mut t);
     window::classes(&mut t);
+    far::classes(&mut t);
     worker::classes(&mut t);
     lists::classes(&mut t);
     style::classes(&mut t);
@@ -429,6 +456,8 @@ fn define(cx: &mut Cx, w: &Rc<World>) -> Result<(), Thrown> {
     range::classes(&mut t);
     net::classes(&mut t);
     animation::classes(&mut t);
+    source::classes(&mut t);
+    socket::classes(&mut t);
     canvas::classes(&mut t);
     node::classes(&mut t);
     let all: Vec<(&'static str, ClassId)> = w
@@ -439,7 +468,10 @@ fn define(cx: &mut Cx, w: &Rc<World>) -> Result<(), Thrown> {
         .map(|c| (*c.0, *c.1))
         .collect();
     for (name, id) in all {
-        if !matches!(name, "WindowProperties" | "Console" | "Clipboard") {
+        if !matches!(
+            name,
+            "WindowProperties" | "Console" | "Clipboard" | "FarLocation"
+        ) {
             cx.install_class(id);
         }
     }
@@ -461,6 +493,9 @@ fn define(cx: &mut Cx, w: &Rc<World>) -> Result<(), Thrown> {
     let worker = w.web.worker.number.get().is_some();
     let own = cx.eval_script(OWN_MEMBERS, "", 1)?;
     cx.call(own, Value::UNDEFINED, &[worker.into()])?;
+    stream::define(cx, w)?;
+    subtle::define(cx, w)?;
+    base::define(cx, w)?;
     if worker {
         worker::strip(cx)?;
     }
@@ -592,7 +627,11 @@ impl Run<'_> {
         let Some(cx) = &mut self.cx else { return };
         let f = self.w.web.tickets.borrow_mut().remove(&ticket);
         if let Some((_, f)) = f {
-            f(cx, &self.w, result);
+            f(
+                cx,
+                &self.w,
+                result.map(|(h, b)| (h, feed::Came::Whole(b.0))),
+            );
             event::settle(cx, &self.w);
         }
     }
@@ -601,6 +640,7 @@ impl Run<'_> {
     pub fn timers(&mut self, now: Instant) {
         let Some(cx) = &mut self.cx else { return };
         let w = &self.w;
+        feed::sweep(w);
         let waiting = w.web.tasks.borrow().len();
         for _ in 0..waiting {
             let Some(f) = w.web.tasks.borrow_mut().pop_front() else {

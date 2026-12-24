@@ -161,6 +161,12 @@ prueba('la selección sigue a la página', async () => {
   pon('<p>a</p><p contenteditable="false">isla</p><p>|b</p>');
   await mano('tecla Backspace'); igual(hay(), '<p>a</p><p>|b</p>');
 });
+prueba('el cursor sigue a su texto cuando la página lo cambia por delante', () => {
+  pon('<p>hola mun|do</p>'); const t = e.firstChild.firstChild;
+  t.data = 'do'; igual(hay(), '<p>|do</p>');
+  sel.collapse(t, 1); t.data = 'un mundo entero de texto do'; igual(hay(), '<p>un mundo entero de texto d|o</p>');
+  t.data = 'do'; igual(hay(), '<p>d|o</p>'); t.data = ''; igual(hay(), '<p>|</p>');
+});
 prueba('dentro del texto que respeta los espacios', async () => {
   e.style.whiteSpace = 'pre-wrap';
   await caso('<p>hola|</p>', ['escribe  ', 'escribe  '], '<p>hola  |</p>');

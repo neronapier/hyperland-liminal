@@ -4,6 +4,7 @@ use crate::{
     load::Phase,
     protocol::{Host, ToPage, View},
     state::State,
+    web::socket::News,
     world::{Run, World},
 };
 use lb_gfx::{PixelRect, Pixmap, Point};
@@ -28,6 +29,8 @@ pub struct Page {
     blink: Instant,
     caret_on: bool,
     touched: Instant,
+    /// Another window opened this one, and the document has not come yet.
+    opened: bool,
 }
 
 impl Page {
@@ -41,6 +44,7 @@ impl Page {
             blink: now,
             caret_on: true,
             touched: now,
+            opened: false,
         }
     }
 
@@ -56,6 +60,7 @@ impl Page {
     }
 
     pub fn receive(&mut self, message: ToPage) {
+        self.opened |= message == ToPage::Opened;
         if let ToPage::Open {
             document,
             head,
@@ -80,6 +85,7 @@ impl Page {
             };
             s.restore = Some(s.scroll.page).filter(|p| *p != Point::default());
             let w = World::new(s);
+            (w.web.windows.opened).set(std::mem::take(&mut self.opened));
             if scripts {
                 w.start_scripts(state);
             }
@@ -283,10 +289,47 @@ impl Run<'_> {
 
     fn receive(&mut self, message: ToPage) {
         match message {
-            ToPage::Open { .. } | ToPage::Shown | ToPage::Answer { .. } => {}
+            ToPage::Open { .. } | ToPage::Opened | ToPage::Shown | ToPage::Answer { .. } => {}
+            ToPage::Data { conn, news } => self.base_news(conn, news),
+            ToPage::Posted {
+                document,
+                peer,
+                origin,
+                data,
+            } => {
+                if self.w.state.borrow().id == document {
+                    self.posted(peer, &origin, &data.0);
+                }
+            }
+            ToPage::WindowGone { document, peer } => {
+                if self.w.state.borrow().id == document {
+                    self.window_gone(peer);
+                }
+            }
             ToPage::Reply { id, result } => {
                 self.arrived_reply(id, result);
                 self.advance();
+            }
+            ToPage::Head { id, head } => self.head_arrived(id, head),
+            ToPage::Piece { id, data } => self.piece_arrived(id, data.0),
+            ToPage::End { id, error } => self.end_arrived(id, error),
+            ToPage::Connected { id, protocol } => self.socket_news(id, News::Connected(protocol)),
+            ToPage::Message { id, text, data } => self.socket_news(id, News::Message(text, data)),
+            ToPage::Sent { id, bytes } => self.socket_news(id, News::Sent(bytes as usize)),
+            ToPage::Closed {
+                id,
+                code,
+                reason,
+                clean,
+                error,
+            } => {
+                let news = News::Closed {
+                    code,
+                    reason,
+                    clean,
+                    error,
+                };
+                self.socket_news(id, news);
             }
             ToPage::View { view } => {
                 let old = self.w.state.borrow().view;
@@ -347,7 +390,9 @@ impl Run<'_> {
             } => self.w.state.borrow_mut().find(&text, forward, again),
             ToPage::Stop => {
                 let s = self.w.state.borrow();
-                let ids: Vec<u64> = s.pending.keys().copied().collect();
+                let ids: Vec<u64> = (s.pending.keys().copied())
+                    .chain(self.w.web.feeds.borrow().keys().copied())
+                    .collect();
                 for id in ids {
                     s.host.send(crate::protocol::ToShell::Cancel { id });
                 }

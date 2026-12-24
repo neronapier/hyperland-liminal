@@ -36,7 +36,7 @@ Ejecuta esto con tu usuario normal, sin `sudo`:
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)"
 ```
 
-La orden funciona en bash, zsh y fish. Descarga los paquetes de la [última publicación](https://github.com/neronapier/hyperland-liminal/releases/latest), comprueba su SHA-256, actualiza el sistema con `pacman -Syu`, los instala y ejecuta `liminal install`, que copia la configuración. No usa AUR ni `yay`.
+La orden funciona en bash, zsh y fish. Descarga lo que Umbra necesita de la [última publicación](https://github.com/neronapier/hyperland-liminal/releases/latest), comprueba su SHA-256, actualiza el sistema con `pacman -Syu`, los instala y ejecuta `liminal install`, que copia la configuración. No usa AUR ni `yay`.
 
 **Antes de empezar:** la instalación sustituye carpetas completas de `~/.config`, entre ellas `~/.config/quickshell`. Antes de cambiar nada muestra un resumen y pide permiso, y guarda copia de lo que sustituye en `~/ii-original-dots-backup`. Lee [qué se sobrescribe](docs/instalacion.md#qué-se-sobrescribe).
 
@@ -115,6 +115,7 @@ Borra solo los archivos instalados que no has modificado y propone revertir los 
 - [Solución de problemas](docs/solucion-de-problemas.md)
 - [Arquitectura, compilación y servicios de internet](docs/arquitectura.md)
 - [Publicar una versión](docs/publicar.md)
+- [Avisar de un fallo de seguridad](SECURITY.md)
 
 ## Créditos y licencia
 

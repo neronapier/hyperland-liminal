@@ -202,6 +202,13 @@ impl Policy {
 fn source_list(sources: &[String], url: &Url, own: &Url, redirected: bool) -> bool {
     sources.iter().any(|s| {
         if s.eq_ignore_ascii_case("'self'") {
+            // A `ws:` of its own place is its own.
+            let mut url = url.clone();
+            match url.scheme() {
+                "ws" => url.set_protocol("http"),
+                "wss" => url.set_protocol("https"),
+                _ => {}
+            }
             return url.origin() == own.origin()
                 || (url.host() == own.host()
                     && own.scheme() == "http"

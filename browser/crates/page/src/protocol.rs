@@ -1,4 +1,5 @@
 //! What the main process and that of a page tell each other. The page has no network and no disk: it asks.
+use crate::data::{News, Order};
 use crate::wire;
 use crate::wire::Blob;
 use lb_net::{
@@ -86,8 +87,28 @@ wire! {
     pub enum ToPage {
         /// A new document. `state` and `scroll` are those it had, when coming back to it.
         Open { document: u64, head: Head, body: Blob, state: Option<String>, scroll: (f32, f32), scripts: bool },
+        /// The document that comes next was opened by another window, that is still there.
+        Opened,
+        /// Another window says something to a document of this process. `peer` is its number: 0 is the one that opened it.
+        Posted { document: u64, peer: u64, origin: String, data: Blob },
+        WindowGone { document: u64, peer: u64 },
+        /// Of a database, for the connection that has that number.
+        Data { conn: u64, news: News },
         /// To what `Fetch` asked for.
         Reply { id: u64, result: Result<(Head, Blob), Error> },
+        /// The beginning of an answer that comes in pieces.
+        Head { id: u64, head: Head },
+        /// No more come than those that have been read, plus some: see `Taken`.
+        Piece { id: u64, data: Blob },
+        End { id: u64, error: Option<Error> },
+        /// To `Socket`, if it could be.
+        Connected { id: u64, protocol: String },
+        /// No more come than those that have been read, plus some: see `Taken`.
+        Message { id: u64, text: bool, data: Blob },
+        /// So much of what was said has gone out.
+        Sent { id: u64, bytes: u32 },
+        /// Nothing else will come from it. `error`: it did not get to connect.
+        Closed { id: u64, code: u16, reason: String, clean: bool, error: Option<Error> },
         View { view: View },
         Input { input: Input },
         Edit { edit: Edit },
@@ -160,7 +181,27 @@ wire! {
     #[derive(Clone, PartialEq, Debug)]
     pub enum ToShell {
         Fetch { id: u64, document: u64, fetch: Fetch },
+        /// The same, for what is wanted as it arrives. It is answered with `Head`, `Piece` and `End`; or with `Reply`, if it
+        /// fails before or it cannot be seen in pieces.
+        Flow { id: u64, document: u64, fetch: Fetch },
         Cancel { id: u64 },
+        /// Bytes of an answer that have been read: as many can come.
+        Taken { id: u64, bytes: u32 },
+        /// A `WebSocket`. It is answered with `Connected` and always, in the end, with `Closed`. `Cancel` cuts it.
+        Socket { id: u64, document: u64, url: Url, protocols: Vec<String> },
+        Say { id: u64, text: bool, data: Blob },
+        /// Says goodbye.
+        Hang { id: u64, code: Option<u16>, reason: String },
+        /// To the databases of the origin of `document`.
+        Data { document: u64, conn: u64, order: Order },
+        /// To a window that this document has opened, or to the one that opened it (0). It only arrives if its document is of the
+        /// origin `target`, or that is `*`.
+        Post { document: u64, peer: u64, target: String, data: Blob },
+        /// Takes it to another place. Without `url`, it loads again.
+        Steer { document: u64, peer: u64, url: Option<Url> },
+        Raise { document: u64, peer: u64 },
+        /// Closes it. Without `peer`, its own.
+        Shut { document: u64, peer: Option<u64> },
         /// `replace`: without leaving the current one in the history.
         /// `document` is the one that asks for it, that may be inside of the one that goes away.
         Navigate { document: u64, url: Url, method: String, body: Blob, kind: String, replace: bool, new_tab: bool, user: bool },
@@ -219,6 +260,10 @@ wire! {
         Prompt { text: String, value: String },
         /// `XMLHttpRequest` without `async`.
         Fetch { document: u64, fetch: Fetch },
+        /// A window that this document will know by `number`.
+        OpenWindow { document: u64, number: u64, url: Url },
+        /// The address of a window, if it is of the same origin.
+        Where { document: u64, peer: u64 },
     }
 }
 

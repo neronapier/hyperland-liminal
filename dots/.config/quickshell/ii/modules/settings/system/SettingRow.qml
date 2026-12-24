@@ -39,7 +39,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: Appearance.rounding.verysmall
-        color: mouse.pressed ? Appearance.colors.colLayer2Active : mouse.containsMouse ? Appearance.colors.colLayer2Hover : "transparent"
+        color: !root.enabled ? "transparent" : mouse.pressed ? Appearance.colors.colLayer2Active : mouse.containsMouse ? Appearance.colors.colLayer2Hover : "transparent"
         Behavior on color {
             animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
         }

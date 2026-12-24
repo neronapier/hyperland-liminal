@@ -1,0 +1,39 @@
+<!doctype html><meta charset="utf-8"><title>Entrar</title>
+<body style="margin:0"><button id="b" style="width:100%;height:500px">Entrar con otra web</button>
+<script>
+// La abre quien toca; `otra` es la misma máquina con otro nombre, que es otro origen.
+const otra = `http://localhost:${location.port}`, dicho = {}, orden = [];
+let p;
+b.onclick = () => {
+    p = window.open("", "entrar", "popup,width=400");
+    dicho.abierta = p !== null && !p.closed && p.location.href === "about:blank";
+    p.location = `${otra}/paginas/api/entrar-otra.html`;
+    dicho.misma = window.open("", "entrar") === p;
+};
+addEventListener("message", e => {
+    if (e.data.hola) {
+        orden.push("hola");
+        dicho.origen = e.origin === otra && e.source === p;
+        dicho.datos = e.data.hola.getTime() === 5 && e.data.m.get(1).length === 3 && e.data.yo.yo === e.data.yo;
+        let lee = "";
+        try { lee = p.location.href; } catch (x) { lee = x.name; }
+        dicho.cerrado = lee === "SecurityError";
+        p.postMessage("no es para ti", "https://otro.example");
+        p.postMessage("no es para ti");
+        p.postMessage({ ficha: 7 }, otra);
+    } else if (e.data.vuelta) {
+        orden.push("vuelta");
+        dicho.vuelta = e.origin === origin && e.source === p && p.location.search === "?ficha=7";
+        dicho.recibido = e.data.recibido;
+        p.postMessage("adiós");
+        const t = setInterval(() => {
+            if (!p.closed) return;
+            clearInterval(t);
+            dicho.vacia = p.location.href === "about:blank";
+            dicho.orden = orden.join() === "hola,vuelta";
+            const mal = Object.keys(dicho).filter(k => dicho[k] !== true);
+            document.title = mal.length ? "MAL " + mal : "BIEN " + Object.keys(dicho).length;
+        }, 20);
+    } else document.title = "MAL " + JSON.stringify(e.data);
+});
+</script>

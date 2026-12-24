@@ -201,6 +201,19 @@ SettingPage {
                 else change.ask(["liminal", "system", "power", "hibernation", "off"]);
             }
         }
+        SettingChoice {
+            readonly property int after: root.hibernation?.after ?? 0
+            visible: root.hibernation?.on ?? false
+            icon: "timer"
+            choiceWidth: 190
+            title: Translation.tr("Hibernate after suspending")
+            subtitle: Translation.tr("Also when closing the lid. After that time, or before if the battery runs low, everything is saved and the computer turns off.")
+            // What is no longer safe can still be turned off.
+            enabled: after > 0 || root.hibernation?.why === ""
+            value: after
+            options: [...new Set([0, 30, 60, 120, 180, 360, after])].sort((a, b) => a - b).map(m => ({ value: m, name: m === 0 ? Translation.tr("Never") : root.lengthText(m * 60) }))
+            onPicked: value => change.ask(["liminal", "system", "power", "hibernate-after", value === 0 ? "never" : `${value}`])
+        }
         SettingNotice {
             Layout.margins: 8
             icon: "lock_open"

@@ -181,8 +181,10 @@ pub fn run(service: Arc<Service>, target: Option<String>, tells: bool) -> Result
         tells,
     });
     app.follow_theme();
+    let had = app.restore(target.is_none());
     match &target {
         Some(text) => app.open_text(text, true),
+        None if had => {}
         None => {
             app.new_tab(None, true);
         }
@@ -261,7 +263,7 @@ pub fn run(service: Arc<Service>, target: Option<String>, tells: bool) -> Result
             w.dirty = true;
         }
     }
-    w.app.save();
+    w.app.close();
     Ok(())
 }
 

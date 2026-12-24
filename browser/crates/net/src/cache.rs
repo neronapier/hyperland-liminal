@@ -10,7 +10,7 @@ use std::{
 
 const MAX_MEMORY: usize = 48 * 1024 * 1024;
 const MAX_DISK: u64 = 256 * 1024 * 1024;
-const MAX_ENTRY: usize = 24 * 1024 * 1024;
+pub const MAX_ENTRY: usize = 24 * 1024 * 1024;
 
 #[derive(Clone, Debug)]
 pub struct Entry {

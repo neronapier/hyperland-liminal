@@ -258,6 +258,7 @@ pub fn classes(t: &mut Table) {
     carrier!(t, "FocusEvent", "UIEvent", [UI], { "relatedTarget" = NULL });
     carrier!(t, "SubmitEvent", "Event", [], { "submitter" = NULL });
     carrier!(t, "FormDataEvent", "Event", [], { "formData" = NULL });
+    carrier!(t, "CloseEvent", "Event", [], { "wasClean" = NO, "code" = ZERO, "reason" = UNDEFINED });
     carrier!(t, "ProgressEvent", "Event", [], { "lengthComputable" = NO, "loaded" = ZERO, "total" = ZERO });
     carrier!(t, "AnimationPlaybackEvent", "Event", [], { "currentTime" = NULL, "timelineTime" = NULL });
     carrier!(t, "PopStateEvent", "Event", [], { "state" = NULL });
@@ -1012,14 +1013,18 @@ fn path_of(w: &World, to: Place, e: &EventData) -> Vec<(Place, Place)> {
     };
     let s = w.state.borrow();
     let mut out = vec![];
+    let own = s.doc.tree_root(n);
     let (mut at, mut target) = (Some(n), n);
     while let Some(x) = at {
         out.push((Place::Node(x), Place::Node(target)));
         at = match s.doc.parent(x) {
-            Some(p) => Some(p),
+            // What is shown in a slot goes up through it, and what is inside the shadow tree sees it as it is.
+            Some(p) => Some(lb_css::assigned_slot(&s.doc, x).unwrap_or(p)),
             None => match super::change::shadow_host(&s.doc, x) {
-                Some(h) if e.composed => {
-                    target = h;
+                Some(h) if e.composed || x != own => {
+                    if s.doc.tree_root(target) == x {
+                        target = h;
+                    }
                     Some(h)
                 }
                 _ => None,

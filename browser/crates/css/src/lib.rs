@@ -53,7 +53,7 @@ pub use engine::{
     Changes, Damage, Engine, Environment, FontMetrics, GuessedMetrics, Measures, Moving, Piece,
     Pseudo, State, Styles,
 };
-pub use flat::{assigned_nodes, flat_children};
+pub use flat::{assigned_nodes, assigned_slot, flat_children};
 pub use media::{MediaList, source_size, supports_condition, supports_property};
 pub use motion::{Phase, Timing, Transition};
 pub use selectors::Selector;

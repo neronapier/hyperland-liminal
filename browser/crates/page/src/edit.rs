@@ -614,7 +614,8 @@ impl State {
         self.selection_moves(|_, p| {
             if p.node != n || p.offset <= head {
             } else if p.offset >= old.len() - tail {
-                p.offset = p.offset - old.len() + new.len();
+                // Adding first: what is left of the text from there on is in both.
+                p.offset = p.offset + new.len() - old.len();
             } else {
                 p.offset = head;
             }

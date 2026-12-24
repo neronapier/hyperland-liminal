@@ -59,6 +59,23 @@ pub const COMMANDS: &[Command] = &[
         ..Command::BASE
     },
     Command {
+        name: "system power hibernate-after",
+        args: "<minutos|never>",
+        about: "Cuánto espera suspendido el equipo antes de hibernar",
+        run: |a| {
+            admin(&["hibernation", "after", &a.rest[0]])?;
+            Ok(0)
+        },
+        ..Command::BASE
+    },
+    Command {
+        name: "root-sleep",
+        args: "<servicio>",
+        about: "Suspende y después hiberna, o solo suspende si no se podría volver (lo hacen los servicios de systemd)",
+        run: |a| sleep(&a.rest[0]),
+        ..Command::BASE
+    },
+    Command {
         name: "system power hibernate",
         about: "Bloquea la sesión, guarda la memoria en el disco y apaga el equipo",
         options: &[
@@ -162,7 +179,9 @@ fn status() -> Res<i32> {
     let logind = bus.object("org.freedesktop.login1", "/org/freedesktop/login1");
     let lid = upower.get::<bool>("org.freedesktop.UPower", "LidIsPresent").unwrap_or(false);
     out["lid"] = if lid {
-        json!(logind.get::<String>("org.freedesktop.login1.Manager", "HandleLidSwitch").unwrap_or_default())
+        let action = logind.get::<String>("org.freedesktop.login1.Manager", "HandleLidSwitch").unwrap_or_default();
+        // Both suspend; what comes afterwards is of hibernation.
+        json!(if ["sleep", "suspend-then-hibernate"].contains(&action.as_str()) { "suspend" } else { &action })
     } else {
         Value::Null
     };
@@ -210,6 +229,11 @@ fn limit(on: bool) -> Res<i32> {
     Ok(0)
 }
 
+/// `{on, why…}`, as in the page of energy.
+pub(super) fn hibernation() -> Value {
+    Bus::system().map(|b| space(&b.object("org.freedesktop.login1", "/org/freedesktop/login1"))).unwrap_or_default()
+}
+
 /// `why`: a word that says why it can't be turned on, or why it can't be used now although it is.
 fn space(logind: &Object) -> Value {
     let on = hibernation::active();
@@ -221,7 +245,7 @@ fn space(logind: &Object) -> Value {
         Ok(_) if on => unsafe_now().unwrap_or(if can(logind) { "" } else { "memory" }),
         Ok(_) => "",
     };
-    json!({ "on": on, "why": why, "size": size, "free": free, "encrypted": luks::encrypted() })
+    json!({ "on": on, "after": hibernation::after(), "why": why, "size": size, "free": free, "encrypted": luks::encrypted() })
 }
 
 fn can(logind: &Object) -> bool {
@@ -266,6 +290,24 @@ pub fn go(safe: bool, check: bool) -> Res<i32> {
     crate::commands::session::lock_now()?;
     let done = std::process::Command::new("systemctl").arg("hibernate").status().map_err(|e| format!("systemctl: {e}"))?;
     if done.success() { Ok(0) } else { Err("no se ha podido hibernar".into()) }
+}
+
+/// Refusing would leave the computer on inside a bag: what does not depend on the disk is always done.
+fn sleep(service: &str) -> Res<i32> {
+    use std::os::unix::process::CommandExt;
+    let how = service.trim_start_matches("systemd-");
+    if !["suspend-then-hibernate", "hybrid-sleep"].contains(&how) {
+        return Err(format!("valor no válido: {service}"));
+    }
+    let how = match unsafe_now() {
+        None => how,
+        Some(why) => {
+            eprintln!("sin hibernar ({why}): solo se suspende");
+            "suspend"
+        }
+    };
+    let program = "/usr/lib/systemd/systemd-sleep";
+    Err(format!("{program}: {}", std::process::Command::new(program).arg(how).exec()))
 }
 
 fn idle(a: Args) -> Res<i32> {

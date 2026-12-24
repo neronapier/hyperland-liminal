@@ -658,7 +658,7 @@ pub fn classes(t: &mut Table) {
         new 0 { let t = c.opt_str(0)?.unwrap_or_default(); let n = c.s().doc.create_text(&t); constructed(c, "Text", n)? }
         fun "splitText" 1 { let (n, a) = (c.node()?, c.index(0)?); c.s().doc.split_text(n, a) }
         get "wholeText" { c.data_text()? }
-        get "assignedSlot" { None::<NodeId> }
+        get "assignedSlot" { let n = c.node()?; open_slot(&c.s().doc, n) }
     });
     class!(t, "CDATASection", "Text", |c| {});
     class!(t, "Comment", "CharacterData", |c| {
@@ -801,7 +801,7 @@ pub fn classes(t: &mut Table) {
             }
         }
         get "shadowRoot" { let n = c.node()?;  c.s().doc.shadow(n).filter(|x| x.mode == ShadowMode::Open).map(|x| x.root) }
-        get "assignedSlot" { None::<NodeId> }
+        get "assignedSlot" { let n = c.node()?; open_slot(&c.s().doc, n) }
         fun "getBoundingClientRect" 0 { super::measure::bounding(c)? }
         fun "getClientRects" 0 { super::measure::rects(c)? }
         get "clientWidth" { super::measure::metric(c, "clientWidth")? }
@@ -933,6 +933,12 @@ impl Call<'_> {
             }
         })
     }
+}
+
+/// The one that a script can know: that of a closed tree is not told.
+fn open_slot(doc: &Document, n: NodeId) -> Option<NodeId> {
+    let open = doc.shadow(doc.parent(n)?)?.mode == ShadowMode::Open;
+    lb_css::assigned_slot(doc, n).filter(|_| open)
 }
 
 fn node_name(doc: &Document, n: NodeId) -> String {

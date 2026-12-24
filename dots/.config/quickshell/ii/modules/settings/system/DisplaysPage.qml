@@ -20,6 +20,7 @@ SettingPage {
     property var draft: []
     property string saved: ""
     property int at: 0
+    property bool autoHdr: false
     readonly property var screen: root.draft[root.at] ?? null
     readonly property bool changed: root.draft.length > 0 && root.saved !== JSON.stringify(root.values(root.draft))
     readonly property int onCount: root.draft.filter(d => d.on).length
@@ -29,6 +30,7 @@ SettingPage {
     }
     function load(result: var) {
         root.draft = result.displays;
+        root.autoHdr = result.autoHdr;
         root.saved = JSON.stringify(root.values(result.displays));
         root.at = Math.min(root.at, result.displays.length - 1);
     }
@@ -289,6 +291,19 @@ SettingPage {
             enabled: root.screen?.on ?? false
             checked: root.screen?.hdr ?? false
             onChanged: on => root.set({ hdr: on })
+        }
+        SettingSwitch {
+            // Of all the screens, and it does not wait for “Apply”.
+            visible: root.draft.some(d => d.hdrCapable)
+            icon: "hdr_auto"
+            title: Translation.tr("Change to HDR in full screen")
+            subtitle: Translation.tr("Only with games and videos made for it. Some HDMI screens go black for a moment or change their colors.")
+            checked: root.autoHdr
+            onChanged: on => {
+                root.autoHdr = on;
+                if (on) HyprlandConfig.set("render:cm_auto_hdr", 1);
+                else HyprlandConfig.reset("render:cm_auto_hdr");
+            }
         }
         SettingRow {
             visible: root.changed

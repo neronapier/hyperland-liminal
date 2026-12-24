@@ -113,15 +113,19 @@ const KINDS: &[(&str, &[&str], &[&str])] = &[
 ];
 
 /// A .desktop file.
-struct Entry {
-    id: String,
-    file: PathBuf,
+pub(super) struct Entry {
+    pub id: String,
+    pub file: PathBuf,
     keys: BTreeMap<String, String>,
 }
 
 impl Entry {
-    fn read(id: String, file: PathBuf) -> Option<Self> {
+    pub fn read(id: String, file: PathBuf) -> Option<Self> {
         let text = fs::read_to_string(&file).ok()?;
+        Self::parse(id, file, &text)
+    }
+
+    pub fn parse(id: String, file: PathBuf, text: &str) -> Option<Self> {
         let mut keys = BTreeMap::new();
         let mut inside = false;
         for l in text.lines().map(str::trim) {
@@ -134,7 +138,7 @@ impl Entry {
         (keys.get("Type").map(String::as_str) == Some("Application")).then_some(Self { id, file, keys })
     }
 
-    fn get(&self, k: &str) -> &str {
+    pub fn get(&self, k: &str) -> &str {
         self.keys.get(k).map(String::as_str).unwrap_or_default()
     }
 
@@ -175,7 +179,7 @@ impl Entry {
     }
 
     /// Program and arguments, without the places for files.
-    fn command(&self) -> Option<(String, Vec<String>)> {
+    pub fn command(&self) -> Option<(String, Vec<String>)> {
         // In the file, `\\` is a single backslash; after that, quotes follow the rules of `Exec`.
         let exec = self.get("Exec").replace("\\\\", "\\");
         let (mut words, mut word, mut quoted) = (vec![], None::<String>, false);
@@ -215,7 +219,7 @@ impl Entry {
 }
 
 /// Folders of programs, from the most important.
-fn folders() -> Vec<PathBuf> {
+pub(super) fn folders() -> Vec<PathBuf> {
     let dirs = env::var("XDG_DATA_DIRS").ok().filter(|d| !d.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     let mut all = vec![data()];
     all.extend(dirs.split(':').filter(|d| !d.is_empty()).map(PathBuf::from));
@@ -228,7 +232,7 @@ fn folders() -> Vec<PathBuf> {
     out
 }
 
-fn installed() -> Vec<Entry> {
+pub(super) fn installed() -> Vec<Entry> {
     fn walk(dir: &Path, prefix: &str, out: &mut BTreeMap<String, PathBuf>) {
         for e in fs::read_dir(dir).into_iter().flatten().flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
@@ -247,7 +251,7 @@ fn installed() -> Vec<Entry> {
     files.into_iter().filter_map(|(id, f)| Entry::read(id, f)).filter(|e| e.get("Hidden") != "true" && e.installed()).collect()
 }
 
-fn find(id: &str) -> Option<Entry> {
+pub(super) fn find(id: &str) -> Option<Entry> {
     installed().into_iter().find(|e| e.id == id)
 }
 
@@ -439,7 +443,7 @@ fn startup() -> Res<i32> {
 }
 
 /// Changes or removes a key of `[Desktop Entry]`.
-fn with_key(text: &str, key: &str, value: Option<&str>) -> String {
+pub(super) fn with_key(text: &str, key: &str, value: Option<&str>) -> String {
     let mut out = String::new();
     let mut inside = false;
     for l in text.lines() {
