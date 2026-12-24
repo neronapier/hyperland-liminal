@@ -8,6 +8,7 @@ use crate::{
     process::{FromPage, Process, zones},
     profile::Profile,
     service::{Service, own_page},
+    session::Session,
     texts::{T, t, with},
     theme::{Theme, Watcher},
     ui::Ui,
@@ -88,15 +89,15 @@ pub enum Effect {
 pub struct Entry {
     pub url: Url,
     pub title: String,
-    state: Option<String>,
-    scroll: (f32, f32),
+    pub(crate) state: Option<String>,
+    pub(crate) scroll: (f32, f32),
     /// Entries with the same one are the same document.
-    document: u64,
+    pub(crate) document: u64,
 }
 
 /// How a navigation changes the history of the tab.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum How {
+pub(crate) enum How {
     New,
     Replace,
     /// To an entry that already exists.
@@ -155,6 +156,8 @@ pub struct Tab {
     pub progress: f32,
     pub security: Option<Arc<Security>>,
     pub crashed: bool,
+    /// It was open the last time, and nobody has looked at it yet.
+    pub asleep: bool,
     pub zoom: f32,
     pub hover: String,
     pub dialog: Option<Dialog>,
@@ -229,7 +232,8 @@ pub struct App {
     post: Arc<dyn Fn(Event) + Send + Sync>,
     pub tabs: Vec<Tab>,
     pub active: usize,
-    closed: Vec<Vec<Entry>>,
+    pub(crate) closed: Vec<Vec<Entry>>,
+    pub(crate) session: Session,
     next: u64,
     pub downloads: Vec<Download>,
     downloads_folder: Option<PathBuf>,
@@ -248,6 +252,7 @@ impl App {
     pub fn new(s: Setup) -> Self {
         Self {
             service: s.service,
+            session: Session::new(s.profile.as_ref()),
             profile: Profile::load(s.profile),
             ui: Ui::new(&s.fonts),
             theme: s.theme,
@@ -300,7 +305,7 @@ impl App {
         std::mem::take(&mut self.effects)
     }
 
-    fn number(&mut self) -> u64 {
+    pub(crate) fn number(&mut self) -> u64 {
         self.next += 1;
         self.next
     }
@@ -332,6 +337,17 @@ impl App {
         i
     }
 
+    /// At the end, and without showing it.
+    pub(crate) fn sleeping_tab(&mut self, entries: Vec<Entry>, at: usize, zoom: f32) {
+        self.active = self.tabs.len();
+        let i = self.empty_tab(false);
+        let near = |z: &&f32| (**z - zoom).abs() < 0.01;
+        let t = &mut self.tabs[i];
+        t.title.clone_from(&entries[at].title);
+        t.zoom = ZOOMS.iter().find(near).copied().unwrap_or(1.0);
+        (t.entries, t.at, t.asleep) = (entries, at, true);
+    }
+
     fn empty_tab(&mut self, show: bool) -> usize {
         let id = self.number();
         let after = (self.active + 1).min(self.tabs.len());
@@ -350,6 +366,7 @@ impl App {
                 progress: 0.0,
                 security: None,
                 crashed: false,
+                asleep: false,
                 zoom: 1.0,
                 hover: String::new(),
                 dialog: None,
@@ -374,8 +391,10 @@ impl App {
         }
         self.leave_address();
         self.active = i;
+        self.wake(i);
         self.send_views();
         self.enter_tab();
+        self.changed();
         self.damage_page();
         self.tell_title();
     }
@@ -385,6 +404,7 @@ impl App {
             let t = self.tabs.remove(from);
             self.tabs.insert(to, t);
             self.active = to;
+            self.changed();
         }
     }
 
@@ -543,7 +563,7 @@ impl App {
         self.go(i, r, How::Entry(to), false);
     }
 
-    fn go(&mut self, i: usize, request: Request, how: How, guessed: bool) {
+    pub(crate) fn go(&mut self, i: usize, request: Request, how: How, guessed: bool) {
         let id = self.number();
         let Some(tab) = self.tabs.get_mut(i) else {
             return;
@@ -705,8 +725,8 @@ impl App {
         tab.drawn = false;
         if !failed {
             self.profile.visit(&url, "");
-            self.changed();
         }
+        self.changed();
         let mut response = response;
         response.head.url = url;
         // A process does not see two sites, not even one after the other.
@@ -926,6 +946,7 @@ impl App {
                 if let Some(e) = tab.entries.get_mut(at) {
                     e.scroll = (x, y);
                 }
+                self.changed();
             }
             ToShell::Entry {
                 url,
@@ -961,6 +982,7 @@ impl App {
                     tab.at = tab.entries.len() - 1;
                 }
                 self.address_changed();
+                self.changed();
             }
             ToShell::Navigate {
                 document,
@@ -1263,6 +1285,7 @@ impl App {
                 if yes {
                     self.profile.clear_history();
                     let _ = self.service.clear_data();
+                    self.forget_session();
                     self.changed();
                     self.refresh_own("historial");
                     self.refresh_own("nueva");
@@ -1491,14 +1514,16 @@ impl App {
 
     /// When it has to be called again, if nothing else happens.
     pub fn tick(&mut self) -> Option<Instant> {
-        if self.save_at.is_some_and(|t| t <= Instant::now()) {
+        let due = |t: Option<Instant>| t.is_some_and(|t| t <= Instant::now());
+        if due(self.save_at) || due(self.session.next()) {
             self.save();
         }
-        self.save_at
+        self.save_at.into_iter().chain(self.session.next()).min()
     }
 
     pub fn save(&mut self) {
         self.save_at = None;
+        self.save_session();
         for r in [self.profile.save(), self.service.save()] {
             if let Err(e) = r {
                 eprintln!("liminal-browser: {e}");

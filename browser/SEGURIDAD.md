@@ -49,6 +49,7 @@ Se parte de lo peor: la página es hostil, controla su servidor y puede llegar a
 - Una página puede gastar procesador, repetir avisos y llenar el historial de su pestaña.
 - `sandbox` en un marco quita origen, guiones y salir de la página; las opciones de ventanas, formularios y avisos se ignoran.
 - `--captura` abre la página sin encierro: solo para páginas propias.
+- Las pestañas abiertas se guardan en el perfil (`sesion.json`) con sus direcciones, títulos, posición y `history.state`, sin nombres ni claves de la dirección. Borrar los datos deja solo lo que se ve en cada una.
 - Lo guardado en el perfil no está cifrado. Lo protege la cuenta del usuario.
 
 ## Código `unsafe`

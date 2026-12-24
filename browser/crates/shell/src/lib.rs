@@ -18,6 +18,7 @@ pub mod process;
 pub mod profile;
 pub mod sandbox;
 pub mod service;
+pub mod session;
 pub mod store;
 pub mod texts;
 pub mod theme;
