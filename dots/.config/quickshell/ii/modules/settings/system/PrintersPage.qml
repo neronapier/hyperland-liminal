@@ -263,40 +263,79 @@ SettingPage {
         id: adding
         dialogWidth: 520
         title: Translation.tr("Add a printer")
-        description: adding.byHand ? Translation.tr("The address is in the menu of the printer, in the part about the network") : ""
+        description: adding.driver ? Translation.tr("This printer is old and needs a driver. There are free ones for thousands of models.")
+            : adding.byHand ? Translation.tr("The address is in the menu of the printer, in the part about the network") : ""
         property bool byHand: false
+        /** The one that can't print without a driver: `uri` and `name`. */
+        property var driver: null
+        readonly property var drivers: seeker.result?.found ?? []
+        readonly property var missing: seeker.result?.missing ?? []
+        /** What is written is no longer what was searched for. */
+        readonly property bool searched: seeker.result !== null && !seeker.busy && seeker.model === modelField.text.trim()
         function start() {
             adding.byHand = false;
+            adding.driver = null;
             adding.error = "";
             address.text = "";
             label.text = "";
             adding.open();
             finder.ask(["liminal", "system", "printers", "find"]);
         }
-        function add(uri, name) {
+        function add(uri, name, model, driver) {
             adding.error = "";
             adder.uri = uri;
-            adder.ask(["liminal", "system", "printers", "add", "--name", name, "--", uri]);
+            adder.asked = { uri: uri, name: name, model: model ?? "" };
+            adder.ask(["liminal", "system", "printers", "add", "--name", name, ...(driver ? ["--driver", driver] : []), "--", uri]);
         }
-        busy: adder.busy
-        showAccept: adding.byHand
-        acceptText: Translation.tr("Add")
-        acceptEnabled: address.text.trim() !== ""
-        onAccepted: adding.add(address.text.trim(), label.text.trim() || Translation.tr("Printer"))
+        function askDriver(printer) {
+            adding.error = "";
+            adding.driver = printer;
+            seeker.result = null;
+            modelField.text = printer.model;
+            if (printer.model !== "") adding.seek();
+            else modelField.focusInput();
+        }
+        function seek() {
+            adding.error = "";
+            seeker.model = modelField.text.trim();
+            seeker.ask(["liminal", "system", "printers", "driver", "--", seeker.model]);
+        }
+        busy: adder.busy || installer.busy
+        showAccept: adding.driver ? !adding.searched || (adding.drivers.length === 0 && adding.missing.length > 0) : adding.byHand
+        acceptText: !adding.driver ? Translation.tr("Add") : adding.searched ? Translation.tr("Install the drivers") : Translation.tr("Search for its driver")
+        acceptEnabled: adding.driver ? modelField.text.trim() !== "" && !seeker.busy : address.text.trim() !== ""
+        onAccepted: {
+            if (!adding.driver) adding.add(address.text.trim(), label.text.trim() || Translation.tr("Printer"));
+            else if (adding.searched) installer.install(adding.missing, false);
+            else adding.seek();
+        }
+        SystemCommand {
+            id: seeker
+            property string model
+            onFailed: error => adding.error = error
+        }
+        PackageJob {
+            id: installer
+            onDone: adding.seek()
+        }
         SystemCommand { id: finder }
         SystemCommand {
             id: adder
             property string uri
+            property var asked: null
             onDone: id => {
                 adding.close();
                 root.shown = `${id}`;
                 root.refresh();
             }
-            onFailed: error => adding.error = error
+            onFailed: error => {
+                if (error === "Driver") adding.askDriver(adder.asked);
+                else adding.error = error;
+            }
         }
 
         ColumnLayout {
-            visible: !adding.byHand
+            visible: !adding.byHand && !adding.driver
             Layout.fillWidth: true
             spacing: 2
             RowLayout {
@@ -333,12 +372,18 @@ SettingPage {
                     Layout.rightMargin: -12
                     icon: modelData.usb ? "usb" : "print"
                     title: modelData.name
-                    subtitle: modelData.driver ? Translation.tr("It needs the driver of its manufacturer") : [modelData.model === modelData.name ? "" : modelData.model, modelData.place].filter(t => t).join(" · ")
+                    subtitle: modelData.driver ? Translation.tr("It needs a driver") : [modelData.model === modelData.name ? "" : modelData.model, modelData.place].filter(t => t).join(" · ")
+                    SettingButton {
+                        visible: found.modelData.driver
+                        enabled: !adder.busy
+                        buttonText: Translation.tr("Search for its driver")
+                        onClicked: adding.askDriver({ uri: found.modelData.uri, name: found.modelData.name, model: found.modelData.name })
+                    }
                     SettingButton {
                         visible: !found.modelData.driver
                         enabled: !adder.busy && !found.modelData.added
                         buttonText: found.modelData.added ? Translation.tr("Added") : adder.busy && adder.uri === found.modelData.uri ? Translation.tr("Adding…") : Translation.tr("Add")
-                        onClicked: adding.add(found.modelData.uri, found.modelData.name)
+                        onClicked: adding.add(found.modelData.uri, found.modelData.name, found.modelData.model)
                     }
                 }
             }
@@ -362,7 +407,52 @@ SettingPage {
             }
         }
         ColumnLayout {
-            visible: adding.byHand
+            visible: adding.driver !== null
+            Layout.fillWidth: true
+            spacing: 12
+            SettingField {
+                id: modelField
+                label: Translation.tr("Brand and model, such as HP LaserJet 1020")
+                enabled: !adder.busy && !seeker.busy && !installer.busy
+                onAccepted: adding.submit()
+            }
+            StyledText {
+                Layout.fillWidth: true
+                visible: text.length > 0
+                wrapMode: Text.Wrap
+                color: Appearance.colors.colOnSurfaceVariant
+                text: seeker.busy ? Translation.tr("Searching among the drivers…")
+                    : !adding.searched || installer.busy ? ""
+                    : adding.drivers.length > 0 ? Translation.tr("If one does not print well, remove the printer and try another.")
+                    : adding.missing.length > 0 ? Translation.tr("The drivers have to be installed first, and then yours is searched for among them.")
+                    : Translation.tr("There is no free driver for this model. Check that the name is the one on the printer, without the letters at the end, or look for it on the website of its manufacturer.")
+            }
+            Repeater {
+                model: adding.searched ? adding.drivers : []
+                SettingRow {
+                    id: option
+                    required property var modelData
+                    required property int index
+                    Layout.leftMargin: -12
+                    Layout.rightMargin: -12
+                    icon: "print"
+                    title: modelData.name
+                    subtitle: index === 0 && adding.drivers.length > 1 ? Translation.tr("Recommended") : ""
+                    SettingButton {
+                        primary: option.index === 0
+                        enabled: !adder.busy
+                        buttonText: Translation.tr("Add")
+                        onClicked: adding.add(adding.driver.uri, adding.driver.name, modelField.text.trim(), option.modelData.id)
+                    }
+                }
+            }
+            PackageProgress {
+                Layout.leftMargin: -46
+                job: installer
+            }
+        }
+        ColumnLayout {
+            visible: adding.byHand && !adding.driver
             Layout.fillWidth: true
             spacing: 12
             SettingField {

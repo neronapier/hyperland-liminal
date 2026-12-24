@@ -315,7 +315,12 @@ Singleton {
                 runInTerminal: entry.runInTerminal,
                 genericName: entry.genericName,
                 keywords: entry.keywords,
-                actions: entry.actions.map(action => {
+                actions: (NvidiaCard.available && !NvidiaCard.always(entry.id) ? [resultComp.createObject(null, {
+                    name: Translation.tr("Open with the NVIDIA card"),
+                    iconName: "memory",
+                    iconType: LauncherSearchResult.IconType.Material,
+                    execute: () => NvidiaCard.open(entry.id)
+                })] : []).concat(entry.actions.map(action => {
                     return resultComp.createObject(null, {
                         name: action.name,
                         iconName: action.icon,
@@ -327,7 +332,7 @@ Singleton {
                                 UserOrder.run(Config.options.apps.terminal, ["-e", ...action.command]);
                         }
                     });
-                })
+                }))
             });
         });
         const commandResultObject = resultComp.createObject(null, {
