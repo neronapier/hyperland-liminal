@@ -166,3 +166,19 @@ fn a_server_that_is_not_found_does_not_block() {
     assert!(start.elapsed() < std::time::Duration::from_secs(15));
     w.photo("sin-servidor");
 }
+
+/// What pages make by themselves to be saved: "export", "download as".
+#[test]
+fn what_a_page_makes_can_be_saved() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/paginas");
+    let at = servir::serve(folder.canonicalize().unwrap(), 0);
+    let mut w = Window::new("blob", true, (1000.0, 700.0));
+    let url = format!("http://{at}/portapapeles.html").parse();
+    w.app.new_tab(Some(url.unwrap()), true);
+    w.loaded();
+    w.press(500.0, 400.0, 0);
+    let file = w.folder.join("descargas/datos.txt");
+    w.until("el archivo", |_| {
+        std::fs::read(&file).is_ok_and(|b| b == b"hola")
+    });
+}

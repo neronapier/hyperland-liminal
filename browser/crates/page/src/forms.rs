@@ -703,18 +703,17 @@ impl Run<'_> {
         match e {
             Edit::SelectAll => self.w.state.borrow_mut().select_all(),
             Edit::Copy | Edit::Cut => {
-                let text = self.w.state.borrow_mut().selected_text();
                 let name = if e == Edit::Copy { "copy" } else { "cut" };
-                let target = {
-                    let s = self.w.state.borrow();
-                    s.style_state.focus.or_else(|| s.body())
+                let copied = match &mut self.cx {
+                    Some(cx) => crate::web::event::copying(&self.w, cx, name),
+                    None => {
+                        let text = self.w.state.borrow_mut().selected_text();
+                        (!text.is_empty()).then_some((text, false))
+                    }
                 };
-                let go = target.is_none_or(|t| self.fire(Target::Node(t), Event::cancelable(name)));
-                if text.is_empty() || !go {
-                    return;
-                }
+                let Some((text, own)) = copied else { return };
                 self.w.state.borrow().host.send(ToShell::Clipboard { text });
-                if e == Edit::Cut {
+                if e == Edit::Cut && !own {
                     self.delete(true, false);
                 }
             }

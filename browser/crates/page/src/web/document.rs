@@ -412,7 +412,7 @@ pub fn classes(t: &mut Table) {
         fun "elementsFromPoint" 2 { super::measure::from_point(c)? }
         fun "execCommand" 1 {
             let copy = matches!(c.str(0)?.as_str(), "copy" | "cut");
-            if copy && c.w.user_active() { super::window::copy_selection(c); true } else { false }
+            copy && c.w.user_active() && super::window::copy_selection(c)
         }
         fun "queryCommandSupported" 1 { c.str(0)? == "copy" }
         fun "exitFullscreen" 0 { super::window::refused(c, "TypeError", "The document is not in fullscreen")? }

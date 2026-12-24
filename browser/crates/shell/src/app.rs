@@ -1243,10 +1243,14 @@ impl App {
         if !matches!(url.scheme(), "http" | "https" | "data") {
             return;
         }
+        // On behalf of a page, one of `data:` would not be let through, so that it cannot be shown in a tab. This one
+        // is only saved, and has nobody to say who asks for it.
+        let own = url.scheme() == "data";
         let mut r = Request::navigate(url);
         r.client = self
             .tabs
             .get(i)
+            .filter(|_| !own)
             .and_then(|t| t.process.as_ref()?.desk.client().cloned())
             .map(Arc::new);
         let (fetcher, post) = (self.service.fetcher.clone(), self.post.clone());

@@ -88,10 +88,13 @@ pub fn decoded(c: &mut Call) -> JsResult<Object> {
     Ok(p)
 }
 
-pub fn copy_selection(c: &mut Call) {
-    let mut s = c.s();
-    let text = s.selected_text();
-    s.host.send(ToShell::Clipboard { text });
+pub fn copy_selection(c: &mut Call) -> bool {
+    let w = c.w.clone();
+    let Some((text, _)) = super::event::copying(&w, c.cx, "copy") else {
+        return false;
+    };
+    w.state.borrow().host.send(ToShell::Clipboard { text });
+    true
 }
 
 impl Call<'_> {

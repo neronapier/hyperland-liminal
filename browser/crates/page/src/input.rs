@@ -1,7 +1,7 @@
 //! Mouse, keyboard, focus, selection, scrolling and searching: what the browser does with what the person does.
 use crate::{
     bars,
-    events::{Detail, Event, Mouse, Target},
+    events::{Clip, Detail, Event, Mouse, Target},
     forms::{self, input_type, is_disabled, is_editable, is_text_field, snap, step},
     protocol::{Cursor, Edit, Input, Mods, ToShell},
     state::{Glide, State, attribute, has_attribute, tag},
@@ -600,9 +600,13 @@ impl Run<'_> {
             }
             Input::Text { text } => {
                 let target = self.w.state.borrow().style_state.focus;
-                if let Some(t) = target
-                    && self.fire(Target::Node(t), Event::cancelable("paste"))
-                {
+                let Some(t) = target else { return };
+                let clip = Clip::new(vec![("text/plain".into(), text.clone())].into());
+                let e = Event::cancelable("paste").with(Detail::Clipboard(clip.clone()));
+                let go = self.fire(Target::Node(t), e);
+                // It is given for this moment, not for a page to keep on looking.
+                clip.borrow_mut().clear();
+                if go {
                     self.insert_text(&text, "insertFromPaste");
                 }
             }
