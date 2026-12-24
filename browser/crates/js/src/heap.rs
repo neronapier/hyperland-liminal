@@ -66,78 +66,172 @@ pub trait Cell {
     }
 }
 
+/// The cells of a kind, in blocks of 64: one that has nothing left goes back to the system.
 pub struct Arena<I, T> {
-    cells: Vec<T>,
-    free: Vec<u32>,
-    marks: Vec<bool>,
+    blocks: Vec<Option<Box<[T; BLOCK]>>>,
+    /// A bit for each cell of the block. Those of the block where cells are being taken from are all set.
+    used: Vec<u64>,
+    marks: Vec<u64>,
+    /// Where cells are being taken from, and which are left there.
+    now: usize,
+    left: u64,
+    /// There is no block after `now` with something and room.
+    only_empty: bool,
+    live: usize,
     id: PhantomData<I>,
 }
+const BLOCK: usize = 64;
 impl<I: Id, T: Cell> Arena<I, T> {
+    fn new() -> Self {
+        let mut a = Arena {
+            blocks: vec![],
+            used: vec![],
+            marks: vec![],
+            now: 0,
+            left: 0,
+            only_empty: true,
+            live: 0,
+            id: PhantomData,
+        };
+        // Nothing has the number 0.
+        a.alloc(T::vacant());
+        a
+    }
     /// Those in use.
     pub fn all(&self) -> impl Iterator<Item = &T> {
-        self.cells.iter().filter(|c| !c.is_vacant())
+        let blocks = self.blocks.iter().flatten();
+        blocks.flat_map(|b| b.iter()).filter(|c| !c.is_vacant())
     }
-    /// The places without anything, and the bytes that they take with the marks and the list of the free ones.
+    /// The places without anything, and the bytes that they take.
     pub fn spare(&self) -> (usize, usize) {
-        let n = self.cells.capacity() - self.live();
-        let lists = self.free.capacity() * 4 + self.marks.capacity();
-        (n, n * std::mem::size_of::<T>() + lists)
-    }
-    fn new() -> Self {
-        Arena {
-            cells: vec![T::vacant()],
-            free: vec![],
-            marks: vec![],
-            id: PhantomData,
-        }
+        let n = self.blocks.iter().flatten().count() * BLOCK - self.live;
+        (n, n * size_of::<T>())
     }
     #[inline]
     pub fn alloc(&mut self, cell: T) -> I {
-        if let Some(i) = self.free.pop() {
-            self.cells[i as usize] = cell;
-            return I::new(i);
+        if self.left == 0 {
+            self.next_block();
         }
-        self.cells.push(cell);
-        I::new(self.cells.len() as u32 - 1)
+        let at = self.left.trailing_zeros() as usize;
+        self.left &= self.left - 1;
+        self.live += 1;
+        if let Some(b) = &mut self.blocks[self.now] {
+            b[at % BLOCK] = cell;
+        }
+        I::new((self.now * BLOCK + at) as u32)
+    }
+    #[cold]
+    #[inline(never)]
+    fn next_block(&mut self) {
+        let from = self.now;
+        // First the holes of those that will be there anyway.
+        let holes = |u: u64| u != 0 && u != u64::MAX;
+        let mut to = None;
+        if !self.only_empty {
+            to = (from..self.used.len()).find(|&i| holes(self.used[i]));
+            if to.is_none() {
+                self.only_empty = true;
+                self.now = 0;
+            }
+        }
+        let to = to
+            .or_else(|| (self.now..self.used.len()).find(|&i| self.used[i] == 0))
+            .unwrap_or(self.used.len());
+        if to == self.used.len() {
+            self.used.push(0);
+            self.blocks.push(None);
+        }
+        if self.blocks[to].is_none() {
+            let b: Box<[T]> = (0..BLOCK).map(|_| T::vacant()).collect();
+            self.blocks[to] = b.try_into().ok();
+        }
+        self.left = !std::mem::replace(&mut self.used[to], u64::MAX);
+        self.now = to;
     }
     pub fn live(&self) -> usize {
-        self.cells.len() - self.free.len()
+        self.live
     }
     #[inline]
     pub fn mark(&mut self, id: I) -> bool {
-        !std::mem::replace(&mut self.marks[id.at()], true)
+        let (w, bit) = (&mut self.marks[id.at() / BLOCK], 1 << (id.at() % BLOCK));
+        let new = *w & bit == 0;
+        *w |= bit;
+        new
     }
+    #[inline]
     pub fn is_marked(&self, id: I) -> bool {
-        self.marks[id.at()]
+        let w = self.marks.get(id.at() / BLOCK);
+        w.is_some_and(|w| w >> (id.at() % BLOCK) & 1 != 0)
     }
     fn begin(&mut self) {
+        if let Some(u) = self.used.get_mut(self.now) {
+            *u &= !self.left;
+        }
+        self.left = 0;
         self.marks.clear();
-        self.marks.resize(self.cells.len(), false);
+        self.marks.resize(self.used.len(), 0);
+        self.marks[0] = 1;
     }
-    fn sweep(&mut self) -> usize {
-        let mut bytes = 0;
-        for i in 1..self.cells.len() {
-            if self.marks[i] {
-                bytes += std::mem::size_of::<T>() + self.cells[i].extra();
-            } else if !self.cells[i].is_vacant() {
-                self.cells[i] = T::vacant();
-                self.free.push(i as u32);
+    /// Every cell that is marked.
+    fn marked(&mut self, mut f: impl FnMut(&mut T)) {
+        for (b, &m) in self.blocks.iter_mut().zip(&self.marks) {
+            let Some(b) = b else { continue };
+            let mut m = m;
+            while m != 0 {
+                f(&mut b[m.trailing_zeros() as usize % BLOCK]);
+                m &= m - 1;
             }
         }
+    }
+    fn sweep(&mut self) -> usize {
+        self.live = 0;
+        for ((b, u), &m) in self.blocks.iter_mut().zip(&mut self.used).zip(&self.marks) {
+            let mut dead = *u & !m;
+            *u = m;
+            self.live += m.count_ones() as usize;
+            if m == 0 {
+                *b = None;
+                continue;
+            }
+            let Some(b) = b else { continue };
+            while dead != 0 {
+                b[dead.trailing_zeros() as usize % BLOCK] = T::vacant();
+                dead &= dead - 1;
+            }
+        }
+        while self.used.last() == Some(&0) {
+            self.used.pop();
+            self.blocks.pop();
+        }
+        self.now = 0;
+        self.only_empty = false;
+        let mut bytes = self.live * size_of::<T>();
+        self.marked(|c| bytes += c.extra());
         bytes
     }
+}
+#[cold]
+#[inline(never)]
+fn no_block() -> ! {
+    unreachable!("a cell that has been collected")
 }
 impl<I: Id, T> Index<I> for Arena<I, T> {
     type Output = T;
     #[inline(always)]
     fn index(&self, i: I) -> &T {
-        &self.cells[i.at()]
+        match &self.blocks[i.at() / BLOCK] {
+            Some(b) => &b[i.at() % BLOCK],
+            None => no_block(),
+        }
     }
 }
 impl<I: Id, T> IndexMut<I> for Arena<I, T> {
     #[inline(always)]
     fn index_mut(&mut self, i: I) -> &mut T {
-        &mut self.cells[i.at()]
+        match &mut self.blocks[i.at() / BLOCK] {
+            Some(b) => &mut b[i.at() % BLOCK],
+            None => no_block(),
+        }
     }
 }
 
@@ -611,7 +705,7 @@ impl Heap {
     pub fn intern_text(&mut self, t: Text) -> Str {
         if let Text::L(s) = &t
             && s.len() == 1
-            && self.strs.cells.len() > atom::TEXTS.len() + 256
+            && self.strs.live() > atom::TEXTS.len() + 256
         {
             return Heap::char_str(s[0]);
         }
@@ -896,27 +990,22 @@ impl Heap {
         let (objs, shapes) = (&self.objs, &self.shapes);
         self.roots
             .retain(|p, s| shapes.is_marked(*s) && marked(objs, *p));
-        for i in 1..self.shapes.cells.len() {
-            if !self.shapes.marks[i] {
-                continue;
-            }
-            let mut t = std::mem::replace(&mut self.shapes.cells[i].transitions, Transitions::None);
-            match &mut t {
-                Transitions::One(_, _, s) if !self.shapes.is_marked(*s) => t = Transitions::None,
-                Transitions::Many(m) => m.retain(|_, s| self.shapes.is_marked(*s)),
-                _ => {}
-            }
-            self.shapes.cells[i].transitions = t;
-        }
-        let strs = &self.strs.marks;
-        let dead: Vec<bool> = self
-            .atoms
-            .iter()
-            .map(|a| a.is_some_and(|s| !strs[s.index()]))
-            .collect();
-        if dead.contains(&true) {
+        let mut shapes = std::mem::replace(&mut self.shapes, Arena::new());
+        let marks = shapes.marks.clone();
+        let marked = |s: ShapeId| marks[s.at() / BLOCK] >> (s.at() % BLOCK) & 1 != 0;
+        shapes.marked(|s| match &mut s.transitions {
+            Transitions::One(_, _, to) if !marked(*to) => s.transitions = Transitions::None,
+            Transitions::Many(m) => m.retain(|_, to| marked(*to)),
+            _ => {}
+        });
+        self.shapes = shapes;
+        let strs = &self.strs;
+        let dead = |a: &Option<Str>| a.is_some_and(|s| !strs.is_marked(s));
+        if self.atoms.iter().any(dead) {
             let marks = std::mem::take(&mut self.strs.marks);
-            self.rebuild_atoms(self.atoms.len(), |s| marks[s.index()]);
+            self.rebuild_atoms(self.atoms.len(), |s| {
+                marks[s.index() / BLOCK] >> (s.index() % BLOCK) & 1 != 0
+            });
             self.strs.marks = marks;
         }
         let bytes = self.objs.sweep()
@@ -934,6 +1023,7 @@ impl Heap {
         self.collections += 1;
     }
     pub fn shape_alive(&self, s: ShapeId) -> bool {
-        self.shapes[s].live
+        // Said after a collection, when some of them are not even there.
+        self.shapes.is_marked(s)
     }
 }
