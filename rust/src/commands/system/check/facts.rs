@@ -162,7 +162,7 @@ pub fn kernel(since: Option<u64>) -> Value {
 /// The last thing the kernel said before the computer was turned off without having come back.
 pub fn last_words() -> Vec<String> {
     let text = journal(&["-b", "-1", "-n", "12"]);
-    text.lines().map(|l| short(l)).collect()
+    text.lines().map(short).collect()
 }
 
 fn short(l: &str) -> String {

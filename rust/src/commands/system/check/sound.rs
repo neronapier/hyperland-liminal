@@ -64,7 +64,7 @@ mod tests {
     #[test]
     fn each_side_in_its_turn() {
         let wav = notes();
-        let samples: Vec<i16> = wav[44..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+        let samples: Vec<i16> = wav[44..].as_chunks().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
         let loud = |half: &[i16], side: usize| half.iter().skip(side).step_by(2).map(|s| s.unsigned_abs()).max().unwrap() > 5000;
         let (first, second) = samples.split_at(samples.len() / 2);
         assert_eq!([loud(first, 0), loud(first, 1), loud(second, 0), loud(second, 1)], [true, false, false, true]);
