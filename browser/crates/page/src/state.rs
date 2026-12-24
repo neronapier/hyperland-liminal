@@ -621,7 +621,9 @@ impl State {
         (self.sheet_files.iter())
             .filter(|(_, s)| s.is_loading())
             // Nothing waits for one that is only being brought forward.
-            .any(|(k, _)| !self.preloads.values().any(|p| p == k) || !self.links_to_sheet(k).is_empty())
+            .any(|(k, _)| {
+                !self.preloads.values().any(|p| p == k) || !self.links_to_sheet(k).is_empty()
+            })
     }
 
     pub fn is_loading(&self) -> bool {
@@ -933,34 +935,15 @@ impl State {
     pub fn sync_image(&mut self, n: NodeId) {
         let env = self.engine.environment();
         let get = |x: NodeId, a: &str| attribute(&self.doc, x, a);
-        let mut chosen = None;
-        if let Some(p) = self
-            .doc
-            .parent(n)
-            .filter(|p| tag(&self.doc, *p) == "picture")
-        {
-            for s in self.doc.children(p).take_while(|c| *c != n) {
-                if tag(&self.doc, s) != "source" {
-                    continue;
-                }
-                let kind = get(s, "type").unwrap_or("image/png");
-                let known = ["png", "jpeg", "gif", "webp", "svg+xml", "bmp", "x-icon"]
-                    .iter()
-                    .any(|k| kind.strip_prefix("image/") == Some(k));
-                let media = get(s, "media").is_none_or(|m| MediaList::parse(m).matches(env));
-                if known && media {
-                    chosen = images::choose(
-                        get(s, "srcset").unwrap_or_default(),
-                        get(s, "sizes"),
-                        None,
-                        env,
-                    );
-                }
-                if chosen.is_some() {
-                    break;
-                }
-            }
-        }
+        let source = lb_css::picture_source(&self.doc, n, env);
+        let chosen = source.and_then(|s| {
+            images::choose(
+                get(s, "srcset").unwrap_or_default(),
+                get(s, "sizes"),
+                None,
+                env,
+            )
+        });
         let chosen = chosen.or_else(|| {
             images::choose(
                 get(n, "srcset").unwrap_or_default(),

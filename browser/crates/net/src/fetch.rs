@@ -42,7 +42,10 @@ const MAX_LOADING: usize = 768 << 20;
 /// Only the browser: neither the system, nor the computer, nor its owner. Without `compatible`, that is how the robots
 /// of search engines introduce themselves: some sites give them a page without programs. With `Gecko`, because others
 /// (all the forums made with Discourse) take for a robot whoever does not name a known engine.
-pub const USER_AGENT: &str = concat!("Mozilla/5.0 (like Gecko) LiminalBrowser/", env!("CARGO_PKG_VERSION"));
+pub const USER_AGENT: &str = concat!(
+    "Mozilla/5.0 (like Gecko) LiminalBrowser/",
+    env!("CARGO_PKG_VERSION")
+);
 
 #[derive(Default)]
 pub struct Config {

@@ -1693,7 +1693,7 @@ impl<'a> Updater<'a> {
                     Declarations::parse_with(t, quirks)
                 })
             });
-        let hints = hints::text(self.document, work.id, e);
+        let hints = hints::text(self.document, work.id, e, self.shared.environment);
         let hints = if hints.is_empty() {
             None
         } else {
