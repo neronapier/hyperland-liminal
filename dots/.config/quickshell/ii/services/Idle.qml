@@ -10,8 +10,9 @@ import Quickshell.Wayland
 Singleton {
     id: root
 
-    property alias inhibit: idleInhibitor.enabled
-    inhibit: false
+    property bool inhibit: false
+
+    function load() {} // At the start: the one of before a restart of the interface goes on
 
     Connections {
         target: Persistent
@@ -33,11 +34,11 @@ Singleton {
         Persistent.states.idle.inhibit = root.inhibit;
     }
 
-    IdleInhibitor {
-        id: idleInhibitor
-        window: PanelWindow {
-            // Inhibitor requires a "visible" surface
-            // Actually not lol
+    // It hangs from a window, and each window has its own graphics: only while it is on.
+    LazyLoader {
+        active: root.inhibit
+        PanelWindow {
+            id: anchor
             implicitWidth: 0
             implicitHeight: 0
             color: "transparent"
@@ -49,6 +50,10 @@ Singleton {
             // Make it not interactable
             mask: Region {
                 item: null
+            }
+            IdleInhibitor {
+                window: anchor
+                enabled: true
             }
         }
     }

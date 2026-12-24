@@ -19,112 +19,129 @@ Scope {
         [RoundCorner.CornerEnum.BottomRight]: () => GlobalStates.sidebarRightOpen = !GlobalStates.sidebarRightOpen
     })
 
-    component CornerPanelWindow: PanelWindow {
-        id: cornerPanelWindow
-        property var brightnessMonitor: Brightness.getMonitorForScreen(screen)
+    // Both of an edge in one window: each window has its own graphics, which weigh more than the strip between them.
+    component EdgePanelWindow: PanelWindow {
+        id: edgePanelWindow
+        required property bool bottom
         property bool fullscreen
         readonly property bool rounded: Config.options.appearance.fakeScreenRounding === 1 || (Config.options.appearance.fakeScreenRounding === 2 && !fullscreen)
-        readonly property bool opensSidebar: Config.options.sidebar.cornerOpen.enable && !fullscreen && Config.options.sidebar.cornerOpen.bottom === cornerWidget.isBottom
+        readonly property bool opensSidebar: Config.options.sidebar.cornerOpen.enable && !fullscreen && Config.options.sidebar.cornerOpen.bottom === bottom
+        readonly property int hiddenPixel: Config.options.interactions.deadPixelWorkaround.enable ? 1 : 0
         visible: rounded || opensSidebar
-        property var corner
 
         exclusionMode: ExclusionMode.Ignore
         mask: Region {
-            item: sidebarCornerOpenInteractionLoader.active ? sidebarCornerOpenInteractionLoader : null
+            Region { item: leftCorner.touchable }
+            Region { item: rightCorner.touchable }
         }
         WlrLayershell.namespace: "quickshell:screenCorners"
         WlrLayershell.layer: WlrLayer.Overlay
         color: "transparent"
 
         anchors {
-            top: cornerWidget.isTopLeft || cornerWidget.isTopRight
-            left: cornerWidget.isBottomLeft || cornerWidget.isTopLeft
-            bottom: cornerWidget.isBottomLeft || cornerWidget.isBottomRight
-            right: cornerWidget.isTopRight || cornerWidget.isBottomRight
+            top: !bottom
+            bottom: bottom
+            left: true
+            right: true
         }
         margins {
-            right: (Config.options.interactions.deadPixelWorkaround.enable && cornerPanelWindow.anchors.right) * -1
-            bottom: (Config.options.interactions.deadPixelWorkaround.enable && cornerPanelWindow.anchors.bottom) * -1
+            right: -hiddenPixel
+            bottom: bottom ? -hiddenPixel : 0
         }
+        implicitHeight: Math.max(leftCorner.implicitHeight, rightCorner.implicitHeight)
 
-        implicitWidth: cornerWidget.implicitWidth
-        implicitHeight: cornerWidget.implicitHeight
+        SidebarCorner {
+            id: leftCorner
+            panel: edgePanelWindow
+            anchors.left: parent.left
+            corner: edgePanelWindow.bottom ? RoundCorner.CornerEnum.BottomLeft : RoundCorner.CornerEnum.TopLeft
+        }
+        SidebarCorner {
+            id: rightCorner
+            panel: edgePanelWindow
+            anchors.right: parent.right
+            corner: edgePanelWindow.bottom ? RoundCorner.CornerEnum.BottomRight : RoundCorner.CornerEnum.TopRight
+            rightVisualMargin: edgePanelWindow.hiddenPixel
+        }
+    }
 
-        RoundCorner {
-            id: cornerWidget
-            anchors.fill: parent
-            corner: cornerPanelWindow.corner
-            color: cornerPanelWindow.rounded ? "#000000" : "transparent"
-            rightVisualMargin: (Config.options.interactions.deadPixelWorkaround.enable && cornerPanelWindow.anchors.right) * 1
-            bottomVisualMargin: (Config.options.interactions.deadPixelWorkaround.enable && cornerPanelWindow.anchors.bottom) * 1
+    component SidebarCorner: RoundCorner {
+        id: cornerWidget
+        required property var panel
+        readonly property Item touchable: sidebarCornerOpenInteractionLoader.active ? sidebarCornerOpenInteractionLoader : null
+        anchors {
+            top: parent.top
+            bottom: parent.bottom
+        }
+        color: panel.rounded ? "#000000" : "transparent"
+        bottomVisualMargin: isBottom ? panel.hiddenPixel : 0
 
-            implicitSize: Appearance.rounding.screenRounding
-            implicitHeight: Math.max(implicitSize, sidebarCornerOpenInteractionLoader.implicitHeight)
-            implicitWidth: Math.max(implicitSize, sidebarCornerOpenInteractionLoader.implicitWidth)
+        implicitSize: Appearance.rounding.screenRounding
+        implicitHeight: Math.max(implicitSize, sidebarCornerOpenInteractionLoader.implicitHeight)
+        implicitWidth: Math.max(implicitSize, sidebarCornerOpenInteractionLoader.implicitWidth)
 
-            Loader {
-                id: sidebarCornerOpenInteractionLoader
-                active: cornerPanelWindow.opensSidebar
-                anchors {
-                    top: (cornerWidget.isTopLeft || cornerWidget.isTopRight) ? parent.top : undefined
-                    bottom: (cornerWidget.isBottomLeft || cornerWidget.isBottomRight) ? parent.bottom : undefined
-                    left: (cornerWidget.isLeft) ? parent.left : undefined
-                    right: (cornerWidget.isTopRight || cornerWidget.isBottomRight) ? parent.right : undefined
+        Loader {
+            id: sidebarCornerOpenInteractionLoader
+            active: cornerWidget.panel.opensSidebar
+            anchors {
+                top: (cornerWidget.isTopLeft || cornerWidget.isTopRight) ? parent.top : undefined
+                bottom: (cornerWidget.isBottomLeft || cornerWidget.isBottomRight) ? parent.bottom : undefined
+                left: (cornerWidget.isLeft) ? parent.left : undefined
+                right: (cornerWidget.isTopRight || cornerWidget.isBottomRight) ? parent.right : undefined
+            }
+
+            sourceComponent: FocusedScrollMouseArea {
+                id: mouseArea
+                implicitWidth: Config.options.sidebar.cornerOpen.cornerRegionWidth
+                implicitHeight: Config.options.sidebar.cornerOpen.cornerRegionHeight
+                hoverEnabled: true
+                onPositionChanged: {
+                    if (Config.options.sidebar.cornerOpen.clickless || !Config.options.sidebar.cornerOpen.clicklessCornerEnd) return;
+                    const verticalOffset = Config.options.sidebar.cornerOpen.clicklessCornerVerticalOffset;
+                    const correctX = (cornerWidget.isRight && mouseArea.mouseX >= mouseArea.width - 2) || (cornerWidget.isLeft && mouseArea.mouseX <= 2);
+                    const correctY = (cornerWidget.isTop && mouseArea.mouseY > verticalOffset || cornerWidget.isBottom && mouseArea.mouseY < mouseArea.height - verticalOffset);
+                    if (correctX && correctY)
+                        screenCorners.actionForCorner[cornerWidget.corner]();
+                }
+                onEntered: {
+                    if (Config.options.sidebar.cornerOpen.clickless)
+                        screenCorners.actionForCorner[cornerWidget.corner]();
+                }
+                onPressed: {
+                    screenCorners.actionForCorner[cornerWidget.corner]();
+                }
+                onScrollDown: {
+                    if (!Config.options.sidebar.cornerOpen.valueScroll)
+                        return;
+                    if (cornerWidget.isLeft)
+                        Brightness.decreaseBrightness()
+                    else {
+                        Audio.decrementVolume();
+                    }
+                }
+                onScrollUp: {
+                    if (!Config.options.sidebar.cornerOpen.valueScroll)
+                        return;
+                    if (cornerWidget.isLeft)
+                        Brightness.increaseBrightness()
+                    else {
+                        Audio.incrementVolume();
+                    }
+                }
+                onMovedAway: {
+                    if (!Config.options.sidebar.cornerOpen.valueScroll)
+                        return;
+                    if (cornerWidget.isLeft)
+                        GlobalStates.osdBrightnessOpen = false;
+                    else
+                        GlobalStates.osdVolumeOpen = false;
                 }
 
-                sourceComponent: FocusedScrollMouseArea {
-                    id: mouseArea
-                    implicitWidth: Config.options.sidebar.cornerOpen.cornerRegionWidth
-                    implicitHeight: Config.options.sidebar.cornerOpen.cornerRegionHeight
-                    hoverEnabled: true
-                    onPositionChanged: {
-                        if (Config.options.sidebar.cornerOpen.clickless || !Config.options.sidebar.cornerOpen.clicklessCornerEnd) return;
-                        const verticalOffset = Config.options.sidebar.cornerOpen.clicklessCornerVerticalOffset;
-                        const correctX = (cornerWidget.isRight && mouseArea.mouseX >= mouseArea.width - 2) || (cornerWidget.isLeft && mouseArea.mouseX <= 2);
-                        const correctY = (cornerWidget.isTop && mouseArea.mouseY > verticalOffset || cornerWidget.isBottom && mouseArea.mouseY < mouseArea.height - verticalOffset);
-                        if (correctX && correctY)
-                            screenCorners.actionForCorner[cornerPanelWindow.corner]();
-                    }
-                    onEntered: {
-                        if (Config.options.sidebar.cornerOpen.clickless)
-                            screenCorners.actionForCorner[cornerPanelWindow.corner]();
-                    }
-                    onPressed: {
-                        screenCorners.actionForCorner[cornerPanelWindow.corner]();
-                    }
-                    onScrollDown: {
-                        if (!Config.options.sidebar.cornerOpen.valueScroll)
-                            return;
-                        if (cornerWidget.isLeft)
-                            Brightness.decreaseBrightness()
-                        else {
-                            Audio.decrementVolume();
-                        }
-                    }
-                    onScrollUp: {
-                        if (!Config.options.sidebar.cornerOpen.valueScroll)
-                            return;
-                        if (cornerWidget.isLeft)
-                            Brightness.increaseBrightness()
-                        else {
-                            Audio.incrementVolume();
-                        }
-                    }
-                    onMovedAway: {
-                        if (!Config.options.sidebar.cornerOpen.valueScroll)
-                            return;
-                        if (cornerWidget.isLeft)
-                            GlobalStates.osdBrightnessOpen = false;
-                        else
-                            GlobalStates.osdVolumeOpen = false;
-                    }
-
-                    Loader {
-                        active: Config.options.sidebar.cornerOpen.visualize
-                        anchors.fill: parent
-                        sourceComponent: Rectangle {
-                            color: Appearance.colors.colPrimary
-                        }
+                Loader {
+                    active: Config.options.sidebar.cornerOpen.visualize
+                    anchors.fill: parent
+                    sourceComponent: Rectangle {
+                        color: Appearance.colors.colPrimary
                     }
                 }
             }
@@ -144,24 +161,14 @@ Scope {
             property var activeWorkspaceWithFullscreen: workspacesForMonitor.filter(workspace => ((workspace.toplevels.values.filter(window => window.wayland?.fullscreen)[0] != undefined) && workspace.active))[0]
             property bool fullscreen: activeWorkspaceWithFullscreen != undefined
 
-            CornerPanelWindow {
+            EdgePanelWindow {
                 screen: modelData
-                corner: RoundCorner.CornerEnum.TopLeft
+                bottom: false
                 fullscreen: monitorScope.fullscreen
             }
-            CornerPanelWindow {
+            EdgePanelWindow {
                 screen: modelData
-                corner: RoundCorner.CornerEnum.TopRight
-                fullscreen: monitorScope.fullscreen
-            }
-            CornerPanelWindow {
-                screen: modelData
-                corner: RoundCorner.CornerEnum.BottomLeft
-                fullscreen: monitorScope.fullscreen
-            }
-            CornerPanelWindow {
-                screen: modelData
-                corner: RoundCorner.CornerEnum.BottomRight
+                bottom: true
                 fullscreen: monitorScope.fullscreen
             }
         }
