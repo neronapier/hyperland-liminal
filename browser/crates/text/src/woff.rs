@@ -3,6 +3,8 @@ use std::io::Read;
 
 /// Nobody publishes a page with a font larger than this, and a bomb would.
 const MOST: usize = 64 << 20;
+/// The largest ones do not get to forty.
+const MOST_TABLES: u16 = 1024;
 
 /// The font inside, or the same bytes if they were not wrapped. `None` if it is broken.
 pub fn unwrap_font(data: Vec<u8>) -> Option<Vec<u8>> {
@@ -97,7 +99,7 @@ fn woff1(data: &[u8]) -> Option<Vec<u8>> {
     let mut r = In(data.get(4..)?);
     let flavor = r.u32()?;
     r.u32()?;
-    let n = r.u16()?;
+    let n = r.u16().filter(|n| *n <= MOST_TABLES)?;
     r.take(30)?;
     let mut tables = vec![];
     let mut total = 0;
@@ -132,7 +134,7 @@ fn woff2(data: &[u8]) -> Option<Vec<u8>> {
     let mut r = In(data.get(4..)?);
     let flavor = r.u32()?;
     r.u32()?;
-    let n = r.u16()?;
+    let n = r.u16().filter(|n| *n <= MOST_TABLES)?;
     r.take(6)?;
     let packed = r.u32()? as usize;
     r.take(24)?;

@@ -166,3 +166,15 @@ fn unicode_range_chooses_by_letter() {
     assert_eq!(s.runs.len(), 2);
     assert_eq!((s.runs[0].range.clone(), s.runs[0].width), (0..3, 30.0));
 }
+
+/// The size of the directory is written with 16 bits.
+#[test]
+fn a_font_of_too_many_tables() {
+    let n = 5000u16;
+    let mut b = [&b"wOFF\0\x01\0\0"[..], &[0; 4], &n.to_be_bytes(), &[0; 30]].concat();
+    for i in 0..u32::from(n) {
+        b.extend(i.to_be_bytes());
+        b.extend([0; 16]);
+    }
+    assert!(!fonts().add(FaceInfo::new("mil"), b));
+}
