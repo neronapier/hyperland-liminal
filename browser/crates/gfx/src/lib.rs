@@ -10,6 +10,11 @@ mod path;
 mod raster;
 mod shade;
 mod shape;
+/// The shape of a glyph, with its origin at 0: for what is not painting it, such as going around its edge.
+pub fn glyph_outline(face: &FontFace, size: f32, id: u16) -> Option<Path> {
+    glyph::Scaler::new(face, size)?.outline(face, id)
+}
+
 pub use path::{Cap, Join, Path, Segment, Stroke};
 pub use raster::{PixelRect, Pixmap, Renderer};
 

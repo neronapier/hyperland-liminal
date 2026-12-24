@@ -110,3 +110,29 @@ Resultado del 2026-12-24, sin caídas ni pruebas que pasen del tiempo:
 agentes de prueba, `ShadowRealm`, las propiedades de Unicode 17 y las de cadenas en expresiones regulares,
 `import defer`, los módulos de fuente y de bytes, los decoradores y las llamadas de cola. `Intl` solo sabe inglés y
 español, con calendario gregoriano, y no tiene `DisplayNames` ni `DurationFormat`.
+
+## URL: web-platform-tests
+
+```sh
+mkdir -p tests/externas/url && cd tests/externas/url
+for f in urltestdata setters_tests toascii percent-encoding; do
+  curl -LO https://raw.githubusercontent.com/web-platform-tests/wpt/master/url/resources/$f.json
+done
+cd ../../.. && cargo test -p lb-net --test wpt_url -- --nocapture
+```
+
+Resultado del 23 de diciembre de 2026: 987 de 987 direcciones, 284 de 284 cambios de sus partes y 87 de 87 nombres con letras de otros alfabetos.
+
+## Bibliotecas conocidas y páginas guardadas
+
+`known_libraries` carga jQuery, lodash, Vue 3 y React 18 y las usa. Se descargan en `tests/externas/bibliotecas`, con los nombres que piden `tests/paginas/bibliotecas/*.html`, y se lanza con:
+
+```sh
+cargo test -p lb-shell --test api known_libraries -- --ignored --nocapture
+```
+
+Para ver páginas de fuera, guardadas en una carpeta (cada una un `.html` o una subcarpeta con su `index.html`):
+
+```sh
+LB_PAGINAS=carpeta LB_FOTOS=salida cargo test --release -p lb-shell --test paginas capture_those -- --ignored --nocapture
+```

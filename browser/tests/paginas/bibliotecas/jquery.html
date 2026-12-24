@@ -1,0 +1,9 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>jQuery</title><script src="../api/prueba.js"></script><style>body{font:16px sans-serif;margin:24px}#c{width:200px}</style><div id="c"><p class="a">uno</p><p>dos</p></div>
+<script src="../../externas/bibliotecas/jquery_3.7.1_dist_jquery.js"></script><script src="../../externas/bibliotecas/lodash_4.17.21_lodash.min.js"></script>
+<script>
+prueba('busca y cambia', () => { igual($('p').length, 2); igual($('p:first').text(), 'uno'); igual($('p').not('.a').text(), 'dos'); $('#c').append('<b>tres</b>').css('color', 'red'); igual($('#c b').length, 1); igual($('#c').width(), 200); });
+prueba('eventos', () => { let n = 0; $('#c').on('click', 'b', () => n++); $('b').trigger('click'); $('b')[0].click(); igual(n, 2); });
+prueba('pide', async () => { igual((await $.getJSON('../api/datos.json')).n, 3); await new Promise(r => $('#c').load('../api/arbol.html #lista', r)); igual($('#c li').length, 3); });
+prueba('anima', async () => { await $('#c').animate({width: 100}, 60).promise(); igual($('#c').width(), 100); await $('#c').fadeOut(40).promise(); igual($('#c').is(':visible'), false); $('#c').show(); });
+prueba('lodash', async () => { igual(_.chunk([1, 2, 3], 2), [[1, 2], [3]]); let n = 0; const f = _.debounce(() => n++, 10); f(); f(); await espera(40); igual(n, 1); });
+</script>

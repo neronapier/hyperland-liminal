@@ -1,0 +1,16 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Recoger</title><script src="prueba.js"></script><body>
+<script>
+// Lo que un programa todavía tiene no se puede perder; lo demás, sí.
+const guardado = document.createElement('p'); guardado.innerHTML = '<b id="hijo">sigue</b>'; guardado.mio = {a: 1};
+const lista = (() => { const d = document.createElement('div'); d.innerHTML = '<i>1</i><i>2</i>'; return d.childNodes; })();
+const hijo = guardado.firstChild; document.body.dato = 'puesto'; let oido = 0;
+(() => { const x = document.createElement('u'); x.addEventListener('k', () => oido++); window.oye = new WeakRef(x); document.body.append(x); })();
+const plantilla = document.createElement('template'); plantilla.innerHTML = '<s>dentro</s>'; const dentro = plantilla.content.firstChild;
+const rango = document.createRange(); (() => { const d = document.createElement('div'); d.textContent = 'rango'; rango.selectNodeContents(d); })();
+prueba('lo que se usa se queda', async () => {
+  for (let v = 0; v < 6; v++) { for (let i = 0; i < 8000; i++) { const d = document.createElement('div'); d.append('x'); } await espera(5); }
+  igual(hijo.parentNode === guardado && guardado.mio.a, 1); igual(guardado.textContent, 'sigue'); igual(document.body.dato, 'puesto');
+  igual(lista.length, 2); igual(lista[1].textContent, '2'); igual(lista[0].parentNode.localName, 'div'); igual(dentro.textContent, 'dentro'); igual(rango.toString(), 'rango');
+  document.querySelector('u').dispatchEvent(new Event('k')); igual(oido, 1);
+});
+</script>

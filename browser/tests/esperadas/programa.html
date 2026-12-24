@@ -1,0 +1,7 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><link rel="stylesheet" href="base.css"><title>Programa</title><style>#l{display:flex;gap:8px;margin:12px 0}#l span{padding:4px 12px;border-radius:99px;background:#e6eefb}canvas{display:block}iframe{border:1px solid #89a;border-radius:8px;width:300px;height:70px}</style>
+<h1>Hecho por un programa</h1><div id="l"></div><canvas id="c" width="300" height="90"></canvas><iframe srcdoc="<link rel=stylesheet href=base.css><body style='padding:10px;background:#f6ffe9'>Dentro de un marco"></iframe>
+<x-sello></x-sello><script>
+for (const t of ['uno', 'dos', 'tres']) { const s = document.createElement('span'); s.textContent = t; l.append(s); }
+const x = c.getContext('2d'); for (let i = 0; i < 10; i++) { x.fillStyle = `hsl(${i * 36} 70% 55%)`; x.beginPath(); x.roundRect(i * 30, 80 - i * 7, 22, i * 7 + 8, 4); x.fill(); }
+customElements.define('x-sello', class extends HTMLElement { constructor() { super(); this.attachShadow({mode: 'open'}).innerHTML = '<style>b{display:inline-block;margin-top:12px;padding:6px 14px;border:2px solid #2da44e;color:#1b7c3a;border-radius:6px}</style><b>Con su propio árbol</b>'; } });
+</script></html>
