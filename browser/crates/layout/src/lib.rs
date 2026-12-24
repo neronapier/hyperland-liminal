@@ -16,6 +16,7 @@ use std::{collections::HashMap, sync::Arc};
 mod background;
 mod block;
 mod columns;
+mod filters;
 mod flex;
 mod floats;
 mod flow;
@@ -90,7 +91,7 @@ impl Picture {
     }
 
     /// For `image-orientation: none`: as it was in the file.
-    pub(crate) fn as_stored(self) -> Self {
+    pub(crate) fn unturned(self) -> Self {
         let Content::Pixels(image) = &self.content else {
             return self;
         };
@@ -234,6 +235,9 @@ pub(crate) const SELECTION: Color = Color {
     a: 1.0,
 };
 
+/// In one element.
+const MOST_GRAPHS: usize = 8;
+
 /// The boxes of a page. It keeps nothing of `Input`, and can be sent to another thread.
 #[derive(Default)]
 pub struct Layout {
@@ -247,6 +251,8 @@ pub struct Layout {
     /// `clip-path` and `mask` that are an element of the page, from the corner of their box.
     pub(crate) cuts: HashMap<BoxId, (Arc<lb_gfx::Path>, bool)>,
     pub(crate) masks: HashMap<(BoxId, usize), Vec<lb_gfx::Item>>,
+    /// The same with `filter`.
+    pub(crate) graphs: HashMap<(BoxId, usize), lb_gfx::Graph>,
     pub(crate) fields: HashMap<BoxId, forms::Field>,
     /// The lines that each box puts to its text: its own and those of the boxes around it.
     pub(crate) decorations: HashMap<BoxId, Vec<Arc<Decoration>>>,
@@ -372,7 +378,7 @@ impl Layout {
                         && !self.stored.contains_key(u)
                         && let Some(p) = self.urls.get(u).filter(|p| p.turn > 1)
                     {
-                        self.stored.insert(u.clone(), p.clone().as_stored());
+                        self.stored.insert(u.clone(), p.clone().unturned());
                     }
                 });
             }
@@ -427,7 +433,8 @@ impl Layout {
         let has_mask = masks
             .iter()
             .any(|i| matches!(i, lb_css::style::Image::Url(_)));
-        if cut.is_none() && !has_mask {
+        let has_graph = (effects.filter.iter()).any(|f| matches!(f, lb_css::style::Filter::Url(_)));
+        if cut.is_none() && !has_mask && !has_graph {
             return;
         }
         let Some(n) = self.scene.of_box.get(&id).and_then(|l| l.first()) else {
@@ -436,6 +443,14 @@ impl Layout {
         let r = self.scene.items[*n as usize].rect;
         if let Some((p, rule)) = cut.and_then(|c| svg::clip_of_box(e, &c, r.moved(-r.x, -r.y))) {
             self.cuts.insert(id, (Arc::new(p), rule));
+        }
+        for (n, f) in effects.filter.iter().enumerate().take(MOST_GRAPHS) {
+            if let lb_css::style::Filter::Url(u) = f
+                && let Some(g) =
+                    name(u).and_then(|f| svg::filter_of_box(e, &f, r.moved(-r.x, -r.y)))
+            {
+                self.graphs.insert((id, n), g);
+            }
         }
         for (n, i) in masks.iter().enumerate().take(background::MOST_MASKS) {
             if let lb_css::style::Image::Url(u) = i

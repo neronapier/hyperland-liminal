@@ -37,7 +37,7 @@ pub fn picture(e: &Flow, id: BoxId, size: bool) -> Option<Picture> {
     let oriented = |p: Picture| match b.style.text.image_orientation {
         style::ImageOrientation::FromImage => p,
         style::ImageOrientation::None if size => p.size_as_stored(),
-        style::ImageOrientation::None => p.as_stored(),
+        style::ImageOrientation::None => p.unturned(),
     };
     match (b.kind, b.node) {
         (Kind::Replaced(Replaced::Image), Some(n)) => {

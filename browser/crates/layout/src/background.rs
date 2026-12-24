@@ -1127,7 +1127,73 @@ pub fn clip_shape(s: &ComputedStyle, b: &Edged) -> Option<(Path, bool)> {
     })
 }
 
-pub fn filters(list: &[style::Filter], s: &ComputedStyle) -> Vec<lb_gfx::Filter> {
+fn rows(r: [[f32; 3]; 3]) -> [f32; 20] {
+    let mut m = [0.0; 20];
+    for (i, r) in r.iter().enumerate() {
+        m[i * 5..i * 5 + 3].copy_from_slice(r);
+    }
+    m[18] = 1.0;
+    m
+}
+
+pub fn saturate(s: f32) -> [f32; 20] {
+    rows([
+        [0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s],
+        [0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s],
+        [0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s],
+    ])
+}
+
+pub fn hue_rotate(degrees: f32) -> [f32; 20] {
+    let (s, c) = degrees.to_radians().sin_cos();
+    rows([
+        [
+            0.213 + c * 0.787 - s * 0.213,
+            0.715 - c * 0.715 - s * 0.715,
+            0.072 - c * 0.072 + s * 0.928,
+        ],
+        [
+            0.213 - c * 0.213 + s * 0.143,
+            0.715 + c * 0.285 + s * 0.140,
+            0.072 - c * 0.072 - s * 0.283,
+        ],
+        [
+            0.213 - c * 0.213 - s * 0.787,
+            0.715 - c * 0.715 + s * 0.715,
+            0.072 + c * 0.928 + s * 0.072,
+        ],
+    ])
+}
+
+pub fn blend_named(name: &str) -> Option<lb_gfx::Blend> {
+    use lb_gfx::Blend as G;
+    Some(match name {
+        "normal" => G::Normal,
+        "multiply" => G::Multiply,
+        "screen" => G::Screen,
+        "overlay" => G::Overlay,
+        "darken" => G::Darken,
+        "lighten" => G::Lighten,
+        "color-dodge" => G::ColorDodge,
+        "color-burn" => G::ColorBurn,
+        "hard-light" => G::HardLight,
+        "soft-light" => G::SoftLight,
+        "difference" => G::Difference,
+        "exclusion" => G::Exclusion,
+        "hue" => G::Hue,
+        "saturation" => G::Saturation,
+        "color" => G::Color,
+        "luminosity" => G::Luminosity,
+        _ => return None,
+    })
+}
+
+/// `graph` gives those that are an element, by their place in the list.
+pub fn filters(
+    list: &[style::Filter],
+    s: &ComputedStyle,
+    graph: &dyn Fn(usize, &lb_css::Url) -> Option<lb_gfx::Graph>,
+) -> Vec<lb_gfx::Filter> {
     use lb_gfx::Filter as G;
     use style::Filter as F;
     let diagonal = |k: f32, add: f32| {
@@ -1135,14 +1201,6 @@ pub fn filters(list: &[style::Filter], s: &ComputedStyle) -> Vec<lb_gfx::Filter>
         for i in 0..3 {
             m[i * 6] = k;
             m[i * 5 + 4] = add;
-        }
-        m[18] = 1.0;
-        m
-    };
-    let rows = |r: [[f32; 3]; 3]| {
-        let mut m = [0.0; 20];
-        for (i, r) in r.iter().enumerate() {
-            m[i * 5..i * 5 + 3].copy_from_slice(r);
         }
         m[18] = 1.0;
         m
@@ -1168,7 +1226,8 @@ pub fn filters(list: &[style::Filter], s: &ComputedStyle) -> Vec<lb_gfx::Filter>
         ])
     };
     list.iter()
-        .filter_map(|f| {
+        .enumerate()
+        .filter_map(|(i, f)| {
             Some(match f {
                 F::Blur(l) => G::Blur(l.resolve(0.0)),
                 F::Brightness(k) => G::Matrix(diagonal(*k, 0.0)),
@@ -1180,14 +1239,7 @@ pub fn filters(list: &[style::Filter], s: &ComputedStyle) -> Vec<lb_gfx::Filter>
                     G::Matrix(m)
                 }
                 F::Grayscale(k) => G::Matrix(gray(*k)),
-                F::Saturate(k) => {
-                    let s = *k;
-                    G::Matrix(rows([
-                        [0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s],
-                        [0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s],
-                        [0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s],
-                    ]))
-                }
+                F::Saturate(k) => G::Matrix(saturate(*k)),
                 F::Sepia(k) => {
                     let i = 1.0 - k.clamp(0.0, 1.0);
                     G::Matrix(rows([
@@ -1196,26 +1248,7 @@ pub fn filters(list: &[style::Filter], s: &ComputedStyle) -> Vec<lb_gfx::Filter>
                         [0.272 - 0.272 * i, 0.534 - 0.534 * i, 0.131 + 0.869 * i],
                     ]))
                 }
-                F::HueRotate(d) => {
-                    let (s, c) = d.to_radians().sin_cos();
-                    G::Matrix(rows([
-                        [
-                            0.213 + c * 0.787 - s * 0.213,
-                            0.715 - c * 0.715 - s * 0.715,
-                            0.072 - c * 0.072 + s * 0.928,
-                        ],
-                        [
-                            0.213 - c * 0.213 + s * 0.143,
-                            0.715 + c * 0.285 + s * 0.140,
-                            0.072 - c * 0.072 - s * 0.283,
-                        ],
-                        [
-                            0.213 - c * 0.213 - s * 0.787,
-                            0.715 - c * 0.715 + s * 0.715,
-                            0.072 + c * 0.928 + s * 0.072,
-                        ],
-                    ]))
-                }
+                F::HueRotate(d) => G::Matrix(hue_rotate(*d)),
                 F::DropShadow(d) => G::DropShadow {
                     offset: Point {
                         x: d.x.resolve(0.0),
@@ -1224,7 +1257,7 @@ pub fn filters(list: &[style::Filter], s: &ComputedStyle) -> Vec<lb_gfx::Filter>
                     blur: d.blur.resolve(0.0),
                     color: col(s.color(&d.color)),
                 },
-                F::Url(_) => return None,
+                F::Url(u) => G::Graph(Arc::new(graph(i, u)?)),
             })
         })
         .collect()

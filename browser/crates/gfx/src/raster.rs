@@ -221,6 +221,8 @@ enum Kind {
     /// Up to the operation `end`, that is its `Pop`.
     Clip(Shape, usize),
     Layer(Box<Layer>, usize),
+    /// What is below, through its filters.
+    Backdrop(Shape, Box<Layer>),
     Pop,
 }
 
@@ -231,7 +233,14 @@ struct Layer {
     filters: Vec<Filter>,
     /// How many pixels around are needed to know the color of one.
     reach: i32,
+    /// What it takes, whatever there is inside.
+    fixed: Option<PixelRect>,
 }
+
+/// In each band. Each one can draw again all that there is below it.
+const MOST_BACKDROPS: usize = 48;
+/// One over another, that is over another.
+const DEEPEST_BACKDROP: u8 = 2;
 
 impl Renderer {
     pub fn new() -> Self {
@@ -259,7 +268,14 @@ impl Renderer {
             return;
         }
         self.cache.frame += 1;
-        let ops = Preparation::new(&mut self.cache, zone).run(list, scale);
+        // What is outside can be needed to know what is seen inside.
+        let around = |i: &Item| matches!(i, Item::Backdrop { .. });
+        let needed = if list.items.iter().any(around) {
+            all
+        } else {
+            zone
+        };
+        let ops = Preparation::new(&mut self.cache, needed).run(list, scale);
         let width = target.width as usize;
         let rows = &mut target.pixels[zone.y as usize * width..zone.bottom() as usize * width];
         let workers = if zone.width as i64 * (zone.height as i64) < 40_000 {
@@ -290,7 +306,7 @@ impl Renderer {
                     width as i32,
                     (px.len() / width) as i32,
                 );
-                Band::new(whole, px, zone, &mut scratch).run(&ops);
+                Band::new(whole, px, zone, &mut scratch).run(&ops, 0, ops.len());
             }
         };
         if workers == 1 {
@@ -368,7 +384,8 @@ impl<'a> Preparation<'a> {
                         continue;
                     }
                     let zoom = (now.0[0] * now.0[3] - now.0[1] * now.0[2]).abs().sqrt();
-                    let filters: Vec<_> = filters.iter().map(|f| scaled(f, zoom)).collect();
+                    let filters: Vec<_> = filters.iter().map(|f| scaled(f, zoom, &now)).collect();
+                    let fixed = region(&filters);
                     let reach = filters
                         .iter()
                         .fold(0, |all, f| (all + reach(f)).min(MAX_REACH));
@@ -380,6 +397,7 @@ impl<'a> Preparation<'a> {
                         blend: *blend,
                         filters,
                         reach,
+                        fixed,
                     };
                     self.push(PixelRect::default(), Kind::Layer(Box::new(layer), 0));
                 }
@@ -430,6 +448,9 @@ impl<'a> Preparation<'a> {
                     if !b.is_empty() {
                         b = b.grown(l.reach);
                     }
+                    if let Some(f) = l.fixed {
+                        b = f.intersect(&clip);
+                    }
                     if l.blend == Blend::Mask {
                         // It also takes away what is where it has nothing.
                         self.ops[i].bounds = clip;
@@ -455,6 +476,34 @@ impl<'a> Preparation<'a> {
 
     fn item(&mut self, item: &Item, t: &Transform, clip: PixelRect) {
         match item {
+            Item::Backdrop {
+                rect,
+                corners,
+                transform,
+                opacity,
+                filters,
+            } => {
+                let t = t.over(transform);
+                let zoom = (t.0[0] * t.0[3] - t.0[1] * t.0[2]).abs().sqrt();
+                // Those of SVG are for what is drawn, and not for what is behind.
+                let filters: Vec<_> = (filters.iter())
+                    .filter(|f| !matches!(f, Filter::Graph(_)))
+                    .map(|f| scaled(f, zoom, &t))
+                    .collect();
+                let reach = (filters.iter()).fold(0, |all, f| (all + reach(f)).min(MAX_REACH));
+                let shape = round_shape(*rect, *corners, &t);
+                let layer = Layer {
+                    opacity: (opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u32,
+                    blend: Blend::Normal,
+                    filters,
+                    reach,
+                    fixed: None,
+                };
+                let bounds = shape.bounds();
+                if !bounds.intersect(&clip).is_empty() {
+                    self.push(bounds, Kind::Backdrop(shape, Box::new(layer)));
+                }
+            }
             Item::Fill {
                 rect,
                 corners,
@@ -879,8 +928,21 @@ fn grow(open: &mut [(Open, Transform, PixelRect)], by: PixelRect) {
     }
 }
 
-fn scaled(f: &Filter, k: f32) -> Filter {
+/// Where the last one that says it ends.
+fn region(filters: &[Filter]) -> Option<PixelRect> {
+    let last = filters
+        .iter()
+        .rposition(|f| matches!(f, Filter::Graph(_)))?;
+    let Filter::Graph(g) = &filters[last] else {
+        return None;
+    };
+    let after = filters[last + 1..].iter().map(reach).sum::<i32>();
+    Some(PixelRect::around(g.region).grown(after.min(MAX_REACH)))
+}
+
+fn scaled(f: &Filter, k: f32, now: &Transform) -> Filter {
     match *f {
+        Filter::Graph(ref g) => Filter::Graph(Arc::new(g.moved(k, now))),
         Filter::Blur(s) => Filter::Blur((s * k).clamp(0.0, 300.0)),
         Filter::DropShadow {
             offset,
@@ -905,6 +967,7 @@ fn reach(f: &Filter) -> i32 {
             (blur * 3.0 + offset.x.abs().max(offset.y.abs())).ceil() as i32
         }
         Filter::Matrix(_) => 0,
+        Filter::Graph(g) => g.reach().min(MAX_REACH as f32).ceil() as i32,
     };
     all.min(MAX_REACH) + i32::from(all > 0)
 }
@@ -969,6 +1032,8 @@ struct Band<'p, 's> {
     colors: Vec<u32>,
     /// Pixels of the layers that are open.
     layers: usize,
+    backdrops: usize,
+    depth: u8,
 }
 
 impl<'p, 's> Band<'p, 's> {
@@ -993,6 +1058,8 @@ impl<'p, 's> Band<'p, 's> {
             cover: vec![],
             colors: vec![],
             layers: 0,
+            backdrops: MOST_BACKDROPS,
+            depth: 0,
         }
     }
 
@@ -1003,15 +1070,18 @@ impl<'p, 's> Band<'p, 's> {
         })
     }
 
-    fn run(&mut self, ops: &[Op]) {
-        let mut i = 0;
-        while i < ops.len() {
+    fn run(&mut self, ops: &[Op], from: usize, to: usize) {
+        let mut i = from;
+        while i < to {
             let op = &ops[i];
             let clip = self.clip();
             let r = op.bounds.intersect(&clip.rect);
             match &op.kind {
                 Kind::Fill(shape, shader) if !r.is_empty() => self.fill(shape, shader, r, &clip),
                 Kind::Glyphs(g, shader) if !r.is_empty() => self.glyphs(g, shader, &clip),
+                Kind::Backdrop(shape, l) if !r.is_empty() => {
+                    self.backdrop(ops, i, shape, l, r, &clip);
+                }
                 Kind::Clip(_, end) if r.is_empty() => i = *end,
                 Kind::Clip(shape, _) => {
                     let mask = self.mask(shape, r, &clip);
@@ -1182,6 +1252,126 @@ impl<'p, 's> Band<'p, 's> {
         }
     }
 
+    /// Changes what is below, in the same surface, for what is seen of it through the filters.
+    fn backdrop(
+        &mut self,
+        ops: &[Op],
+        at: usize,
+        shape: &Shape,
+        l: &Layer,
+        r: PixelRect,
+        clip: &Clip,
+    ) {
+        let whole = ops[at].bounds;
+        let region = r.grown(l.reach);
+        // Only what is behind the box is seen. Out of it, it is as if there were a mirror in its edges.
+        let source = region.intersect(&whole);
+        let size = |r: &PixelRect| r.width as usize * r.height as usize;
+        let more = size(&region) + size(&source);
+        if self.backdrops == 0 || self.layers + more > LAYER_PIXELS {
+            return;
+        }
+        self.backdrops -= 1;
+        let inner = self.surfaces.len() > 1;
+        let zone = self.clips.first().map(|c| c.rect);
+        let Some(s) = self.surfaces.last_mut() else {
+            return;
+        };
+        let first = s.op + usize::from(inner);
+        // Without what is out of the zone, that could have been drawn before.
+        let known = zone.filter(|_| !inner).unwrap_or(s.rect);
+        let mut under = vec![0u32; size(&source)];
+        let inside = source.intersect(&known) == source;
+        if inside {
+            let (rect, px) = (s.rect, s.pixels.get());
+            let w = source.width as usize;
+            for (y, row) in (source.y..).zip(under.chunks_mut(w)) {
+                let at = ((y - rect.y) * rect.width + source.x - rect.x) as usize;
+                row.copy_from_slice(&px[at..at + w]);
+            }
+        } else {
+            if self.depth >= DEEPEST_BACKDROP {
+                return;
+            }
+            let mut b = Band {
+                surfaces: vec![Surface {
+                    rect: source,
+                    pixels: Target::Own(under),
+                    clips: 0,
+                    op: first,
+                }],
+                clips: vec![Clip {
+                    rect: source,
+                    mask: None,
+                }],
+                scratch: self.scratch,
+                cover: vec![],
+                colors: vec![],
+                layers: self.layers + more,
+                backdrops: self.backdrops,
+                depth: self.depth + 1,
+            };
+            b.run(ops, first, at);
+            self.backdrops = b.backdrops;
+            under = match b.surfaces.swap_remove(0).pixels {
+                Target::Own(v) => v,
+                Target::Screen(_) => return,
+            };
+        }
+        let mirror = |v: i32, from: i32, n: i32| {
+            let k = (v - from).rem_euclid(2 * n);
+            if k < n { k } else { 2 * n - 1 - k }
+        };
+        let columns: Vec<i32> = (region.x..region.right())
+            .map(|x| mirror(x, whole.x, whole.width) + whole.x - source.x)
+            .collect();
+        let mut px = vec![0u32; size(&region)];
+        for (y, row) in (region.y..).zip(px.chunks_mut(region.width as usize)) {
+            let v = mirror(y, whole.y, whole.height) + whole.y - source.y;
+            // What the mirror shows can be cut, if the box goes on out of the region.
+            let v = v.clamp(0, source.height - 1);
+            for (d, u) in row.iter_mut().zip(&columns) {
+                let u = (*u).clamp(0, source.width - 1);
+                *d = under[(v * source.width + u) as usize];
+            }
+        }
+        for f in &l.filters {
+            filter(&mut px, region, f);
+        }
+        let w = r.width as usize;
+        let Self {
+            surfaces,
+            scratch,
+            cover,
+            ..
+        } = self;
+        let Some(s) = surfaces.last_mut() else { return };
+        let (rect, to) = (s.rect, s.pixels.get());
+        shape.prepare(r, scratch);
+        cover.resize(w, 0);
+        for y in r.y..r.bottom() {
+            match shape.row(r, y, &mut cover[..w], scratch) {
+                Cover::None => continue,
+                Cover::Full => cover[..w].fill(255),
+                Cover::Partial => {}
+            }
+            let mask = clip.row(r.x, y, w);
+            let at = ((y - rect.y) * rect.width + r.x - rect.x) as usize;
+            let from = ((y - region.y) * region.width + r.x - region.x) as usize;
+            for (i, (d, c)) in to[at..at + w].iter_mut().zip(&px[from..]).enumerate() {
+                let mut m = u32::from(cover[i]) * l.opacity / 255;
+                if let Some(k) = mask {
+                    m = m * u32::from(k[i]) / 255;
+                }
+                *d = match m {
+                    0 => continue,
+                    255 => *c,
+                    m => mul(*d, 255 - m) + mul(*c, m),
+                };
+            }
+        }
+    }
+
     /// Puts a finished layer over what is below.
     fn compose(&mut self, l: &Layer, mut s: Surface, bounds: PixelRect) {
         let rect = s.rect;
@@ -1190,7 +1380,7 @@ impl<'p, 's> Band<'p, 's> {
             Target::Screen(_) => return,
         });
         for f in &l.filters {
-            filter(&mut own, rect.width as usize, f);
+            filter(&mut own, rect, f);
         }
         let clip = self.clip();
         let r = bounds.intersect(&clip.rect).intersect(&rect);
@@ -1237,30 +1427,33 @@ fn solid_row(row: &mut [u32], cover: &[u8], color: u32) {
     }
 }
 
-fn filter(px: &mut [u32], width: usize, f: &Filter) {
+pub(crate) fn matrix(px: &mut [u32], m: &[f32; 20]) {
+    for p in px.iter_mut().filter(|p| **p != 0 || m[19] != 0.0) {
+        let a = (*p >> 24) as f32 / 255.0;
+        let d = if a > 0.0 { a * 255.0 } else { 1.0 };
+        let c = [
+            (*p >> 16 & 255) as f32 / d,
+            (*p >> 8 & 255) as f32 / d,
+            (*p & 255) as f32 / d,
+            a,
+        ];
+        let o = [0, 5, 10, 15]
+            .map(|i| m[i] * c[0] + m[i + 1] * c[1] + m[i + 2] * c[2] + m[i + 3] * c[3] + m[i + 4]);
+        *p = pack(Color {
+            r: o[0],
+            g: o[1],
+            b: o[2],
+            a: o[3],
+        });
+    }
+}
+
+fn filter(px: &mut Vec<u32>, rect: PixelRect, f: &Filter) {
+    let width = rect.width as usize;
     match f {
-        Filter::Blur(s) => blur(px, width, *s),
-        Filter::Matrix(m) => {
-            for p in px.iter_mut().filter(|p| **p != 0 || m[19] != 0.0) {
-                let a = (*p >> 24) as f32 / 255.0;
-                let d = if a > 0.0 { a * 255.0 } else { 1.0 };
-                let c = [
-                    (*p >> 16 & 255) as f32 / d,
-                    (*p >> 8 & 255) as f32 / d,
-                    (*p & 255) as f32 / d,
-                    a,
-                ];
-                let o = [0, 5, 10, 15].map(|i| {
-                    m[i] * c[0] + m[i + 1] * c[1] + m[i + 2] * c[2] + m[i + 3] * c[3] + m[i + 4]
-                });
-                *p = pack(Color {
-                    r: o[0],
-                    g: o[1],
-                    b: o[2],
-                    a: o[3],
-                });
-            }
-        }
+        Filter::Graph(g) => g.run(px, rect),
+        Filter::Blur(s) => blur(px, width, *s, *s),
+        Filter::Matrix(m) => matrix(px, m),
         Filter::DropShadow {
             offset,
             blur: s,
@@ -1281,7 +1474,7 @@ fn filter(px: &mut [u32], width: usize, f: &Filter) {
                     }
                 }
             }
-            blur(&mut shade, width, *s);
+            blur(&mut shade, width, *s, *s);
             for (p, s) in px.iter_mut().zip(shade) {
                 *p = over(s, *p);
             }
@@ -1290,20 +1483,20 @@ fn filter(px: &mut [u32], width: usize, f: &Filter) {
 }
 
 /// Three averages one after the other are almost a Gaussian, and cost the same whatever its size is.
-fn blur(px: &mut [u32], width: usize, sigma: f32) {
-    if sigma < 0.05 || width == 0 {
+pub(crate) fn blur(px: &mut [u32], width: usize, across: f32, down: f32) {
+    if across.max(down) < 0.05 || width == 0 {
         return;
     }
     let height = px.len() / width;
     let mut turned = vec![0u32; px.len()];
-    let pass = |from: &mut [u32], to: &mut [u32], w: usize, h: usize| {
+    let pass = |from: &mut [u32], to: &mut [u32], w: usize, h: usize, sigma: f32| {
         let mut line = vec![[0.0f32; 4]; w];
         let mut other = line.clone();
         for y in 0..h {
             for (l, p) in line.iter_mut().zip(&from[y * w..]) {
                 *l = [24, 16, 8, 0].map(|s| (*p >> s & 255) as f32);
             }
-            if line.iter().any(|l| l[0] > 0.0) {
+            if sigma >= 0.05 && line.iter().any(|l| l[0] > 0.0) {
                 if sigma < 2.0 {
                     kernel(&line, &mut other, sigma);
                     std::mem::swap(&mut line, &mut other);
@@ -1322,8 +1515,8 @@ fn blur(px: &mut [u32], width: usize, sigma: f32) {
         }
     };
     // Each pass leaves rows and columns swapped.
-    pass(px, &mut turned, width, height);
-    pass(&mut turned, px, height, width);
+    pass(px, &mut turned, width, height, across);
+    pass(&mut turned, px, height, width, down);
 }
 
 fn kernel(from: &[[f32; 4]], to: &mut [[f32; 4]], sigma: f32) {

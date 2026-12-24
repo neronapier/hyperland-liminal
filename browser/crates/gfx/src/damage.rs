@@ -16,7 +16,11 @@ impl DisplayList {
             return vec![];
         }
         let mut out = Places::default();
-        if compare(&Side::new(a, scale), &Side::new(b, scale), &mut out) {
+        let (old, new) = (Side::new(a, scale), Side::new(b, scale));
+        if compare(&old, &new, &mut out) {
+            for side in [&old, &new] {
+                side.behind(&mut out);
+            }
             out.0
         } else {
             vec![everything()]
@@ -218,6 +222,18 @@ impl<'a> Side<'a> {
         }
     }
 
+    /// What is seen through a filter changes with what is behind it.
+    fn behind(&self, out: &mut Places) {
+        for (item, place) in self.items.iter().zip(&self.places) {
+            if matches!(item, Item::Backdrop { .. }) {
+                let r = PixelRect::around(*place);
+                if out.0.iter().any(|o| !o.intersect(&r).is_empty()) {
+                    out.rect(*place);
+                }
+            }
+        }
+    }
+
     /// The one that comes after this one and all that is inside of it.
     fn next(&self, i: usize) -> usize {
         match self.items[i] {
@@ -263,6 +279,7 @@ fn reach_of(f: &Filter) -> f32 {
             blur.max(0.0) * 3.0 + offset.x.abs().max(offset.y.abs())
         }
         Filter::Matrix(_) => 0.0,
+        Filter::Graph(g) => g.reach() + g.region.width.max(g.region.height),
     }
 }
 
@@ -281,6 +298,9 @@ fn bounds(item: &Item) -> Rect {
             .moved(offset.x, offset.y)
             .grown([blur * 1.5 + spread.max(0.0); 4]),
         Item::Path { path, .. } => path.bounds(),
+        Item::Backdrop {
+            rect, transform, ..
+        } => transform.apply_rect(*rect),
         Item::Glyphs { size, glyphs, .. } => {
             let of =
                 |g: &Glyph| Rect::new(g.at.x - size, g.at.y - size * 1.5, size * 3.0, size * 2.5);

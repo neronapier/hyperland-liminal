@@ -3,6 +3,7 @@
 use crate::{
     Content, Picture, Resources, Size,
     background::{blend, col, filters},
+    filters::Around,
     parts::Part,
 };
 use lb_css::{
@@ -14,7 +15,7 @@ use lb_css::{
 };
 use lb_dom::{Document, Namespace, NodeData, NodeId};
 use lb_gfx::{
-    Blend, Cap, Color, Corners, DisplayList, Filter, Glyph, Item, Join, Paint, Path, Point, Rect,
+    Blend, Cap, Corners, DisplayList, Filter, Glyph, Item, Join, Paint, Path, Point, Rect,
     Sampling, Segment, Stop, Stroke, Transform,
 };
 use lb_text::Fonts;
@@ -87,12 +88,12 @@ pub(crate) fn inline_picture(
     (p, w.parts)
 }
 
-fn attribute<'a>(d: &'a Document, n: NodeId, name: &str) -> Option<&'a str> {
+pub(crate) fn attribute<'a>(d: &'a Document, n: NodeId, name: &str) -> Option<&'a str> {
     d.element(n)?.attribute(name)
 }
 
 /// The numbers of a list, separated by whatever. It stops at the first thing that is not one.
-fn numbers(s: &str) -> Vec<f32> {
+pub(crate) fn numbers(s: &str) -> Vec<f32> {
     let mut r = Reader::new(s);
     let mut out = vec![];
     while let Some(v) = r.number() {
@@ -112,7 +113,7 @@ fn disabled(v: &[f32]) -> bool {
 }
 
 /// With units, as in an attribute. The percentages, of `base`; `None` if there is no base.
-fn length(s: &str, em: f32, base: Option<f32>) -> Option<f32> {
+pub(crate) fn length(s: &str, em: f32, base: Option<f32>) -> Option<f32> {
     let mut r = Reader::new(s);
     let v = r.number()?;
     let unit = r.rest().trim();
@@ -566,6 +567,22 @@ pub(crate) fn mask_of_box(e: &crate::flow::Flow, name: &str, area: Rect) -> Opti
     Some(w.out)
 }
 
+/// The steps of the `<filter>` with that name for a box of the page.
+pub(crate) fn filter_of_box(
+    e: &crate::flow::Flow,
+    name: &str,
+    area: Rect,
+) -> Option<lb_gfx::Graph> {
+    let w = Drawer::of(e);
+    let around = Around {
+        d: w.d,
+        styles: w.styles,
+        bounds: area,
+        view: (e.viewport.width, e.viewport.height),
+    };
+    around.graph(*w.ids.get(name)?)
+}
+
 impl Context {
     fn of_box(area: Rect) -> Self {
         Self {
@@ -864,14 +881,16 @@ impl<'a> Drawer<'a> {
                     _ => true,
                 }));
         let mask = mask.filter(|_| !several);
-        let mut list = filters(&e.filter, s);
-        for f in &e.filter {
-            if let style::Filter::Url(u) = f
-                && let Some(f) = self.at_url(u)
-            {
-                list.extend(self.filter(f));
-            }
-        }
+        let graphs = |u: &lb_css::Url| {
+            let around = Around {
+                d: self.d,
+                styles: self.styles,
+                bounds: self.bounds(n, c),
+                view: c.view,
+            };
+            Some(around.graph(self.at_url(u)?)?.moved(1.0, &c.t))
+        };
+        let mut list = filters(&e.filter, s, &|_, u| graphs(u));
         let mut pops = 0;
         let mut apart = false;
         if let style::ClipPath::Url(u) = &e.clip_path
@@ -907,6 +926,11 @@ impl<'a> Drawer<'a> {
                         *blur *= scale;
                     }
                     Filter::Matrix(_) => {}
+                    Filter::Graph(g) => {
+                        // Its places are already right, but not its sizes.
+                        let g = Arc::make_mut(g);
+                        *g = g.moved(scale, &Transform::default());
+                    }
                 }
             }
             let masked = mask.is_some() || several;
@@ -971,54 +995,6 @@ impl<'a> Drawer<'a> {
         };
         let (p, rule) = crate::background::clip_shape(s, &e)?;
         Some((p.transformed(&c.t), rule))
-    }
-
-    /// The simple effects: a blur or a shadow. The rest are not applied.
-    fn filter(&self, f: NodeId) -> Vec<Filter> {
-        let of = |k: NodeId, name: &str| attribute(self.d, k, name).map_or(vec![], numbers);
-        let mut out = vec![];
-        for k in self.d.children(f) {
-            match self.name(k) {
-                "feGaussianBlur" => {
-                    let v = of(k, "stdDeviation");
-                    out.push(Filter::Blur(v.first().copied().unwrap_or(0.0)));
-                }
-                "feDropShadow" => {
-                    let one = |name, or| of(k, name).first().copied().unwrap_or(or);
-                    let color = self.styles.get(k).map_or(Color::BLACK, |s| {
-                        let mut c = col(s.color(&s.shape.flood_color));
-                        c.a *= s.shape.flood_opacity;
-                        c
-                    });
-                    out.push(Filter::DropShadow {
-                        offset: Point {
-                            x: one("dx", 2.0),
-                            y: one("dy", 2.0),
-                        },
-                        blur: one("stdDeviation", 2.0),
-                        color,
-                    });
-                }
-                "feColorMatrix" => {
-                    let v = of(k, "values");
-                    if let Ok(m) = <[f32; 20]>::try_from(v)
-                        && attribute(self.d, k, "type").is_none_or(|t| t == "matrix")
-                    {
-                        out.push(Filter::Matrix(m));
-                    }
-                }
-                _ => {}
-            }
-        }
-        // With several joined by name it would not be right: better nothing than something made up.
-        if self
-            .d
-            .children(f)
-            .any(|k| matches!(self.name(k), "feMerge" | "feComposite" | "feBlend"))
-        {
-            return vec![];
-        }
-        out
     }
 
     /// Images and gradients, that are placed in a box of its own and not with a `<mask>`.

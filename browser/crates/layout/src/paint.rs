@@ -295,7 +295,34 @@ impl<'a> Painter<'a> {
             }
             let mut pops = 0;
             // First the filters, then the clip, the mask and the opacity.
-            let mut filters = background::filters(&e.filter, s);
+            let graph = |k: usize, _: &lb_css::Url| {
+                let g = self.l.graphs.get(&(it.id, k))?;
+                let to = Transform::translate(edged.rect.x, edged.rect.y);
+                Some(g.moved(1.0, &to))
+            };
+            let mut filters = background::filters(&e.filter, s, &graph);
+            if !self.hitting && !e.backdrop_filter.is_empty() {
+                let cut = clip_path
+                    .as_ref()
+                    .map(|(p, rule)| (p.transformed(&t), *rule));
+                let cuts = cut.is_some();
+                if let Some((path, even_odd)) = cut {
+                    self.out.push(Item::PushClipPath {
+                        path: Arc::new(path),
+                        even_odd,
+                    });
+                }
+                self.out.push(Item::Backdrop {
+                    rect: edged.rect,
+                    corners: edged.corners,
+                    transform: t,
+                    opacity: e.opacity.clamp(0.0, 1.0),
+                    filters: background::filters(&e.backdrop_filter, s, &|_, _| None),
+                });
+                if cuts {
+                    self.out.push(Item::Pop);
+                }
+            }
             let apart = !self.hitting && !filters.is_empty() && (clip_path.is_some() || masked);
             if !self.hitting {
                 if transformed.is_some() || grouped {
