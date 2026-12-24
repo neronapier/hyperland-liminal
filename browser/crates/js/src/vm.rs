@@ -392,7 +392,18 @@ impl Cx {
     fn create_this(&mut self, f: Object, new_target: Value) -> JsResult {
         let nt = new_target.as_object().unwrap_or(f);
         let proto = self.proto_from(nt, Intr::ObjectProto)?;
-        let shape = self.heap.root_shape(Some(proto));
+        let now = self.heap.collections;
+        let born = self.frames.last().and_then(|f| f.code.born.get());
+        let shape = match born {
+            Some((p, s, at)) if p == proto && at == now => s,
+            _ => {
+                let s = self.heap.root_shape(Some(proto));
+                if let Some(f) = self.frames.last() {
+                    f.code.born.set(Some((proto, s, now)));
+                }
+                s
+            }
+        };
         let o = self.alloc_obj(shape, Kind::Ordinary, 0);
         let room = self.frames.last().map_or(0, |f| f.code.made.get()) as usize;
         if room > 0 {
@@ -407,6 +418,84 @@ impl Cx {
     }
     fn has_fields(&self, f: Object) -> bool {
         matches!(self.kind(f), Kind::Closure(c) if c.fields.is_some())
+    }
+    /// The usual case of some native functions, with the arguments still in the stack.
+    #[inline]
+    fn quick(&mut self, q: Quick, at: usize, n: usize) -> Option<Value> {
+        let this = self.stack[at + 1];
+        let a = if n > 0 {
+            self.stack[at + 2]
+        } else {
+            Value::UNDEFINED
+        };
+        match q {
+            Quick::CharCodeAt | Quick::CharAt => {
+                let s = this.as_string()?;
+                let i = a.as_int()? as u32;
+                let c = &self.heap.strs[s];
+                if i >= c.len {
+                    return None;
+                }
+                let StrData::Flat(t) = &c.data else {
+                    return None;
+                };
+                let u = t.at(i as usize);
+                if q == Quick::CharCodeAt {
+                    return Some(Value::int(u as i32));
+                }
+                Some(Heap::char_str(u8::try_from(u).ok()?).into())
+            }
+            Quick::FromCharCode => {
+                let u = u8::try_from(a.as_int()?).ok()?;
+                (n == 1).then(|| Heap::char_str(u).into())
+            }
+            Quick::Push => {
+                let o = this.as_object().filter(|_| n == 1)?;
+                let c = &self.heap.objs[o];
+                let Kind::Array(len) = c.kind else {
+                    return None;
+                };
+                if c.flags & (EXOTIC | EXTENSIBLE | LENGTH_RO) != EXTENSIBLE
+                    || !matches!(&c.elems, Elems::Dense(d) if d.len() == len as usize)
+                    || len >= 1 << 31
+                    || !self.plain_protos(o)
+                {
+                    return None;
+                }
+                self.push_raw(o, a);
+                Some(Value::from(len + 1))
+            }
+            Quick::Floor => match a.as_int() {
+                Some(_) => Some(a),
+                None => a.as_number().map(|f| Value::number(f.floor())),
+            },
+            Quick::Abs => match a.as_int() {
+                Some(i) => i.checked_abs().map(Value::int),
+                None => a.as_number().map(|f| Value::number(f.abs())),
+            },
+            Quick::Max | Quick::Min => {
+                let (x, y) = (a.as_int()?, self.stack[at + 3].as_int()?);
+                (n == 2).then(|| Value::int(if q == Quick::Max { x.max(y) } else { x.min(y) }))
+            }
+            Quick::IsArray => {
+                let o = a.as_object()?;
+                match self.kind(o) {
+                    Kind::Proxy(_) => None,
+                    k => Some(Value::bool(matches!(k, Kind::Array(_)))),
+                }
+            }
+            Quick::HasOwn => {
+                let (o, s) = (this.as_object()?, a.as_string()?);
+                let k = self.heap.strs[s]
+                    .atom
+                    .filter(|_| !self.has_flag(o, EXOTIC))?;
+                match self.key_of_str(k) {
+                    PropKey::Str(k) => Some(Value::bool(self.find(o, PropKey::Str(k)).is_some())),
+                    _ => None,
+                }
+            }
+            Quick::No => None,
+        }
     }
     /// The prototype for an object made by the constructor `nt`, or the default of its realm.
     pub(crate) fn proto_from(&mut self, nt: Object, default: Intr) -> JsResult<Object> {
@@ -1069,6 +1158,33 @@ impl Cx {
                             Kind::Closure(c) if !c.func.is_async => {
                                 let top = self.frames.len() - 1;
                                 self.frames[top].pc = self.pc;
+                                let (first, argc) = (at + 1, n as usize);
+                                if let Some(code) = c.func.code.get()
+                                    && code.easy
+                                    && first + code.regs as usize + argc + 8 <= self.stack.len()
+                                    && top + 1 < MAX_FRAMES
+                                {
+                                    let vars = code.vars as usize;
+                                    if argc + 1 < vars {
+                                        self.stack[first + 1 + argc..first + vars]
+                                            .fill(Value::UNDEFINED);
+                                    }
+                                    self.realm = c.realm;
+                                    self.frames.push(Frame {
+                                        code: code.clone(),
+                                        pc: u32::MAX,
+                                        base: first as u32,
+                                        env: c.env,
+                                        callee: Some(o),
+                                        new_target: Value::UNDEFINED,
+                                        to,
+                                        entry: false,
+                                        realm: c.realm,
+                                        coroutine: None,
+                                        args: None,
+                                    });
+                                    continue 'frame;
+                                }
                                 self.enter_closure(
                                     o,
                                     at + 1,
@@ -1080,7 +1196,13 @@ impl Cx {
                                 continue 'frame;
                             }
                             Kind::Native(nf) => {
-                                let (nf, realm) = (nf.f, nf.realm);
+                                let (nf, realm, q) = (nf.f, nf.realm, nf.quick);
+                                if q != Quick::No
+                                    && let Some(v) = self.quick(q, at, n as usize)
+                                {
+                                    r!(to) = v;
+                                    continue;
+                                }
                                 if self.heap.objs[o].flags & FORWARD != 0
                                     && let Some((o, argc)) = self.forward(at, n as usize)?
                                 {
@@ -1866,9 +1988,19 @@ impl Cx {
     }
     #[inline(always)]
     fn get_cached(&self, x: Value, ic: &Cell<Ic>) -> Option<Value> {
-        let o = x.as_object()?;
-        let c = &self.heap.objs[o];
         let i = ic.get();
+        let Some(o) = x.as_object() else {
+            // `next` says that it was looked for in a string: a method of `String.prototype`.
+            return if x.is_string() && i.next.is_some() && i.epoch == self.heap.epoch {
+                self.heap.objs[i.holder?]
+                    .slots
+                    .get(i.slot as usize)
+                    .copied()
+            } else {
+                None
+            };
+        };
+        let c = &self.heap.objs[o];
         if i.shape != Some(c.shape) {
             return None;
         }
@@ -1961,7 +2093,7 @@ impl Cx {
                     i.holder = (cur != o || !x.is_object()).then_some(cur);
                     i.slot = slot;
                     i.epoch = self.heap.epoch;
-                    i.next = None;
+                    i.next = Some(shape).filter(|_| x.is_string());
                     ic.set(i);
                     if x.is_object() && !self.has_flag(o, EXOTIC) {
                         self.remember(o, key, cur, slot);

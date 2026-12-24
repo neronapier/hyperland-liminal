@@ -803,6 +803,10 @@ pub struct Code {
     pub is_class: bool,
     /// How many properties the last object that it built had, to make room for the next.
     pub made: Cell<u16>,
+    /// The last prototype that `new` found here, the first shape of the objects with it, and at which collection.
+    pub born: Cell<Option<(Object, ShapeId, u32)>>,
+    /// Nothing special to do on entering it, unless it is with `new`.
+    pub easy: bool,
 }
 
 /// A function of the source. Its code is made the first time it is called.

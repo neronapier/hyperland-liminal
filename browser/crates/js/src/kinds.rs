@@ -54,8 +54,24 @@ pub struct Closure {
     /// For a class: the function that defines the fields of each instance.
     pub fields: Option<Object>,
 }
+/// What the interpreter does by itself, in the usual cases, instead of calling a native function.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Quick {
+    No,
+    CharCodeAt,
+    CharAt,
+    FromCharCode,
+    Push,
+    Floor,
+    Abs,
+    Max,
+    Min,
+    IsArray,
+    HasOwn,
+}
 pub struct Native {
     pub f: NativeFn,
+    pub quick: Quick,
     pub rust: Option<RustFn>,
     pub captures: Vec<Value>,
     pub realm: RealmId,

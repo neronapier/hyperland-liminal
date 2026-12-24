@@ -5,8 +5,8 @@
 //! new objects and the results of `Cx::get` and `Cx::call` are, until the native function returns.
 use crate::atoms::{atom, sym};
 use crate::kinds::Kind;
-use crate::text::{Builder, Text};
 use crate::small::Slots;
+use crate::text::{Builder, Text};
 use crate::value::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};

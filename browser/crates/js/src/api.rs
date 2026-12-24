@@ -459,6 +459,7 @@ impl Cx {
         let name = self.heap.intern(spec.name);
         let native = Native {
             f,
+            quick: Quick::No,
             rust: None,
             captures: vec![],
             realm: self.realm,

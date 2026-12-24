@@ -3,8 +3,8 @@ use crate::api::{ClassInfo, Hooks};
 use crate::atoms::atom;
 use crate::heap::*;
 use crate::kinds::*;
-use crate::text::Text;
 use crate::small::Slots;
+use crate::text::Text;
 use crate::value::*;
 use crate::vm::Frame;
 use std::cell::RefCell;
@@ -405,6 +405,7 @@ impl Cx {
             len,
             Native {
                 f,
+                quick: Quick::No,
                 rust: None,
                 captures,
                 realm: self.realm,
@@ -434,6 +435,7 @@ impl Cx {
         let proto = self.intr(Intr::FunctionProto);
         let n = Native {
             f: run,
+            quick: Quick::No,
             rust: Some(Rc::new(f)),
             captures: vec![],
             realm: self.realm,

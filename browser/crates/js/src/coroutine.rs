@@ -3,8 +3,8 @@ use crate::atoms::{atom, sym};
 use crate::cx::*;
 use crate::heap::*;
 use crate::kinds::*;
-use crate::text::Text;
 use crate::small::Slots;
+use crate::text::Text;
 use crate::value::*;
 use crate::vm::Flow;
 
