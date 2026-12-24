@@ -501,22 +501,7 @@ fn draw(
     size: Size,
 ) -> DisplayList {
     // The references are to the whole document, not only to this drawing.
-    let mut ids = HashMap::new();
-    for n in d.subtree(d.root()) {
-        if let Some(id) = attribute(d, n, "id") {
-            ids.entry(id).or_insert(n);
-        }
-    }
-    let mut w = Drawer {
-        d,
-        styles,
-        fonts,
-        resources,
-        ids,
-        out: vec![],
-        steps: vec![],
-        left: MOST_NODES,
-    };
+    let mut w = Drawer::new(d, styles, fonts, resources);
     let style = styles.get(root).cloned().unwrap_or_default();
     let area = Rect::new(0.0, 0.0, size.width, size.height);
     let (t, view) = match view_box(d, root) {
@@ -543,7 +528,66 @@ fn draw(
     DisplayList { items: w.out }
 }
 
+/// The `<clipPath>` with that name, for a box of the page.
+pub(crate) fn clip_of_box(e: &crate::flow::Flow, name: &str, area: Rect) -> Option<(Path, bool)> {
+    let w = Drawer::new(e.document, e.styles, e.fonts, e.resources);
+    let k = *w.ids.get(name)?;
+    let bounds = Rect::new(0.0, 0.0, area.width, area.height);
+    w.clip(k, &|| bounds, &Context::of_box(area))
+}
+
+/// What the `<mask>` with that name leaves seen of a box of the page, as something to draw.
+pub(crate) fn mask_of_box(e: &crate::flow::Flow, name: &str, area: Rect) -> Option<Vec<Item>> {
+    let mut w = Drawer::new(e.document, e.styles, e.fonts, e.resources);
+    let k = *w.ids.get(name)?;
+    if w.name(k) != "mask" {
+        return None;
+    }
+    let bounds = Rect::new(0.0, 0.0, area.width, area.height);
+    w.mask(k, &Context::of_box(area), bounds);
+    w.run();
+    Some(w.out)
+}
+
+impl Context {
+    fn of_box(area: Rect) -> Self {
+        Self {
+            t: Transform::translate(area.x, area.y),
+            svg: Rc::default(),
+            color: Rgba::BLACK,
+            view: (area.width, area.height),
+            used: false,
+            nested: 1,
+            given: None,
+        }
+    }
+}
+
 impl<'a> Drawer<'a> {
+    fn new(
+        d: &'a Document,
+        styles: &'a Styles,
+        fonts: &'a Fonts,
+        resources: &'a dyn Resources,
+    ) -> Self {
+        let mut ids = HashMap::new();
+        for n in d.subtree(d.root()) {
+            if let Some(id) = attribute(d, n, "id") {
+                ids.entry(id).or_insert(n);
+            }
+        }
+        Self {
+            d,
+            styles,
+            fonts,
+            resources,
+            ids,
+            out: vec![],
+            steps: vec![],
+            left: MOST_NODES,
+        }
+    }
+
     fn run(&mut self) {
         while let Some(s) = self.steps.pop() {
             if self.left == 0 {
@@ -797,7 +841,7 @@ impl<'a> Drawer<'a> {
         let mut pops = 0;
         if let style::ClipPath::Url(u) = &e.clip_path
             && let Some(k) = self.at_url(u)
-            && let Some((path, even_odd)) = self.clip(k, n, c)
+            && let Some((path, even_odd)) = self.clip(k, &|| self.bounds(n, c), c)
         {
             self.out.push(Item::PushClipPath {
                 path: Arc::new(path),
@@ -969,14 +1013,14 @@ impl<'a> Drawer<'a> {
     }
 
     /// The union of the shapes of a `<clipPath>`, in the coordinates of the image.
-    fn clip(&self, k: NodeId, n: NodeId, c: &Context) -> Option<(Path, bool)> {
+    fn clip(&self, k: NodeId, bounds: &dyn Fn() -> Rect, c: &Context) -> Option<(Path, bool)> {
         if self.name(k) != "clipPath" {
             return None;
         }
         let mut t = c.t;
         let mut view = c.view;
         if attribute(self.d, k, "clipPathUnits") == Some("objectBoundingBox") {
-            t = t.over(&unit(self.bounds(n, c)));
+            t = t.over(&unit(bounds()));
             view = (1.0, 1.0);
         }
         if let Some(own) = attribute(self.d, k, "transform") {

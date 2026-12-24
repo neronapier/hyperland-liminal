@@ -426,9 +426,9 @@ impl Scene {
             && let Some(c) = &s.effects.clip.0
         {
             let at = |v: &lb_css::style::LengthOrAuto| v.resolve(0.0);
-            let (x, y) = (at(&c.left).unwrap_or(-1e6), at(&c.top).unwrap_or(-1e6));
-            let right = at(&c.right).unwrap_or(rect.width + 1e6);
-            let bottom = at(&c.bottom).unwrap_or(rect.height + 1e6);
+            let (x, y) = (at(&c.left).unwrap_or(0.0), at(&c.top).unwrap_or(0.0));
+            let right = at(&c.right).unwrap_or(rect.width);
+            let bottom = at(&c.bottom).unwrap_or(rect.height);
             let (w, h) = ((right - x).max(0.0), (bottom - y).max(0.0));
             self.clips.push(Clip {
                 parent: clip,

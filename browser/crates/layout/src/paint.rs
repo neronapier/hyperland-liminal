@@ -42,6 +42,8 @@ enum Work {
         pops: usize,
         start: usize,
         plane: bool,
+        /// What has a mask that goes over the group.
+        mask: Option<u32>,
     },
 }
 
@@ -131,9 +133,13 @@ impl<'a> Painter<'a> {
                     pops,
                     start,
                     plane,
+                    mask,
                 } => {
                     self.clip_to(self.base);
                     self.base = base;
+                    if let Some(n) = mask.filter(|_| self.out.len() > start) {
+                        self.mask(n);
+                    }
                     if self.out.len() == start {
                         // Nothing was seen: neither is the group needed.
                         self.out.truncate(start - pops);
@@ -226,9 +232,15 @@ impl<'a> Painter<'a> {
             _ => None,
         };
         let edged = self.edged(it);
-        let clip_path = background::clip_shape(s, &edged);
+        let clip_path = background::clip_shape(s, &edged).or_else(|| {
+            let (p, rule) = self.l.cuts.get(&it.id)?;
+            let to = Transform::translate(edged.rect.x, edged.rect.y);
+            Some((p.transformed(&to), *rule))
+        });
+        let masked = !self.hitting && e.mask.images.iter().any(|i| *i != Image::None);
         let grouped = e.opacity < 1.0
             || !e.filter.is_empty()
+            || masked
             || !e.backdrop_filter.is_empty()
             || e.blend != lb_css::style::BlendMode::Normal
             || e.isolation == lb_css::style::Isolation::Isolate;
@@ -289,12 +301,22 @@ impl<'a> Painter<'a> {
                 pops,
                 start: self.out.len(),
                 plane: transformed.is_some(),
+                mask: masked.then_some(layer.item),
             });
         }
         work.push(Work::Content {
             item: layer.item,
             layer: layer.context.then_some(n),
         });
+    }
+
+    fn mask(&mut self, n: u32) {
+        let it = &self.l.scene.items[n as usize];
+        let s = self.style(it.id);
+        let edged = self.edged(it);
+        let own = |k: usize| self.l.masks.get(&(it.id, k)).cloned();
+        let find = |i: &Image| self.l.find(i);
+        background::masks(&mut self.out, s, &edged, &own, &find);
     }
 
     fn passes(&self, mut c: u32, p: Point) -> bool {

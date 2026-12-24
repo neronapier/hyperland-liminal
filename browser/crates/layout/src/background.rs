@@ -264,6 +264,108 @@ pub fn image_layer(
     }
 }
 
+/// The rest are ignored.
+pub const MOST_MASKS: usize = 12;
+
+/// What is left of what was drawn just before, in the same layer. `own` are the masks that are elements of the page.
+pub fn masks(
+    out: &mut Vec<Item>,
+    s: &ComputedStyle,
+    b: &Edged,
+    own: &dyn Fn(usize) -> Option<Vec<Item>>,
+    find: &dyn Fn(&Image) -> Option<Picture>,
+) {
+    use style::{MaskComposite, MaskMode};
+    let m = &s.effects.mask;
+    let layers: Vec<_> = (m.images.iter().enumerate())
+        .filter(|(_, i)| **i != Image::None)
+        .map(|(n, _)| n)
+        .zip(m.layers())
+        .take(MOST_MASKS)
+        .collect();
+    if layers.is_empty() {
+        return;
+    }
+    let open = |blend, filters| Item::PushLayer {
+        opacity: 1.0,
+        transform: Transform::default(),
+        blend,
+        filters,
+    };
+    let paint = |out: &mut Vec<Item>, k: usize| {
+        let (n, (l, mode, _)) = &layers[k];
+        if let Some(mut items) = own(*n) {
+            // It is already a mask: here it is only something else to draw.
+            if let Some(Item::PushLayer {
+                blend, transform, ..
+            }) = items.first_mut()
+            {
+                *blend = lb_gfx::Blend::Normal;
+                *transform = Transform::translate(b.rect.x, b.rect.y);
+            }
+            out.append(&mut items);
+            return;
+        }
+        let light = *mode == MaskMode::Luminance;
+        if light {
+            let f = lb_gfx::Filter::Matrix(crate::svg::LIGHT);
+            out.push(open(lb_gfx::Blend::Normal, vec![f]));
+        }
+        image_layer(out, s, b, l, find, b.rect);
+        if light {
+            out.push(Item::Pop);
+        }
+    };
+    // Each one with the result of all those below it.
+    let mut below: Vec<Item> = vec![];
+    for k in (0..layers.len()).rev() {
+        let mut now = vec![];
+        let op = layers[k].1.2;
+        let last = k + 1 == layers.len();
+        let mut only = |out: &mut Vec<Item>, what: &[Item], by: &[Item], without: bool| {
+            let mut f = vec![];
+            if without {
+                f.push(lb_gfx::Filter::Matrix(OPPOSITE));
+            }
+            out.push(open(lb_gfx::Blend::Add, vec![]));
+            out.extend_from_slice(what);
+            out.push(open(lb_gfx::Blend::Mask, f));
+            out.extend_from_slice(by);
+            out.extend([Item::Pop, Item::Pop]);
+        };
+        let mut mine = vec![];
+        paint(&mut mine, k);
+        match op {
+            _ if last => now = mine,
+            // Each of these doubles what there is below.
+            MaskComposite::Exclude if below.len() + mine.len() > 20_000 => now = mine,
+            MaskComposite::Add => {
+                now = below;
+                now.append(&mut mine);
+            }
+            MaskComposite::Intersect => only(&mut now, &mine, &below, false),
+            MaskComposite::Subtract => only(&mut now, &mine, &below, true),
+            MaskComposite::Exclude => {
+                only(&mut now, &mine, &below, true);
+                only(&mut now, &below, &mine, true);
+            }
+        }
+        below = now;
+    }
+    out.push(open(lb_gfx::Blend::Mask, vec![]));
+    out.append(&mut below);
+    out.push(Item::Pop);
+}
+
+/// Opaque where there was nothing.
+#[rustfmt::skip]
+const OPPOSITE: [f32; 20] = [
+    0.0, 0.0, 0.0, 0.0, 0.0,
+    0.0, 0.0, 0.0, 0.0, 0.0,
+    0.0, 0.0, 0.0, 0.0, 0.0,
+    0.0, 0.0, 0.0, -1.0, 1.0,
+];
+
 fn drawing_tiles(
     out: &mut Vec<Item>,
     p: &Picture,
