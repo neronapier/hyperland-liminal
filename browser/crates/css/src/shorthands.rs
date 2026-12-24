@@ -332,7 +332,7 @@ fn background_position(p: &mut Parser, _: &'static [Property], out: &mut Out) ->
 }
 fn mask_position(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
     let (x, y) = p
-        .list(|p| p.position(true).map(|p| (p.x, p.y)))?
+        .list(|p| p.position(false).map(|p| (p.x, p.y)))?
         .into_iter()
         .unzip();
     put(out, Value::MaskPositionX(x));
@@ -361,7 +361,7 @@ fn mask(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
             0 => p.image_or_none().map(|i| image = i).is_some(),
             1 => p
                 .attempt(|p| {
-                    place = Some(p.position(true)?);
+                    place = Some(p.position(false)?);
                     if p.delim('/') {
                         size = background_size(p)?;
                     }
@@ -373,10 +373,7 @@ fn mask(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
                 .keyword(MaskMode::from_keyword)
                 .map(|a| mode = a)
                 .is_some(),
-            4 => p
-                .keyword(MaskComposite::from_keyword)
-                .map(|a| composite = a)
-                .is_some(),
+            4 => mask_composite(p).map(|a| composite = a).is_some(),
             _ => p
                 .attempt(|p| mask_area(p, true))
                 .map(|a| boxes.push(a))
@@ -1029,7 +1026,6 @@ pub(crate) const ALIASES: &[(&str, &str)] = &[
     ("page-break-after", "break-after"),
     ("page-break-inside", "break-inside"),
     ("font-width", "font-stretch"),
-    ("line-clamp", "-webkit-line-clamp"),
     ("-webkit-mask-box-image", "mask-border"),
     ("-moz-osx-font-smoothing", ""),
     ("-webkit-margin-start", "margin-inline-start"),

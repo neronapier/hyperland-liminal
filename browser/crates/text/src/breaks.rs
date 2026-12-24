@@ -9,6 +9,8 @@ pub struct Break {
     pub at: usize,
     /// It has to end there.
     pub forced: bool,
+    /// It is seen that the word goes on.
+    pub hyphen: bool,
 }
 
 /// `word-break` and `line-break`.
@@ -82,6 +84,7 @@ fn breaks_of(text: &str, rules: BreakRules) -> Vec<Break> {
         .map(|(at, o)| Break {
             at,
             forced: o == BreakOpportunity::Mandatory,
+            hyphen: text[..at].ends_with('\u{ad}'),
         })
         .collect();
     match rules {
@@ -100,7 +103,11 @@ fn breaks_of(text: &str, rules: BreakRules) -> Vec<Break> {
                     && first != Some('\n')
                     && (rules == BreakRules::Anywhere || (fits(before) && fits(first)))
                 {
-                    out.push(Break { at, forced: false });
+                    out.push(Break {
+                        at,
+                        forced: false,
+                        hyphen: false,
+                    });
                 }
                 before = g.chars().next_back();
             }

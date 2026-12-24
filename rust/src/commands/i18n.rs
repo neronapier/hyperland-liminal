@@ -480,6 +480,7 @@ fn unescape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::LazyLock;
 
     #[test]
     fn escapes() {
@@ -501,6 +502,46 @@ mod tests {
             let extra: Vec<_> = t.keys().filter(|k| !texts.contains(*k) && !marked.contains(*k)).collect();
             assert!(extra.is_empty(), "sobran en {lang} (si se forman en marcha, su valor acaba en /*keep*/): {extra:#?}");
         }
+    }
+
+    /// Those whose translation breaks the line on purpose: they go in a narrow place.
+    const WRAPPED: [&str; 3] = ["Depends on sidebars", "Depends on workspace", "Max allowed increase"];
+
+    /// What a translation cannot lose nor make up: `%1`, tags, code, bold and links.
+    fn marks(text: &str) -> Vec<&str> {
+        static MARK: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"%[0-9]+|</?[a-z]+/?>|`[^`]*`|\*\*|https?://[^ )]+").unwrap());
+        let mut all: Vec<_> = MARK.find_iter(text).map(|m| m.as_str()).collect();
+        all.sort_unstable();
+        all
+    }
+
+    #[test]
+    fn translations_keep_the_marks() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dots/.config/quickshell/ii/translations");
+        let job = Job { source: dir.clone(), dir, yes: true };
+        let mut wrong = vec![];
+        for lang in job.languages() {
+            for (key, text) in job.load(&lang).unwrap() {
+                let text = text.as_str().unwrap_or_default().trim_end_matches("/*keep*/");
+                let lines = |t: &str| t.matches('\n').count();
+                let same_lines = lines(&key) == lines(text) || WRAPPED.contains(&key.as_str());
+                if text.trim().is_empty() || marks(&key) != marks(text) || !same_lines {
+                    wrong.push(format!("{lang}: {key:?} → {text:?}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "estas traducciones pierden o inventan marcadores, etiquetas o saltos: {wrong:#?}");
+    }
+
+    #[test]
+    fn marks_of_a_text() {
+        assert_eq!(
+            marks("a %1 <b>b</b> `c d` **e** https://f.g/h)"),
+            ["%1", "**", "**", "</b>", "<b>", "`c d`", "https://f.g/h"]
+        );
+        assert_eq!(marks("%%1 50%"), ["%1"]);
+        assert_ne!(marks("%1 %2"), marks("%1 %1"));
     }
 
     #[test]

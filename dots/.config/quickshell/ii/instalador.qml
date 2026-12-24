@@ -16,6 +16,8 @@ import qs.modules.instalador
 
 ApplicationWindow {
     id: root
+    LayoutMirroring.enabled: Translation.rightToLeft
+    LayoutMirroring.childrenInherit: true
 
     readonly property var steps: [
         { name: Translation.tr("Welcome"), component: "WelcomePage" },
@@ -179,7 +181,7 @@ ApplicationWindow {
                 id: backButton
                 visible: !root.atInstall && !root.atEnd
                 enabled: root.step > 0
-                symbol: "chevron_left"
+                symbol: Translation.rightToLeft ? "chevron_right" : "chevron_left"
                 buttonText: Translation.tr("Back")
                 onClicked: root.back()
             }
@@ -189,7 +191,7 @@ ApplicationWindow {
                 enabled: root.page?.canNext ?? false
                 primary: true
                 iconAtEnd: true
-                symbol: root.step === 7 ? "download" : "chevron_right"
+                symbol: root.step === 7 ? "download" : Translation.rightToLeft ? "chevron_left" : "chevron_right"
                 buttonText: root.step === 7 ? Translation.tr("Install") : Translation.tr("Next")
                 onClicked: root.next()
             }
@@ -203,7 +205,7 @@ ApplicationWindow {
             }
             ActionButton {
                 visible: root.atEnd && Setup.installError !== ""
-                symbol: "chevron_left"
+                symbol: Translation.rightToLeft ? "chevron_right" : "chevron_left"
                 buttonText: Translation.tr("Back to the summary")
                 onClicked: root.step = 7
             }
@@ -212,7 +214,7 @@ ApplicationWindow {
                 enabled: root.page?.ready ?? false
                 primary: true
                 iconAtEnd: true
-                symbol: "chevron_right"
+                symbol: Translation.rightToLeft ? "chevron_left" : "chevron_right"
                 buttonText: Translation.tr("Continue")
                 onClicked: Setup.recovery = ""
             }

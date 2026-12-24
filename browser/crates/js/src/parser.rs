@@ -58,6 +58,7 @@ pub struct Parser<'a> {
     await_name_at: u32,
     in_ok: bool,
     /// How many statements there are around, inside this function.
+    /// After an error it may not have been put back: nothing is read then, but it is still counted.
     depth: u32,
     /// Array and object literals with a comma after a spread: they cannot be patterns.
     trailing_comma: FxSet<N>,
@@ -843,7 +844,7 @@ impl<'a> Parser<'a> {
         }
         self.depth += 1;
         let s = self.statement();
-        self.depth -= 1;
+        self.depth = self.depth.saturating_sub(1);
         s
     }
     fn loop_body(&mut self) -> P<N> {
@@ -869,7 +870,7 @@ impl<'a> Parser<'a> {
         if self.is_kw(Kw::Function) && !self.c.strict {
             self.depth += 1;
             let f = self.function_decl(pos, false)?;
-            self.depth -= 1;
+            self.depth = self.depth.saturating_sub(1);
             let Node::FuncDecl(i) = self.nodes[f as usize] else {
                 return self.unexpected();
             };
@@ -901,7 +902,7 @@ impl<'a> Parser<'a> {
             t!("{") => {
                 self.depth += 1;
                 let b = self.block();
-                self.depth -= 1;
+                self.depth = self.depth.saturating_sub(1);
                 return b;
             }
             t!(";") => {
@@ -1028,7 +1029,7 @@ impl<'a> Parser<'a> {
                 if self.eat(Tok::Kw(Kw::Finally))? {
                     finalizer = Some(self.block()?);
                 }
-                self.depth -= 1;
+                self.depth = self.depth.saturating_sub(1);
                 if handler.is_none() && finalizer.is_none() {
                     return err(self.lx.start, "Missing catch or finally after try");
                 }
@@ -1075,7 +1076,7 @@ impl<'a> Parser<'a> {
                     }
                     cases.push((test, body));
                 }
-                self.depth -= 1;
+                self.depth = self.depth.saturating_sub(1);
                 self.c.in_switch = c.in_switch;
                 Ok(self.add(Node::Switch(v, cases), pos))
             }
@@ -1204,7 +1205,7 @@ impl<'a> Parser<'a> {
         self.expect(t!("("))?;
         self.depth += 1;
         let r = self.for_rest(pos, is_await);
-        self.depth -= 1;
+        self.depth = self.depth.saturating_sub(1);
         r
     }
     fn for_rest(&mut self, pos: u32, is_await: bool) -> P<N> {

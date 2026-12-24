@@ -1,0 +1,9 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Vue</title><script src="../api/prueba.js"></script><style>body{font:16px sans-serif;margin:24px}</style>
+<div id="app"><h1>{{ titulo }}</h1><button @click="n++">Van {{ n }}</button><input v-model="titulo"><p v-if="n > 1">Más de uno</p><ul><li v-for="x in lista" :key="x">{{ x }}</li></ul></div>
+<script src="../../externas/bibliotecas/vue_3.5.13_dist_vue.global.prod.js"></script>
+<script>
+Vue.createApp({ data: () => ({n: 0, titulo: 'Contador', lista: ['a', 'b']}) }).mount('#app');
+prueba('dibuja', () => { igual(document.querySelector('h1').textContent, 'Contador'); igual(document.querySelectorAll('li').length, 2); igual(document.querySelector('p'), null); });
+prueba('responde', async () => { const b = document.querySelector('button'); b.click(); b.click(); await espera(20); igual(b.textContent, 'Van 2'); igual(document.querySelector('p').textContent, 'Más de uno'); });
+prueba('modelo', async () => { const i = document.querySelector('input'); i.value = 'Otro'; i.dispatchEvent(new Event('input')); await espera(20); igual(document.querySelector('h1').textContent, 'Otro'); });
+</script>

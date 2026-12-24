@@ -6,13 +6,14 @@ use crate::{
 use lb_css::{
     ComputedStyle,
     style::{
-        Clear, Direction, LineBreak, OverflowWrap, TextCase, TextWrapMode, UnicodeBidi,
+        Clear, Direction, Hyphens, LineBreak, OverflowWrap, TextCase, TextWrapMode, UnicodeBidi,
         WhiteSpaceCollapse, WordBreak,
     },
 };
 use lb_dom::NodeId;
-use lb_text::{Break, BreakRules, Shaped};
+use lb_text::{Break, BreakRules, Language, Shaped};
 use std::{
+    collections::HashMap,
     ops::Range,
     sync::{Arc, OnceLock},
 };
@@ -57,6 +58,8 @@ pub struct TextItem {
     pub parent: Option<BoxId>,
     /// Pairs of a byte of the text and one of the node, wherever the distance between them changes.
     pub map: Vec<(u32, u32)>,
+    /// Where its words can be cut by themselves.
+    pub language: Option<Language>,
     /// How long what is written is, without what is added to make room for the caret.
     pub limit: usize,
 }
@@ -70,7 +73,7 @@ impl TextItem {
         let d = byte - m.0 as usize;
         // What has been collapsed or changed does not go beyond the next mark.
         let most = self.map.get(i).map_or(usize::MAX, |n| n.1 as usize);
-        (m.1 as usize + d).min(most).min(self.limit)
+        (m.1 as usize).saturating_add(d).min(most).min(self.limit)
     }
     pub fn byte_of(&self, byte: usize) -> usize {
         let i = self.map.partition_point(|m| m.1 as usize <= byte);
@@ -78,7 +81,7 @@ impl TextItem {
             return self.range.start;
         };
         let most = self.map.get(i).map_or(self.range.end, |n| n.0 as usize);
-        (m.0 as usize + byte - m.1 as usize).min(most)
+        (m.0 as usize).saturating_add(byte - m.1 as usize).min(most)
     }
 }
 
@@ -91,6 +94,47 @@ pub struct Inline {
     plaintext: bool,
     needs_bidi: bool,
     units: OnceLock<Units>,
+    pub first: Option<Box<FirstLine>>,
+}
+
+/// How the first line is, with `::first-line`.
+pub struct FirstLine {
+    /// Goes around everything in the line.
+    pub id: BoxId,
+    pub style: Arc<ComputedStyle>,
+    /// By the address of the one that the same thing has in the other lines.
+    styles: HashMap<usize, Arc<ComputedStyle>>,
+    units: OnceLock<Units>,
+}
+
+impl FirstLine {
+    pub fn of<'a>(&'a self, s: &'a Arc<ComputedStyle>) -> &'a Arc<ComputedStyle> {
+        self.styles.get(&(Arc::as_ptr(s) as usize)).unwrap_or(s)
+    }
+}
+
+/// `s`, that inherits from `from`, once `::first-line` is between them: what it has the same as `from` changes with what
+/// it says, that is where `line` is not like `block`, its element.
+pub fn inherit(
+    s: &ComputedStyle,
+    from: &ComputedStyle,
+    block: &ComputedStyle,
+    line: &ComputedStyle,
+) -> ComputedStyle {
+    let mut out = s.clone();
+    macro_rules! each {
+        ($group:ident: $($f:ident)+) => {
+            let (a, b, c) = (&s.$group, &from.$group, &line.$group);
+            let t = Arc::make_mut(&mut out.$group);
+            $(if a.$f == b.$f && c.$f != block.$group.$f { t.$f.clone_from(&c.$f); })+
+        };
+    }
+    each!(font: family size weight stretch style line_height letter_spacing word_spacing caps);
+    each!(text: color fill_color shadow);
+    if s.visited == from.visited && line.visited != block.visited {
+        out.visited.clone_from(&line.visited);
+    }
+    out
 }
 
 pub struct Units {
@@ -127,6 +171,8 @@ pub struct Builder {
     pub masked: bool,
     /// What there is in the node before the text that is given.
     pub before: usize,
+    /// With `hyphens: auto`, the one of the text that is given.
+    pub language: Option<Language>,
 }
 
 fn is_rtl_char(c: char) -> bool {
@@ -154,6 +200,7 @@ impl Builder {
             needs_bidi: rtl,
             masked: false,
             before: 0,
+            language: None,
         }
     }
 
@@ -194,6 +241,7 @@ impl Builder {
             plaintext: self.plaintext,
             needs_bidi: self.needs_bidi,
             units: OnceLock::new(),
+            first: None,
         }
     }
 
@@ -380,6 +428,7 @@ impl Builder {
             style: style.clone(),
             parent: self.open.last().copied(),
             map,
+            language: self.language,
             limit: usize::MAX,
         }));
     }
@@ -404,6 +453,7 @@ impl Builder {
                 style: style.clone(),
                 parent: None,
                 map: vec![(at as u32, 0)],
+                language: None,
                 limit: 0,
             })),
         }
@@ -446,10 +496,61 @@ fn rules(s: &ComputedStyle) -> BreakRules {
 impl Inline {
     /// The letters of all the text, and where it can be broken. It is done once.
     pub fn units(&self, e: &Flow) -> &Units {
-        self.units.get_or_init(|| self.prepare(e))
+        self.units.get_or_init(|| self.prepare(e, None))
     }
 
-    fn prepare(&self, e: &Flow) -> Units {
+    pub fn same_direction(&self, o: &Self) -> bool {
+        (self.rtl, self.plaintext, self.needs_bidi) == (o.rtl, o.plaintext, o.needs_bidi)
+    }
+
+    /// Those of one that is the same.
+    pub fn take_units(&self, o: &mut Self) {
+        if let Some(u) = o.units.take() {
+            let _ = self.units.set(u);
+        }
+        if let (Some(a), Some(b)) = (&self.first, &mut o.first)
+            && let Some(u) = b.units.take()
+        {
+            let _ = a.units.set(u);
+        }
+    }
+
+    /// Those of the first line: the same ones, with other letters.
+    pub fn first_units(&self, e: &Flow) -> &Units {
+        match &self.first {
+            Some(f) => f.units.get_or_init(|| self.prepare(e, Some(f))),
+            None => self.units(e),
+        }
+    }
+
+    /// The first line goes with `style`, and what is in it with what `dress` makes of its own.
+    pub fn set_first(
+        &mut self,
+        id: BoxId,
+        style: &Arc<ComputedStyle>,
+        of: &dyn Fn(BoxId) -> Arc<ComputedStyle>,
+        dress: &dyn Fn(&ComputedStyle) -> ComputedStyle,
+    ) {
+        let mut styles = HashMap::new();
+        for i in &self.items {
+            let s = match i {
+                Item::Text(t) => t.style.clone(),
+                Item::Open { id, .. } => of(*id),
+                _ => continue,
+            };
+            styles
+                .entry(Arc::as_ptr(&s) as usize)
+                .or_insert_with(|| Arc::new(dress(&s)));
+        }
+        self.first = Some(Box::new(FirstLine {
+            id,
+            style: style.clone(),
+            styles,
+            units: OnceLock::new(),
+        }));
+    }
+
+    fn prepare(&self, e: &Flow, first: Option<&FirstLine>) -> Units {
         let (levels, rtl) = if self.needs_bidi {
             lb_text::levels(&self.text, (!self.plaintext).then_some(self.rtl))
         } else {
@@ -461,7 +562,7 @@ impl Inline {
         for (n, item) in self.items.iter().enumerate() {
             match item {
                 Item::Text(t) => {
-                    let font = e.font(&t.style);
+                    let font = e.font(first.map_or(&t.style, |f| f.of(&t.style)));
                     let mut start = t.range.start;
                     // Same direction and without tabs in the middle.
                     for (i, c) in self.text[t.range.clone()].char_indices() {
@@ -517,7 +618,13 @@ impl Inline {
 
     fn breaks(&self) -> Vec<Break> {
         let plain = |i: &Item| match i {
-            Item::Text(t) => wraps(&t.style) && rules(&t.style) == BreakRules::Normal,
+            Item::Text(t) => {
+                wraps(&t.style)
+                    && rules(&t.style) == BreakRules::Normal
+                    && t.language.is_none()
+                    && t.style.text.white_space != WhiteSpaceCollapse::BreakSpaces
+                    && t.style.text.hyphens != Hyphens::None
+            }
             _ => true,
         };
         let mut all = lb_text::breaks(&self.text, BreakRules::Normal);
@@ -537,13 +644,40 @@ impl Inline {
                 let mine = lb_text::breaks(&self.text[t.range.clone()], rules(&t.style));
                 all.extend(mine.iter().filter(|b| !b.forced).map(|b| Break {
                     at: b.at + first,
-                    forced: false,
+                    ..*b
                 }));
                 all.extend(edge.filter(|b| !b.forced));
             }
+            if t.style.text.white_space == WhiteSpaceCollapse::BreakSpaces && wraps(&t.style) {
+                // They take up room, and the line can end after any of them.
+                let text = self.text[t.range.clone()].char_indices();
+                let ends = text.filter(|(_, c)| matches!(c, ' ' | '\t' | '\u{3000}'));
+                all.extend(ends.map(|(i, c)| Break {
+                    at: t.range.start + i + c.len_utf8(),
+                    forced: false,
+                    hyphen: false,
+                }));
+            }
+            if t.style.text.hyphens == Hyphens::None {
+                all.retain(|b| b.forced || !b.hyphen || !inside(b));
+            }
+            if let Some(l) = t.language.filter(|_| wraps(&t.style)) {
+                for (from, word) in lb_text::words(&self.text[t.range.clone()]) {
+                    // A word that has its own ones knows better.
+                    if word.contains('\u{ad}') || !word.chars().all(char::is_alphabetic) {
+                        continue;
+                    }
+                    all.extend(lb_text::hyphens(word, l).into_iter().map(|b| Break {
+                        at: t.range.start + from + b,
+                        forced: false,
+                        hyphen: true,
+                    }));
+                }
+            }
         }
-        all.sort_by_key(|b| (b.at, !b.forced));
+        all.sort_by_key(|b| (b.at, !b.forced, b.hyphen));
         all.dedup_by_key(|b| b.at);
+        all.retain(|b| b.at < self.text.len() || b.forced);
         all
     }
 

@@ -119,7 +119,7 @@ macro_rules! words {
     };
 }
 
-fn natural(p: &mut Parser) -> Option<u32> {
+pub(crate) fn natural(p: &mut Parser) -> Option<u32> {
     p.integer(1).map(|v| v as u32)
 }
 
@@ -239,6 +239,7 @@ properties! {
     MaxHeight "max-height" layout [max_height] MaxSize = MaxSize::read;
     BoxSizing "box-sizing" layout [box_sizing] BoxSizing = word!(BoxSizing);
     AspectRatio "aspect-ratio" layout [aspect_ratio] AspectRatio = aspect_ratio;
+    OverflowClipMargin "overflow-clip-margin" layout [overflow_clip_margin] OverflowClipMargin = overflow_clip_margin;
     OverflowX "overflow-x" layout [overflow_x] Overflow = word!(Overflow);
     OverflowY "overflow-y" layout [overflow_y] Overflow = word!(Overflow);
     OverflowAnchor "overflow-anchor" layout [overflow_anchor] OverflowAnchor = word!(OverflowAnchor);
@@ -278,6 +279,7 @@ properties! {
     BreakAfter "break-after" layout [break_after] Break = word!(Break);
     BreakInside "break-inside" layout [break_inside] BreakInside = word!(BreakInside);
     TextOverflow "text-overflow" layout [text_overflow] TextOverflow = text_overflow;
+    MaxLines "line-clamp" layout [max_lines] MaxLines = max_lines;
     LineClamp "-webkit-line-clamp" layout [line_clamp] OrNone<u32> = |p| OrNone::read(p, natural);
     UnicodeBidi "unicode-bidi" layout [unicode_bidi] UnicodeBidi = word!(UnicodeBidi);
     Resize "resize" layout [resize] Resize = word!(Resize);
@@ -351,14 +353,14 @@ properties! {
     BackgroundBlendMode "background-blend-mode" background [blend] Vec<BlendMode> = words!(BlendMode);
 
     Opacity "opacity" effects [opacity] Unit01 = opacity;
-    Transform "transform" effects [transform] Transforms = |p| images::transform(p).map(Transforms);
+    Transform "transform" effects [transform] Transforms = images::transform;
     Translate "translate" effects [translate] Box<Translate> = |p| translate(p).map(Box::new);
     Rotate "rotate" effects [rotate] Rotate = rotate;
     Scale "scale" effects [scale] Scale = scale;
     TransformOrigin "transform-origin" effects [transform_origin] Box<(Length, Length, Length)> = transform_origin;
     TransformBox "transform-box" effects [transform_box] TransformBox = word!(TransformBox);
     TransformStyle "transform-style" effects [transform_style] TransformStyle = word!(TransformStyle);
-    Perspective "perspective" effects [perspective] OrNone<Length> = |p| OrNone::read(p, positive_length);
+    Perspective "perspective" effects [perspective] OrNone<Length> = |p| OrNone::read(p, |p| positive_length(p).or_else(|| p.old_perspective()));
     PerspectiveOrigin "perspective-origin" effects [perspective_origin] Box<Position2> = object_position;
     BackfaceVisibility "backface-visibility" effects [backface] Backface = word!(Backface);
     Filter "filter" effects [filter] Filters = Filters::read;
@@ -374,7 +376,7 @@ properties! {
     MaskOrigin "mask-origin" effects [mask.origin] Vec<BackgroundBox> = |p| p.list(|p| mask_area(p, false));
     MaskClip "mask-clip" effects [mask.clip] Vec<BackgroundBox> = |p| p.list(|p| mask_area(p, true));
     MaskMode "mask-mode" effects [mask.mode] Vec<MaskMode> = words!(MaskMode);
-    MaskComposite "mask-composite" effects [mask.composite] Vec<MaskComposite> = words!(MaskComposite);
+    MaskComposite "mask-composite" effects [mask.composite] Vec<MaskComposite> = |p| p.list(mask_composite);
     MixBlendMode "mix-blend-mode" effects [blend] BlendMode = word!(BlendMode);
     Isolation "isolation" effects [isolation] Isolation = word!(Isolation);
     WillChange "will-change" effects [will_change] WillChange = will_change;

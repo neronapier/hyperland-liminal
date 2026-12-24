@@ -132,7 +132,8 @@ in_root bash -euc '
 
 # Un PKGBUILD puede dar varios paquetes.
 for p in "${pkgs[@]}"; do
-  for n in $(source "$here/$p/PKGBUILD"; echo "${pkgname[@]}"); do rm -f "$dist/$n"-[0-9]*.tar.*; done
+  mapfile -t names < <(bash -c 'source "$1"; printf "%s\n" "${pkgname[@]}"' _ "$here/$p/PKGBUILD")
+  for n in "${names[@]}"; do rm -f "$dist/$n"-[0-9]*.tar.*; done
 done
 cp "$root"/build/out/* "$dist/"
 ( cd "$dist"; sha256sum -- *.tar.* > SHA256SUMS )

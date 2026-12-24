@@ -82,6 +82,8 @@ pub(crate) enum Function {
     Sqrt,
     Log,
     Exp,
+    /// `true`, without `no-clamp`.
+    Progress(bool),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -110,6 +112,15 @@ impl Node {
             Self::Unit(..) => false,
             Self::Sum(v) | Self::Product(v) | Self::Call(_, v) => v.iter().any(Self::has_percent),
             Self::Invert(n) => n.has_percent(),
+        }
+    }
+
+    /// Almost everything that has one of these inside is one too.
+    pub fn has_nan(&self) -> bool {
+        match self {
+            Self::Value(v, _) | Self::Unit(v, _) => v.is_nan(),
+            Self::Sum(v) | Self::Product(v) | Self::Call(_, v) => v.iter().any(Self::has_nan),
+            Self::Invert(n) => n.has_nan(),
         }
     }
 
@@ -211,6 +222,18 @@ pub(crate) fn call(f: Function, v: &[f64]) -> f64 {
         Function::Sqrt => a.sqrt(),
         Function::Log => b.map_or_else(|| a.ln(), |b| a.ln() / b.ln()),
         Function::Exp => a.exp(),
+        Function::Progress(clamp) => {
+            let start = b.unwrap_or(0.0);
+            let far = v.get(2).copied().unwrap_or(1.0) - start;
+            let done = if far != 0.0 {
+                (a - start) / far
+            } else if a == start || clamp {
+                0.0
+            } else {
+                (a - start) * f64::INFINITY
+            };
+            if clamp { done.clamp(0.0, 1.0) } else { done }
+        }
     }
 }
 
@@ -340,6 +363,26 @@ fn make_product(items: Vec<Node>) -> Node {
             n => add(n),
         }
     }
+    // `10% / 20%` is a half, of whatever they are.
+    let mut n = 0;
+    while let Some(Node::Value(v, k)) = rest.get(n) {
+        let (v, k) = (*v, *k);
+        let over = rest.iter().position(
+            |o| matches!(o, Node::Invert(i) if matches!(**i, Node::Value(w, l) if l == k && w != 0.0)),
+        );
+        let Some(over) = over else {
+            n += 1;
+            continue;
+        };
+        if let Node::Invert(i) = &rest[over]
+            && let Node::Value(w, _) = **i
+        {
+            factor *= v / w;
+        }
+        rest.remove(n.max(over));
+        rest.remove(n.min(over));
+        n = n.saturating_sub(usize::from(over < n));
+    }
     if rest.is_empty() {
         return Node::Value(factor, Kind::Number);
     }
@@ -396,7 +439,7 @@ fn make_call(f: Function, args: Vec<Node>) -> Node {
         }
     }
     let out = match f {
-        Function::Sign => Kind::Number,
+        Function::Sign | Function::Progress(_) => Kind::Number,
         Function::Asin | Function::Acos | Function::Atan | Function::Atan2 => Kind::Degrees,
         _ => kind,
     };
@@ -554,6 +597,7 @@ impl Node {
                     Function::Round(Rounding::Up) => out.push_str("up, "),
                     Function::Round(Rounding::Down) => out.push_str("down, "),
                     Function::Round(Rounding::ToZero) => out.push_str("to-zero, "),
+                    Function::Progress(false) => out.push_str("no-clamp "),
                     _ => {}
                 }
                 for (n, a) in args.iter().enumerate() {
@@ -589,6 +633,7 @@ const FUNCTIONS: &[(&str, Function)] = &[
     ("sqrt", Function::Sqrt),
     ("log", Function::Log),
     ("exp", Function::Exp),
+    ("progress", Function::Progress(true)),
 ];
 
 impl Function {
@@ -673,6 +718,9 @@ fn call_with_arguments(
             p.comma().then_some(())?;
         }
     }
+    if let Function::Progress(clamp) = &mut f {
+        *clamp = !p.ident("no-clamp");
+    }
     let args = p.list(|p| sum(p, percent, depth))?;
     let t = args[0].1;
     if args.iter().any(|a| a.1 != t) {
@@ -683,14 +731,13 @@ fn call_with_arguments(
     let (ok, out) = match f {
         Function::Min | Function::Max | Function::Hypot => (true, t),
         Function::Round(_) => {
-            if n == 1 && t == NUMBER {
-                nodes.push(Node::Value(1.0, Kind::Number));
-            }
-            (nodes.len() == 2, t)
+            // Without a step, it is 1.
+            (n == 2 || (n == 1 && t == NUMBER), t)
         }
         Function::Mod | Function::Rem => (n == 2, t),
         Function::Abs => (n == 1, t),
         Function::Sign => (n == 1, NUMBER),
+        Function::Progress(_) => (n == 3, NUMBER),
         Function::Sin | Function::Cos | Function::Tan => {
             let angle = t == type_of(Kind::Degrees);
             if angle && n == 1 {

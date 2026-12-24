@@ -8,7 +8,7 @@ use crate::images::{lerp_shadows, multiply, shadow};
 use crate::parser::Parser;
 use crate::style::*;
 use crate::tokens::Token;
-use crate::values::{Length, Position2, Url};
+use crate::values::{Edge, Length, Position2, Repr, Url};
 use std::sync::Arc;
 
 // ---------------------------------------------------------------------------------------------- wrappers
@@ -1257,6 +1257,39 @@ pub(crate) fn snap_align(p: &mut Parser) -> Option<(SnapAlign, SnapAlign)> {
     Some((a, p.keyword(SnapAlign::from_keyword).unwrap_or(a)))
 }
 
+pub(crate) fn max_lines(p: &mut Parser) -> Option<MaxLines> {
+    let mut out = MaxLines::default();
+    if p.ident("none") {
+        return Some(out);
+    }
+    let mark = |p: &mut Parser| match p.one_of(&["auto", "no-ellipsis"]) {
+        Some(0) => Some(TextOverflow::Ellipsis),
+        Some(_) => Some(TextOverflow::Clip),
+        None => p.string().map(|s| TextOverflow::Text(s.into())),
+    };
+    let first = mark(p);
+    out.lines = Some(crate::properties::natural(p)?);
+    if let Some(m) = first.or_else(|| mark(p)) {
+        out.mark = m;
+    }
+    Some(out)
+}
+impl Css for MaxLines {
+    fn write(&self, w: &mut Writer) {
+        let Some(n) = self.lines else {
+            return w.text("none");
+        };
+        w.text(&n.to_string());
+        match &self.mark {
+            TextOverflow::Ellipsis => {}
+            TextOverflow::Clip => w.text(" no-ellipsis"),
+            TextOverflow::Text(s) => {
+                w.text(" ");
+                w.string(s);
+            }
+        }
+    }
+}
 pub(crate) fn text_overflow(p: &mut Parser) -> Option<TextOverflow> {
     let one = |p: &mut Parser| match p.one_of(&["clip", "ellipsis"]) {
         Some(0) => Some(TextOverflow::Clip),
@@ -2035,21 +2068,16 @@ impl Css for BackgroundSize {
 
 /// `background-position-x`, or `-y`.
 pub(crate) fn position_axis(p: &mut Parser, names: [&str; 2]) -> Option<Length> {
-    if p.ident("center") {
-        return Some(Length::percent(0.5));
-    }
-    match p.one_of(&names) {
-        Some(n) => {
-            let l = p.length(LENGTH_PERCENT).unwrap_or(Length::ZERO);
-            Some(match n {
-                0 if l.is_zero() => Length::percent(0.0),
-                0 => l,
-                _ if l.is_zero() => Length::percent(1.0),
-                _ => l.mirrored(),
-            })
-        }
-        None => p.length(LENGTH_PERCENT),
-    }
+    let edge = match p.one_of(&[names[0], names[1], "center"]) {
+        Some(0) if names[0] == "left" => Edge::Left,
+        Some(0) => Edge::Top,
+        Some(1) if names[1] == "right" => Edge::Right,
+        Some(1) => Edge::Bottom,
+        Some(_) => return Some(Length(Repr::Edge(Edge::Center, None))),
+        None => return p.length(LENGTH_PERCENT),
+    };
+    let away = p.length(LENGTH_PERCENT).map(Arc::new);
+    Some(Length(Repr::Edge(edge, away)))
 }
 
 pub(crate) fn area(p: &mut Parser, clip: bool) -> Option<BackgroundBox> {
@@ -2065,7 +2093,7 @@ pub(crate) fn mask_area(p: &mut Parser, clip: bool) -> Option<BackgroundBox> {
     use BackgroundBox::*;
     let b = p.keyword(BackgroundBox::from_keyword)?;
     match b {
-        BorderArea => None,
+        BorderArea | MarginBox => None,
         NoClip | Text if !clip => None,
         _ => Some(b),
     }
@@ -2176,17 +2204,26 @@ pub(crate) fn radius(p: &mut Parser) -> Option<(Length, Length)> {
 // ---------------------------------------------------------------------------------------------- transformations
 
 /// `transform`, whose lists are halfway function by function, or with matrices if they do not match.
-#[derive(Clone, PartialEq, Debug)]
-pub(crate) struct Transforms(pub Vec<TransformOp>);
+/// With the names they were written with, if they are not what was computed.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub(crate) struct Transforms(pub Vec<TransformOp>, pub Vec<&'static str>);
 impl Css for Transforms {
     fn compute(&self, cx: &Context) -> Self {
-        Self(self.0.iter().map(|t| t.compute(cx)).collect())
+        Self(
+            self.0.iter().map(|t| t.compute(cx)).collect(),
+            self.1.clone(),
+        )
     }
     fn write(&self, w: &mut Writer) {
         if self.0.is_empty() {
             w.text("none");
         }
-        w.list(&self.0, " ", |w, t| t.write(w));
+        for (n, t) in self.0.iter().enumerate() {
+            if n > 0 {
+                w.text(" ");
+            }
+            t.write_as(self.1.get(n).copied().unwrap_or_default(), w);
+        }
     }
     fn lerp(&self, to: &Self, t: f32) -> Option<Self> {
         let neutral = |op: &TransformOp| {
@@ -2226,7 +2263,7 @@ impl Css for Transforms {
                 }
             }
         }
-        Some(Self(out))
+        Some(Self(out, vec![]))
     }
 }
 impl Field<Vec<TransformOp>> for Transforms {
@@ -2234,7 +2271,7 @@ impl Field<Vec<TransformOp>> for Transforms {
         *slot = self.0.iter().map(|t| t.compute(cx)).collect();
     }
     fn get(slot: &Vec<TransformOp>) -> Self {
-        Self(slot.clone())
+        Self(slot.clone(), vec![])
     }
 }
 
@@ -2256,7 +2293,7 @@ impl Css for Translate {
             return w.text("none");
         };
         x.write(w);
-        if !y.is_zero() || !z.is_zero() {
+        if *y != Length::ZERO || !z.is_zero() {
             w.text(" ");
             y.write(w);
         }
@@ -2324,10 +2361,21 @@ impl Css for Rotate {
         let Some((axis, a)) = &self.0 else {
             return w.text("none");
         };
+        // Around the axis that goes the other way, it is the other way around.
+        let turn = |w: &mut Writer, axis: f32| {
+            w.number(a * axis.signum());
+            w.text("deg");
+        };
         match axis {
-            [0.0, 0.0, z] if *z > 0.0 => {}
-            [x, 0.0, 0.0] if *x > 0.0 => w.text("x "),
-            [0.0, y, 0.0] if *y > 0.0 => w.text("y "),
+            [0.0, 0.0, z] if *z != 0.0 => return turn(w, *z),
+            [x, 0.0, 0.0] if *x != 0.0 => {
+                w.text("x ");
+                return turn(w, *x);
+            }
+            [0.0, y, 0.0] if *y != 0.0 => {
+                w.text("y ");
+                return turn(w, *y);
+            }
             axis => {
                 for v in axis {
                     w.number(*v);
@@ -2335,8 +2383,7 @@ impl Css for Rotate {
                 }
             }
         }
-        w.number(*a);
-        w.text("deg");
+        turn(w, 1.0);
     }
     fn lerp(&self, to: &Self, t: f32) -> Option<Self> {
         let (a, b) = match (self.0, to.0) {
@@ -2398,7 +2445,7 @@ impl Field<Option<[f32; 3]>> for Scale {
 }
 
 pub(crate) fn transform_origin(p: &mut Parser) -> Option<Box<Three>> {
-    let two = p.position(false)?;
+    let two = p.position_of(2, false)?;
     let z = p.length(LENGTH).unwrap_or(Length::ZERO);
     Some(Box::new((two.x, two.y, z)))
 }
@@ -2969,4 +3016,59 @@ pub(crate) fn hyphen(p: &mut Parser) -> Option<Hyphen> {
 
 pub(crate) fn object_position(p: &mut Parser) -> Option<Box<Position2>> {
     p.position(false).map(Box::new)
+}
+
+/// `source-over` and the like, only with the name of before.
+pub(crate) fn mask_composite(p: &mut Parser) -> Option<MaskComposite> {
+    p.attempt(|p| {
+        let old = matches!(p.peek()?, Token::Ident(i)
+            if i.eq_ignore_ascii_case("xor") || i.get(..7).is_some_and(|i| i.eq_ignore_ascii_case("source-")));
+        if old && !p.options.prefixed {
+            return None;
+        }
+        p.keyword(MaskComposite::from_keyword)
+    })
+}
+
+pub(crate) fn overflow_clip_margin(p: &mut Parser) -> Option<OverflowClipMargin> {
+    use BackgroundBox::{BorderBox, ContentBox, PaddingBox};
+    let mut out = OverflowClipMargin::default();
+    p.any_order(2, |p, n| match n {
+        0 => p.length(LENGTH).map(|l| out.away = l).is_some(),
+        _ => p
+            .attempt(|p| {
+                p.keyword(BackgroundBox::from_keyword)
+                    .filter(|b| matches!(b, BorderBox | PaddingBox | ContentBox))
+            })
+            .map(|b| out.area = b)
+            .is_some(),
+    })
+    .then_some(out)
+}
+impl Css for OverflowClipMargin {
+    fn compute(&self, cx: &Context) -> Self {
+        Self {
+            area: self.area,
+            away: self.away.compute(cx),
+        }
+    }
+    fn write(&self, w: &mut Writer) {
+        let named = self.area != BackgroundBox::PaddingBox;
+        if named {
+            self.area.write(w);
+        }
+        if !named || self.away != Length::ZERO {
+            if named {
+                w.text(" ");
+            }
+            self.away.write(w);
+        }
+    }
+    fn lerp(&self, to: &Self, t: f32) -> Option<Self> {
+        (self.area == to.area).then_some(())?;
+        Some(Self {
+            area: self.area,
+            away: self.away.lerp(&to.away, t)?,
+        })
+    }
 }

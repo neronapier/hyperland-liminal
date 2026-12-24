@@ -509,6 +509,8 @@ pub struct Layout {
     pub aspect_ratio: AspectRatio,
     /// `visible` next to something else is already `auto`.
     pub overflow_x: Overflow,
+    /// How far from which box `overflow: clip` cuts.
+    pub overflow_clip_margin: OverflowClipMargin,
     pub overflow_y: Overflow,
     pub overflow_anchor: OverflowAnchor,
     pub overscroll_x: Overscroll,
@@ -539,6 +541,7 @@ pub struct Layout {
     pub text_overflow: TextOverflow,
     /// `-webkit-line-clamp`.
     pub line_clamp: Option<u32>,
+    pub max_lines: MaxLines,
     pub unicode_bidi: UnicodeBidi,
     pub resize: Resize,
     pub appearance: Appearance,
@@ -772,6 +775,22 @@ pub struct ColumnRuleWidth(pub Length);
 impl Default for ColumnRuleWidth {
     fn default() -> Self {
         Self(Length::px(3.0))
+    }
+}
+
+/// `line-clamp`: after how many lines it ends, and with what.
+#[derive(Clone, PartialEq, Debug)]
+pub struct MaxLines {
+    pub lines: Option<u32>,
+    pub mark: TextOverflow,
+}
+
+impl Default for MaxLines {
+    fn default() -> Self {
+        Self {
+            lines: None,
+            mark: TextOverflow::Ellipsis,
+        }
     }
 }
 
@@ -1314,6 +1333,22 @@ pub enum Filter {
     Sepia(f32),
     DropShadow(Shadow),
     Url(Url),
+}
+
+/// `area` can only be one of the three first boxes.
+#[derive(Clone, PartialEq, Debug)]
+pub struct OverflowClipMargin {
+    pub area: BackgroundBox,
+    pub away: Length,
+}
+
+impl Default for OverflowClipMargin {
+    fn default() -> Self {
+        Self {
+            area: BackgroundBox::PaddingBox,
+            away: Length::ZERO,
+        }
+    }
 }
 
 /// `clip: rect(…)`: how far each side is from the top left corner of the box, and `auto` is where it was.

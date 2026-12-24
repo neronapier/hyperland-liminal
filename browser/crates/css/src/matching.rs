@@ -406,8 +406,8 @@ impl<'a> Matcher<'a> {
             if dir.eq_ignore_ascii_case("ltr") {
                 return false;
             }
-            if dir.eq_ignore_ascii_case("auto") || (dir.is_empty() && e.name == "bdi") {
-                return text_is_rtl(d, n).unwrap_or(false);
+            if direction_is_of_text(e) {
+                return text_is_rtl(d, n);
             }
         }
         false
@@ -629,9 +629,16 @@ fn in_range(e: &Element) -> bool {
     }
 }
 
+pub(crate) fn direction_is_of_text(e: &Element) -> bool {
+    match e.attribute("dir") {
+        None | Some("") => e.name == "bdi",
+        Some(d) => d.eq_ignore_ascii_case("auto"),
+    }
+}
+
 /// By its first letter with a direction of its own.
-fn text_is_rtl(d: &Document, id: NodeId) -> Option<bool> {
-    d.subtree(id).find_map(|n| match &d.node(n).data {
+pub(crate) fn text_is_rtl(d: &Document, id: NodeId) -> bool {
+    let found = d.subtree(id).find_map(|n| match &d.node(n).data {
         NodeData::Text(t) => t.chars().find_map(|c| match c {
             '\u{590}'..='\u{8ff}'
             | '\u{fb1d}'..='\u{fdff}'
@@ -642,7 +649,8 @@ fn text_is_rtl(d: &Document, id: NodeId) -> Option<bool> {
             _ => None,
         }),
         _ => None,
-    })
+    });
+    found.unwrap_or(false)
 }
 
 /// If the language `l` is of those that `range` names: `es` includes `es-PE`, and `*-CH`, `de-CH`.

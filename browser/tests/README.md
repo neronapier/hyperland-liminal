@@ -51,12 +51,13 @@ git -C wpt-css checkout b9c850702a053dab89273929bccb65037bc7d3ba
 cd ../..
 cargo test --release -p lb-css --test wpt -- --nocapture   # Escribe el porcentaje de cada zona
 cargo run --release -p lb-css --example rapidez            # 10 000 elementos y 5000 reglas
+cargo run --release -p lb-css --example rapidez -- pagina.html   # Una página guardada, con sus hojas al lado
 LIMINAL_SEEDS=4000 cargo test --release -p lb-css --test pages little   # Actualizar por partes da lo mismo que de cero
 ```
 
-Resultado del 23 de diciembre de 2026: **11443 de 14677 (77,97 %)**. `css-align` 83,93 %, `css-animations` 52,54 %, `css-backgrounds` 82,74 %, `css-box` 91,09 %, `css-cascade` 97,12 %, `css-color` 95,24 %, `css-conditional` 95,86 %, `css-content` 79,31 %, `css-display` 70,11 %, `css-easing` 71,79 %, `css-flexbox` 85,11 %, `css-fonts` 69,74 %, `css-grid` 74,62 %, `css-images` 69,01 %, `css-lists` 87,35 %, `css-logical` 93,89 %, `css-masking` 69,53 %, `css-overflow` 61,65 %, `css-position` 87,50 %, `css-properties-values-api` 72,73 %, `css-pseudo` 87,80 %, `css-sizing` 69,97 %, `css-syntax` 100,00 %, `css-text` 66,84 %, `css-transforms` 67,48 %, `css-transitions` 93,85 %, `css-ui` 84,92 %, `css-values` 58,29 %, `css-variables` 58,33 %, `filter-effects` 83,96 %, `selectors` 82,90 %.
+Resultado del 24 de diciembre de 2026: **11933 de 14605 (81,70 %)**. `css-align` 83,93 %, `css-animations` 52,54 %, `css-backgrounds` 90,51 %, `css-box` 91,09 %, `css-cascade` 97,12 %, `css-color` 95,24 %, `css-conditional` 95,86 %, `css-content` 86,21 %, `css-display` 70,11 %, `css-easing` 71,79 %, `css-flexbox` 85,11 %, `css-fonts` 69,74 %, `css-grid` 74,69 %, `css-images` 84,71 %, `css-lists` 88,93 %, `css-logical` 93,89 %, `css-masking` 84,62 %, `css-overflow` 76,42 %, `css-position` 87,50 %, `css-properties-values-api` 78,79 %, `css-pseudo` 87,80 %, `css-sizing` 69,97 %, `css-syntax` 100,00 %, `css-text` 66,84 %, `css-transforms` 93,20 %, `css-transitions` 93,85 %, `css-ui` 84,92 %, `css-values` 70,97 %, `css-variables` 100,00 %, `filter-effects` 84,24 %, `selectors` 82,90 %.
 
-Fuera quedan: 317 llamadas cuyos valores calcula JavaScript al momento; los casos escritos con código suelto (`test(() => …)`); los que se comparan por imagen; y los de `@keyframes` y `@counter-style` por capas, que se ven en lo pintado y tienen aquí su propia prueba. Lo que no se admite todavía cuenta como fallo: unos 1350 de los que faltan son de propuestas recientes (`random()`, `calc-size()`, `animation-range`, `grid-lanes`, `text-autospace`…).
+Fuera quedan 389 llamadas: las que calculan sus valores con JavaScript al momento y las 72 de tres páginas de `css-values` que definen su propia `test_computed_value`, con otros argumentos. También quedan fuera los casos escritos con código suelto (`test(() => …)`); los que se comparan por imagen; y los de `@keyframes` y `@counter-style` por capas, que se ven en lo pintado y tienen aquí su propia prueba. Lo que no se admite todavía cuenta como fallo: buena parte de los que faltan son de propuestas recientes (`random()`, `calc-size()`, `animation-range`, `grid-lanes`, `text-autospace`…).
 
 ## Composición y dibujo: reftests de web-platform-tests
 
@@ -68,7 +69,11 @@ cargo run --release -p lb-layout --example reftests -- tests/externas/wpt --fall
 cargo test -p lb-layout --test reftests   # Las propias, en crates/layout/tests/pages: van siempre
 ```
 
-Resultado del 23 de diciembre de 2026: **11056 de 15010 (73,7 %)**; CSS2, 5407 de 5929. `css-flexbox` 92,0 %, `CSS2` 91,2 %, `css-transforms` 86,9 %, `css-backgrounds` 84,5 %, `css-grid` 78,4 %, `css-position` 68,7 %, `css-tables` 68,1 %, `svg` 66,2 %, `css-ui` 65,8 %, `css-sizing` 63,3 %, `css-masking` 63,1 %, `css-images` 62,9 %, `css-text` 61,9 %, `css-text-decor` 61,4 %, `compositing` 59,6 %, `css-multicol` 58,6 %, `css-display` 58,5 %, `css-lists` 57,3 %, `css-pseudo` 53,5 %, `css-align` 47,0 %, `filter-effects` 45,2 %, `css-content` 43,1 %, `css-borders` 35,1 %, `css-overflow` 28,4 %, `css-inline` 16,9 %, `css-box` 5,1 %, `css-gaps` 4,7 %.
+Resultado del 24 de diciembre de 2026: **11477 de 15023 (76,4 %)**; CSS2, 5433 de 5942. `css-flexbox` 92,3 %, `CSS2` 91,4 %, `css-lists` 88,5 %, `css-transforms` 86,9 %, `css-backgrounds` 84,5 %, `css-grid` 84,4 %, `css-position` 80,8 %, `css-sizing` 78,1 %, `css-align` 69,7 %, `css-tables` 69,0 %, `svg` 66,4 %, `css-ui` 65,8 %, `css-text` 64,4 %, `css-pseudo` 64,0 %, `css-masking` 63,9 %, `css-images` 62,9 %, `css-display` 61,8 %, `css-text-decor` 61,4 %, `compositing` 59,6 %, `css-multicol` 58,6 %, `css-content` 55,2 %, `css-overflow` 51,5 %, `filter-effects` 45,2 %, `css-borders` 35,1 %, `css-inline` 20,8 %, `css-box` 5,1 %, `css-gaps` 4,3 %.
+
+Con `LETRA_FIJA=carpeta:Familia` el corredor usa esa familia como `monospace`. Varias pruebas la necesitan de ancho fijo de verdad: con JetBrains Mono, `css-text` da 68,1 % y `css-overflow` 54,1 %, y `css-text-decor` baja a 44,4 % porque su letra cambia dónde quedan las marcas de énfasis.
+
+`--cambios` comprueba que recomponer solo lo que cambia da lo mismo que componer la página entera: 4507 de 4507 en las diez carpetas de composición.
 
 Fuera, sin contar: 2999 con JavaScript, 1045 grid-lanes, 619 escritura vertical, 58 impresión, 32 flex-wrap: balance, 32 sin referencia o ilegible, 1 MathML. Lo que no se admite todavía cuenta como fallo, y en algunas carpetas es casi todo: `line-clamp` nuevo en `css-overflow`, `margin-trim` en `css-box`, `text-box-trim` e `initial-letter` en `css-inline`, líneas entre huecos en `css-gaps`.
 
@@ -106,3 +111,29 @@ Resultado del 2026-12-24, sin caídas ni pruebas que pasen del tiempo:
 agentes de prueba, `ShadowRealm`, las propiedades de Unicode 17 y las de cadenas en expresiones regulares,
 `import defer`, los módulos de fuente y de bytes, los decoradores y las llamadas de cola. `Intl` solo sabe inglés y
 español, con calendario gregoriano, y no tiene `DisplayNames` ni `DurationFormat`.
+
+## URL: web-platform-tests
+
+```sh
+mkdir -p tests/externas/url && cd tests/externas/url
+for f in urltestdata setters_tests toascii percent-encoding; do
+  curl -LO https://raw.githubusercontent.com/web-platform-tests/wpt/master/url/resources/$f.json
+done
+cd ../../.. && cargo test -p lb-net --test wpt_url -- --nocapture
+```
+
+Resultado del 23 de diciembre de 2026: 987 de 987 direcciones, 284 de 284 cambios de sus partes y 87 de 87 nombres con letras de otros alfabetos.
+
+## Bibliotecas conocidas y páginas guardadas
+
+`known_libraries` carga jQuery, lodash, Vue 3 y React 18 y las usa. Se descargan en `tests/externas/bibliotecas`, con los nombres que piden `tests/paginas/bibliotecas/*.html`, y se lanza con:
+
+```sh
+cargo test -p lb-shell --test api known_libraries -- --ignored --nocapture
+```
+
+Para ver páginas de fuera, guardadas en una carpeta (cada una un `.html` o una subcarpeta con su `index.html`):
+
+```sh
+LB_PAGINAS=carpeta LB_FOTOS=salida cargo test --release -p lb-shell --test paginas capture_those -- --ignored --nocapture
+```

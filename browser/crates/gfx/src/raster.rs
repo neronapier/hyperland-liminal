@@ -82,6 +82,10 @@ impl Pixmap {
 /// Bytes that each cache can keep from one frame to the next.
 const GLYPH_BYTES: usize = 24 << 20;
 const IMAGE_BYTES: usize = 192 << 20;
+/// Of the layers that are open at once in each thread. One inside another, all blurred, would fill any memory.
+const LAYER_PIXELS: usize = 24 << 20;
+/// Farther than this, what a filter brings cannot be told from nothing.
+const MAX_REACH: i32 = 2048;
 
 pub(crate) fn threads() -> usize {
     std::thread::available_parallelism().map_or(1, |n| n.get().min(8))
@@ -365,7 +369,9 @@ impl<'a> Preparation<'a> {
                     }
                     let zoom = (now.0[0] * now.0[3] - now.0[1] * now.0[2]).abs().sqrt();
                     let filters: Vec<_> = filters.iter().map(|f| scaled(f, zoom)).collect();
-                    let reach = filters.iter().map(reach).sum::<i32>().min(2048);
+                    let reach = filters
+                        .iter()
+                        .fold(0, |all, f| (all + reach(f)).min(MAX_REACH));
                     clip = clip.grown(reach);
                     let o = Open::Layer(self.ops.len(), PixelRect::default());
                     open.push((o, before.0, before.1));
@@ -893,13 +899,14 @@ fn scaled(f: &Filter, k: f32) -> Filter {
 }
 
 fn reach(f: &Filter) -> i32 {
-    match f {
-        Filter::Blur(s) => (s * 3.0).ceil() as i32 + 1,
+    let all = match f {
+        Filter::Blur(s) => (s * 3.0).ceil() as i32,
         Filter::DropShadow { offset, blur, .. } => {
-            (blur * 3.0 + offset.x.abs().max(offset.y.abs())).ceil() as i32 + 1
+            (blur * 3.0 + offset.x.abs().max(offset.y.abs())).ceil() as i32
         }
         Filter::Matrix(_) => 0,
-    }
+    };
+    all.min(MAX_REACH) + i32::from(all > 0)
 }
 
 /// Without rotation, at whole pixels: two boxes that touch never leave a line between them.
@@ -960,6 +967,8 @@ struct Band<'p, 's> {
     scratch: &'s mut Scratch,
     cover: Vec<u8>,
     colors: Vec<u32>,
+    /// Pixels of the layers that are open.
+    layers: usize,
 }
 
 impl<'p, 's> Band<'p, 's> {
@@ -983,6 +992,7 @@ impl<'p, 's> Band<'p, 's> {
             scratch,
             cover: vec![],
             colors: vec![],
+            layers: 0,
         }
     }
 
@@ -1009,9 +1019,14 @@ impl<'p, 's> Band<'p, 's> {
                 }
                 Kind::Layer(_, end) if r.is_empty() => i = *end,
                 Kind::Layer(l, end) if l.opacity == 0 => i = *end,
-                Kind::Layer(l, _) => {
+                Kind::Layer(l, end) => {
                     let rect = r.grown(l.reach);
                     let size = rect.width as usize * rect.height as usize;
+                    if self.layers + size > LAYER_PIXELS {
+                        i = *end + 1;
+                        continue;
+                    }
+                    self.layers += size;
                     self.surfaces.push(Surface {
                         rect,
                         pixels: Target::Own(vec![0; size]),
@@ -1029,6 +1044,7 @@ impl<'p, 's> Band<'p, 's> {
                         && let Kind::Layer(l, _) = &ops[s.op].kind
                     {
                         let bounds = ops[s.op].bounds;
+                        self.layers -= s.rect.width as usize * s.rect.height as usize;
                         self.compose(l, s, bounds);
                     }
                 }
@@ -1252,7 +1268,9 @@ fn filter(px: &mut [u32], width: usize, f: &Filter) {
         } => {
             let c = pack(*color);
             let (w, h) = (width as i32, (px.len() / width.max(1)) as i32);
-            let (dx, dy) = (offset.x.round() as i32, offset.y.round() as i32);
+            // As a number it may be anything: here it only has to end up outside.
+            let far = |v: f32| v.clamp(-1e8, 1e8).round() as i32;
+            let (dx, dy) = (far(offset.x), far(offset.y));
             let mut shade = vec![0u32; px.len()];
             for y in 0..h {
                 for x in 0..w {

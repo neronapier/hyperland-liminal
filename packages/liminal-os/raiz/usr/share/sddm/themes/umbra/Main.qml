@@ -135,7 +135,7 @@ FocusScope {
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            readonly property string date: clock.now.toLocaleDateString(Qt.locale(), words.es ? "dddd, d 'de' MMMM" : "dddd, MMMM d")
+            readonly property string date: clock.now.toLocaleDateString(Qt.locale(), words.dateFormat)
             text: date.charAt(0).toUpperCase() + date.slice(1)
             color: look.text
             font { family: "Google Sans Flex"; pixelSize: 22 }

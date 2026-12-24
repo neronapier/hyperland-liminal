@@ -8,6 +8,7 @@
 //! ```
 mod breaks;
 mod face;
+mod hyphens;
 mod shape;
 mod system;
 mod woff;
@@ -16,6 +17,7 @@ pub use breaks::{
     Break, BreakRules, breaks, can_break_between, joins_first_letter, levels, reorder, words,
 };
 pub use face::{Face, Metrics};
+pub use hyphens::{Language, hyphens};
 pub use shape::{Run, Shaped, ShapedGlyph};
 pub use unicode_segmentation;
 pub use woff::unwrap_font;
@@ -159,6 +161,13 @@ pub(crate) struct Inner {
     pub system: Arc<System>,
     pub page: Mutex<Vec<Arc<Source>>>,
     selections: Mutex<HashMap<Query, Arc<Selection>>>,
+    version: AtomicU64,
+}
+
+/// Never the same twice, not even in another page.
+fn next_version() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
 }
 
 impl Default for Fonts {
@@ -173,6 +182,7 @@ impl Fonts {
             system,
             page: Mutex::default(),
             selections: Mutex::default(),
+            version: AtomicU64::new(next_version()),
         }))
     }
 
@@ -200,7 +210,7 @@ impl Fonts {
             return false;
         };
         lock(&self.0.page).push(Arc::new(s));
-        lock(&self.0.selections).clear();
+        self.changed();
         true
     }
 
@@ -217,14 +227,24 @@ impl Fonts {
             return false;
         };
         lock(&self.0.page).push(Arc::new(s));
-        lock(&self.0.selections).clear();
+        self.changed();
         true
     }
 
     /// Forgets those of the page.
     pub fn clear_page(&self) {
         lock(&self.0.page).clear();
+        self.changed();
+    }
+
+    fn changed(&self) {
         lock(&self.0.selections).clear();
+        self.0.version.store(next_version(), Ordering::Relaxed);
+    }
+
+    /// Another one each time that the fonts of the page change.
+    pub fn version(&self) -> u64 {
+        self.0.version.load(Ordering::Relaxed)
     }
 
     /// If there is a family with that name, in the system or in the page.

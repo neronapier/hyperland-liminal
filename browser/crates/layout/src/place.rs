@@ -297,10 +297,8 @@ enum Step {
 
 impl Scene {
     pub fn new(e: &Flow, root: FragId) -> Self {
-        let mut frags: Vec<Option<Fragment>> = std::mem::take(&mut *e.frags.borrow_mut())
-            .into_iter()
-            .map(Some)
-            .collect();
+        let frags = e.frags.borrow();
+        let mut seen = vec![false; frags.len()];
         let mut s = Self {
             spaces: vec![
                 Space {
@@ -326,20 +324,28 @@ impl Scene {
         while let Some(step) = steps.pop() {
             match step {
                 Step::Enter(f, at, parent) => {
-                    let Some(f) = frags.get_mut(f.index()).and_then(Option::take) else {
+                    if std::mem::replace(&mut seen[f.index()], true) {
                         continue;
-                    };
+                    }
+                    let f = &frags[f.index()];
                     let n = s.items.len() as u32;
-                    let children = s.enter(e, f, at, parent);
-                    over.push(s.items[n as usize].rect);
+                    s.enter(e, f, at, parent);
+                    let it = &s.items[n as usize];
+                    // Its own border is not something that sticks out of what it scrolls.
+                    let port = s
+                        .scrollers
+                        .get(&it.id)
+                        .filter(|x| x.item == n)
+                        .map(|x| x.port);
+                    over.push(port.unwrap_or(it.rect));
                     steps.push(Step::Leave(n));
                     let o = s.items[n as usize].rect;
-                    steps.extend(children.into_iter().rev().map(|(g, p)| {
+                    steps.extend(f.children.iter().rev().map(|(g, p)| {
                         let at = Point {
                             x: o.x + p.x,
                             y: o.y + p.y,
                         };
-                        Step::Enter(g, at, n)
+                        Step::Enter(*g, at, n)
                     }));
                 }
                 Step::Leave(n) => s.leave(e, n, &mut over),
@@ -349,7 +355,7 @@ impl Scene {
         s
     }
 
-    fn enter(&mut self, e: &Flow, f: Fragment, at: Point, parent: u32) -> Vec<(FragId, Point)> {
+    fn enter(&mut self, e: &Flow, f: &Fragment, at: Point, parent: u32) {
         let n = self.items.len() as u32;
         let b = e.get(f.id);
         let s = &*b.style;
@@ -495,7 +501,7 @@ impl Scene {
         let ink = ink(s, rect, &f.body);
         self.items.push(Placed {
             id: f.id,
-            body: f.body,
+            body: f.body.clone(),
             border: f.border,
             padding: f.padding,
             rect,
@@ -508,7 +514,6 @@ impl Scene {
             ink,
             layer,
         });
-        f.children
     }
 
     fn leave(&mut self, e: &Flow, n: u32, over: &mut Vec<Rect>) {

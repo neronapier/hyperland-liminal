@@ -1,4 +1,6 @@
 //! Runs the reftests of web-platform-tests: two pages drawn by this engine have to be equal.
+//! `LETRA_FIJA=carpeta:Familia` gives it a monospaced font, that many tests of text count on.
+//! With `--cambios` first, each page is changed at random and what is compared is laying it out in parts and whole.
 //! `cargo run --release -p lb-layout --example reftests -- <wpt> [--fallos carpeta] css/css-flexbox css/CSS2/floats …`
 #[path = "../tests/support/mod.rs"]
 mod support;
@@ -136,6 +138,21 @@ fn read(root: &Path, path: &Path) -> Option<Test> {
     })
 }
 
+/// Changes the page at random, to see if laying it out in parts gives the same as from nothing.
+fn shake(t: &Test, root: &Path, fonts: &Fonts) -> End {
+    let size = Size {
+        width: 800.0,
+        height: 600.0,
+    };
+    let Some(mut page) = Page::open(&t.path, root, size, fonts) else {
+        return End::Out("no se puede leer");
+    };
+    match page.shake(12, 0x9e37_79b9_7f4a_7c15) {
+        Ok(()) => End::Pass,
+        Err(e) => End::Fail(e.replace('\n', " ")),
+    }
+}
+
 fn run(t: &Test, root: &Path, fonts: &Fonts, save_to: Option<&Path>) -> End {
     if let Some(o) = t.out {
         return End::Out(o);
@@ -176,7 +193,7 @@ fn run(t: &Test, root: &Path, fonts: &Fonts, save_to: Option<&Path>) -> End {
 }
 
 /// Each test in a process of its own: a page that wants all the memory, or that never ends, only takes itself away.
-fn apart(t: &Test, root: &Path, save_to: Option<&Path>) -> End {
+fn apart(t: &Test, root: &Path, save_to: Option<&Path>, changes: bool) -> End {
     if let Some(o) = t.out {
         return End::Out(o);
     }
@@ -186,7 +203,7 @@ fn apart(t: &Test, root: &Path, save_to: Option<&Path>) -> End {
     let mut c = Command::new("timeout");
     c.args(["-k", "1", "10", "prlimit", "--as=1500000000", "--"])
         .arg(me)
-        .arg("--una")
+        .arg(if changes { "--cambiada" } else { "--una" })
         .args([root, &t.path]);
     if let Some(s) = save_to {
         c.arg(s);
@@ -211,14 +228,21 @@ fn apart(t: &Test, root: &Path, save_to: Option<&Path>) -> End {
     }
 }
 
-fn alone(mut args: impl Iterator<Item = String>) {
+fn alone(mut args: impl Iterator<Item = String>, changes: bool) {
     let (Some(root), Some(path)) = (args.next(), args.next()) else {
         return;
     };
     let (root, path) = (Path::new(&root), Path::new(&path));
     let save_to = args.next().map(PathBuf::from);
     let Some(t) = read(root, path) else { return };
-    match run(&t, root, &support::test_fonts(), save_to.as_deref()) {
+    let mono = std::env::var("LETRA_FIJA").unwrap_or_default();
+    let fonts = support::fonts_with(mono.split_once(':'));
+    let end = if changes {
+        shake(&t, root, &fonts)
+    } else {
+        run(&t, root, &fonts, save_to.as_deref())
+    };
+    match end {
         End::Pass => println!("PASA ."),
         End::Fail(why) => println!("FALLA {why}"),
         End::Out(why) => println!("FUERA {why}"),
@@ -228,10 +252,14 @@ fn alone(mut args: impl Iterator<Item = String>) {
 fn main() {
     let mut args = std::env::args().skip(1).peekable();
     if args.next_if(|a| a == "--una").is_some() {
-        return alone(args);
+        return alone(args, false);
     }
+    if args.next_if(|a| a == "--cambiada").is_some() {
+        return alone(args, true);
+    }
+    let changes = args.next_if(|a| a == "--cambios").is_some();
     let Some(root) = args.next().map(PathBuf::from) else {
-        eprintln!("reftests <wpt> [--fallos carpeta] carpetas…");
+        eprintln!("reftests [--cambios] <wpt> [--fallos carpeta] carpetas…");
         return;
     };
     let mut save_to = None;
@@ -276,7 +304,7 @@ fn main() {
                     loop {
                         let n = next.fetch_add(1, Ordering::Relaxed);
                         let Some(t) = tests.get(n) else { break };
-                        let end = apart(t, &root, save_to.as_deref());
+                        let end = apart(t, &root, save_to.as_deref(), changes);
                         if let Ok(mut e) = ends.lock() {
                             e.insert(n, end);
                         }
