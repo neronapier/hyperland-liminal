@@ -288,8 +288,15 @@ pub fn classes(t: &mut Table) {
     });
 }
 
+/// What goes to the clipboard, and if it is the page that has put it.
+pub struct Copied {
+    pub text: String,
+    pub html: String,
+    pub own: bool,
+}
+
 /// Lets the page put something else in what is going to be copied. `None`: there is nothing to copy.
-pub fn copying(w: &Rc<World>, cx: &mut Cx, name: &'static str) -> Option<(String, bool)> {
+pub fn copying(w: &Rc<World>, cx: &mut Cx, name: &'static str) -> Option<Copied> {
     let (text, target) = {
         let mut s = w.state.borrow_mut();
         let text = s.selected_text();
@@ -298,13 +305,20 @@ pub fn copying(w: &Rc<World>, cx: &mut Cx, name: &'static str) -> Option<(String
     let clip = Clip::default();
     let e = Event::cancelable(name).with(Detail::Clipboard(clip.clone()));
     let own = target.is_some_and(|t| !fire(w, cx, Target::Node(t), &e));
-    let text = if own {
+    let (text, html) = if own {
         let put = std::mem::take(&mut *clip.borrow_mut());
-        put.into_iter().find(|d| d.0 == "text/plain")?.1
+        let of = |kind| put.iter().find(|d| d.0 == kind).map(|d| d.1.clone());
+        (
+            of("text/plain").unwrap_or_default(),
+            of("text/html").unwrap_or_default(),
+        )
+    } else if text.is_empty() {
+        return None;
     } else {
-        text
+        let html = w.state.borrow_mut().selected_html();
+        (text, html.unwrap_or_default())
     };
-    (!text.is_empty()).then_some((text, own))
+    (!text.is_empty() || !html.is_empty()).then_some(Copied { text, html, own })
 }
 
 fn prevent(c: &mut Call) -> JsResult<()> {

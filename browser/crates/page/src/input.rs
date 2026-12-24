@@ -44,7 +44,17 @@ pub struct Pointer {
 impl State {
     pub fn hit(&mut self, at: Point) -> Option<Hit> {
         self.relayout();
-        self.layout.hit(&self.scroll, at)
+        let found = self.layout.hit(&self.scroll, at);
+        // Below a short page there is still the page.
+        found.or_else(|| {
+            let view = self.viewport();
+            let inside = (0.0..view.width).contains(&at.x) && (0.0..view.height).contains(&at.y);
+            let element = self.document_element().filter(|_| inside)?;
+            Some(Hit {
+                element,
+                text: None,
+            })
+        })
     }
 
     pub fn link_of(&self, n: NodeId) -> Option<NodeId> {

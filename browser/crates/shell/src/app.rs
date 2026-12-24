@@ -80,6 +80,8 @@ pub enum Event {
 #[derive(Clone, PartialEq, Debug)]
 pub enum Effect {
     Clipboard(String),
+    /// The same, also as HTML.
+    Formatted(String, String),
     /// What is in the clipboard has to come back in `App::paste`.
     Paste,
     Cursor(Cursor),
@@ -1075,9 +1077,13 @@ impl App {
                 }
             }
             ToShell::Go { steps } => self.go_steps(i, steps),
-            ToShell::Clipboard { text } => {
+            ToShell::Clipboard { text, html } => {
                 if shown && tab.acted(from) {
-                    self.effects.push(Effect::Clipboard(text));
+                    self.effects.push(if html.is_empty() {
+                        Effect::Clipboard(text)
+                    } else {
+                        Effect::Formatted(text, html)
+                    });
                 }
             }
             ToShell::Paste => {

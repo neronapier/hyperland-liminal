@@ -360,6 +360,7 @@ fn neither_believes_the_other() {
         ToShell::Go { steps: -1 },
         ToShell::Clipboard {
             text: "falso".into(),
+            html: String::new(),
         },
         ToShell::Paste,
         ToShell::Entry {

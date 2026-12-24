@@ -300,7 +300,8 @@ wire! {
         Cursor { cursor: Cursor },
         /// The link under the mouse; empty if there is none.
         Hover { url: String },
-        Clipboard { text: String },
+        /// `html` is empty if it has no format.
+        Clipboard { text: String, html: String },
         /// Asks for what is in the clipboard, that arrives as `Input::Text`.
         Paste,
         Menu { x: f32, y: f32, link: Option<Url>, image: Option<Url>, selection: String, editable: bool },

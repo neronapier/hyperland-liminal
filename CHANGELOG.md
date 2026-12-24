@@ -225,6 +225,9 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - Liminal Browser tiene controles propios para fechas, horas, colores y deslizadores, con ratón y con teclado.
 - Las animaciones que las webs hacen con programas se ven en Liminal Browser.
 - Más webs se ven completas en Liminal Browser: hojas de estilo adelantadas, iconos guardados aparte, foros Discourse y tablas con cabeceras fijas.
+- Lo que se copia de una web en Liminal Browser conserva negritas, enlaces, listas y tablas al pegarlo en un documento o un correo.
+- Liminal Browser corta los renglones y parte las palabras según el idioma del texto.
+- En Liminal Browser el puntero cambia al pasar sobre un enlace aunque lo que se mueva sea la página, y lo que una web marca como no copiable, como los números de línea, ya no se copia. Pulsar en lo vacío de una página corta quita lo que estaba elegido.
 
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 
