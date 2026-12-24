@@ -18,9 +18,13 @@ ColumnLayout {
     Item {
         Layout.fillWidth: true
         Layout.fillHeight: true
+        RepairSteps {
+            anchors.fill: parent
+            visible: Setup.repairing && !root.showLog
+        }
         Slides {
             anchors.fill: parent
-            visible: !root.showLog
+            visible: !Setup.repairing && !root.showLog
             playing: visible
         }
         LogView {
@@ -58,7 +62,7 @@ ColumnLayout {
         }
         ActionButton {
             id: logButton
-            symbol: root.showLog ? "slideshow" : "terminal"
+            symbol: !root.showLog ? "terminal" : Setup.repairing ? "checklist" : "slideshow"
             buttonText: root.showLog ? Translation.tr("Hide log") : Translation.tr("Show log")
             onClicked: root.showLog = !root.showLog
         }

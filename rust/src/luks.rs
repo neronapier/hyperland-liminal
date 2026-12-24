@@ -34,7 +34,7 @@ pub fn recovery_key() -> Res<String> {
 }
 
 /// A recovery key written in any way, as it was created. Any other text is not changed.
-fn tidy(key: &str) -> String {
+pub fn tidy(key: &str) -> String {
     let plain: String = key.chars().filter(|c| !c.is_whitespace() && *c != '-').collect::<String>().to_ascii_lowercase();
     if plain.len() != 64 || !plain.bytes().all(|b| LETTERS.contains(&b)) {
         return key.to_owned();
