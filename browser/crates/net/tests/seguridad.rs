@@ -123,3 +123,23 @@ fn a_redirection_that_is_not_followed_does_not_say_where_it_goes() {
     let r = run(&f, r).unwrap();
     assert!(r.headers.0.is_empty(), "{:?}", r.headers);
 }
+
+#[test]
+fn a_boxed_document_is_not_of_the_site_that_wrote_it() {
+    let s = echo();
+    let f = fetcher(&[("web.example", &s)]);
+    let c = Client::new(u("http://web.example/"));
+    f.set_script_cookie(&c, "estricta=1; SameSite=Strict");
+    let boxed = Arc::new(Client {
+        origin: Origin::new_opaque(),
+        ..c.clone()
+    });
+    run(&f, asks(&boxed, "http://web.example/1", Mode::NoCors)).unwrap();
+    run(&f, asks(&Arc::new(c), "http://web.example/2", Mode::NoCors)).unwrap();
+    let cookies: Vec<String> = s
+        .asked()
+        .iter()
+        .map(|a| a.header("cookie").into())
+        .collect();
+    assert_eq!(cookies, ["", "estricta=1"]);
+}

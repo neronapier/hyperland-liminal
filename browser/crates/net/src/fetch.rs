@@ -735,7 +735,7 @@ impl Fetcher {
             same_site: r
                 .client
                 .as_ref()
-                .is_none_or(|c| site::is_same_site(&c.url, url)),
+                .is_none_or(|c| !c.origin.is_opaque() && site::is_same_site(&c.url, url)),
             safe_navigation: r.destination == Destination::Document && get,
         };
         if first_party {
@@ -800,6 +800,7 @@ impl Fetcher {
         {
             lock(&self.hsts).note(url, s);
         }
+            // One in a sandbox keeps its address, but it does not speak for it.
         if x.status == 304
             && let Some(mut e) = old
         {
