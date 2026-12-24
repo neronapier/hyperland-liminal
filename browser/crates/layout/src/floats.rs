@@ -14,6 +14,9 @@ pub struct Floats {
     bottom: f32,
 }
 
+/// What sums of fractions can be wrong by: two floats that share less than this are not one beside the other.
+const LEAST: f32 = 0.02;
+
 impl Floats {
     pub fn is_empty(&self) -> bool {
         self.all.is_empty()
@@ -26,12 +29,13 @@ impl Floats {
     /// The free ends between `left` and `right` for something from `y` with this height.
     pub fn free(&self, y: f32, height: f32, left: f32, right: f32) -> (f32, f32) {
         let (mut l, mut r) = (left, right);
-        if y >= self.bottom {
+        let from = y + LEAST;
+        if from >= self.bottom {
             return (l, r);
         }
-        let end = y + height.max(0.01);
+        let end = y + height.max(LEAST * 2.0) - LEAST;
         for (f, to_left) in &self.all {
-            if f.y < end && f.bottom() > y && f.height > 0.0 {
+            if f.y < end && f.bottom() > from && f.height > 0.0 {
                 if *to_left {
                     l = l.max(f.right());
                 } else {
@@ -47,7 +51,7 @@ impl Floats {
         self.all
             .iter()
             .map(|f| f.0.bottom())
-            .filter(|b| *b > y)
+            .filter(|b| *b > y + LEAST)
             .reduce(f32::min)
     }
 

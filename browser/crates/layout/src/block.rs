@@ -127,9 +127,17 @@ pub async fn leading<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, base: f32) ->
             && l.aspect_ratio.ratio.is_none();
         if i[TOP] == 0.0 && b.inline.as_ref().is_none_or(|i| !i.has_content) {
             let inner = content_width(e, id, base, f);
+            let mut floats = false;
             for child in &b.children {
-                if !e.get(*child).is_in_flow() {
+                let k = e.get(*child);
+                if !k.is_in_flow() {
+                    floats |= k.is_float() && !k.is_out_of_flow();
                     continue;
+                }
+                // It goes below them, and its margin does not move what is before.
+                if floats && k.style.layout.clear != Clear::None {
+                    through = false;
+                    break;
                 }
                 let (s, t) = c.call(leading(e, c.clone(), *child, inner)).await;
                 strut = strut.and(s);
@@ -168,6 +176,10 @@ fn content_width(e: &Flow, id: BoxId, base: f32, f: Frame) -> f32 {
         style::MaxSize::Length(m) => w.min(m.resolve(base)),
         _ => w,
     }
+}
+
+fn is_float(e: &Flow, f: FragId) -> bool {
+    e.get(e.frag(f).id).is_float()
 }
 
 pub fn wants_left(e: &Flow, id: BoxId, container: BoxId) -> bool {
@@ -304,6 +316,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
             pending.extend(out.pending.into_iter().map(|q| moved(q, p)));
             continue;
         }
+        first &= l.clear == Clear::None || !children.iter().any(|c| is_float(e, c.0));
         let alone = e.is_independent(child);
         let (lead, through) = c.call(leading(e, c.clone(), child, inner)).await;
         let mut top = if first { y } else { y + strut.and(lead).sum() };

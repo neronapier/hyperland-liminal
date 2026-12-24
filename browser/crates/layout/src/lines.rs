@@ -879,8 +879,16 @@ impl Maker<'_, '_> {
             bottom: below,
             at: Place::Root,
         }];
-        // In quirks mode, an empty strut does not make the line higher.
-        if e.tree.quirks && !has_text {
+        // In quirks mode, an empty strut does not make the line higher. A break is as high as its text.
+        let has_break = line.pieces.iter().any(|p| match &self.units.list[p.unit] {
+            Unit::Item(n, _) => matches!(self.inline.items[*n], Item::Break { .. }),
+            Unit::Text { .. } => false,
+        });
+        let has_picture = line.pieces.iter().any(|p| match &self.units.list[p.unit] {
+            Unit::Item(n, _) => matches!(self.inline.items[*n], Item::Atomic { .. }),
+            Unit::Text { .. } => false,
+        });
+        if e.tree.quirks && !has_text && (has_picture || !has_break) {
             (groups[0].top, groups[0].bottom) = (f32::MAX, f32::MIN);
         }
         let mut levels = vec![Level {
