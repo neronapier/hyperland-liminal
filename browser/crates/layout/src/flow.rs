@@ -339,6 +339,7 @@ impl<'a> Flow<'a> {
             || l.contain.paint
             || l.contain.size
             || clamp_of(&b.style).is_some()
+            || b.style.flex.align_content.at != style::Align::Normal
             || l.columns.count.is_some()
             || l.columns.width.is_some()
             || l.container_type != style::ContainerType::Normal

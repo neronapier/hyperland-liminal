@@ -911,6 +911,12 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
                 _ => baselines[k.row] - baseline_of(k, o),
             }
             .max(0.0);
+            let by = if cs.flex.align_content.at == style::Align::Normal {
+                by
+            } else {
+                let cut = crate::flow::scrolls(e.get(k.id));
+                crate::flex::content_shift(cs.flex.align_content, h - o.size.height, cut)
+            };
             // What is as high as its cell only knows it now.
             let whole = e.get(k.id).children.iter().any(
                 |b| matches!(&e.style(*b).layout.height, style::Size::Length(l) if l.has_percent()),
