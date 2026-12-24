@@ -23,7 +23,9 @@ fn opens_goes_back_and_keeps_tabs_apart() {
     assert!(first.ends_with("/basica.html"), "{first}");
     assert!(w.app.can_go(-1) && !w.app.can_go(1));
     w.key("ArrowLeft", ALT);
-    w.until("volver", |a| a.tab().unwrap().url().unwrap().to_string() == pages::HOME && a.can_go(1));
+    w.until("volver", |a| {
+        a.tab().unwrap().url().unwrap().to_string() == pages::HOME && a.can_go(1)
+    });
     w.loaded();
     w.key("ArrowRight", ALT);
     w.until("avanzar", |a| a.tab().unwrap().title == "Página básica");
@@ -32,7 +34,12 @@ fn opens_goes_back_and_keeps_tabs_apart() {
     w.key("t", CTRL);
     w.loaded();
     assert_eq!((w.app.tabs.len(), w.app.active), (2, 1));
-    let ids: Vec<u32> = w.app.tabs.iter().map(|t| t.process().unwrap().id()).collect();
+    let ids: Vec<u32> = w
+        .app
+        .tabs
+        .iter()
+        .map(|t| t.process().unwrap().id())
+        .collect();
     assert_ne!(ids[0], ids[1]);
     w.key("w", CTRL);
     assert_eq!(w.app.tabs.len(), 1);
@@ -48,9 +55,16 @@ fn a_page_that_fails_does_not_take_the_window() {
     w.loaded();
     w.app.open_text(&page("basica.html"), true);
     w.loaded();
-    assert!(!w.app.can_go(-1), "una pestaña nueva no tiene adónde volver");
+    assert!(
+        !w.app.can_go(-1),
+        "una pestaña nueva no tiene adónde volver"
+    );
     let id = w.app.tab().unwrap().process().unwrap().id();
-    rustix::process::kill_process(rustix::process::Pid::from_raw(id as i32).unwrap(), rustix::process::Signal::KILL).unwrap();
+    rustix::process::kill_process(
+        rustix::process::Pid::from_raw(id as i32).unwrap(),
+        rustix::process::Signal::KILL,
+    )
+    .unwrap();
     w.until("el aviso", |a| a.tab().unwrap().crashed);
     assert!(!w.app.tabs[0].crashed);
     w.photo_anyway("fallo-claro");
@@ -117,13 +131,16 @@ fn wheel_keys_and_links_move_the_page() {
     w.until("el principio", |a| a.tab().unwrap().scroll().1 == 0.0);
     assert_eq!(scroll(&w), 0.0);
     w.press(1130.0, 170.0, 0);
-    w.until("ir al enlace", |a| a.tab().unwrap().url().unwrap().fragment() == Some("programas"));
+    w.until("ir al enlace", |a| {
+        a.tab().unwrap().url().unwrap().fragment() == Some("programas")
+    });
     w.loaded();
     w.photo("rueda-2");
     // The title of that part is seen, not the end of the page.
     let end = scroll(&w);
     assert!((2500.0..5000.0).contains(&end), "{end}");
-    w.app.open_text(&format!("http://{at}/no-existe.html"), false);
+    w.app
+        .open_text(&format!("http://{at}/no-existe.html"), false);
     w.loaded();
     w.photo("sin-pagina");
 }
@@ -140,7 +157,10 @@ fn a_server_that_is_not_found_does_not_block() {
     w.loaded();
     assert!(start.elapsed() < std::time::Duration::from_secs(5));
     w.key("Tab", CTRL);
-    w.until("decir que no lo encuentra", |a| a.tab().is_some_and(|t| t.url().is_some_and(|u| u.host().is_some()) && !t.is_loading()));
+    w.until("decir que no lo encuentra", |a| {
+        a.tab()
+            .is_some_and(|t| t.url().is_some_and(|u| u.host().is_some()) && !t.is_loading())
+    });
     w.loaded();
     println!("{} ms", start.elapsed().as_millis());
     assert!(start.elapsed() < std::time::Duration::from_secs(15));

@@ -3,7 +3,7 @@ use crate::{
     child, link,
     service::{Desk, Service},
 };
-use lb_page::protocol::{ToPage, ToShell};
+use lb_page::protocol::{ToPage, ToShell, Zone};
 use rustix::fs::{MemfdFlags, memfd_create};
 use std::{
     fs::File,
@@ -24,6 +24,7 @@ const MAX_SIDE: u32 = 16_384;
 /// After the person has touched the page, how long it can open tabs.
 const ACTIVE: Duration = Duration::from_secs(5);
 
+#[allow(clippy::large_enum_variant)]
 pub enum FromPage {
     Message(ToShell),
     /// It has ended, by itself or not.
@@ -61,36 +62,51 @@ impl Process {
             .stdout(Stdio::from(frames.try_clone()?))
             .stderr(Stdio::inherit());
         // Nothing of the person: not even the name of the user, that is in almost all the others.
-        command.env("LANG", if crate::texts::language() == "es" { "es" } else { "en" });
+        command.env(
+            "LANG",
+            if crate::texts::language() == "es" {
+                "es"
+            } else {
+                "en"
+            },
+        );
         let child = command.spawn()?;
         let mut reader = socket.try_clone()?;
-        std::thread::Builder::new().name("de-pagina".into()).stack_size(256 << 10).spawn(move || {
-            let mut incoming = link::Incoming::default();
-            'all: while let Ok(true) = incoming.read(&mut reader) {
-                loop {
-                    match incoming.next() {
-                        Ok(Some(m)) => post(FromPage::Message(m)),
-                        Ok(None) => break,
-                        // It does not speak the protocol: someone else is in there.
-                        Err(_) => {
-                            eprintln!("liminal-browser: una página envió un mensaje que no vale");
-                            break 'all;
+        std::thread::Builder::new()
+            .name("de-pagina".into())
+            .stack_size(256 << 10)
+            .spawn(move || {
+                let mut incoming = link::Incoming::default();
+                'all: while let Ok(true) = incoming.read(&mut reader) {
+                    loop {
+                        match incoming.take() {
+                            Ok(Some(m)) => post(FromPage::Message(m)),
+                            Ok(None) => break,
+                            // It does not speak the protocol: someone else is in there.
+                            Err(_) => {
+                                eprintln!(
+                                    "liminal-browser: una página envió un mensaje que no vale"
+                                );
+                                break 'all;
+                            }
                         }
                     }
                 }
-            }
-            let _ = reader.shutdown(Shutdown::Both);
-            post(FromPage::Gone);
-        })?;
+                let _ = reader.shutdown(Shutdown::Both);
+                post(FromPage::Gone);
+            })?;
         let (out, messages) = channel::<ToPage>();
         let mut writer = socket.try_clone()?;
-        std::thread::Builder::new().name("a-pagina".into()).stack_size(256 << 10).spawn(move || {
-            for m in messages {
-                if link::write(&mut writer, &m).is_err() {
-                    break;
+        std::thread::Builder::new()
+            .name("a-pagina".into())
+            .stack_size(256 << 10)
+            .spawn(move || {
+                for m in messages {
+                    if link::write(&mut writer, &m).is_err() {
+                        break;
+                    }
                 }
-            }
-        })?;
+            })?;
         let tx = std::sync::Mutex::new(out.clone());
         let desk = Desk::new(
             service,
@@ -98,7 +114,14 @@ impl Process {
                 let _ = crate::service::lock(&tx).send(m);
             }),
         );
-        Ok(Self { child, socket, out, frames, desk, touched: None })
+        Ok(Self {
+            child,
+            socket,
+            out,
+            frames,
+            desk,
+            touched: None,
+        })
     }
 
     pub fn id(&self) -> u32 {
@@ -136,7 +159,7 @@ impl Process {
     pub fn read_frame(
         &self,
         size: (u32, u32),
-        damage: &[(i32, (i32, (i32, i32)))],
+        damage: &[Zone],
         pixels: &mut lb_gfx::Pixmap,
     ) -> io::Result<()> {
         let (w, h) = size;
@@ -156,11 +179,16 @@ impl Process {
             }
             let (x, y, dw, dh, w) = (x as usize, y as usize, dw as usize, dh as usize, w as usize);
             // Whole rows in one go.
-            let (step, times) = if dw == w { (w * dh, usize::from(dh > 0)) } else { (dw, dh) };
+            let (step, times) = if dw == w {
+                (w * dh, usize::from(dh > 0))
+            } else {
+                (dw, dh)
+            };
             for row in 0..times {
                 let at = (y + row) * w + x;
                 let part = &mut pixels.pixels[at..at + step];
-                self.frames.read_exact_at(bytemuck::cast_slice_mut(part), (at * 4) as u64)?;
+                self.frames
+                    .read_exact_at(bytemuck::cast_slice_mut(part), (at * 4) as u64)?;
             }
         }
         Ok(())

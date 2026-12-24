@@ -22,16 +22,30 @@ pub struct Wanted {
 }
 
 pub enum Observer {
-    Mutation { call: Value, targets: Vec<(NodeId, Wanted)>, records: Vec<Record> },
+    Mutation {
+        call: Value,
+        targets: Vec<(NodeId, Wanted)>,
+        records: Vec<Record>,
+    },
     /// With the margins and the thresholds; and of each one, how much was seen the last time.
-    Intersection { call: Value, margin: [f32; 4], steps: Vec<f64>, targets: Vec<(NodeId, Option<(usize, bool)>)> },
-    Resize { call: Value, targets: Vec<(NodeId, Option<(f32, f32)>)> },
+    Intersection {
+        call: Value,
+        margin: [f32; 4],
+        steps: Vec<f64>,
+        targets: Vec<(NodeId, Option<(usize, bool)>)>,
+    },
+    Resize {
+        call: Value,
+        targets: Vec<(NodeId, Option<(f32, f32)>)>,
+    },
 }
 
 impl Observer {
     pub fn trace(&self, t: &mut Tracer) {
         match self {
-            Self::Mutation { call, .. } | Self::Intersection { call, .. } | Self::Resize { call, .. } => t.value(*call),
+            Self::Mutation { call, .. }
+            | Self::Intersection { call, .. }
+            | Self::Resize { call, .. } => t.value(*call),
         }
     }
     fn nodes(&self) -> Vec<NodeId> {
@@ -57,14 +71,38 @@ pub struct Record {
 }
 
 impl Record {
-    pub fn children(target: NodeId, added: Vec<NodeId>, removed: Vec<NodeId>, previous: Option<NodeId>, next: Option<NodeId>) -> Self {
-        Self { kind: "childList", target, added, removed, previous, next, name: None, old: None }
+    pub fn children(
+        target: NodeId,
+        added: Vec<NodeId>,
+        removed: Vec<NodeId>,
+        previous: Option<NodeId>,
+        next: Option<NodeId>,
+    ) -> Self {
+        Self {
+            kind: "childList",
+            target,
+            added,
+            removed,
+            previous,
+            next,
+            name: None,
+            old: None,
+        }
     }
     pub fn attribute(target: NodeId, name: &str, old: Option<String>) -> Self {
-        Self { kind: "attributes", name: Some(name.into()), old, ..Self::children(target, vec![], vec![], None, None) }
+        Self {
+            kind: "attributes",
+            name: Some(name.into()),
+            old,
+            ..Self::children(target, vec![], vec![], None, None)
+        }
     }
     pub fn text(target: NodeId, old: String) -> Self {
-        Self { kind: "characterData", old: Some(old), ..Self::children(target, vec![], vec![], None, None) }
+        Self {
+            kind: "characterData",
+            old: Some(old),
+            ..Self::children(target, vec![], vec![], None, None)
+        }
     }
     pub fn nodes(&self) -> impl Iterator<Item = NodeId> + '_ {
         std::iter::once(self.target).chain(self.added.iter().chain(&self.removed).copied())
@@ -79,12 +117,23 @@ pub fn record(cx: &mut Cx, w: &Rc<World>, make: impl FnOnce() -> Record) {
     let r = make();
     let up: Vec<NodeId> = {
         let s = w.state.borrow();
-        std::iter::once(r.target).chain(s.doc.ancestors(r.target)).collect()
+        std::iter::once(r.target)
+            .chain(s.doc.ancestors(r.target))
+            .collect()
     };
-    let all: Vec<Object> = w.web.observers.borrow().iter().filter_map(|o| o.get().as_object()).collect();
+    let all: Vec<Object> = w
+        .web
+        .observers
+        .borrow()
+        .iter()
+        .filter_map(|o| o.get().as_object())
+        .collect();
     let mut any = false;
     for o in all {
-        let Some(Data::Observer(Observer::Mutation { targets, records, .. })) = cx.host_mut::<Obj>(o).map(|o| &mut o.data) else {
+        let Some(Data::Observer(Observer::Mutation {
+            targets, records, ..
+        })) = cx.host_mut::<Obj>(o).map(|o| &mut o.data)
+        else {
             continue;
         };
         let mut found = None;
@@ -93,12 +142,20 @@ pub fn record(cx: &mut Cx, w: &Rc<World>, make: impl FnOnce() -> Record) {
             let kind = match r.kind {
                 "childList" => want.children,
                 "attributes" => {
-                    want.attributes && want.only.as_ref().is_none_or(|l| l.iter().any(|x| Some(x) == r.name.as_ref()))
+                    want.attributes
+                        && want
+                            .only
+                            .as_ref()
+                            .is_none_or(|l| l.iter().any(|x| Some(x) == r.name.as_ref()))
                 }
                 _ => want.text,
             };
             if near && kind {
-                let old = if r.kind == "attributes" { want.old_attribute } else { want.old_text };
+                let old = if r.kind == "attributes" {
+                    want.old_attribute
+                } else {
+                    want.old_text
+                };
                 found = Some(found.unwrap_or(false) || old);
             }
         }
@@ -123,10 +180,20 @@ pub fn record(cx: &mut Cx, w: &Rc<World>, make: impl FnOnce() -> Record) {
 }
 
 fn deliver(cx: &mut Cx, w: &Rc<World>) {
-    let all: Vec<Object> = w.web.observers.borrow().iter().filter_map(|o| o.get().as_object()).collect();
+    let all: Vec<Object> = w
+        .web
+        .observers
+        .borrow()
+        .iter()
+        .filter_map(|o| o.get().as_object())
+        .collect();
     for o in all {
         let (call, records) = match cx.host_mut::<Obj>(o).map(|o| &mut o.data) {
-            Some(Data::Observer(Observer::Mutation { call, records, .. })) if !records.is_empty() => (*call, std::mem::take(records)),
+            Some(Data::Observer(Observer::Mutation { call, records, .. }))
+                if !records.is_empty() =>
+            {
+                (*call, std::mem::take(records))
+            }
             _ => continue,
         };
         match records_js(cx, w, records) {
@@ -143,12 +210,23 @@ fn records_js(cx: &mut Cx, w: &Rc<World>, records: Vec<Record>) -> JsResult<Obje
     for r in records {
         let o = make(cx, w, "MutationRecord", Data::Plain)?;
         let nodes = |cx: &mut Cx, l: Vec<NodeId>| -> JsResult {
-            Ok(make(cx, w, "NodeList", Data::List(super::lists::List::new(super::lists::Kind::Fixed(l.into()))))?.into())
+            Ok(make(
+                cx,
+                w,
+                "NodeList",
+                Data::List(super::lists::List::new(super::lists::Kind::Fixed(l.into()))),
+            )?
+            .into())
         };
         let fields = vec![
-            ("type", r.kind.js(cx, w)?), ("target", r.target.js(cx, w)?), ("addedNodes", nodes(cx, r.added)?),
-            ("removedNodes", nodes(cx, r.removed)?), ("previousSibling", r.previous.js(cx, w)?),
-            ("nextSibling", r.next.js(cx, w)?), ("attributeName", r.name.js(cx, w)?), ("oldValue", r.old.js(cx, w)?),
+            ("type", r.kind.js(cx, w)?),
+            ("target", r.target.js(cx, w)?),
+            ("addedNodes", nodes(cx, r.added)?),
+            ("removedNodes", nodes(cx, r.removed)?),
+            ("previousSibling", r.previous.js(cx, w)?),
+            ("nextSibling", r.next.js(cx, w)?),
+            ("attributeName", r.name.js(cx, w)?),
+            ("oldValue", r.old.js(cx, w)?),
         ];
         if let Some(d) = cx.host_mut::<Obj>(o) {
             d.fields = fields;
@@ -171,7 +249,11 @@ impl Call<'_> {
 
     fn callback(&mut self) -> JsResult {
         let f = self.arg(0);
-        if self.cx.is_callable(f) { Ok(f) } else { Err(self.cx.type_error("parameter 1 is not of type 'Function'")) }
+        if self.cx.is_callable(f) {
+            Ok(f)
+        } else {
+            Err(self.cx.type_error("parameter 1 is not of type 'Function'"))
+        }
     }
 
     /// One with something to watch stays alive even if the script lets it go.
@@ -201,8 +283,14 @@ impl Call<'_> {
                 .filter(|o| matches!(self.cx.host::<Obj>(o.get()).map(|o| &o.data), Some(Data::Observer(o)) if f(o)))
                 .count()
         };
-        self.w.web.watching.set(of(|o| matches!(o, Observer::Mutation { .. })));
-        self.w.web.measuring.set(of(|o| !matches!(o, Observer::Mutation { .. })));
+        self.w
+            .web
+            .watching
+            .set(of(|o| matches!(o, Observer::Mutation { .. })));
+        self.w
+            .web
+            .measuring
+            .set(of(|o| !matches!(o, Observer::Mutation { .. })));
     }
 }
 
@@ -303,7 +391,12 @@ pub fn measure(cx: &mut Cx, w: &Rc<World>) {
     let now = {
         let mut s = w.state.borrow_mut();
         s.relayout();
-        (s.layout_turn, s.scroll.page, s.scroll.nodes.values().map(|p| p.x + p.y).sum::<f32>(), w.web.observers.borrow().iter().count())
+        (
+            s.layout_turn,
+            s.scroll.page,
+            s.scroll.nodes.values().map(|p| p.x + p.y).sum::<f32>(),
+            w.web.observers.borrow().iter().count(),
+        )
     };
     // Nothing has moved, and nobody new is watching.
     let targets: usize = w
@@ -319,7 +412,13 @@ pub fn measure(cx: &mut Cx, w: &Rc<World>) {
     if w.web.measured.replace(Some((now, targets))) == Some((now, targets)) {
         return;
     }
-    let all: Vec<Object> = w.web.observers.borrow().iter().filter_map(|o| o.get().as_object()).collect();
+    let all: Vec<Object> = w
+        .web
+        .observers
+        .borrow()
+        .iter()
+        .filter_map(|o| o.get().as_object())
+        .collect();
     for o in all {
         if let Err(e) = measure_one(cx, w, o) {
             event::report(cx, w, e);
@@ -332,11 +431,18 @@ fn measure_one(cx: &mut Cx, w: &Rc<World>, o: Object) -> JsResult<()> {
     let mut changes: Vec<(NodeId, Rect, Rect, f64, bool)> = vec![];
     let mut view = Rect::default();
     let (call, resize) = {
-        let Some(Data::Observer(obs)) = cx.host_mut::<Obj>(o).map(|o| &mut o.data) else { return Ok(()) };
+        let Some(Data::Observer(obs)) = cx.host_mut::<Obj>(o).map(|o| &mut o.data) else {
+            return Ok(());
+        };
         let s = w.state.borrow();
         match obs {
             Observer::Mutation { .. } => return Ok(()),
-            Observer::Intersection { call, margin: [t, r, b, l], steps, targets } => {
+            Observer::Intersection {
+                call,
+                margin: [t, r, b, l],
+                steps,
+                targets,
+            } => {
                 let v = s.viewport();
                 view = Rect::new(-*l, -*t, v.width + *l + *r, v.height + *t + *b);
                 for (n, last) in targets {
@@ -344,7 +450,10 @@ fn measure_one(cx: &mut Cx, w: &Rc<World>, o: Object) -> JsResult<()> {
                     let own = rect.unwrap_or_default();
                     let seen = own.intersect(&view);
                     let touches = rect.is_some()
-                        && own.x <= view.right() && own.right() >= view.x && own.y <= view.bottom() && own.bottom() >= view.y;
+                        && own.x <= view.right()
+                        && own.right() >= view.x
+                        && own.y <= view.bottom()
+                        && own.bottom() >= view.y;
                     let area = f64::from(own.width * own.height);
                     let ratio = if area > 0.0 {
                         (f64::from(seen.width * seen.height) / area).min(1.0)
@@ -355,7 +464,13 @@ fn measure_one(cx: &mut Cx, w: &Rc<World>, o: Object) -> JsResult<()> {
                     let now = (if touches { step } else { 0 }, touches);
                     if *last != Some(now) {
                         *last = Some(now);
-                        changes.push((*n, own, if touches { seen } else { Rect::default() }, ratio, touches));
+                        changes.push((
+                            *n,
+                            own,
+                            if touches { seen } else { Rect::default() },
+                            ratio,
+                            touches,
+                        ));
                     }
                 }
                 (*call, false)
@@ -366,9 +481,17 @@ fn measure_one(cx: &mut Cx, w: &Rc<World>, o: Object) -> JsResult<()> {
                     let pad = s.engine.styles().get(*n).map_or([0.0; 4], |st| {
                         let p = &st.layout.padding;
                         let base = m.client.width;
-                        [p.top.resolve(base), p.right.resolve(base), p.bottom.resolve(base), p.left.resolve(base)]
+                        [
+                            p.top.resolve(base),
+                            p.right.resolve(base),
+                            p.bottom.resolve(base),
+                            p.left.resolve(base),
+                        ]
                     });
-                    let size = ((m.client.width - pad[1] - pad[3]).max(0.0), (m.client.height - pad[0] - pad[2]).max(0.0));
+                    let size = (
+                        (m.client.width - pad[1] - pad[3]).max(0.0),
+                        (m.client.height - pad[0] - pad[2]).max(0.0),
+                    );
                     // The first time it is always told, unless there is nothing.
                     if *last != Some(size) && (last.is_some() || size != (0.0, 0.0)) {
                         *last = Some(size);
@@ -395,17 +518,33 @@ fn measure_one(cx: &mut Cx, w: &Rc<World>, o: Object) -> JsResult<()> {
                 Ok(cx.new_array(vec![o.into()]).into())
             };
             let (inner, outer) = (size(cx, a.width, a.height)?, size(cx, b.width, b.height)?);
-            ("ResizeObserverEntry", vec![
-                ("target", target), ("contentRect", first), ("borderBoxSize", outer), ("contentBoxSize", inner),
-                ("devicePixelContentBoxSize", inner),
-            ])
+            (
+                "ResizeObserverEntry",
+                vec![
+                    ("target", target),
+                    ("contentRect", first),
+                    ("borderBoxSize", outer),
+                    ("contentBoxSize", inner),
+                    ("devicePixelContentBoxSize", inner),
+                ],
+            )
         } else {
-            let (seen, root) = (rect_object(cx, w, b)?.into(), rect_object(cx, w, view)?.into());
-            ("IntersectionObserverEntry", vec![
-                ("target", target), ("boundingClientRect", first), ("intersectionRect", seen), ("rootBounds", root),
-                ("isIntersecting", Value::bool(touches)), ("intersectionRatio", Value::number(ratio)),
-                ("time", Value::number(time)),
-            ])
+            let (seen, root) = (
+                rect_object(cx, w, b)?.into(),
+                rect_object(cx, w, view)?.into(),
+            );
+            (
+                "IntersectionObserverEntry",
+                vec![
+                    ("target", target),
+                    ("boundingClientRect", first),
+                    ("intersectionRect", seen),
+                    ("rootBounds", root),
+                    ("isIntersecting", Value::bool(touches)),
+                    ("intersectionRatio", Value::number(ratio)),
+                    ("time", Value::number(time)),
+                ],
+            )
         };
         let e = make(cx, w, class, Data::Plain)?;
         if let Some(d) = cx.host_mut::<Obj>(e) {
@@ -423,9 +562,15 @@ pub fn held(cx: &Cx, w: &World) -> Vec<NodeId> {
     let all = w.web.observers.borrow();
     all.iter()
         .filter_map(|o| match cx.host::<Obj>(o.get()).map(|o| &o.data) {
-            Some(Data::Observer(Observer::Mutation { records, targets, .. })) => {
-                Some(records.iter().flat_map(Record::nodes).chain(targets.iter().map(|t| t.0)).collect::<Vec<_>>())
-            }
+            Some(Data::Observer(Observer::Mutation {
+                records, targets, ..
+            })) => Some(
+                records
+                    .iter()
+                    .flat_map(Record::nodes)
+                    .chain(targets.iter().map(|t| t.0))
+                    .collect::<Vec<_>>(),
+            ),
             Some(Data::Observer(o)) => Some(o.nodes()),
             _ => None,
         })

@@ -26,7 +26,10 @@ fn start() -> (Process, Receiver<FromPage>) {
 
 fn until<T>(rx: &Receiver<FromPage>, mut f: impl FnMut(ToShell) -> Option<T>) -> T {
     loop {
-        match rx.recv_timeout(Duration::from_secs(20)).expect("la página no contesta") {
+        match rx
+            .recv_timeout(Duration::from_secs(20))
+            .expect("la página no contesta")
+        {
             FromPage::Message(m) => {
                 if let Some(t) = f(m) {
                     return t;
@@ -38,7 +41,16 @@ fn until<T>(rx: &Receiver<FromPage>, mut f: impl FnMut(ToShell) -> Option<T>) ->
 }
 
 fn view(width: f32, height: f32) -> View {
-    View { width, height, scale: 1.0, zoom: 1.0, dark: false, reduced_motion: true, visible: true, focused: true }
+    View {
+        width,
+        height,
+        scale: 1.0,
+        zoom: 1.0,
+        dark: false,
+        reduced_motion: true,
+        visible: true,
+        focused: true,
+    }
 }
 
 #[test]
@@ -53,7 +65,10 @@ fn a_page_process_cannot_reach_anything() {
     let said = String::from_utf8_lossy(&out.stderr);
     println!("{said}");
     assert!(out.status.success(), "{said}");
-    let open: Vec<&str> = said.lines().filter(|l| !l.starts_with("espacios") && !l.ends_with(": no")).collect();
+    let open: Vec<&str> = said
+        .lines()
+        .filter(|l| !l.starts_with("espacios") && !l.ends_with(": no"))
+        .collect();
     assert_eq!(said.lines().count(), 7);
     assert!(open.is_empty(), "{open:?}");
 }
@@ -61,16 +76,28 @@ fn a_page_process_cannot_reach_anything() {
 #[test]
 fn draws_from_its_process() {
     let (mut p, rx) = start();
-    p.send(ToPage::View { view: view(320.0, 200.0) });
+    p.send(ToPage::View {
+        view: view(320.0, 200.0),
+    });
     let url: Url = "liminal:prueba".parse().unwrap();
-    p.desk.open(1, own_page(url, "<!doctype html><title>Hola</title><p>Hola".into()), None, (0.0, 0.0), false);
+    p.desk.open(
+        1,
+        own_page(url, "<!doctype html><title>Hola</title><p>Hola".into()),
+        None,
+        (0.0, 0.0),
+        false,
+    );
     let mut title = String::new();
     let (size, damage) = until(&rx, |m| match m {
         ToShell::Title { title: t } => {
             title = t;
             None
         }
-        ToShell::Frame { width, height, damage } => Some(((width, height), damage)),
+        ToShell::Frame {
+            width,
+            height,
+            damage,
+        } => Some(((width, height), damage)),
         _ => None,
     });
     assert_eq!((title.as_str(), size), ("Hola", (320, 200)));
@@ -82,7 +109,11 @@ fn draws_from_its_process() {
         assert!(p.read_frame(bad, &damage, &mut pixels).is_err(), "{bad:?}");
     }
     p.read_frame(size, &[], &mut pixels).unwrap();
-    for bad in [(-1, (0, (5, 5))), (0, (0, (321, 1))), (i32::MAX, (0, (i32::MAX, 1)))] {
+    for bad in [
+        (-1, (0, (5, 5))),
+        (0, (0, (321, 1))),
+        (i32::MAX, (0, (i32::MAX, 1))),
+    ] {
         assert!(p.read_frame(size, &[bad], &mut pixels).is_err(), "{bad:?}");
     }
 }
@@ -96,10 +127,29 @@ fn one_that_dies_is_noticed_and_does_not_affect_others() {
         rustix::process::Signal::KILL,
     )
     .unwrap();
-    assert!(matches!(rx.recv_timeout(Duration::from_secs(10)), Ok(FromPage::Gone)));
-    other.send(ToPage::View { view: view(100.0, 100.0) });
-    other.desk.open(1, own_page("liminal:otra".parse().unwrap(), "<title>Sigue</title><p>.".into()), None, (0.0, 0.0), false);
-    until(&other_rx, |m| (m == ToShell::Title { title: "Sigue".into() }).then_some(()));
+    assert!(matches!(
+        rx.recv_timeout(Duration::from_secs(10)),
+        Ok(FromPage::Gone)
+    ));
+    other.send(ToPage::View {
+        view: view(100.0, 100.0),
+    });
+    other.desk.open(
+        1,
+        own_page(
+            "liminal:otra".parse().unwrap(),
+            "<title>Sigue</title><p>.".into(),
+        ),
+        None,
+        (0.0, 0.0),
+        false,
+    );
+    until(&other_rx, |m| {
+        (m == ToShell::Title {
+            title: "Sigue".into(),
+        })
+        .then_some(())
+    });
 }
 
 /// What scripts cannot count, such as the nodes themselves, is counted by the system: at worst, that page dies.
@@ -107,7 +157,9 @@ fn one_that_dies_is_noticed_and_does_not_affect_others() {
 fn a_page_that_grows_without_end_is_stopped() {
     let (mut p, rx) = start();
     let (mut other, other_rx) = start();
-    p.send(ToPage::View { view: view(320.0, 200.0) });
+    p.send(ToPage::View {
+        view: view(320.0, 200.0),
+    });
     let code = "<p>a<script>for (;;) document.body.append(document.body.cloneNode(true))</script>";
     let mut page = own_page("http://ejemplo.test/".parse().unwrap(), code.into());
     page.head.headers.remove("content-security-policy");
@@ -116,20 +168,47 @@ fn a_page_that_grows_without_end_is_stopped() {
     let start = std::time::Instant::now();
     let end = loop {
         if let Ok(s) = std::fs::read_to_string(format!("/proc/{}/status", p.id())) {
-            let k = s.lines().find_map(|l| l.strip_prefix("VmRSS:")?.trim().strip_suffix(" kB")?.parse::<u64>().ok());
+            let k = s.lines().find_map(|l| {
+                l.strip_prefix("VmRSS:")?
+                    .trim()
+                    .strip_suffix(" kB")?
+                    .parse::<u64>()
+                    .ok()
+            });
             most = most.max(k.unwrap_or(0) >> 10);
         }
-        assert!(start.elapsed() < Duration::from_secs(60), "ni termina ni muere");
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "ni termina ni muere"
+        );
         match rx.recv_timeout(Duration::from_millis(50)) {
             Ok(FromPage::Gone) => break "murió".to_string(),
-            Ok(FromPage::Message(ToShell::Console { text, .. })) if text.contains("etuvi") => break text,
+            Ok(FromPage::Message(ToShell::Console { text, .. })) if text.contains("etuvi") => {
+                break text;
+            }
             Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(e) => panic!("{e}"),
         }
     };
     println!("{end}; llegó a {most} MB");
     assert!(most < 1200, "{most} MB");
-    other.send(ToPage::View { view: view(100.0, 100.0) });
-    other.desk.open(1, own_page("liminal:otra".parse().unwrap(), "<title>Sigue</title><p>.".into()), None, (0.0, 0.0), false);
-    until(&other_rx, |m| (m == ToShell::Title { title: "Sigue".into() }).then_some(()));
+    other.send(ToPage::View {
+        view: view(100.0, 100.0),
+    });
+    other.desk.open(
+        1,
+        own_page(
+            "liminal:otra".parse().unwrap(),
+            "<title>Sigue</title><p>.".into(),
+        ),
+        None,
+        (0.0, 0.0),
+        false,
+    );
+    until(&other_rx, |m| {
+        (m == ToShell::Title {
+            title: "Sigue".into(),
+        })
+        .then_some(())
+    });
 }

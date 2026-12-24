@@ -5,6 +5,9 @@ use lb_net::{
     CacheMode, Credentials, Destination, Error, Head, Headers, Mode, Redirect, ReferrerPolicy, Url,
 };
 
+/// A piece of the window, in pixels: left, top, width and height, in the only kind of group that travels.
+pub type Zone = (i32, (i32, (i32, i32)));
+
 wire! {
     /// How the window is.
     #[derive(Clone, Copy, PartialEq, Debug)]
@@ -156,7 +159,7 @@ wire! {
         /// From 0 to 1; 1 is everything.
         Progress { value: f32 },
         /// There is a frame in the shared memory: its size and what has changed. It is not touched again until `Shown`.
-        Frame { width: u32, height: u32, damage: Vec<(i32, (i32, (i32, i32)))> },
+        Frame { width: u32, height: u32, damage: Vec<Zone> },
         Cursor { cursor: Cursor },
         /// The link under the mouse; empty if there is none.
         Hover { url: String },

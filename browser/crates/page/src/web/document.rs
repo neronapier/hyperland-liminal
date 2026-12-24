@@ -44,8 +44,14 @@ impl Call<'_> {
             let all: Vec<NodeId> = s.doc.children(copy).collect();
             for n in all {
                 s.doc.append(top, n);
-                let scripts: Vec<NodeId> = s.doc.subtree(n).filter(|x| tag(&s.doc, *x) == "script").collect();
-                scripts.into_iter().for_each(|x| s.doc.set_script_started(x, true));
+                let scripts: Vec<NodeId> = s
+                    .doc
+                    .subtree(n)
+                    .filter(|x| tag(&s.doc, *x) == "script")
+                    .collect();
+                scripts
+                    .into_iter()
+                    .for_each(|x| s.doc.set_script_started(x, true));
             }
         }
         Ok(top)
@@ -64,10 +70,15 @@ impl Call<'_> {
                 let mut l = self.w.loader.borrow_mut();
                 let parsing = l.phase == Phase::Parsing;
                 match &mut l.parser {
-                    Some(p) if parsing && p.can_write() => p.write(&mut self.w.state.borrow_mut().doc, next),
+                    Some(p) if parsing && p.can_write() => {
+                        p.write(&mut self.w.state.borrow_mut().doc, next)
+                    }
                     _ => {
                         drop(l);
-                        self.s().console(2, "document.write() no se admite cuando la página ya se leyó.");
+                        self.s().console(
+                            2,
+                            "document.write() no se admite cuando la página ya se leyó.",
+                        );
                         return Ok(());
                     }
                 }
@@ -89,11 +100,21 @@ impl Call<'_> {
     fn walker(&mut self, class: &str) -> JsResult<Object> {
         let root = self.arg(0);
         self.node_arg(0)?;
-        let show = if self.arg(1).is_undefined() { Value::number(4_294_967_295.0) } else { Value::number(self.num(1)?) };
+        let show = if self.arg(1).is_undefined() {
+            Value::number(4_294_967_295.0)
+        } else {
+            Value::number(self.num(1)?)
+        };
         let filter = self.arg(2);
         let o = self.make(class, Data::Plain)?;
         if let Some(d) = self.cx.host_mut::<super::core::Obj>(o) {
-            d.fields = vec![("root", root), ("currentNode", root), ("whatToShow", show), ("filter", filter), ("before", Value::TRUE)];
+            d.fields = vec![
+                ("root", root),
+                ("currentNode", root),
+                ("whatToShow", show),
+                ("filter", filter),
+                ("before", Value::TRUE),
+            ];
         }
         Ok(o)
     }
@@ -121,7 +142,11 @@ impl Call<'_> {
         }
         let f = self.field("filter")?;
         let Some(o) = f.as_object() else { return Ok(1) };
-        let f = if self.cx.is_callable(f) { f } else { self.cx.get_str(o, "acceptNode")? };
+        let f = if self.cx.is_callable(f) {
+            f
+        } else {
+            self.cx.get_str(o, "acceptNode")?
+        };
         let w = self.w.clone();
         let node = wrap(self.cx, &w, n)?;
         let r = self.cx.call(f, o.into(), &[node.into()])?;
@@ -182,12 +207,18 @@ impl Call<'_> {
     }
 
     /// To a relative: the first that is wanted.
-    fn step(&mut self, how: fn(&lb_dom::Document, NodeId) -> Option<NodeId>, again: fn(&lb_dom::Document, NodeId) -> Option<NodeId>) -> JsResult<Option<NodeId>> {
+    fn step(
+        &mut self,
+        how: fn(&lb_dom::Document, NodeId) -> Option<NodeId>,
+        again: fn(&lb_dom::Document, NodeId) -> Option<NodeId>,
+    ) -> JsResult<Option<NodeId>> {
         let v = self.field("root")?;
         let root = super::core::node_of(self.cx, v);
         let at = self.current()?;
         // It does not go out of its root.
-        let inside = |s: &crate::state::State, n: NodeId| Some(n) == root || s.doc.ancestors(n).any(|a| Some(a) == root);
+        let inside = |s: &crate::state::State, n: NodeId| {
+            Some(n) == root || s.doc.ancestors(n).any(|a| Some(a) == root)
+        };
         let mut next = how(&self.s().doc, at).filter(|n| inside(&self.w.state.borrow(), *n));
         while let Some(n) = next {
             if self.accepts(n)? == 1 {
@@ -211,18 +242,34 @@ impl Exotic for Named {
             return Ok(None);
         }
         let name = cx.text(t).to_string();
-        let Some(w) = cx.host::<super::core::Obj>(o).map(|o| o.w.clone()) else { return Ok(None) };
+        let Some(w) = cx.host::<super::core::Obj>(o).map(|o| o.w.clone()) else {
+            return Ok(None);
+        };
         let found = {
             let s = w.state.borrow();
-            let Some(first) = s.doc.by_id(&name).into_iter().chain(w.web.named(&s.doc, &name)).next() else {
+            let Some(first) = s
+                .doc
+                .by_id(&name)
+                .into_iter()
+                .chain(w.web.named(&s.doc, &name))
+                .next()
+            else {
                 return Ok(None);
             };
-            (matches!(tag(&s.doc, first), "form" | "img" | "iframe" | "embed" | "object")
-                && (attribute(&s.doc, first, "name") == Some(&name) || tag(&s.doc, first) == "object"))
-            .then_some(first)
+            (matches!(
+                tag(&s.doc, first),
+                "form" | "img" | "iframe" | "embed" | "object"
+            ) && (attribute(&s.doc, first, "name") == Some(&name)
+                || tag(&s.doc, first) == "object"))
+                .then_some(first)
         };
         match found {
-            Some(n) => Ok(Some(PropDesc::data(wrap(cx, &w, n)?.into(), true, false, true))),
+            Some(n) => Ok(Some(PropDesc::data(
+                wrap(cx, &w, n)?.into(),
+                true,
+                false,
+                true,
+            ))),
             None => Ok(None),
         }
     }
@@ -380,9 +427,11 @@ pub fn classes(t: &mut Table) {
         }
         on "visibilitychange", "readystatechange", "fullscreenchange";
     } + parent_node + by_name + handlers);
-    class!(t, "HTMLDocument", "Document", |c| { exotic (Named) });
+    class!(t, "HTMLDocument", "Document", |c| { exotic(Named) });
     class!(t, "XMLDocument", "Document", |c| {});
-    class!(t, "HTMLAllCollection", "HTMLCollection", |c| { exotic (super::lists::Items) });
+    class!(t, "HTMLAllCollection", "HTMLCollection", |c| {
+        exotic(super::lists::Items)
+    });
     class!(t, "DOMImplementation", "", |c| {
         fun "hasFeature" 0 { true }
         fun "createHTMLDocument" 0 {

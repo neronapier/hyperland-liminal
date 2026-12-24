@@ -165,14 +165,22 @@ fn civil(days: i64) -> (i64, usize, i64) {
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    (yoe + era * 400 + i64::from(month <= 2), month as usize, doy - (153 * mp + 2) / 5 + 1)
+    (
+        yoe + era * 400 + i64::from(month <= 2),
+        month as usize,
+        doy - (153 * mp + 2) / 5 + 1,
+    )
 }
 
 /// From seconds since 1970.
 pub fn date(seconds: i64) -> String {
     let (y, m, d) = civil(seconds.div_euclid(86_400));
     let month = pick(MONTHS[m - 1]);
-    if language() == "es" { format!("{d} de {month} de {y}") } else { format!("{month} {d}, {y}") }
+    if language() == "es" {
+        format!("{d} de {month} de {y}")
+    } else {
+        format!("{month} {d}, {y}")
+    }
 }
 
 pub fn size(bytes: u64) -> String {
@@ -182,8 +190,16 @@ pub fn size(bytes: u64) -> String {
         n /= 1000.0;
         u += 1;
     }
-    let text = if u == 0 || n >= 99.5 { format!("{n:.0}") } else { format!("{n:.1}") };
-    let text = if language() == "es" { text.replace('.', ",") } else { text };
+    let text = if u == 0 || n >= 99.5 {
+        format!("{n:.0}")
+    } else {
+        format!("{n:.1}")
+    };
+    let text = if language() == "es" {
+        text.replace('.', ",")
+    } else {
+        text
+    };
     format!("{text} {}", units[u])
 }
 
@@ -364,7 +380,10 @@ mod tests {
         assert_eq!(civil(0), (1970, 1, 1));
         assert_eq!(civil(20_445), (2025, 12, 23));
         assert_eq!(civil(11_016), (2000, 2, 29));
-        assert_eq!((size(999), size(1_250_000).replace(',', ".")), ("999 B".into(), "1.2 MB".into()));
+        assert_eq!(
+            (size(999), size(1_250_000).replace(',', ".")),
+            ("999 B".into(), "1.2 MB".into())
+        );
         assert_eq!(with(T::MatchOf, &["1", "3"]).matches(['1', '3']).count(), 2);
     }
 

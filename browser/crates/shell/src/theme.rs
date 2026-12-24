@@ -39,12 +39,12 @@ const NAMES: [&str; 12] = [
 ];
 
 const DARK: [u32; 12] = [
-    0x141313, 0x201f20, 0x363435, 0x2b2a2a, 0xe6e1e1, 0xcbc5ca, 0x49464a, 0xcbc4cb, 0x322f34, 0xffb4ab, 0x4d4b4d,
-    0xece6e9,
+    0x141313, 0x201f20, 0x363435, 0x2b2a2a, 0xe6e1e1, 0xcbc5ca, 0x49464a, 0xcbc4cb, 0x322f34,
+    0xffb4ab, 0x4d4b4d, 0xece6e9,
 ];
 const LIGHT: [u32; 12] = [
-    0xf1eded, 0xfdf8f8, 0xebe7e7, 0xffffff, 0x1c1b1c, 0x49464a, 0xcbc5ca, 0x615d63, 0xffffff, 0xba1a1a, 0xe6e1e4,
-    0x323032,
+    0xf1eded, 0xfdf8f8, 0xebe7e7, 0xffffff, 0x1c1b1c, 0x49464a, 0xcbc5ca, 0x615d63, 0xffffff,
+    0xba1a1a, 0xe6e1e4, 0x323032,
 ];
 
 impl Theme {
@@ -52,7 +52,11 @@ impl Theme {
         let c = c.map(rgb);
         let ink = c[4];
         // Colors from a wallpaper: whatever comes, letters can be read.
-        let soft = if contrast(c[5], c[2]) >= 4.5 { c[5] } else { mix(c[5], ink, 0.6) };
+        let soft = if contrast(c[5], c[2]) >= 4.5 {
+            c[5]
+        } else {
+            mix(c[5], ink, 0.6)
+        };
         Self {
             dark: luminance(c[0]) < 0.4,
             back: c[0],
@@ -86,7 +90,13 @@ impl Theme {
 }
 
 pub fn luminance(c: Color) -> f32 {
-    let l = |v: f32| if v <= 0.040_45 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    let l = |v: f32| {
+        if v <= 0.040_45 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
     0.2126 * l(c.r) + 0.7152 * l(c.g) + 0.0722 * l(c.b)
 }
 
@@ -113,7 +123,10 @@ pub struct Watcher {
 
 impl Watcher {
     pub fn new() -> Self {
-        Self { path: folder().map(|f| f.join("colors.json")), seen: None }
+        Self {
+            path: folder().map(|f| f.join("colors.json")),
+            seen: None,
+        }
     }
 
     pub fn changed(&mut self) -> Option<Theme> {
@@ -143,15 +156,23 @@ mod tests {
                 ("aviso", t.on_notice, t.notice),
                 ("error", t.error, t.bar),
             ] {
-                assert!(contrast(ink, paper) >= 4.5, "{name} {}: {}", t.dark, contrast(ink, paper));
+                assert!(
+                    contrast(ink, paper) >= 4.5,
+                    "{name} {}: {}",
+                    t.dark,
+                    contrast(ink, paper)
+                );
             }
         }
     }
 
     #[test]
     fn colors_of_the_system() {
-        let json: serde_json::Map<String, serde_json::Value> =
-            NAMES.iter().zip(LIGHT).map(|(n, c)| (n.to_string(), format!("#{c:06x}").into())).collect();
+        let json: serde_json::Map<String, serde_json::Value> = NAMES
+            .iter()
+            .zip(LIGHT)
+            .map(|(n, c)| (n.to_string(), format!("#{c:06x}").into()))
+            .collect();
         let text = serde_json::to_string(&json).unwrap();
         assert_eq!(Theme::read(&text), Some(Theme::plain(false)));
         assert_eq!(Theme::read("{\"background\": \"#fff\"}"), None);

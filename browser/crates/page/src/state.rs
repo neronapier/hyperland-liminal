@@ -5,7 +5,7 @@ use crate::{
     protocol::{Answer, Fetch, Host, Question, ToShell, View},
     wire::Blob,
 };
-use lb_css::{style::ContainerType, Engine, Environment, MediaList, Stylesheet};
+use lb_css::{Engine, Environment, MediaList, Stylesheet, style::ContainerType};
 use lb_dom::{Document, NodeData, NodeId};
 use lb_gfx::{DisplayList, PixelRect, Pixmap, Point, Renderer};
 use lb_layout::{Input, Layout, Marks, Picture, Resources, Scroll, Size, TextPosition};
@@ -135,7 +135,11 @@ pub fn css_url(u: &lb_css::Url, base: &Url) -> Option<Url> {
 
 impl Shown {
     pub fn css_key(&self, u: &lb_css::Url) -> Option<String> {
-        Some(css_url(u, self.base.as_ref()?)?.without_fragment().to_string())
+        Some(
+            css_url(u, self.base.as_ref()?)?
+                .without_fragment()
+                .to_string(),
+        )
     }
 }
 
@@ -396,7 +400,11 @@ impl State {
     // --- Asking for things.
 
     pub fn origin_text(&self) -> String {
-        if self.apart { "null".into() } else { self.rights().origin().to_string() }
+        if self.apart {
+            "null".into()
+        } else {
+            self.rights().origin().to_string()
+        }
     }
 
     /// The address whose permissions it has.
@@ -501,7 +509,12 @@ impl State {
                     .and_then(|m| m.charset);
                 let text = decode_text(b, charset.as_deref(), self.encoding);
                 let url = Some(h.url.to_string().into());
-                Slot::Ready(Arc::new(Stylesheet::parse_from(&text, lb_css::Origin::Author, url, quirks)))
+                Slot::Ready(Arc::new(Stylesheet::parse_from(
+                    &text,
+                    lb_css::Origin::Author,
+                    url,
+                    quirks,
+                )))
             }
             None => Slot::Failed,
         };
@@ -643,7 +656,9 @@ impl State {
         const SIDE: u32 = 32;
         let Some(p) = result
             .filter(|(h, b)| (h.ok() || h.url.scheme() != "http") && !b.is_empty())
-            .and_then(|(h, b)| images::decode(b, &mime::of(&h.headers, b).essence, 1.0, &self.fonts))
+            .and_then(|(h, b)| {
+                images::decode(b, &mime::of(&h.headers, b).essence, 1.0, &self.fonts)
+            })
         else {
             return;
         };
@@ -672,7 +687,9 @@ impl State {
         let mut out = Pixmap::new(SIDE, SIDE);
         self.renderer.draw(&list, &mut out, 1.0, None);
         let pixels: Vec<u8> = out.pixels.iter().flat_map(|p| p.to_le_bytes()).collect();
-        self.host.send(ToShell::Icon { pixels: Blob(pixels.into()) });
+        self.host.send(ToShell::Icon {
+            pixels: Blob(pixels.into()),
+        });
     }
 
     fn sync_style(&mut self, n: NodeId) -> Option<Sheet> {
@@ -720,7 +737,11 @@ impl State {
         let media = attribute(&self.doc, n, "media").unwrap_or_default();
         let key = url.without_fragment().to_string();
         let mark = mark(&[&key, media]);
-        if let Some(i) = self.sheets.iter().position(|s| s.node == n && s.mark == mark && s.own.is_some()) {
+        if let Some(i) = self
+            .sheets
+            .iter()
+            .position(|s| s.node == n && s.mark == mark && s.own.is_some())
+        {
             return Some(self.sheets.swap_remove(i));
         }
         self.load_sheet(&url, Some(n));
@@ -762,14 +783,13 @@ impl State {
                 let known = ["png", "jpeg", "gif", "webp", "svg+xml", "bmp", "x-icon"]
                     .iter()
                     .any(|k| kind.strip_prefix("image/") == Some(k));
-                let media = get(s, "media")
-                    .is_none_or(|m| MediaList::parse(m).matches(env));
+                let media = get(s, "media").is_none_or(|m| MediaList::parse(m).matches(env));
                 if known && media {
                     chosen = images::choose(
                         get(s, "srcset").unwrap_or_default(),
                         get(s, "sizes"),
                         None,
- env,
+                        env,
                     );
                 }
                 if chosen.is_some() {
@@ -782,7 +802,7 @@ impl State {
                 get(n, "srcset").unwrap_or_default(),
                 get(n, "sizes"),
                 get(n, "src"),
- env,
+                env,
             )
         });
         let Some((url, density)) = chosen.and_then(|(u, d)| Some((self.resolve(&u)?, d))) else {
@@ -847,18 +867,34 @@ impl State {
 
     /// The sheets in order, with those they import inside, and the shadow tree they are in.
     fn collect_sheets(&mut self) -> Vec<(Option<NodeId>, Arc<Stylesheet>)> {
-        let roots: Vec<(Option<NodeId>, Option<String>, Option<Arc<Stylesheet>>, Option<MediaList>)> = self
+        type Root = (
+            Option<NodeId>,
+            Option<String>,
+            Option<Arc<Stylesheet>>,
+            Option<MediaList>,
+        );
+        let roots: Vec<Root> = self
             .sheets
             .iter()
             .map(|s| {
                 let media = attribute(&self.doc, s.node, "media").filter(|m| !m.trim().is_empty());
-                (s.host, s.key.clone(), s.own.clone(), media.map(MediaList::parse))
+                (
+                    s.host,
+                    s.key.clone(),
+                    s.own.clone(),
+                    media.map(MediaList::parse),
+                )
             })
             .collect();
         let mut left = MAX_IMPORTS;
         let mut out = vec![];
         for (host, key, own, media) in roots {
-            let file = || self.sheet_files.get(key.as_ref()?).and_then(Slot::ready).cloned();
+            let file = || {
+                self.sheet_files
+                    .get(key.as_ref()?)
+                    .and_then(Slot::ready)
+                    .cloned()
+            };
             let sheet = own.or_else(file);
             let Some(sheet) = sheet else { continue };
             let mut sheet = self.with_imports(sheet, &mut key.into_iter().collect(), &mut left);
@@ -868,12 +904,20 @@ impl State {
             out.push((host, sheet));
         }
         for (host, ids) in &self.adopted {
-            out.extend(ids.iter().filter_map(|i| Some((*host, self.made_sheets.get(*i as usize)?.clone()))));
+            out.extend(
+                ids.iter()
+                    .filter_map(|i| Some((*host, self.made_sheets.get(*i as usize)?.clone()))),
+            );
         }
         out
     }
 
-    fn with_imports(&mut self, mut sheet: Arc<Stylesheet>, path: &mut Vec<String>, left: &mut usize) -> Arc<Stylesheet> {
+    fn with_imports(
+        &mut self,
+        mut sheet: Arc<Stylesheet>,
+        path: &mut Vec<String>,
+        left: &mut usize,
+    ) -> Arc<Stylesheet> {
         let wanted: Vec<(usize, Url)> = sheet
             .imports()
             .into_iter()
@@ -960,7 +1004,8 @@ impl State {
         self.sync();
         if self.sheets_changed || self.stale_style {
             let sheets = self.collect_sheets();
-            let (inside, sheets): (Vec<_>, Vec<_>) = sheets.into_iter().partition(|s| s.0.is_some());
+            let (inside, sheets): (Vec<_>, Vec<_>) =
+                sheets.into_iter().partition(|s| s.0.is_some());
             let sheets: Vec<_> = sheets.into_iter().map(|s| s.1).collect();
             self.load_faces(&sheets);
             self.engine.set_sheets(sheets);
@@ -1047,10 +1092,15 @@ impl State {
         while let Some(root) = trees.pop() {
             for n in self.doc.subtree(root) {
                 trees.extend(self.doc.shadow(n).map(|s| s.root));
-                let Some(s) = styles.get(n).filter(|s| s.layout.container_type != ContainerType::Normal) else {
+                let Some(s) = styles
+                    .get(n)
+                    .filter(|s| s.layout.container_type != ContainerType::Normal)
+                else {
                     continue;
                 };
-                let Some(m) = self.layout.metrics(n) else { continue };
+                let Some(m) = self.layout.metrics(n) else {
+                    continue;
+                };
                 let p = |l: &lb_css::Length| l.resolve(m.client.width);
                 let pad = &s.layout.padding;
                 out.insert(
@@ -1126,7 +1176,10 @@ impl State {
         let marks = Marks {
             selection: self.selection.filter(|(a, b)| a != b),
             // The text keeps its color, so what is behind has to go well with light and with dark.
-            selection_color: Some(lb_gfx::Color { a: 0.45, ..crate::draw::rgb(0x3b_82f6) }),
+            selection_color: Some(lb_gfx::Color {
+                a: 0.45,
+                ..crate::draw::rgb(0x3b_82f6)
+            }),
             caret: self.caret(),
         };
         let mut list = self.layout.display_list_with(&self.scroll, &marks);
@@ -1141,7 +1194,6 @@ impl State {
         self.pixmap = Pixmap::default();
         self.stale_paint = true;
     }
-
 
     fn caret_place(&self) -> Option<TextPosition> {
         let (_, at) = self.selection?;

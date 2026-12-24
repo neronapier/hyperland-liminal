@@ -15,10 +15,17 @@ pub fn new(c: &mut Call, build: bool) -> JsResult<Object> {
     let n = c.s().doc.root();
     let w = c.w.clone();
     let root = wrap(c.cx, &w, n)?;
-    let o = if build { c.build("Range", Data::Plain)? } else { make(c.cx, &w, "Range", Data::Plain)? };
+    let o = if build {
+        c.build("Range", Data::Plain)?
+    } else {
+        make(c.cx, &w, "Range", Data::Plain)?
+    };
     if let Some(d) = c.cx.host_mut::<Obj>(o) {
         d.fields = vec![
-            ("startContainer", root.into()), ("startOffset", Value::ZERO), ("endContainer", root.into()), ("endOffset", Value::ZERO),
+            ("startContainer", root.into()),
+            ("startOffset", Value::ZERO),
+            ("endContainer", root.into()),
+            ("endOffset", Value::ZERO),
         ];
     }
     Ok(o)
@@ -30,25 +37,42 @@ pub fn selection(c: &mut Call) -> JsResult<Object> {
 
 impl Call<'_> {
     fn end_of(&mut self, end: bool) -> JsResult<Position> {
-        let (n, o) = if end { ("endContainer", "endOffset") } else { ("startContainer", "startOffset") };
+        let (n, o) = if end {
+            ("endContainer", "endOffset")
+        } else {
+            ("startContainer", "startOffset")
+        };
         let (n, o) = (self.field(n)?, self.field(o)?);
-        let Some(node) = node_of(self.cx, n) else { return Err(self.cx.type_error("Illegal invocation")) };
+        let Some(node) = node_of(self.cx, n) else {
+            return Err(self.cx.type_error("Illegal invocation"));
+        };
         let offset = self.cx.to_uint32(o)? as usize;
         // The document may have changed since.
         let length = self.s().doc.length(node);
-        Ok(Position { node, offset: offset.min(length) })
+        Ok(Position {
+            node,
+            offset: offset.min(length),
+        })
     }
 
     fn set_place(&mut self, end: bool, p: Position) -> JsResult<()> {
         let w = self.w.clone();
         let v = wrap(self.cx, &w, p.node)?;
-        let (n, o) = if end { ("endContainer", "endOffset") } else { ("startContainer", "startOffset") };
+        let (n, o) = if end {
+            ("endContainer", "endOffset")
+        } else {
+            ("startContainer", "startOffset")
+        };
         self.set_field(n, v)?;
         self.set_field(o, p.offset)?;
         // The end is never before the start.
         let (a, b) = (self.end_of(false)?, self.end_of(true)?);
         if (a.node, a.offset) != (b.node, b.offset) && !self.before(a, b) {
-            let (n, o) = if end { ("startContainer", "startOffset") } else { ("endContainer", "endOffset") };
+            let (n, o) = if end {
+                ("startContainer", "startOffset")
+            } else {
+                ("endContainer", "endOffset")
+            };
             self.set_field(n, v)?;
             self.set_field(o, p.offset)?;
         }
@@ -61,12 +85,22 @@ impl Call<'_> {
         if a.node == b.node {
             return a.offset <= b.offset;
         }
-        let child = |top: NodeId, n: NodeId| std::iter::once(n).chain(d.ancestors(n)).find(|x| d.parent(*x) == Some(top));
+        let child = |top: NodeId, n: NodeId| {
+            std::iter::once(n)
+                .chain(d.ancestors(n))
+                .find(|x| d.parent(*x) == Some(top))
+        };
         if let Some(x) = child(a.node, b.node) {
-            return d.children(a.node).position(|y| y == x).is_some_and(|i| a.offset <= i);
+            return d
+                .children(a.node)
+                .position(|y| y == x)
+                .is_some_and(|i| a.offset <= i);
         }
         if let Some(x) = child(b.node, a.node) {
-            return d.children(b.node).position(|y| y == x).is_some_and(|i| i < b.offset);
+            return d
+                .children(b.node)
+                .position(|y| y == x)
+                .is_some_and(|i| i < b.offset);
         }
         d.compare(a.node, b.node) == Some(std::cmp::Ordering::Less)
     }
@@ -75,10 +109,18 @@ impl Call<'_> {
         let n = self.node_arg(0)?;
         let p = {
             let s = self.s();
-            s.doc.parent(n).and_then(|p| Some((p, s.doc.children(p).position(|x| x == n)?)))
+            s.doc
+                .parent(n)
+                .and_then(|p| Some((p, s.doc.children(p).position(|x| x == n)?)))
         };
         match p {
-            Some((p, i)) => self.set_place(end, Position { node: p, offset: i + usize::from(after) }),
+            Some((p, i)) => self.set_place(
+                end,
+                Position {
+                    node: p,
+                    offset: i + usize::from(after),
+                },
+            ),
             None => self.fail("InvalidNodeTypeError", "the given Node has no parent."),
         }
     }
@@ -106,7 +148,13 @@ impl Call<'_> {
                 }
                 let Some(p) = s.doc.parent(n) else { continue };
                 let i = s.doc.children(p).position(|x| x == n).unwrap_or(0);
-                (Position { node: p, offset: i }, Position { node: p, offset: i + 1 })
+                (
+                    Position { node: p, offset: i },
+                    Position {
+                        node: p,
+                        offset: i + 1,
+                    },
+                )
             };
             if self.before(a, inside.0) && self.before(inside.1, b) {
                 out.push(n);
@@ -127,12 +175,18 @@ impl Call<'_> {
         let f = copy.then(|| self.s().doc.create(NodeData::Fragment));
         let slice = |c: &Self, p: Position, from: usize, to: usize| -> Option<(String, String)> {
             let s = c.s();
-            let (NodeData::Text(t) | NodeData::Comment(t)) = &s.doc.node(p.node).data else { return None };
+            let (NodeData::Text(t) | NodeData::Comment(t)) = &s.doc.node(p.node).data else {
+                return None;
+            };
             let (x, y) = (lb_dom::utf16_to_byte(t, from), lb_dom::utf16_to_byte(t, to));
             Some((t.get(x..y)?.to_string(), format!("{}{}", &t[..x], &t[y..])))
         };
         let same = a.node == b.node;
-        let ends = if same { vec![(a, a.offset, b.offset)] } else { vec![(a, a.offset, usize::MAX), (b, 0, b.offset)] };
+        let ends = if same {
+            vec![(a, a.offset, b.offset)]
+        } else {
+            vec![(a, a.offset, usize::MAX), (b, 0, b.offset)]
+        };
         for (i, (p, from, to)) in ends.iter().enumerate() {
             if i == 0 || !same {
                 if i == 1 {
@@ -197,7 +251,10 @@ impl Call<'_> {
         let is_text = |n: &NodeId| matches!(s.doc.node(*n).data, NodeData::Text(_));
         let bytes = |n: NodeId, units: usize| lb_dom::utf16_to_byte(&s.doc.text(n), units);
         if is_text(&p.node) {
-            return TextPosition { node: p.node, offset: bytes(p.node, p.offset) };
+            return TextPosition {
+                node: p.node,
+                offset: bytes(p.node, p.offset),
+            };
         }
         // Of an element, the first text from there on, or the end of the last one before.
         let at = s.doc.children(p.node).nth(p.offset);
@@ -205,8 +262,14 @@ impl Call<'_> {
             return TextPosition { node: t, offset: 0 };
         }
         match s.doc.subtree(p.node).filter(is_text).last() {
-            Some(t) => TextPosition { node: t, offset: bytes(t, usize::MAX) },
-            None => TextPosition { node: p.node, offset: 0 },
+            Some(t) => TextPosition {
+                node: t,
+                offset: bytes(t, usize::MAX),
+            },
+            None => TextPosition {
+                node: p.node,
+                offset: 0,
+            },
         }
     }
 

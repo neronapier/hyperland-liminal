@@ -1,7 +1,9 @@
 //! `window` and what hangs from it: where the page is, the history, storage, timers, messages…
 use super::{
     TIME_LIMIT, change,
-    core::{Call, Data, Js, Obj, Table, class, dom_error, exception, make, members, node_of, option},
+    core::{
+        Call, Data, Js, Obj, Table, class, dom_error, exception, make, members, node_of, option,
+    },
     event::{self, abort_error},
     node::{handlers, wrap},
 };
@@ -31,7 +33,9 @@ thread_local! {
 }
 
 pub fn language() -> &'static str {
-    let v = std::env::var("LC_ALL").or_else(|_| std::env::var("LANG")).unwrap_or_default();
+    let v = std::env::var("LC_ALL")
+        .or_else(|_| std::env::var("LANG"))
+        .unwrap_or_default();
     if v.starts_with("es") { "es" } else { "en" }
 }
 
@@ -50,16 +54,34 @@ pub fn decoded(c: &mut Call) -> JsResult<Object> {
     let slot = {
         let mut s = c.s();
         s.sync_image(n);
-        s.shown.of_node.get(&n).map(|(k, _)| (k.clone(), s.shown.images.get(k).is_some_and(|i| i.ready().is_some())))
+        s.shown.of_node.get(&n).map(|(k, _)| {
+            (
+                k.clone(),
+                s.shown.images.get(k).is_some_and(|i| i.ready().is_some()),
+            )
+        })
     };
     match slot {
         Some((_, true)) => c.cx.resolve_promise(p, Value::UNDEFINED),
-        Some((key, false)) if c.w.state.borrow().shown.images.get(&key).is_some_and(crate::state::Slot::is_loading) => {
+        Some((key, false))
+            if c.w
+                .state
+                .borrow()
+                .shown
+                .images
+                .get(&key)
+                .is_some_and(crate::state::Slot::is_loading) =>
+        {
             let h = c.cx.global_handle(p);
             c.w.web.images.borrow_mut().push((key, h));
         }
         _ => {
-            let e = exception(c.cx, &c.w, "EncodingError", "The source image cannot be decoded.")?;
+            let e = exception(
+                c.cx,
+                &c.w,
+                "EncodingError",
+                "The source image cannot be decoded.",
+            )?;
             c.cx.reject_promise(p, e.into());
         }
     }
@@ -79,7 +101,8 @@ impl Call<'_> {
             return self.fail("SyntaxError", &format!("'{text}' is not a valid URL."));
         };
         // Before the page has finished, nobody would want to come back to it.
-        let early = self.w.loader.borrow().phase != crate::load::Phase::Complete && !self.w.user_active();
+        let early =
+            self.w.loader.borrow().phase != crate::load::Phase::Complete && !self.w.user_active();
         self.page().navigate(url, false, replace || early);
         Ok(())
     }
@@ -105,7 +128,12 @@ impl Call<'_> {
                     u.origin() == now.origin() || u.scheme() == "file" && u.path() == now.path()
                 }) {
                     Some(u) => u,
-                    None => return self.fail("SecurityError", &format!("A history state object with URL '{t}' cannot be created.")),
+                    None => {
+                        return self.fail(
+                            "SecurityError",
+                            &format!("A history state object with URL '{t}' cannot be created."),
+                        );
+                    }
                 }
             }
             None => self.s().url.clone(),
@@ -117,7 +145,11 @@ impl Call<'_> {
         }
         let mut s = self.s();
         s.url = url.clone();
-        s.host.send(ToShell::Entry { url, state: text, replace });
+        s.host.send(ToShell::Entry {
+            url,
+            state: text,
+            replace,
+        });
         Ok(())
     }
 
@@ -132,22 +164,34 @@ impl Call<'_> {
             if !ok {
                 return Ok(0);
             }
-            self.cx.eval_script(&format!("(function(){{{t}\n}})"), "setTimeout", 1)?
+            self.cx
+                .eval_script(&format!("(function(){{{t}\n}})"), "setTimeout", 1)?
         };
         let ms = self.num(1)?;
-        let ms = if ms.is_finite() { ms.clamp(0.0, 2_147_483_647.0) } else { 0.0 };
+        let ms = if ms.is_finite() {
+            ms.clamp(0.0, 2_147_483_647.0)
+        } else {
+            0.0
+        };
         let args = self.a.rest(2).to_vec();
         let args = self.cx.new_array(args);
         // Those that are inside each other slow down, as the standard asks, and the machine rests.
         let nested = self.w.web.timer_depth.get() + 1;
-        let ms = if nested > 5 || repeat { ms.max(4.0) } else { ms };
+        let ms = if nested > 5 || repeat {
+            ms.max(4.0)
+        } else {
+            ms
+        };
         let t = super::Timer {
             call: self.cx.global_handle(f),
             args: self.cx.global_handle(args),
             every: repeat.then(|| Duration::from_micros((ms * 1000.0) as u64)),
             depth: nested,
         };
-        Ok(self.w.web.add_timer(Duration::from_micros((ms * 1000.0) as u64), t))
+        Ok(self
+            .w
+            .web
+            .add_timer(Duration::from_micros((ms * 1000.0) as u64), t))
     }
 
     fn storage(&mut self) -> JsResult<bool> {
@@ -190,11 +234,20 @@ fn store(cx: &mut Cx, w: &Rc<World>, local: bool, key: &str, value: Option<&str>
         }
     });
     if !fits {
-        return Err(dom_error(cx, w, "QuotaExceededError", "The quota has been exceeded."));
+        return Err(dom_error(
+            cx,
+            w,
+            "QuotaExceededError",
+            "The quota has been exceeded.",
+        ));
     }
     if local {
         let s = w.state.borrow();
-        s.host.send(ToShell::Store { document: s.id, key: Some(key.into()), value: value.map(str::to_string) });
+        s.host.send(ToShell::Store {
+            document: s.id,
+            key: Some(key.into()),
+            value: value.map(str::to_string),
+        });
     }
     Ok(())
 }
@@ -212,23 +265,38 @@ fn stored_name(cx: &mut Cx, o: Object, k: PropKey) -> Option<(Rc<World>, bool, S
 }
 impl Exotic for Stored {
     fn get_own(&self, cx: &mut Cx, o: Object, k: PropKey) -> JsResult<Option<PropDesc>> {
-        let Some((w, local, name)) = stored_name(cx, o, k) else { return Ok(None) };
+        let Some((w, local, name)) = stored_name(cx, o, k) else {
+            return Ok(None);
+        };
         let v = with_items(&w, local, |m| m.get(&name).cloned());
         Ok(v.map(|v| PropDesc::data(cx.string(&v).into(), true, true, true)))
     }
-    fn set(&self, cx: &mut Cx, o: Object, k: PropKey, v: Value, _: Value) -> JsResult<Option<bool>> {
-        let Some((w, local, name)) = stored_name(cx, o, k) else { return Ok(None) };
+    fn set(
+        &self,
+        cx: &mut Cx,
+        o: Object,
+        k: PropKey,
+        v: Value,
+        _: Value,
+    ) -> JsResult<Option<bool>> {
+        let Some((w, local, name)) = stored_name(cx, o, k) else {
+            return Ok(None);
+        };
         let v = cx.to_rust_string(v)?;
         store(cx, &w, local, &name, Some(&v))?;
         Ok(Some(true))
     }
     fn delete(&self, cx: &mut Cx, o: Object, k: PropKey) -> JsResult<Option<bool>> {
-        let Some((w, local, name)) = stored_name(cx, o, k) else { return Ok(None) };
+        let Some((w, local, name)) = stored_name(cx, o, k) else {
+            return Ok(None);
+        };
         store(cx, &w, local, &name, None)?;
         Ok(Some(true))
     }
     fn own_keys(&self, cx: &mut Cx, o: Object) -> JsResult<Vec<PropKey>> {
-        let Some(d) = cx.host::<Obj>(o) else { return Ok(vec![]) };
+        let Some(d) = cx.host::<Obj>(o) else {
+            return Ok(vec![]);
+        };
         let (w, local) = (d.w.clone(), d.field("local") == Some(Value::TRUE));
         let names: Vec<String> = with_items(&w, local, |m| m.keys().cloned().collect());
         Ok(names.iter().map(|n| cx.key(n)).collect())
@@ -240,14 +308,21 @@ struct NamedElements;
 impl Exotic for NamedElements {
     fn get_own(&self, cx: &mut Cx, _: Object, k: PropKey) -> JsResult<Option<PropDesc>> {
         let PropKey::Str(t) = k else { return Ok(None) };
-        let Some(w) = super::core::world(cx) else { return Ok(None) };
+        let Some(w) = super::core::world(cx) else {
+            return Ok(None);
+        };
         let name = cx.text(t).to_string();
         let found = {
             let s = w.state.borrow();
             s.doc.by_id(&name).or_else(|| w.web.named(&s.doc, &name))
         };
         match found {
-            Some(n) => Ok(Some(PropDesc::data(wrap(cx, &w, n)?.into(), true, false, true))),
+            Some(n) => Ok(Some(PropDesc::data(
+                wrap(cx, &w, n)?.into(),
+                true,
+                false,
+                true,
+            ))),
             None => Ok(None),
         }
     }
@@ -258,10 +333,21 @@ pub fn clone(cx: &mut Cx, w: &Rc<World>, v: Value) -> JsResult {
     copy(cx, w, v, &mut HashMap::new(), 0)
 }
 
-fn copy(cx: &mut Cx, w: &Rc<World>, v: Value, seen: &mut HashMap<Value, Value>, depth: usize) -> JsResult {
+fn copy(
+    cx: &mut Cx,
+    w: &Rc<World>,
+    v: Value,
+    seen: &mut HashMap<Value, Value>,
+    depth: usize,
+) -> JsResult {
     let Some(o) = v.as_object() else {
         if v.as_symbol().is_some() {
-            return Err(dom_error(cx, w, "DataCloneError", "A symbol could not be cloned."));
+            return Err(dom_error(
+                cx,
+                w,
+                "DataCloneError",
+                "A symbol could not be cloned.",
+            ));
         }
         return Ok(v);
     };
@@ -269,7 +355,12 @@ fn copy(cx: &mut Cx, w: &Rc<World>, v: Value, seen: &mut HashMap<Value, Value>, 
         return Ok(*c);
     }
     if depth > MAX_CLONE_DEPTH {
-        return Err(dom_error(cx, w, "DataCloneError", "The object is nested too deep to be cloned."));
+        return Err(dom_error(
+            cx,
+            w,
+            "DataCloneError",
+            "The object is nested too deep to be cloned.",
+        ));
     }
     cx.poll()?;
     let build = |cx: &mut Cx, name: &str, args: &[Value]| -> JsResult {
@@ -280,7 +371,12 @@ fn copy(cx: &mut Cx, w: &Rc<World>, v: Value, seen: &mut HashMap<Value, Value>, 
     let kind = cx.class_name(o);
     Ok(match kind {
         "Function" | "Promise" | "WeakMap" | "WeakSet" | "Symbol" => {
-            return Err(dom_error(cx, w, "DataCloneError", &format!("A {kind} could not be cloned.")));
+            return Err(dom_error(
+                cx,
+                w,
+                "DataCloneError",
+                &format!("A {kind} could not be cloned."),
+            ));
         }
         "Array" => {
             let items = cx.list_from(v)?;
@@ -295,9 +391,15 @@ fn copy(cx: &mut Cx, w: &Rc<World>, v: Value, seen: &mut HashMap<Value, Value>, 
         "Map" | "Set" => {
             let new = build(cx, kind, &[])?;
             seen.insert(v, new);
-            let add = cx.get_str(new.as_object().unwrap_or(o), if kind == "Map" { "set" } else { "add" })?;
+            let add = cx.get_str(
+                new.as_object().unwrap_or(o),
+                if kind == "Map" { "set" } else { "add" },
+            )?;
             for (k, x) in cx.collection_entries(o) {
-                let (k, x) = (copy(cx, w, k, seen, depth + 1)?, copy(cx, w, x, seen, depth + 1)?);
+                let (k, x) = (
+                    copy(cx, w, k, seen, depth + 1)?,
+                    copy(cx, w, x, seen, depth + 1)?,
+                );
                 cx.call(add, new, &[k, x])?;
             }
             new
@@ -331,7 +433,9 @@ fn copy(cx: &mut Cx, w: &Rc<World>, v: Value, seen: &mut HashMap<Value, Value>, 
             let new = cx.new_object();
             seen.insert(v, new.into());
             for k in cx.own_keys(o)? {
-                if matches!(k, PropKey::Sym(_)) || cx.get_own_property(o, k)?.and_then(|d| d.enumerable) != Some(true) {
+                if matches!(k, PropKey::Sym(_))
+                    || cx.get_own_property(o, k)?.and_then(|d| d.enumerable) != Some(true)
+                {
                     continue;
                 }
                 let x = cx.get(o, k)?;
@@ -342,7 +446,14 @@ fn copy(cx: &mut Cx, w: &Rc<World>, v: Value, seen: &mut HashMap<Value, Value>, 
         }
         // Files and pieces of bytes do not change: the same one will do.
         "Blob" | "File" | "MessagePort" | "DOMRect" => v,
-        _ => return Err(dom_error(cx, w, "DataCloneError", &format!("A {kind} could not be cloned."))),
+        _ => {
+            return Err(dom_error(
+                cx,
+                w,
+                "DataCloneError",
+                &format!("A {kind} could not be cloned."),
+            ));
+        }
     })
 }
 
@@ -353,7 +464,13 @@ fn peer(cx: &mut Cx, w: &Rc<World>, of: Option<Rc<World>>) -> JsResult<Value> {
         return Ok(cx.global().into());
     }
     let weak = Rc::downgrade(&of);
-    let known = w.web.peers.borrow().iter().find(|p| p.0.ptr_eq(&weak)).map(|p| p.1.get());
+    let known = w
+        .web
+        .peers
+        .borrow()
+        .iter()
+        .find(|p| p.0.ptr_eq(&weak))
+        .map(|p| p.1.get());
     if let Some(v) = known {
         return Ok(v);
     }
@@ -375,20 +492,30 @@ fn outermost(w: &Rc<World>) -> Rc<World> {
 
 /// `contentWindow` of an `<iframe>`.
 pub fn window_of(c: &mut Call, n: lb_dom::NodeId) -> JsResult<Value> {
-    let to = c.w.frame(n).filter(|_| super::change::is_connected(&c.w, n));
+    let to =
+        c.w.frame(n)
+            .filter(|_| super::change::is_connected(&c.w, n));
     peer(c.cx, &c.w.clone(), to)
 }
 
 /// Each document has an engine of its own, so what is sent travels as text.
 fn send_message(c: &mut Call, to: Rc<World>) -> JsResult<()> {
     let v = c.arg(0);
-    let text = if v.is_undefined() { None } else { c.cx.stringify_json(v)? };
+    let text = if v.is_undefined() {
+        None
+    } else {
+        c.cx.stringify_json(v)?
+    };
     let options = c.arg(1);
     let target = match options.as_object() {
         Some(o) => c.cx.get_str(o, "targetOrigin")?,
         None => options,
     };
-    let target = if target.is_undefined() { "/".to_string() } else { c.cx.to_rust_string(target)? };
+    let target = if target.is_undefined() {
+        "/".to_string()
+    } else {
+        c.cx.to_rust_string(target)?
+    };
     let own = c.s().origin_text();
     let there = to.state.borrow().origin_text();
     let right = match target.as_str() {
@@ -412,20 +539,35 @@ fn send_message(c: &mut Call, to: Rc<World>) -> JsResult<()> {
             let source = peer(cx, w, from.upgrade())?;
             let mut f = message(cx, w, data, source)?;
             let origin = own.js(cx, w)?;
-            f.iter_mut().filter(|x| x.0 == "origin").for_each(|x| x.1 = origin);
+            f.iter_mut()
+                .filter(|x| x.0 == "origin")
+                .for_each(|x| x.1 = origin);
             JsResult::Ok(f)
         })();
         let g = cx.global();
-        if let Ok(f) = sent { event::tell(cx, w, g, "MessageEvent", "message", f); }
+        if let Ok(f) = sent {
+            event::tell(cx, w, g, "MessageEvent", "message", f);
+        }
     });
     Ok(())
 }
 
-fn message(cx: &mut Cx, w: &Rc<World>, data: Value, from: Value) -> JsResult<Vec<(&'static str, Value)>> {
+fn message(
+    cx: &mut Cx,
+    w: &Rc<World>,
+    data: Value,
+    from: Value,
+) -> JsResult<Vec<(&'static str, Value)>> {
     let origin = w.state.borrow().origin_text().js(cx, w)?;
     let ports = cx.new_array(vec![]).into();
     let empty = "".js(cx, w)?;
-    Ok(vec![("data", data), ("origin", origin), ("lastEventId", empty), ("source", from), ("ports", ports)])
+    Ok(vec![
+        ("data", data),
+        ("origin", origin),
+        ("lastEventId", empty),
+        ("source", from),
+        ("ports", ports),
+    ])
 }
 
 /// What the console says of a value.
@@ -443,14 +585,20 @@ pub fn show(cx: &mut Cx, v: Value) -> String {
         && let Some(w) = super::core::world(cx)
     {
         let s = w.state.borrow();
-        return s.doc.element(n).map_or_else(|| "#node".into(), |e| format!("<{}>", e.name));
+        return s
+            .doc
+            .element(n)
+            .map_or_else(|| "#node".into(), |e| format!("<{}>", e.name));
     }
     let mut t = match cx.stringify_json(v) {
         Ok(Some(t)) => t,
         _ => cx.describe(v),
     };
     if t.len() > 2000 {
-        let end = (0..=2000).rev().find(|i| t.is_char_boundary(*i)).unwrap_or(0);
+        let end = (0..=2000)
+            .rev()
+            .find(|i| t.is_char_boundary(*i))
+            .unwrap_or(0);
         t.truncate(end);
         t.push('…');
     }
@@ -458,7 +606,12 @@ pub fn show(cx: &mut Cx, v: Value) -> String {
 }
 
 fn say(c: &mut Call, level: u8) {
-    let mut parts: Vec<String> = c.a.slice().to_vec().into_iter().map(|v| show(c.cx, v)).collect();
+    let mut parts: Vec<String> =
+        c.a.slice()
+            .to_vec()
+            .into_iter()
+            .map(|v| show(c.cx, v))
+            .collect();
     // `%c` and the like say how to paint what follows: only the text matters.
     if let Some(f) = parts.first().cloned().filter(|f| f.contains('%')) {
         let mut rest = parts.drain(1..).collect::<Vec<_>>().into_iter();
@@ -494,9 +647,15 @@ pub fn base64(bytes: &[u8]) -> String {
     const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for c in bytes.chunks(3) {
-        let v = u32::from(c[0]) << 16 | u32::from(*c.get(1).unwrap_or(&0)) << 8 | u32::from(*c.get(2).unwrap_or(&0));
+        let v = u32::from(c[0]) << 16
+            | u32::from(*c.get(1).unwrap_or(&0)) << 8
+            | u32::from(*c.get(2).unwrap_or(&0));
         for i in 0..4 {
-            out.push(if i <= c.len() { A[(v >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+            out.push(if i <= c.len() {
+                A[(v >> (18 - 6 * i) & 63) as usize] as char
+            } else {
+                '='
+            });
         }
     }
     out
@@ -507,7 +666,9 @@ fn location(c: &mut Call) -> JsResult<lb_net::Url> {
 }
 
 pub fn classes(t: &mut Table) {
-    class!(t, "WindowProperties", "EventTarget", |c| { exotic (NamedElements) });
+    class!(t, "WindowProperties", "EventTarget", |c| {
+        exotic(NamedElements)
+    });
     class!(t, "WindowProxy", "", |c| {
         get "closed" { c.peer()?.is_none() }
         get "window" { c.me }
@@ -536,7 +697,7 @@ pub fn classes(t: &mut Table) {
         get "crossOriginIsolated" { false }
         rw "name" { let v = c.field("name")?; if v.is_undefined() { c.cx.string("").into() } else { v } } { let v = c.arg(0); c.set_field("name", v)?; }
         rw "status" { "" } { let _ = c; }
-        get "document" { let n = c.s().doc.root(); n }
+        get "document" {  c.s().doc.root() }
         rw "location" { c.w.web.single(c.cx, "Location")? } { let t = c.str(0)?; c.go_to(&t, false)?; }
         get "history" { c.w.web.single(c.cx, "History")? }
         get "navigator" { c.w.web.single(c.cx, "Navigator")? }
@@ -819,7 +980,7 @@ pub fn classes(t: &mut Table) {
     class!(t, "CustomElementRegistry", "", |c| {
         fun "define" 2 { define(c)?; }
         fun "get" 1 { let k = c.str(0)?; let d = c.w.web.custom.borrow().get(&k).map(|d| d.class.get()); d.unwrap_or_default() }
-        fun "getName" 1 { let v = c.arg(0); let k = c.w.web.custom.borrow().iter().find(|(_, d)| d.class.get() == v).map(|d| d.0.clone()); k }
+        fun "getName" 1 { let v = c.arg(0);  c.w.web.custom.borrow().iter().find(|(_, d)| d.class.get() == v).map(|d| d.0.clone()) }
         fun "whenDefined" 1 {
             let k = c.str(0)?;
             let p = c.cx.new_promise();
@@ -938,9 +1099,16 @@ pub fn classes(t: &mut Table) {
 }
 
 fn storage_of(c: &mut Call, local: bool) -> JsResult {
-    let field = if local { "localStorage" } else { "sessionStorage" };
+    let field = if local {
+        "localStorage"
+    } else {
+        "sessionStorage"
+    };
     // A page without an address of its own has nowhere to keep things.
-    let shut = { let s = c.s(); s.apart || s.rights().origin().is_opaque() && s.rights().scheme() != "file" };
+    let shut = {
+        let s = c.s();
+        s.apart || s.rights().origin().is_opaque() && s.rights().scheme() != "file"
+    };
     if shut {
         return c.fail("SecurityError", "Access is denied for this document.");
     }
@@ -957,7 +1125,9 @@ fn storage_of(c: &mut Call, local: bool) -> JsResult {
 }
 
 pub fn abort(cx: &mut Cx, w: &Rc<World>, s: Object, reason: Value) {
-    let Some(d) = cx.host_mut::<Obj>(s) else { return };
+    let Some(d) = cx.host_mut::<Obj>(s) else {
+        return;
+    };
     if d.field("aborted") == Some(Value::TRUE) {
         return;
     }
@@ -976,7 +1146,13 @@ fn match_media(c: &mut Call) -> JsResult<Object> {
     let text = MediaList::parse(&t).text().to_string();
     let now = matches(&c.w, &text);
     // The same one each time: a page that asks at every step does not fill the memory.
-    let old = c.w.web.media.borrow().iter().find(|m| m.1 == text).and_then(|m| m.0.get().as_object());
+    let old =
+        c.w.web
+            .media
+            .borrow()
+            .iter()
+            .find(|m| m.1 == text)
+            .and_then(|m| m.0.get().as_object());
     if let Some(o) = old {
         return Ok(o);
     }
@@ -985,7 +1161,10 @@ fn match_media(c: &mut Call) -> JsResult<Object> {
     if let Some(d) = c.cx.host_mut::<Obj>(o) {
         d.fields = vec![("media", v.into())];
     }
-    c.w.web.media.borrow_mut().push((c.cx.global_handle(o), text, now));
+    c.w.web
+        .media
+        .borrow_mut()
+        .push((c.cx.global_handle(o), text, now));
     Ok(o)
 }
 
@@ -999,7 +1178,15 @@ fn mark(c: &mut Call, kind: &str) -> JsResult<Object> {
     c.cx.set_str(o, "startTime", now)?;
     c.cx.set_str(o, "duration", 0)?;
     let detail = c.option(1, "detail")?;
-    c.cx.set_str(o, "detail", if detail.is_undefined() { Value::NULL } else { detail })?;
+    c.cx.set_str(
+        o,
+        "detail",
+        if detail.is_undefined() {
+            Value::NULL
+        } else {
+            detail
+        },
+    )?;
     let all = entries(c, None)?;
     let mut all = c.cx.list_from(all.into())?;
     // Whoever measures without end only keeps the last ones.
@@ -1035,21 +1222,42 @@ fn entries(c: &mut Call, only: Option<(&str, String)>) -> JsResult<Object> {
 
 fn define(c: &mut Call) -> JsResult<()> {
     let (name, class) = (c.str(0)?, c.arg(1));
-    let valid = name.contains('-') && name.starts_with(|x: char| x.is_ascii_lowercase()) && !name.contains(|x: char| x.is_ascii_uppercase());
+    let valid = name.contains('-')
+        && name.starts_with(|x: char| x.is_ascii_lowercase())
+        && !name.contains(|x: char| x.is_ascii_uppercase());
     if !valid {
-        return c.fail("SyntaxError", &format!("\"{name}\" is not a valid custom element name"));
+        return c.fail(
+            "SyntaxError",
+            &format!("\"{name}\" is not a valid custom element name"),
+        );
     }
     if !c.cx.is_constructor(class) {
         return Err(c.cx.type_error("parameter 2 is not a constructor"));
     }
-    if c.w.web.custom.borrow().iter().any(|(k, d)| *k == name || d.class.get() == class) {
-        return c.fail("NotSupportedError", &format!("the name \"{name}\" has already been used with this registry"));
+    if c.w
+        .web
+        .custom
+        .borrow()
+        .iter()
+        .any(|(k, d)| *k == name || d.class.get() == class)
+    {
+        return c.fail(
+            "NotSupportedError",
+            &format!("the name \"{name}\" has already been used with this registry"),
+        );
     }
     let extends = c.option_str(2, "extends")?;
-    let Some(f) = class.as_object() else { return Ok(()) };
+    let Some(f) = class.as_object() else {
+        return Ok(());
+    };
     let proto = c.cx.get_str(f, "prototype")?;
     let mut calls = vec![];
-    for k in ["connectedCallback", "disconnectedCallback", "attributeChangedCallback", "adoptedCallback"] {
+    for k in [
+        "connectedCallback",
+        "disconnectedCallback",
+        "attributeChangedCallback",
+        "adoptedCallback",
+    ] {
         let v = option(c.cx, proto, k)?;
         calls.push(c.cx.global_handle(v));
     }
@@ -1060,10 +1268,20 @@ fn define(c: &mut Call) -> JsResult<()> {
             observed.push(c.cx.to_rust_string(v)?);
         }
     }
-    let Ok(calls) = calls.try_into() else { return Ok(()) };
+    let Ok(calls) = calls.try_into() else {
+        return Ok(());
+    };
     let class = c.cx.global_handle(class);
     let value = class.get();
-    c.w.web.custom.borrow_mut().insert(name.clone(), change::Definition { class, observed, calls, extends });
+    c.w.web.custom.borrow_mut().insert(
+        name.clone(),
+        change::Definition {
+            class,
+            observed,
+            calls,
+            extends,
+        },
+    );
     c.w.web.looked.set(0);
     let w = c.w.clone();
     change::upgrade_all(c.cx, &w);
@@ -1085,10 +1303,16 @@ impl super::Web {
     /// The only object of a class of which there is one for each page.
     pub fn single(&self, cx: &mut Cx, class: &'static str) -> JsResult<Object> {
         let g = cx.global();
-        if let Some(o) = cx.host::<Obj>(g).and_then(|o| o.field(class)).and_then(Value::as_object) {
+        if let Some(o) = cx
+            .host::<Obj>(g)
+            .and_then(|o| o.field(class))
+            .and_then(Value::as_object)
+        {
             return Ok(o);
         }
-        let Some(w) = super::core::world(cx) else { return Err(cx.type_error("Illegal invocation")) };
+        let Some(w) = super::core::world(cx) else {
+            return Err(cx.type_error("Illegal invocation"));
+        };
         let o = make(cx, &w, class, Data::Plain)?;
         if let Some(d) = cx.host_mut::<Obj>(g) {
             d.set_field(class, o.into());
@@ -1103,7 +1327,12 @@ impl super::Web {
         if known.0 != v {
             known.1 = doc
                 .subtree(doc.root())
-                .filter(|n| matches!(crate::state::tag(doc, *n), "form" | "img" | "iframe" | "embed" | "object"))
+                .filter(|n| {
+                    matches!(
+                        crate::state::tag(doc, *n),
+                        "form" | "img" | "iframe" | "embed" | "object"
+                    )
+                })
                 .filter_map(|n| Some((attribute(doc, n, "name")?.to_string(), n)))
                 .collect();
             known.0 = v;
@@ -1117,7 +1346,9 @@ impl super::Web {
     }
 
     pub fn origin_time(&self) -> f64 {
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
         (now.as_millis() as f64 - self.now()).round()
     }
 }

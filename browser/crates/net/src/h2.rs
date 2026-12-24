@@ -302,7 +302,7 @@ impl Shared {
             }
             SETTINGS if flags & 1 == 0 => {
                 let mut s = lock(&self.state);
-                for e in body.chunks_exact(6) {
+                for e in body.as_chunks::<6>().0 {
                     let v = u32::from_be_bytes([e[2], e[3], e[4], e[5]]);
                     match u16::from_be_bytes([e[0], e[1]]) {
                         3 => s.max_streams = v as usize,

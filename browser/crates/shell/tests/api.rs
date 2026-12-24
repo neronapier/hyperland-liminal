@@ -18,7 +18,10 @@ fn open(name: &str) -> (Session, Vec<String>) {
     let at = servir::serve(folder.canonicalize().unwrap(), 0);
     let service = Service::new(lb_net::Config::default()).unwrap();
     let url = format!("http://{at}/paginas/{name}").parse().unwrap();
-    let o = Options { whole: false, ..Options::default() };
+    let o = Options {
+        whole: false,
+        ..Options::default()
+    };
     let (s, done) = capture(service, Fonts::system(), url, &o).unwrap();
     assert!(done, "{name} no terminó de cargar");
     (s, vec![])
@@ -88,8 +91,18 @@ fn what_a_script_has_is_not_collected() {
 fn a_greedy_page_only_harms_itself() {
     let (s, mut all) = open("api/glotona.html");
     said(&s, &mut all);
-    let left = s.page.world().unwrap().state.borrow().doc.text(s.page.world().unwrap().state.borrow().body().unwrap());
-    assert!(all.iter().any(|t| t.contains("más memoria")), "{all:?} {left}");
+    let left = s
+        .page
+        .world()
+        .unwrap()
+        .state
+        .borrow()
+        .doc
+        .text(s.page.world().unwrap().state.borrow().body().unwrap());
+    assert!(
+        all.iter().any(|t| t.contains("más memoria")),
+        "{all:?} {left}"
+    );
     let w = s.page.world().unwrap();
     assert!(w.js.borrow().is_none());
     let st = w.state.borrow();
@@ -99,7 +112,14 @@ fn a_greedy_page_only_harms_itself() {
 
 #[test]
 fn closing_a_page_frees_it_all() {
-    for name in ["api/arbol.html", "api/eventos.html", "api/red.html", "api/recoger.html", "api/marcos.html", "api/lienzo.html"] {
+    for name in [
+        "api/arbol.html",
+        "api/eventos.html",
+        "api/red.html",
+        "api/recoger.html",
+        "api/marcos.html",
+        "api/lienzo.html",
+    ] {
         let (mut s, mut all) = open(name);
         s.settle(Duration::from_millis(300));
         said(&s, &mut all);

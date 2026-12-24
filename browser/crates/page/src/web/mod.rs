@@ -8,7 +8,10 @@ use crate::{
 use lb_css::Selector;
 use lb_dom::NodeId;
 use lb_gfx::Point;
-use lb_js::{ClassId, Config, Cx, DynamicImport, Engine, Error as Thrown, Global, Hooks, ModuleId, Object, Value, Weak};
+use lb_js::{
+    ClassId, Config, Cx, DynamicImport, Engine, Error as Thrown, Global, Hooks, ModuleId, Object,
+    Value, Weak,
+};
 use lb_net::{Error, Head};
 use std::{
     cell::{Cell, RefCell},
@@ -193,7 +196,9 @@ impl Web {
     }
     pub fn add_timer(&self, after: Duration, t: Timer) -> usize {
         let id = self.next_id();
-        self.timers.borrow_mut().insert((Instant::now() + after, id), t);
+        self.timers
+            .borrow_mut()
+            .insert((Instant::now() + after, id), t);
         id
     }
     pub fn drop_timer(&self, id: usize) {
@@ -220,7 +225,10 @@ impl Web {
         self.wrappers.borrow().get(&n).and_then(Weak::get)
     }
     pub fn history_state(&self, _: &mut Cx) -> Value {
-        self.history.borrow().as_ref().map_or(Value::NULL, Global::get)
+        self.history
+            .borrow()
+            .as_ref()
+            .map_or(Value::NULL, Global::get)
     }
 
     pub fn next_timer(&self, visible: bool) -> Option<Instant> {
@@ -240,8 +248,30 @@ impl Web {
     /// Everything that keeps values of the engine alive.
     fn forget(&self) {
         let Self {
-            peers, canvases, words, made, wrappers, custom, waiting_custom, timers, tasks, frames, media, observers, history, images, tickets,
-            signals, rejected, modules, classes, heard, selectors, watching, measuring, ..
+            peers,
+            canvases,
+            words,
+            made,
+            wrappers,
+            custom,
+            waiting_custom,
+            timers,
+            tasks,
+            frames,
+            media,
+            observers,
+            history,
+            images,
+            tickets,
+            signals,
+            rejected,
+            modules,
+            classes,
+            heard,
+            selectors,
+            watching,
+            measuring,
+            ..
         } = self;
         *made.borrow_mut() = None;
         *history.borrow_mut() = None;
@@ -261,8 +291,15 @@ impl Web {
         *modules.borrow_mut() = modules::Modules::default();
         // What they hold may ask for these same lists when it goes.
         let peers = std::mem::take(&mut *peers.borrow_mut());
-        drop((peers, std::mem::take(&mut *canvases.borrow_mut()), words.borrow_mut().take()));
-        let gone = (std::mem::take(&mut *tasks.borrow_mut()), std::mem::take(&mut *tickets.borrow_mut()));
+        drop((
+            peers,
+            std::mem::take(&mut *canvases.borrow_mut()),
+            words.borrow_mut().take(),
+        ));
+        let gone = (
+            std::mem::take(&mut *tasks.borrow_mut()),
+            std::mem::take(&mut *tickets.borrow_mut()),
+        );
         drop(gone);
         watching.set(0);
         measuring.set(0);
@@ -319,13 +356,22 @@ pub fn tell_rejected(cx: &mut Cx, w: &Rc<World>) {
     let all = std::mem::take(&mut *w.web.rejected.borrow_mut());
     for (p, reason) in all {
         let fields = vec![("promise", p.get()), ("reason", reason.get())];
-        let go = event::simple(cx, w, "PromiseRejectionEvent", "unhandledrejection", fields, true)
-            .and_then(|e| event::dispatch(cx, w, event::Place::Window, e));
+        let go = event::simple(
+            cx,
+            w,
+            "PromiseRejectionEvent",
+            "unhandledrejection",
+            fields,
+            true,
+        )
+        .and_then(|e| event::dispatch(cx, w, event::Place::Window, e));
         match go {
             Ok(false) => {}
             Ok(true) => {
                 let info = cx.exception_info(reason.get());
-                w.state.borrow().console(3, &format!("Promesa rechazada sin atender: {info}"));
+                w.state
+                    .borrow()
+                    .console(3, &format!("Promesa rechazada sin atender: {info}"));
             }
             Err(e) => event::report(cx, w, e),
         }
@@ -344,7 +390,13 @@ fn define(cx: &mut Cx, w: &Rc<World>) -> Result<(), Thrown> {
     net::classes(&mut t);
     canvas::classes(&mut t);
     node::classes(&mut t);
-    let all: Vec<(&'static str, ClassId)> = w.web.classes.borrow().iter().map(|c| (*c.0, *c.1)).collect();
+    let all: Vec<(&'static str, ClassId)> = w
+        .web
+        .classes
+        .borrow()
+        .iter()
+        .map(|c| (*c.0, *c.1))
+        .collect();
     for (name, id) in all {
         if !matches!(name, "WindowProperties" | "Console" | "Clipboard") {
             cx.install_class(id);
@@ -369,7 +421,11 @@ fn define(cx: &mut Cx, w: &Rc<World>) -> Result<(), Thrown> {
 
 impl World {
     pub fn start_scripts(self: &Rc<Self>, state: Option<String>) {
-        let locale = if window::language() == "es" { "es-MX" } else { "en-US" };
+        let locale = if window::language() == "es" {
+            "es-MX"
+        } else {
+            "en-US"
+        };
         let mut engine = Engine::new(Config {
             memory_limit: MEMORY_LIMIT,
             stack_limit: 1 << 20,
@@ -377,12 +433,17 @@ impl World {
         });
         engine.set_hooks(FromPage);
         let realm = engine.new_realm();
-        let made = engine.enter(realm, |cx| define(cx, self).map_err(|e| match e {
-            Thrown::Throw(v) => cx.exception_info(v).to_string(),
-            Thrown::Fatal(f) => format!("{f:?}"),
-        }));
+        let made = engine.enter(realm, |cx| {
+            define(cx, self).map_err(|e| match e {
+                Thrown::Throw(v) => cx.exception_info(v).to_string(),
+                Thrown::Fatal(f) => format!("{f:?}"),
+            })
+        });
         if let Err(e) = made {
-            self.state.borrow().console(3, &format!("No se pudieron preparar los programas de la página: {e}"));
+            self.state.borrow().console(
+                3,
+                &format!("No se pudieron preparar los programas de la página: {e}"),
+            );
             return;
         }
         *self.js.borrow_mut() = Some((engine, realm));
@@ -410,7 +471,10 @@ impl World {
         if let Some((engine, realm)) = &mut *self.js.borrow_mut() {
             self.web.reached.borrow_mut().clear();
             engine.collect_garbage();
-            self.web.wrappers.borrow_mut().retain(|_, o| o.get().is_some());
+            self.web
+                .wrappers
+                .borrow_mut()
+                .retain(|_, o| o.get().is_some());
             held = engine.enter(*realm, |cx| observer::held(cx, self));
             held.extend(self.web.reached.borrow_mut().drain());
         }
@@ -422,7 +486,12 @@ impl World {
         held.extend(self.web.modules.borrow().held());
         s.doc.collect(held);
         s.forget_dead();
-        for set in [&self.web.in_order, &self.web.upgraded, &self.web.shadows_taken, &self.web.popovers] {
+        for set in [
+            &self.web.in_order,
+            &self.web.upgraded,
+            &self.web.shadows_taken,
+            &self.web.popovers,
+        ] {
             set.borrow_mut().retain(|n| s.doc.is_alive(*n));
         }
         self.web.modals.borrow_mut().retain(|n| s.doc.is_alive(*n));
@@ -435,7 +504,9 @@ impl Run<'_> {
     }
 
     pub fn run_script(&mut self, code: &str, name: &str) {
-        let Some(cx) = self.cx.as_mut().filter(|_| !self.w.web.spent.get()) else { return };
+        let Some(cx) = self.cx.as_mut().filter(|_| !self.w.web.spent.get()) else {
+            return;
+        };
         let depth = self.w.web.depth.get();
         self.w.web.depth.set(depth + 1);
         let r = cx.eval_script(code, name, 1);
@@ -467,7 +538,9 @@ impl Run<'_> {
         let w = &self.w;
         let waiting = w.web.tasks.borrow().len();
         for _ in 0..waiting {
-            let Some(f) = w.web.tasks.borrow_mut().pop_front() else { break };
+            let Some(f) = w.web.tasks.borrow_mut().pop_front() else {
+                break;
+            };
             f(cx, w);
             event::settle(cx, w);
         }
@@ -475,18 +548,30 @@ impl Run<'_> {
         if hidden && w.web.ran.get().is_some_and(|r| now < r + HIDDEN) {
             return;
         }
-        let due: Vec<(Instant, usize)> = w.web.timers.borrow().keys().take_while(|k| k.0 <= now).copied().collect();
+        let due: Vec<(Instant, usize)> = w
+            .web
+            .timers
+            .borrow()
+            .keys()
+            .take_while(|k| k.0 <= now)
+            .copied()
+            .collect();
         if !due.is_empty() {
             w.web.ran.set(Some(now));
         }
         for key in due {
             // Another one may have cancelled it.
-            let Some(t) = w.web.timers.borrow_mut().remove(&key) else { continue };
+            let Some(t) = w.web.timers.borrow_mut().remove(&key) else {
+                continue;
+            };
             let args = cx.list_from(t.args.get()).unwrap_or_default();
             let (f, global) = (t.call.get(), cx.global());
             w.web.timer_depth.set(t.depth);
             if let Some(e) = t.every {
-                w.web.timers.borrow_mut().insert((Instant::now() + e, key.1), t);
+                w.web
+                    .timers
+                    .borrow_mut()
+                    .insert((Instant::now() + e, key.1), t);
             }
             event::call(cx, w, f, global.into(), &args);
             w.web.timer_depth.set(0);
@@ -570,10 +655,17 @@ impl Run<'_> {
             now
         };
         for (_, p) in ready {
-            let Some(p) = p.get().as_object() else { continue };
+            let Some(p) = p.get().as_object() else {
+                continue;
+            };
             if ok {
                 cx.resolve_promise(p, Value::UNDEFINED);
-            } else if let Ok(e) = core::exception(cx, &self.w, "EncodingError", "The source image cannot be decoded.") {
+            } else if let Ok(e) = core::exception(
+                cx,
+                &self.w,
+                "EncodingError",
+                "The source image cannot be decoded.",
+            ) {
                 cx.reject_promise(p, e.into());
             }
         }

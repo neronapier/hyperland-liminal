@@ -993,7 +993,7 @@ fn list_folder(path: &Path) -> io::Result<String> {
         .filter(|e| !e.1.starts_with('.'))
         .take(20_000)
         .collect();
-    entries.sort_by(|a, b| (a.0, a.1.to_lowercase()).cmp(&(b.0, b.1.to_lowercase())));
+    entries.sort_by_key(|a| (a.0, a.1.to_lowercase()));
     let title = escape_html(&path.to_string_lossy());
     let mut out = format!(
         "<!doctype html><meta charset=utf-8><title>{title}</title><style>body{{font:15px/1.7 sans-serif;max-width:60em;margin:32px auto;padding:0 24px}}ul{{list-style:none;padding:0}}</style><h1>{title}</h1><ul>"

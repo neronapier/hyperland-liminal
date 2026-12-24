@@ -1,7 +1,7 @@
 //! Drawing by hand what is not a page: the list of a `<select>`, and all of the window.
 use lb_gfx::{
-    Color, Corners, DisplayList, Glyph, Item, Line, Paint, Path, PixelRect, Point, Rect, Sampling, Segment,
-    Transform,
+    Color, Corners, DisplayList, Glyph, Item, Line, Paint, Path, PixelRect, Point, Rect, Sampling,
+    Segment, Transform,
 };
 use lb_text::{Family, Fonts, Generic, Query};
 use std::sync::Arc;
@@ -295,6 +295,14 @@ pub fn circle(path: &mut Path, c: Point, r: f32) {
 /// What two rectangles have in common.
 pub fn overlap(a: PixelRect, b: PixelRect) -> Option<PixelRect> {
     let (x, y) = (a.x.max(b.x), a.y.max(b.y));
-    let (r, d) = ((a.x + a.width).min(b.x + b.width), (a.y + a.height).min(b.y + b.height));
-    (r > x && d > y).then(|| PixelRect { x, y, width: r - x, height: d - y })
+    let (r, d) = (
+        (a.x + a.width).min(b.x + b.width),
+        (a.y + a.height).min(b.y + b.height),
+    );
+    (r > x && d > y).then(|| PixelRect {
+        x,
+        y,
+        width: r - x,
+        height: d - y,
+    })
 }

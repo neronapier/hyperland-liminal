@@ -135,7 +135,11 @@ impl Page {
             }
         }
         // Once all have run: one can have left something for another.
-        for t in w.family().iter().filter_map(|f| f.web.next_timer(self.view.visible)) {
+        for t in w
+            .family()
+            .iter()
+            .filter_map(|f| f.web.next_timer(self.view.visible))
+        {
             at(t);
         }
         if blinks {

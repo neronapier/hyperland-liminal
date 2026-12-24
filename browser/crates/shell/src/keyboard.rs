@@ -11,16 +11,11 @@ use kbvm::{
 };
 use lb_page::protocol::Mods;
 
+#[derive(Default)]
 pub struct Keyboard {
     table: Option<LookupTable>,
     state: Components,
     compose: Option<(ComposeTable, State)>,
-}
-
-impl Default for Keyboard {
-    fn default() -> Self {
-        Self { table: None, state: Components::default(), compose: None }
-    }
 }
 
 impl Keyboard {
@@ -58,21 +53,40 @@ impl Keyboard {
     }
 
     pub fn repeats(&self, evdev: u32) -> bool {
-        self.table.as_ref().is_some_and(|t| t.repeats(Keycode::from_evdev(evdev)))
+        self.table
+            .as_ref()
+            .is_some_and(|t| t.repeats(Keycode::from_evdev(evdev)))
     }
 
     pub fn key(&mut self, evdev: u32, down: bool, repeat: bool) -> Key {
         let mods = self.mods();
-        let mut k = Key { down, code: code(evdev).into(), repeat, mods, ..Key::default() };
+        let mut k = Key {
+            down,
+            code: code(evdev).into(),
+            repeat,
+            mods,
+            ..Key::default()
+        };
         let Some(table) = &self.table else { return k };
         let found = table
-            .lookup(self.state.group, self.state.mods, Keycode::from_evdev(evdev))
+            .lookup(
+                self.state.group,
+                self.state.mods,
+                Keycode::from_evdev(evdev),
+            )
             .with_ctrl_transform(false)
             .into_iter()
             .next();
         let Some(found) = found else { return k };
-        let (mut sym, mut text) = (found.keysym(), found.char().map(String::from).unwrap_or_default());
-        if down && !repeat && !mods.ctrl && let Some((table, state)) = &mut self.compose {
+        let (mut sym, mut text) = (
+            found.keysym(),
+            found.char().map(String::from).unwrap_or_default(),
+        );
+        if down
+            && !repeat
+            && !mods.ctrl
+            && let Some((table, state)) = &mut self.compose
+        {
             match table.feed(state, sym) {
                 Some(FeedResult::Pending) => {
                     k.key = "Dead".into();
@@ -80,7 +94,10 @@ impl Keyboard {
                 }
                 Some(FeedResult::Composed { string, keysym }) => {
                     sym = keysym.unwrap_or(sym);
-                    text = string.map(String::from).or_else(|| sym.char().map(String::from)).unwrap_or_default();
+                    text = string
+                        .map(String::from)
+                        .or_else(|| sym.char().map(String::from))
+                        .unwrap_or_default();
                 }
                 Some(FeedResult::Aborted) | None => {}
             }
@@ -132,15 +149,145 @@ fn name(sym: Keysym, text: &str) -> String {
 /// `KeyboardEvent.code`: the place of the key, whatever it writes.
 fn code(evdev: u32) -> &'static str {
     const ROWS: [(u32, &[&str]); 9] = [
-        (1, &["Escape", "Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9", "Digit0", "Minus", "Equal", "Backspace", "Tab"]),
-        (16, &["KeyQ", "KeyW", "KeyE", "KeyR", "KeyT", "KeyY", "KeyU", "KeyI", "KeyO", "KeyP", "BracketLeft", "BracketRight", "Enter", "ControlLeft"]),
-        (30, &["KeyA", "KeyS", "KeyD", "KeyF", "KeyG", "KeyH", "KeyJ", "KeyK", "KeyL", "Semicolon", "Quote", "Backquote", "ShiftLeft", "Backslash"]),
-        (44, &["KeyZ", "KeyX", "KeyC", "KeyV", "KeyB", "KeyN", "KeyM", "Comma", "Period", "Slash", "ShiftRight", "NumpadMultiply", "AltLeft", "Space", "CapsLock"]),
-        (59, &["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "NumLock", "ScrollLock"]),
-        (71, &["Numpad7", "Numpad8", "Numpad9", "NumpadSubtract", "Numpad4", "Numpad5", "Numpad6", "NumpadAdd", "Numpad1", "Numpad2", "Numpad3", "Numpad0", "NumpadDecimal"]),
+        (
+            1,
+            &[
+                "Escape",
+                "Digit1",
+                "Digit2",
+                "Digit3",
+                "Digit4",
+                "Digit5",
+                "Digit6",
+                "Digit7",
+                "Digit8",
+                "Digit9",
+                "Digit0",
+                "Minus",
+                "Equal",
+                "Backspace",
+                "Tab",
+            ],
+        ),
+        (
+            16,
+            &[
+                "KeyQ",
+                "KeyW",
+                "KeyE",
+                "KeyR",
+                "KeyT",
+                "KeyY",
+                "KeyU",
+                "KeyI",
+                "KeyO",
+                "KeyP",
+                "BracketLeft",
+                "BracketRight",
+                "Enter",
+                "ControlLeft",
+            ],
+        ),
+        (
+            30,
+            &[
+                "KeyA",
+                "KeyS",
+                "KeyD",
+                "KeyF",
+                "KeyG",
+                "KeyH",
+                "KeyJ",
+                "KeyK",
+                "KeyL",
+                "Semicolon",
+                "Quote",
+                "Backquote",
+                "ShiftLeft",
+                "Backslash",
+            ],
+        ),
+        (
+            44,
+            &[
+                "KeyZ",
+                "KeyX",
+                "KeyC",
+                "KeyV",
+                "KeyB",
+                "KeyN",
+                "KeyM",
+                "Comma",
+                "Period",
+                "Slash",
+                "ShiftRight",
+                "NumpadMultiply",
+                "AltLeft",
+                "Space",
+                "CapsLock",
+            ],
+        ),
+        (
+            59,
+            &[
+                "F1",
+                "F2",
+                "F3",
+                "F4",
+                "F5",
+                "F6",
+                "F7",
+                "F8",
+                "F9",
+                "F10",
+                "NumLock",
+                "ScrollLock",
+            ],
+        ),
+        (
+            71,
+            &[
+                "Numpad7",
+                "Numpad8",
+                "Numpad9",
+                "NumpadSubtract",
+                "Numpad4",
+                "Numpad5",
+                "Numpad6",
+                "NumpadAdd",
+                "Numpad1",
+                "Numpad2",
+                "Numpad3",
+                "Numpad0",
+                "NumpadDecimal",
+            ],
+        ),
         (86, &["IntlBackslash", "F11", "F12"]),
-        (96, &["NumpadEnter", "ControlRight", "NumpadDivide", "PrintScreen", "AltRight"]),
-        (102, &["Home", "ArrowUp", "PageUp", "ArrowLeft", "ArrowRight", "End", "ArrowDown", "PageDown", "Insert", "Delete"]),
+        (
+            96,
+            &[
+                "NumpadEnter",
+                "ControlRight",
+                "NumpadDivide",
+                "PrintScreen",
+                "AltRight",
+            ],
+        ),
+        (
+            102,
+            &[
+                "Home",
+                "ArrowUp",
+                "PageUp",
+                "ArrowLeft",
+                "ArrowRight",
+                "End",
+                "ArrowDown",
+                "PageDown",
+                "Insert",
+                "Delete",
+            ],
+        ),
     ];
     match evdev {
         125 => "MetaLeft",
@@ -160,7 +307,15 @@ mod tests {
 
     #[test]
     fn places_of_the_keys() {
-        for (n, c) in [(1, "Escape"), (15, "Tab"), (28, "Enter"), (57, "Space"), (88, "F12"), (111, "Delete"), (84, "")] {
+        for (n, c) in [
+            (1, "Escape"),
+            (15, "Tab"),
+            (28, "Enter"),
+            (57, "Space"),
+            (88, "F12"),
+            (111, "Delete"),
+            (84, ""),
+        ] {
             assert_eq!(code(n), c);
         }
     }

@@ -178,6 +178,7 @@ macro_rules! wire {
         }
     };
     ($(#[$m:meta])* pub enum $name:ident { $($(#[$vm:meta])* $v:ident $({ $($f:ident : $t:ty),* $(,)? })? ,)* }) => {
+        #[allow(clippy::large_enum_variant)]
         $(#[$m])* pub enum $name { $($(#[$vm])* $v $({ $($f: $t),* })?,)* }
         impl $crate::wire::Wire for $name {
             fn put(&self, out: &mut Vec<u8>) {

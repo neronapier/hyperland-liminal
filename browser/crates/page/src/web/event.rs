@@ -117,10 +117,22 @@ const NULL: Value = Value::NULL;
 const UNDEFINED: Value = Value::UNDEFINED;
 type Fields = &'static [(&'static str, Value)];
 const UI: Fields = &[("view", NULL), ("detail", ZERO)];
-const MODS: Fields = &[("ctrlKey", NO), ("shiftKey", NO), ("altKey", NO), ("metaKey", NO)];
+const MODS: Fields = &[
+    ("ctrlKey", NO),
+    ("shiftKey", NO),
+    ("altKey", NO),
+    ("metaKey", NO),
+];
 const MOUSE: Fields = &[
-    ("screenX", ZERO), ("screenY", ZERO), ("clientX", ZERO), ("clientY", ZERO), ("button", ZERO),
-    ("buttons", ZERO), ("relatedTarget", NULL), ("movementX", ZERO), ("movementY", ZERO),
+    ("screenX", ZERO),
+    ("screenY", ZERO),
+    ("clientX", ZERO),
+    ("clientY", ZERO),
+    ("button", ZERO),
+    ("buttons", ZERO),
+    ("relatedTarget", NULL),
+    ("movementX", ZERO),
+    ("movementY", ZERO),
 ];
 
 /// Defines a class that only adds what it carries.
@@ -260,7 +272,9 @@ pub fn classes(t: &mut Table) {
         "propertyName" = UNDEFINED, "elapsedTime" = ZERO, "pseudoElement" = UNDEFINED
     });
     carrier!(t, "ClipboardEvent", "Event", [], { "clipboardData" = NULL });
-    carrier!(t, "DragEvent", "MouseEvent", [UI, MODS, MOUSE], { "dataTransfer" = NULL });
+    carrier!(t, "DragEvent", "MouseEvent", [UI, MODS, MOUSE], {
+        "dataTransfer" = NULL
+    });
 }
 
 fn prevent(c: &mut Call) -> JsResult<()> {
@@ -321,7 +335,11 @@ fn modifier(c: &mut Call) -> JsResult {
 /// `capture` as a boolean or in a dictionary.
 fn capture_of(c: &mut Call) -> JsResult<bool> {
     let v = c.arg(2);
-    let v = if v.is_object() { option(c.cx, v, "capture")? } else { v };
+    let v = if v.is_object() {
+        option(c.cx, v, "capture")?
+    } else {
+        v
+    };
     Ok(c.cx.truthy(v))
 }
 
@@ -367,7 +385,10 @@ fn listen(c: &mut Call) -> JsResult<()> {
     }
     let all = &mut c.obj()?.listeners;
     all.retain(|x| !x.gone.get() || x.call.is_null());
-    if !all.iter().any(|x| x.name == l.name && x.call == call && x.capture == capture && !x.handler) {
+    if !all
+        .iter()
+        .any(|x| x.name == l.name && x.call == call && x.capture == capture && !x.handler)
+    {
         all.push(l);
         c.w.web.hears(&name);
     }
@@ -405,10 +426,22 @@ pub fn set_handler(c: &mut Call, name: &'static str) -> JsResult<()> {
     Ok(())
 }
 
-fn put_handler(cx: &mut Cx, w: &World, on: Object, name: &str, call: Value, source: Option<Rc<str>>) {
+fn put_handler(
+    cx: &mut Cx,
+    w: &World,
+    on: Object,
+    name: &str,
+    call: Value,
+    source: Option<Rc<str>>,
+) {
     let callable = cx.is_callable(call);
-    let Some(o) = cx.host_mut::<Obj>(on) else { return };
-    let old = o.listeners.iter().position(|l| l.handler && *l.name == *name);
+    let Some(o) = cx.host_mut::<Obj>(on) else {
+        return;
+    };
+    let old = o
+        .listeners
+        .iter()
+        .position(|l| l.handler && *l.name == *name);
     if !callable && source.is_none() {
         // The attribute, if there is one, no longer counts: an empty source says so.
         if let Some(i) = old {
@@ -457,12 +490,22 @@ fn from_attribute(cx: &mut Cx, w: &Rc<World>, n: NodeId, name: &str) -> JsResult
     }
     {
         let s = w.state.borrow();
-        if !s.policies.allows_inline(lb_net::csp::Inline::ScriptAttribute, "", &text) {
-            s.console(3, "La política de seguridad de la página no permite este código en un atributo.");
+        if !s
+            .policies
+            .allows_inline(lb_net::csp::Inline::ScriptAttribute, "", &text)
+        {
+            s.console(
+                3,
+                "La política de seguridad de la página no permite este código en un atributo.",
+            );
             return Ok(());
         }
     }
-    let args = if name == "error" && window { "event,source,lineno,colno,error" } else { "event" };
+    let args = if name == "error" && window {
+        "event,source,lineno,colno,error"
+    } else {
+        "event"
+    };
     let code = format!("(function on{name}({args}){{with(document)with(this){{{text}\n}}}})");
     let file = w.state.borrow().url.to_string();
     let f = match cx.eval_script(&code, &file, 1) {
@@ -480,9 +523,27 @@ fn from_attribute(cx: &mut Cx, w: &Rc<World>, n: NodeId, name: &str) -> JsResult
 fn of_window(name: &str) -> bool {
     matches!(
         name,
-        "load" | "error" | "blur" | "focus" | "resize" | "scroll" | "beforeunload" | "unload" | "hashchange"
-            | "popstate" | "message" | "storage" | "online" | "offline" | "pageshow" | "pagehide"
-            | "unhandledrejection" | "rejectionhandled" | "languagechange" | "afterprint" | "beforeprint"
+        "load"
+            | "error"
+            | "blur"
+            | "focus"
+            | "resize"
+            | "scroll"
+            | "beforeunload"
+            | "unload"
+            | "hashchange"
+            | "popstate"
+            | "message"
+            | "storage"
+            | "online"
+            | "offline"
+            | "pageshow"
+            | "pagehide"
+            | "unhandledrejection"
+            | "rejectionhandled"
+            | "languagechange"
+            | "afterprint"
+            | "beforeprint"
     )
 }
 
@@ -507,7 +568,10 @@ fn send(c: &mut Call) -> JsResult<bool> {
         let held = c.w.web.made.borrow().clone();
         c.page().click(n, Mouse::default());
         *c.w.web.made.borrow_mut() = None;
-        if let Some(Data::Event(e)) = held.and_then(|h| h.get().as_object()).and_then(|o| c.cx.host::<Obj>(o)).map(|o| &o.data)
+        if let Some(Data::Event(e)) = held
+            .and_then(|h| h.get().as_object())
+            .and_then(|o| c.cx.host::<Obj>(o))
+            .map(|o| &o.data)
         {
             return Ok(!e.prevented);
         }
@@ -523,7 +587,11 @@ pub fn fire(w: &Rc<World>, cx: &mut Cx, target: Target, event: &Event) -> bool {
         Target::Document => Place::Node(w.state.borrow().doc.root()),
         Target::Node(n) => Place::Node(n),
     };
-    let made = if event.name == "click" { w.web.made.borrow_mut().take() } else { None };
+    let made = if event.name == "click" {
+        w.web.made.borrow_mut().take()
+    } else {
+        None
+    };
     if made.is_none() && !heard(w, place, event) {
         return true;
     }
@@ -547,7 +615,9 @@ fn heard(w: &World, place: Place, event: &Event) -> bool {
     }
     let Place::Node(n) = place else {
         let s = w.state.borrow();
-        return s.body().is_some_and(|b| attribute(&s.doc, b, &format!("on{}", event.name)).is_some());
+        return s
+            .body()
+            .is_some_and(|b| attribute(&s.doc, b, &format!("on{}", event.name)).is_some());
     };
     let s = w.state.borrow();
     let name = format!("on{}", event.name);
@@ -561,18 +631,27 @@ pub fn create(cx: &mut Cx, w: &Rc<World>, event: &Event) -> JsResult<Object> {
     let num = |v: f32| Value::number(f64::from(v));
     let mods = |f: &mut Vec<(&'static str, Value)>, m: &Mods| {
         f.extend([
-            ("ctrlKey", Value::bool(m.ctrl)), ("shiftKey", Value::bool(m.shift)),
-            ("altKey", Value::bool(m.alt)), ("metaKey", Value::bool(m.logo)),
+            ("ctrlKey", Value::bool(m.ctrl)),
+            ("shiftKey", Value::bool(m.shift)),
+            ("altKey", Value::bool(m.alt)),
+            ("metaKey", Value::bool(m.logo)),
         ]);
     };
     let global: Value = cx.global().into();
     let mouse = |cx: &mut Cx, f: &mut Vec<(&'static str, Value)>, m: &Mouse| -> JsResult<()> {
         let related = m.related.js(cx, w)?;
         f.extend([
-            ("view", global), ("detail", Value::number(f64::from(m.clicks))),
-            ("clientX", num(m.x)), ("clientY", num(m.y)), ("screenX", num(m.x)), ("screenY", num(m.y)),
-            ("button", Value::number(f64::from(m.button))), ("buttons", Value::number(f64::from(m.buttons))),
-            ("relatedTarget", related), ("movementX", ZERO), ("movementY", ZERO),
+            ("view", global),
+            ("detail", Value::number(f64::from(m.clicks))),
+            ("clientX", num(m.x)),
+            ("clientY", num(m.y)),
+            ("screenX", num(m.x)),
+            ("screenY", num(m.y)),
+            ("button", Value::number(f64::from(m.button))),
+            ("buttons", Value::number(f64::from(m.buttons))),
+            ("relatedTarget", related),
+            ("movementX", ZERO),
+            ("movementY", ZERO),
         ]);
         Ok(())
     };
@@ -597,9 +676,18 @@ pub fn create(cx: &mut Cx, w: &Rc<World>, event: &Event) -> JsResult<Object> {
             mods(&mut f, &m.mods);
             let kind = cx.string("mouse").into();
             f.extend([
-                ("pointerId", Value::number(1.0)), ("width", Value::number(1.0)), ("height", Value::number(1.0)),
-                ("pressure", Value::number(if m.buttons != 0 { 0.5 } else { 0.0 })), ("tiltX", ZERO),
-                ("tiltY", ZERO), ("twist", ZERO), ("tangentialPressure", ZERO), ("pointerType", kind),
+                ("pointerId", Value::number(1.0)),
+                ("width", Value::number(1.0)),
+                ("height", Value::number(1.0)),
+                (
+                    "pressure",
+                    Value::number(if m.buttons != 0 { 0.5 } else { 0.0 }),
+                ),
+                ("tiltX", ZERO),
+                ("tiltY", ZERO),
+                ("twist", ZERO),
+                ("tangentialPressure", ZERO),
+                ("pointerType", kind),
                 ("isPrimary", Value::TRUE),
             ]);
             "PointerEvent"
@@ -607,28 +695,51 @@ pub fn create(cx: &mut Cx, w: &Rc<World>, event: &Event) -> JsResult<Object> {
         Detail::Wheel { mouse: m, dx, dy } => {
             mouse(cx, &mut f, m)?;
             mods(&mut f, &m.mods);
-            f.extend([("deltaX", num(*dx)), ("deltaY", num(*dy)), ("deltaZ", ZERO), ("deltaMode", ZERO)]);
+            f.extend([
+                ("deltaX", num(*dx)),
+                ("deltaY", num(*dy)),
+                ("deltaZ", ZERO),
+                ("deltaMode", ZERO),
+            ]);
             "WheelEvent"
         }
-        Detail::Key { key, code, repeat, mods: m } => {
+        Detail::Key {
+            key,
+            code,
+            repeat,
+            mods: m,
+        } => {
             mods(&mut f, m);
             let (k, c) = (cx.string(key).into(), cx.string(code).into());
             f.extend([
-                ("view", global), ("detail", ZERO), ("key", k), ("code", c),
-                ("location", Value::number(match code.as_str() {
-                    c if c.starts_with("Numpad") => 3.0,
-                    c if c.ends_with("Left") && c != "ArrowLeft" => 1.0,
-                    c if c.ends_with("Right") && c != "ArrowRight" => 2.0,
-                    _ => 0.0,
-                })),
-                ("repeat", Value::bool(*repeat)), ("isComposing", NO),
-                ("keyCode", Value::number(f64::from(key_code(key, code)))), ("charCode", ZERO),
+                ("view", global),
+                ("detail", ZERO),
+                ("key", k),
+                ("code", c),
+                (
+                    "location",
+                    Value::number(match code.as_str() {
+                        c if c.starts_with("Numpad") => 3.0,
+                        c if c.ends_with("Left") && c != "ArrowLeft" => 1.0,
+                        c if c.ends_with("Right") && c != "ArrowRight" => 2.0,
+                        _ => 0.0,
+                    }),
+                ),
+                ("repeat", Value::bool(*repeat)),
+                ("isComposing", NO),
+                ("keyCode", Value::number(f64::from(key_code(key, code)))),
+                ("charCode", ZERO),
             ]);
             "KeyboardEvent"
         }
         Detail::Input { data, kind } => {
             let (d, k) = (text(cx, data), cx.string(kind).into());
-            f.extend([("data", d), ("inputType", k), ("isComposing", NO), ("dataTransfer", NULL)]);
+            f.extend([
+                ("data", d),
+                ("inputType", k),
+                ("isComposing", NO),
+                ("dataTransfer", NULL),
+            ]);
             "InputEvent"
         }
         Detail::Focus { related } => {
@@ -643,7 +754,8 @@ pub fn create(cx: &mut Cx, w: &Rc<World>, event: &Event) -> JsResult<Object> {
         }
         Detail::Progress { loaded, total } => {
             f.extend([
-                ("lengthComputable", Value::bool(*total > 0.0)), ("loaded", Value::number(*loaded)),
+                ("lengthComputable", Value::bool(*total > 0.0)),
+                ("loaded", Value::number(*loaded)),
                 ("total", Value::number(*total)),
             ]);
             "ProgressEvent"
@@ -660,14 +772,28 @@ pub fn create(cx: &mut Cx, w: &Rc<World>, event: &Event) -> JsResult<Object> {
         Detail::Storage { key, old, new, url } => {
             let (k, o, n) = (text(cx, key), text(cx, old), text(cx, new));
             let u = cx.string(url).into();
-            f.extend([("key", k), ("oldValue", o), ("newValue", n), ("url", u), ("storageArea", NULL)]);
+            f.extend([
+                ("key", k),
+                ("oldValue", o),
+                ("newValue", n),
+                ("url", u),
+                ("storageArea", NULL),
+            ]);
             "StorageEvent"
         }
-        Detail::Error { message, file, line, column } => {
+        Detail::Error {
+            message,
+            file,
+            line,
+            column,
+        } => {
             let (m, n) = (cx.string(message).into(), cx.string(file).into());
             f.extend([
-                ("message", m), ("filename", n), ("lineno", Value::number(f64::from(*line))),
-                ("colno", Value::number(f64::from(*column))), ("error", NULL),
+                ("message", m),
+                ("filename", n),
+                ("lineno", Value::number(f64::from(*line))),
+                ("colno", Value::number(f64::from(*column))),
+                ("error", NULL),
             ]);
             "ErrorEvent"
         }
@@ -676,8 +802,10 @@ pub fn create(cx: &mut Cx, w: &Rc<World>, event: &Event) -> JsResult<Object> {
         name: event.name.into(),
         bubbles: event.bubbles,
         cancelable: event.cancelable,
-        composed: !matches!(event.detail, Detail::None | Detail::Progress { .. } | Detail::Submit { .. })
-            || event.name == "input",
+        composed: !matches!(
+            event.detail,
+            Detail::None | Detail::Progress { .. } | Detail::Submit { .. }
+        ) || event.name == "input",
         trusted: true,
         time: w.web.now(),
         ..EventData::default()
@@ -713,8 +841,16 @@ pub fn simple(
 }
 
 /// Creates one and sends it to an object that is not of the document.
-pub fn tell(cx: &mut Cx, w: &Rc<World>, to: Object, class: &str, name: &str, fields: Vec<(&'static str, Value)>) {
-    let r = simple(cx, w, class, name, fields, false).and_then(|e| dispatch(cx, w, Place::Object(to), e));
+pub fn tell(
+    cx: &mut Cx,
+    w: &Rc<World>,
+    to: Object,
+    class: &str,
+    name: &str,
+    fields: Vec<(&'static str, Value)>,
+) {
+    let r = simple(cx, w, class, name, fields, false)
+        .and_then(|e| dispatch(cx, w, Place::Object(to), e));
     if let Err(e) = r {
         report(cx, w, e);
     }
@@ -832,7 +968,13 @@ pub fn dispatch(cx: &mut Cx, w: &Rc<World>, to: Place, ev: Object) -> JsResult<b
         let mut stop = false;
         edit(cx, ev, |e| {
             stop = e.stopped;
-            e.phase = if at_target { 2 } else if capture { 1 } else { 3 };
+            e.phase = if at_target {
+                2
+            } else if capture {
+                1
+            } else {
+                3
+            };
             e.target = Some(target);
             e.current = Some(place);
         });
@@ -852,7 +994,13 @@ pub fn dispatch(cx: &mut Cx, w: &Rc<World>, to: Place, ev: Object) -> JsResult<b
     Ok(go)
 }
 
-fn call_listeners(cx: &mut Cx, w: &Rc<World>, place: Place, ev: Object, capture: bool) -> JsResult<()> {
+fn call_listeners(
+    cx: &mut Cx,
+    w: &Rc<World>,
+    place: Place,
+    ev: Object,
+    capture: bool,
+) -> JsResult<()> {
     let name = match cx.host::<Obj>(ev).map(|o| &o.data) {
         Some(Data::Event(e)) => e.name.clone(),
         _ => return Ok(()),
@@ -904,8 +1052,18 @@ fn call_listeners(cx: &mut Cx, w: &Rc<World>, place: Place, ev: Object, capture:
         edit(cx, ev, |e| e.passive = l.passive);
         let r = if l.handler && &*name == "error" && place == Place::Window {
             // It has its own arguments, from before there were events.
-            let f = |n: &str| cx.host::<Obj>(ev).and_then(|o| o.field(n)).unwrap_or_default();
-            let args = [f("message"), f("filename"), f("lineno"), f("colno"), f("error")];
+            let f = |n: &str| {
+                cx.host::<Obj>(ev)
+                    .and_then(|o| o.field(n))
+                    .unwrap_or_default()
+            };
+            let args = [
+                f("message"),
+                f("filename"),
+                f("lineno"),
+                f("colno"),
+                f("error"),
+            ];
             call(cx, w, l.call, on.into(), &args)
         } else if cx.is_callable(l.call) {
             call(cx, w, l.call, on.into(), &[ev.into()])
@@ -951,7 +1109,9 @@ pub fn call(cx: &mut Cx, w: &Rc<World>, f: Value, this: Value, args: &[Value]) -
     }
     let depth = w.web.depth.get();
     if depth > MAX_DEPTH {
-        w.state.borrow().console(3, "Demasiados avisos de eventos unos dentro de otros.");
+        w.state
+            .borrow()
+            .console(3, "Demasiados avisos de eventos unos dentro de otros.");
         return None;
     }
     w.web.depth.set(depth + 1);
@@ -1005,12 +1165,19 @@ pub fn report(cx: &mut Cx, w: &Rc<World>, e: Error) {
         .unwrap_or_default();
     if !w.web.reporting.replace(true) {
         if w.web.is_heard("error") {
-            let what = if info.name.is_empty() { info.message.clone() } else { format!("{}: {}", info.name, info.message) };
+            let what = if info.name.is_empty() {
+                info.message.clone()
+            } else {
+                format!("{}: {}", info.name, info.message)
+            };
             let text = cx.string(&format!("Uncaught {what}")).into();
             let name = cx.string(&file).into();
             let fields = vec![
-                ("message", text), ("filename", name), ("lineno", Value::number(f64::from(line))),
-                ("colno", Value::number(f64::from(column))), ("error", v),
+                ("message", text),
+                ("filename", name),
+                ("lineno", Value::number(f64::from(line))),
+                ("colno", Value::number(f64::from(column))),
+                ("error", v),
             ];
             let go = simple(cx, w, "ErrorEvent", "error", fields, true)
                 .and_then(|o| dispatch(cx, w, Place::Window, o));
@@ -1021,7 +1188,11 @@ pub fn report(cx: &mut Cx, w: &Rc<World>, e: Error) {
         }
         w.web.reporting.set(false);
     }
-    let place = if file.is_empty() { String::new() } else { format!(" ({file}:{line}:{column})") };
+    let place = if file.is_empty() {
+        String::new()
+    } else {
+        format!(" ({file}:{line}:{column})")
+    };
     w.state.borrow().console(3, &format!("{info}{place}"));
 }
 

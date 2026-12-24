@@ -11,7 +11,8 @@ use crate::{
 };
 use lb_js::{Cx, ElemType, Error, Global, JsResult, Object, PropKey, Value};
 use lb_net::{
-    CacheMode, Credentials, Destination, Head, Headers, Mode, Redirect, ReferrerPolicy, Tainting, Url,
+    CacheMode, Credentials, Destination, Head, Headers, Mode, Redirect, ReferrerPolicy, Tainting,
+    Url,
     mime::Mime,
     url::{form_parse, form_serialize},
 };
@@ -31,13 +32,27 @@ pub enum Net {
     /// `URLSearchParams`.
     Params(Vec<(String, String)>),
     /// `fixed`: those of an answer cannot be changed.
-    Headers { all: Headers, fixed: bool },
+    Headers {
+        all: Headers,
+        fixed: bool,
+    },
     Form(Vec<(String, Entry)>),
-    Blob { bytes: Bytes, kind: String },
+    Blob {
+        bytes: Bytes,
+        kind: String,
+    },
     /// `Request` and `Response`: the rest are fields.
-    Body { bytes: Option<Bytes>, used: bool },
+    Body {
+        bytes: Option<Bytes>,
+        used: bool,
+    },
     Xhr(Box<Xhr>),
-    Decoder { label: &'static encoding_rs::Encoding, fatal: bool, bom: bool, state: Option<Box<encoding_rs::Decoder>> },
+    Decoder {
+        label: &'static encoding_rs::Encoding,
+        fatal: bool,
+        bom: bool,
+        state: Option<Box<encoding_rs::Decoder>>,
+    },
 }
 
 #[derive(Default)]
@@ -57,7 +72,10 @@ pub struct Xhr {
 impl Net {
     pub fn size(&self) -> usize {
         match self {
-            Self::Blob { bytes, .. } | Self::Body { bytes: Some(bytes), .. } => bytes.len(),
+            Self::Blob { bytes, .. }
+            | Self::Body {
+                bytes: Some(bytes), ..
+            } => bytes.len(),
             Self::Xhr(x) => x.body.len(),
             _ => 0,
         }
@@ -66,7 +84,8 @@ impl Net {
 
 /// `?a=b`, or nothing.
 pub fn with_mark(mark: char, text: Option<&str>) -> String {
-    text.filter(|t| !t.is_empty()).map_or(String::new(), |t| format!("{mark}{t}"))
+    text.filter(|t| !t.is_empty())
+        .map_or(String::new(), |t| format!("{mark}{t}"))
 }
 
 pub fn net_mut(cx: &mut Cx, o: impl Into<Value>) -> Option<&mut Net> {
@@ -120,12 +139,23 @@ impl Call<'_> {
 
     /// Pairs from an object, a list of pairs, or something that is walked.
     fn pairs(&mut self, v: Value) -> JsResult<Vec<(String, String)>> {
-        let Some(o) = v.as_object() else { return Ok(vec![]) };
+        let Some(o) = v.as_object() else {
+            return Ok(vec![]);
+        };
         match net(self.cx, v) {
             Some(Net::Params(p)) => return Ok(p.clone()),
             Some(Net::Headers { all, .. }) => return Ok(all.0.clone()),
             Some(Net::Form(f)) => {
-                return Ok(f.iter().filter_map(|(k, v)| if let Entry::Text(t) = v { Some((k.clone(), t.clone())) } else { None }).collect());
+                return Ok(f
+                    .iter()
+                    .filter_map(|(k, v)| {
+                        if let Entry::Text(t) = v {
+                            Some((k.clone(), t.clone()))
+                        } else {
+                            None
+                        }
+                    })
+                    .collect());
             }
             _ => {}
         }
@@ -139,7 +169,11 @@ impl Call<'_> {
             })?;
             for x in all {
                 let p = self.cx.list_from(x)?;
-                let [k, v] = p[..] else { return Err(self.cx.type_error("Each pair must be an iterable [name, value] tuple")) };
+                let [k, v] = p[..] else {
+                    return Err(self
+                        .cx
+                        .type_error("Each pair must be an iterable [name, value] tuple"));
+                };
                 out.push((self.cx.to_rust_string(k)?, self.cx.to_rust_string(v)?));
             }
             return Ok(out);
@@ -180,17 +214,29 @@ impl Call<'_> {
     fn all_pairs(&mut self) -> JsResult<Vec<(String, Value)>> {
         let me = self.me;
         let list: Vec<(String, Entry)> = match net(self.cx, me) {
-            Some(Net::Params(p)) => p.iter().map(|(k, v)| (k.clone(), Entry::Text(v.clone()))).collect(),
+            Some(Net::Params(p)) => p
+                .iter()
+                .map(|(k, v)| (k.clone(), Entry::Text(v.clone())))
+                .collect(),
             Some(Net::Form(p)) => p.clone(),
             Some(Net::Headers { all, .. }) => {
-                let mut names: Vec<String> = all.0.iter().map(|h| h.0.to_ascii_lowercase()).collect();
+                let mut names: Vec<String> =
+                    all.0.iter().map(|h| h.0.to_ascii_lowercase()).collect();
                 names.sort();
                 names.dedup();
-                names.into_iter().map(|n| { let v = all.joined(&n).unwrap_or_default(); (n, Entry::Text(v)) }).collect()
+                names
+                    .into_iter()
+                    .map(|n| {
+                        let v = all.joined(&n).unwrap_or_default();
+                        (n, Entry::Text(v))
+                    })
+                    .collect()
             }
             _ => return Err(self.cx.type_error("Illegal invocation")),
         };
-        list.into_iter().map(|(k, v)| Ok((k, self.entry_js(v)?))).collect()
+        list.into_iter()
+            .map(|(k, v)| Ok((k, self.entry_js(v)?)))
+            .collect()
     }
 
     fn entry_js(&mut self, e: Entry) -> JsResult {
@@ -237,10 +283,18 @@ impl Call<'_> {
             return Ok((None, None));
         }
         match net(self.cx, v) {
-            Some(Net::Blob { bytes, kind }) => return Ok((Some(bytes.clone()), Some(kind.clone()).filter(|k| !k.is_empty()))),
+            Some(Net::Blob { bytes, kind }) => {
+                return Ok((
+                    Some(bytes.clone()),
+                    Some(kind.clone()).filter(|k| !k.is_empty()),
+                ));
+            }
             Some(Net::Params(p)) => {
                 let t = form_serialize(p.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-                return Ok((Some(Arc::new(t.into_bytes())), Some("application/x-www-form-urlencoded;charset=UTF-8".into())));
+                return Ok((
+                    Some(Arc::new(t.into_bytes())),
+                    Some("application/x-www-form-urlencoded;charset=UTF-8".into()),
+                ));
             }
             Some(Net::Form(f)) => {
                 let (kind, b) = multipart(f);
@@ -252,7 +306,10 @@ impl Call<'_> {
             return Ok((Some(Arc::new(b.to_vec())), None));
         }
         let t = self.cx.to_rust_string(v)?;
-        Ok((Some(Arc::new(t.into_bytes())), Some("text/plain;charset=UTF-8".into())))
+        Ok((
+            Some(Arc::new(t.into_bytes())),
+            Some("text/plain;charset=UTF-8".into()),
+        ))
     }
 
     /// `new Request(…)`, and also what `fetch` is given.
@@ -261,7 +318,9 @@ impl Call<'_> {
         let mut old: Vec<(&'static str, Value)> = vec![];
         let mut body = (None, None);
         let mut headers = Headers::default();
-        let url = if let (Some(Net::Body { bytes, .. }), Some(d)) = (net(self.cx, first), self.cx.host::<Obj>(first)) {
+        let url = if let (Some(Net::Body { bytes, .. }), Some(d)) =
+            (net(self.cx, first), self.cx.host::<Obj>(first))
+        {
             old = d.fields.clone();
             body.0.clone_from(bytes);
             let h = d.field("headers");
@@ -279,33 +338,64 @@ impl Call<'_> {
                 let u = self.s().resolve(&t);
                 match u {
                     Some(u) => u.to_string().js(self.cx, &self.w)?,
-                    None => return Err(self.cx.type_error(format!("Failed to parse URL from {t}"))),
+                    None => {
+                        return Err(self.cx.type_error(format!("Failed to parse URL from {t}")));
+                    }
                 }
             }
         };
         let mut fields = vec![("url", url)];
         for (k, d) in [
-            ("method", "GET"), ("mode", "cors"), ("credentials", "same-origin"), ("cache", "default"), ("redirect", "follow"),
-            ("referrerPolicy", ""), ("integrity", ""), ("referrer", "about:client"),
+            ("method", "GET"),
+            ("mode", "cors"),
+            ("credentials", "same-origin"),
+            ("cache", "default"),
+            ("redirect", "follow"),
+            ("referrerPolicy", ""),
+            ("integrity", ""),
+            ("referrer", "about:client"),
         ] {
             let mut v = option(self.cx, init, k)?;
             if v.is_undefined() {
-                v = old.iter().find(|f| f.0 == k).map_or(Value::UNDEFINED, |f| f.1);
+                v = old
+                    .iter()
+                    .find(|f| f.0 == k)
+                    .map_or(Value::UNDEFINED, |f| f.1);
             }
-            let mut t = if v.is_undefined() { d.to_string() } else { self.cx.to_rust_string(v)? };
+            let mut t = if v.is_undefined() {
+                d.to_string()
+            } else {
+                self.cx.to_rust_string(v)?
+            };
             if k == "method" {
                 let up = t.to_ascii_uppercase();
-                if matches!(up.as_str(), "GET" | "POST" | "PUT" | "DELETE" | "HEAD" | "OPTIONS") {
+                if matches!(
+                    up.as_str(),
+                    "GET" | "POST" | "PUT" | "DELETE" | "HEAD" | "OPTIONS"
+                ) {
                     t = up;
                 }
-                if !lb_net::is_token(&t) || matches!(t.to_ascii_uppercase().as_str(), "CONNECT" | "TRACE" | "TRACK") {
-                    return Err(self.cx.type_error(format!("'{t}' is not a valid HTTP method.")));
+                if !lb_net::is_token(&t)
+                    || matches!(
+                        t.to_ascii_uppercase().as_str(),
+                        "CONNECT" | "TRACE" | "TRACK"
+                    )
+                {
+                    return Err(self
+                        .cx
+                        .type_error(format!("'{t}' is not a valid HTTP method.")));
                 }
             }
             fields.push((k, t.js(self.cx, &self.w)?));
         }
         let signal = option(self.cx, init, "signal")?;
-        let signal = if signal.is_undefined() { old.iter().find(|f| f.0 == "signal").map_or(Value::NULL, |f| f.1) } else { signal };
+        let signal = if signal.is_undefined() {
+            old.iter()
+                .find(|f| f.0 == "signal")
+                .map_or(Value::NULL, |f| f.1)
+        } else {
+            signal
+        };
         fields.push(("signal", signal));
         let h = option(self.cx, init, "headers")?;
         if !h.is_undefined() {
@@ -317,20 +407,34 @@ impl Call<'_> {
         let b = option(self.cx, init, "body")?;
         if !b.is_nullish() {
             body = self.body_from(b)?;
-            let m = fields.iter().find(|f| f.0 == "method").map_or(Value::NULL, |f| f.1);
+            let m = fields
+                .iter()
+                .find(|f| f.0 == "method")
+                .map_or(Value::NULL, |f| f.1);
             let m = self.cx.to_rust_string(m)?;
             if m == "GET" || m == "HEAD" {
-                return Err(self.cx.type_error("Request with GET/HEAD method cannot have body."));
+                return Err(self
+                    .cx
+                    .type_error("Request with GET/HEAD method cannot have body."));
             }
         }
         if let Some(k) = body.1.filter(|_| headers.get("content-type").is_none()) {
             headers.set("content-type", k);
         }
-        let h = self.make("Headers", Data::Net(Net::Headers { all: headers, fixed: false }))?;
+        let h = self.make(
+            "Headers",
+            Data::Net(Net::Headers {
+                all: headers,
+                fixed: false,
+            }),
+        )?;
         fields.push(("headers", h.into()));
         if let Some(d) = self.cx.host_mut::<Obj>(o) {
             d.fields = fields;
-            d.data = Data::Net(Net::Body { bytes: body.0, used: false });
+            d.data = Data::Net(Net::Body {
+                bytes: body.0,
+                used: false,
+            });
         }
         Ok(())
     }
@@ -369,20 +473,33 @@ impl Call<'_> {
         let b = self.take_body()?;
         let kind = self.content_type()?;
         let r = b.and_then(|b| match how {
-            "text" => String::from_utf8_lossy(strip_mark(&b)).into_owned().js(self.cx, &self.w),
+            "text" => String::from_utf8_lossy(strip_mark(&b))
+                .into_owned()
+                .js(self.cx, &self.w),
             "json" => self.cx.parse_json(&String::from_utf8_lossy(strip_mark(&b))),
             "arrayBuffer" => Ok(self.cx.new_array_buffer(b.to_vec()).into()),
             "bytes" => Ok(self.cx.new_typed_array(ElemType::U8, b.to_vec()).into()),
             "formData" => {
                 let list = match Mime::parse(&kind) {
                     Some(m) if m.essence == "application/x-www-form-urlencoded" => {
-                        form_parse(&String::from_utf8_lossy(&b)).into_iter().map(|(k, v)| (k, Entry::Text(v))).collect()
+                        form_parse(&String::from_utf8_lossy(&b))
+                            .into_iter()
+                            .map(|(k, v)| (k, Entry::Text(v)))
+                            .collect()
                     }
                     _ => return Err(self.cx.type_error("Could not parse content as FormData.")),
                 };
                 Ok(self.make("FormData", Data::Net(Net::Form(list)))?.into())
             }
-            _ => Ok(self.make("Blob", Data::Net(Net::Blob { bytes: b, kind: kind.clone() }))?.into()),
+            _ => Ok(self
+                .make(
+                    "Blob",
+                    Data::Net(Net::Blob {
+                        bytes: b,
+                        kind: kind.clone(),
+                    }),
+                )?
+                .into()),
         });
         match r {
             Ok(v) => self.cx.resolve_promise(p, v),
@@ -433,16 +550,37 @@ fn strip_mark(b: &[u8]) -> &[u8] {
 }
 
 fn multipart(f: &[(String, Entry)]) -> (String, Vec<u8>) {
-    let mark = format!("----LiminalForm{:016x}{:016x}", super::random(), super::random());
-    let name = |s: &str| s.replace("\r\n", "%0D%0A").replace(['\r', '\n'], "%0A").replace('"', "%22");
+    let mark = format!(
+        "----LiminalForm{:016x}{:016x}",
+        super::random(),
+        super::random()
+    );
+    let name = |s: &str| {
+        s.replace("\r\n", "%0D%0A")
+            .replace(['\r', '\n'], "%0A")
+            .replace('"', "%22")
+    };
     let mut out = vec![];
     for (k, e) in f {
-        out.extend_from_slice(format!("--{mark}\r\nContent-Disposition: form-data; name=\"{}\"", name(k)).as_bytes());
+        out.extend_from_slice(
+            format!(
+                "--{mark}\r\nContent-Disposition: form-data; name=\"{}\"",
+                name(k)
+            )
+            .as_bytes(),
+        );
         match e {
             Entry::Text(t) => out.extend_from_slice(format!("\r\n\r\n{t}").as_bytes()),
             Entry::File(b, kind, n) => {
-                let kind = if kind.is_empty() { "application/octet-stream" } else { kind };
-                out.extend_from_slice(format!("; filename=\"{}\"\r\nContent-Type: {kind}\r\n\r\n", name(n)).as_bytes());
+                let kind = if kind.is_empty() {
+                    "application/octet-stream"
+                } else {
+                    kind
+                };
+                out.extend_from_slice(
+                    format!("; filename=\"{}\"\r\nContent-Type: {kind}\r\n\r\n", name(n))
+                        .as_bytes(),
+                );
                 out.extend_from_slice(b);
             }
         }
@@ -459,20 +597,45 @@ fn forbidden(name: &str) -> bool {
         || n.starts_with("sec-")
         || matches!(
             n.as_str(),
-            "accept-charset" | "accept-encoding" | "access-control-request-headers" | "access-control-request-method"
-                | "connection" | "content-length" | "cookie" | "cookie2" | "date" | "dnt" | "expect" | "host"
-                | "keep-alive" | "origin" | "referer" | "set-cookie" | "te" | "trailer" | "transfer-encoding"
-                | "upgrade" | "via" | "user-agent"
+            "accept-charset"
+                | "accept-encoding"
+                | "access-control-request-headers"
+                | "access-control-request-method"
+                | "connection"
+                | "content-length"
+                | "cookie"
+                | "cookie2"
+                | "date"
+                | "dnt"
+                | "expect"
+                | "host"
+                | "keep-alive"
+                | "origin"
+                | "referer"
+                | "set-cookie"
+                | "te"
+                | "trailer"
+                | "transfer-encoding"
+                | "upgrade"
+                | "via"
+                | "user-agent"
         )
 }
 
 type Arrived = Result<(Head, Wire), lb_net::Error>;
 
 /// Asks for something, and `f` is called when it arrives.
-pub fn send(w: &World, f: Fetch, done: impl FnOnce(&mut Cx, &Rc<World>, Arrived) + 'static) -> Option<u64> {
+pub fn send(
+    w: &World,
+    f: Fetch,
+    done: impl FnOnce(&mut Cx, &Rc<World>, Arrived) + 'static,
+) -> Option<u64> {
     let ticket = w.web.next_ticket();
     let id = w.state.borrow_mut().fetch(f, Purpose::Script2 { ticket })?;
-    w.web.tickets.borrow_mut().insert(ticket, (id, Box::new(done)));
+    w.web
+        .tickets
+        .borrow_mut()
+        .insert(ticket, (id, Box::new(done)));
     Some(ticket)
 }
 
@@ -486,13 +649,18 @@ fn cancel(w: &World, ticket: u64) {
 
 fn as_fetch(cx: &mut Cx, w: &World, r: Object) -> JsResult<Fetch> {
     let mut get = |k: &str| -> JsResult<String> {
-        let v = cx.host::<Obj>(r).and_then(|o| o.field(k)).unwrap_or_default();
+        let v = cx
+            .host::<Obj>(r)
+            .and_then(|o| o.field(k))
+            .unwrap_or_default();
         cx.to_rust_string(v)
     };
     let url = get("url")?;
     let (method, mode, cred) = (get("method")?, get("mode")?, get("credentials")?);
     let (cache, redirect, referrer) = (get("cache")?, get("redirect")?, get("referrerPolicy")?);
-    let Ok(url) = url.parse::<Url>() else { return Err(cx.type_error("Failed to parse URL")) };
+    let Ok(url) = url.parse::<Url>() else {
+        return Err(cx.type_error("Failed to parse URL"));
+    };
     let headers = cx.host::<Obj>(r).and_then(|o| o.field("headers"));
     let mut headers = match headers.and_then(|h| net(cx, h)) {
         Some(Net::Headers { all, .. }) => all.clone(),
@@ -537,10 +705,32 @@ fn as_fetch(cx: &mut Cx, w: &World, r: Object) -> JsResult<Fetch> {
 
 fn response(cx: &mut Cx, w: &Rc<World>, head: &Head, bytes: Option<Bytes>) -> JsResult<Object> {
     let hidden = matches!(head.tainting, Tainting::Opaque | Tainting::OpaqueRedirect);
-    let mut headers = if hidden { Headers::default() } else { head.headers.clone() };
-    headers.0.retain(|h| !h.0.eq_ignore_ascii_case("set-cookie"));
-    let h = make(cx, w, "Headers", Data::Net(Net::Headers { all: headers, fixed: true }))?;
-    let o = make(cx, w, "Response", Data::Net(Net::Body { bytes: bytes.filter(|_| !hidden), used: false }))?;
+    let mut headers = if hidden {
+        Headers::default()
+    } else {
+        head.headers.clone()
+    };
+    headers
+        .0
+        .retain(|h| !h.0.eq_ignore_ascii_case("set-cookie"));
+    let h = make(
+        cx,
+        w,
+        "Headers",
+        Data::Net(Net::Headers {
+            all: headers,
+            fixed: true,
+        }),
+    )?;
+    let o = make(
+        cx,
+        w,
+        "Response",
+        Data::Net(Net::Body {
+            bytes: bytes.filter(|_| !hidden),
+            used: false,
+        }),
+    )?;
     let status = if hidden { 0 } else { head.status };
     let kind = match head.tainting {
         Tainting::Basic => "basic",
@@ -548,11 +738,19 @@ fn response(cx: &mut Cx, w: &Rc<World>, head: &Head, bytes: Option<Bytes>) -> Js
         Tainting::Opaque => "opaque",
         Tainting::OpaqueRedirect => "opaqueredirect",
     };
-    let url = if hidden { String::new() } else { head.url.without_fragment().to_string() };
+    let url = if hidden {
+        String::new()
+    } else {
+        head.url.without_fragment().to_string()
+    };
     let text = if hidden { "" } else { &head.status_text };
     let fields = vec![
-        ("url", url.js(cx, w)?), ("status", Value::int(i32::from(status))), ("statusText", text.js(cx, w)?),
-        ("headers", h.into()), ("type", kind.js(cx, w)?), ("redirected", Value::bool(head.redirected)),
+        ("url", url.js(cx, w)?),
+        ("status", Value::int(i32::from(status))),
+        ("statusText", text.js(cx, w)?),
+        ("headers", h.into()),
+        ("type", kind.js(cx, w)?),
+        ("redirected", Value::bool(head.redirected)),
     ];
     if let Some(d) = cx.host_mut::<Obj>(o) {
         d.fields = fields;
@@ -562,7 +760,9 @@ fn response(cx: &mut Cx, w: &Rc<World>, head: &Head, bytes: Option<Bytes>) -> Js
 
 /// What a request that failed says, that is always the same: the reason would tell what there is on other sites.
 fn failed(cx: &mut Cx, w: &World, url: &str, e: &lb_net::Error) -> Value {
-    w.state.borrow().console(3, &format!("No se pudo pedir {url}: {e:?}"));
+    w.state
+        .borrow()
+        .console(3, &format!("No se pudo pedir {url}: {e:?}"));
     match cx.type_error("Failed to fetch") {
         Error::Throw(v) => v,
         Error::Fatal(_) => Value::UNDEFINED,
@@ -571,10 +771,18 @@ fn failed(cx: &mut Cx, w: &World, url: &str, e: &lb_net::Error) -> Value {
 
 pub fn fetch(c: &mut Call) -> JsResult<Object> {
     let p = c.cx.new_promise();
-    let made = c.make("Request", Data::Net(Net::Body { bytes: None, used: false })).and_then(|r| {
-        c.request(r)?;
-        Ok((r, as_fetch(c.cx, &c.w, r)?))
-    });
+    let made = c
+        .make(
+            "Request",
+            Data::Net(Net::Body {
+                bytes: None,
+                used: false,
+            }),
+        )
+        .and_then(|r| {
+            c.request(r)?;
+            Ok((r, as_fetch(c.cx, &c.w, r)?))
+        });
     let (r, f) = match made {
         Ok(m) => m,
         Err(Error::Throw(e)) => {
@@ -583,9 +791,15 @@ pub fn fetch(c: &mut Call) -> JsResult<Object> {
         }
         Err(e) => return Err(e),
     };
-    let signal = c.cx.host::<Obj>(r).and_then(|o| o.field("signal")).and_then(Value::as_object);
+    let signal =
+        c.cx.host::<Obj>(r)
+            .and_then(|o| o.field("signal"))
+            .and_then(Value::as_object);
     if let Some(s) = signal {
-        let (on, why) = (option(c.cx, s.into(), "aborted")?, option(c.cx, s.into(), "reason")?);
+        let (on, why) = (
+            option(c.cx, s.into(), "aborted")?,
+            option(c.cx, s.into(), "reason")?,
+        );
         if c.cx.truthy(on) {
             c.cx.reject_promise(p, why);
             return Ok(p);
@@ -593,7 +807,9 @@ pub fn fetch(c: &mut Call) -> JsResult<Object> {
     }
     let (held, url) = (c.cx.global_handle(p), f.url.to_string());
     let ticket = send(&c.w, f, move |cx, w, result| {
-        let Some(p) = held.get().as_object() else { return };
+        let Some(p) = held.get().as_object() else {
+            return;
+        };
         let r = match result {
             Ok((head, body)) => response(cx, w, &head, Some(body.0)),
             Err(e) => Err(Error::Throw(failed(cx, w, &url, &e))),
@@ -643,7 +859,9 @@ pub fn beacon(c: &mut Call) -> JsResult<bool> {
     let t = c.str(0)?;
     let (body, kind) = c.body_from(c.arg(1))?;
     let mut s = c.s();
-    let Some(u) = s.resolve(&t) else { return Ok(false) };
+    let Some(u) = s.resolve(&t) else {
+        return Ok(false);
+    };
     let mut headers = Headers::default();
     if let Some(k) = kind {
         headers.set("content-type", k);
@@ -663,7 +881,12 @@ pub fn beacon(c: &mut Call) -> JsResult<bool> {
 
 fn xhr_tell(cx: &mut Cx, w: &Rc<World>, o: Object, name: &str) {
     let (done, total) = match net(cx, o) {
-        Some(Net::Xhr(x)) => (x.body.len(), x.head.as_ref().and_then(|h| h.headers.get("content-length")?.parse::<f64>().ok())),
+        Some(Net::Xhr(x)) => (
+            x.body.len(),
+            x.head
+                .as_ref()
+                .and_then(|h| h.headers.get("content-length")?.parse::<f64>().ok()),
+        ),
         _ => return,
     };
     if name == "readystatechange" {
@@ -671,7 +894,9 @@ fn xhr_tell(cx: &mut Cx, w: &Rc<World>, o: Object, name: &str) {
     }
     let total = total.filter(|t| *t >= done as f64).unwrap_or(0.0);
     let f = vec![
-        ("lengthComputable", Value::bool(total > 0.0)), ("loaded", Value::from(done)), ("total", Value::number(total)),
+        ("lengthComputable", Value::bool(total > 0.0)),
+        ("loaded", Value::from(done)),
+        ("total", Value::number(total)),
     ];
     event::tell(cx, w, o, "ProgressEvent", name, f);
 }
@@ -723,12 +948,19 @@ fn xhr_send(c: &mut Call) -> JsResult<()> {
         headers,
         body: Wire(body.filter(|_| has_body).unwrap_or_default()),
         mode: Mode::Cors,
-        credentials: if all { Credentials::Include } else { Credentials::SameOrigin },
+        credentials: if all {
+            Credentials::Include
+        } else {
+            Credentials::SameOrigin
+        },
         ..c.s().request(url, Destination::Empty, None)
     };
     let me = c.me;
     if blocking {
-        let (host, document) = { let s = c.s(); (s.host.clone(), s.id) };
+        let (host, document) = {
+            let s = c.s();
+            (s.host.clone(), s.id)
+        };
         let r = match host.ask(Question::Fetch { document, fetch: f }) {
             Answer::Fetched { result } => result,
             _ => Err(lb_net::Error::Offline),
@@ -737,7 +969,11 @@ fn xhr_send(c: &mut Call) -> JsResult<()> {
         let bad = r.is_err();
         let w = c.w.clone();
         xhr_done(c.cx, &w, me, r);
-        return if bad { c.fail("NetworkError", &format!("Failed to load '{shown}'.")) } else { Ok(()) };
+        return if bad {
+            c.fail("NetworkError", &format!("Failed to load '{shown}'."))
+        } else {
+            Ok(())
+        };
     }
     let held = c.cx.global_handle(me);
     let ticket = send(&c.w, f, move |cx, w, r| {
@@ -754,8 +990,14 @@ fn xhr_send(c: &mut Call) -> JsResult<()> {
     if let Some(ms) = c.field("timeout")?.as_number().filter(|t| *t > 0.0) {
         let held = c.cx.global_handle(me);
         let f = c.cx.new_closure("", 0, move |cx, _| {
-            let (Some(o), Some(w)) = (held.get().as_object(), super::core::world(cx)) else { return Ok(Value::UNDEFINED) };
-            let now = if let Some(Net::Xhr(x)) = net_mut(cx, o) { x.ticket } else { None };
+            let (Some(o), Some(w)) = (held.get().as_object(), super::core::world(cx)) else {
+                return Ok(Value::UNDEFINED);
+            };
+            let now = if let Some(Net::Xhr(x)) = net_mut(cx, o) {
+                x.ticket
+            } else {
+                None
+            };
             if let Some(t) = now.filter(|t| Some(*t) == ticket) {
                 cancel(&w, t);
                 xhr_state(cx, &w, o, 4);
@@ -765,7 +1007,12 @@ fn xhr_send(c: &mut Call) -> JsResult<()> {
             Ok(Value::UNDEFINED)
         });
         let args = c.cx.new_array(vec![]);
-        let t = super::Timer { call: c.cx.global_handle(f), args: c.cx.global_handle(args), every: None, depth: 1 };
+        let t = super::Timer {
+            call: c.cx.global_handle(f),
+            args: c.cx.global_handle(args),
+            every: None,
+            depth: 1,
+        };
         c.w.web.add_timer(Duration::from_millis(ms as u64), t);
     }
     Ok(())
@@ -773,7 +1020,12 @@ fn xhr_send(c: &mut Call) -> JsResult<()> {
 
 fn xhr_text(c: &mut Call) -> JsResult<String> {
     let x = c.xhr()?;
-    let charset = x.head.as_ref().and_then(|h| h.headers.get("content-type")).and_then(Mime::parse).and_then(|m| m.charset);
+    let charset = x
+        .head
+        .as_ref()
+        .and_then(|h| h.headers.get("content-type"))
+        .and_then(Mime::parse)
+        .and_then(|m| m.charset);
     Ok(decode_text(&x.body, charset.as_deref(), "UTF-8"))
 }
 
@@ -1008,7 +1260,12 @@ pub fn classes(t: &mut Table) {
     class!(t, "XMLHttpRequestEventTarget", "EventTarget", |c| {
         on "load", "loadstart", "loadend", "progress", "error", "abort", "timeout";
     });
-    class!(t, "XMLHttpRequestUpload", "XMLHttpRequestEventTarget", |c| {});
+    class!(
+        t,
+        "XMLHttpRequestUpload",
+        "XMLHttpRequestEventTarget",
+        |c| {}
+    );
     class!(t, "XMLHttpRequest", "XMLHttpRequestEventTarget", |c| {
         new 0 { c.build("XMLHttpRequest", Data::Net(Net::Xhr(Box::default())))? }
         num "UNSENT" = 0, "OPENED" = 1, "HEADERS_RECEIVED" = 2, "LOADING" = 3, "DONE" = 4;
@@ -1150,7 +1407,11 @@ pub fn classes(t: &mut Table) {
 impl Call<'_> {
     fn own_headers(&mut self) -> JsResult<Headers> {
         let (h, fixed) = want!(self, Net::Headers { all, fixed } => (all.clone(), *fixed));
-        if fixed { Err(self.cx.type_error("Headers are immutable")) } else { Ok(h) }
+        if fixed {
+            Err(self.cx.type_error("Headers are immutable"))
+        } else {
+            Ok(h)
+        }
     }
 }
 
@@ -1176,9 +1437,15 @@ fn copy_message(c: &mut Call, class: &str) -> JsResult<Object> {
     let mut fields = c.obj()?.fields.clone();
     let h = c.field("headers")?;
     if let Some(Net::Headers { all, fixed }) = net(c.cx, h) {
-        let new = Net::Headers { all: all.clone(), fixed: *fixed };
+        let new = Net::Headers {
+            all: all.clone(),
+            fixed: *fixed,
+        };
         let new = c.make("Headers", Data::Net(new))?;
-        fields.iter_mut().filter(|f| f.0 == "headers").for_each(|f| f.1 = new.into());
+        fields
+            .iter_mut()
+            .filter(|f| f.0 == "headers")
+            .for_each(|f| f.1 = new.into());
     }
     let o = c.make(class, Data::Net(Net::Body { bytes, used: false }))?;
     if let Some(d) = c.cx.host_mut::<Obj>(o) {
@@ -1196,13 +1463,25 @@ fn read_file(c: &mut Call, how: &'static str) -> JsResult<()> {
     c.set_field("readyState", 1)?;
     let me = c.cx.global_handle(c.me);
     c.w.web.later(move |cx, w| {
-        let Some(o) = me.get().as_object() else { return };
+        let Some(o) = me.get().as_object() else {
+            return;
+        };
         let r = match how {
-            "text" => cx.string(&String::from_utf8_lossy(strip_mark(&bytes))).into(),
+            "text" => cx
+                .string(&String::from_utf8_lossy(strip_mark(&bytes)))
+                .into(),
             "buffer" => cx.new_array_buffer(bytes.to_vec()).into(),
             _ => {
-                let kind = if kind.is_empty() { "application/octet-stream" } else { &kind };
-                cx.string(&format!("data:{kind};base64,{}", super::window::base64(&bytes))).into()
+                let kind = if kind.is_empty() {
+                    "application/octet-stream"
+                } else {
+                    &kind
+                };
+                cx.string(&format!(
+                    "data:{kind};base64,{}",
+                    super::window::base64(&bytes)
+                ))
+                .into()
             }
         };
         if let Some(d) = cx.host_mut::<Obj>(o) {
@@ -1210,7 +1489,8 @@ fn read_file(c: &mut Call, how: &'static str) -> JsResult<()> {
             d.set_field("readyState", Value::int(2));
         }
         for n in ["load", "loadend"] {
-            let r = event::simple(cx, w, "ProgressEvent", n, vec![], false).and_then(|e| event::dispatch(cx, w, Place::Object(o), e));
+            let r = event::simple(cx, w, "ProgressEvent", n, vec![], false)
+                .and_then(|e| event::dispatch(cx, w, Place::Object(o), e));
             if let Err(e) = r {
                 event::report(cx, w, e);
             }

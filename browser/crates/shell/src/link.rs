@@ -43,14 +43,18 @@ impl Incoming {
     }
 
     /// The next one, if it is whole. An error: whoever writes this does not follow the rules.
-    pub fn next<T: Wire>(&mut self) -> io::Result<Option<T>> {
+    pub fn take<T: Wire>(&mut self) -> io::Result<Option<T>> {
         let rest = &self.data[self.at..];
-        let Some((size, body)) = rest.split_first_chunk::<4>() else { return Ok(None) };
+        let Some((size, body)) = rest.split_first_chunk::<4>() else {
+            return Ok(None);
+        };
         let size = u32::from_le_bytes(*size) as usize;
         if size > MAX {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let Some(body) = body.get(..size) else { return Ok(None) };
+        let Some(body) = body.get(..size) else {
+            return Ok(None);
+        };
         let m = decode(body).ok_or(io::ErrorKind::InvalidData)?;
         self.at += 4 + size;
         Ok(Some(m))

@@ -14,12 +14,10 @@ use crate::{
 };
 use lb_gfx::{Image, PixelRect, Pixmap};
 use lb_net::{
-    CacheMode, Cancel, Error, Request, Response, Security, Url,
-    fetch::Opened,
-    site,
+    CacheMode, Cancel, Error, Request, Response, Security, Url, fetch::Opened, site,
     url::form_parse,
 };
-use lb_page::protocol::{Answer, Cursor, Question, ToPage, ToShell, View};
+use lb_page::protocol::{Answer, Cursor, Question, ToPage, ToShell, View, Zone};
 use lb_text::Fonts;
 use std::{
     path::PathBuf,
@@ -27,17 +25,36 @@ use std::{
     time::{Duration, Instant},
 };
 
-const ZOOMS: [f32; 15] = [0.3, 0.5, 0.67, 0.8, 0.9, 1.0, 1.1, 1.2, 1.33, 1.5, 1.7, 2.0, 2.4, 3.0, 5.0];
+const ZOOMS: [f32; 15] = [
+    0.3, 0.5, 0.67, 0.8, 0.9, 1.0, 1.1, 1.2, 1.33, 1.5, 1.7, 2.0, 2.4, 3.0, 5.0,
+];
 const MAX_ENTRIES: usize = 100;
 /// Changes are written to the disk after this long without more.
 const SAVE: Duration = Duration::from_secs(3);
 
+#[allow(clippy::large_enum_variant)]
 pub enum Event {
-    Page { tab: u64, process: u64, what: FromPage },
-    Loaded { tab: u64, load: u64, result: Box<Result<Response, Error>> },
+    Page {
+        tab: u64,
+        process: u64,
+        what: FromPage,
+    },
+    Loaded {
+        tab: u64,
+        load: u64,
+        result: Box<Result<Response, Error>>,
+    },
     /// It was not a page, but a file to save.
-    File { tab: Option<u64>, load: u64, opened: Box<Opened>, name: String },
-    Download { id: u64, progress: Progress },
+    File {
+        tab: Option<u64>,
+        load: u64,
+        opened: Box<Opened>,
+        name: String,
+    },
+    Download {
+        id: u64,
+        progress: Progress,
+    },
     /// What was in the clipboard.
     Pasted(String),
     /// It was launched again, perhaps with something to open.
@@ -140,7 +157,11 @@ impl Tab {
         self.load.is_some() || self.progress > 0.0 && self.progress < 1.0
     }
     pub fn shown_url(&self) -> Option<&Url> {
-        self.load.as_ref().filter(|l| l.how == How::New && self.entries.is_empty()).map(|l| &l.url).or(self.url())
+        self.load
+            .as_ref()
+            .filter(|l| l.how == How::New && self.entries.is_empty())
+            .map(|l| &l.url)
+            .or(self.url())
     }
     /// `None`: there is nothing to see yet.
     pub fn name(&self) -> String {
@@ -356,13 +377,21 @@ impl App {
             self.effects.push(Effect::Quit);
             return;
         }
-        let next = if i < self.active { self.active - 1 } else { self.active.min(self.tabs.len() - 1) };
+        let next = if i < self.active {
+            self.active - 1
+        } else {
+            self.active.min(self.tabs.len() - 1)
+        };
         self.show_tab(next);
     }
 
     pub fn reopen_tab(&mut self) {
-        let Some(entries) = self.closed.pop() else { return };
-        let Some(last) = entries.last().map(|e| e.url.clone()) else { return };
+        let Some(entries) = self.closed.pop() else {
+            return;
+        };
+        let Some(last) = entries.last().map(|e| e.url.clone()) else {
+            return;
+        };
         let i = self.new_tab(Some(last), true);
         let at = entries.len() - 1;
         self.tabs[i].entries = entries;
@@ -376,10 +405,16 @@ impl App {
 
     /// What was written in the bar.
     pub fn open_text(&mut self, text: &str, new_tab: bool) {
-        let Some(wanted) = address::read(text) else { return };
+        let Some(wanted) = address::read(text) else {
+            return;
+        };
         let guessed = matches!(wanted, Wanted::Address { guessed: true, .. });
         let url = wanted.url().clone();
-        let i = if new_tab { self.empty_tab(true) } else { self.active };
+        let i = if new_tab {
+            self.empty_tab(true)
+        } else {
+            self.active
+        };
         self.leave_address();
         self.ui.focus_page();
         if let Some(t) = self.tabs.get_mut(i) {
@@ -395,12 +430,17 @@ impl App {
     /// Of the browser: from its menu, in a new tab unless this one is empty.
     pub fn open_own(&mut self, page: &str) {
         let Ok(url) = page.parse::<Url>() else { return };
-        if let Some(i) = self.tabs.iter().position(|t| t.url().is_some_and(|u| u.path() == url.path() && u.scheme() == "liminal")) {
+        if let Some(i) = self.tabs.iter().position(|t| {
+            t.url()
+                .is_some_and(|u| u.path() == url.path() && u.scheme() == "liminal")
+        }) {
             self.show_tab(i);
             self.reload_own(i);
             return;
         }
-        let empty = self.tab().is_some_and(|t| t.url().is_some_and(|u| u.to_string() == pages::HOME));
+        let empty = self
+            .tab()
+            .is_some_and(|t| t.url().is_some_and(|u| u.to_string() == pages::HOME));
         if empty {
             self.open(url);
         } else {
@@ -415,7 +455,11 @@ impl App {
         let Some(url) = t.url().cloned() else { return };
         let at = t.at;
         let mut r = Request::navigate(url);
-        r.cache = if whole { CacheMode::Reload } else { CacheMode::NoCache };
+        r.cache = if whole {
+            CacheMode::Reload
+        } else {
+            CacheMode::NoCache
+        };
         self.go(i, r, How::Entry(at), false);
     }
 
@@ -428,7 +472,9 @@ impl App {
     }
 
     pub fn stop(&mut self) {
-        let Some(t) = self.tabs.get_mut(self.active) else { return };
+        let Some(t) = self.tabs.get_mut(self.active) else {
+            return;
+        };
         if let Some(l) = t.load.take() {
             l.cancel.cancel();
         }
@@ -437,11 +483,16 @@ impl App {
     }
 
     pub fn can_go(&self, steps: i32) -> bool {
-        self.tab().is_some_and(|t| (t.at as i64 + i64::from(steps)) >= 0 && (t.at as i64 + i64::from(steps)) < t.entries.len() as i64)
+        self.tab().is_some_and(|t| {
+            (t.at as i64 + i64::from(steps)) >= 0
+                && (t.at as i64 + i64::from(steps)) < t.entries.len() as i64
+        })
     }
 
     pub fn go_steps(&mut self, i: usize, steps: i32) {
-        let Some(t) = self.tabs.get_mut(i) else { return };
+        let Some(t) = self.tabs.get_mut(i) else {
+            return;
+        };
         let to = t.at as i64 + i64::from(steps);
         if to < 0 || to >= t.entries.len() as i64 || steps == 0 {
             return;
@@ -450,7 +501,11 @@ impl App {
         let e = t.entries[to].clone();
         if e.document == t.entries[t.at].document && t.process.is_some() && !t.crashed {
             t.at = to;
-            t.send(ToPage::Traverse { url: e.url, state: e.state, scroll: e.scroll });
+            t.send(ToPage::Traverse {
+                url: e.url,
+                state: e.state,
+                scroll: e.scroll,
+            });
             self.tell_title();
             return;
         }
@@ -462,13 +517,21 @@ impl App {
 
     fn go(&mut self, i: usize, request: Request, how: How, guessed: bool) {
         let id = self.number();
-        let Some(tab) = self.tabs.get_mut(i) else { return };
+        let Some(tab) = self.tabs.get_mut(i) else {
+            return;
+        };
         if let Some(l) = tab.load.take() {
             l.cancel.cancel();
         }
         let cancel = Cancel::default();
         let url = request.url.clone();
-        tab.load = Some(Load { id, cancel: cancel.clone(), how, url: url.clone(), guessed });
+        tab.load = Some(Load {
+            id,
+            cancel: cancel.clone(),
+            how,
+            url: url.clone(),
+            guessed,
+        });
         tab.progress = 0.1;
         let number = tab.id;
         if url.scheme() == "liminal" {
@@ -480,16 +543,29 @@ impl App {
         self.service.spawn(move || {
             let result = match fetcher.open(request, &cancel) {
                 Ok(o) => {
-                    let kind = o.head.headers.get("content-type").and_then(lb_net::mime::Mime::parse);
+                    let kind = o
+                        .head
+                        .headers
+                        .get("content-type")
+                        .and_then(lb_net::mime::Mime::parse);
                     if downloads::is_file(&o.head, &kind.map(|k| k.essence).unwrap_or_default()) {
-                        post(Event::File { tab: Some(number), load: id, opened: Box::new(o), name: String::new() });
+                        post(Event::File {
+                            tab: Some(number),
+                            load: id,
+                            opened: Box::new(o),
+                            name: String::new(),
+                        });
                         return;
                     }
                     o.finish()
                 }
                 Err(e) => Err(e),
             };
-            post(Event::Loaded { tab: number, load: id, result: Box::new(result) });
+            post(Event::Loaded {
+                tab: number,
+                load: id,
+                result: Box::new(result),
+            });
         });
     }
 
@@ -511,7 +587,9 @@ impl App {
 
     fn loaded(&mut self, tab: u64, load: u64, result: Result<Response, Error>) {
         let Some(i) = self.find(tab) else { return };
-        let Some(l) = self.tabs[i].load.take_if(|l| l.id == load) else { return };
+        let Some(l) = self.tabs[i].load.take_if(|l| l.id == load) else {
+            return;
+        };
         if let Err(e) = &result
             && l.guessed
             && matches!(e, Error::Refused | Error::Timeout)
@@ -529,7 +607,10 @@ impl App {
                 self.tabs[i].progress = 1.0;
                 return;
             }
-            Err(e) => (own_page(l.url.clone(), pages::failure(&self.theme, &l.url, &e)), true),
+            Err(e) => (
+                own_page(l.url.clone(), pages::failure(&self.theme, &l.url, &e)),
+                true,
+            ),
         };
         let (response, failed) = match response.head.status {
             s if s >= 400 && response.body.is_empty() => {
@@ -545,11 +626,21 @@ impl App {
         {
             url.set_fragment(f);
         }
-        let site = if own || failed { "liminal:".to_string() } else { site::of(&url) };
+        let site = if own || failed {
+            "liminal:".to_string()
+        } else {
+            site::of(&url)
+        };
         let number = self.number();
         let tab = &mut self.tabs[i];
         tab.security = response.head.security.clone().filter(|_| !failed);
-        let entry = Entry { url: url.clone(), title: String::new(), state: None, scroll: (0.0, 0.0), document: number };
+        let entry = Entry {
+            url: url.clone(),
+            title: String::new(),
+            state: None,
+            scroll: (0.0, 0.0),
+            document: number,
+        };
         let (state, scroll) = match l.how {
             How::Entry(to) if to < tab.entries.len() => {
                 let old = tab.entries[to].document;
@@ -596,7 +687,8 @@ impl App {
         self.send_view(i);
         let tab = &mut self.tabs[i];
         if let Some(p) = &mut tab.process {
-            p.desk.open(number, response, state, scroll, !own && !failed);
+            p.desk
+                .open(number, response, state, scroll, !own && !failed);
         }
         if i == self.active {
             self.tell_title();
@@ -608,7 +700,11 @@ impl App {
         let number = self.number();
         let (post, id) = (self.post.clone(), self.tabs[i].id);
         let made = Process::start(&self.program, self.service.clone(), move |what| {
-            post(Event::Page { tab: id, process: number, what });
+            post(Event::Page {
+                tab: id,
+                process: number,
+                what,
+            });
         });
         let tab = &mut self.tabs[i];
         tab.process_id = number;
@@ -630,13 +726,23 @@ impl App {
             Event::Open(text) => self.open_text(&text, true),
             Event::Loaded { tab, load, result } => self.loaded(tab, load, *result),
             Event::Page { tab, process, what } => {
-                let Some(i) = self.find(tab).filter(|i| self.tabs[*i].process_id == process) else { return };
+                let Some(i) = self
+                    .find(tab)
+                    .filter(|i| self.tabs[*i].process_id == process)
+                else {
+                    return;
+                };
                 match what {
                     FromPage::Gone => self.gone(i),
                     FromPage::Message(m) => self.message(i, m),
                 }
             }
-            Event::File { tab, load, opened, name } => {
+            Event::File {
+                tab,
+                load,
+                opened,
+                name,
+            } => {
                 if let Some(i) = tab.and_then(|t| self.find(t)) {
                     let t = &mut self.tabs[i];
                     if t.load.take_if(|l| l.id == load).is_none() {
@@ -651,10 +757,16 @@ impl App {
                 self.save_file(*opened, &name);
             }
             Event::Download { id, progress } => {
-                let Some(d) = self.downloads.iter_mut().find(|d| d.id == id) else { return };
+                let Some(d) = self.downloads.iter_mut().find(|d| d.id == id) else {
+                    return;
+                };
                 match progress {
                     Progress::Started { path, total } => {
-                        d.name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                        d.name = path
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .into_owned();
                         (d.path, d.total) = (Some(path), total);
                     }
                     Progress::Got(n) => d.got = n,
@@ -670,7 +782,10 @@ impl App {
     fn gone(&mut self, i: usize) {
         let t = &mut self.tabs[i];
         if let Some(mut p) = t.process.take() {
-            eprintln!("liminal-browser: se cerró el proceso de una página ({})", p.ending());
+            eprintln!(
+                "liminal-browser: se cerró el proceso de una página ({})",
+                p.ending()
+            );
         }
         t.crashed = true;
         t.dialog = None;
@@ -680,13 +795,18 @@ impl App {
     }
 
     fn message(&mut self, i: usize, m: ToShell) {
-        let Some(p) = &mut self.tabs[i].process else { return };
+        let Some(p) = &mut self.tabs[i].process else {
+            return;
+        };
         let m = match p.desk.handle(m) {
             Ok(None) => return,
             Ok(Some(stored)) => {
                 let from = self.tabs[i].id;
                 for t in &mut self.tabs {
-                    let same = t.id != from && t.process.as_ref().is_some_and(|p| p.desk.origin() == Some(&stored.origin));
+                    let same = t.id != from
+                        && t.process
+                            .as_ref()
+                            .is_some_and(|p| p.desk.origin() == Some(&stored.origin));
                     if same {
                         t.send(stored.message.clone());
                     }
@@ -698,7 +818,11 @@ impl App {
         let shown = i == self.active;
         let tab = &mut self.tabs[i];
         match m {
-            ToShell::Frame { width, height, damage } => self.frame(i, (width, height), &damage),
+            ToShell::Frame {
+                width,
+                height,
+                damage,
+            } => self.frame(i, (width, height), &damage),
             ToShell::Title { title } => {
                 let title: String = title.chars().take(500).collect();
                 tab.title.clone_from(&title);
@@ -721,14 +845,20 @@ impl App {
                     // multiplying.
                     let rgba = pixels
                         .0
-                        .chunks_exact(4)
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
                         .flat_map(|p| {
                             let a = u32::from(p[3]).max(1);
                             let c = |v: u8| (u32::from(v) * 255 / a).min(255) as u8;
                             [c(p[2]), c(p[1]), c(p[0]), p[3]]
                         })
                         .collect();
-                    tab.icon = Some(Arc::new(Image { width: 32, height: 32, pixels: rgba }));
+                    tab.icon = Some(Arc::new(Image {
+                        width: 32,
+                        height: 32,
+                        pixels: rgba,
+                    }));
                 }
             }
             ToShell::Progress { value } => {
@@ -753,7 +883,11 @@ impl App {
                     e.scroll = (x, y);
                 }
             }
-            ToShell::Entry { url, state, replace } => {
+            ToShell::Entry {
+                url,
+                state,
+                replace,
+            } => {
                 // A page can only change its address inside its own origin.
                 let Some(now) = tab.url() else { return };
                 let same = url.origin() == now.origin() || url.equals_without_fragment(now);
@@ -761,7 +895,13 @@ impl App {
                     return;
                 }
                 let old = &tab.entries[tab.at];
-                let e = Entry { url: url.clone(), title: old.title.clone(), state, scroll: old.scroll, document: old.document };
+                let e = Entry {
+                    url: url.clone(),
+                    title: old.title.clone(),
+                    state,
+                    scroll: old.scroll,
+                    document: old.document,
+                };
                 if replace {
                     let at = tab.at;
                     tab.entries[at] = e;
@@ -775,7 +915,15 @@ impl App {
                 }
                 self.address_changed();
             }
-            ToShell::Navigate { url, method, body, kind, replace, new_tab, .. } => {
+            ToShell::Navigate {
+                url,
+                method,
+                body,
+                kind,
+                replace,
+                new_tab,
+                ..
+            } => {
                 self.page_navigates(i, url, (method, body.0, kind), replace, new_tab);
             }
             ToShell::Reload => {
@@ -798,7 +946,14 @@ impl App {
                     self.effects.push(Effect::Paste);
                 }
             }
-            ToShell::Menu { x, y, link, image, selection, editable } => {
+            ToShell::Menu {
+                x,
+                y,
+                link,
+                image,
+                selection,
+                editable,
+            } => {
                 if shown {
                     self.page_menu((x, y), link, image, selection, editable);
                 }
@@ -825,7 +980,7 @@ impl App {
         }
     }
 
-    fn frame(&mut self, i: usize, size: (u32, u32), damage: &[(i32, (i32, (i32, i32)))]) {
+    fn frame(&mut self, i: usize, size: (u32, u32), damage: &[Zone]) {
         let shown = i == self.active;
         let tab = &mut self.tabs[i];
         let Some(p) = &tab.process else { return };
@@ -849,7 +1004,12 @@ impl App {
                 self.point_again();
             }
         } else {
-            let all = damage.iter().map(|&(x, (y, (width, height)))| PixelRect { x, y, width, height });
+            let all = damage.iter().map(|&(x, (y, (width, height)))| PixelRect {
+                x,
+                y,
+                width,
+                height,
+            });
             self.page_damage.extend(all);
         }
     }
@@ -864,7 +1024,12 @@ impl App {
     }
 
     pub(crate) fn damage_page(&mut self) {
-        self.page_damage = vec![PixelRect { x: 0, y: 0, width: i32::MAX / 4, height: i32::MAX / 4 }];
+        self.page_damage = vec![PixelRect {
+            x: 0,
+            y: 0,
+            width: i32::MAX / 4,
+            height: i32::MAX / 4,
+        }];
     }
 
     fn page_navigates(
@@ -910,7 +1075,11 @@ impl App {
             return;
         }
         // One that changes by itself does not leave the person without a way back.
-        let how = if replace || !active && self.tabs[i].progress < 1.0 { How::Replace } else { How::New };
+        let how = if replace || !active && self.tabs[i].progress < 1.0 {
+            How::Replace
+        } else {
+            How::New
+        };
         self.go(i, r, how, false);
     }
 
@@ -944,7 +1113,10 @@ impl App {
 
     pub(crate) fn refresh_own(&mut self, page: &str) {
         for i in 0..self.tabs.len() {
-            if self.tabs[i].url().is_some_and(|u| u.scheme() == "liminal" && u.path() == page) {
+            if self.tabs[i]
+                .url()
+                .is_some_and(|u| u.scheme() == "liminal" && u.path() == page)
+            {
                 self.reload_own(i);
             }
         }
@@ -953,8 +1125,14 @@ impl App {
     // --- Questions.
 
     fn ask(&mut self, i: usize, q: Question) {
-        let name = self.tabs[i].url().map(|u| u.host_and_port()).filter(|h| !h.is_empty());
-        let title = with(T::SiteSays, &[&name.unwrap_or_else(|| t(T::LocalPage).into())]);
+        let name = self.tabs[i]
+            .url()
+            .map(|u| u.host_and_port())
+            .filter(|h| !h.is_empty());
+        let title = with(
+            T::SiteSays,
+            &[&name.unwrap_or_else(|| t(T::LocalPage).into())],
+        );
         let cut = |s: String| s.chars().take(2000).collect::<String>();
         let (text, field, what) = match q {
             Question::Alert { text } => (text, None, DialogFor::Alert),
@@ -996,11 +1174,15 @@ impl App {
     }
 
     pub fn answer(&mut self, yes: bool) {
-        let Some(t) = self.tabs.get_mut(self.active) else { return };
+        let Some(t) = self.tabs.get_mut(self.active) else {
+            return;
+        };
         let Some(d) = t.dialog.take() else { return };
         let answer = match d.what {
             DialogFor::Alert | DialogFor::Confirm => Answer::Yes { yes },
-            DialogFor::Prompt => Answer::Text { text: d.field.filter(|_| yes).map(|l| l.text) },
+            DialogFor::Prompt => Answer::Text {
+                text: d.field.filter(|_| yes).map(|l| l.text),
+            },
             DialogFor::ClearData => {
                 if yes {
                     self.profile.clear_history();
@@ -1024,17 +1206,28 @@ impl App {
             return;
         }
         let mut r = Request::navigate(url);
-        r.client = self.tabs.get(i).and_then(|t| t.process.as_ref()?.desk.client().cloned()).map(Arc::new);
+        r.client = self
+            .tabs
+            .get(i)
+            .and_then(|t| t.process.as_ref()?.desk.client().cloned())
+            .map(Arc::new);
         let (fetcher, post) = (self.service.fetcher.clone(), self.post.clone());
         self.service.spawn(move || {
             if let Ok(o) = fetcher.open(r, &Cancel::default()) {
-                post(Event::File { tab: None, load: 0, opened: Box::new(o), name });
+                post(Event::File {
+                    tab: None,
+                    load: 0,
+                    opened: Box::new(o),
+                    name,
+                });
             }
         });
     }
 
     fn save_file(&mut self, opened: Opened, name: &str) {
-        let Some(folder) = self.downloads_folder.clone() else { return };
+        let Some(folder) = self.downloads_folder.clone() else {
+            return;
+        };
         let id = self.number();
         let name = downloads::file_name(&opened.head, name);
         let cancel = Cancel::default();
@@ -1050,10 +1243,14 @@ impl App {
         self.ui.show_downloads();
         let post = self.post.clone();
         let run = move || {
-            downloads::save(opened, &name, &folder, &cancel, |progress| post(Event::Download { id, progress }));
+            downloads::save(opened, &name, &folder, &cancel, |progress| {
+                post(Event::Download { id, progress })
+            });
         };
         // With its own thread: one that takes an hour must not leave pages waiting.
-        let _ = std::thread::Builder::new().name("descarga".into()).spawn(run);
+        let _ = std::thread::Builder::new()
+            .name("descarga".into())
+            .spawn(run);
     }
 
     // --- How each page is seen.
@@ -1096,7 +1293,7 @@ impl App {
         }
     }
 
-    pub(crate) fn to_page(&mut self, m: ToPage) {
+    pub(crate) fn tell_page(&mut self, m: ToPage) {
         if let Some(t) = self.tabs.get_mut(self.active)
             && t.dialog.is_none()
         {
@@ -1105,15 +1302,29 @@ impl App {
     }
 
     pub fn zoom(&mut self, by: i32) {
-        let Some(t) = self.tabs.get_mut(self.active) else { return };
-        let now = ZOOMS.iter().position(|z| (*z - t.zoom).abs() < 0.01).unwrap_or(5) as i32;
-        let next = if by == 0 { 5 } else { (now + by).clamp(0, ZOOMS.len() as i32 - 1) };
+        let Some(t) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let now = ZOOMS
+            .iter()
+            .position(|z| (*z - t.zoom).abs() < 0.01)
+            .unwrap_or(5) as i32;
+        let next = if by == 0 {
+            5
+        } else {
+            (now + by).clamp(0, ZOOMS.len() as i32 - 1)
+        };
         t.zoom = ZOOMS[next as usize];
         self.send_view(self.active);
     }
 
     pub fn toggle_bookmark(&mut self) {
-        let Some((url, title)) = self.tab().and_then(|t| Some((t.url()?.to_string(), t.title.clone()))) else { return };
+        let Some((url, title)) = self
+            .tab()
+            .and_then(|t| Some((t.url()?.to_string(), t.title.clone())))
+        else {
+            return;
+        };
         if !url.starts_with("liminal:") {
             self.profile.toggle_bookmark(&url, &title);
             self.changed();
@@ -1123,7 +1334,8 @@ impl App {
 
     pub(crate) fn tell_title(&mut self) {
         let name = self.tab().map(Tab::name).unwrap_or_default();
-        self.effects.push(Effect::Title(format!("{name} - Liminal Browser")));
+        self.effects
+            .push(Effect::Title(format!("{name} - Liminal Browser")));
     }
 
     // --- The disk.

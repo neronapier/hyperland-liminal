@@ -9,8 +9,8 @@ use crate::{
 };
 use lb_dom::{Document, NodeId};
 use lb_gfx::{
-    Blend, Cap, Color, Corners, DisplayList, Filter, Glyph, Image, Item, Join, Paint, Path, Pixmap, Point, Rect,
-    Renderer, Sampling, Segment, Stop, Stroke, Transform,
+    Blend, Cap, Color, Corners, DisplayList, Filter, Glyph, Image, Item, Join, Paint, Path, Pixmap,
+    Point, Rect, Renderer, Sampling, Segment, Stop, Stroke, Transform,
 };
 use lb_js::{ElemType, JsResult, Object, Tracer, Value};
 use lb_layout::{Content, Picture};
@@ -30,7 +30,13 @@ const MAX_KNOWN: usize = 500;
 pub enum Look {
     Solid(Color),
     Gradient(Rc<RefCell<Gradient>>),
-    Pattern { image: Arc<Image>, across: bool, down: bool, transform: Rc<RefCell<Transform>>, foreign: bool },
+    Pattern {
+        image: Arc<Image>,
+        across: bool,
+        down: bool,
+        transform: Rc<RefCell<Transform>>,
+        foreign: bool,
+    },
 }
 
 #[derive(Clone)]
@@ -76,13 +82,19 @@ struct Pen {
 
 impl Pen {
     fn new() -> Self {
-        let black = Ink { look: Look::Solid(BLACK), value: Value::UNDEFINED };
+        let black = Ink {
+            look: Look::Solid(BLACK),
+            value: Value::UNDEFINED,
+        };
         Self {
             at: Transform::default(),
             clips: vec![],
             fill: black.clone(),
             stroke: black,
-            line: Stroke { miter_limit: 10.0, ..Stroke::default() },
+            line: Stroke {
+                miter_limit: 10.0,
+                ..Stroke::default()
+            },
             alpha: 1.0,
             op: "source-over",
             font: "10px sans-serif".into(),
@@ -103,7 +115,12 @@ impl Pen {
     }
 }
 
-const BLACK: Color = Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
+const BLACK: Color = Color {
+    r: 0.0,
+    g: 0.0,
+    b: 0.0,
+    a: 1.0,
+};
 
 pub struct Context {
     node: NodeId,
@@ -125,7 +142,11 @@ impl Context {
         let fits = u64::from(width) * u64::from(height) <= MAX_PIXELS;
         Self {
             node,
-            pixmap: if fits { Pixmap::new(width, height) } else { Pixmap::default() },
+            pixmap: if fits {
+                Pixmap::new(width, height)
+            } else {
+                Pixmap::default()
+            },
             waiting: DisplayList::default(),
             renderer: Renderer::new(),
             pen: Pen::new(),
@@ -155,7 +176,11 @@ impl Context {
 
     fn image(&mut self) -> Image {
         self.flush();
-        Image { width: self.pixmap.width, height: self.pixmap.height, pixels: plain(&self.pixmap.pixels) }
+        Image {
+            width: self.pixmap.width,
+            height: self.pixmap.height,
+            pixels: plain(&self.pixmap.pixels),
+        }
     }
 
     fn paint(&self, look: &Look) -> Option<Paint> {
@@ -171,35 +196,78 @@ impl Context {
                 let repeat = false;
                 match g.shape {
                     Shape::Linear(from, to) if from == to => return None,
-                    Shape::Linear(from, to) => Paint::Linear { from, to, stops, repeat },
+                    Shape::Linear(from, to) => Paint::Linear {
+                        from,
+                        to,
+                        stops,
+                        repeat,
+                    },
                     Shape::Radial(a, ra, b, rb) if a == b && ra == rb => return None,
-                    Shape::Radial(a, ra, b, rb) => {
-                        Paint::Radial { center: b, radius: (rb, rb), from: Some((a, ra)), stops, repeat }
-                    }
-                    Shape::Conic(center, a) => Paint::Conic { center, angle: a + PI / 2.0, stops, repeat },
+                    Shape::Radial(a, ra, b, rb) => Paint::Radial {
+                        center: b,
+                        radius: (rb, rb),
+                        from: Some((a, ra)),
+                        stops,
+                        repeat,
+                    },
+                    Shape::Conic(center, a) => Paint::Conic {
+                        center,
+                        angle: a + PI / 2.0,
+                        stops,
+                        repeat,
+                    },
                 }
             }
-            Look::Pattern { image, across, down, .. } => {
+            Look::Pattern {
+                image,
+                across,
+                down,
+                ..
+            } => {
                 let tile = Rect::new(0.0, 0.0, image.width as f32, image.height as f32);
-                let one = Paint::Image { rect: tile, image: image.clone(), sampling: self.sampling() };
+                let one = Paint::Image {
+                    rect: tile,
+                    image: image.clone(),
+                    sampling: self.sampling(),
+                };
                 match (across, down) {
                     (false, false) => one,
-                    _ => Paint::Tiled { tile, paint: Box::new(one) },
+                    _ => Paint::Tiled {
+                        tile,
+                        paint: Box::new(one),
+                    },
                 }
             }
         })
     }
 
     fn sampling(&self) -> Sampling {
-        if self.pen.smooth { Sampling::Smooth } else { Sampling::Nearest }
+        if self.pen.smooth {
+            Sampling::Smooth
+        } else {
+            Sampling::Nearest
+        }
     }
 
     /// Paints a shape, that is in the coordinates of the page, with the ink of the pen.
     fn shape(&mut self, path: Path, even_odd: bool, stroke: bool) {
-        let ink = if stroke { self.pen.stroke.look.clone() } else { self.pen.fill.look.clone() };
-        let Some(paint) = self.paint(&ink) else { return };
+        let ink = if stroke {
+            self.pen.stroke.look.clone()
+        } else {
+            self.pen.fill.look.clone()
+        };
+        let Some(paint) = self.paint(&ink) else {
+            return;
+        };
         let mut items = vec![];
-        if let Look::Pattern { image, across, down, transform, foreign } = &ink {
+        if let Look::Pattern {
+            image,
+            across,
+            down,
+            transform,
+            foreign,
+        } = &ink
+        {
             self.foreign |= foreign;
             // The shape stays where it is, and what fills it moves.
             let t = *transform.borrow();
@@ -209,11 +277,22 @@ impl Context {
             let (x, w) = if *across { (-FAR, 2.0 * FAR) } else { (0.0, w) };
             let (y, h) = if *down { (-FAR, 2.0 * FAR) } else { (0.0, h) };
             items.push(layer(1.0, t));
-            items.push(Item::PushClip { rect: Rect::new(x, y, w, h), corners: Corners::default() });
-            items.push(Item::Path { path: Arc::new(path.transformed(&back)), paint, even_odd });
+            items.push(Item::PushClip {
+                rect: Rect::new(x, y, w, h),
+                corners: Corners::default(),
+            });
+            items.push(Item::Path {
+                path: Arc::new(path.transformed(&back)),
+                paint,
+                even_odd,
+            });
             items.extend([Item::Pop, Item::Pop]);
         } else {
-            items.push(Item::Path { path: Arc::new(path), paint, even_odd });
+            items.push(Item::Path {
+                path: Arc::new(path),
+                paint,
+                even_odd,
+            });
         }
         self.put(items);
     }
@@ -229,12 +308,21 @@ impl Context {
         let blend = blend_of(pen.op);
         if pen.alpha < 1.0 || shadow || blend.is_some_and(|b| b != Blend::Normal) {
             let filters = if shadow {
-                vec![Filter::DropShadow { offset: pen.offset, blur: pen.blur / 2.0, color: pen.shadow }]
+                vec![Filter::DropShadow {
+                    offset: pen.offset,
+                    blur: pen.blur / 2.0,
+                    color: pen.shadow,
+                }]
             } else {
                 vec![]
             };
             let (transform, blend) = (Transform::default(), blend.unwrap_or_default());
-            out.push(Item::PushLayer { opacity: pen.alpha, transform, blend, filters });
+            out.push(Item::PushLayer {
+                opacity: pen.alpha,
+                transform,
+                blend,
+                filters,
+            });
         }
         out.push(layer(1.0, pen.at));
         let open = out.len();
@@ -244,7 +332,10 @@ impl Context {
         let clips: Vec<Item> = pen
             .clips
             .iter()
-            .map(|(p, e)| Item::PushClipPath { path: p.clone(), even_odd: *e })
+            .map(|(p, e)| Item::PushClipPath {
+                path: p.clone(),
+                even_odd: *e,
+            })
             .collect();
         if blend.is_some() {
             let n = clips.len();
@@ -266,15 +357,21 @@ impl Context {
         self.flush();
         let (w, h) = (self.pixmap.width, self.pixmap.height);
         let mut new = Pixmap::new(w, h);
-        self.renderer.draw(&DisplayList { items }, &mut new, 1.0, None);
+        self.renderer
+            .draw(&DisplayList { items }, &mut new, 1.0, None);
         let mask = (!clips.is_empty()).then(|| {
             let n = clips.len();
             let mut items = clips;
             let rect = Rect::new(0.0, 0.0, w as f32, h as f32);
-            items.push(Item::Fill { rect, corners: Corners::default(), paint: Paint::Solid(BLACK) });
+            items.push(Item::Fill {
+                rect,
+                corners: Corners::default(),
+                paint: Paint::Solid(BLACK),
+            });
             items.extend((0..n).map(|_| Item::Pop));
             let mut m = Pixmap::new(w, h);
-            self.renderer.draw(&DisplayList { items }, &mut m, 1.0, None);
+            self.renderer
+                .draw(&DisplayList { items }, &mut m, 1.0, None);
             m
         });
         for (i, (d, s)) in self.pixmap.pixels.iter_mut().zip(&new.pixels).enumerate() {
@@ -308,22 +405,38 @@ impl Context {
 
     /// The path of the context, in the coordinates of now.
     fn own_path(&self) -> Path {
-        self.pen.at.invert().map_or_else(Path::default, |b| self.path.transformed(&b))
+        self.pen
+            .at
+            .invert()
+            .map_or_else(Path::default, |b| self.path.transformed(&b))
     }
 
     fn grow(&mut self, add: Path) {
         if self.path.segments.len() + add.segments.len() < MAX_SEGMENTS {
-            self.path.segments.extend(add.transformed(&self.pen.at).segments);
+            self.path
+                .segments
+                .extend(add.transformed(&self.pen.at).segments);
         }
     }
 
     fn clear(&mut self, r: Rect) {
-        let mut pen = Pen { at: self.pen.at, clips: self.pen.clips.clone(), ..Pen::new() };
+        let mut pen = Pen {
+            at: self.pen.at,
+            clips: self.pen.clips.clone(),
+            ..Pen::new()
+        };
         let t = pen.at.0;
         let all = pen.at.apply_rect(r);
         let (w, h) = (self.pixmap.width as f32, self.pixmap.height as f32);
         // The most common by far: everything, before painting it again.
-        if t[1] == 0.0 && t[2] == 0.0 && pen.clips.is_empty() && all.x <= 0.0 && all.y <= 0.0 && all.right() >= w && all.bottom() >= h {
+        if t[1] == 0.0
+            && t[2] == 0.0
+            && pen.clips.is_empty()
+            && all.x <= 0.0
+            && all.y <= 0.0
+            && all.right() >= w
+            && all.bottom() >= h
+        {
             self.waiting.items.clear();
             self.pixmap.pixels.fill(0);
             self.changed = true;
@@ -337,7 +450,11 @@ impl Context {
 
     fn covers(&self, path: &Path, even_odd: bool, at: Point) -> bool {
         let to = Transform::translate(0.5 - at.x, 0.5 - at.y);
-        let item = Item::Path { path: Arc::new(path.transformed(&to)), paint: Paint::Solid(BLACK), even_odd };
+        let item = Item::Path {
+            path: Arc::new(path.transformed(&to)),
+            paint: Paint::Solid(BLACK),
+            even_odd,
+        };
         let mut p = Pixmap::new(1, 1);
         Renderer::new().draw(&DisplayList { items: vec![item] }, &mut p, 1.0, None);
         p.pixels.first().is_some_and(|p| p >> 24 > 127)
@@ -354,7 +471,12 @@ fn add(x: u32, a: u32, y: u32, b: u32) -> u32 {
 }
 
 fn layer(opacity: f32, transform: Transform) -> Item {
-    Item::PushLayer { opacity, transform, blend: Blend::Normal, filters: vec![] }
+    Item::PushLayer {
+        opacity,
+        transform,
+        blend: Blend::Normal,
+        filters: vec![],
+    }
 }
 
 /// `None`: it is not drawn over, but mixed pixel by pixel.
@@ -382,9 +504,32 @@ fn blend_of(op: &str) -> Option<Blend> {
 }
 
 const OPS: &[&str] = &[
-    "source-over", "source-in", "source-out", "source-atop", "destination-over", "destination-in", "destination-out",
-    "destination-atop", "lighter", "copy", "xor", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge",
-    "color-burn", "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity",
+    "source-over",
+    "source-in",
+    "source-out",
+    "source-atop",
+    "destination-over",
+    "destination-in",
+    "destination-out",
+    "destination-atop",
+    "lighter",
+    "copy",
+    "xor",
+    "multiply",
+    "screen",
+    "overlay",
+    "darken",
+    "lighten",
+    "color-dodge",
+    "color-burn",
+    "hard-light",
+    "soft-light",
+    "difference",
+    "exclusion",
+    "hue",
+    "saturation",
+    "color",
+    "luminosity",
 ];
 
 /// From the pixels of the drawing (`ARGB`, with the alpha multiplied in) to those of an image or a script.
@@ -411,7 +556,15 @@ fn premultiplied(p: &[u8]) -> u32 {
 fn png(i: &Image) -> Option<Vec<u8>> {
     let mut out = std::io::Cursor::new(vec![]);
     let kind = image::ImageFormat::Png;
-    image::write_buffer_with_format(&mut out, &i.pixels, i.width, i.height, image::ColorType::Rgba8, kind).ok()?;
+    image::write_buffer_with_format(
+        &mut out,
+        &i.pixels,
+        i.width,
+        i.height,
+        image::ColorType::Rgba8,
+        kind,
+    )
+    .ok()?;
     Some(out.into_inner())
 }
 
@@ -428,10 +581,21 @@ pub struct Words {
 
 impl Words {
     fn new(s: &State) -> Option<Self> {
-        let doc = lb_html::parse(b"<!doctype html><i></i>", Some("utf-8"), &lb_html::Options::default()).document;
+        let doc = lb_html::parse(
+            b"<!doctype html><i></i>",
+            Some("utf-8"),
+            &lb_html::Options::default(),
+        )
+        .document;
         let node = doc.subtree(doc.root()).find(|n| tag(&doc, *n) == "i")?;
         let engine = lb_css::Engine::new(crate::state::environment(&s.view, &s.fonts));
-        Some(Self { engine, doc, node, colors: HashMap::new(), fonts: HashMap::new() })
+        Some(Self {
+            engine,
+            doc,
+            node,
+            colors: HashMap::new(),
+            fonts: HashMap::new(),
+        })
     }
     fn style(&mut self, name: &str, value: &str) -> Option<&lb_css::ComputedStyle> {
         let mut d = lb_css::Declarations::parse("");
@@ -448,7 +612,12 @@ impl Words {
         }
         let c = self.style("color", text).map(|s| {
             let c = s.text_color();
-            Color { r: c.r, g: c.g, b: c.b, a: c.a }
+            Color {
+                r: c.r,
+                g: c.g,
+                b: c.b,
+                a: c.a,
+            }
         });
         if self.colors.len() > MAX_KNOWN {
             self.colors.clear();
@@ -460,7 +629,9 @@ impl Words {
         if let Some(c) = self.fonts.get(text) {
             return c.clone();
         }
-        let q = self.style("font", text).map(|s| crate::fonts::query(&s.font));
+        let q = self
+            .style("font", text)
+            .map(|s| crate::fonts::query(&s.font));
         if self.fonts.len() > MAX_KNOWN {
             self.fonts.clear();
         }
@@ -482,7 +653,13 @@ fn color_text(c: Color) -> String {
     if c.a >= 1.0 {
         format!("#{:02x}{:02x}{:02x}", b(c.r), b(c.g), b(c.b))
     } else {
-        format!("rgba({}, {}, {}, {})", b(c.r), b(c.g), b(c.b), (c.a * 1000.0).round() / 1000.0)
+        format!(
+            "rgba({}, {}, {}, {})",
+            b(c.r),
+            b(c.g),
+            b(c.b),
+            (c.a * 1000.0).round() / 1000.0
+        )
     }
 }
 
@@ -500,24 +677,45 @@ fn rectangle(r: Rect) -> Path {
 /// Where the next piece starts.
 fn last(p: &Path) -> Option<Point> {
     match p.segments.last()? {
-        Segment::Move(a) | Segment::Line(a) | Segment::Quad(_, a) | Segment::Cubic(_, _, a) => Some(*a),
-        Segment::Close => p.segments.iter().rev().find_map(|s| if let Segment::Move(a) = s { Some(*a) } else { None }),
+        Segment::Move(a) | Segment::Line(a) | Segment::Quad(_, a) | Segment::Cubic(_, _, a) => {
+            Some(*a)
+        }
+        Segment::Close => p.segments.iter().rev().find_map(|s| {
+            if let Segment::Move(a) = s {
+                Some(*a)
+            } else {
+                None
+            }
+        }),
     }
 }
 
 /// A piece of an ellipse, in curves of a quarter of a turn at most.
 fn arc(out: &mut Path, joined: bool, c: Point, r: (f32, f32), turn: f32, from: f32, sweep: f32) {
     let (sin, cos) = turn.sin_cos();
-    let at = |x: f32, y: f32| point(c.x + x * r.0 * cos - y * r.1 * sin, c.y + x * r.0 * sin + y * r.1 * cos);
+    let at = |x: f32, y: f32| {
+        point(
+            c.x + x * r.0 * cos - y * r.1 * sin,
+            c.y + x * r.0 * sin + y * r.1 * cos,
+        )
+    };
     let start = at(from.cos(), from.sin());
-    out.segments.push(if joined { Segment::Line(start) } else { Segment::Move(start) });
+    out.segments.push(if joined {
+        Segment::Line(start)
+    } else {
+        Segment::Move(start)
+    });
     let n = (sweep.abs() / (PI / 2.0) - 0.001).ceil().clamp(1.0, 4.0);
     let step = sweep / n;
     let k = 4.0 / 3.0 * (step / 4.0).tan();
     for i in 0..n as usize {
         let (a, b) = (from + step * i as f32, from + step * (i + 1) as f32);
         let ((sa, ca), (sb, cb)) = (a.sin_cos(), b.sin_cos());
-        out.cubic_to(at(ca - k * sa, sa + k * ca), at(cb + k * sb, sb - k * cb), at(cb, sb));
+        out.cubic_to(
+            at(ca - k * sa, sa + k * ca),
+            at(cb + k * sb, sb - k * cb),
+            at(cb, sb),
+        );
     }
 }
 
@@ -547,13 +745,24 @@ fn corner(out: &mut Path, now: Point, a: Point, b: Point, r: f32) {
     }
     let half = (u.0 * v.0 + u.1 * v.1).clamp(-1.0, 1.0).acos() / 2.0;
     let d = r / half.tan();
-    let (p, q) = (point(a.x + u.0 * d, a.y + u.1 * d), point(a.x + v.0 * d, a.y + v.1 * d));
+    let (p, q) = (
+        point(a.x + u.0 * d, a.y + u.1 * d),
+        point(a.x + v.0 * d, a.y + v.1 * d),
+    );
     let m = (u.0 + v.0, u.1 + v.1);
     let l = m.0.hypot(m.1);
     let far = r / half.sin();
     let c = point(a.x + m.0 / l * far, a.y + m.1 / l * far);
     let (from, to) = ((p.y - c.y).atan2(p.x - c.x), (q.y - c.y).atan2(q.x - c.x));
-    arc(out, true, c, (r, r), 0.0, from, sweep(from, to, cross > 0.0));
+    arc(
+        out,
+        true,
+        c,
+        (r, r),
+        0.0,
+        from,
+        sweep(from, to, cross > 0.0),
+    );
 }
 
 /// `None` if some is not a finite number: then nothing is done.
@@ -589,7 +798,11 @@ fn piece(c: &mut Call, what: &str, now: Option<Point>) -> JsResult<Path> {
         }
         "lineTo" => {
             if let Some([x, y]) = numbers(c, 0)? {
-                if now.is_some() { p.line_to(x, y) } else { p.move_to(x, y) }
+                if now.is_some() {
+                    p.line_to(x, y)
+                } else {
+                    p.move_to(x, y)
+                }
             }
         }
         "quadraticCurveTo" => {
@@ -606,7 +819,12 @@ fn piece(c: &mut Call, what: &str, now: Option<Point>) -> JsResult<Path> {
         }
         "rect" => {
             if let Some([x, y, w, h]) = numbers(c, 0)? {
-                p = rectangle(Rect { x, y, width: w, height: h });
+                p = rectangle(Rect {
+                    x,
+                    y,
+                    width: w,
+                    height: h,
+                });
                 p.move_to(x, y);
             }
         }
@@ -614,7 +832,12 @@ fn piece(c: &mut Call, what: &str, now: Option<Point>) -> JsResult<Path> {
             if let Some([x, y, w, h]) = numbers(c, 0)? {
                 let radii = radii(c)?;
                 // With negative sizes it goes the other way: the corners change places.
-                let r = Rect { x: x.min(x + w), y: y.min(y + h), width: w.abs(), height: h.abs() };
+                let r = Rect {
+                    x: x.min(x + w),
+                    y: y.min(y + h),
+                    width: w.abs(),
+                    height: h.abs(),
+                };
                 p = Path::rounded(r, radii);
                 p.move_to(x, y);
             }
@@ -624,7 +847,15 @@ fn piece(c: &mut Call, what: &str, now: Option<Point>) -> JsResult<Path> {
                 if r < 0.0 {
                     return c.fail("IndexSizeError", "The radius provided is negative.");
                 }
-                arc(&mut p, now.is_some(), point(x, y), (r, r), 0.0, from, sweep(from, to, c.yes(5)));
+                arc(
+                    &mut p,
+                    now.is_some(),
+                    point(x, y),
+                    (r, r),
+                    0.0,
+                    from,
+                    sweep(from, to, c.yes(5)),
+                );
             }
         }
         "ellipse" => {
@@ -632,7 +863,15 @@ fn piece(c: &mut Call, what: &str, now: Option<Point>) -> JsResult<Path> {
                 if a < 0.0 || b < 0.0 {
                     return c.fail("IndexSizeError", "The radius provided is negative.");
                 }
-                arc(&mut p, now.is_some(), point(x, y), (a, b), turn, from, sweep(from, to, c.yes(7)));
+                arc(
+                    &mut p,
+                    now.is_some(),
+                    point(x, y),
+                    (a, b),
+                    turn,
+                    from,
+                    sweep(from, to, c.yes(7)),
+                );
             }
         }
         _ => {
@@ -641,7 +880,13 @@ fn piece(c: &mut Call, what: &str, now: Option<Point>) -> JsResult<Path> {
                     return c.fail("IndexSizeError", "The radius provided is negative.");
                 }
                 begin(&mut p, a, b);
-                corner(&mut p, now.unwrap_or(point(a, b)), point(a, b), point(x, y), r);
+                corner(
+                    &mut p,
+                    now.unwrap_or(point(a, b)),
+                    point(a, b),
+                    point(x, y),
+                    r,
+                );
             }
         }
     }
@@ -653,7 +898,9 @@ fn radii(c: &mut Call) -> JsResult<Corners> {
     let list = match v.as_object() {
         Some(o) if !c.cx.get_str(o, "length")?.is_undefined() => {
             let n = option(c.cx, v, "length")?.as_number().unwrap_or(0.0) as usize;
-            (0..n.min(4)).map(|i| option(c.cx, v, &i.to_string())).collect::<JsResult<Vec<_>>>()?
+            (0..n.min(4))
+                .map(|i| option(c.cx, v, &i.to_string()))
+                .collect::<JsResult<Vec<_>>>()?
         }
         _ => vec![v],
     };
@@ -696,7 +943,11 @@ struct Writing {
 }
 
 fn write(c: &mut Call) -> JsResult<Writing> {
-    let text: String = c.str(0)?.chars().map(|x| if x.is_ascii_whitespace() { ' ' } else { x }).collect();
+    let text: String = c
+        .str(0)?
+        .chars()
+        .map(|x| if x.is_ascii_whitespace() { ' ' } else { x })
+        .collect();
     let pen = c.context()?.borrow().pen.clone();
     let font = c.s().fonts.select(&pen.query);
     let rtl = pen.direction == "rtl";
@@ -704,7 +955,10 @@ fn write(c: &mut Call) -> JsResult<Writing> {
     let (mut x, mut runs) = (0.0, vec![]);
     for run in &shaped.runs {
         let glyphs = run.glyphs.iter().map(|g| {
-            let glyph = Glyph { id: g.id, at: point(x + g.offset.0, g.offset.1) };
+            let glyph = Glyph {
+                id: g.id,
+                at: point(x + g.offset.0, g.offset.1),
+            };
             x += g.advance;
             glyph
         });
@@ -726,7 +980,14 @@ fn write(c: &mut Call) -> JsResult<Writing> {
         "bottom" | "ideographic" => -m.descent,
         _ => 0.0,
     };
-    Ok(Writing { runs, width: x, edges: [0.0; 4], metrics: *m, start, base })
+    Ok(Writing {
+        runs,
+        width: x,
+        edges: [0.0; 4],
+        metrics: *m,
+        start,
+        base,
+    })
 }
 
 impl Writing {
@@ -735,7 +996,10 @@ impl Writing {
         for (face, glyphs) in &self.runs {
             for g in glyphs {
                 if let Some(p) = lb_gfx::glyph_outline(face, size, g.id) {
-                    all.segments.extend(p.transformed(&Transform::translate(g.at.x, g.at.y)).segments);
+                    all.segments.extend(
+                        p.transformed(&Transform::translate(g.at.x, g.at.y))
+                            .segments,
+                    );
                 }
             }
         }
@@ -744,23 +1008,42 @@ impl Writing {
 }
 
 fn draw_text(c: &mut Call, stroke: bool) -> JsResult<()> {
-    let Some([x, y]) = numbers(c, 1)? else { return Ok(()) };
-    let most = if c.arg(3).is_undefined() { f64::INFINITY } else { c.num(3)? };
+    let Some([x, y]) = numbers(c, 1)? else {
+        return Ok(());
+    };
+    let most = if c.arg(3).is_undefined() {
+        f64::INFINITY
+    } else {
+        c.num(3)?
+    };
     if most.is_nan() || most <= 0.0 {
         return Ok(());
     }
     let t = write(c)?;
-    let squeeze = if f64::from(t.width) > most { most as f32 / t.width } else { 1.0 };
+    let squeeze = if f64::from(t.width) > most {
+        most as f32 / t.width
+    } else {
+        1.0
+    };
     let place = Transform([squeeze, 0.0, 0.0, 1.0, x + t.start * squeeze, y + t.base]);
     let cx = c.context()?;
     let mut k = cx.borrow_mut();
     let size = k.pen.query.size;
     // What is not a plain color has its place in the page, not in the letters.
-    let solid = if let Look::Solid(col) = k.pen.fill.look { Some(col) } else { None };
+    let solid = if let Look::Solid(col) = k.pen.fill.look {
+        Some(col)
+    } else {
+        None
+    };
     match solid.filter(|_| !stroke) {
         Some(col) => {
             let mut items = vec![layer(1.0, place)];
-            items.extend(t.runs.into_iter().map(|(face, glyphs)| Item::Glyphs { face, size, paint: Paint::Solid(col), glyphs }));
+            items.extend(t.runs.into_iter().map(|(face, glyphs)| Item::Glyphs {
+                face,
+                size,
+                paint: Paint::Solid(col),
+                glyphs,
+            }));
             items.push(Item::Pop);
             k.put(items);
         }
@@ -779,16 +1062,28 @@ fn measure(c: &mut Call) -> JsResult<Object> {
     let p = t.outline(size);
     if !p.segments.is_empty() {
         let b = p.bounds();
-        t.edges = [-(b.x + t.start), -(b.y + t.base), b.right() + t.start, b.bottom() + t.base];
+        t.edges = [
+            -(b.x + t.start),
+            -(b.y + t.base),
+            b.right() + t.start,
+            b.bottom() + t.base,
+        ];
     }
     let o = c.make("TextMetrics", Data::Plain)?;
     let (m, e) = (&t.metrics, t.edges);
     let all = [
-        ("width", t.width), ("actualBoundingBoxLeft", e[0]), ("actualBoundingBoxAscent", e[1]),
-        ("actualBoundingBoxRight", e[2]), ("actualBoundingBoxDescent", e[3]),
-        ("fontBoundingBoxAscent", m.ascent - t.base), ("fontBoundingBoxDescent", m.descent + t.base),
-        ("emHeightAscent", m.ascent - t.base), ("emHeightDescent", m.descent + t.base),
-        ("alphabeticBaseline", -t.base), ("hangingBaseline", m.ascent * 0.8 - t.base), ("ideographicBaseline", -m.descent - t.base),
+        ("width", t.width),
+        ("actualBoundingBoxLeft", e[0]),
+        ("actualBoundingBoxAscent", e[1]),
+        ("actualBoundingBoxRight", e[2]),
+        ("actualBoundingBoxDescent", e[3]),
+        ("fontBoundingBoxAscent", m.ascent - t.base),
+        ("fontBoundingBoxDescent", m.descent + t.base),
+        ("emHeightAscent", m.ascent - t.base),
+        ("emHeightDescent", m.descent + t.base),
+        ("alphabeticBaseline", -t.base),
+        ("hangingBaseline", m.ascent * 0.8 - t.base),
+        ("ideographicBaseline", -m.descent - t.base),
     ];
     for (n, v) in all {
         put_field(c, o, n, Value::number(f64::from(v)));
@@ -805,23 +1100,36 @@ fn put_field(c: &mut Call, o: Object, name: &'static str, v: Value) {
 // --- Images.
 
 /// An image, or another canvas, as it is now. And whether it is of another site.
-fn source(c: &mut Call, i: usize) -> JsResult<Option<(Arc<Image>, (f32, f32), bool)>> {
+type Source = (Arc<Image>, (f32, f32), bool);
+
+fn source(c: &mut Call, i: usize) -> JsResult<Option<Source>> {
     let v = c.arg(i);
     let Some(n) = node_of(c.cx, v) else {
-        return Err(c.cx.type_error("The provided value is not of type 'CanvasImageSource'"));
+        return Err(c
+            .cx
+            .type_error("The provided value is not of type 'CanvasImageSource'"));
     };
     let name = tag(&c.s().doc, n).to_string();
     if name == "canvas" {
         let known = c.w.web.canvases.borrow().get(&n).cloned();
         let Some(k) = known else {
             let (w, h) = measures(&c.s(), n);
-            return Ok((w > 0 && h > 0).then(|| (Arc::new(blank(w.min(4096), h.min(4096))), (w as f32, h as f32), false)));
+            return Ok((w > 0 && h > 0).then(|| {
+                (
+                    Arc::new(blank(w.min(4096), h.min(4096))),
+                    (w as f32, h as f32),
+                    false,
+                )
+            }));
         };
         let mut k = k.borrow_mut();
         let i = k.image();
         if i.width == 0 || i.height == 0 {
             drop(k);
-            return c.fail("InvalidStateError", "The image argument is a canvas element with a width or height of 0.");
+            return c.fail(
+                "InvalidStateError",
+                "The image argument is a canvas element with a width or height of 0.",
+            );
         }
         let size = (i.width as f32, i.height as f32);
         return Ok(Some((Arc::new(i), size, k.foreign)));
@@ -830,45 +1138,115 @@ fn source(c: &mut Call, i: usize) -> JsResult<Option<(Arc<Image>, (f32, f32), bo
         return Ok(None);
     }
     let s = c.s();
-    let foreign = s.shown.of_node.get(&n).is_some_and(|k| s.shown.foreign.contains(&k.0));
-    let Some(p) = lb_layout::Resources::picture(&s.shown, n) else { return Ok(None) };
-    let Picture { content, width, height, .. } = p;
+    let foreign = s
+        .shown
+        .of_node
+        .get(&n)
+        .is_some_and(|k| s.shown.foreign.contains(&k.0));
+    let Some(p) = lb_layout::Resources::picture(&s.shown, n) else {
+        return Ok(None);
+    };
+    let Picture {
+        content,
+        width,
+        height,
+        ..
+    } = p;
     Ok(match content {
         Content::Pixels(i) => {
-            let size = (width.unwrap_or(i.width as f32), height.unwrap_or(i.height as f32));
+            let size = (
+                width.unwrap_or(i.width as f32),
+                height.unwrap_or(i.height as f32),
+            );
             Some((i, size, foreign))
         }
         Content::Drawing(list, size) => {
             // At twice its size, so that it can grow a little.
-            let (w, h) = ((size.width * 2.0).clamp(1.0, 4096.0), (size.height * 2.0).clamp(1.0, 4096.0));
+            let (w, h) = (
+                (size.width * 2.0).clamp(1.0, 4096.0),
+                (size.height * 2.0).clamp(1.0, 4096.0),
+            );
             let mut p = Pixmap::new(w as u32, h as u32);
-            let mut items = vec![layer(1.0, Transform::scale(w / size.width.max(0.01), h / size.height.max(0.01)))];
+            let mut items = vec![layer(
+                1.0,
+                Transform::scale(w / size.width.max(0.01), h / size.height.max(0.01)),
+            )];
             items.extend(list.items.iter().cloned());
             items.push(Item::Pop);
             Renderer::new().draw(&DisplayList { items }, &mut p, 1.0, None);
-            let i = Image { width: p.width, height: p.height, pixels: plain(&p.pixels) };
+            let i = Image {
+                width: p.width,
+                height: p.height,
+                pixels: plain(&p.pixels),
+            };
             Some((Arc::new(i), (size.width, size.height), foreign))
         }
     })
 }
 
 fn blank(width: u32, height: u32) -> Image {
-    Image { width, height, pixels: vec![0; width as usize * height as usize * 4] }
+    Image {
+        width,
+        height,
+        pixels: vec![0; width as usize * height as usize * 4],
+    }
 }
 
 fn draw_image(c: &mut Call) -> JsResult<()> {
     let count = c.a.len();
-    let Some((image, size, foreign)) = source(c, 0)? else { return Ok(()) };
-    let all = |(w, h): (f32, f32)| Rect { x: 0.0, y: 0.0, width: w, height: h };
+    let Some((image, size, foreign)) = source(c, 0)? else {
+        return Ok(());
+    };
+    let all = |(w, h): (f32, f32)| Rect {
+        x: 0.0,
+        y: 0.0,
+        width: w,
+        height: h,
+    };
     let (from, to) = if count >= 9 {
-        let Some([a, b, d, e, x, y, w, h]) = numbers(c, 1)? else { return Ok(()) };
-        (Rect { x: a, y: b, width: d, height: e }, Rect { x, y, width: w, height: h })
+        let Some([a, b, d, e, x, y, w, h]) = numbers(c, 1)? else {
+            return Ok(());
+        };
+        (
+            Rect {
+                x: a,
+                y: b,
+                width: d,
+                height: e,
+            },
+            Rect {
+                x,
+                y,
+                width: w,
+                height: h,
+            },
+        )
     } else if count >= 5 {
-        let Some([x, y, w, h]) = numbers(c, 1)? else { return Ok(()) };
-        (all(size), Rect { x, y, width: w, height: h })
+        let Some([x, y, w, h]) = numbers(c, 1)? else {
+            return Ok(());
+        };
+        (
+            all(size),
+            Rect {
+                x,
+                y,
+                width: w,
+                height: h,
+            },
+        )
     } else if count >= 3 {
-        let Some([x, y]) = numbers(c, 1)? else { return Ok(()) };
-        (all(size), Rect { x, y, width: size.0, height: size.1 })
+        let Some([x, y]) = numbers(c, 1)? else {
+            return Ok(());
+        };
+        (
+            all(size),
+            Rect {
+                x,
+                y,
+                width: size.0,
+                height: size.1,
+            },
+        )
     } else {
         return Err(c.cx.type_error("3 arguments required"));
     };
@@ -885,14 +1263,24 @@ fn draw_image(c: &mut Call) -> JsResult<()> {
         return Ok(());
     }
     let (kx, ky) = (to.width / from.width, to.height / from.height);
-    let rect = Rect::new(to.x + (cut.x - from.x) * kx, to.y + (cut.y - from.y) * ky, cut.width * kx, cut.height * ky);
+    let rect = Rect::new(
+        to.x + (cut.x - from.x) * kx,
+        to.y + (cut.y - from.y) * ky,
+        cut.width * kx,
+        cut.height * ky,
+    );
     let (dx, dy) = (image.width as f32 / size.0, image.height as f32 / size.1);
     let source = Rect::new(cut.x * dx, cut.y * dy, cut.width * dx, cut.height * dy);
     let k = c.context()?;
     let mut k = k.borrow_mut();
     k.foreign |= foreign;
     let sampling = k.sampling();
-    k.put(vec![Item::Image { rect, source, image, sampling }]);
+    k.put(vec![Item::Image {
+        rect,
+        source,
+        image,
+        sampling,
+    }]);
     Ok(())
 }
 
@@ -924,10 +1312,16 @@ fn read(c: &mut Call) -> JsResult<Object> {
     let (x, y) = (c.int(0)?, c.int(1)?);
     let ((w, left), (h, up)) = (side(c, 2)?, side(c, 3)?);
     let bytes = room(c, w, h)?;
-    let (x, y) = (if left { x.saturating_sub(w) } else { x }, if up { y.saturating_sub(h) } else { y });
+    let (x, y) = (
+        if left { x.saturating_sub(w) } else { x },
+        if up { y.saturating_sub(h) } else { y },
+    );
     let k = c.context()?;
     if k.borrow().foreign {
-        return c.fail("SecurityError", "The canvas has been tainted by cross-origin data.");
+        return c.fail(
+            "SecurityError",
+            "The canvas has been tainted by cross-origin data.",
+        );
     }
     let mut out = Vec::with_capacity(bytes);
     {
@@ -939,7 +1333,11 @@ fn read(c: &mut Call) -> JsResult<Object> {
             for i in 0..w {
                 let col = x.saturating_add(i);
                 let inside = (0..pw).contains(&col) && (0..ph).contains(&row);
-                let p = if inside { k.pixmap.pixels[(row * pw + col) as usize] } else { 0 };
+                let p = if inside {
+                    k.pixmap.pixels[(row * pw + col) as usize]
+                } else {
+                    0
+                };
                 out.extend(plain(&[p]));
             }
         }
@@ -1051,7 +1449,11 @@ fn to_png(c: &mut Call) -> JsResult<Option<Vec<u8>>> {
         }
         None => {
             let (w, h) = measures(&c.s(), n);
-            if u64::from(w) * u64::from(h) > MAX_PIXELS { blank(0, 0) } else { blank(w, h) }
+            if u64::from(w) * u64::from(h) > MAX_PIXELS {
+                blank(0, 0)
+            } else {
+                blank(w, h)
+            }
         }
     };
     Ok(if i.pixels.is_empty() { None } else { png(&i) })
@@ -1093,14 +1495,22 @@ impl Call<'_> {
         Ok(f(&mut k.pen))
     }
     /// A number that has to be finite and pass `good`; if not, nothing changes.
-    fn set_number(&mut self, good: impl Fn(f64) -> bool, f: impl FnOnce(&mut Pen, f32)) -> JsResult<()> {
+    fn set_number(
+        &mut self,
+        good: impl Fn(f64) -> bool,
+        f: impl FnOnce(&mut Pen, f32),
+    ) -> JsResult<()> {
         let v = self.num(0)?;
         if v.is_finite() && good(v) {
             self.pen(|p| f(p, v as f32))?;
         }
         Ok(())
     }
-    fn set_word(&mut self, all: &[&'static str], f: impl FnOnce(&mut Pen, &'static str)) -> JsResult<()> {
+    fn set_word(
+        &mut self,
+        all: &[&'static str],
+        f: impl FnOnce(&mut Pen, &'static str),
+    ) -> JsResult<()> {
         let t = self.str(0)?;
         if let Some(w) = all.iter().find(|a| **a == t) {
             self.pen(|p| f(p, w))?;
@@ -1125,7 +1535,10 @@ impl Call<'_> {
             None => {
                 let t = self.str(0)?;
                 let c = words(&self.w, |w| w.color(&t));
-                c.map(|c| Ink { look: Look::Solid(c), value: Value::UNDEFINED })
+                c.map(|c| Ink {
+                    look: Look::Solid(c),
+                    value: Value::UNDEFINED,
+                })
             }
         };
         if let Some(i) = new {
@@ -1140,8 +1553,14 @@ impl Call<'_> {
         let Some(shape) = shape else {
             return Err(self.cx.type_error("The provided value is non-finite."));
         };
-        let g = Gradient { shape, stops: vec![] };
-        self.make("CanvasGradient", Data::Ink(Look::Gradient(Rc::new(RefCell::new(g)))))
+        let g = Gradient {
+            shape,
+            stops: vec![],
+        };
+        self.make(
+            "CanvasGradient",
+            Data::Ink(Look::Gradient(Rc::new(RefCell::new(g)))),
+        )
     }
     /// Six numbers, or an object with `a` to `f`.
     fn matrix(&mut self) -> JsResult<Option<Transform>> {

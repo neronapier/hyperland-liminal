@@ -228,6 +228,7 @@ fn around(
 }
 
 /// What the grid with that plan lends to one of its items in one axis.
+#[allow(clippy::too_many_arguments)]
 fn lend(
     e: &Flow,
     parent: &ComputedStyle,

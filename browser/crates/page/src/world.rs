@@ -65,7 +65,10 @@ impl World {
             Some((engine, realm)) => {
                 engine.set_time_limit(Some(web::TIME_LIMIT));
                 engine.enter(*realm, |cx| {
-                    let r = f(&mut Run { w: w.clone(), cx: Some(cx) });
+                    let r = f(&mut Run {
+                        w: w.clone(),
+                        cx: Some(cx),
+                    });
                     web::event::settle(cx, &w);
                     web::tell_rejected(cx, &w);
                     r

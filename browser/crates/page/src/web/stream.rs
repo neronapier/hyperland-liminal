@@ -5,11 +5,17 @@ use std::sync::Arc;
 
 /// The body, that has arrived whole, in one piece.
 pub fn of_body(c: &mut Call, bytes: Arc<Vec<u8>>) -> JsResult<Object> {
-    if let Some(Data::Net(super::net::Net::Body { used, .. })) = c.cx.host_mut::<Obj>(c.me).map(|o| &mut o.data) {
+    if let Some(Data::Net(super::net::Net::Body { used, .. })) =
+        c.cx.host_mut::<Obj>(c.me).map(|o| &mut o.data)
+    {
         *used = true;
     }
     let s = c.make("ReadableStream", Data::Plain)?;
-    let queue = if bytes.is_empty() { vec![] } else { vec![c.cx.new_typed_array(ElemType::U8, bytes.to_vec()).into()] };
+    let queue = if bytes.is_empty() {
+        vec![]
+    } else {
+        vec![c.cx.new_typed_array(ElemType::U8, bytes.to_vec()).into()]
+    };
     start(c.cx, s, queue, true);
     Ok(s)
 }
@@ -17,12 +23,19 @@ pub fn of_body(c: &mut Call, bytes: Arc<Vec<u8>>) -> JsResult<Object> {
 fn start(cx: &mut Cx, s: Object, queue: Vec<Value>, closed: bool) {
     let (q, w) = (cx.new_array(queue), cx.new_array(vec![]));
     if let Some(d) = cx.host_mut::<Obj>(s) {
-        d.fields = vec![("queue", q.into()), ("waiting", w.into()), ("closed", Value::bool(closed)), ("locked", Value::FALSE)];
+        d.fields = vec![
+            ("queue", q.into()),
+            ("waiting", w.into()),
+            ("closed", Value::bool(closed)),
+            ("locked", Value::FALSE),
+        ];
     }
 }
 
 fn field(cx: &Cx, o: Object, name: &str) -> Value {
-    cx.host::<Obj>(o).and_then(|o| o.field(name)).unwrap_or_default()
+    cx.host::<Obj>(o)
+        .and_then(|o| o.field(name))
+        .unwrap_or_default()
 }
 
 fn result(cx: &mut Cx, v: Value, done: bool) -> JsResult {
@@ -33,7 +46,9 @@ fn result(cx: &mut Cx, v: Value, done: bool) -> JsResult {
 }
 
 fn shift(cx: &mut Cx, list: Value) -> JsResult<Option<Value>> {
-    let Some(l) = list.as_object() else { return Ok(None) };
+    let Some(l) = list.as_object() else {
+        return Ok(None);
+    };
     if cx.get_str(l, "length")?.as_number() == Some(0.0) {
         return Ok(None);
     }
@@ -41,7 +56,9 @@ fn shift(cx: &mut Cx, list: Value) -> JsResult<Option<Value>> {
     cx.call(f, list, &[]).map(Some)
 }
 fn push(cx: &mut Cx, list: Value, v: Value) -> JsResult<()> {
-    let Some(l) = list.as_object() else { return Ok(()) };
+    let Some(l) = list.as_object() else {
+        return Ok(());
+    };
     let f = cx.get_str(l, "push")?;
     cx.call(f, list, &[v]).map(|_| ())
 }
@@ -56,7 +73,9 @@ fn settle(cx: &mut Cx, s: Object) -> JsResult<()> {
         if empty && !closed && error.is_undefined() {
             return Ok(());
         }
-        let Some(p) = shift(cx, waiting)?.and_then(Value::as_object) else { return Ok(()) };
+        let Some(p) = shift(cx, waiting)?.and_then(Value::as_object) else {
+            return Ok(());
+        };
         if !error.is_undefined() {
             cx.reject_promise(p, error);
             continue;

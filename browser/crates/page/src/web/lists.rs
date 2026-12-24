@@ -40,15 +40,28 @@ pub struct List {
 
 impl List {
     pub fn new(kind: Kind) -> Self {
-        Self { kind, known: RefCell::default() }
+        Self {
+            kind,
+            known: RefCell::default(),
+        }
     }
 
     pub fn nodes(&self) -> Vec<NodeId> {
         match &self.kind {
             Kind::Fixed(all) => all.to_vec(),
-            Kind::Children(n) | Kind::Elements(n) | Kind::Tag(n, _) | Kind::Class(n, _) | Kind::Name(n, _)
-            | Kind::Of(n, ..) | Kind::Controls(n) | Kind::Options(n) | Kind::Selected(n) | Kind::Rows(n)
-            | Kind::Attributes(n) | Kind::Tokens(n, _) | Kind::Dataset(n) => vec![*n],
+            Kind::Children(n)
+            | Kind::Elements(n)
+            | Kind::Tag(n, _)
+            | Kind::Class(n, _)
+            | Kind::Name(n, _)
+            | Kind::Of(n, ..)
+            | Kind::Controls(n)
+            | Kind::Options(n)
+            | Kind::Selected(n)
+            | Kind::Rows(n)
+            | Kind::Attributes(n)
+            | Kind::Tokens(n, _)
+            | Kind::Dataset(n) => vec![*n],
         }
     }
 
@@ -59,7 +72,12 @@ impl List {
         let v = s.doc.version();
         // What is chosen can change without the document doing so.
         let fresh = matches!(self.kind, Kind::Selected(_));
-        if let Some((k, all)) = self.known.borrow().as_ref().filter(|(k, _)| *k == v && !fresh) {
+        if let Some((k, all)) = self
+            .known
+            .borrow()
+            .as_ref()
+            .filter(|(k, _)| *k == v && !fresh)
+        {
             debug_assert_eq!(*k, v);
             return all.clone();
         }
@@ -74,24 +92,37 @@ impl List {
                     .filter(|x| {
                         t == "*"
                             || d.element(*x).is_some_and(|e| {
-                                if e.namespace == Namespace::Html { e.name == lower } else { e.name == *t }
+                                if e.namespace == Namespace::Html {
+                                    e.name == lower
+                                } else {
+                                    e.name == *t
+                                }
                             })
                     })
                     .collect()
             }
             Kind::Class(_, names) if names.is_empty() => Rc::new([]),
             Kind::Class(n, names) => below(*n)
-                .filter(|x| d.element(*x).is_some_and(|e| names.iter().all(|c| e.classes().any(|k| k == c))))
+                .filter(|x| {
+                    d.element(*x)
+                        .is_some_and(|e| names.iter().all(|c| e.classes().any(|k| k == c)))
+                })
                 .collect(),
-            Kind::Name(n, name) => below(*n).filter(|x| attribute(d, *x, "name") == Some(name)).collect(),
+            Kind::Name(n, name) => below(*n)
+                .filter(|x| attribute(d, *x, "name") == Some(name))
+                .collect(),
             Kind::Of(n, tags, need) => below(*n)
-                .filter(|x| tags.contains(&tag(d, *x)) && (need.is_empty() || has_attribute(d, *x, need)))
+                .filter(|x| {
+                    tags.contains(&tag(d, *x)) && (need.is_empty() || has_attribute(d, *x, need))
+                })
                 .collect(),
             Kind::Controls(n) => s.controls(*n).into(),
             Kind::Options(n) => forms::options(d, *n).into(),
             Kind::Selected(n) => s.selected(*n).into(),
             Kind::Rows(n) => below(*n).filter(|x| tag(d, *x) == "tr").collect(),
-            Kind::Fixed(_) | Kind::Attributes(_) | Kind::Tokens(..) | Kind::Dataset(_) => Rc::new([]),
+            Kind::Fixed(_) | Kind::Attributes(_) | Kind::Tokens(..) | Kind::Dataset(_) => {
+                Rc::new([])
+            }
         };
         *self.known.borrow_mut() = Some((v, all.clone()));
         all
@@ -100,7 +131,10 @@ impl List {
 
 fn words(s: &State, n: NodeId, name: &str) -> Vec<String> {
     let mut out: Vec<String> = vec![];
-    for w in attribute(&s.doc, n, name).unwrap_or_default().split_ascii_whitespace() {
+    for w in attribute(&s.doc, n, name)
+        .unwrap_or_default()
+        .split_ascii_whitespace()
+    {
         if !out.iter().any(|o| o == w) {
             out.push(w.into());
         }
@@ -108,9 +142,19 @@ fn words(s: &State, n: NodeId, name: &str) -> Vec<String> {
     out
 }
 
-pub fn attribute_object(cx: &mut Cx, w: &Rc<World>, n: NodeId, name: &str, value: &str) -> JsResult<Object> {
+pub fn attribute_object(
+    cx: &mut Cx,
+    w: &Rc<World>,
+    n: NodeId,
+    name: &str,
+    value: &str,
+) -> JsResult<Object> {
     let o = make(cx, w, "Attr", Data::Plain)?;
-    let fields = [("name", name.js(cx, w)?), ("value", value.js(cx, w)?), ("ownerElement", n.js(cx, w)?)];
+    let fields = [
+        ("name", name.js(cx, w)?),
+        ("value", value.js(cx, w)?),
+        ("ownerElement", n.js(cx, w)?),
+    ];
     if let Some(d) = cx.host_mut::<Obj>(o) {
         d.fields = fields.into();
     }
@@ -179,16 +223,25 @@ fn find(cx: &mut Cx, o: Object, k: PropKey) -> Option<Found> {
     };
     let shadowed = name.is_some() && cx.has_ordinary(o, k, true);
     let obj = cx.host::<Obj>(o)?;
-    let Data::List(l) = &obj.data else { return None };
+    let Data::List(l) = &obj.data else {
+        return None;
+    };
     let s = obj.w.state.borrow();
     match (&l.kind, k, name) {
         (Kind::Dataset(n), k, name) => {
-            let name = name.unwrap_or_else(|| if let PropKey::Index(i) = k { i.to_string() } else { String::new() });
+            let name = name.unwrap_or_else(|| {
+                if let PropKey::Index(i) = k {
+                    i.to_string()
+                } else {
+                    String::new()
+                }
+            });
             attribute(&s.doc, *n, &dashed(&name)).map(|v| Found::Text(v.into(), true))
         }
-        (Kind::Tokens(n, a), PropKey::Index(i), _) => {
-            words(&s, *n, a).into_iter().nth(i as usize).map(|t| Found::Text(t, false))
-        }
+        (Kind::Tokens(n, a), PropKey::Index(i), _) => words(&s, *n, a)
+            .into_iter()
+            .nth(i as usize)
+            .map(|t| Found::Text(t, false)),
         (Kind::Attributes(n), PropKey::Index(i), _) => {
             let a = s.doc.element(*n)?.attributes.get(i as usize)?;
             Some(Found::Attribute(*n, a.name.clone(), a.value.clone()))
@@ -202,7 +255,11 @@ fn find(cx: &mut Cx, o: Object, k: PropKey) -> Option<Found> {
         (_, _, Some(name)) if !shadowed && !name.is_empty() => l
             .items(&s)
             .iter()
-            .find(|n| ["id", "name"].iter().any(|a| attribute(&s.doc, **n, a) == Some(&name)))
+            .find(|n| {
+                ["id", "name"]
+                    .iter()
+                    .any(|a| attribute(&s.doc, **n, a) == Some(&name))
+            })
             .copied()
             .map(Found::Node),
         _ => None,
@@ -211,8 +268,12 @@ fn find(cx: &mut Cx, o: Object, k: PropKey) -> Option<Found> {
 
 impl Exotic for Items {
     fn get_own(&self, cx: &mut Cx, o: Object, k: PropKey) -> JsResult<Option<PropDesc>> {
-        let Some(f) = find(cx, o, k) else { return Ok(None) };
-        let Some(w) = cx.host::<Obj>(o).map(|o| o.w.clone()) else { return Ok(None) };
+        let Some(f) = find(cx, o, k) else {
+            return Ok(None);
+        };
+        let Some(w) = cx.host::<Obj>(o).map(|o| o.w.clone()) else {
+            return Ok(None);
+        };
         let (v, writable) = match f {
             Found::Node(n) => (wrap(cx, &w, n)?.into(), false),
             Found::Text(t, w) => (cx.string(&t).into(), w),
@@ -221,10 +282,25 @@ impl Exotic for Items {
         Ok(Some(PropDesc::data(v, writable, true, true)))
     }
 
-    fn set(&self, cx: &mut Cx, o: Object, k: PropKey, v: Value, _: Value) -> JsResult<Option<bool>> {
-        let Some(name) = text_of(cx, k) else { return Ok(None) };
+    fn set(
+        &self,
+        cx: &mut Cx,
+        o: Object,
+        k: PropKey,
+        v: Value,
+        _: Value,
+    ) -> JsResult<Option<bool>> {
+        let Some(name) = text_of(cx, k) else {
+            return Ok(None);
+        };
         let (w, n) = match cx.host::<Obj>(o).map(|x| (&x.data, &x.w)) {
-            Some((Data::List(List { kind: Kind::Dataset(n), .. }), w)) => (w.clone(), *n),
+            Some((
+                Data::List(List {
+                    kind: Kind::Dataset(n),
+                    ..
+                }),
+                w,
+            )) => (w.clone(), *n),
             _ => return Ok(matches!(k, PropKey::Index(_)).then_some(false)),
         };
         let v = cx.to_rust_string(v)?;
@@ -233,9 +309,17 @@ impl Exotic for Items {
     }
 
     fn delete(&self, cx: &mut Cx, o: Object, k: PropKey) -> JsResult<Option<bool>> {
-        let Some(name) = text_of(cx, k) else { return Ok(None) };
+        let Some(name) = text_of(cx, k) else {
+            return Ok(None);
+        };
         let (w, n) = match cx.host::<Obj>(o).map(|x| (&x.data, &x.w)) {
-            Some((Data::List(List { kind: Kind::Dataset(n), .. }), w)) => (w.clone(), *n),
+            Some((
+                Data::List(List {
+                    kind: Kind::Dataset(n),
+                    ..
+                }),
+                w,
+            )) => (w.clone(), *n),
             _ => return Ok(None),
         };
         change::set_attribute(cx, &w, n, &dashed(&name), None)?;
@@ -243,8 +327,12 @@ impl Exotic for Items {
     }
 
     fn own_keys(&self, cx: &mut Cx, o: Object) -> JsResult<Vec<PropKey>> {
-        let Some(obj) = cx.host::<Obj>(o) else { return Ok(vec![]) };
-        let Data::List(l) = &obj.data else { return Ok(vec![]) };
+        let Some(obj) = cx.host::<Obj>(o) else {
+            return Ok(vec![]);
+        };
+        let Data::List(l) = &obj.data else {
+            return Ok(vec![]);
+        };
         let s = obj.w.state.borrow();
         let names: Vec<String> = match &l.kind {
             Kind::Dataset(n) => s
@@ -297,7 +385,10 @@ impl Call<'_> {
 
     fn token_list(&mut self) -> JsResult<(NodeId, &'static str)> {
         match &self.obj()?.data {
-            Data::List(List { kind: Kind::Tokens(n, a), .. }) => Ok((*n, a)),
+            Data::List(List {
+                kind: Kind::Tokens(n, a),
+                ..
+            }) => Ok((*n, a)),
             _ => Err(self.cx.type_error("Illegal invocation")),
         }
     }
@@ -311,7 +402,10 @@ impl Call<'_> {
                 return self.fail("SyntaxError", "The token provided must not be empty.");
             }
             if t.contains(|c: char| c.is_ascii_whitespace()) {
-                return self.fail("InvalidCharacterError", &format!("The token '{t}' has blanks."));
+                return self.fail(
+                    "InvalidCharacterError",
+                    &format!("The token '{t}' has blanks."),
+                );
             }
             out.push(t);
         }
@@ -358,7 +452,10 @@ macro_rules! item {
 }
 
 pub fn classes(t: &mut Table) {
-    class!(t, "NodeList", "", |c| { exotic (Items) } + walkable + walk_methods + item);
+    class!(t, "NodeList", "", |c| { exotic(Items) }
+        + walkable
+        + walk_methods
+        + item);
     class!(t, "RadioNodeList", "NodeList", |c| {});
     class!(t, "HTMLCollection", "", |c| {
         exotic (Items)
@@ -368,7 +465,9 @@ pub fn classes(t: &mut Table) {
             match find(c.cx, c.me, k) { Some(Found::Node(n)) => Some(n), _ => None }
         }
     } + walkable + item);
-    class!(t, "HTMLFormControlsCollection", "HTMLCollection", |c| { exotic (Items) });
+    class!(t, "HTMLFormControlsCollection", "HTMLCollection", |c| {
+        exotic(Items)
+    });
     class!(t, "HTMLOptionsCollection", "HTMLCollection", |c| {
         exotic (Items)
         fun "add" 1 {
@@ -453,5 +552,5 @@ pub fn classes(t: &mut Table) {
         }
         fun "supports" 1 { matches!(c.str(0)?.as_str(), "stylesheet" | "icon" | "noopener" | "noreferrer") }
     } + walkable + walk_methods + item);
-    class!(t, "DOMStringMap", "", |c| { exotic (Items) });
+    class!(t, "DOMStringMap", "", |c| { exotic(Items) });
 }

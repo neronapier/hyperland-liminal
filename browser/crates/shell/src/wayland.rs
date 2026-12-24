@@ -1,7 +1,8 @@
 //! The window: Wayland spoken directly, with memory that is written like a file.
 use crate::{
     app::{App, Effect, Event, Setup},
-    downloads, keyboard::Keyboard,
+    downloads,
+    keyboard::Keyboard,
     service::Service,
     store,
     theme::{self, Theme},
@@ -17,10 +18,7 @@ use rustix::{
 use std::{
     fs::File,
     io::{self, Read, Write},
-    os::{
-        fd::AsFd,
-        unix::fs::FileExt,
-    },
+    os::{fd::AsFd, unix::fs::FileExt},
     sync::{
         Arc,
         mpsc::{Receiver, sync_channel},
@@ -189,7 +187,8 @@ pub fn run(service: Arc<Service>, target: Option<String>) -> Result<(), Failure>
     w.surface.commit();
     // The colors change in a file that others write: it is told by the system, without looking at it again and again.
     let colors = theme::folder().and_then(|f| {
-        let i = inotify::init(inotify::CreateFlags::CLOEXEC | inotify::CreateFlags::NONBLOCK).ok()?;
+        let i =
+            inotify::init(inotify::CreateFlags::CLOEXEC | inotify::CreateFlags::NONBLOCK).ok()?;
         let what = inotify::WatchFlags::MOVED_TO | inotify::WatchFlags::CLOSE_WRITE;
         inotify::add_watch(&i, f, what).ok()?;
         Some(i)
@@ -207,15 +206,27 @@ pub fn run(service: Arc<Service>, target: Option<String>) -> Result<(), Failure>
             break;
         }
         connection.flush().or_else(|e| match e {
-            wayland_client::backend::WaylandError::Io(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(()),
+            wayland_client::backend::WaylandError::Io(e)
+                if e.kind() == io::ErrorKind::WouldBlock =>
+            {
+                Ok(())
+            }
             e => Err(e),
         })?;
-        let Some(guard) = connection.prepare_read() else { continue };
-        let next = [save, w.held.map(|h| h.1), w.app.next_draw()].into_iter().flatten().min();
+        let Some(guard) = connection.prepare_read() else {
+            continue;
+        };
+        let next = [save, w.held.map(|h| h.1), w.app.next_draw()]
+            .into_iter()
+            .flatten()
+            .min();
         let time = next.map(|n| n.saturating_duration_since(Instant::now()));
         let time = time.and_then(|d| Timespec::try_from(d).ok());
         let server = guard.connection_fd();
-        let mut fds = vec![PollFd::new(&server, PollFlags::IN), PollFd::new(&wake, PollFlags::IN)];
+        let mut fds = vec![
+            PollFd::new(&server, PollFlags::IN),
+            PollFd::new(&wake, PollFlags::IN),
+        ];
         fds.extend(colors.iter().map(|c| PollFd::new(c, PollFlags::IN)));
         match poll(&mut fds, time.as_ref()) {
             // Time is over: something that depended on it has to be drawn.
@@ -229,7 +240,8 @@ pub fn run(service: Arc<Service>, target: Option<String>) -> Result<(), Failure>
         drop(fds);
         if server {
             match guard.read() {
-                Err(wayland_client::backend::WaylandError::Io(e)) if e.kind() == io::ErrorKind::WouldBlock => {}
+                Err(wayland_client::backend::WaylandError::Io(e))
+                    if e.kind() == io::ErrorKind::WouldBlock => {}
                 r => {
                     r?;
                 }
@@ -266,7 +278,8 @@ impl Window {
         toplevel.set_min_size(420, 320);
         // Each one of these is optional.
         if let Ok(d) = globals.bind::<ZxdgDecorationManagerV1, _, _>(qh, 1..=1, ()) {
-            d.get_toplevel_decoration(&toplevel, qh, ()).set_mode(Mode::ServerSide);
+            d.get_toplevel_decoration(&toplevel, qh, ())
+                .set_mode(Mode::ServerSide);
         }
         let viewport = globals
             .bind::<WpViewporter, _, _>(qh, 1..=1, ())
@@ -361,7 +374,11 @@ impl Window {
                 Effect::Title(name) => {
                     let name: String = name.chars().take(200).collect();
                     let app = APP;
-                    self.toplevel.set_title(if name.is_empty() { app.into() } else { format!("{name} — {app}") });
+                    self.toplevel.set_title(if name.is_empty() {
+                        app.into()
+                    } else {
+                        format!("{name} — {app}")
+                    });
                 }
                 Effect::Fullscreen(true) => self.toplevel.set_fullscreen(None),
                 Effect::Fullscreen(false) => self.toplevel.unset_fullscreen(),
@@ -394,7 +411,9 @@ impl Window {
     }
 
     fn copy(&mut self, text: String) {
-        let Some((m, Some(device))) = &self.data else { return };
+        let Some((m, Some(device))) = &self.data else {
+            return;
+        };
         self.copied = text.into();
         let source = m.create_data_source(&self.qh, ());
         for t in TEXTS {
@@ -412,15 +431,25 @@ impl Window {
             self.app.paste(&text);
             return;
         }
-        let Some((offer, kinds)) = &self.offer else { return };
-        let Some(kind) = TEXTS.iter().find(|t| kinds.iter().any(|k| k == *t)) else { return };
-        let Ok((read, write)) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC) else { return };
+        let Some((offer, kinds)) = &self.offer else {
+            return;
+        };
+        let Some(kind) = TEXTS.iter().find(|t| kinds.iter().any(|k| k == *t)) else {
+            return;
+        };
+        let Ok((read, write)) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC) else {
+            return;
+        };
         offer.receive((*kind).into(), write.as_fd());
         let post = self.post.clone();
         // Whoever has it can take its time, or never answer.
         spawn("pegar", move || {
             let mut data = vec![];
-            if File::from(read).take(MAX_PASTE).read_to_end(&mut data).is_ok() {
+            if File::from(read)
+                .take(MAX_PASTE)
+                .read_to_end(&mut data)
+                .is_ok()
+            {
                 post(Event::Pasted(String::from_utf8_lossy(&data).into_owned()));
             }
         });
@@ -428,13 +457,19 @@ impl Window {
 
     /// Tells the input method where one is writing.
     fn tell_writing(&mut self) {
-        let Some((_, Some(input))) = &self.input else { return };
-        let place = self.app.caret().filter(|_| self.typing_here).map(|r| PixelRect {
-            x: r.x as i32,
-            y: r.y as i32,
-            width: r.width.max(1.0) as i32,
-            height: r.height.max(1.0) as i32,
-        });
+        let Some((_, Some(input))) = &self.input else {
+            return;
+        };
+        let place = self
+            .app
+            .caret()
+            .filter(|_| self.typing_here)
+            .map(|r| PixelRect {
+                x: r.x as i32,
+                y: r.y as i32,
+                width: r.width.max(1.0) as i32,
+                height: r.height.max(1.0) as i32,
+            });
         if place == self.writing {
             return;
         }
@@ -474,7 +509,9 @@ impl Window {
         for b in &mut self.buffers {
             add(&mut b.stale, &damage);
         }
-        let Some(b) = self.buffers.iter_mut().find(|b| b.free) else { return Ok(()) };
+        let Some(b) = self.buffers.iter_mut().find(|b| b.free) else {
+            return Ok(());
+        };
         b.free = false;
         for r in std::mem::take(&mut b.stale) {
             put(&self.memory, b.at, self.app.pixels(), r)?;
@@ -505,12 +542,23 @@ impl Window {
         self.memory = File::from(memfd_create(NAME, MemfdFlags::CLOEXEC)?);
         self.memory.set_len(one * 2)?;
         let pool = self.shm.create_pool(self.memory.as_fd(), all, &self.qh, ());
-        let whole = PixelRect { x: 0, y: 0, width: w as i32, height: h as i32 };
+        let whole = PixelRect {
+            x: 0,
+            y: 0,
+            width: w as i32,
+            height: h as i32,
+        };
         for i in 0..2 {
             let at = one * i;
             let format = wl_shm::Format::Xrgb8888;
-            let wl = pool.create_buffer(at as i32, w as i32, h as i32, stride, format, &self.qh, ());
-            self.buffers.push(Buffer { wl, at, free: true, stale: vec![whole] });
+            let wl =
+                pool.create_buffer(at as i32, w as i32, h as i32, stride, format, &self.qh, ());
+            self.buffers.push(Buffer {
+                wl,
+                at,
+                free: true,
+                stale: vec![whole],
+            });
         }
         self.pool = Some(pool);
         self.pool_size = (w, h);
@@ -518,7 +566,8 @@ impl Window {
     }
 
     fn resize(&mut self) {
-        self.app.resize(self.size.0 as f32, self.size.1 as f32, self.scale);
+        self.app
+            .resize(self.size.0 as f32, self.size.1 as f32, self.scale);
         self.dirty = true;
     }
 
@@ -540,7 +589,10 @@ impl Window {
 }
 
 fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
-    let r = std::thread::Builder::new().name(name.into()).stack_size(256 << 10).spawn(f);
+    let r = std::thread::Builder::new()
+        .name(name.into())
+        .stack_size(256 << 10)
+        .spawn(f);
     if let Err(e) = r {
         eprintln!("liminal-browser: {e}");
     }
@@ -565,11 +617,23 @@ fn add(to: &mut Vec<PixelRect>, new: &[PixelRect]) {
 
 fn put(memory: &File, at: u64, from: &lb_gfx::Pixmap, r: PixelRect) -> io::Result<()> {
     let w = from.width as usize;
-    let (x, y, rw, rh) = (r.x as usize, r.y as usize, r.width as usize, r.height as usize);
-    let (step, times) = if rw == w { (rw * rh, usize::from(rh > 0)) } else { (rw, rh) };
+    let (x, y, rw, rh) = (
+        r.x as usize,
+        r.y as usize,
+        r.width as usize,
+        r.height as usize,
+    );
+    let (step, times) = if rw == w {
+        (rw * rh, usize::from(rh > 0))
+    } else {
+        (rw, rh)
+    };
     for row in 0..times {
         let start = (y + row) * w + x;
-        memory.write_all_at(bytemuck::cast_slice(&from.pixels[start..start + step]), at + start as u64 * 4)?;
+        memory.write_all_at(
+            bytemuck::cast_slice(&from.pixels[start..start + step]),
+            at + start as u64 * 4,
+        )?;
     }
     Ok(())
 }
@@ -604,13 +668,20 @@ struct Instance(Option<std::os::unix::net::UnixListener>);
 impl Instance {
     fn take(target: Option<&str>) -> Option<Self> {
         use std::os::unix::net::{UnixListener, UnixStream};
-        let folder = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).filter(|p| p.is_absolute());
-        let Some(folder) = folder else { return Some(Self(None)) };
-        let screen = std::env::var("WAYLAND_DISPLAY").unwrap_or_default().replace('/', "_");
+        let folder = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(std::path::PathBuf::from)
+            .filter(|p| p.is_absolute());
+        let Some(folder) = folder else {
+            return Some(Self(None));
+        };
+        let screen = std::env::var("WAYLAND_DISPLAY")
+            .unwrap_or_default()
+            .replace('/', "_");
         let path = folder.join(format!("{NAME}-{screen}.sock"));
         if let Ok(mut s) = UnixStream::connect(&path) {
             // A file is relative to where this one was launched.
-            let target = target.map(|t| crate::address(t).map_or_else(|| t.to_string(), |u| u.to_string()));
+            let target =
+                target.map(|t| crate::address(t).map_or_else(|| t.to_string(), |u| u.to_string()));
             if s.write_all(target.unwrap_or_default().as_bytes()).is_ok() {
                 return None;
             }
@@ -636,7 +707,15 @@ impl Instance {
 // --- What the compositor says.
 
 impl Dispatch<WlRegistry, GlobalListContents> for Window {
-    fn event(_: &mut Self, _: &WlRegistry, _: wl_registry::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
+    fn event(
+        _: &mut Self,
+        _: &WlRegistry,
+        _: wl_registry::Event,
+        _: &GlobalListContents,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
 }
 
 macro_rules! dispatch {
@@ -668,7 +747,7 @@ dispatch! {
             xdg_toplevel::Event::Configure { width, height, states } => {
                 w.asked = (width, height);
                 let has = |s: xdg_toplevel::State| {
-                    states.chunks_exact(4).any(|b| b == (s as u32).to_ne_bytes())
+                    states.as_chunks::<4>().0.iter().any(|b| *b == (s as u32).to_ne_bytes())
                 };
                 w.app.set_visible(!has(xdg_toplevel::State::Suspended));
                 w.app.set_fullscreen(has(xdg_toplevel::State::Fullscreen));
@@ -854,7 +933,14 @@ dispatch! {
 }
 
 impl Dispatch<WlDataDevice, ()> for Window {
-    fn event(w: &mut Self, _: &WlDataDevice, e: wl_data_device::Event, (): &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        w: &mut Self,
+        _: &WlDataDevice,
+        e: wl_data_device::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         match e {
             // It says next what kinds it has, and then whether it is the clipboard.
             wl_data_device::Event::DataOffer { id } => {

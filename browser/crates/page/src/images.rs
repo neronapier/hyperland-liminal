@@ -132,7 +132,11 @@ mod tests {
     #[test]
     fn choosing() {
         let c = |set: &str, sizes, src, width, scale| {
-            let env = lb_css::Environment { width, scale, ..Default::default() };
+            let env = lb_css::Environment {
+                width,
+                scale,
+                ..Default::default()
+            };
             choose(set, sizes, src, &env).map(|(u, _)| u)
         };
         assert_eq!(

@@ -1,8 +1,11 @@
 //! The network and the storage, on behalf of the pages. It is the only one that touches them, and it believes nothing of
 //! what a page says about itself: who asks is known from the document that was sent to it.
 use lb_net::{
-    Blocked, Cancel, Config, Credentials, Destination, Error, Headers, Fetcher, Head, Mode, Origin, Request, Response, Url, csp::Policies,
-    fetch::{allows_framing, escape_html}, types::Client,
+    Blocked, Cancel, Config, Credentials, Destination, Error, Fetcher, Head, Headers, Mode, Origin,
+    Request, Response, Url,
+    csp::Policies,
+    fetch::{allows_framing, escape_html},
+    types::Client,
 };
 use lb_page::{
     protocol::{Answer, Fetch, Question, ToPage, ToShell},
@@ -233,6 +236,8 @@ impl Desk {
     }
 
     /// `None`: it was something for the network or the storage. The rest is for the window.
+    // It is not an error, but what is left for another: it is not kept anywhere.
+    #[allow(clippy::result_large_err)]
     pub fn handle(&mut self, message: ToShell) -> Result<Option<Stored>, ToShell> {
         match message {
             ToShell::Fetch {
@@ -243,7 +248,9 @@ impl Desk {
                 let reply = self.reply.clone();
                 let answer = move |result| reply(ToPage::Reply { id, result });
                 match self.who(document) {
-                    Some(d) if fetch.destination == Destination::Frame => self.fetch_frame(id, fetch, d, answer),
+                    Some(d) if fetch.destination == Destination::Frame => {
+                        self.fetch_frame(id, fetch, d, answer)
+                    }
                     Some(d) => self.fetch(Some(id), request(fetch, &d), answer),
                     None => answer(Err(Error::Cancelled)),
                 }
@@ -258,7 +265,9 @@ impl Desk {
                 p.add(&text, true);
                 c.policies = Arc::new(p);
             }),
-            ToShell::Referrer { document, policy } => self.change(document, |c| c.referrer = policy),
+            ToShell::Referrer { document, policy } => {
+                self.change(document, |c| c.referrer = policy)
+            }
             ToShell::Apart { document, of } => {
                 if let Some(mut d) = self.who(of) {
                     d.stranger = true;
@@ -368,8 +377,15 @@ impl Desk {
         }
         let with = r.credentials != Credentials::Omit;
         let (fetcher, frames) = (self.service.fetcher.clone(), self.frames.clone());
-        let again = Request { method: "GET".into(), body: vec![], headers: Headers::default(), ..r.clone() };
-        let parents: Vec<Url> = std::iter::once(of.client.url.clone()).chain(of.parents).collect();
+        let again = Request {
+            method: "GET".into(),
+            body: vec![],
+            headers: Headers::default(),
+            ..r.clone()
+        };
+        let parents: Vec<Url> = std::iter::once(of.client.url.clone())
+            .chain(of.parents)
+            .collect();
         let parent = of.client;
         self.fetch_then(
             Some(id),
@@ -379,7 +395,14 @@ impl Desk {
                 // It ended up in another site: what was asked for with the cookies of the user is not for this process.
                 if with && foreign(&out.head.url) {
                     let url = out.head.url.clone();
-                    out = fetcher2.fetch(Request { url, credentials: Credentials::Omit, ..again }, cancel)?;
+                    out = fetcher2.fetch(
+                        Request {
+                            url,
+                            credentials: Credentials::Omit,
+                            ..again
+                        },
+                        cancel,
+                    )?;
                 }
                 let stranger = foreign(&out.head.url) || out.head.url.origin().is_opaque();
                 let client = fetcher.client_of(&out.head, Some(&parent));
@@ -390,7 +413,14 @@ impl Desk {
                 if all.len() >= MAX_FRAMES {
                     return Err(Error::Cancelled);
                 }
-                all.insert(id, Inner { client, stranger, parents });
+                all.insert(
+                    id,
+                    Inner {
+                        client,
+                        stranger,
+                        parents,
+                    },
+                );
                 Ok(out)
             },
             answer,

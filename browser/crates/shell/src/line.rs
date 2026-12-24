@@ -17,7 +17,11 @@ pub struct Line {
 impl Line {
     /// With everything selected: writing replaces it.
     pub fn new(text: &str) -> Self {
-        Self { text: text.into(), at: text.len(), ..Self::default() }
+        Self {
+            text: text.into(),
+            at: text.len(),
+            ..Self::default()
+        }
     }
 
     pub fn range(&self) -> std::ops::Range<usize> {
@@ -65,7 +69,11 @@ impl Line {
     }
 
     pub fn undo(&mut self, back: bool) {
-        let (from, to) = if back { (&mut self.undo, &mut self.redo) } else { (&mut self.redo, &mut self.undo) };
+        let (from, to) = if back {
+            (&mut self.undo, &mut self.redo)
+        } else {
+            (&mut self.redo, &mut self.undo)
+        };
         if let Some((text, at)) = from.pop() {
             to.push((std::mem::replace(&mut self.text, text), self.at));
             (self.from, self.at) = (at, at);
@@ -92,7 +100,9 @@ impl Line {
         match key {
             "ArrowLeft" if !r.is_empty() && !shift => self.move_to(r.start, false),
             "ArrowRight" if !r.is_empty() && !shift => self.move_to(r.end, false),
-            "ArrowLeft" | "ArrowRight" => self.move_to(step(&self.text, self.at, key == "ArrowRight", ctrl), shift),
+            "ArrowLeft" | "ArrowRight" => {
+                self.move_to(step(&self.text, self.at, key == "ArrowRight", ctrl), shift)
+            }
             "Home" => self.move_to(0, shift),
             "End" => self.move_to(self.text.len(), shift),
             "Backspace" => self.delete(false, ctrl),

@@ -11,7 +11,9 @@ use crate::{
     world::World,
 };
 use lb_css::Selector;
-use lb_dom::{Attribute, Document, Element, Namespace, NodeData, NodeId, ShadowMode, utf16_to_byte};
+use lb_dom::{
+    Attribute, Document, Element, Namespace, NodeData, NodeId, ShadowMode, utf16_to_byte,
+};
 use lb_html::{Options, inner_html, outer_html, parse_fragment};
 use lb_js::{Cx, JsResult, Object, Tracer};
 use std::rc::Rc;
@@ -22,26 +24,67 @@ const MATH_NS: &str = "http://www.w3.org/1998/Math/MathML";
 
 /// The class of each element of HTML. Those that are not here are `HTMLElement`, or unknown.
 const CLASSES: &[(&str, &str)] = &[
-    ("HTMLAnchorElement", "a"), ("HTMLAreaElement", "area"), ("HTMLAudioElement", "audio"), ("HTMLBRElement", "br"),
-    ("HTMLBaseElement", "base"), ("HTMLBodyElement", "body"), ("HTMLButtonElement", "button"),
-    ("HTMLCanvasElement", "canvas"), ("HTMLDListElement", "dl"), ("HTMLDataElement", "data"),
-    ("HTMLDataListElement", "datalist"), ("HTMLDetailsElement", "details"), ("HTMLDialogElement", "dialog"),
-    ("HTMLDivElement", "div"), ("HTMLEmbedElement", "embed"), ("HTMLFieldSetElement", "fieldset"),
-    ("HTMLFormElement", "form"), ("HTMLHRElement", "hr"), ("HTMLHeadElement", "head"),
-    ("HTMLHeadingElement", "h1 h2 h3 h4 h5 h6"), ("HTMLHtmlElement", "html"), ("HTMLIFrameElement", "iframe"),
-    ("HTMLImageElement", "img"), ("HTMLInputElement", "input"), ("HTMLLIElement", "li"), ("HTMLLabelElement", "label"),
-    ("HTMLLegendElement", "legend"), ("HTMLLinkElement", "link"), ("HTMLMapElement", "map"),
-    ("HTMLMetaElement", "meta"), ("HTMLMeterElement", "meter"), ("HTMLModElement", "ins del"),
-    ("HTMLOListElement", "ol"), ("HTMLObjectElement", "object"), ("HTMLOptGroupElement", "optgroup"),
-    ("HTMLOptionElement", "option"), ("HTMLOutputElement", "output"), ("HTMLParagraphElement", "p"),
-    ("HTMLPictureElement", "picture"), ("HTMLPreElement", "pre listing xmp"), ("HTMLProgressElement", "progress"),
-    ("HTMLQuoteElement", "q blockquote"), ("HTMLScriptElement", "script"), ("HTMLSelectElement", "select"),
-    ("HTMLSlotElement", "slot"), ("HTMLSourceElement", "source"), ("HTMLSpanElement", "span"),
-    ("HTMLStyleElement", "style"), ("HTMLTableCaptionElement", "caption"), ("HTMLTableCellElement", "td th"),
-    ("HTMLTableColElement", "col colgroup"), ("HTMLTableElement", "table"), ("HTMLTableRowElement", "tr"),
-    ("HTMLTableSectionElement", "tbody thead tfoot"), ("HTMLTemplateElement", "template"),
-    ("HTMLTextAreaElement", "textarea"), ("HTMLTimeElement", "time"), ("HTMLTitleElement", "title"),
-    ("HTMLTrackElement", "track"), ("HTMLUListElement", "ul"), ("HTMLVideoElement", "video"),
+    ("HTMLAnchorElement", "a"),
+    ("HTMLAreaElement", "area"),
+    ("HTMLAudioElement", "audio"),
+    ("HTMLBRElement", "br"),
+    ("HTMLBaseElement", "base"),
+    ("HTMLBodyElement", "body"),
+    ("HTMLButtonElement", "button"),
+    ("HTMLCanvasElement", "canvas"),
+    ("HTMLDListElement", "dl"),
+    ("HTMLDataElement", "data"),
+    ("HTMLDataListElement", "datalist"),
+    ("HTMLDetailsElement", "details"),
+    ("HTMLDialogElement", "dialog"),
+    ("HTMLDivElement", "div"),
+    ("HTMLEmbedElement", "embed"),
+    ("HTMLFieldSetElement", "fieldset"),
+    ("HTMLFormElement", "form"),
+    ("HTMLHRElement", "hr"),
+    ("HTMLHeadElement", "head"),
+    ("HTMLHeadingElement", "h1 h2 h3 h4 h5 h6"),
+    ("HTMLHtmlElement", "html"),
+    ("HTMLIFrameElement", "iframe"),
+    ("HTMLImageElement", "img"),
+    ("HTMLInputElement", "input"),
+    ("HTMLLIElement", "li"),
+    ("HTMLLabelElement", "label"),
+    ("HTMLLegendElement", "legend"),
+    ("HTMLLinkElement", "link"),
+    ("HTMLMapElement", "map"),
+    ("HTMLMetaElement", "meta"),
+    ("HTMLMeterElement", "meter"),
+    ("HTMLModElement", "ins del"),
+    ("HTMLOListElement", "ol"),
+    ("HTMLObjectElement", "object"),
+    ("HTMLOptGroupElement", "optgroup"),
+    ("HTMLOptionElement", "option"),
+    ("HTMLOutputElement", "output"),
+    ("HTMLParagraphElement", "p"),
+    ("HTMLPictureElement", "picture"),
+    ("HTMLPreElement", "pre listing xmp"),
+    ("HTMLProgressElement", "progress"),
+    ("HTMLQuoteElement", "q blockquote"),
+    ("HTMLScriptElement", "script"),
+    ("HTMLSelectElement", "select"),
+    ("HTMLSlotElement", "slot"),
+    ("HTMLSourceElement", "source"),
+    ("HTMLSpanElement", "span"),
+    ("HTMLStyleElement", "style"),
+    ("HTMLTableCaptionElement", "caption"),
+    ("HTMLTableCellElement", "td th"),
+    ("HTMLTableColElement", "col colgroup"),
+    ("HTMLTableElement", "table"),
+    ("HTMLTableRowElement", "tr"),
+    ("HTMLTableSectionElement", "tbody thead tfoot"),
+    ("HTMLTemplateElement", "template"),
+    ("HTMLTextAreaElement", "textarea"),
+    ("HTMLTimeElement", "time"),
+    ("HTMLTitleElement", "title"),
+    ("HTMLTrackElement", "track"),
+    ("HTMLUListElement", "ul"),
+    ("HTMLVideoElement", "video"),
 ];
 const PLAIN: &str = " abbr address article aside b bdi bdo center cite code dd dfn dt em figcaption figure footer header hgroup \
      i kbd main mark menu nav noscript rp rt ruby s samp search section small strike strong sub summary sup tt u var wbr ";
@@ -61,7 +104,10 @@ fn class_of(w: &World, n: NodeId) -> &'static str {
             Namespace::Svg => "SVGElement",
             Namespace::Html => {
                 let t = e.name.as_str();
-                match CLASSES.iter().find(|(_, tags)| tags.split(' ').any(|x| x == t)) {
+                match CLASSES
+                    .iter()
+                    .find(|(_, tags)| tags.split(' ').any(|x| x == t))
+                {
                     Some((c, _)) => c,
                     None if t.contains('-') || PLAIN.contains(&format!(" {t} ")) => "HTMLElement",
                     None => "HTMLUnknownElement",
@@ -124,7 +170,12 @@ pub fn trace_waiting(w: &World, t: &mut Tracer) {
         s.shown
             .of_node
             .iter()
-            .filter(|(_, (k, _))| s.shown.images.get(k).is_some_and(crate::state::Slot::is_loading))
+            .filter(|(_, (k, _))| {
+                s.shown
+                    .images
+                    .get(k)
+                    .is_some_and(crate::state::Slot::is_loading)
+            })
             .map(|(n, _)| *n),
     );
     drop(s);
@@ -138,7 +189,9 @@ pub fn trace_waiting(w: &World, t: &mut Tracer) {
 
 pub fn get_text(c: &mut Call, name: &str) -> JsResult<String> {
     let n = c.node()?;
-    Ok(attribute(&c.s().doc, n, name).unwrap_or_default().to_string())
+    Ok(attribute(&c.s().doc, n, name)
+        .unwrap_or_default()
+        .to_string())
 }
 pub fn set_text(c: &mut Call, name: &str) -> JsResult<()> {
     let (n, v) = (c.node()?, c.str(0)?);
@@ -156,14 +209,19 @@ pub fn set_flag(c: &mut Call, name: &str) -> JsResult<()> {
 pub fn get_int(c: &mut Call, name: &str, default: i32) -> JsResult<i32> {
     let t = get_text(c, name)?;
     let t = t.trim_start();
-    let end = t.char_indices().find(|(i, x)| !(x.is_ascii_digit() || *i == 0 && *x == '-')).map_or(t.len(), |x| x.0);
+    let end = t
+        .char_indices()
+        .find(|(i, x)| !(x.is_ascii_digit() || *i == 0 && *x == '-'))
+        .map_or(t.len(), |x| x.0);
     Ok(t[..end].parse().unwrap_or(default))
 }
 pub fn get_link(c: &mut Call, name: &str) -> JsResult<String> {
     let n = c.node()?;
     let s = c.s();
     Ok(match attribute(&s.doc, n, name) {
-        Some(v) => s.resolve(v).map_or_else(|| v.to_string(), |u| u.to_string()),
+        Some(v) => s
+            .resolve(v)
+            .map_or_else(|| v.to_string(), |u| u.to_string()),
         None => String::new(),
     })
 }
@@ -225,7 +283,12 @@ impl Call<'_> {
         Ok(Some(f))
     }
 
-    pub fn insert(&mut self, parent: NodeId, node: Option<NodeId>, before: Option<NodeId>) -> JsResult<()> {
+    pub fn insert(
+        &mut self,
+        parent: NodeId,
+        node: Option<NodeId>,
+        before: Option<NodeId>,
+    ) -> JsResult<()> {
         match node {
             Some(n) => change::insert(self.cx, &self.w, parent, n, before),
             None => Ok(()),
@@ -234,7 +297,12 @@ impl Call<'_> {
 
     /// The first sibling of the node that is not among what is being put.
     fn next_free(&mut self, n: NodeId) -> Option<NodeId> {
-        let given: Vec<NodeId> = self.a.slice().iter().filter_map(|v| node_of(self.cx, *v)).collect();
+        let given: Vec<NodeId> = self
+            .a
+            .slice()
+            .iter()
+            .filter_map(|v| node_of(self.cx, *v))
+            .collect();
         let s = self.s();
         let mut at = s.doc.next_sibling(n);
         while let Some(x) = at.filter(|x| given.contains(x)) {
@@ -246,7 +314,10 @@ impl Call<'_> {
     /// Markup as nodes, as if it were inside `context`.
     fn parse(&mut self, context: NodeId, html: &str) -> NodeId {
         let mut s = self.s();
-        let o = Options { scripting: s.scripting, ..Options::default() };
+        let o = Options {
+            scripting: s.scripting,
+            ..Options::default()
+        };
         parse_fragment(&mut s.doc, context, html, &o)
     }
 
@@ -256,7 +327,11 @@ impl Call<'_> {
         let (context, into) = {
             let mut s = self.s();
             let context = shadow_host(&s.doc, n).unwrap_or(n);
-            let into = if tag(&s.doc, n) == "template" { s.doc.template_contents(n).unwrap_or(n) } else { n };
+            let into = if tag(&s.doc, n) == "template" {
+                s.doc.template_contents(n).unwrap_or(n)
+            } else {
+                n
+            };
             (context, into)
         };
         let f = self.parse(context, &html);
@@ -266,7 +341,13 @@ impl Call<'_> {
     fn sibling(&mut self, back: bool, element: bool) -> JsResult<Option<NodeId>> {
         let n = self.node()?;
         let s = self.s();
-        let step = |n| if back { s.doc.previous_sibling(n) } else { s.doc.next_sibling(n) };
+        let step = |n| {
+            if back {
+                s.doc.previous_sibling(n)
+            } else {
+                s.doc.next_sibling(n)
+            }
+        };
         let mut at = step(n);
         while let Some(x) = at.filter(|x| element && s.doc.element(*x).is_none()) {
             at = step(x);
@@ -277,7 +358,9 @@ impl Call<'_> {
     fn data_text(&mut self) -> JsResult<String> {
         let n = self.node()?;
         Ok(match &self.s().doc.node(n).data {
-            NodeData::Text(t) | NodeData::Comment(t) | NodeData::ProcessingInstruction { data: t, .. } => t.clone(),
+            NodeData::Text(t)
+            | NodeData::Comment(t)
+            | NodeData::ProcessingInstruction { data: t, .. } => t.clone(),
             _ => String::new(),
         })
     }
@@ -286,9 +369,15 @@ impl Call<'_> {
     fn splice(&mut self, at: usize, count: usize, with: &str) -> JsResult<()> {
         let (n, mut t) = (self.node()?, self.data_text()?);
         if at > t.encode_utf16().count() {
-            return self.fail("IndexSizeError", "The offset is larger than the length of the node");
+            return self.fail(
+                "IndexSizeError",
+                "The offset is larger than the length of the node",
+            );
         }
-        let (a, b) = (utf16_to_byte(&t, at), utf16_to_byte(&t, at.saturating_add(count)));
+        let (a, b) = (
+            utf16_to_byte(&t, at),
+            utf16_to_byte(&t, at.saturating_add(count)),
+        );
         t.replace_range(a..b, with);
         change::set_data(self.cx, &self.w, n, &t);
         Ok(())
@@ -297,15 +386,26 @@ impl Call<'_> {
     /// A name for an attribute: in HTML, in lower case.
     fn attribute_name(&mut self, n: NodeId, i: usize) -> JsResult<String> {
         let name = self.str(i)?;
-        let html = self.s().doc.element(n).is_some_and(|e| e.namespace == Namespace::Html);
-        Ok(if html { name.to_ascii_lowercase() } else { name })
+        let html = self
+            .s()
+            .doc
+            .element(n)
+            .is_some_and(|e| e.namespace == Namespace::Html);
+        Ok(if html {
+            name.to_ascii_lowercase()
+        } else {
+            name
+        })
     }
 
     pub fn create_element(&mut self, name: &str, namespace: Namespace) -> JsResult<NodeId> {
         let ok = name.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == ':')
             && !name.contains(|c: char| c.is_whitespace() || "<>/=\"'\0".contains(c));
         if !ok {
-            return self.fail("InvalidCharacterError", &format!("'{name}' is not a valid name for an element"));
+            return self.fail(
+                "InvalidCharacterError",
+                &format!("'{name}' is not a valid name for an element"),
+            );
         }
         Ok(self.s().doc.create(NodeData::Element(Element {
             name: name.into(),
@@ -594,7 +694,7 @@ pub fn classes(t: &mut Table) {
         rw "classList" { tokens(c, "class")? } { set_text(c, "class")?; }
         get "part" { tokens(c, "part")? }
         get "attributes" { let n = c.node()?; c.same_list("attributes", "NamedNodeMap", Kind::Attributes(n))? }
-        fun "getAttribute" 1 { let n = c.node()?; let k = c.attribute_name(n, 0)?; let v = attribute(&c.s().doc, n, &k).map(str::to_string); v }
+        fun "getAttribute" 1 { let n = c.node()?; let k = c.attribute_name(n, 0)?;  attribute(&c.s().doc, n, &k).map(str::to_string) }
         fun "getAttributeNS" 2 { let (n, k) = (c.node()?, c.str(1)?); let v = find_ns(&c.s().doc, n, &k); v.map(|a| a.1) }
         fun "setAttribute" 2 {
             let n = c.node()?;
@@ -685,7 +785,7 @@ pub fn classes(t: &mut Table) {
                 None => return c.fail("NotSupportedError", "This element cannot have a shadow tree"),
             }
         }
-        get "shadowRoot" { let n = c.node()?; let r = c.s().doc.shadow(n).filter(|x| x.mode == ShadowMode::Open).map(|x| x.root); r }
+        get "shadowRoot" { let n = c.node()?;  c.s().doc.shadow(n).filter(|x| x.mode == ShadowMode::Open).map(|x| x.root) }
         get "assignedSlot" { None::<NodeId> }
         fun "getBoundingClientRect" 0 { super::measure::bounding(c)? }
         fun "getClientRects" 0 { super::measure::rects(c)? }
@@ -765,7 +865,7 @@ pub fn classes(t: &mut Table) {
         fun "reportValidity" 0 { true }
     });
     class!(t, "SVGElement", "Element", |c| {
-        get "className" { let l = tokens(c, "class")?; l }
+        get "className" {  tokens(c, "class")? }
         get "ownerSVGElement" { let n = c.node()?; let s = c.s(); s.doc.ancestors(n).find(|a| tag(&s.doc, *a) == "svg") }
         get "dataset" { let n = c.node()?; c.same_list("dataset", "DOMStringMap", Kind::Dataset(n))? }
         rw "style" {
@@ -827,8 +927,12 @@ fn node_name(doc: &Document, n: NodeId) -> String {
 /// By its local name: `href` finds `xlink:href`. Its whole name and its value.
 fn find_ns(doc: &Document, n: NodeId, local: &str) -> Option<(String, String)> {
     let e = doc.element(n)?;
-    let is = |a: &&Attribute| a.name == local || a.name.split_once(':').is_some_and(|(_, l)| l == local);
-    e.attributes.iter().find(is).map(|a| (a.name.clone(), a.value.clone()))
+    let is =
+        |a: &&Attribute| a.name == local || a.name.split_once(':').is_some_and(|(_, l)| l == local);
+    e.attributes
+        .iter()
+        .find(is)
+        .map(|a| (a.name.clone(), a.value.clone()))
 }
 
 pub fn tokens(c: &mut Call, name: &'static str) -> JsResult {
@@ -863,7 +967,10 @@ pub fn clone(c: &mut Call, n: NodeId, deep: bool) -> JsResult<NodeId> {
     if !c.w.web.custom.borrow().is_empty() {
         let list: Vec<NodeId> = {
             let s = c.s();
-            s.doc.subtree(new).filter(|x| c.w.web.name_of_custom(&s.doc, *x).is_some()).collect()
+            s.doc
+                .subtree(new)
+                .filter(|x| c.w.web.name_of_custom(&s.doc, *x).is_some())
+                .collect()
         };
         for x in list {
             change::upgrade(c.cx, &c.w, x);
@@ -875,13 +982,24 @@ pub fn clone(c: &mut Call, n: NodeId, deep: bool) -> JsResult<NodeId> {
 /// `new` or `super()` of the class of a custom element.
 fn custom_element(c: &mut Call) -> JsResult<Object> {
     let class = c.a.new_target;
-    let found = c.w.web.custom.borrow().iter().find(|(_, d)| d.class.get() == class).map(|(n, d)| (n.clone(), d.extends.clone()));
+    let found =
+        c.w.web
+            .custom
+            .borrow()
+            .iter()
+            .find(|(_, d)| d.class.get() == class)
+            .map(|(n, d)| (n.clone(), d.extends.clone()));
     let Some((name, extends)) = found else {
         return Err(c.cx.type_error("Illegal constructor"));
     };
     let id = class_id(c.cx, &c.w.clone(), "HTMLElement")?;
     let proto = c.cx.prototype_for(c.a, id)?;
-    let being = c.w.web.building.borrow_mut().last_mut().and_then(Option::take);
+    let being =
+        c.w.web
+            .building
+            .borrow_mut()
+            .last_mut()
+            .and_then(Option::take);
     let n = match being {
         Some(n) => n,
         None => {
@@ -912,38 +1030,71 @@ fn inner_text(c: &mut Call) -> JsResult<String> {
     // Ends of blocks, that are waited for on the way out.
     let mut open: Vec<(NodeId, bool)> = vec![];
     let line = |out: &mut String| {
-        while out.ends_with(' ') { out.pop(); }
-        if !out.is_empty() && !out.ends_with('\n') { out.push('\n'); }
+        while out.ends_with(' ') {
+            out.pop();
+        }
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
     };
     let all: Vec<NodeId> = s.doc.subtree(n).collect();
     for x in all {
         while let Some((top, block)) = open.last().copied() {
-            if s.doc.ancestors(x).any(|a| a == top) { break; }
-            if block { line(&mut out); }
+            if s.doc.ancestors(x).any(|a| a == top) {
+                break;
+            }
+            if block {
+                line(&mut out);
+            }
             open.pop();
         }
         match &s.doc.node(x).data {
             NodeData::Text(t) => {
                 let Some(p) = s.doc.parent(x) else { continue };
-                let Some(st) = s.engine.styles().get(p) else { continue };
-                if st.property("visibility").as_deref() == Some("hidden") { continue; }
-                if st.property("white-space").is_some_and(|w| w.starts_with("pre")) {
+                let Some(st) = s.engine.styles().get(p) else {
+                    continue;
+                };
+                if st.property("visibility").as_deref() == Some("hidden") {
+                    continue;
+                }
+                if st
+                    .property("white-space")
+                    .is_some_and(|w| w.starts_with("pre"))
+                {
                     out += t;
                     continue;
                 }
                 for ch in t.chars() {
                     if ch.is_ascii_whitespace() {
-                        if !out.is_empty() && !out.ends_with([' ', '\n', '\t']) { out.push(' '); }
-                    } else { out.push(ch); }
+                        if !out.is_empty() && !out.ends_with([' ', '\n', '\t']) {
+                            out.push(' ');
+                        }
+                    } else {
+                        out.push(ch);
+                    }
                 }
             }
             NodeData::Element(e) => {
-                if e.name == "br" { out.push('\n'); continue; }
-                let Some(st) = s.engine.styles().get(x) else { continue };
+                if e.name == "br" {
+                    out.push('\n');
+                    continue;
+                }
+                let Some(st) = s.engine.styles().get(x) else {
+                    continue;
+                };
                 let d = st.property("display").unwrap_or_default();
-                if d == "table-cell" && !out.is_empty() && !out.ends_with(['\n', '\t']) { out.push('\t'); }
-                let block = x != n && !d.starts_with("inline") && !matches!(d.as_str(), "contents" | "table-cell");
-                if block { line(&mut out); if e.name == "p" && !out.is_empty() && !out.ends_with("\n\n") { out.push('\n'); } }
+                if d == "table-cell" && !out.is_empty() && !out.ends_with(['\n', '\t']) {
+                    out.push('\t');
+                }
+                let block = x != n
+                    && !d.starts_with("inline")
+                    && !matches!(d.as_str(), "contents" | "table-cell");
+                if block {
+                    line(&mut out);
+                    if e.name == "p" && !out.is_empty() && !out.ends_with("\n\n") {
+                        out.push('\n');
+                    }
+                }
                 open.push((x, block));
             }
             _ => {}
@@ -981,10 +1132,17 @@ fn active_inside(c: &mut Call) -> JsResult<Option<NodeId>> {
 /// Without a top layer, it is shown where it is; what matters is that menus and notices can be opened.
 fn popover(c: &mut Call, on: bool) -> JsResult<()> {
     let n = c.node()?;
-    let changed = if on { c.w.web.popovers.borrow_mut().insert(n) } else { c.w.web.popovers.borrow_mut().remove(&n) };
+    let changed = if on {
+        c.w.web.popovers.borrow_mut().insert(n)
+    } else {
+        c.w.web.popovers.borrow_mut().remove(&n)
+    };
     if changed {
         change::set_attribute(c.cx, &c.w, n, "data-lb-popover", on.then_some("open"))?;
-        c.page().fire(crate::events::Target::Node(n), crate::events::Event::plain("toggle"));
+        c.page().fire(
+            crate::events::Target::Node(n),
+            crate::events::Event::plain("toggle"),
+        );
     }
     Ok(())
 }

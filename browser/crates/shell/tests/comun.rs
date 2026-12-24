@@ -17,7 +17,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const NONE: Mods = Mods { ctrl: false, shift: false, alt: false, logo: false };
+pub const NONE: Mods = Mods {
+    ctrl: false,
+    shift: false,
+    alt: false,
+    logo: false,
+};
 pub const CTRL: Mods = Mods { ctrl: true, ..NONE };
 pub const ALT: Mods = Mods { alt: true, ..NONE };
 
@@ -34,7 +39,10 @@ impl Window {
         let _ = std::fs::remove_dir_all(&folder);
         let (tx, events) = channel();
         let tx = std::sync::Mutex::new(tx);
-        let config = lb_net::Config { language: "es".into(), ..Default::default() };
+        let config = lb_net::Config {
+            language: "es".into(),
+            ..Default::default()
+        };
         let mut app = App::new(Setup {
             service: Service::new(config).unwrap(),
             profile: Some(folder.join("perfil")),
@@ -47,7 +55,12 @@ impl Window {
         });
         app.set_downloads_folder(folder.join("descargas"));
         app.resize(size.0, size.1, 1.0);
-        Self { app, events, effects: vec![], folder }
+        Self {
+            app,
+            events,
+            effects: vec![],
+            folder,
+        }
     }
 
     pub fn pump(&mut self, time: Duration) {
@@ -72,7 +85,10 @@ impl Window {
     }
 
     pub fn loaded(&mut self) {
-        self.until("terminar de cargar", |a| a.tab().is_some_and(|t| t.progress == 1.0 && t.drawn && !t.is_loading()));
+        self.until("terminar de cargar", |a| {
+            a.tab()
+                .is_some_and(|t| t.progress == 1.0 && t.drawn && !t.is_loading())
+        });
         for _ in 0..5 {
             self.pump(Duration::from_millis(20));
         }
@@ -80,8 +96,19 @@ impl Window {
 
     pub fn key(&mut self, key: &str, mods: Mods) {
         for down in [true, false] {
-            let text = if key.chars().count() == 1 && !mods.ctrl { key.to_string() } else { String::new() };
-            self.app.key(Key { down, key: key.into(), code: String::new(), text, repeat: false, mods });
+            let text = if key.chars().count() == 1 && !mods.ctrl {
+                key.to_string()
+            } else {
+                String::new()
+            };
+            self.app.key(Key {
+                down,
+                key: key.into(),
+                code: String::new(),
+                text,
+                repeat: false,
+                mods,
+            });
         }
         self.pump(Duration::from_millis(1));
     }
@@ -101,7 +128,10 @@ impl Window {
 
     /// A photo of a page that has closed would look fine to whoever only counts photos.
     pub fn photo(&mut self, name: &str) {
-        assert!(!self.app.tab().unwrap().crashed, "se cerró la página: {name}");
+        assert!(
+            !self.app.tab().unwrap().crashed,
+            "se cerró la página: {name}"
+        );
         self.photo_anyway(name);
     }
 
@@ -113,20 +143,37 @@ impl Window {
         self.app.forget_drawing();
         self.app.draw();
         let whole = self.app.pixels();
-        let (w, wrong) = (whole.width as usize, by_parts.pixels.iter().zip(&whole.pixels).position(|(a, b)| a != b));
+        let (w, wrong) = (
+            whole.width as usize,
+            by_parts
+                .pixels
+                .iter()
+                .zip(&whole.pixels)
+                .position(|(a, b)| a != b),
+        );
         let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("fotos");
         std::fs::create_dir_all(&folder).unwrap();
         capture::save(whole, &folder.join(format!("{name}.png"))).unwrap();
         println!("{name}: {}", self.app.tab().unwrap().url().unwrap());
-        assert_eq!(wrong.map(|i| (i % w, i / w)), None, "{name}: quedó algo viejo en la ventana");
+        assert_eq!(
+            wrong.map(|i| (i % w, i / w)),
+            None,
+            "{name}: quedó algo viejo en la ventana"
+        );
     }
 
     pub fn url(&self) -> String {
-        self.app.tab().and_then(|t| t.url()).map(|u| u.to_string()).unwrap_or_default()
+        self.app
+            .tab()
+            .and_then(|t| t.url())
+            .map(|u| u.to_string())
+            .unwrap_or_default()
     }
 }
 
 pub fn page(name: &str) -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/paginas").join(name);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/paginas")
+        .join(name);
     path.canonicalize().unwrap().display().to_string()
 }

@@ -73,14 +73,32 @@ impl Host for Inside {
             | ToShell::Paste
             | ToShell::Cursor { .. }
             | ToShell::Hover { .. }
-            | ToShell::Navigate { new_tab: true, user: true, .. } => self.up.send(message),
-            ToShell::Navigate { url, method, body, kind, new_tab: false, .. } => {
-                let Some(p) = self.parent.upgrade() else { return };
+            | ToShell::Navigate {
+                new_tab: true,
+                user: true,
+                ..
+            } => self.up.send(message),
+            ToShell::Navigate {
+                url,
+                method,
+                body,
+                kind,
+                new_tab: false,
+                ..
+            } => {
+                let Some(p) = self.parent.upgrade() else {
+                    return;
+                };
                 let mut headers = Headers::default();
                 if !kind.is_empty() {
                     headers.set("content-type", kind);
                 }
-                let f = Fetch { method, body, headers, ..p.state.borrow().request(url, Destination::Frame, None) };
+                let f = Fetch {
+                    method,
+                    body,
+                    headers,
+                    ..p.state.borrow().request(url, Destination::Frame, None)
+                };
                 p.frames.wanted.borrow_mut().push((self.node, f));
             }
             // Neither the title nor the history nor the menu of the window are its business.
@@ -90,7 +108,9 @@ impl Host for Inside {
 
     fn ask(&self, question: Question) -> Answer {
         match question {
-            Question::Cookies { .. } | Question::Storage { .. } | Question::Fetch { .. } => self.up.ask(question),
+            Question::Cookies { .. } | Question::Storage { .. } | Question::Fetch { .. } => {
+                self.up.ask(question)
+            }
             Question::Confirm { .. } => Answer::Yes { yes: false },
             _ => Answer::Text { text: None },
         }
@@ -103,7 +123,13 @@ impl World {
         let mut out: Vec<Rc<World>> = vec![];
         let mut todo = vec![self.clone()];
         while let Some(w) = todo.pop() {
-            todo.extend(w.frames.all.borrow().values().filter_map(|f| f.child.clone()));
+            todo.extend(
+                w.frames
+                    .all
+                    .borrow()
+                    .values()
+                    .filter_map(|f| f.child.clone()),
+            );
             out.push(w);
         }
         out.reverse();
@@ -121,7 +147,9 @@ impl World {
     /// Whether some of them is still loading.
     pub fn frames_loading(&self) -> bool {
         let all = self.frames.all.borrow();
-        all.values().filter_map(|f| f.child.as_ref()).any(|c| c.loader.borrow().phase != Phase::Complete)
+        all.values()
+            .filter_map(|f| f.child.as_ref())
+            .any(|c| c.loader.borrow().phase != Phase::Complete)
     }
 
     fn depth(&self) -> usize {
@@ -157,7 +185,9 @@ impl World {
             });
         };
         if t == "_top" || t == "_parent" {
-            let Some(mut to) = self.outer() else { return false };
+            let Some(mut to) = self.outer() else {
+                return false;
+            };
             while t == "_top"
                 && let Some(w) = to.outer()
             {
@@ -174,8 +204,12 @@ impl World {
             all.iter().map(|(n, f)| (*n, f.child.clone())).collect()
         };
         let s = self.state.borrow();
-        let found = inside.into_iter().find(|(n, _)| attribute(&s.doc, *n, "name").is_some_and(|x| x.trim().eq_ignore_ascii_case(&t)));
-        let Some((_, Some(c))) = found else { return false };
+        let found = inside.into_iter().find(|(n, _)| {
+            attribute(&s.doc, *n, "name").is_some_and(|x| x.trim().eq_ignore_ascii_case(&t))
+        });
+        let Some((_, Some(c))) = found else {
+            return false;
+        };
         go(&c);
         true
     }
@@ -213,7 +247,9 @@ impl World {
         for (n, f) in wanted {
             let known = self.frames.all.borrow().get(&n).map(|f| f.key.clone());
             if let Some(key) = known {
-                self.state.borrow_mut().fetch(f, Purpose::Frame { node: n, key });
+                self.state
+                    .borrow_mut()
+                    .fetch(f, Purpose::Frame { node: n, key });
             }
         }
     }
@@ -243,17 +279,32 @@ impl World {
             let dead: Vec<NodeId> = all.keys().filter(|n| !here.contains(n)).copied().collect();
             dead.iter().filter_map(|n| all.remove(n)).collect()
         };
-        gone.into_iter().filter_map(|f| f.child).for_each(|c| c.leave());
+        gone.into_iter()
+            .filter_map(|f| f.child)
+            .for_each(|c| c.leave());
         self.frames.lazy.set(false);
         for (n, key) in found {
-            if self.frames.all.borrow().get(&n).is_some_and(|f| f.key == key) {
+            if self
+                .frames
+                .all
+                .borrow()
+                .get(&n)
+                .is_some_and(|f| f.key == key)
+            {
                 continue;
             }
             if self.is_far(n) {
                 self.frames.lazy.set(true);
                 continue;
             }
-            let old = self.frames.all.borrow_mut().insert(n, Frame { key: key.clone(), child: None, told: false });
+            let old = self.frames.all.borrow_mut().insert(
+                n,
+                Frame {
+                    key: key.clone(),
+                    child: None,
+                    told: false,
+                },
+            );
             if let Some(c) = old.and_then(|f| f.child) {
                 c.leave();
             }
@@ -268,7 +319,9 @@ impl World {
         }
         s.relayout();
         let height = s.viewport().height;
-        s.layout.bounding_rect(&s.scroll, n).is_none_or(|r| r.y > height + NEAR || r.bottom() < -NEAR)
+        s.layout
+            .bounding_rect(&s.scroll, n)
+            .is_none_or(|r| r.y > height + NEAR || r.bottom() < -NEAR)
     }
 
     fn start_frame(self: &Rc<Self>, n: NodeId, key: String) {
@@ -281,14 +334,24 @@ impl World {
                 (s.id, s.base.clone(), own_head(&s))
             };
             // It is part of the one that wrote it: the same origin and the same rules.
-            self.put_frame(n, id, head, Blob(Arc::new(html.as_bytes().to_vec())), Some(url));
+            self.put_frame(
+                n,
+                id,
+                head,
+                Blob(Arc::new(html.as_bytes().to_vec())),
+                Some(url),
+            );
             return;
         }
         let mut s = self.state.borrow_mut();
         let src = key.strip_prefix("src ").unwrap_or_default();
-        let url = s.resolve(src).filter(|u| !src.is_empty() && matches!(u.scheme(), "http" | "https" | "data" | "file"));
+        let url = s.resolve(src).filter(|u| {
+            !src.is_empty() && matches!(u.scheme(), "http" | "https" | "data" | "file")
+        });
         let mut up = self.outer();
-        let mut inside_itself = url.as_ref().is_some_and(|u| u.equals_without_fragment(&s.url));
+        let mut inside_itself = url
+            .as_ref()
+            .is_some_and(|u| u.equals_without_fragment(&s.url));
         while let (Some(w), Some(u)) = (&up, &url) {
             inside_itself |= w.state.borrow().url.equals_without_fragment(u);
             up = w.outer();
@@ -300,15 +363,31 @@ impl World {
     }
 
     /// The answer to what was asked for a frame.
-    pub fn frame_arrived(self: &Rc<Self>, id: u64, n: NodeId, key: &str, result: Result<(Head, Blob), lb_net::Error>) {
-        if self.frames.all.borrow().get(&n).is_none_or(|f| f.key != key) {
+    pub fn frame_arrived(
+        self: &Rc<Self>,
+        id: u64,
+        n: NodeId,
+        key: &str,
+        result: Result<(Head, Blob), lb_net::Error>,
+    ) {
+        if self
+            .frames
+            .all
+            .borrow()
+            .get(&n)
+            .is_none_or(|f| f.key != key)
+        {
             return;
         }
         match result {
             Ok((head, body)) => self.put_frame(n, id, head, body, None),
             Err(e) => {
                 let es = crate::web::window::language() == "es";
-                let text = if es { "No se puede mostrar esta parte de la página" } else { "This part of the page cannot be shown" };
+                let text = if es {
+                    "No se puede mostrar esta parte de la página"
+                } else {
+                    "This part of the page cannot be shown"
+                };
                 self.state.borrow().console(2, &format!("Marco: {e}"));
                 let html = format!(
                     "<!doctype html><meta name=color-scheme content=\"light dark\"><body style=\"margin:0;display:grid;\
@@ -323,19 +402,40 @@ impl World {
     fn put_frame(self: &Rc<Self>, n: NodeId, id: u64, head: Head, body: Blob, base: Option<Url>) {
         let (state, scripts, tied) = {
             let s = self.state.borrow();
-            let host = Inside { up: s.host.clone(), parent: Rc::downgrade(self), node: n };
+            let host = Inside {
+                up: s.host.clone(),
+                parent: Rc::downgrade(self),
+                node: n,
+            };
             let boxed = attribute(&s.doc, n, "sandbox").map(str::to_ascii_lowercase);
-            let may = |what: &str| boxed.as_ref().is_none_or(|b| b.split_ascii_whitespace().any(|w| w == what));
+            let may = |what: &str| {
+                boxed
+                    .as_ref()
+                    .is_none_or(|b| b.split_ascii_whitespace().any(|w| w == what))
+            };
             let scripts = s.scripting && may("allow-scripts");
             let (apart, tied) = (!may("allow-same-origin"), !may("allow-top-navigation"));
             // Its own number, because it does not have the rights of the one that wrote it.
-            let id = if apart && id == s.id { next_number() } else { id };
+            let id = if apart && id == s.id {
+                next_number()
+            } else {
+                id
+            };
             if apart {
                 let of = if base.is_some() { s.id } else { id };
                 s.host.send(ToShell::Apart { document: id, of });
             }
-            let size = s.layout.frames().into_iter().find(|f| f.0 == n).map(|f| f.1);
-            let view = child_view(&s, size.map_or((300.0, 150.0), |z| (z.width, z.height)), false);
+            let size = s
+                .layout
+                .frames()
+                .into_iter()
+                .find(|f| f.0 == n)
+                .map(|f| f.1);
+            let view = child_view(
+                &s,
+                size.map_or((300.0, 150.0), |z| (z.width, z.height)),
+                false,
+            );
             let mut c = State::new(Rc::new(host), id, head.clone(), &s.fonts, view, scripts);
             let base_is_ours = base.is_some();
             if let Some(b) = base {
@@ -374,7 +474,10 @@ impl World {
     pub fn frames_done(&self) -> Vec<NodeId> {
         let mut all = self.frames.all.borrow_mut();
         let done = all.iter_mut().filter(|(_, f)| {
-            !f.told && f.child.as_ref().is_some_and(|c| c.loader.borrow().phase == Phase::Complete)
+            !f.told
+                && f.child
+                    .as_ref()
+                    .is_some_and(|c| c.loader.borrow().phase == Phase::Complete)
         });
         done.map(|(n, f)| {
             f.told = true;
@@ -397,7 +500,11 @@ impl World {
             let Some(c) = self.frame(n) else { continue };
             let view = {
                 let s = self.state.borrow();
-                child_view(&s, (size.width, size.height), s.style_state.focus == Some(n))
+                child_view(
+                    &s,
+                    (size.width, size.height),
+                    s.style_state.focus == Some(n),
+                )
             };
             let resized = {
                 let mut cs = c.state.borrow_mut();
@@ -431,7 +538,10 @@ impl World {
         let (r, m) = (s.layout.bounding_rect(&s.scroll, n)?, s.layout.metrics(n)?);
         let pad = s.engine.styles().get(n).map_or((0.0, 0.0), |st| {
             let p = &st.layout.padding;
-            (p.left.resolve(m.client.width), p.top.resolve(m.client.width))
+            (
+                p.left.resolve(m.client.width),
+                p.top.resolve(m.client.width),
+            )
         });
         Some(Rect::new(
             r.x + m.border_widths[3] + pad.0,
@@ -473,9 +583,10 @@ impl Run<'_> {
             return false;
         }
         let (x, y) = match input {
-            Input::Move { x, y, .. } | Input::Down { x, y, .. } | Input::Up { x, y, .. } | Input::Wheel { x, y, .. } => {
-                (*x, *y)
-            }
+            Input::Move { x, y, .. }
+            | Input::Down { x, y, .. }
+            | Input::Up { x, y, .. }
+            | Input::Wheel { x, y, .. } => (*x, *y),
             Input::Leave => {
                 if let Some(c) = self.w.frames.over.take().and_then(|n| self.w.frame(n)) {
                     c.run(|r| r.input(Input::Leave));
@@ -484,13 +595,18 @@ impl Run<'_> {
             }
             Input::Key { .. } | Input::Text { .. } => {
                 let focus = self.w.state.borrow().style_state.focus;
-                let Some(c) = focus.and_then(|n| self.w.frame(n)) else { return false };
+                let Some(c) = focus.and_then(|n| self.w.frame(n)) else {
+                    return false;
+                };
                 c.run(|r| r.input(input.clone()));
                 return true;
             }
         };
         let zoom = self.w.state.borrow().view.zoom;
-        let at = Point { x: x / zoom, y: y / zoom };
+        let at = Point {
+            x: x / zoom,
+            y: y / zoom,
+        };
         let busy = self.w.web.pointer.borrow().buttons != 0 || self.w.web.popup.borrow().is_some();
         let under = || {
             let hit = self.w.state.borrow_mut().hit(at)?;
@@ -498,7 +614,12 @@ impl Run<'_> {
             self.w.corner(hit.element).filter(|r| contains(*r, at))?;
             Some(hit.element)
         };
-        let held = self.w.frames.held.get().filter(|n| self.w.frame(*n).is_some());
+        let held = self
+            .w
+            .frames
+            .held
+            .get()
+            .filter(|n| self.w.frame(*n).is_some());
         let to = held.or_else(|| if busy { None } else { under() });
         let old = self.w.frames.over.replace(to);
         if old != to {
@@ -506,38 +627,77 @@ impl Run<'_> {
                 c.run(|r| r.input(Input::Leave));
             }
             // The one outside sees the mouse get to the edge.
-            if to.is_some() && let Input::Move { mods, .. } = input {
+            if to.is_some()
+                && let Input::Move { mods, .. } = input
+            {
                 self.input_here(Input::Move { x, y, mods: *mods });
             }
         }
-        let Some((n, c)) = to.and_then(|n| Some((n, self.w.frame(n)?))) else { return false };
-        let Some(r) = self.w.corner(n) else { return false };
+        let Some((n, c)) = to.and_then(|n| Some((n, self.w.frame(n)?))) else {
+            return false;
+        };
+        let Some(r) = self.w.corner(n) else {
+            return false;
+        };
         let (x, y) = (x - r.x * zoom, y - r.y * zoom);
         let input = match input.clone() {
             Input::Move { mods, .. } => Input::Move { x, y, mods },
-            Input::Down { button, clicks, mods, .. } => {
+            Input::Down {
+                button,
+                clicks,
+                mods,
+                ..
+            } => {
                 self.w.frames.held.set(Some(n));
                 self.w.activated.set(Some(std::time::Instant::now()));
                 self.focus(Some(n), false);
                 self.w.state.borrow_mut().selection = None;
-                Input::Down { x, y, button, clicks, mods }
+                Input::Down {
+                    x,
+                    y,
+                    button,
+                    clicks,
+                    mods,
+                }
             }
             Input::Up { button, mods, .. } => {
                 self.w.frames.held.set(None);
                 Input::Up { x, y, button, mods }
             }
-            Input::Wheel { dx, dy, smooth, mods, .. } => {
+            Input::Wheel {
+                dx,
+                dy,
+                smooth,
+                mods,
+                ..
+            } => {
                 // One that has nothing left to scroll does not stop the page.
                 let mut s = c.state.borrow_mut();
                 s.relayout();
-                let at = Point { x: x / zoom, y: y / zoom };
+                let at = Point {
+                    x: x / zoom,
+                    y: y / zoom,
+                };
                 let (now, max) = (s.scroll_of(None), s.max_scroll_of(None));
                 let page = !s.page_is_locked()
-                    && (dy > 0.0 && now.y < max.y || dy < 0.0 && now.y > 0.0 || dx > 0.0 && now.x < max.x || dx < 0.0 && now.x > 0.0);
-                if !page && s.layout.scrollable_at(&s.scroll, at, dx, dy).is_none() && s.layout.frames().is_empty() {
+                    && (dy > 0.0 && now.y < max.y
+                        || dy < 0.0 && now.y > 0.0
+                        || dx > 0.0 && now.x < max.x
+                        || dx < 0.0 && now.x > 0.0);
+                if !page
+                    && s.layout.scrollable_at(&s.scroll, at, dx, dy).is_none()
+                    && s.layout.frames().is_empty()
+                {
                     return false;
                 }
-                Input::Wheel { x, y, dx, dy, smooth, mods }
+                Input::Wheel {
+                    x,
+                    y,
+                    dx,
+                    dy,
+                    smooth,
+                    mods,
+                }
             }
             i => i,
         };
@@ -547,7 +707,9 @@ impl Run<'_> {
 
     pub fn edit_in_frame(&mut self, edit: Edit) -> bool {
         let focus = self.w.state.borrow().style_state.focus;
-        let Some(c) = focus.and_then(|n| self.w.frame(n)) else { return false };
+        let Some(c) = focus.and_then(|n| self.w.frame(n)) else {
+            return false;
+        };
         c.run(|r| r.edit(edit));
         true
     }
@@ -555,8 +717,11 @@ impl Run<'_> {
 
 /// Who asked for this.
 pub fn owner(w: &Rc<World>, message: &ToPage) -> Rc<World> {
-    let ToPage::Reply { id, .. } = message else { return w.clone() };
+    let ToPage::Reply { id, .. } = message else {
+        return w.clone();
+    };
     let all = w.family();
-    all.into_iter().find(|x| x.state.borrow().pending.contains_key(id)).unwrap_or_else(|| w.clone())
+    all.into_iter()
+        .find(|x| x.state.borrow().pending.contains_key(id))
+        .unwrap_or_else(|| w.clone())
 }
-

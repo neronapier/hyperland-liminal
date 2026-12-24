@@ -73,10 +73,8 @@ impl Popup {
         let full = rows.len() as f32 * ROW + PAD * 2.0;
         let (below, above) = (view.height - of.bottom() - 8.0, of.y - 8.0);
         let up = below < full.min(200.0) && above > below;
-        let height = full
-            .min(if up { above } else { below })
-            .max(ROW + PAD * 2.0)
-            .min(420.0);
+        let room = if up { above } else { below };
+        let height = full.min(room).clamp(ROW + PAD * 2.0, 420.0);
         let y = if up {
             of.y - height - 3.0
         } else {
@@ -127,7 +125,11 @@ impl Popup {
 
     fn draw(&self, s: &State) -> lb_gfx::DisplayList {
         // As the control it comes from, that may be light in a dark window.
-        let dark = s.engine.styles().get(self.select).is_some_and(|x| x.text.dark);
+        let dark = s
+            .engine
+            .styles()
+            .get(self.select)
+            .is_some_and(|x| x.text.dark);
         let (paper, ink, edge) = if dark {
             (rgb(0x26_27_2b), rgb(0xec_ec_ee), rgb(0x45_46_4c))
         } else {

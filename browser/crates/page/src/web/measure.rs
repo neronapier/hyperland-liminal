@@ -13,7 +13,12 @@ pub fn rect_object(cx: &mut Cx, w: &Rc<World>, r: Rect) -> JsResult<Object> {
     let o = make(cx, w, "DOMRect", Data::Plain)?;
     let v = |x: f32| Value::number(f64::from(x));
     if let Some(d) = cx.host_mut::<Obj>(o) {
-        d.fields = vec![("x", v(r.x)), ("y", v(r.y)), ("width", v(r.width)), ("height", v(r.height))];
+        d.fields = vec![
+            ("x", v(r.x)),
+            ("y", v(r.y)),
+            ("width", v(r.width)),
+            ("height", v(r.height)),
+        ];
     }
     Ok(o)
 }
@@ -35,13 +40,19 @@ pub fn rects(c: &mut Call) -> JsResult<Vec<Object>> {
         s.relayout();
         s.layout.rects(&s.scroll, n)
     };
-    all.into_iter().map(|r| rect_object(c.cx, &c.w, r)).collect()
+    all.into_iter()
+        .map(|r| rect_object(c.cx, &c.w, r))
+        .collect()
 }
 
 /// The element that scrolls the page: `None` for whoever it is, as the window does it.
 fn scroller(s: &State, n: NodeId) -> Option<Option<NodeId>> {
     let quirks = s.doc.quirks == lb_dom::QuirksMode::Quirks;
-    let page = if quirks { s.body() } else { s.document_element() };
+    let page = if quirks {
+        s.body()
+    } else {
+        s.document_element()
+    };
     if Some(n) == page {
         return Some(None);
     }
@@ -53,13 +64,20 @@ pub fn metric(c: &mut Call, what: &str) -> JsResult<f32> {
     let mut s = c.s();
     s.relayout();
     let page = scroller(&s, n) == Some(None);
-    let Some(m) = s.layout.metrics(n) else { return Ok(0.0) };
+    let Some(m) = s.layout.metrics(n) else {
+        return Ok(0.0);
+    };
     let view = s.viewport();
     let from = m
         .offset_parent
         .filter(|p| tag(&s.doc, *p) != "body")
         .and_then(|p| s.layout.metrics(p))
-        .map_or((0.0, 0.0), |p| (p.border.x + p.border_widths[3], p.border.y + p.border_widths[0]));
+        .map_or((0.0, 0.0), |p| {
+            (
+                p.border.x + p.border_widths[3],
+                p.border.y + p.border_widths[0],
+            )
+        });
     Ok(match what {
         "offsetWidth" => m.border.width,
         "offsetHeight" => m.border.height,
@@ -105,7 +123,10 @@ pub fn set_scroll(c: &mut Call, x: Option<f64>, y: Option<f64>, smooth: bool) ->
             None => None,
         };
         let old = s.scroll_of(to);
-        let p = Point { x: x.map_or(old.x, |v| v as f32), y: y.map_or(old.y, |v| v as f32) };
+        let p = Point {
+            x: x.map_or(old.x, |v| v as f32),
+            y: y.map_or(old.y, |v| v as f32),
+        };
         s.aim = None;
         if smooth {
             s.glide_to(to, p);
@@ -171,21 +192,34 @@ pub fn into_view(c: &mut Call) -> JsResult<()> {
         return Ok(());
     }
     // First whatever scrolls around it, and then the page.
-    let around: Vec<NodeId> = s.doc.ancestors(n).filter(|a| s.scrollers.contains(a)).collect();
+    let around: Vec<NodeId> = s
+        .doc
+        .ancestors(n)
+        .filter(|a| s.scrollers.contains(a))
+        .collect();
     for to in around.into_iter().map(Some).chain([None]) {
-        let Some(r) = s.layout.bounding_rect(&s.scroll, n) else { return Ok(()) };
+        let Some(r) = s.layout.bounding_rect(&s.scroll, n) else {
+            return Ok(());
+        };
         let view = match to {
             Some(a) => s.layout.bounding_rect(&s.scroll, a).unwrap_or_default(),
             None => Rect::new(0.0, 0.0, s.viewport().width, s.viewport().height),
         };
-        let gap = s.engine.styles().get(n).map_or(0.0, |s| s.layout.scroll_margin.top.resolve(0.0));
+        let gap = s
+            .engine
+            .styles()
+            .get(n)
+            .map_or(0.0, |s| s.layout.scroll_margin.top.resolve(0.0));
         let by = match block.as_str() {
             "center" => r.y + r.height / 2.0 - view.y - view.height / 2.0,
             "end" => r.y + r.height - view.y - view.height,
             _ => r.y - view.y - gap,
         };
         let old = s.scroll_of(to);
-        let p = Point { x: old.x, y: old.y + by };
+        let p = Point {
+            x: old.x,
+            y: old.y + by,
+        };
         if smooth && to.is_none() {
             s.glide_to(to, p);
         } else {
@@ -206,7 +240,10 @@ pub fn from_point(c: &mut Call) -> JsResult<Vec<NodeId>> {
     let Some(h) = s.hit(Point { x, y }) else {
         return Ok(s.document_element().into_iter().collect());
     };
-    let up = s.doc.ancestors(h.element).filter(|a| s.doc.element(*a).is_some());
+    let up = s
+        .doc
+        .ancestors(h.element)
+        .filter(|a| s.doc.element(*a).is_some());
     Ok(std::iter::once(h.element).chain(up).collect())
 }
 

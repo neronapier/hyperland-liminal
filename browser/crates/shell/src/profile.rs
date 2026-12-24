@@ -28,7 +28,9 @@ pub struct Profile {
 }
 
 pub fn now() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 /// Without accents or capitals, to search as one thinks.
@@ -53,8 +55,11 @@ impl Profile {
         let read = |name: &str| -> Option<serde_json::Value> {
             serde_json::from_slice(&std::fs::read(folder.as_ref()?.join(name)).ok()?).ok()
         };
-        let list = |v: Option<serde_json::Value>| v.and_then(|v| v.as_array().cloned()).unwrap_or_default();
-        let text = |v: &serde_json::Value, k: &str| v.get(k).and_then(|t| t.as_str()).map(str::to_string);
+        let list = |v: Option<serde_json::Value>| {
+            v.and_then(|v| v.as_array().cloned()).unwrap_or_default()
+        };
+        let text =
+            |v: &serde_json::Value, k: &str| v.get(k).and_then(|t| t.as_str()).map(str::to_string);
         let visits = list(read("historial.json"))
             .iter()
             .filter_map(|v| {
@@ -70,7 +75,12 @@ impl Profile {
             .iter()
             .filter_map(|v| Some((text(v, "url")?, text(v, "titulo")?)))
             .collect();
-        Self { folder, visits, bookmarks, changed: false }
+        Self {
+            folder,
+            visits,
+            bookmarks,
+            changed: false,
+        }
     }
 
     pub fn is_changed(&self) -> bool {
@@ -87,10 +97,16 @@ impl Profile {
             .iter()
             .map(|v| serde_json::json!({ "url": v.url, "titulo": v.title, "fecha": v.time, "veces": v.times }))
             .collect();
-        let marks: Vec<_> =
-            self.bookmarks.iter().map(|b| serde_json::json!({ "url": b.0, "titulo": b.1 })).collect();
+        let marks: Vec<_> = self
+            .bookmarks
+            .iter()
+            .map(|b| serde_json::json!({ "url": b.0, "titulo": b.1 }))
+            .collect();
         store::write(&f.join("historial.json"), &serde_json::to_vec(&visits)?)?;
-        store::write(&f.join("marcadores.json"), &serde_json::to_vec_pretty(&marks)?)
+        store::write(
+            &f.join("marcadores.json"),
+            &serde_json::to_vec_pretty(&marks)?,
+        )
     }
 
     pub fn visit(&mut self, url: &Url, title: &str) {
@@ -98,10 +114,23 @@ impl Profile {
             return;
         }
         let url = url.without_credentials().without_fragment().to_string();
-        let old = self.visits.iter().rposition(|v| v.url == url).map(|i| self.visits.remove(i));
+        let old = self
+            .visits
+            .iter()
+            .rposition(|v| v.url == url)
+            .map(|i| self.visits.remove(i));
         let times = old.as_ref().map_or(0, |o| o.times).saturating_add(1);
-        let title = if title.is_empty() { old.map(|o| o.title).unwrap_or_default() } else { title.into() };
-        self.visits.push(Visit { url, title, time: now(), times });
+        let title = if title.is_empty() {
+            old.map(|o| o.title).unwrap_or_default()
+        } else {
+            title.into()
+        };
+        self.visits.push(Visit {
+            url,
+            title,
+            time: now(),
+            times,
+        });
         if self.visits.len() > MAX_VISITS {
             self.visits.drain(..MAX_VISITS / 10);
         }
@@ -170,10 +199,22 @@ impl Profile {
             words.iter().all(|w| all.contains(w.as_str()))
         };
         let mut scores: HashMap<&str, (f64, &str)> = HashMap::new();
-        for (i, v) in self.visits.iter().enumerate().filter(|(_, v)| fits(&v.url, &v.title)) {
-            let start = if short(&v.url).starts_with(words[0].as_str()) { 20.0 } else { 0.0 };
+        for (i, v) in self
+            .visits
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| fits(&v.url, &v.title))
+        {
+            let start = if short(&v.url).starts_with(words[0].as_str()) {
+                20.0
+            } else {
+                0.0
+            };
             let recent = i as f64 / self.visits.len() as f64;
-            scores.insert(&v.url, (start + f64::from(v.times.min(50)) + recent, &v.title));
+            scores.insert(
+                &v.url,
+                (start + f64::from(v.times.min(50)) + recent, &v.title),
+            );
         }
         for (u, t) in self.bookmarks.iter().filter(|b| fits(&b.0, &b.1)) {
             let e = scores.entry(u).or_insert((0.0, t));
@@ -181,13 +222,19 @@ impl Profile {
         }
         let mut all: Vec<(&str, (f64, &str))> = scores.into_iter().collect();
         all.sort_by(|a, b| b.1.0.total_cmp(&a.1.0).then(a.0.cmp(b.0)));
-        all.into_iter().take(n).map(|(u, (_, t))| (u.into(), t.into())).collect()
+        all.into_iter()
+            .take(n)
+            .map(|(u, (_, t))| (u.into(), t.into()))
+            .collect()
     }
 }
 
 /// As it is read by a person: without what goes without saying.
 pub fn short(url: &str) -> &str {
-    let s = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")).unwrap_or(url);
+    let s = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+        .unwrap_or(url);
     let s = s.strip_prefix("www.").unwrap_or(s);
     match s.strip_suffix('/') {
         Some(host) if !host.contains('/') => host,
@@ -210,7 +257,10 @@ mod tests {
             p.visit(&u.parse().unwrap(), t);
         }
         assert_eq!(p.visits.len(), 2);
-        assert_eq!((p.visits[1].times, p.visits[1].title.as_str()), (2, "Ejemplo"));
+        assert_eq!(
+            (p.visits[1].times, p.visits[1].title.as_str()),
+            (2, "Ejemplo")
+        );
         assert_eq!(p.suggest("nandu encic", 5).len(), 1);
         assert_eq!(p.suggest("exam", 5)[0].0, "https://example.com/");
         assert!(p.toggle_bookmark("https://es.example.org/", ""));

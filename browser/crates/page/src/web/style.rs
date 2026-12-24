@@ -74,8 +74,17 @@ pub fn computed(s: &mut State, n: NodeId, pseudo: Option<Pseudo>, name: &str) ->
     }
     let layout = matches!(
         name,
-        "width" | "height" | "top" | "right" | "bottom" | "left" | "transform" | "inline-size" | "block-size"
-    ) || name.starts_with("margin") || name.starts_with("padding");
+        "width"
+            | "height"
+            | "top"
+            | "right"
+            | "bottom"
+            | "left"
+            | "transform"
+            | "inline-size"
+            | "block-size"
+    ) || name.starts_with("margin")
+        || name.starts_with("padding");
     if layout {
         s.relayout();
     }
@@ -86,12 +95,20 @@ pub fn computed(s: &mut State, n: NodeId, pseudo: Option<Pseudo>, name: &str) ->
     };
     let Some(st) = found.cloned() else {
         // What is inside of something that is not shown has no style of its own: the initial ones, and not shown.
-        return if name == "display" { "none".into() } else { lb_css::ComputedStyle::default().property(name).unwrap_or_default() };
+        return if name == "display" {
+            "none".into()
+        } else {
+            lb_css::ComputedStyle::default()
+                .property(name)
+                .unwrap_or_default()
+        };
     };
     let metrics = s.layout.metrics(n).filter(|_| pseudo.is_none());
     let size = metrics.map_or((0.0, 0.0), |m| (m.border.width, m.border.height));
     let text = st.property_with_size(name, size).unwrap_or_default();
-    let Some(m) = metrics.filter(|_| layout) else { return text };
+    let Some(m) = metrics.filter(|_| layout) else {
+        return text;
+    };
     let around = s
         .doc
         .parent(n)
@@ -108,22 +125,42 @@ pub fn computed(s: &mut State, n: NodeId, pseudo: Option<Pseudo>, name: &str) ->
     let inner = st.layout.box_sizing == BoxSizing::ContentBox;
     match name {
         "width" | "inline-size" if st.property("display").as_deref() != Some("inline") => {
-            let less = if inner { m.border_widths[1] + m.border_widths[3] + pad(1) + pad(3) } else { 0.0 };
+            let less = if inner {
+                m.border_widths[1] + m.border_widths[3] + pad(1) + pad(3)
+            } else {
+                0.0
+            };
             px((m.border.width - less).max(0.0))
         }
         "height" | "block-size" if st.property("display").as_deref() != Some("inline") => {
-            let less = if inner { m.border_widths[0] + m.border_widths[2] + pad(0) + pad(2) } else { 0.0 };
+            let less = if inner {
+                m.border_widths[0] + m.border_widths[2] + pad(0) + pad(2)
+            } else {
+                0.0
+            };
             px((m.border.height - less).max(0.0))
         }
         _ => match text.strip_suffix('%').and_then(|t| t.parse::<f32>().ok()) {
-            Some(v) if name.starts_with("margin") || name.starts_with("padding") => px(v / 100.0 * around),
+            Some(v) if name.starts_with("margin") || name.starts_with("padding") => {
+                px(v / 100.0 * around)
+            }
             _ if name.starts_with("margin") && text == "auto" => {
-                let parent = s.doc.parent(n).and_then(|p| s.layout.metrics(p)).unwrap_or_default();
+                let parent = s
+                    .doc
+                    .parent(n)
+                    .and_then(|p| s.layout.metrics(p))
+                    .unwrap_or_default();
                 px(match name {
                     "margin-left" => m.border.x - parent.border.x - parent.border_widths[3],
-                    "margin-right" => parent.border.x + parent.border.width - parent.border_widths[1] - m.border.x - m.border.width,
+                    "margin-right" => {
+                        parent.border.x + parent.border.width
+                            - parent.border_widths[1]
+                            - m.border.x
+                            - m.border.width
+                    }
                     _ => 0.0,
-                }.max(0.0))
+                }
+                .max(0.0))
             }
             _ => text,
         },
@@ -140,29 +177,55 @@ fn name_of(cx: &mut Cx, k: PropKey) -> Option<String> {
 
 impl Exotic for Properties {
     fn get_own(&self, cx: &mut Cx, o: Object, k: PropKey) -> JsResult<Option<PropDesc>> {
-        let Some(obj) = cx.host::<Obj>(o) else { return Ok(None) };
+        let Some(obj) = cx.host::<Obj>(o) else {
+            return Ok(None);
+        };
         let w = obj.w.clone();
         if let PropKey::Index(i) = k {
             let t = match &obj.data {
-                Data::Style(Style::Inline(n)) => declared(&w.state.borrow(), *n).names().nth(i as usize).map(str::to_string),
-                Data::Style(Style::Computed(..)) => lb_css::ComputedStyle::property_names().nth(i as usize).map(str::to_string),
+                Data::Style(Style::Inline(n)) => declared(&w.state.borrow(), *n)
+                    .names()
+                    .nth(i as usize)
+                    .map(str::to_string),
+                Data::Style(Style::Computed(..)) => lb_css::ComputedStyle::property_names()
+                    .nth(i as usize)
+                    .map(str::to_string),
                 _ => None,
             };
             return Ok(t.map(|t| PropDesc::data(cx.string(&t).into(), false, true, true)));
         }
-        let Some(name) = name_of(cx, k).map(|n| dashed(&n)).filter(|n| !n.starts_with("--") && is_property(n)) else {
+        let Some(name) = name_of(cx, k)
+            .map(|n| dashed(&n))
+            .filter(|n| !n.starts_with("--") && is_property(n))
+        else {
             return Ok(None);
         };
-        let Some(Data::Style(st)) = cx.host::<Obj>(o).map(|o| &o.data) else { return Ok(None) };
+        let Some(Data::Style(st)) = cx.host::<Obj>(o).map(|o| &o.data) else {
+            return Ok(None);
+        };
         let t = read(&mut w.state.borrow_mut(), st, &name);
         Ok(Some(PropDesc::data(cx.string(&t).into(), true, true, true)))
     }
 
-    fn set(&self, cx: &mut Cx, o: Object, k: PropKey, v: Value, _: Value) -> JsResult<Option<bool>> {
-        let Some(name) = name_of(cx, k).map(|n| dashed(&n)).filter(|n| !n.starts_with("--") && is_property(n)) else {
+    fn set(
+        &self,
+        cx: &mut Cx,
+        o: Object,
+        k: PropKey,
+        v: Value,
+        _: Value,
+    ) -> JsResult<Option<bool>> {
+        let Some(name) = name_of(cx, k)
+            .map(|n| dashed(&n))
+            .filter(|n| !n.starts_with("--") && is_property(n))
+        else {
             return Ok(None);
         };
-        let v = if v.is_null() { String::new() } else { cx.to_rust_string(v)? };
+        let v = if v.is_null() {
+            String::new()
+        } else {
+            cx.to_rust_string(v)?
+        };
         write(cx, o, &name, &v, false)?;
         Ok(Some(true))
     }
@@ -194,7 +257,11 @@ impl Call<'_> {
 
     fn property(&mut self) -> JsResult<String> {
         let name = self.str(0)?;
-        Ok(if name.starts_with("--") { name } else { name.to_ascii_lowercase() })
+        Ok(if name.starts_with("--") {
+            name
+        } else {
+            name.to_ascii_lowercase()
+        })
     }
 
     /// Does something with the sheet, and with what gives, everything is styled again.
@@ -211,7 +278,11 @@ impl Call<'_> {
 
     fn rules(&mut self) -> JsResult<Object> {
         let texts = self
-            .sheet_read(|s| (0..s.len()).filter_map(|i| s.rule_text(i).map(str::to_string)).collect::<Vec<_>>())?
+            .sheet_read(|s| {
+                (0..s.len())
+                    .filter_map(|i| s.rule_text(i).map(str::to_string))
+                    .collect::<Vec<_>>()
+            })?
             .unwrap_or_default();
         let mut all = vec![];
         for t in texts {
@@ -235,7 +306,10 @@ impl Call<'_> {
 fn rule(c: &mut Call, text: &str) -> JsResult<Object> {
     let (head, body) = text.split_once('{').unwrap_or((text, ""));
     let head = head.trim();
-    let class = match head.strip_prefix('@').and_then(|h| h.split([' ', '(']).next()) {
+    let class = match head
+        .strip_prefix('@')
+        .and_then(|h| h.split([' ', '(']).next())
+    {
         None => "CSSStyleRule",
         Some("media") => "CSSMediaRule",
         Some("font-face") => "CSSFontFaceRule",
@@ -258,7 +332,12 @@ fn rule(c: &mut Call, text: &str) -> JsResult<Object> {
     let mut fields = vec![("cssText", text.js(c.cx, &w)?), ("type", Value::int(kind))];
     if class == "CSSStyleRule" {
         let d = Declarations::parse(body.trim().strip_suffix('}').unwrap_or(body));
-        let st = make(c.cx, &w, "CSSStyleDeclaration", Data::Style(Style::Fixed(Box::new(d))))?;
+        let st = make(
+            c.cx,
+            &w,
+            "CSSStyleDeclaration",
+            Data::Style(Style::Fixed(Box::new(d))),
+        )?;
         fields.extend([("selectorText", head.js(c.cx, &w)?), ("style", st.into())]);
     }
     let condition = head.split_once([' ', '(']).map_or("", |h| h.1).trim();
@@ -276,7 +355,11 @@ pub fn sheets(c: &mut Call) -> JsResult<Object> {
         let mut s = c.s();
         s.sync();
         let host = (n != s.doc.root()).then(|| s.doc.host(n)).flatten();
-        s.sheets.iter().filter(|x| x.host == host).map(|x| x.node).collect()
+        s.sheets
+            .iter()
+            .filter(|x| x.host == host)
+            .map(|x| x.node)
+            .collect()
     };
     let mut all = vec![];
     for n in nodes {
@@ -297,7 +380,11 @@ pub fn sheet_object(c: &mut Call, n: NodeId) -> JsResult<Option<Object>> {
     }
     let w = c.w.clone();
     let on = super::node::wrap(c.cx, &w, n)?;
-    if let Some(v) = c.cx.host::<Obj>(on).and_then(|o| o.field("sheet")).and_then(Value::as_object) {
+    if let Some(v) =
+        c.cx.host::<Obj>(on)
+            .and_then(|o| o.field("sheet"))
+            .and_then(Value::as_object)
+    {
         return Ok(Some(v));
     }
     let o = c.make("CSSStyleSheet", Data::Style(Style::Sheet(n)))?;
@@ -316,7 +403,10 @@ pub fn computed_style(c: &mut Call) -> JsResult<Object> {
         "placeholder" => Some(Pseudo::Placeholder),
         _ => None,
     };
-    c.make("CSSStyleDeclaration", Data::Style(Style::Computed(n, pseudo)))
+    c.make(
+        "CSSStyleDeclaration",
+        Data::Style(Style::Computed(n, pseudo)),
+    )
 }
 
 pub fn classes(t: &mut Table) {
@@ -370,7 +460,7 @@ pub fn classes(t: &mut Table) {
     });
     class!(t, "StyleSheet", "", |c| {
         get "type" { "text/css" }
-        get "ownerNode" { let n = c.style()?.node(); n }
+        get "ownerNode" {  c.style()?.node() }
         get "href" {
             let n = c.style()?.node();
             let s = c.s();
@@ -415,9 +505,9 @@ pub fn classes(t: &mut Table) {
     class!(t, "CSSStyleRule", "CSSRule", |c| { field "selectorText", "style"; });
     class!(t, "CSSMediaRule", "CSSRule", |c| { field "conditionText"; get "cssRules" { Vec::<bool>::new() } });
     class!(t, "CSSSupportsRule", "CSSRule", |c| { field "conditionText"; get "cssRules" { Vec::<bool>::new() } });
-    class!(t, "CSSFontFaceRule", "CSSRule", |c| { });
-    class!(t, "CSSImportRule", "CSSRule", |c| { });
-    class!(t, "CSSKeyframesRule", "CSSRule", |c| { });
+    class!(t, "CSSFontFaceRule", "CSSRule", |c| {});
+    class!(t, "CSSImportRule", "CSSRule", |c| {});
+    class!(t, "CSSKeyframesRule", "CSSRule", |c| {});
 }
 
 impl State {
@@ -447,7 +537,8 @@ impl State {
 
     fn make_sheet(&mut self) -> u64 {
         let id = self.made_sheets.len() as u64;
-        self.made_sheets.push(Arc::new(Stylesheet::parse("", Origin::Author)));
+        self.made_sheets
+            .push(Arc::new(Stylesheet::parse("", Origin::Author)));
         id
     }
 

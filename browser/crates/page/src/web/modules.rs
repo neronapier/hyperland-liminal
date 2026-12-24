@@ -18,7 +18,11 @@ enum Module {
     /// Why; without a value, it could not be brought.
     Failed(Option<Global>),
     /// With the names of those it asks for, in order.
-    Ready { id: ModuleId, needs: Vec<String>, tied: bool },
+    Ready {
+        id: ModuleId,
+        needs: Vec<String>,
+        tied: bool,
+    },
 }
 
 enum Want {
@@ -38,12 +42,20 @@ pub struct Modules {
 impl Modules {
     /// Whether some `<script type="module">` is still to run.
     pub fn is_busy(&self) -> bool {
-        self.waiting.iter().any(|w| matches!(w.1, Want::Script { .. }))
+        self.waiting
+            .iter()
+            .any(|w| matches!(w.1, Want::Script { .. }))
     }
     pub fn held(&self) -> Vec<NodeId> {
         self.waiting
             .iter()
-            .filter_map(|w| if let Want::Script { node, .. } = w.1 { Some(node) } else { None })
+            .filter_map(|w| {
+                if let Want::Script { node, .. } = w.1 {
+                    Some(node)
+                } else {
+                    None
+                }
+            })
             .collect()
     }
 }
@@ -52,7 +64,9 @@ pub fn set_map(cx: &mut Cx, w: &Rc<World>, text: &str) {
     let r = (|| -> JsResult<Vec<(String, String)>> {
         let v = cx.parse_json(text)?;
         let v = super::core::option(cx, v, "imports")?;
-        let Some(o) = v.as_object() else { return Ok(vec![]) };
+        let Some(o) = v.as_object() else {
+            return Ok(vec![]);
+        };
         let mut out = vec![];
         for k in cx.own_keys(o)? {
             let to = cx.get(o, k)?;
@@ -75,14 +89,25 @@ pub fn set_map(cx: &mut Cx, w: &Rc<World>, text: &str) {
 pub fn resolve(w: &World, spec: &str, from: &str) -> Option<Url> {
     let s = w.state.borrow();
     let base = from.parse::<Url>().ok();
-    let base = base.as_ref().filter(|b| b.scheme() != "data").unwrap_or(&s.url);
+    let base = base
+        .as_ref()
+        .filter(|b| b.scheme() != "data")
+        .unwrap_or(&s.url);
     let near = spec.starts_with('/') || spec.starts_with("./") || spec.starts_with("../");
-    let own = if near { base.join(spec).ok() } else { spec.parse::<Url>().ok() };
+    let own = if near {
+        base.join(spec).ok()
+    } else {
+        spec.parse::<Url>().ok()
+    };
     let shown = own.as_ref().map(ToString::to_string);
     let m = w.web.modules.borrow();
     for (k, to) in &m.map {
         // The keys that are addresses are compared as such.
-        let key = if k.starts_with(['/', '.']) { s.resolve(k).map_or_else(|| k.clone(), |u| u.to_string()) } else { k.clone() };
+        let key = if k.starts_with(['/', '.']) {
+            s.resolve(k).map_or_else(|| k.clone(), |u| u.to_string())
+        } else {
+            k.clone()
+        };
         for have in [Some(spec), shown.as_deref()].into_iter().flatten() {
             if have == key {
                 return s.resolve(to);
@@ -126,29 +151,50 @@ fn ask(w: &Rc<World>, r: &ModuleRequest, from: &str) -> Option<String> {
         let text = match &result {
             Ok((h, b)) if h.ok() || h.status == 0 || h.url.scheme() == "file" => {
                 let kind = mime::of(&h.headers, &b.0);
-                let good = h.url.scheme() == "file" || if json { kind.essence.contains("json") } else { kind.is_script() };
-                good.then(|| (String::from_utf8_lossy(&b.0).into_owned(), h.url.to_string()))
+                let good = h.url.scheme() == "file"
+                    || if json {
+                        kind.essence.contains("json")
+                    } else {
+                        kind.is_script()
+                    };
+                good.then(|| {
+                    (
+                        String::from_utf8_lossy(&b.0).into_owned(),
+                        h.url.to_string(),
+                    )
+                })
             }
             _ => None,
         };
         match text {
             Some((t, url)) => arrived(cx, w, &name, &t, &url, json),
             None => {
-                w.state.borrow().console(3, &format!("No se pudo traer el módulo {name}"));
-                w.web.modules.borrow_mut().all.insert(name, Module::Failed(None));
+                w.state
+                    .borrow()
+                    .console(3, &format!("No se pudo traer el módulo {name}"));
+                w.web
+                    .modules
+                    .borrow_mut()
+                    .all
+                    .insert(name, Module::Failed(None));
             }
         }
         go_on(cx, w);
     });
     if sent.is_none() {
-        w.web.modules.borrow_mut().all.insert(key.clone(), Module::Failed(None));
+        w.web
+            .modules
+            .borrow_mut()
+            .all
+            .insert(key.clone(), Module::Failed(None));
     }
     Some(key)
 }
 
 fn arrived(cx: &mut Cx, w: &Rc<World>, key: &str, text: &str, url: &str, json: bool) {
     let made = if json {
-        cx.parse_json(text).map(|v| cx.new_value_module(url, &[("default", v)]))
+        cx.parse_json(text)
+            .map(|v| cx.new_value_module(url, &[("default", v)]))
     } else {
         cx.compile_module(text, url)
     };
@@ -160,14 +206,21 @@ fn arrived(cx: &mut Cx, w: &Rc<World>, key: &str, text: &str, url: &str, json: b
                 match ask(w, &r, url) {
                     Some(k) => needs.push(k),
                     None => {
-                        bad = Some(cx.type_error(format!("Failed to resolve module specifier '{}'", r.specifier)));
+                        bad = Some(cx.type_error(format!(
+                            "Failed to resolve module specifier '{}'",
+                            r.specifier
+                        )));
                         break;
                     }
                 }
             }
             match bad {
                 Some(e) => failed(cx, e),
-                None => Module::Ready { id, needs, tied: false },
+                None => Module::Ready {
+                    id,
+                    needs,
+                    tied: false,
+                },
             }
         }
         Err(e) => failed(cx, e),
@@ -192,22 +245,37 @@ pub fn start(cx: &mut Cx, w: &Rc<World>, node: NodeId, code: &str, name: &str, e
     };
     let known = w.web.modules.borrow().all.contains_key(&key);
     if !known {
-        w.web.modules.borrow_mut().all.insert(key.clone(), Module::Loading);
+        w.web
+            .modules
+            .borrow_mut()
+            .all
+            .insert(key.clone(), Module::Loading);
         arrived(cx, w, &key, code, name, false);
     }
-    w.web.modules.borrow_mut().waiting.push((key, Want::Script { node, external }));
+    w.web
+        .modules
+        .borrow_mut()
+        .waiting
+        .push((key, Want::Script { node, external }));
     go_on(cx, w);
 }
 
 pub fn import(cx: &mut Cx, w: &Rc<World>, import: DynamicImport) {
     match ask(w, &import.request, &import.referrer) {
         Some(key) => {
-            w.web.modules.borrow_mut().waiting.push((key, Want::Import(import)));
+            w.web
+                .modules
+                .borrow_mut()
+                .waiting
+                .push((key, Want::Import(import)));
             // Not inside of the one that is asking.
             w.web.later(go_on);
         }
         None => {
-            let e = cx.type_error(format!("Failed to resolve module specifier '{}'", import.request.specifier));
+            let e = cx.type_error(format!(
+                "Failed to resolve module specifier '{}'",
+                import.request.specifier
+            ));
             cx.finish_import(&import, Err(e));
         }
     }
@@ -228,7 +296,9 @@ fn look(cx: &mut Cx, w: &Rc<World>, key: &str) -> Graph {
     let mut waits = false;
     while i < seen.len() {
         match m.all.get(&seen[i]) {
-            Some(Module::Ready { needs, tied: false, .. }) => {
+            Some(Module::Ready {
+                needs, tied: false, ..
+            }) => {
                 for n in needs {
                     if known.insert(n.clone()) {
                         seen.push(n.clone());
@@ -247,7 +317,13 @@ fn look(cx: &mut Cx, w: &Rc<World>, key: &str) -> Graph {
     }
     let ids: HashMap<String, ModuleId> = seen
         .iter()
-        .filter_map(|k| if let Some(Module::Ready { id, .. }) = m.all.get(k) { Some((k.clone(), *id)) } else { None })
+        .filter_map(|k| {
+            if let Some(Module::Ready { id, .. }) = m.all.get(k) {
+                Some((k.clone(), *id))
+            } else {
+                None
+            }
+        })
         .collect();
     for k in &seen {
         if let Some(Module::Ready { id, needs, tied }) = m.all.get_mut(k)
@@ -269,11 +345,21 @@ fn look(cx: &mut Cx, w: &Rc<World>, key: &str) -> Graph {
 /// Runs those that were waiting and already have everything.
 fn go_on(cx: &mut Cx, w: &Rc<World>) {
     loop {
-        let keys: Vec<String> = w.web.modules.borrow().waiting.iter().map(|x| x.0.clone()).collect();
-        let next = keys.iter().enumerate().find_map(|(i, k)| match look(cx, w, k) {
-            Graph::Waits => None,
-            g => Some((i, g)),
-        });
+        let keys: Vec<String> = w
+            .web
+            .modules
+            .borrow()
+            .waiting
+            .iter()
+            .map(|x| x.0.clone())
+            .collect();
+        let next = keys
+            .iter()
+            .enumerate()
+            .find_map(|(i, k)| match look(cx, w, k) {
+                Graph::Waits => None,
+                g => Some((i, g)),
+            });
         let Some((i, g)) = next else { return };
         let (_, want) = w.web.modules.borrow_mut().waiting.remove(i);
         finish(cx, w, want, g);
@@ -283,14 +369,21 @@ fn go_on(cx: &mut Cx, w: &Rc<World>) {
 
 fn finish(cx: &mut Cx, w: &Rc<World>, want: Want, g: Graph) {
     let fire = |cx: &mut Cx, node, name| {
-        Run { w: w.clone(), cx: Some(cx) }.fire(Target::Node(node), Event::plain(name));
+        Run {
+            w: w.clone(),
+            cx: Some(cx),
+        }
+        .fire(Target::Node(node), Event::plain(name));
     };
     match (want, g) {
         (Want::Import(i), Graph::Whole(id)) => cx.finish_import(&i, Ok(id)),
         (Want::Import(i), g) => {
             let e = match g {
                 Graph::Failed(Some(v)) => Error::Throw(v),
-                _ => cx.type_error(format!("Failed to fetch dynamically imported module: {}", i.request.specifier)),
+                _ => cx.type_error(format!(
+                    "Failed to fetch dynamically imported module: {}",
+                    i.request.specifier
+                )),
             };
             cx.finish_import(&i, Err(e));
         }

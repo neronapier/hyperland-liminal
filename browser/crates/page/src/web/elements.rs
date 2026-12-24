@@ -49,7 +49,10 @@ impl Call<'_> {
         let mut s = self.s();
         if is_text_field(&s.doc, n) {
             let f = s.field(n);
-            let (a, b) = (utf16_to_byte(&f.value, a), utf16_to_byte(&f.value, b.max(a)));
+            let (a, b) = (
+                utf16_to_byte(&f.value, a),
+                utf16_to_byte(&f.value, b.max(a)),
+            );
             f.selection = (a, b);
             if s.style_state.focus == Some(n) {
                 s.place_caret(n);
@@ -71,9 +74,14 @@ impl Call<'_> {
     fn picture(&mut self) -> JsResult<Option<(f32, f32)>> {
         let n = self.node()?;
         let s = self.s();
-        let Some((key, density)) = s.shown.of_node.get(&n) else { return Ok(None) };
+        let Some((key, density)) = s.shown.of_node.get(&n) else {
+            return Ok(None);
+        };
         Ok(s.shown.images.get(key).and_then(Slot::ready).map(|p| {
-            (p.width.unwrap_or_default() / density, p.height.unwrap_or_default() / density)
+            (
+                p.width.unwrap_or_default() / density,
+                p.height.unwrap_or_default() / density,
+            )
         }))
     }
 
@@ -83,7 +91,13 @@ impl Call<'_> {
         let shown = {
             let mut s = self.s();
             s.relayout();
-            s.layout.metrics(n).map(|m| if wide { m.client.width } else { m.client.height })
+            s.layout.metrics(n).map(|m| {
+                if wide {
+                    m.client.width
+                } else {
+                    m.client.height
+                }
+            })
         };
         if let Some(v) = shown {
             return Ok(v.round());
@@ -92,7 +106,9 @@ impl Call<'_> {
         if own >= 0 {
             return Ok(own as f32);
         }
-        Ok(self.picture()?.map_or(0.0, |p| if wide { p.0 } else { p.1 }))
+        Ok(self
+            .picture()?
+            .map_or(0.0, |p| if wide { p.0 } else { p.1 }))
     }
 
     /// The closest one around with that tag.
@@ -115,7 +131,11 @@ impl Call<'_> {
         let (new, into) = {
             let mut s = self.s();
             let new = s.doc.create_element(name);
-            let body = s.doc.children(n).filter(|c| tag(&s.doc, *c) == "tbody").last();
+            let body = s
+                .doc
+                .children(n)
+                .filter(|c| tag(&s.doc, *c) == "tbody")
+                .last();
             let into = match before.and_then(|b| s.doc.parent(b)) {
                 Some(p) => p,
                 None if name == "tr" && tag(&s.doc, n) == "table" => match body {
@@ -268,7 +288,10 @@ fn check(c: &mut Call) -> JsResult<bool> {
     if c.validity()?.is_none() {
         return Ok(true);
     }
-    let e = Event { bubbles: false, ..Event::cancelable("invalid") };
+    let e = Event {
+        bubbles: false,
+        ..Event::cancelable("invalid")
+    };
     c.page().fire(Target::Node(n), e);
     Ok(false)
 }
@@ -348,12 +371,13 @@ pub fn classes(t: &mut Table) {
         fun "stepDown" 0 { step(c, -1.0)?; }
         fun "showPicker" 0 { let n = c.node()?; c.page().focus(Some(n), false); }
     } + control + writable);
-    class!(t, "FileList", "", |c| { exotic (super::lists::Items) } + list_of_files);
+    class!(t, "FileList", "", |c| { exotic(super::lists::Items) }
+        + list_of_files);
     class!(t, "HTMLTextAreaElement", "HTMLElement", |c| {
         text "wrap" = "wrap";
         int "rows" = "rows" or 2, "cols" = "cols" or 20;
         get "type" { "textarea" }
-        get "textLength" { let n = c.node()?; let v = c.s().value_of(n).encode_utf16().count(); v }
+        get "textLength" { let n = c.node()?;  c.s().value_of(n).encode_utf16().count() }
         rw "value" { let n = c.node()?; c.s().value_of(n) } { let (n, v) = (c.node()?, c.null_str(0)?.unwrap_or_default()); c.s().set_value(n, &v); }
         rw "defaultValue" { let n = c.node()?; c.s().doc.text(n) } {
             let (n, v) = (c.node()?, c.str(0)?);
@@ -621,25 +645,43 @@ fn step(c: &mut Call, sign: f64) -> JsResult<()> {
 /// `form.email` and `form[0]` are its controls.
 struct FormFields;
 impl lb_js::Exotic for FormFields {
-    fn get_own(&self, cx: &mut lb_js::Cx, o: lb_js::Object, k: PropKey) -> JsResult<Option<lb_js::PropDesc>> {
+    fn get_own(
+        &self,
+        cx: &mut lb_js::Cx,
+        o: lb_js::Object,
+        k: PropKey,
+    ) -> JsResult<Option<lb_js::PropDesc>> {
         if matches!(k, PropKey::Sym(_)) || cx.has_ordinary(o, k, true) {
             return Ok(None);
         }
         let v = cx.key_value(k);
         let name = cx.to_rust_string(v)?;
-        let Some(obj) = cx.host::<super::core::Obj>(o) else { return Ok(None) };
-        let super::core::Data::Node(n) = obj.data else { return Ok(None) };
+        let Some(obj) = cx.host::<super::core::Obj>(o) else {
+            return Ok(None);
+        };
+        let super::core::Data::Node(n) = obj.data else {
+            return Ok(None);
+        };
         let w = obj.w.clone();
         let found = {
             let s = w.state.borrow();
             let all = s.controls(n);
             match k {
                 PropKey::Index(i) => all.get(i as usize).copied(),
-                _ => all.into_iter().find(|x| ["id", "name"].iter().any(|a| attribute(&s.doc, *x, a) == Some(&name))),
+                _ => all.into_iter().find(|x| {
+                    ["id", "name"]
+                        .iter()
+                        .any(|a| attribute(&s.doc, *x, a) == Some(&name))
+                }),
             }
         };
         match found {
-            Some(x) => Ok(Some(lb_js::PropDesc::data(super::node::wrap(cx, &w, x)?.into(), false, false, true))),
+            Some(x) => Ok(Some(lb_js::PropDesc::data(
+                super::node::wrap(cx, &w, x)?.into(),
+                false,
+                false,
+                true,
+            ))),
             None => Ok(None),
         }
     }

@@ -12,7 +12,10 @@ use std::{
     collections::VecDeque,
     fs::File,
     io,
-    os::{fd::AsFd, unix::{fs::FileExt, net::UnixStream}},
+    os::{
+        fd::AsFd,
+        unix::{fs::FileExt, net::UnixStream},
+    },
     process::ExitCode,
     rc::Rc,
     time::Instant,
@@ -33,7 +36,7 @@ impl Link {
     /// Without waiting beyond `until`; `None` waits for as long as it takes.
     fn receive(&self, until: Option<Instant>) -> Option<ToPage> {
         loop {
-            match self.incoming.borrow_mut().next() {
+            match self.incoming.borrow_mut().take() {
                 Ok(Some(m)) => return Some(m),
                 Ok(None) => {}
                 Err(_) => self.closed.set(true),
@@ -131,12 +134,21 @@ fn start(check: bool) -> Result<(), Box<dyn std::error::Error>> {
             && let Some(sent) = page.with_pixels(|p| draw(&frames, &mut size, p, &damage))
         {
             let (width, height) = sent?;
-            let damage = damage.iter().map(|d| (d.x, (d.y, (d.width, d.height)))).collect();
-            link.send(ToShell::Frame { width, height, damage });
+            let damage = damage
+                .iter()
+                .map(|d| (d.x, (d.y, (d.width, d.height))))
+                .collect();
+            link.send(ToShell::Frame {
+                width,
+                height,
+                damage,
+            });
             free = false;
         }
         let kept = link.kept.borrow_mut().pop_front();
-        let Some(first) = kept.or_else(|| link.receive(next)) else { continue };
+        let Some(first) = kept.or_else(|| link.receive(next)) else {
+            continue;
+        };
         let mut message = Some(first);
         // Everything that has already arrived goes before drawing: with a slow page, ten moves of the mouse are one frame.
         let end = Instant::now() + std::time::Duration::from_millis(8);
@@ -148,13 +160,22 @@ fn start(check: bool) -> Result<(), Box<dyn std::error::Error>> {
             if Instant::now() > end {
                 break;
             }
-            message = link.kept.borrow_mut().pop_front().or_else(|| link.receive(Some(Instant::now())));
+            message = link
+                .kept
+                .borrow_mut()
+                .pop_front()
+                .or_else(|| link.receive(Some(Instant::now())));
         }
     }
     Ok(())
 }
 
-fn draw(to: &File, size: &mut u64, p: &lb_gfx::Pixmap, damage: &[lb_gfx::PixelRect]) -> io::Result<(u32, u32)> {
+fn draw(
+    to: &File,
+    size: &mut u64,
+    p: &lb_gfx::Pixmap,
+    damage: &[lb_gfx::PixelRect],
+) -> io::Result<(u32, u32)> {
     let need = u64::from(p.width) * u64::from(p.height) * 4;
     if need != *size {
         to.set_len(need)?;
@@ -183,11 +204,24 @@ fn report(walls: &sandbox::Walls) -> Result<(), Box<dyn std::error::Error>> {
     let tries: [(&str, bool); 7] = [
         ("espacios", walls.namespaces),
         ("leer /etc/passwd", std::fs::read("/etc/passwd").is_ok()),
-        ("leer la carpeta personal", std::fs::read_dir("/home").is_ok()),
-        ("escribir en /tmp", File::create("/tmp/liminal-browser-prueba").is_ok()),
-        ("conectar", std::net::TcpStream::connect("127.0.0.1:9").is_err_and(|e| e.kind() == io::ErrorKind::ConnectionRefused)),
+        (
+            "leer la carpeta personal",
+            std::fs::read_dir("/home").is_ok(),
+        ),
+        (
+            "escribir en /tmp",
+            File::create("/tmp/liminal-browser-prueba").is_ok(),
+        ),
+        (
+            "conectar",
+            std::net::TcpStream::connect("127.0.0.1:9")
+                .is_err_and(|e| e.kind() == io::ErrorKind::ConnectionRefused),
+        ),
         ("socket local", UnixStream::pair().is_ok()),
-        ("ejecutar", std::process::Command::new("/bin/true").status().is_ok()),
+        (
+            "ejecutar",
+            std::process::Command::new("/bin/true").status().is_ok(),
+        ),
     ];
     for (name, ok) in tries {
         eprintln!("{name}: {}", yes(ok));

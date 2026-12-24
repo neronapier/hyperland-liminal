@@ -20,8 +20,13 @@ fn hex(c: Color) -> String {
 }
 
 fn page(theme: &Theme, title: &str, body: &str) -> String {
-    let (ink, soft, edge, bar, field) =
-        (hex(theme.ink), hex(theme.soft), hex(theme.edge), hex(theme.bar), hex(theme.field));
+    let (ink, soft, edge, bar, field) = (
+        hex(theme.ink),
+        hex(theme.soft),
+        hex(theme.edge),
+        hex(theme.bar),
+        hex(theme.field),
+    );
     let (accent, on_accent) = (hex(theme.accent), hex(theme.on_accent));
     let scheme = if theme.dark { "dark" } else { "light" };
     let lang = texts::language();
@@ -50,7 +55,11 @@ fn page(theme: &Theme, title: &str, body: &str) -> String {
 }
 
 fn item(url: &str, title: &str, action: Option<(T, &str)>) -> String {
-    let title = if title.trim().is_empty() { short(url) } else { title };
+    let title = if title.trim().is_empty() {
+        short(url)
+    } else {
+        title
+    };
     let action = action.map_or(String::new(), |(text, name)| {
         format!(
             "<a class=do href=\"liminal:{name}?u={}\" aria-label=\"{} {}\">{}</a>",
@@ -60,7 +69,12 @@ fn item(url: &str, title: &str, action: Option<(T, &str)>) -> String {
             t(text)
         )
     });
-    format!("<li><a href=\"{}\"><b>{}</b><small>{}</small></a>{action}</li>", e(url), e(title), e(short(url)))
+    format!(
+        "<li><a href=\"{}\"><b>{}</b><small>{}</small></a>{action}</li>",
+        e(url),
+        e(title),
+        e(short(url))
+    )
 }
 
 pub fn home(theme: &Theme, p: &Profile) -> String {
@@ -80,13 +94,21 @@ pub fn home(theme: &Theme, p: &Profile) -> String {
 }
 
 pub fn bookmarks(theme: &Theme, p: &Profile) -> String {
-    let list: String = p.bookmarks.iter().map(|(u, t)| item(u, t, Some((T::Remove, "quitar-marcador")))).collect();
+    let list: String = p
+        .bookmarks
+        .iter()
+        .map(|(u, t)| item(u, t, Some((T::Remove, "quitar-marcador"))))
+        .collect();
     let body = if list.is_empty() {
         format!("<p class=soft>{}</p>", t(T::NoBookmarks))
     } else {
         format!("<ul>{list}</ul>")
     };
-    page(theme, t(T::Bookmarks), &format!("<h1>{}</h1>{body}", t(T::Bookmarks)))
+    page(
+        theme,
+        t(T::Bookmarks),
+        &format!("<h1>{}</h1>{body}", t(T::Bookmarks)),
+    )
 }
 
 pub fn history(theme: &Theme, p: &Profile, search: &str) -> String {
@@ -112,7 +134,11 @@ pub fn history(theme: &Theme, p: &Profile, search: &str) -> String {
         );
     }
     if found.is_empty() {
-        let text = if words.is_empty() { t(T::NoHistory).into() } else { with(T::NoHistoryFound, &[search]) };
+        let text = if words.is_empty() {
+            t(T::NoHistory).into()
+        } else {
+            with(T::NoHistoryFound, &[search])
+        };
         body += &format!("<p class=soft style=\"margin-top:24px\">{}</p>", e(&text));
     }
     let today = now() / 86_400;
@@ -125,7 +151,10 @@ pub fn history(theme: &Theme, p: &Profile, search: &str) -> String {
                 1 => t(T::Yesterday).into(),
                 _ => texts::date(v.time),
             };
-            body += &format!("{}<h2>{name}</h2><ul>", if last.is_some() { "</ul>" } else { "" });
+            body += &format!(
+                "{}<h2>{name}</h2><ul>",
+                if last.is_some() { "</ul>" } else { "" }
+            );
             last = Some(day);
         }
         body += &item(&v.url, &v.title, Some((T::Forget, "olvidar")));
@@ -135,7 +164,9 @@ pub fn history(theme: &Theme, p: &Profile, search: &str) -> String {
 
 pub fn status(d: &Download) -> String {
     match (&d.status, d.total) {
-        (Status::Running, Some(total)) => with(T::DownloadOf, &[&texts::size(d.got), &texts::size(total)]),
+        (Status::Running, Some(total)) => {
+            with(T::DownloadOf, &[&texts::size(d.got), &texts::size(total)])
+        }
         (Status::Running, None) => texts::size(d.got),
         (Status::Done, _) => format!("{}, {}", t(T::DownloadDone), texts::size(d.got)),
         (Status::Stopped, _) => t(T::DownloadStopped).into(),
@@ -147,14 +178,27 @@ pub fn downloads(theme: &Theme, all: &[Download]) -> String {
     let list: String = all
         .iter()
         .rev()
-        .map(|d| format!("<li><a><b>{}</b><small>{}</small></a></li>", e(&d.name), e(&status(d))))
+        .map(|d| {
+            format!(
+                "<li><a><b>{}</b><small>{}</small></a></li>",
+                e(&d.name),
+                e(&status(d))
+            )
+        })
         .collect();
     let body = if list.is_empty() {
         format!("<p class=soft>{}</p>", t(T::NoDownloads))
     } else {
-        format!("<p><a class=main href=\"liminal:carpeta\">{}</a></p><ul>{list}</ul>", t(T::OpenFolder))
+        format!(
+            "<p><a class=main href=\"liminal:carpeta\">{}</a></p><ul>{list}</ul>",
+            t(T::OpenFolder)
+        )
     };
-    page(theme, t(T::Downloads), &format!("<h1>{}</h1>{body}", t(T::Downloads)))
+    page(
+        theme,
+        t(T::Downloads),
+        &format!("<h1>{}</h1>{body}", t(T::Downloads)),
+    )
 }
 
 pub fn failure(theme: &Theme, url: &Url, error: &Error) -> String {
@@ -175,7 +219,11 @@ pub fn refused(theme: &Theme, url: &Url, status: u16) -> String {
 fn notice(theme: &Theme, url: &Url, title: &str, help: &str) -> String {
     let again = match url.scheme() {
         "http" | "https" | "file" => {
-            format!("<p><a class=main href=\"{}\">{}</a></p>", e(&url.to_string()), t(T::TryAgain))
+            format!(
+                "<p><a class=main href=\"{}\">{}</a></p>",
+                e(&url.to_string()),
+                t(T::TryAgain)
+            )
         }
         _ => String::new(),
     };

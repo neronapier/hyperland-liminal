@@ -293,7 +293,12 @@ impl Run<'_> {
             let mut s = self.w.state.borrow_mut();
             s.restyle();
             let l = self.w.loader.borrow();
-            if s.is_loading() || self.w.frames_loading() || self.w.web.modules.borrow().is_busy() || !l.free.is_empty() || !l.ordered.is_empty() {
+            if s.is_loading()
+                || self.w.frames_loading()
+                || self.w.web.modules.borrow().is_busy()
+                || !l.free.is_empty()
+                || !l.ordered.is_empty()
+            {
                 return false;
             }
         }
@@ -482,7 +487,7 @@ impl Run<'_> {
             self.run_module(n, &code, &script.name, script.external);
             return;
         }
-        let before = std::mem::replace(&mut self.w.loader.borrow_mut().current, Some(n));
+        let before = self.w.loader.borrow_mut().current.replace(n);
         self.run_script(&code, &script.name);
         self.w.loader.borrow_mut().current = before;
         if script.external {

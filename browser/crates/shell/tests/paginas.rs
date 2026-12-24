@@ -113,7 +113,12 @@ fn a_frame_is_used_like_a_page() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/paginas");
     let at = serve(folder.canonicalize().unwrap(), 0);
     let url = format!("http://{at}/marcos.html").parse().unwrap();
-    let o = Options { whole: false, width: 800, height: 600, ..Options::default() };
+    let o = Options {
+        whole: false,
+        width: 800,
+        height: 600,
+        ..Options::default()
+    };
     let (mut s, done) = capture(service(), Fonts::system(), url, &o).unwrap();
     assert!(done);
     let w = s.page.world().unwrap().clone();
@@ -125,32 +130,70 @@ fn a_frame_is_used_like_a_page() {
     let (a, r) = place("a");
     let press = |s: &mut Session, x: f32, y: f32| {
         let mods = Mods::default();
-        s.send(ToPage::Input { input: Input::Move { x, y, mods } });
-        s.send(ToPage::Input { input: Input::Down { x, y, button: 0, clicks: 1, mods } });
-        s.send(ToPage::Input { input: Input::Up { x, y, button: 0, mods } });
+        s.send(ToPage::Input {
+            input: Input::Move { x, y, mods },
+        });
+        s.send(ToPage::Input {
+            input: Input::Down {
+                x,
+                y,
+                button: 0,
+                clicks: 1,
+                mods,
+            },
+        });
+        s.send(ToPage::Input {
+            input: Input::Up {
+                x,
+                y,
+                button: 0,
+                mods,
+            },
+        });
     };
     press(&mut s, r.x + 40.0, r.y + 28.0);
     for c in ["l", "o", "r", "o"] {
         key(&mut s, c, c);
     }
     press(&mut s, r.x + 250.0, r.y + 28.0);
-    let wheel = |dy| Input::Wheel { x: r.x + 60.0, y: r.y + 60.0, dx: 0.0, dy, smooth: false, mods: Mods::default() };
+    let wheel = |dy| Input::Wheel {
+        x: r.x + 60.0,
+        y: r.y + 60.0,
+        dx: 0.0,
+        dy,
+        smooth: false,
+        mods: Mods::default(),
+    };
     s.send(ToPage::Input { input: wheel(30.0) });
     s.settle(std::time::Duration::from_millis(200));
     let c = w.frame(a).expect("el marco no tiene página");
     {
         let s = c.state.borrow();
         assert_eq!(s.shown.fields.values().next().unwrap().value, "loro");
-        let button = s.doc.subtree(s.doc.root()).find(|n| lb_page::state::tag(&s.doc, *n) == "button").unwrap();
+        let button = s
+            .doc
+            .subtree(s.doc.root())
+            .find(|n| lb_page::state::tag(&s.doc, *n) == "button")
+            .unwrap();
         assert_eq!(s.doc.text(button), "Pulsado");
-        assert_eq!((s.scroll.page.y, w.state.borrow().scroll.page.y), (30.0, 0.0));
+        assert_eq!(
+            (s.scroll.page.y, w.state.borrow().scroll.page.y),
+            (30.0, 0.0)
+        );
     }
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("marcos.png");
-    s.page.with_pixels(|p| lb_shell::capture::save(p, &out)).unwrap().unwrap();
+    s.page
+        .with_pixels(|p| lb_shell::capture::save(p, &out))
+        .unwrap()
+        .unwrap();
     // A link of the page outside, for the first of them.
     let l = {
         let s = w.state.borrow();
-        let n = s.doc.subtree(s.doc.root()).find(|n| lb_page::state::tag(&s.doc, *n) == "a").unwrap();
+        let n = s
+            .doc
+            .subtree(s.doc.root())
+            .find(|n| lb_page::state::tag(&s.doc, *n) == "a")
+            .unwrap();
         s.layout.bounding_rect(&s.scroll, n).unwrap()
     };
     press(&mut s, l.x + 20.0, l.y + 8.0);
@@ -163,7 +206,10 @@ fn a_frame_is_used_like_a_page() {
 /// they have to be looked at before keeping them.
 #[test]
 fn expected_captures() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../..")
+        .canonicalize()
+        .unwrap();
     let folder = root.join("browser/tests/esperadas");
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("esperadas");
     std::fs::create_dir_all(&out).unwrap();
@@ -172,8 +218,19 @@ fn expected_captures() {
     let mut bad = vec![];
     for name in ["texto", "cajas", "rejilla", "formulario", "programa"] {
         for (kind, width) in [("", 800), ("-estrecha", 400)] {
-            let url = format!("http://{at}/browser/tests/esperadas/{name}.html").parse().unwrap();
-            let (s, done) = capture(service(), Fonts::system(), url, &Options { width, ..Options::default() }).unwrap();
+            let url = format!("http://{at}/browser/tests/esperadas/{name}.html")
+                .parse()
+                .unwrap();
+            let (s, done) = capture(
+                service(),
+                Fonts::system(),
+                url,
+                &Options {
+                    width,
+                    ..Options::default()
+                },
+            )
+            .unwrap();
             assert!(done, "{name} no terminó de cargar");
             let new = s.page.with_pixels(lb_shell::capture::to_image).unwrap();
             let file = format!("{name}{kind}.png");
@@ -183,15 +240,30 @@ fn expected_captures() {
             }
             let old = image::open(folder.join(&file)).unwrap().into_rgb8();
             // A little of the edge of a curve can change with the rounding of another processor.
-            let far = |a: &image::Rgb<u8>, b: &image::Rgb<u8>| a.0.iter().zip(b.0).any(|(a, b)| a.abs_diff(b) > 12);
-            let count = old.pixels().zip(new.pixels()).filter(|(a, b)| far(a, b)).count();
+            let far = |a: &image::Rgb<u8>, b: &image::Rgb<u8>| {
+                a.0.iter().zip(b.0).any(|(a, b)| a.abs_diff(b) > 12)
+            };
+            let count = old
+                .pixels()
+                .zip(new.pixels())
+                .filter(|(a, b)| far(a, b))
+                .count();
             if old.dimensions() != new.dimensions() || count > 30 {
                 new.save(out.join(&file)).unwrap();
-                bad.push(format!("{file}: {count} puntos distintos, {:?} y se esperaba {:?}", new.dimensions(), old.dimensions()));
+                bad.push(format!(
+                    "{file}: {count} puntos distintos, {:?} y se esperaba {:?}",
+                    new.dimensions(),
+                    old.dimensions()
+                ));
             }
         }
     }
-    assert!(bad.is_empty(), "{}\nLo que ha salido está en {}", bad.join("\n"), out.display());
+    assert!(
+        bad.is_empty(),
+        "{}\nLo que ha salido está en {}",
+        bad.join("\n"),
+        out.display()
+    );
 }
 
 /// To be looked at: the pages of the tests and the web of the project, that is in this same repository.
@@ -209,9 +281,17 @@ fn photos() {
                 continue;
             }
             let name = path.file_stem().unwrap().to_string_lossy().into_owned();
-            for (kind, width, dark) in [("", 1366, false), ("-oscuro", 1366, true), ("-estrecha", 420, false)] {
+            for (kind, width, dark) in [
+                ("", 1366, false),
+                ("-oscuro", 1366, true),
+                ("-estrecha", 420, false),
+            ] {
                 let start = std::time::Instant::now();
-                let o = Options { width, dark, ..Options::default() };
+                let o = Options {
+                    width,
+                    dark,
+                    ..Options::default()
+                };
                 let url = format!("http://{at}/{name}.html").parse().unwrap();
                 let (s, done) = capture(service(), Fonts::system(), url, &o).unwrap();
                 println!("{name}{kind}: {} ms", start.elapsed().as_millis());
@@ -222,7 +302,10 @@ fn photos() {
                 }
                 assert!(done, "{name} no terminó de cargar");
                 let to = out.join(format!("{name}{kind}.png"));
-                s.page.with_pixels(|p| lb_shell::capture::save(p, &to)).unwrap().unwrap();
+                s.page
+                    .with_pixels(|p| lb_shell::capture::save(p, &to))
+                    .unwrap()
+                    .unwrap();
             }
         }
     }
@@ -249,17 +332,36 @@ fn capture_those_of_a_folder() {
     names.sort();
     for n in names {
         let start = std::time::Instant::now();
-        let o = Options { width: 1280, whole: false, height: 2000, time: std::time::Duration::from_secs(20), ..Options::default() };
+        let o = Options {
+            width: 1280,
+            whole: false,
+            height: 2000,
+            time: std::time::Duration::from_secs(20),
+            ..Options::default()
+        };
         let url = format!("http://{at}/{n}").parse().unwrap();
         let (s, done) = capture(service(), Fonts::system(), url, &o).unwrap();
-        let js = s.page.world().and_then(|w| w.js.borrow().as_ref().map(|j| j.0.memory_usage().bytes >> 20));
-        println!("{n}: {} ms, terminó: {done}, {js:?} MB de programas", start.elapsed().as_millis());
+        let js = s.page.world().and_then(|w| {
+            w.js.borrow()
+                .as_ref()
+                .map(|j| j.0.memory_usage().bytes >> 20)
+        });
+        println!(
+            "{n}: {} ms, terminó: {done}, {js:?} MB de programas",
+            start.elapsed().as_millis()
+        );
         for m in s.told() {
             if let ToShell::Console { text, .. } = m {
                 println!("  {}", text.chars().take(400).collect::<String>());
             }
         }
-        let to = out.join(format!("{}.png", n.trim_end_matches("/index.html").trim_end_matches(".html")));
-        s.page.with_pixels(|p| lb_shell::capture::save(p, &to)).unwrap().unwrap();
+        let to = out.join(format!(
+            "{}.png",
+            n.trim_end_matches("/index.html").trim_end_matches(".html")
+        ));
+        s.page
+            .with_pixels(|p| lb_shell::capture::save(p, &to))
+            .unwrap()
+            .unwrap();
     }
 }

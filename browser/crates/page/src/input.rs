@@ -172,9 +172,12 @@ impl State {
             if let Some(r) = self.layout.bounding_rect(&self.scroll, t) {
                 // `scroll-margin` of the target and `scroll-padding` of the page: room for a bar that stays on top.
                 let styles = self.engine.styles();
-                let margin = styles.get(t).map_or(0.0, |s| s.layout.scroll_margin.top.resolve(0.0));
+                let margin = styles
+                    .get(t)
+                    .map_or(0.0, |s| s.layout.scroll_margin.top.resolve(0.0));
                 let page = self.document_element().and_then(|e| styles.get(e));
-                let pad = page.and_then(|s| s.layout.scroll_padding.top.resolve(self.viewport().height));
+                let pad =
+                    page.and_then(|s| s.layout.scroll_padding.top.resolve(self.viewport().height));
                 let to = Point {
                     x: self.scroll.page.x,
                     y: self.scroll.page.y + r.y - margin - pad.unwrap_or(0.0),
@@ -309,7 +312,10 @@ impl State {
     }
 
     fn can_select(&self, n: NodeId) -> bool {
-        if std::iter::once(n).chain(self.doc.ancestors(n)).any(|a| tag(&self.doc, a) == "button") {
+        if std::iter::once(n)
+            .chain(self.doc.ancestors(n))
+            .any(|a| tag(&self.doc, a) == "button")
+        {
             return false;
         }
         std::iter::once(n)
@@ -549,7 +555,10 @@ impl Run<'_> {
             x: x / zoom,
             y: y / zoom,
         };
-        if matches!(input, Input::Wheel { .. } | Input::Down { .. } | Input::Key { down: true, .. }) {
+        if matches!(
+            input,
+            Input::Wheel { .. } | Input::Down { .. } | Input::Key { down: true, .. }
+        ) {
             self.w.state.borrow_mut().aim = None;
         }
         match input {
@@ -858,7 +867,9 @@ impl Run<'_> {
     fn on_scrollbar(&mut self, at: Point) -> bool {
         let mut s = self.w.state.borrow_mut();
         s.relayout();
-        let Some(held) = s.press_bar(at) else { return false };
+        let Some(held) = s.press_bar(at) else {
+            return false;
+        };
         self.w.web.pointer.borrow_mut().bar = held;
         true
     }
@@ -914,13 +925,12 @@ impl Run<'_> {
                     self.follow(n, true);
                 }
             }
-            2 => {
-                if self.fire(
-                    Target::Node(n),
-                    Event::cancelable("contextmenu").with(Detail::Pointer(m)),
-                ) {
-                    self.menu(n, at);
-                }
+            2 if self.fire(
+                Target::Node(n),
+                Event::cancelable("contextmenu").with(Detail::Pointer(m)),
+            ) =>
+            {
+                self.menu(n, at);
             }
             _ => {}
         }
@@ -1027,10 +1037,8 @@ impl Run<'_> {
             "a" | "area" => self.follow(a, m.mods.ctrl),
             "input" | "button" => match (kind.as_str(), form) {
                 ("submit" | "image", Some(f)) => self.submit(f, Some(a)),
-                ("reset", Some(f)) => {
-                    if self.fire(Target::Node(f), Event::cancelable("reset")) {
-                        self.w.state.borrow_mut().reset_form(f);
-                    }
+                ("reset", Some(f)) if self.fire(Target::Node(f), Event::cancelable("reset")) => {
+                    self.w.state.borrow_mut().reset_form(f);
                 }
                 _ => {}
             },
@@ -1075,10 +1083,15 @@ impl Run<'_> {
             });
             return;
         }
-        let target = attribute(&s.doc, l, "target").unwrap_or_default().to_string();
+        let target = attribute(&s.doc, l, "target")
+            .unwrap_or_default()
+            .to_string();
         let blank = target.trim().eq_ignore_ascii_case("_blank");
         drop(s);
-        if !new_tab && url.scheme() != "javascript" && self.w.send_to(&target, &url, "GET", &Blob::default(), "") {
+        if !new_tab
+            && url.scheme() != "javascript"
+            && self.w.send_to(&target, &url, "GET", &Blob::default(), "")
+        {
             return;
         }
         self.navigate(url, new_tab || blank, false);
@@ -1590,7 +1603,9 @@ impl State {
         let text = self.doc.text(p.node);
         Position {
             node: p.node,
-            offset: text.get(..p.offset).map_or(p.offset, |t| t.encode_utf16().count()),
+            offset: text
+                .get(..p.offset)
+                .map_or(p.offset, |t| t.encode_utf16().count()),
         }
     }
 }

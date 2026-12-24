@@ -353,18 +353,20 @@ impl Pool {
             match receive.recv_timeout(TICK) {
                 Ok(Ok(a)) => break a,
                 Ok(Err(e)) => {
-                    return Err(
-                        if is_offline() {
-                            Error::Offline
-                        } else if e.to_string().contains("Temporary failure") {
-                            Error::NamesSilent
-                        } else {
-                            Error::NameNotFound
-                        },
-                    );
+                    return Err(if is_offline() {
+                        Error::Offline
+                    } else if e.to_string().contains("Temporary failure") {
+                        Error::NamesSilent
+                    } else {
+                        Error::NameNotFound
+                    });
                 }
                 Err(_) if start.elapsed() > NAMES => {
-                    return Err(if is_offline() { Error::Offline } else { Error::NamesSilent });
+                    return Err(if is_offline() {
+                        Error::Offline
+                    } else {
+                        Error::NamesSilent
+                    });
                 }
                 Err(_) => {}
             }

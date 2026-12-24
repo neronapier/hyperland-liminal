@@ -85,7 +85,10 @@ impl HostData for Obj {
             Data::Node(n) => super::node::trace_tree(&self.w, *n, t),
             Data::Window => super::node::trace_waiting(&self.w, t),
             Data::Event(e) => e.trace(t),
-            Data::List(l) => l.nodes().iter().for_each(|n| super::node::trace_tree(&self.w, *n, t)),
+            Data::List(l) => l
+                .nodes()
+                .iter()
+                .for_each(|n| super::node::trace_tree(&self.w, *n, t)),
             Data::Style(s) => {
                 if let Some(n) = s.node() {
                     super::node::trace_tree(&self.w, n, t);
@@ -120,11 +123,7 @@ pub fn world(cx: &Cx) -> Option<Rc<World>> {
     cx.host::<Obj>(cx.global()).map(|o| o.w.clone())
 }
 
-pub fn run<R: Js>(
-    cx: &mut Cx,
-    a: &Args,
-    f: impl FnOnce(&mut Call) -> JsResult<R>,
-) -> JsResult {
+pub fn run<R: Js>(cx: &mut Cx, a: &Args, f: impl FnOnce(&mut Call) -> JsResult<R>) -> JsResult {
     // A function called without `this` is one of `window`.
     let me = a.this.as_object().unwrap_or_else(|| cx.global());
     let Some(w) = world(cx) else {
@@ -233,8 +232,7 @@ impl Call<'_> {
     /// What `new` returns, with the prototype of whoever inherits from the class.
     pub fn build(&mut self, class: &str, data: Data) -> JsResult<Object> {
         let id = class_id(self.cx, &self.w, class)?;
-        self.cx
-            .construct_host(self.a, id, Obj::new(&self.w, data))
+        self.cx.construct_host(self.a, id, Obj::new(&self.w, data))
     }
     /// A member of a dictionary; undefined if there is none.
     pub fn option(&mut self, i: usize, name: &str) -> JsResult {

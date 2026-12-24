@@ -59,9 +59,14 @@ pub fn face(f: &FontFace, base: &Url) -> (FaceInfo, Vec<FontSource>) {
             lb_css::FontSource::Local(n) => Some(FontSource::Local(n.to_string())),
             lb_css::FontSource::Url { url, format, .. } => {
                 let known = format.as_deref().is_none_or(|f| {
-                    ["woff2", "woff", "truetype", "opentype"].iter().any(|k| f.starts_with(k))
+                    ["woff2", "woff", "truetype", "opentype"]
+                        .iter()
+                        .any(|k| f.starts_with(k))
                 });
-                known.then(|| crate::state::css_url(url, base)).flatten().map(FontSource::Url)
+                known
+                    .then(|| crate::state::css_url(url, base))
+                    .flatten()
+                    .map(FontSource::Url)
             }
         })
         .collect();

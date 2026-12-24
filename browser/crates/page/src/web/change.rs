@@ -29,7 +29,8 @@ const MAX_NESTED: u32 = 200;
 
 /// Whose shadow tree starts at `root`. The contents of a `<template>` do not count.
 pub fn shadow_host(doc: &lb_dom::Document, root: NodeId) -> Option<NodeId> {
-    doc.host(root).filter(|h| doc.shadow(*h).is_some_and(|s| s.root == root))
+    doc.host(root)
+        .filter(|h| doc.shadow(*h).is_some_and(|s| s.root == root))
 }
 
 pub fn is_connected(w: &World, n: NodeId) -> bool {
@@ -44,27 +45,51 @@ pub fn is_connected_in(s: &State, n: NodeId) -> bool {
     top == s.doc.root()
 }
 
-pub fn insert(cx: &mut Cx, w: &Rc<World>, parent: NodeId, node: NodeId, before: Option<NodeId>) -> JsResult<()> {
+pub fn insert(
+    cx: &mut Cx,
+    w: &Rc<World>,
+    parent: NodeId,
+    node: NodeId,
+    before: Option<NodeId>,
+) -> JsResult<()> {
     let mut before = before;
     let nodes: Vec<NodeId> = {
         let s = w.state.borrow();
         let d = &s.doc;
         let kind = &d.node(node).data;
-        let holds = matches!(d.node(parent).data, NodeData::Document | NodeData::Fragment | NodeData::Element(_));
+        let holds = matches!(
+            d.node(parent).data,
+            NodeData::Document | NodeData::Fragment | NodeData::Element(_)
+        );
         let loops = parent == node || d.ancestors(parent).any(|a| a == node);
-        let text = matches!(d.node(parent).data, NodeData::Document) && matches!(kind, NodeData::Text(_));
+        let text =
+            matches!(d.node(parent).data, NodeData::Document) && matches!(kind, NodeData::Text(_));
         if !holds || loops || text || matches!(kind, NodeData::Document) {
             drop(s);
-            return Err(dom_error(cx, w, "HierarchyRequestError", "The new child cannot go inside this parent"));
+            return Err(dom_error(
+                cx,
+                w,
+                "HierarchyRequestError",
+                "The new child cannot go inside this parent",
+            ));
         }
         if before.is_some_and(|b| d.parent(b) != Some(parent)) {
             drop(s);
-            return Err(dom_error(cx, w, "NotFoundError", "The reference node is not a child of this node"));
+            return Err(dom_error(
+                cx,
+                w,
+                "NotFoundError",
+                "The reference node is not a child of this node",
+            ));
         }
         if before == Some(node) {
             before = d.next_sibling(node);
         }
-        if matches!(kind, NodeData::Fragment) { d.children(node).collect() } else { vec![node] }
+        if matches!(kind, NodeData::Fragment) {
+            d.children(node).collect()
+        } else {
+            vec![node]
+        }
     };
     if nodes.is_empty() {
         return Ok(());
@@ -81,15 +106,24 @@ pub fn insert(cx: &mut Cx, w: &Rc<World>, parent: NodeId, node: NodeId, before: 
         (s.doc.insert(parent, node, before), previous)
     };
     if !done {
-        return Err(dom_error(cx, w, "HierarchyRequestError", "The new child cannot go inside this parent"));
+        return Err(dom_error(
+            cx,
+            w,
+            "HierarchyRequestError",
+            "The new child cannot go inside this parent",
+        ));
     }
-    observer::record(cx, w, || Record::children(parent, nodes.clone(), vec![], previous, before));
+    observer::record(cx, w, || {
+        Record::children(parent, nodes.clone(), vec![], previous, before)
+    });
     entered(cx, w, &nodes)
 }
 
 /// Nodes that have just got into a tree.
 pub fn entered(cx: &mut Cx, w: &Rc<World>, nodes: &[NodeId]) -> JsResult<()> {
-    let Some(first) = nodes.first() else { return Ok(()) };
+    let Some(first) = nodes.first() else {
+        return Ok(());
+    };
     if !is_connected(w, *first) {
         return Ok(());
     }
@@ -126,7 +160,11 @@ pub fn entered(cx: &mut Cx, w: &Rc<World>, nodes: &[NodeId]) -> JsResult<()> {
     }
     for n in scripts {
         if is_connected(w, n) {
-            Run { w: w.clone(), cx: Some(cx) }.prepare(n, false);
+            Run {
+                w: w.clone(),
+                cx: Some(cx),
+            }
+            .prepare(n, false);
         }
     }
     w.web.nested.set(w.web.nested.get() - 1);
@@ -137,11 +175,19 @@ pub fn remove(cx: &mut Cx, w: &Rc<World>, node: NodeId) -> JsResult<()> {
     let connected = is_connected(w, node);
     let (parent, previous, next) = {
         let mut s = w.state.borrow_mut();
-        let Some(p) = s.doc.parent(node) else { return Ok(()) };
+        let Some(p) = s.doc.parent(node) else {
+            return Ok(());
+        };
         let around = (s.doc.previous_sibling(node), s.doc.next_sibling(node));
         // What had the focus, or the mouse over it, no longer has.
-        let gone = |n: Option<NodeId>| n.is_some_and(|n| n == node || s.doc.ancestors(n).any(|a| a == node));
-        let (focus, hover, active) = (gone(s.style_state.focus), gone(s.style_state.hover), gone(s.style_state.active));
+        let gone = |n: Option<NodeId>| {
+            n.is_some_and(|n| n == node || s.doc.ancestors(n).any(|a| a == node))
+        };
+        let (focus, hover, active) = (
+            gone(s.style_state.focus),
+            gone(s.style_state.hover),
+            gone(s.style_state.active),
+        );
         if focus {
             s.style_state.focus = None;
         }
@@ -154,7 +200,9 @@ pub fn remove(cx: &mut Cx, w: &Rc<World>, node: NodeId) -> JsResult<()> {
         s.doc.detach(node);
         (p, around.0, around.1)
     };
-    observer::record(cx, w, || Record::children(parent, vec![], vec![node], previous, next));
+    observer::record(cx, w, || {
+        Record::children(parent, vec![], vec![node], previous, next)
+    });
     if connected && !w.web.custom.borrow().is_empty() {
         let list: Vec<NodeId> = {
             let s = w.state.borrow();
@@ -171,7 +219,12 @@ pub fn remove(cx: &mut Cx, w: &Rc<World>, node: NodeId) -> JsResult<()> {
 }
 
 /// All the children of `parent` go away and `node`, if there is one, goes in.
-pub fn replace_children(cx: &mut Cx, w: &Rc<World>, parent: NodeId, node: Option<NodeId>) -> JsResult<()> {
+pub fn replace_children(
+    cx: &mut Cx,
+    w: &Rc<World>,
+    parent: NodeId,
+    node: Option<NodeId>,
+) -> JsResult<()> {
     let old: Vec<NodeId> = w.state.borrow().doc.children(parent).collect();
     for n in old {
         if w.state.borrow().doc.parent(n) == Some(parent) {
@@ -185,7 +238,13 @@ pub fn replace_children(cx: &mut Cx, w: &Rc<World>, parent: NodeId, node: Option
 }
 
 /// `None` takes the attribute away.
-pub fn set_attribute(cx: &mut Cx, w: &Rc<World>, n: NodeId, name: &str, value: Option<&str>) -> JsResult<()> {
+pub fn set_attribute(
+    cx: &mut Cx,
+    w: &Rc<World>,
+    n: NodeId,
+    name: &str,
+    value: Option<&str>,
+) -> JsResult<()> {
     let old = {
         let mut s = w.state.borrow_mut();
         let old = attribute(&s.doc, n, name).map(str::to_string);
@@ -209,7 +268,11 @@ pub fn set_attribute(cx: &mut Cx, w: &Rc<World>, n: NodeId, name: &str, value: O
     };
     observer::record(cx, w, || Record::attribute(n, name, old.clone()));
     if name == "src" && tag(&w.state.borrow().doc, n) == "script" && is_connected(w, n) {
-        Run { w: w.clone(), cx: Some(cx) }.prepare(n, false);
+        Run {
+            w: w.clone(),
+            cx: Some(cx),
+        }
+        .prepare(n, false);
     }
     if w.web.upgraded.borrow().contains(&n) {
         attribute_changed(cx, w, n, name, old, value.map(str::to_string))?;
@@ -245,9 +308,9 @@ pub fn set_data(cx: &mut Cx, w: &Rc<World>, n: NodeId, text: &str) {
     let old = {
         let mut s = w.state.borrow_mut();
         match s.doc.data_mut(n) {
-            NodeData::Text(t) | NodeData::Comment(t) | NodeData::ProcessingInstruction { data: t, .. } => {
-                std::mem::replace(t, text.into())
-            }
+            NodeData::Text(t)
+            | NodeData::Comment(t)
+            | NodeData::ProcessingInstruction { data: t, .. } => std::mem::replace(t, text.into()),
             _ => return,
         }
     };
@@ -301,7 +364,12 @@ pub fn upgrade(cx: &mut Cx, w: &Rc<World>, n: NodeId) {
         let s = w.state.borrow();
         s.doc
             .element(n)
-            .map(|e| e.attributes.iter().map(|a| (a.name.clone(), a.value.clone())).collect())
+            .map(|e| {
+                e.attributes
+                    .iter()
+                    .map(|a| (a.name.clone(), a.value.clone()))
+                    .collect()
+            })
             .unwrap_or_default()
     };
     for (k, v) in attributes {
