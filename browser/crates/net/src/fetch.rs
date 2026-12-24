@@ -406,7 +406,11 @@ impl Fetcher {
             if c.url.scheme() != "file" || !(navigates || inside == Some(true)) {
                 return Err(Error::Blocked(Blocked::FileAccess));
             }
-            if r.mode == Mode::Cors && r.destination == Destination::Empty {
+            // It can use them, but not read them: what is beside a downloaded page is not of who wrote it.
+            let reads = r.destination == Destination::Empty
+                || (r.mode == Mode::Cors
+                    && matches!(r.destination, Destination::Image | Destination::Media));
+            if reads {
                 return Err(Error::Blocked(Blocked::FileAccess));
             }
         }
@@ -438,7 +442,11 @@ impl Fetcher {
         if let Some(m) = mime::from_extension(&real) {
             headers.set("Content-Type", m);
         }
-        Ok(self.local(r, url.clone(), headers, body))
+        let mut out = self.local(r, url.clone(), headers, body);
+        if r.client.is_some() && r.mode == Mode::NoCors {
+            out.head.tainting = Tainting::Opaque;
+        }
+        Ok(out)
     }
 
     fn open_with(self: &Arc<Self>, mut r: Request, limits: &Limits) -> Result<Opened> {

@@ -189,3 +189,29 @@ fn a_document_without_address_inside_a_safe_page_is_as_safe() {
         Error::Blocked(Blocked::MixedContent)
     );
 }
+
+#[test]
+fn a_local_page_cannot_read_the_files_beside_it() {
+    let dir = std::env::temp_dir().join(format!("lb-net-vecinos-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("bajada.html"), "<p>hola").unwrap();
+    std::fs::write(dir.join("nomina.txt"), "privado").unwrap();
+    let f = fetcher(&[]);
+    let url = |n: &str| Url::from_file_path(&dir.join(n)).unwrap().to_string();
+    let c = page(&url("bajada.html"));
+    for mode in [Mode::NoCors, Mode::SameOrigin, Mode::Cors] {
+        let r = run(&f, asks(&c, &url("nomina.txt"), mode));
+        assert_eq!(
+            r.map(|r| r.body).unwrap_err(),
+            Error::Blocked(Blocked::FileAccess),
+            "{mode:?}"
+        );
+    }
+    // As a picture it can be seen, but not read afterwards from a canvas.
+    let r = run(
+        &f,
+        Request::resource(u(&url("nomina.txt")), Destination::Image, c),
+    );
+    assert_eq!(r.unwrap().tainting, lb_net::Tainting::Opaque);
+    std::fs::remove_dir_all(dir).unwrap();
+}
