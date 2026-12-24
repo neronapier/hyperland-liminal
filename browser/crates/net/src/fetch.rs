@@ -8,9 +8,11 @@ use crate::{
     cors,
     csp::Policies,
     data, date, decode, h2,
-    hsts::Hsts,
+    hsts::{Hsts, Preload},
     http1::{self, Framing},
-    mime, site,
+    mime,
+    revoked::Revoked,
+    site,
     url::Host,
     ws::{self, Socket},
 };
@@ -61,6 +63,10 @@ pub struct Config {
     pub addresses: HashMap<String, Vec<SocketAddr>>,
     /// Bytes that can be arriving at the same time, among all pages. 0: the usual ones.
     pub max_loading: usize,
+    /// Where packed bodies are opened. `None`, for the tests: here.
+    pub unpack: Option<Arc<dyn decode::Unpack>>,
+    /// The folder of the package `liminal-browser-datos`.
+    pub data: Option<PathBuf>,
 }
 
 pub struct Fetcher {
@@ -73,6 +79,7 @@ pub struct Fetcher {
     language: String,
     arriving: AtomicUsize,
     max_loading: usize,
+    unpack: Option<Arc<dyn decode::Unpack>>,
 }
 
 /// The room that what is arriving takes, until it is given to whoever asked.
@@ -331,14 +338,22 @@ impl Fetcher {
         Ok(Arc::new(Self {
             pool: Pool::new(
                 roots,
+                config.data.as_ref().map(|d| d.join("revocados")),
                 (config.names.into_iter().map(|(n, a)| (n, vec![a])))
                     .chain(config.addresses)
                     .collect(),
             )?,
             cookies: Mutex::new(Jar::load(&read("cookies"))),
-            hsts: Mutex::new(Hsts::load(&read("hsts"))),
+            hsts: Mutex::new({
+                let list = config.data.as_ref().map(|d| d.join("solo-https"));
+                let list = list.and_then(|p| Preload::read(&fs::read(p).ok()?));
+                let mut h = Hsts::load(&read("hsts"));
+                h.known = list.unwrap_or_default();
+                h
+            }),
             cache: Mutex::new(Cache::new(config.profile.as_ref().map(|p| p.join("cache")))),
             preflights: Mutex::default(),
+            unpack: config.unpack,
             profile: config.profile,
             arriving: AtomicUsize::new(0),
             max_loading: match config.max_loading {
@@ -351,6 +366,11 @@ impl Fetcher {
                 config.language
             },
         }))
+    }
+
+    /// Up to when it is known which certificates were cancelled, and whether that is too long ago. `None`: not at all.
+    pub fn revoked_until(&self) -> Option<(i64, bool)> {
+        self.pool.revoked().map(Revoked::until)
     }
 
     /// Bytes of answers that have not finished arriving.
@@ -1068,6 +1088,15 @@ impl Fetcher {
         Socket::new(protocol.unwrap_or_default(), c)
     }
 
+    fn unpacked(
+        &self,
+        headers: &Headers,
+        body: Box<dyn Read + Send>,
+        url: &Url,
+    ) -> Result<Box<dyn Read + Send>> {
+        decode::decoder(headers, body, self.unpack.clone(), &site::of(url))
+    }
+
     fn multiplexed(
         &self,
         c: &Arc<h2::Connection>,
@@ -1088,7 +1117,7 @@ impl Fetcher {
         Ok(Exchange {
             status,
             text: String::new(),
-            body: decode::decoder(&headers, Box::new(incoming))?,
+            body: self.unpacked(&headers, Box::new(incoming), url)?,
             headers,
             security: c.security.clone(),
         })
@@ -1201,7 +1230,7 @@ impl Fetcher {
             if wire.framing.is_done() {
                 let _ = wire.read(&mut [0]);
             }
-            let body = decode::decoder(&head.headers, Box::new(wire))?;
+            let body = self.unpacked(&head.headers, Box::new(wire), url)?;
             return Ok(Exchange {
                 status: head.status,
                 text: head.text,

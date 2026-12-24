@@ -31,6 +31,7 @@ pub struct Page {
     touched: Instant,
     /// Another window opened this one, and the document has not come yet.
     opened: bool,
+    within: Option<crate::protocol::Within>,
 }
 
 impl Page {
@@ -45,6 +46,7 @@ impl Page {
             caret_on: true,
             touched: now,
             opened: false,
+            within: None,
         }
     }
 
@@ -60,6 +62,14 @@ impl Page {
     }
 
     pub fn receive(&mut self, message: ToPage) {
+        let message = match message {
+            ToPage::Within { within } => {
+                self.within = Some(within);
+                return;
+            }
+            ToPage::Close => return self.close(),
+            m => m,
+        };
         self.opened |= message == ToPage::Opened;
         if let ToPage::Open {
             document,
@@ -84,7 +94,13 @@ impl Page {
                 y: scroll.1,
             };
             s.restore = Some(s.scroll.page).filter(|p| *p != Point::default());
+            let within = self.within.take();
             let w = World::new(s);
+            if let Some(x) = within {
+                w.boxed.set(x.boxed);
+                w.web.referrer.borrow_mut().clone_from(&x.origin);
+                *w.within.borrow_mut() = Some(x);
+            }
             (w.web.windows.opened).set(std::mem::take(&mut self.opened));
             if scripts {
                 w.start_scripts(state);
@@ -295,6 +311,8 @@ impl Run<'_> {
         match message {
             ToPage::Open { .. }
             | ToPage::Opened
+            | ToPage::Within { .. }
+            | ToPage::Close
             | ToPage::Shown
             | ToPage::Memory
             | ToPage::Answer { .. } => {}
@@ -316,6 +334,14 @@ impl Run<'_> {
             }
             ToPage::Reply { id, result } => {
                 self.arrived_reply(id, result);
+                self.advance();
+            }
+            ToPage::Elsewhere { id, frame } => {
+                self.w.frame_elsewhere(id, frame);
+                self.advance();
+            }
+            ToPage::Frame { frame, news } => {
+                self.frame_news(frame, news);
                 self.advance();
             }
             ToPage::Head { id, head } => self.head_arrived(id, head),

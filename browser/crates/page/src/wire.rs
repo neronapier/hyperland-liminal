@@ -255,6 +255,7 @@ const ERRORS: &[Error] = {
         Error::Tls,
         Error::Protocol,
         Error::TooBig,
+        Error::Unpack,
         Error::TooManyRedirects,
         Error::Blocked(Blocked::MixedContent),
         Error::Blocked(Blocked::Csp),
