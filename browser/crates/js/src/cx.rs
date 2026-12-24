@@ -166,6 +166,8 @@ pub struct Cx {
     pub(crate) thrown: Option<(Value, Trace)>,
     /// The last syntax error, and where it is: file, line and column.
     pub(crate) syntax_at: Option<(Value, String, u32, u32)>,
+    /// The arrays whose text is being made, to notice those that contain themselves.
+    pub(crate) joining: Vec<Object>,
     pub(crate) sources: u32,
     pub(crate) gc_epoch: u32,
     pub(crate) async_order: u64,
@@ -481,10 +483,19 @@ impl Cx {
     #[inline]
     pub fn poll(&mut self) -> JsResult<()> {
         self.polls = self.polls.wrapping_add(1);
-        if self.stop.load(Ordering::Relaxed)
-            || self.polls & 0x3FF == 0 && self.deadline.is_some_and(|d| Instant::now() >= d)
-        {
+        if self.polls & 0x3FF == 0 || self.stop.load(Ordering::Relaxed) {
+            return self.poll_slow();
+        }
+        Ok(())
+    }
+    #[cold]
+    fn poll_slow(&mut self) -> JsResult<()> {
+        if self.stop.load(Ordering::Relaxed) || self.deadline.is_some_and(|d| Instant::now() >= d) {
             return Err(Error::Fatal(Fatal::Interrupted));
+        }
+        // A native function that creates without end: the collector cannot run inside it.
+        if self.heap.bytes > self.memory_limit + (self.memory_limit >> 3) {
+            return Err(self.range_error("Out of memory"));
         }
         Ok(())
     }
@@ -508,7 +519,11 @@ impl Cx {
     fn collect_or_fail(&mut self) -> JsResult<()> {
         self.collect();
         if self.heap.bytes > self.memory_limit {
-            return Err(Error::Fatal(Fatal::OutOfMemory));
+            // The script may let go of something; if it insists, it is over.
+            if self.heap.bytes > self.memory_limit + (self.memory_limit >> 2) {
+                return Err(Error::Fatal(Fatal::OutOfMemory));
+            }
+            return Err(self.range_error("Out of memory"));
         }
         self.heap.threshold = self.heap.threshold.min(self.memory_limit);
         Ok(())

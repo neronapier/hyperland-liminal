@@ -225,3 +225,6 @@ pub(crate) fn from_half(h: u16) -> f64 {
         _ => (1.0 + m / 1024.0) * 2f64.powi(e - 15),
     }
 }
+impl Cx {
+    pub(crate) fn init_typed(&mut self) {}
+}

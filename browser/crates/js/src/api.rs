@@ -100,6 +100,7 @@ impl Engine {
                 stack_base: stack_here(),
                 thrown: None,
                 syntax_at: None,
+                joining: vec![],
                 sources: 0,
                 gc_epoch: 0,
                 async_order: 0,
