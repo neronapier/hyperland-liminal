@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<title>Contenedores y árboles aparte</title>
+<style>
+.caja { container-type: inline-size; padding: 10px; width: 300px; background: #dde }
+.ancha { width: 600px }
+.dentro { height: 20px; background: #b33 }
+@container (min-width: 500px) { .dentro { height: 60px; background: #3a3 } }
+</style>
+<div class="caja"><div class="dentro" id="a"></div></div>
+<div class="caja ancha"><div class="dentro" id="b"></div></div>
+<div id="aparte"><template shadowrootmode="open"><style>p { margin: 0; height: 33px }</style><p>Con su hoja</p></template></div>
+<p id="fuera">Sin ella</p>

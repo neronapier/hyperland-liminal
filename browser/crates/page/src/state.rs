@@ -5,7 +5,7 @@ use crate::{
     protocol::{Answer, Fetch, Host, Question, ToShell, View},
     wire::Blob,
 };
-use lb_css::{Engine, Environment, MediaList, Stylesheet};
+use lb_css::{style::ContainerType, Engine, Environment, MediaList, Stylesheet};
 use lb_dom::{Document, NodeData, NodeId};
 use lb_gfx::{DisplayList, PixelRect, Pixmap, Point, Renderer};
 use lb_layout::{Input, Layout, Marks, Picture, Resources, Scroll, Size, TextPosition};
@@ -78,9 +78,13 @@ impl<T> Slot<T> {
     }
 }
 
+const MAX_CONTAINER_TURNS: usize = 4;
+
 /// A `<style>` or a `<link rel=stylesheet>`.
 pub struct Sheet {
     pub node: NodeId,
+    /// Whose shadow tree it is in: it only counts inside.
+    host: Option<NodeId>,
     /// Of its text or of its address: whether it is still the same.
     mark: u64,
     /// In `State::sheet_files`, if it comes from outside.
@@ -186,6 +190,8 @@ pub struct State {
     pub engine: Engine,
     pub style_state: lb_css::State,
     pub sheets: Vec<Sheet>,
+    /// Those whose shadow tree has sheets of its own.
+    shadow_hosts: HashSet<NodeId>,
     sheet_files: HashMap<String, Slot<Arc<Stylesheet>>>,
     sheets_changed: bool,
     pub shown: Shown,
@@ -279,6 +285,7 @@ impl State {
             fonts,
             style_state: lb_css::State::default(),
             sheets: vec![],
+            shadow_hosts: HashSet::new(),
             sheet_files: HashMap::new(),
             sheets_changed: true,
             shown: Shown::default(),
@@ -470,20 +477,27 @@ impl State {
             return;
         }
         self.synced = self.doc.version();
-        let nodes: Vec<NodeId> = self
-            .doc
-            .subtree(self.doc.root())
-            .filter(|n| {
-                matches!(
-                    tag(&self.doc, *n),
-                    "base" | "style" | "link" | "img" | "input" | "video" | "meta" | "title"
-                )
-            })
-            .collect();
+        let mut nodes = vec![];
+        let mut trees = vec![(None, self.doc.root())];
+        while let Some((host, root)) = trees.pop() {
+            for n in self.doc.subtree(root) {
+                if let Some(s) = self.doc.shadow(n) {
+                    trees.push((Some(n), s.root));
+                }
+                let wanted = match tag(&self.doc, n) {
+                    "style" | "link" | "img" | "input" | "video" => true,
+                    "base" | "meta" | "title" => host.is_none(),
+                    _ => false,
+                };
+                if wanted {
+                    nodes.push((host, n));
+                }
+            }
+        }
         let base = nodes
             .iter()
-            .filter(|n| tag(&self.doc, **n) == "base")
-            .find_map(|n| attribute(&self.doc, *n, "href"))
+            .filter(|n| tag(&self.doc, n.1) == "base")
+            .find_map(|n| attribute(&self.doc, n.1, "href"))
             .and_then(|h| self.url.join(h).ok())
             .filter(|b| {
                 !matches!(b.scheme(), "data" | "javascript")
@@ -495,17 +509,17 @@ impl State {
             self.base = base;
         }
         let (mut sheets, mut title, mut icon) = (vec![], None, None);
-        for n in nodes {
+        for (host, n) in nodes {
             match tag(&self.doc, n) {
-                "style" => sheets.extend(self.sync_style(n)),
+                "style" => sheets.extend(self.sync_style(n).map(|s| Sheet { host, ..s })),
                 "link" => {
                     let rel = attribute(&self.doc, n, "rel")
                         .unwrap_or_default()
                         .to_ascii_lowercase();
                     let has = |w: &str| rel.split_ascii_whitespace().any(|r| r == w);
                     if has("stylesheet") && !has("alternate") {
-                        sheets.extend(self.sync_link(n));
-                    } else if has("icon") {
+                        sheets.extend(self.sync_link(n).map(|s| Sheet { host, ..s }));
+                    } else if has("icon") && host.is_none() {
                         icon = attribute(&self.doc, n, "href")
                             .and_then(|h| self.resolve(h))
                             .or(icon);
@@ -626,6 +640,7 @@ impl State {
         self.sheets_changed = true;
         Some(Sheet {
             node: n,
+            host: None,
             mark,
             key: None,
             own: Some(Arc::new(Stylesheet::parse_from(
@@ -649,6 +664,7 @@ impl State {
         self.load_sheet(&url, Some(n));
         Some(Sheet {
             node: n,
+            host: None,
             mark,
             key: Some(key),
             own: None,
@@ -767,19 +783,19 @@ impl State {
 
     // --- Styles, layout and painting.
 
-    /// The sheets in order, with those they import inside.
-    fn collect_sheets(&mut self) -> Vec<Arc<Stylesheet>> {
-        let roots: Vec<(Option<String>, Option<Arc<Stylesheet>>, Option<MediaList>)> = self
+    /// The sheets in order, with those they import inside, and the shadow tree they are in.
+    fn collect_sheets(&mut self) -> Vec<(Option<NodeId>, Arc<Stylesheet>)> {
+        let roots: Vec<(Option<NodeId>, Option<String>, Option<Arc<Stylesheet>>, Option<MediaList>)> = self
             .sheets
             .iter()
             .map(|s| {
                 let media = attribute(&self.doc, s.node, "media").filter(|m| !m.trim().is_empty());
-                (s.key.clone(), s.own.clone(), media.map(MediaList::parse))
+                (s.host, s.key.clone(), s.own.clone(), media.map(MediaList::parse))
             })
             .collect();
         let mut left = MAX_IMPORTS;
         let mut out = vec![];
-        for (key, own, media) in roots {
+        for (host, key, own, media) in roots {
             let sheet = match &key {
                 Some(k) => self.sheet_files.get(k).and_then(Slot::ready).cloned(),
                 None => own,
@@ -789,7 +805,7 @@ impl State {
             if media.is_some() {
                 Arc::make_mut(&mut sheet).media = media;
             }
-            out.push(sheet);
+            out.push((host, sheet));
         }
         out
     }
@@ -881,8 +897,24 @@ impl State {
         self.sync();
         if self.sheets_changed || self.stale_style {
             let sheets = self.collect_sheets();
+            let (inside, sheets): (Vec<_>, Vec<_>) = sheets.into_iter().partition(|s| s.0.is_some());
+            let sheets: Vec<_> = sheets.into_iter().map(|s| s.1).collect();
             self.load_faces(&sheets);
             self.engine.set_sheets(sheets);
+            let mut hosts: HashMap<NodeId, Vec<Arc<Stylesheet>>> =
+                self.shadow_hosts.drain().map(|h| (h, vec![])).collect();
+            for (host, sheet) in inside {
+                hosts.extend(host.filter(|h| !hosts.contains_key(h)).map(|h| (h, vec![])));
+                if let Some(l) = host.and_then(|h| hosts.get_mut(&h)) {
+                    l.push(sheet);
+                }
+            }
+            for (host, sheets) in hosts {
+                if !sheets.is_empty() {
+                    self.shadow_hosts.insert(host);
+                }
+                self.engine.set_shadow_sheets(host, sheets);
+            }
             self.sheets_changed = false;
         }
         if !self.stale_style && self.laid == self.doc.version() {
@@ -890,6 +922,10 @@ impl State {
         }
         self.stale_style = false;
         self.style_state.checked.clone_from(&self.shown.checked);
+        self.update_styles();
+    }
+
+    fn update_styles(&mut self) {
         let changes = self.engine.update(&self.doc, &self.style_state);
         if self.laid != self.doc.version() || !changes.elements.is_empty() {
             self.stale_layout = true;
@@ -908,6 +944,27 @@ impl State {
         if !std::mem::take(&mut self.stale_layout) {
             return;
         }
+        // Each time can change the size of the ones inside; a page could make it go on forever.
+        for _ in 0..MAX_CONTAINER_TURNS {
+            self.compose();
+            let sizes = self.container_sizes();
+            if !self.engine.set_container_sizes(sizes) {
+                break;
+            }
+            self.update_styles();
+            if !std::mem::take(&mut self.stale_layout) {
+                break;
+            }
+        }
+        if std::mem::take(&mut self.stale_layout) {
+            self.compose();
+        }
+        self.stale_paint = true;
+        self.clamp_scroll();
+    }
+
+    fn compose(&mut self) {
+        self.stale_layout = false;
         self.layout = Layout::new(&Input {
             document: &self.doc,
             styles: self.engine.styles(),
@@ -915,8 +972,32 @@ impl State {
             resources: &self.shown,
             viewport: self.viewport(),
         });
-        self.stale_paint = true;
-        self.clamp_scroll();
+    }
+
+    /// Of the content of the elements that `@container` can ask about.
+    fn container_sizes(&self) -> HashMap<NodeId, (f32, f32)> {
+        let styles = self.engine.styles();
+        let mut out = HashMap::new();
+        let mut trees = vec![self.doc.root()];
+        while let Some(root) = trees.pop() {
+            for n in self.doc.subtree(root) {
+                trees.extend(self.doc.shadow(n).map(|s| s.root));
+                let Some(s) = styles.get(n).filter(|s| s.layout.container_type != ContainerType::Normal) else {
+                    continue;
+                };
+                let Some(m) = self.layout.metrics(n) else { continue };
+                let p = |l: &lb_css::Length| l.resolve(m.client.width);
+                let pad = &s.layout.padding;
+                out.insert(
+                    n,
+                    (
+                        (m.client.width - p(&pad.left) - p(&pad.right)).max(0.0),
+                        (m.client.height - p(&pad.top) - p(&pad.bottom)).max(0.0),
+                    ),
+                );
+            }
+        }
+        out
     }
 
     pub fn max_scroll(&self) -> Point {

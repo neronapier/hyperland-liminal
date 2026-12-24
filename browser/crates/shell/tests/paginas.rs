@@ -84,3 +84,43 @@ fn a_form_is_written_and_sent() {
     assert!(url.ends_with("/paginas/busca?q=loro"), "{url}");
     assert_eq!(method, "GET");
 }
+
+#[test]
+fn containers_and_shadow_trees_have_their_styles() {
+    let s = open("contenedores.html");
+    let w = s.page.world().unwrap().state.borrow();
+    let height = |id: &str| {
+        let n = w.doc.by_id(id).unwrap();
+        w.layout.metrics(n).unwrap().border.height
+    };
+    assert_eq!((height("a"), height("b")), (20.0, 60.0));
+    assert_eq!(height("aparte"), 33.0);
+    assert!(height("fuera") < 30.0);
+}
+
+/// To be looked at: the pages of the tests and the web of the project, that is in this same repository.
+#[test]
+fn photos() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("capturas");
+    std::fs::create_dir_all(&out).unwrap();
+    for folder in ["tests/paginas", "../web"] {
+        for f in std::fs::read_dir(root.join(folder)).unwrap() {
+            let path = f.unwrap().path().canonicalize().unwrap();
+            if path.extension().is_none_or(|e| e != "html") {
+                continue;
+            }
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            for (kind, width, dark) in [("", 1366, false), ("-oscuro", 1366, true), ("-estrecha", 420, false)] {
+                let start = std::time::Instant::now();
+                let o = Options { width, dark, ..Options::default() };
+                let url = lb_net::Url::from_file_path(&path).unwrap();
+                let (s, done) = capture(service(), Fonts::system(), url, &o).unwrap();
+                assert!(done, "{name} no terminó de cargar");
+                println!("{name}{kind}: {} ms", start.elapsed().as_millis());
+                let to = out.join(format!("{name}{kind}.png"));
+                s.page.with_pixels(|p| lb_shell::capture::save(p, &to)).unwrap().unwrap();
+            }
+        }
+    }
+}
