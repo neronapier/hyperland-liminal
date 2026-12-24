@@ -2,10 +2,11 @@
 use crate::counters::CounterStyles;
 use crate::custom::PropertyRule;
 use crate::declaration::{Declarations, Property};
-use crate::engine::Environment;
+use crate::engine::{Environment, Pseudo};
 use crate::selectors::{Combinator, Complex, Compound, List, PseudoClass, Simple, hash};
 use crate::sheet::{Keyframes, Kind, Limit, Origin, Stylesheet, Within};
 use crate::style::Atom;
+use lb_dom::Namespace;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::Arc;
@@ -115,6 +116,62 @@ pub(crate) struct Buckets {
 struct Candidate {
     rule: u32,
     need: u32,
+    wants: Facts,
+}
+
+/// What few elements have and many rules ask for.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub(crate) struct Facts(u16);
+
+impl Facts {
+    pub const HTML: u16 = 1;
+    pub const SVG: u16 = 1 << 1;
+    pub const ROOT: u16 = 1 << 2;
+    pub const HOVER: u16 = 1 << 3;
+    pub const ACTIVE: u16 = 1 << 4;
+    pub const FOCUS: u16 = 1 << 5;
+    pub const FOCUS_WITHIN: u16 = 1 << 6;
+    pub const VISITED: u16 = 1 << 7;
+    pub const FULLSCREEN: u16 = 1 << 8;
+    /// It can have that pseudo-element.
+    pub const PLACEHOLDER: u16 = 1 << 9;
+    pub const FILE: u16 = 1 << 10;
+    pub const BACKDROP: u16 = 1 << 11;
+
+    pub fn set(&mut self, what: u16, yes: bool) {
+        if yes {
+            self.0 |= what;
+        }
+    }
+
+    /// What an element has to have for this rule to be worth trying.
+    fn wanted(c: &Complex) -> Self {
+        let mut out = Self::default();
+        for s in c.parts.first().iter().flat_map(|p| &p.simples) {
+            out.0 |= match s {
+                Simple::Namespace(Some(Namespace::Html)) => Self::HTML,
+                Simple::Namespace(Some(Namespace::Svg)) => Self::SVG,
+                Simple::State(s) => match s {
+                    PseudoClass::Root => Self::ROOT,
+                    PseudoClass::Hover => Self::HOVER,
+                    PseudoClass::Active => Self::ACTIVE,
+                    PseudoClass::Focus | PseudoClass::FocusVisible => Self::FOCUS,
+                    PseudoClass::FocusWithin => Self::FOCUS_WITHIN,
+                    PseudoClass::Visited => Self::VISITED,
+                    PseudoClass::Fullscreen => Self::FULLSCREEN,
+                    _ => 0,
+                },
+                _ => 0,
+            };
+        }
+        out.0 |= match c.pseudo {
+            Some(Pseudo::Placeholder) => Self::PLACEHOLDER,
+            Some(Pseudo::FileSelectorButton) => Self::FILE,
+            Some(Pseudo::Backdrop) => Self::BACKDROP,
+            _ => 0,
+        };
+        out
+    }
 }
 
 /// The names an element can be found by. Their hashes do not tell upper case.
@@ -127,7 +184,7 @@ pub(crate) struct Names {
 }
 
 impl Buckets {
-    fn add(&mut self, key: &Key, rule: u32, need: u32) {
+    fn add(&mut self, key: &Key, new: Candidate) {
         let list = match key {
             Key::Id(h) => self.ids.entry(*h).or_default(),
             Key::Class(h) => self.classes.entry(*h).or_default(),
@@ -135,15 +192,15 @@ impl Buckets {
             Key::Attribute(h) => self.attributes.entry(*h).or_default(),
             Key::Any => &mut self.rest,
         };
-        if list.last().is_none_or(|c| c.rule != rule) {
-            list.push(Candidate { rule, need });
+        if list.last().is_none_or(|c| c.rule != new.rule) {
+            list.push(new);
         }
     }
 
-    pub fn candidates(&self, n: &Names, ancestors: &Bloom, mut f: impl FnMut(u32)) {
+    pub fn candidates(&self, n: &Names, facts: Facts, ancestors: &Bloom, mut f: impl FnMut(u32)) {
         let mut list = |l: &[Candidate]| {
             for c in l {
-                if c.need == 0 || ancestors.has(c.need) {
+                if c.wants.0 & !facts.0 == 0 && (c.need == 0 || ancestors.has(c.need)) {
                     f(c.rule);
                 }
             }
@@ -473,8 +530,12 @@ impl Index {
             } else {
                 &mut self.own
             };
-            let need = self.rules[n].needs[0];
-            keys.iter().for_each(|k| to.add(k, place, need));
+            let new = Candidate {
+                rule: place,
+                need: self.rules[n].needs[0],
+                wants: Facts::wanted(c),
+            };
+            keys.iter().for_each(|k| to.add(k, new));
         }
         let targets: Vec<u32> = if c.slotted.is_some() || c.part.is_some() {
             vec![0]

@@ -9,14 +9,14 @@ use crate::hints;
 use crate::matching::{Matcher, direction_is_of_text, text_is_rtl};
 use crate::media::{Container, ContainerQuery};
 use crate::rules::{
-    ANY_ATTRIBUTE_STATE, Bloom, CHILDREN, DIRECTION, EMPTINESS, HAS, Index, LANGUAGE, Names, Reach,
-    Rule, Traits, attribute_key, state_key,
+    ANY_ATTRIBUTE_STATE, Bloom, CHILDREN, DIRECTION, EMPTINESS, Facts, HAS, Index, LANGUAGE, Names,
+    Reach, Rule, Traits, attribute_key, state_key,
 };
 use crate::selectors::{List, PseudoClass, hash};
 use crate::sheet::{Keyframes, Limit, Origin, Stylesheet, Within};
 use crate::style::{ComputedStyle, ContainerType, Content, Display, WritingMode};
 use crate::variables::Budget;
-use lb_dom::{Document, Element, NodeData, NodeId, QuirksMode};
+use lb_dom::{Document, Element, Namespace, NodeData, NodeId, QuirksMode};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -296,6 +296,8 @@ struct Updater<'a> {
     root: Option<Root>,
     round: u32,
     quirks: bool,
+    /// Of `chains()`.
+    chains: [HashSet<NodeId>; 4],
     slots: HashMap<NodeId, NodeId>,
     /// What does not change is not even visited.
     shortcuts: bool,
@@ -410,6 +412,7 @@ impl Engine {
             root: None,
             round: self.kept.round,
             quirks,
+            chains: chains(document, state).map(|c| c.into_iter().collect()),
             slots: HashMap::new(),
             shortcuts: false,
             gone: !away.is_empty(),
@@ -1448,14 +1451,35 @@ impl<'a> Updater<'a> {
         })
     }
 
+    fn facts(&self, m: &Matcher, work: &Work, e: &Element) -> Facts {
+        let (d, s, id) = (self.document, self.state, work.id);
+        let mut f = Facts::default();
+        f.set(Facts::HTML, e.namespace == Namespace::Html);
+        f.set(Facts::SVG, e.namespace == Namespace::Svg);
+        f.set(Facts::ROOT, d.parent(id) == Some(d.root()));
+        let [hover, active, focus, _] = &self.chains;
+        f.set(Facts::HOVER, hover.contains(&id));
+        f.set(Facts::ACTIVE, active.contains(&id));
+        f.set(Facts::FOCUS_WITHIN, focus.contains(&id));
+        f.set(Facts::FOCUS, s.focus == Some(id));
+        f.set(Facts::VISITED, m.reveal_visited && s.visited.contains(&id));
+        f.set(Facts::FULLSCREEN, s.fullscreen.contains(&id));
+        f.set(Facts::PLACEHOLDER, fits(Pseudo::Placeholder, e));
+        f.set(Facts::FILE, fits(Pseudo::FileSelectorButton, e));
+        f.set(Facts::BACKDROP, fits(Pseudo::Backdrop, e));
+        f
+    }
+
     fn collect(
         &self,
         m: &Matcher,
         work: &Work,
+        e: &Element,
         names: &Names,
         out: &mut Vec<(Level, RuleRef, u32, Option<Pseudo>)>,
     ) {
         let index = &self.rules.indexes[work.scope as usize];
+        let facts = self.facts(m, work, e);
         let bloom = work.frame.as_ref().map_or(Bloom::default(), |f| f.bloom);
         let mut test = |n: u32| {
             let rule = &index.rules[n as usize];
@@ -1470,8 +1494,8 @@ impl<'a> Updater<'a> {
                 out.push((Level::of(rule.origin), at, p, rule.selector().pseudo));
             }
         };
-        index.own.candidates(names, &bloom, &mut test);
-        index.pseudos.candidates(names, &bloom, &mut test);
+        index.own.candidates(names, facts, &bloom, &mut test);
+        index.pseudos.candidates(names, facts, &bloom, &mut test);
     }
 
     /// The rules that a shadow tree has for its host, or for what is put in its slots.
@@ -1613,7 +1637,7 @@ impl<'a> Updater<'a> {
         } else {
             &self.matchers[0]
         };
-        self.collect(m, work, names, &mut found);
+        self.collect(m, work, e, names, &mut found);
         if !self.rules.scopes.is_empty() {
             self.collect_shadow(reveal, work, &mut found);
         }
