@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><title>Controles</title>
+<script src="prueba.js"></script>
+<style>
+  body { margin: 0; font: 16px/20px sans-serif; }
+  #pista { position: absolute; left: 20px; top: 20px; width: 200px; height: 20px; background: #ccc; }
+  #lejos { position: absolute; left: 20px; top: 200px; width: 200px; height: 100px; background: #eee; }
+  #formas { position: absolute; top: 320px; left: 20px; }
+  liga-dura { display: inline-block; width: 40px; height: 20px; }
+  liga-dura:state(lista) { width: 60px; }
+  liga-dura:invalid, input:invalid { outline: 3px solid red; }
+  liga-dura:disabled { opacity: .5; }
+</style>
+<div id="pista"></div><div id="lejos"></div>
+<div id="formas">
+<form id="f"><label for="uno">Dureza</label><liga-dura id="uno" name="dureza"></liga-dura>
+  <fieldset id="grupo"><liga-dura id="dos" name="otra"></liga-dura></fieldset></form>
+<form id="g"><input id="correo" name="correo"></form>
+</div>
+<script>
+class LigaDura extends HTMLElement {
+  static formAssociated = true;
+  avisos = [];
+  constructor() { super(); this.i = this.attachInternals(); }
+  formAssociatedCallback(f) { this.avisos.push(['forma', f && f.id]); }
+  formDisabledCallback(si) { this.avisos.push(['apagado', si]); }
+  formResetCallback() { this.avisos.push(['vuelta']); }
+}
+customElements.define('liga-dura', LigaDura);
+const de = id => document.getElementById(id);
+
+prueba('el puntero capturado no se escapa', async () => {
+  const visto = [];
+  const pista = de('pista');
+  for (const t of ['pointerdown', 'gotpointercapture', 'pointermove', 'pointerup', 'lostpointercapture', 'click'])
+    pista.addEventListener(t, e => {
+      visto.push(t);
+      if (t === 'pointerdown') {
+        pista.setPointerCapture(e.pointerId);
+        igual(pista.hasPointerCapture(e.pointerId), true, 'capturado');
+        e.preventDefault();
+      }
+    });
+  de('lejos').addEventListener('pointermove', () => visto.push('AJENO'));
+  await mano('mueve 30 30', 'baja 30 30', 'mueve 60 250', 'mueve 90 260', 'sube 90 260');
+  igual(visto, ['pointermove', 'pointerdown', 'gotpointercapture', 'pointermove', 'pointermove', 'pointerup',
+    'lostpointercapture', 'click']);
+  igual(pista.hasPointerCapture(1), false);
+  await mano('mueve 60 250');
+  igual(visto.at(-1), 'AJENO');
+});
+prueba('soltarlo a mano, y los errores', async () => {
+  const pista = de('pista'), visto = [];
+  lanza('NotFoundError', () => pista.setPointerCapture(77));
+  lanza('NotFoundError', () => pista.releasePointerCapture(77));
+  pista.setPointerCapture(1);
+  igual(pista.hasPointerCapture(1), false, 'sin botón no se captura');
+  const suelto = document.createElement('div');
+  de('lejos').addEventListener('pointerdown', e => {
+    try { suelto.setPointerCapture(1); } catch (x) { visto.push(x.name); }
+    pista.setPointerCapture(1);
+    pista.releasePointerCapture(1);
+    visto.push(pista.hasPointerCapture(1));
+  }, { once: true });
+  await mano('baja 60 250', 'sube 60 250');
+  igual(visto, ['InvalidStateError', false]);
+});
+prueba('un elemento propio manda su valor', () => {
+  const e = de('uno');
+  igual(e.i.form.id, 'f'); igual(e.i.willValidate, true);
+  igual([...e.i.labels].map(x => x.textContent), ['Dureza']);
+  igual([...de('f').elements].map(x => x.id), ['uno', 'grupo', 'dos']);
+  igual([...new FormData(de('f'))], []);
+  e.i.setFormValue('alta');
+  igual([...new FormData(de('f'))], [['dureza', 'alta']]);
+  const varios = new FormData(); varios.append('a', '1'); varios.append('b', '2');
+  e.i.setFormValue(varios);
+  igual([...new FormData(de('f'))], [['a', '1'], ['b', '2']]);
+  e.i.setFormValue(null);
+  igual([...new FormData(de('f'))], []);
+  igual(e.avisos[0], ['forma', 'f']);
+});
+prueba('su validez cuenta', () => {
+  const e = de('uno');
+  igual(de('f').checkValidity(), true);
+  lanza('TypeError', () => e.i.setValidity({ customError: true }));
+  e.i.setValidity({ customError: true, rangeOverflow: true }, 'Demasiado');
+  igual([e.i.validity.customError, e.i.validity.rangeOverflow, e.i.validity.valid], [true, true, false]);
+  igual(e.i.validationMessage, 'Demasiado');
+  igual(e.matches(':invalid'), true); igual(getComputedStyle(e).outlineWidth, '3px');
+  igual(de('f').matches(':invalid'), true);
+  let oido = 0; e.addEventListener('invalid', () => oido++);
+  igual(e.i.checkValidity(), false); igual(de('f').checkValidity(), false); igual(oido, 2);
+  e.i.setValidity({});
+  igual(e.i.checkValidity(), true); igual(e.matches(':valid'), true); igual(de('f').checkValidity(), true);
+});
+prueba('sus estados se ven en las hojas', () => {
+  const e = de('uno');
+  igual(e.matches(':state(lista)'), false); igual(e.offsetWidth, 40);
+  e.i.states.add('lista');
+  igual(e.matches(':state(lista)'), true); igual(e.offsetWidth, 60);
+  igual([...e.i.states], ['lista']); igual(e.i.states.size, 1); igual(e.i.states.has('lista'), true);
+  igual(e.i.states.delete('lista'), true); igual(e.offsetWidth, 40);
+  igual(CSS.supports('selector(:state(x))'), true);
+});
+prueba('se apaga con su grupo y vuelve con su formulario', () => {
+  const e = de('dos');
+  e.avisos.length = 0;
+  de('grupo').disabled = true;
+  igual(e.avisos, [['apagado', true]]); igual(e.matches(':disabled'), true); igual(e.i.willValidate, false);
+  e.i.setFormValue('no');
+  igual(new FormData(de('f')).has('otra'), false);
+  de('grupo').disabled = false;
+  igual(e.avisos[1], ['apagado', false]); igual(e.matches(':enabled'), true);
+  de('f').reset();
+  igual(e.avisos[2], ['vuelta']);
+  const nuevo = document.createElement('liga-dura');
+  igual(nuevo.avisos, []);
+  de('g').append(nuevo); igual(nuevo.avisos, [['forma', 'g']]);
+  nuevo.remove(); igual(nuevo.avisos[1], ['forma', null]);
+});
+prueba('la página añade lo suyo al enviar', () => {
+  const f = de('g');
+  f.addEventListener('formdata', e => e.formData.append('de más', 'sí'), { once: true });
+  igual([...new FormData(f)], [['correo', ''], ['de más', 'sí']]);
+});
+prueba('lo que no se puede', () => {
+  lanza('NotSupportedError', () => de('uno').attachInternals());
+  lanza('NotSupportedError', () => document.createElement('div').attachInternals());
+  customElements.define('no-forma', class extends HTMLElement { constructor() { super(); this.i = this.attachInternals(); this.r = this.attachShadow({ mode: 'closed' }); } });
+  const n = document.createElement('no-forma');
+  lanza('NotSupportedError', () => n.i.setFormValue('x'));
+  lanza('NotSupportedError', () => n.i.form);
+  igual(n.i.shadowRoot === n.r, true); igual(n.shadowRoot, null);
+  n.i.role = 'button'; n.i.ariaLabel = 'Hola';
+  igual([n.i.role, n.i.ariaLabel, n.i.ariaChecked, n.getAttribute('role')], ['button', 'Hola', null, null]);
+  customElements.define('sin-nada', class extends HTMLElement { static disabledFeatures = ['internals', 'shadow']; });
+  lanza('NotSupportedError', () => document.createElement('sin-nada').attachShadow({ mode: 'open' }));
+  lanza('NotSupportedError', () => document.createElement('sin-nada').attachInternals());
+});
+prueba('la validez de los de siempre', () => {
+  const c = de('correo');
+  igual(c.validity instanceof ValidityState, true);
+  igual(c.matches(':valid'), true);
+  c.setCustomValidity('Ya existe');
+  igual([c.validity.customError, c.validationMessage, c.matches(':invalid')], [true, 'Ya existe', true]);
+  igual(de('g').checkValidity(), false, 'el formulario también lo sabe');
+  c.setCustomValidity('');
+  c.required = true;
+  igual([c.validity.valueMissing, c.matches(':invalid')], [true, true]);
+  c.value = 'x'; igual(c.matches(':invalid'), false);
+  c.pattern = '[0-9]{3}'; igual(c.validity.patternMismatch, true);
+  c.value = '123'; igual(c.validity.valid, true);
+  c.readOnly = true; c.value = ''; igual(c.willValidate, false); igual(c.checkValidity(), true);
+  c.readOnly = false; c.required = false; c.pattern = '';
+});
+</script>

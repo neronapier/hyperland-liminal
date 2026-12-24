@@ -669,7 +669,23 @@ pub async fn sizes<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, tall: Option<f3
                 };
                 room
             });
-            let w = l.width + if first { indent } else { 0.0 };
+            // The spaces that are kept count, also at the end.
+            let kept = l
+                .pieces
+                .iter()
+                .rev()
+                .find_map(|p| match b.item(&units.list[p.unit]) {
+                    Item::Text(t) => Some(!collapses(&t.style)),
+                    Item::Atomic { .. } => Some(false),
+                    _ => None,
+                });
+            let all = || l.pieces.iter().map(|p| p.width).sum::<f32>();
+            let width = if !narrowest && kept == Some(true) {
+                l.width.max(all())
+            } else {
+                l.width
+            };
+            let w = width + if first { indent } else { 0.0 };
             first = false;
             if narrowest {
                 out.min = out.min.max(w).max(floats);
@@ -1003,7 +1019,23 @@ impl Maker<'_, '_> {
         let style = self.first.map_or(block, |f| &*f.style);
         let mut line = line;
         let mut pending: Vec<(BoxId, usize)> = vec![];
-        let solid = self.trim_end(&mut line);
+        // Before a forced break the spaces that are kept only hang if they do not fit.
+        let whole: f32 = line.pieces.iter().map(|p| p.width).sum();
+        let kept = line
+            .pieces
+            .iter()
+            .rev()
+            .find_map(|p| match &self.units.list[p.unit] {
+                Unit::Text { item, .. } => Some(!collapses(&self.inline.text_item(*item)?.style)),
+                Unit::Item(n, _) => {
+                    matches!(self.inline.items[*n], Item::Atomic { .. }).then_some(false)
+                }
+            });
+        let solid = if last && kept == Some(true) && indent + whole <= room + 0.01 {
+            whole
+        } else {
+            self.trim_end(&mut line)
+        };
         // Only things out of flow, or empty inlines: there is no line, but there is a place.
         let real = |p: &Piece| match (&p.kind, &self.units.list[p.unit]) {
             (PieceKind::Item, Unit::Item(n, _)) => match &self.inline.items[*n] {
@@ -1654,13 +1686,13 @@ impl Maker<'_, '_> {
             TextAlign::Left | TextAlign::LegacyLeft => Side::Left,
             TextAlign::Right | TextAlign::LegacyRight => Side::Right,
             TextAlign::Center | TextAlign::LegacyCenter => Side::Center,
-            TextAlign::Justify => Side::Justify,
+            TextAlign::Justify | TextAlign::JustifyAll => Side::Justify,
         };
         if !last {
             return normal;
         }
         match style.text.align_last {
-            TextAlignLast::Auto if normal == Side::Justify => start,
+            TextAlignLast::Auto if style.text.align == TextAlign::Justify => start,
             TextAlignLast::Auto | TextAlignLast::MatchParent => normal,
             TextAlignLast::Start => start,
             TextAlignLast::End => end,

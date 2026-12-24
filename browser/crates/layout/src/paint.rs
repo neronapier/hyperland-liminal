@@ -242,6 +242,14 @@ impl<'a> Painter<'a> {
         let scene = &self.l.scene;
         let layer = &scene.layers[n as usize];
         let it = &scene.items[layer.item as usize];
+        if matches!(it.body, Body::Collapsed(_)) {
+            // What its table has is already done.
+            work.push(Work::Content {
+                item: layer.item,
+                layer: None,
+            });
+            return;
+        }
         let s = self.style(it.id);
         let e = &s.effects;
         let transformed = match scene.spaces[it.space as usize].kind {

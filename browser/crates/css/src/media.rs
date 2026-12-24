@@ -9,6 +9,7 @@ use crate::selectors::Reader;
 use crate::style::{Atom, Font};
 use crate::tokens::{Token, preprocess, tokenize};
 use crate::values::Length;
+use lb_dom::{Document, NodeId};
 use std::sync::Arc;
 
 /// `not`, `and` and `or` of something.
@@ -682,6 +683,24 @@ impl ContainerQuery {
         });
         r == Some(true)
     }
+}
+
+/// The `<source>` that a `<picture>` chooses for its image, if any is good for it.
+pub fn picture_source(d: &Document, image: NodeId, environment: &Environment) -> Option<NodeId> {
+    const KNOWN: [&str; 7] = ["png", "jpeg", "gif", "webp", "svg+xml", "bmp", "x-icon"];
+    let picture = d.parent(image)?;
+    if d.element(picture)?.name.as_str() != "picture" {
+        return None;
+    }
+    d.children(picture).take_while(|c| *c != image).find(|c| {
+        let Some(e) = d.element(*c).filter(|e| e.name.as_str() == "source") else {
+            return false;
+        };
+        let kind = e.attribute("type").and_then(|t| t.strip_prefix("image/"));
+        (e.attribute("type").is_none() || kind.is_some_and(|k| KNOWN.contains(&k)))
+            && e.attribute("srcset").is_some_and(|s| !s.trim().is_empty())
+            && (e.attribute("media")).is_none_or(|m| MediaList::parse(m).matches(environment))
+    })
 }
 
 /// `sizes=""` of an image: the first one whose condition is true. In pixels.
