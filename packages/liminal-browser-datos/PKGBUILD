@@ -1,0 +1,23 @@
+# Lo que Liminal Browser sabe sin preguntar a nadie: los certificados anulados (CRLite y OneCRL) y los sitios que solo se
+# visitan cifrados (HSTS). Va aparte para poder renovarlo sin compilar el navegador: conviene cada semana, y como mucho
+# cada 45 días. Necesita red al prepararlo. De dónde sale cada cosa: browser/SEGURIDAD.md.
+_repo=$(realpath "${BASH_SOURCE[0]%/*}/../..")
+pkgname=liminal-browser-datos
+pkgver=$(date -u +%Y%m%d)
+pkgrel=1
+pkgdesc='Revoked certificates and HTTPS-only sites for Liminal Browser'
+arch=(any)
+url='https://github.com/neronapier/hyperland-liminal'
+license=(MPL-2.0)
+makedepends=(rust)
+options=(!lto !strip)
+
+build() {
+  cd "$_repo/browser"
+  # Comprueba cada archivo con su SHA-256 y que el navegador lo entiende; si algo falla, no hay paquete.
+  CARGO_TARGET_DIR="$srcdir/target" cargo run --release --locked -p lb-net --example datos -- "$srcdir/datos"
+}
+
+package() {
+  install -Dm644 "$srcdir"/datos/{revocados,solo-https} -t "$pkgdir/usr/share/liminal-browser/"
+}

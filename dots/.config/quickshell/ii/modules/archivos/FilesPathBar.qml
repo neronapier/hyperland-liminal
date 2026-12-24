@@ -42,12 +42,13 @@ Rectangle {
         return all.map((c, i) => i === 0 ? { n: Translation.tr("System"), u: c.u, icon: "computer" } : c);
     }
 
-    function edit() {
+    /** With the address it has, or with the beginning of another one. */
+    function edit(text) {
         root.failed = "";
-        field.text = tab.isFolder ? root.plain(tab.uri) : "";
+        field.text = text ?? (tab.isFolder ? root.plain(tab.uri) : "");
         root.editing = true;
         field.forceActiveFocus();
-        field.selectAll();
+        if (text === undefined) field.selectAll();
     }
 
     function plain(uri) {

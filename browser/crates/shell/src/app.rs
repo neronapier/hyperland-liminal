@@ -3,11 +3,12 @@
 use crate::{
     address::{self, Wanted},
     downloads::{self, Download, Progress, Status},
+    guests::{Guests, Place},
     line::Line,
     pages, picker,
     process::{FromPage, Process, zones},
     profile::Profile,
-    service::{Service, own_page},
+    service::{Landed, Service, own_page},
     session::Session,
     texts::{T, t, with},
     theme::{Theme, Watcher},
@@ -42,6 +43,12 @@ pub enum Event {
         tab: u64,
         process: u64,
         what: FromPage,
+    },
+    /// What a frame will show, if it is for another process.
+    Landed {
+        tab: u64,
+        place: Place,
+        landed: Box<Landed>,
     },
     Loaded {
         tab: u64,
@@ -140,7 +147,7 @@ pub enum DialogFor {
 struct Picking {
     number: u64,
     tab: u64,
-    process: u64,
+    place: Place,
     document: u64,
     id: u64,
 }
@@ -150,6 +157,7 @@ pub struct Tab {
     process: Option<Process>,
     /// To tell the messages of the process from those of the one before.
     process_id: u64,
+    pub(crate) guests: Guests,
     pub(crate) site: String,
     pub entries: Vec<Entry>,
     pub at: usize,
@@ -206,6 +214,13 @@ impl Tab {
     pub fn scroll(&self) -> (f32, f32) {
         self.entries.get(self.at).map_or((0.0, 0.0), |e| e.scroll)
     }
+    pub(crate) fn process_number(&self) -> u64 {
+        self.process_id
+    }
+    /// The processes of its frames.
+    pub fn guest_processes(&self) -> Vec<u32> {
+        self.guests.processes().map(Process::id).collect()
+    }
     pub fn process(&self) -> Option<&Process> {
         self.process.as_ref()
     }
@@ -229,6 +244,8 @@ pub struct Setup {
     pub post: Arc<dyn Fn(Event) + Send + Sync>,
     /// Tells in the terminal what the pages write in their console and how long they take.
     pub tells: bool,
+    /// The frames of other sites have a process of their own.
+    pub apart: bool,
 }
 
 pub struct App {
@@ -236,9 +253,10 @@ pub struct App {
     pub profile: Profile,
     pub theme: Theme,
     watcher: Option<Watcher>,
-    program: PathBuf,
+    pub(crate) program: PathBuf,
     tells: bool,
-    post: Arc<dyn Fn(Event) + Send + Sync>,
+    pub(crate) apart: bool,
+    pub(crate) post: Arc<dyn Fn(Event) + Send + Sync>,
     pub tabs: Vec<Tab>,
     pub active: usize,
     pub(crate) closed: Vec<Vec<Entry>>,
@@ -270,6 +288,7 @@ impl App {
             program: s.program,
             post: s.post,
             tells: s.tells,
+            apart: s.apart,
             tabs: vec![],
             active: 0,
             closed: vec![],
@@ -368,6 +387,7 @@ impl App {
                 id,
                 process: None,
                 process_id: 0,
+                guests: Guests::default(),
                 site: String::new(),
                 entries: vec![],
                 at: 0,
@@ -753,6 +773,7 @@ impl App {
         let mut response = response;
         response.head.url = url;
         self.before_document(i, &response.head, failed || own);
+        self.drop_guests(i);
         // A process does not see two sites, not even one after the other.
         if self.tabs[i].process.is_none() || self.tabs[i].crashed || self.tabs[i].site != site {
             self.start(i, site);
@@ -782,6 +803,7 @@ impl App {
                 what,
             });
         });
+        let hook = self.hook(id, (number, 0));
         let tab = &mut self.tabs[i];
         tab.process_id = number;
         tab.site = site;
@@ -789,6 +811,9 @@ impl App {
         tab.waiting_shown = false;
         tab.crashed = made.is_err();
         tab.process = made.ok();
+        if let Some(p) = &mut tab.process {
+            p.desk.elsewhere = hook;
+        }
     }
 
     // --- What arrives from other threads.
@@ -810,15 +835,18 @@ impl App {
             }
             Event::Open(text) => self.open_text(&text, true),
             Event::Loaded { tab, load, result } => self.loaded(tab, load, *result),
+            Event::Landed { tab, place, landed } => self.landed(tab, place, *landed),
             Event::Page { tab, process, what } => {
-                let Some(i) = self
-                    .find(tab)
-                    .filter(|i| self.tabs[*i].process_id == process)
-                else {
+                let Some(i) = self.find(tab) else { return };
+                if self.tabs[i].guests.has(process) {
+                    return self.said_by_room(i, process, what);
+                }
+                if self.tabs[i].process_id != process {
                     return;
-                };
+                }
                 match what {
-                    FromPage::Gone => self.gone(i),
+                    // The process of a tab has only its page.
+                    FromPage::Gone | FromPage::Guest(..) => self.gone(i),
                     FromPage::Message(m) => self.message(i, m),
                 }
             }
@@ -870,6 +898,7 @@ impl App {
     fn gone(&mut self, i: usize) {
         let id = self.tabs[i].id;
         self.untie(|b| b.opener == id);
+        self.drop_guests(i);
         let t = &mut self.tabs[i];
         if let Some(mut p) = t.process.take() {
             eprintln!(
@@ -905,9 +934,18 @@ impl App {
             }
             Err(m) => m,
         };
-        let Err(m) = self.between_windows(i, m) else {
+        let first = (self.tabs[i].process_id, 0);
+        let Err(m) = self.between_frames(i, first, m) else {
             return;
         };
+        let Err(m) = self.between_windows(i, first, m) else {
+            return;
+        };
+        self.asked(i, first, m);
+    }
+
+    /// What a page asks of the window, from the tab or, if it may, from one of its frames.
+    pub(crate) fn asked(&mut self, i: usize, from: Place, m: ToShell) {
         let shown = i == self.active;
         let tab = &mut self.tabs[i];
         match m {
@@ -1027,7 +1065,8 @@ impl App {
                 new_tab,
                 ..
             } => {
-                self.page_navigates(i, document, url, (method, body.0, kind), replace, new_tab);
+                let form = (method, body.0, kind);
+                self.page_navigates(i, from, document, url, form, replace, new_tab);
             }
             ToShell::Reload => {
                 let at = tab.at;
@@ -1039,7 +1078,7 @@ impl App {
             }
             ToShell::Go { steps } => self.go_steps(i, steps),
             ToShell::Clipboard { text, html } => {
-                if shown && tab.process.as_ref().is_some_and(Process::is_active) {
+                if shown && tab.acted(from) {
                     self.effects.push(if html.is_empty() {
                         Effect::Clipboard(text)
                     } else {
@@ -1049,7 +1088,8 @@ impl App {
             }
             ToShell::Paste => {
                 // Only right after the person asked for it: a page must not read the clipboard by itself.
-                if shown && tab.process.as_mut().is_some_and(Process::may_paste) {
+                let acted = shown && tab.acted(from);
+                if acted && tab.process.as_mut().is_some_and(Process::may_paste) {
                     self.effects.push(Effect::Paste);
                 }
             }
@@ -1081,7 +1121,7 @@ impl App {
                 document,
                 accept,
                 several,
-            } => self.pick(i, (id, document), &accept, several),
+            } => self.pick(i, from, (id, document), &accept, several),
             ToShell::Ask { question } => self.ask(i, question),
             ToShell::Caret { rect } => {
                 if shown {
@@ -1158,20 +1198,21 @@ impl App {
         }];
     }
 
-    fn page_navigates(
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn page_navigates(
         &mut self,
         i: usize,
+        from: Place,
         document: u64,
         url: Url,
         (method, body, kind): (String, Arc<Vec<u8>>, String),
         replace: bool,
         new_tab: bool,
     ) {
-        let tab = &self.tabs[i];
-        let Some(p) = &tab.process else { return };
-        let (own, active) = (tab.site == "liminal:", p.is_active());
+        let tab = &mut self.tabs[i];
+        let (own, active) = (tab.site == "liminal:", tab.acted(from));
         // A frame does not speak for the page it is in.
-        let Some(client) = p.desk.client_of(document) else {
+        let Some(client) = tab.desk_at(from).and_then(|d| d.client_of(document)) else {
             return;
         };
         let from_file = tab.site.starts_with("file:");
@@ -1196,7 +1237,7 @@ impl App {
         if new_tab {
             // Without having touched the page, it is an advertisement.
             let process = self.tabs[i].process.as_mut();
-            if process.is_some_and(Process::may_open_tab) {
+            if active && process.is_some_and(Process::may_open_tab) {
                 let n = self.new_tab(Some(r.url.clone()), !self.ui.ctrl);
                 if let Some(l) = self.tabs[n].load.take() {
                     l.cancel.cancel();
@@ -1337,20 +1378,27 @@ impl App {
 
     // --- Files for the pages.
 
-    fn pick(&mut self, i: usize, (id, document): (u64, u64), accept: &str, several: bool) {
+    fn pick(
+        &mut self,
+        i: usize,
+        place: Place,
+        (id, document): (u64, u64),
+        accept: &str,
+        several: bool,
+    ) {
         let (shown, number) = (i == self.active, self.number());
         let tab = &mut self.tabs[i];
-        let Some(p) = &mut tab.process else { return };
-        let who = p.desk.client_of(document);
-        let may = shown && self.picking.is_none() && who.is_some() && p.may_pick();
+        let who = tab.desk_at(place).and_then(|d| d.client_of(document));
+        let may = shown && self.picking.is_none() && who.is_some() && tab.acted(place);
+        let may = may && tab.process.as_mut().is_some_and(Process::may_pick);
         let Some(who) = who.filter(|_| may) else {
-            p.send(ToPage::Files { id, files: vec![] });
+            tab.send_at(place, ToPage::Files { id, files: vec![] });
             return;
         };
         self.picking = Some(Picking {
             number,
             tab: tab.id,
-            process: tab.process_id,
+            place,
             document,
             id,
         });
@@ -1376,9 +1424,8 @@ impl App {
         let Some(i) = self.find(who.tab) else { return };
         let tab = &mut self.tabs[i];
         // They were chosen for one document: another one, even of the same site, does not get them.
-        let there = tab.process_id == who.process
-            && (tab.process.as_ref()).is_some_and(|p| p.desk.client_of(who.document).is_some());
-        if !there {
+        let there = tab.desk_at(who.place);
+        if there.is_none_or(|d| d.client_of(who.document).is_none()) {
             return;
         }
         let files = result.unwrap_or_else(|why| {
@@ -1397,7 +1444,7 @@ impl App {
             }
             vec![]
         });
-        self.tabs[i].send(ToPage::Files { id: who.id, files });
+        self.tabs[i].send_at(who.place, ToPage::Files { id: who.id, files });
     }
 
     // --- Downloads.
@@ -1460,7 +1507,7 @@ impl App {
 
     // --- How each page is seen.
 
-    fn view_of(&self, i: usize) -> View {
+    pub(crate) fn view_of(&self, i: usize) -> View {
         let r = self.page_rect();
         View {
             width: r.width.max(1.0),
@@ -1490,6 +1537,7 @@ impl App {
             t.send(ToPage::Shown);
             t.send(ToPage::Redraw);
         }
+        self.send_guest_views(i);
     }
 
     pub(crate) fn send_views(&mut self) {

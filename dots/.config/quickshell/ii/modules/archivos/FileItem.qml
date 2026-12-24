@@ -30,6 +30,11 @@ Item {
     readonly property string kind: look?.k ?? row?.k ?? "file"
     readonly property string badge: row === null ? "" : row.b ? "link_off" : row.l ? "link" : ""
 
+    Accessible.role: Accessible.ListItem
+    Accessible.name: row?.n ?? ""
+    Accessible.selectable: true
+    Accessible.selected: selected
+
     signal renamed(string name)
     signal renameCancelled()
 

@@ -1,7 +1,7 @@
 //! Windows that a page has opened with `window.open` and that go on talking with it: those of «Entrar con…».
 //! Each one is a tab with a process of its own, so what they say to each other goes through here, where it is known who
 //! is who: neither says its own origin nor sees what is not for it.
-use crate::app::App;
+use crate::{app::App, guests::Place};
 use lb_net::{Head, Origin, Request, Url, types::Client};
 use lb_page::{
     protocol::{Answer, Question, ToPage, ToShell},
@@ -16,6 +16,8 @@ const OPENER: u64 = 0;
 /// That one window has opened another and both know it.
 pub(crate) struct Bond {
     pub(crate) opener: u64,
+    /// Which of its pages opened it: that of the tab or that of one of its frames.
+    pub(crate) place: Place,
     /// The document that opened it. When it goes, so does the bond.
     document: u64,
     /// How that document calls the other one.
@@ -65,7 +67,12 @@ impl Alone {
 impl App {
     /// What a page says to its windows, or asks about them. The rest comes back.
     #[allow(clippy::result_large_err)]
-    pub(crate) fn between_windows(&mut self, i: usize, m: ToShell) -> Result<(), ToShell> {
+    pub(crate) fn between_windows(
+        &mut self,
+        i: usize,
+        from: Place,
+        m: ToShell,
+    ) -> Result<(), ToShell> {
         match m {
             ToShell::Ask {
                 question:
@@ -75,41 +82,41 @@ impl App {
                         url,
                     },
             } => {
-                let yes = self.open_window(i, document, number, url);
-                self.answer_page(i, Answer::Yes { yes });
+                let yes = self.open_window(i, from, document, number, url);
+                self.answer_page(i, from, Answer::Yes { yes });
             }
             ToShell::Ask {
                 question: Question::Where { document, peer },
             } => {
-                let text = self.where_is(i, document, peer);
-                self.answer_page(i, Answer::Text { text });
+                let text = self.where_is(i, from, document, peer);
+                self.answer_page(i, from, Answer::Text { text });
             }
             ToShell::Post {
                 document,
                 peer,
                 target,
                 data,
-            } => self.post_to(i, document, peer, &target, data),
+            } => self.post_to(i, from, document, peer, &target, data),
             ToShell::Steer {
                 document,
                 peer,
                 url,
-            } => self.steer(i, document, peer, url),
+            } => self.steer(i, from, document, peer, url),
             ToShell::Raise { document, peer } => {
                 // Without the person, a page does not take the place of another.
-                if let Some(to) = self.peer(i, document, peer)
+                if let Some(to) = self.peer(i, from, document, peer)
                     && self.active == i
-                    && self.tabs[i].process().is_some_and(|p| p.is_active())
+                    && self.tabs[i].acted(from)
                 {
                     self.show_tab(to);
                 }
             }
             ToShell::Shut { document, peer } => {
                 let which = match peer {
-                    None if self.top_document(i) == Some(document) => Some(i),
+                    None if self.top_document(i) == Some(document) && from.1 == 0 => Some(i),
                     // The one that opened it is not its own.
                     None | Some(OPENER) => None,
-                    Some(n) => self.peer(i, document, n),
+                    Some(n) => self.peer(i, from, document, n),
                 };
                 if let Some(x) = which.filter(|x| self.tabs[*x].by_page) {
                     self.close_tab(x);
@@ -125,43 +132,52 @@ impl App {
     pub fn pretend(&mut self, i: usize, m: ToShell) {
         self.message(i, m);
     }
+    /// The same with the process of a frame: the number of the frame says which one.
+    #[doc(hidden)]
+    pub fn pretend_frame(&mut self, i: usize, frame: usize, m: ToShell) {
+        let place = self.tabs[i].guests.places().nth(frame);
+        if let Some(place) = place {
+            self.guest_message(i, place, m);
+        }
+    }
     #[doc(hidden)]
     pub fn links(&self) -> Vec<u64> {
         self.bonds.iter().map(|b| b.number).collect()
     }
 
-    fn answer_page(&mut self, i: usize, answer: Answer) {
-        self.tabs[i].send(ToPage::Answer { answer });
+    fn answer_page(&mut self, i: usize, to: Place, answer: Answer) {
+        self.tabs[i].send_at(to, ToPage::Answer { answer });
     }
 
     fn top_document(&self, i: usize) -> Option<u64> {
         self.tabs[i].process()?.desk.document()
     }
 
-    fn client(&self, i: usize, document: u64) -> Option<Client> {
-        self.tabs[i].process()?.desk.client_of(document)
+    fn client(&self, i: usize, place: Place, document: u64) -> Option<Client> {
+        self.tabs[i].desk_at(place)?.client_of(document)
     }
 
     /// The tab that a document calls so.
-    fn peer(&self, i: usize, document: u64, peer: u64) -> Option<usize> {
-        self.client(i, document)?;
+    fn peer(&self, i: usize, from: Place, document: u64, peer: u64) -> Option<usize> {
+        self.client(i, from, document)?;
         let id = self.tabs[i].id;
         let to = if peer == OPENER {
             let b = self.bonds.iter().find(|b| b.child == id)?;
-            (self.top_document(i) == Some(document)).then_some(b.opener)?
+            (self.top_document(i) == Some(document) && from.1 == 0).then_some(b.opener)?
         } else {
-            let mine = |b: &&Bond| (b.opener, b.document, b.number) == (id, document, peer);
+            let mine =
+                |b: &&Bond| (b.opener, b.place, b.document, b.number) == (id, from, document, peer);
             self.bonds.iter().find(mine)?.child
         };
         self.find(to)
     }
 
-    fn open_window(&mut self, i: usize, document: u64, number: u64, url: Url) -> bool {
+    fn open_window(&mut self, i: usize, from: Place, document: u64, number: u64, url: Url) -> bool {
         let blank = url.to_string() == "about:blank";
         if !blank && !matches!(url.scheme(), "http" | "https") {
             return false;
         }
-        let Some(client) = self.client(i, document) else {
+        let Some(client) = self.client(i, from, document) else {
             return false;
         };
         // From a sandbox, the window would have to be in it too.
@@ -170,11 +186,15 @@ impl App {
         }
         let tab = &mut self.tabs[i];
         let id = tab.id;
-        let known = |b: &Bond| (b.opener, b.document, b.number) == (id, document, number);
+        let known =
+            |b: &Bond| (b.opener, b.place, b.document, b.number) == (id, from, document, number);
         if number == OPENER || tab.site == "liminal:" || self.bonds.iter().any(known) {
             return false;
         }
         let alone = tab.alone;
+        if !tab.acted(from) {
+            return false;
+        }
         let Some(process) = tab.process_mut() else {
             return false;
         };
@@ -190,6 +210,7 @@ impl App {
         if same || alone == Alone::No {
             self.bonds.push(Bond {
                 opener: id,
+                place: from,
                 document,
                 number,
                 child,
@@ -203,11 +224,11 @@ impl App {
     }
 
     /// Only for those of the same origin, as from the address one can learn what the other is doing.
-    fn where_is(&self, i: usize, document: u64, peer: u64) -> Option<String> {
-        let Some(to) = self.peer(i, document, peer) else {
+    fn where_is(&self, i: usize, from: Place, document: u64, peer: u64) -> Option<String> {
+        let Some(to) = self.peer(i, from, document, peer) else {
             return Some("about:blank".into());
         };
-        let from = self.client(i, document)?.origin;
+        let from = self.client(i, from, document)?.origin;
         let there = self.tabs[to].process().and_then(|p| p.desk.client());
         let Some(there) = there else {
             // It has not begun: it is still empty.
@@ -217,27 +238,35 @@ impl App {
         (there.origin == from || url == "about:blank").then_some(url)
     }
 
-    fn post_to(&mut self, i: usize, document: u64, peer: u64, target: &str, data: Blob) {
+    fn post_to(
+        &mut self,
+        i: usize,
+        from: Place,
+        document: u64,
+        peer: u64,
+        target: &str,
+        data: Blob,
+    ) {
         let id = self.tabs[i].id;
-        let Some(to) = self.peer(i, document, peer) else {
+        let Some(to) = self.peer(i, from, document, peer) else {
             return;
         };
-        let Some(from) = self.client(i, document) else {
+        let Some(sender) = self.client(i, from, document) else {
             return;
         };
         // Which of its documents hears it, and how it calls this one.
-        let (there, name) = if peer == OPENER {
+        let (place, there, name) = if peer == OPENER {
             let Some(b) = self.bonds.iter().find(|b| b.child == id) else {
                 return;
             };
-            (b.document, b.number)
+            (b.place, b.document, b.number)
         } else {
             let Some(d) = self.top_document(to) else {
                 return;
             };
-            (d, OPENER)
+            ((self.tabs[to].process_number(), 0), d, OPENER)
         };
-        let Some(client) = self.client(to, there) else {
+        let Some(client) = self.client(to, place, there) else {
             return;
         };
         let its = &client.origin;
@@ -248,19 +277,22 @@ impl App {
         if self.tabs[to].process().is_none_or(full) {
             return;
         }
-        self.tabs[to].send(ToPage::Posted {
-            document: there,
-            peer: name,
-            origin: from.origin.to_string(),
-            data,
-        });
+        self.tabs[to].send_at(
+            place,
+            ToPage::Posted {
+                document: there,
+                peer: name,
+                origin: sender.origin.to_string(),
+                data,
+            },
+        );
     }
 
-    fn steer(&mut self, i: usize, document: u64, peer: u64, url: Option<Url>) {
-        let Some(to) = self.peer(i, document, peer) else {
+    fn steer(&mut self, i: usize, from: Place, document: u64, peer: u64, url: Option<Url>) {
+        let Some(to) = self.peer(i, from, document, peer) else {
             return;
         };
-        let Some(client) = self.client(i, document) else {
+        let Some(client) = self.client(i, from, document) else {
             return;
         };
         // The one that opened it was already there: another site cannot change it for a false one.
@@ -326,13 +358,15 @@ impl App {
         self.bonds = left;
         for b in gone {
             let sides = [
-                (b.opener, Some(b.document), b.number),
+                (b.opener, Some((b.place, b.document)), b.number),
                 (b.child, None, OPENER),
             ];
             for (tab, document, peer) in sides {
                 let Some(i) = self.find(tab) else { continue };
-                if let Some(document) = document.or_else(|| self.top_document(i)) {
-                    self.tabs[i].send(ToPage::WindowGone { document, peer });
+                let first = (self.tabs[i].process_number(), 0);
+                let its = document.or_else(|| Some((first, self.top_document(i)?)));
+                if let Some((place, document)) = its {
+                    self.tabs[i].send_at(place, ToPage::WindowGone { document, peer });
                 }
             }
         }

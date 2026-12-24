@@ -24,6 +24,32 @@ fn start() -> (Process, Receiver<FromPage>) {
     (p.unwrap(), rx)
 }
 
+/// A file that whoever launched the browser left open does not get to any closed process. The other end of a pipe says when
+/// nobody has it any more, while the process goes on.
+#[test]
+fn closed_processes_are_born_with_nothing_open() {
+    use std::io::Read;
+    for option in [child::OPTION, lb_shell::unpack::OPTION] {
+        let (mut reader, writer) = std::io::pipe().unwrap();
+        rustix::io::fcntl_setfd(&writer, rustix::io::FdFlags::empty()).unwrap();
+        let mut c = Command::new(PROGRAM)
+            .arg(option)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        drop(writer);
+        let (tx, rx) = channel();
+        std::thread::spawn(move || tx.send(reader.read(&mut [0; 1]).unwrap()));
+        let end = rx.recv_timeout(Duration::from_secs(5));
+        let alive = c.try_wait().unwrap().is_none();
+        let _ = c.kill();
+        let _ = c.wait();
+        assert_eq!(end, Ok(0), "{option}: lo tiene");
+        assert!(alive, "{option}");
+    }
+}
+
 fn until<T>(rx: &Receiver<FromPage>, mut f: impl FnMut(ToShell) -> Option<T>) -> T {
     loop {
         match rx
@@ -35,7 +61,7 @@ fn until<T>(rx: &Receiver<FromPage>, mut f: impl FnMut(ToShell) -> Option<T>) ->
                     return t;
                 }
             }
-            FromPage::Gone => panic!("la página se cerró"),
+            FromPage::Guest(..) | FromPage::Gone => panic!("la página se cerró"),
         }
     }
 }
@@ -301,4 +327,119 @@ fn a_page_that_grows_without_end_is_stopped() {
         })
         .then_some(())
     });
+}
+
+/// Packed bodies are opened in a closed process for each site, and that one can only spoil its own.
+#[test]
+fn bodies_are_unpacked_apart() {
+    use lb_net::{Cancel, Error, Request, Response, fetch::Fetcher};
+    use lb_shell::unpack::Unpackers;
+    use std::{
+        collections::HashMap,
+        io::{Read, Write},
+        net::TcpListener,
+        time::Instant,
+    };
+    let text: Vec<u8> = (0..4_000_000u32)
+        .map(|n| (n.wrapping_mul(2_654_435_761) >> 27) as u8)
+        .collect();
+    let mut e = flate2::write::GzEncoder::new(vec![], flate2::Compression::default());
+    e.write_all(&text).unwrap();
+    let packed = Arc::new(e.finish().unwrap());
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = l.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for mut c in l.incoming().flatten() {
+            let packed = packed.clone();
+            std::thread::spawn(move || {
+                let mut buf = [0; 4096];
+                while c.read(&mut buf).is_ok_and(|n| n > 0) {
+                    let head = format!(
+                        "HTTP/1.1 200 X\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\n\r\n",
+                        packed.len()
+                    );
+                    let _ = c.write_all(&[head.as_bytes(), &packed].concat());
+                }
+            });
+        }
+    });
+    let names: HashMap<_, _> = ["uno.example", "dos.example"]
+        .map(|n| (n.to_string(), at))
+        .into();
+    let unpackers = Unpackers::new(PROGRAM.into());
+    let apart = Fetcher::new(lb_net::Config {
+        names: names.clone(),
+        unpack: Some(unpackers.clone()),
+        ..Default::default()
+    })
+    .unwrap();
+    let here = Fetcher::new(lb_net::Config {
+        names,
+        ..Default::default()
+    })
+    .unwrap();
+    let get = |f: &Arc<Fetcher>, host: &str| -> Result<Response, Error> {
+        let url = format!("http://{host}:{}/", at.port()).parse().unwrap();
+        f.fetch(Request::get(url), &Cancel::default())
+    };
+    assert!(*get(&apart, "uno.example").unwrap().body == text);
+    assert!(*get(&apart, "dos.example").unwrap().body == text);
+    let mut all = unpackers.processes();
+    all.sort();
+    let sites: Vec<_> = all.iter().map(|(s, _)| s.as_str()).collect();
+    assert_eq!(sites.len(), 2, "{all:?}");
+    assert_ne!(sites[0], sites[1]);
+    for (_, id) in &all {
+        let status = std::fs::read_to_string(format!("/proc/{id}/status")).unwrap();
+        let field = |n: &str| {
+            status
+                .lines()
+                .find_map(|l| l.strip_prefix(n))
+                .unwrap_or("")
+                .trim()
+                .to_string()
+        };
+        // Closed by its own hand before the first byte.
+        assert_eq!((&*field("Seccomp:"), &*field("NoNewPrivs:")), ("2", "1"));
+        println!("memoria {}", field("VmRSS:"));
+    }
+    for (name, f) in [("aquí", &here), ("aparte", &apart)] {
+        let start = Instant::now();
+        for _ in 0..10 {
+            get(f, "uno.example").unwrap();
+        }
+        println!("{name}: {:?} por 4 MB", start.elapsed() / 10);
+    }
+    // One that dies does not take the browser with it, and the next body has another.
+    let many: Vec<_> = (0..40)
+        .map(|_| {
+            let (f, url) = (
+                apart.clone(),
+                format!("http://uno.example:{}/", at.port())
+                    .parse()
+                    .unwrap(),
+            );
+            std::thread::spawn(move || f.fetch(Request::get(url), &Cancel::default()))
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(30));
+    for (_, id) in unpackers.processes() {
+        let id = rustix::process::Pid::from_raw(id as i32).unwrap();
+        let _ = rustix::process::kill_process(id, rustix::process::Signal::KILL);
+    }
+    for t in many {
+        match t.join().unwrap() {
+            Ok(r) => assert!(*r.body == text),
+            Err(e) => assert!(matches!(e, Error::Unpack), "{e:?}"),
+        }
+    }
+    let start = Instant::now();
+    assert!(*get(&apart, "uno.example").unwrap().body == text);
+    println!("con proceso nuevo: {:?}", start.elapsed());
+    // Without anything to do, they go away.
+    let end = Instant::now() + Duration::from_secs(20);
+    while !unpackers.processes().is_empty() {
+        assert!(Instant::now() < end, "siguen abiertos");
+        std::thread::sleep(Duration::from_millis(200));
+    }
 }

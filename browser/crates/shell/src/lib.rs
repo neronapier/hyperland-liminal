@@ -9,7 +9,9 @@ pub mod bases;
 pub mod capture;
 pub mod child;
 pub mod downloads;
+mod guests;
 pub mod icons;
+pub mod inherited;
 pub mod keyboard;
 pub mod line;
 pub mod link;
@@ -25,6 +27,7 @@ pub mod texts;
 pub mod theme;
 pub mod trim;
 pub mod ui;
+pub mod unpack;
 pub mod wayland;
 pub mod windows;
 
@@ -42,13 +45,26 @@ pub fn address(text: &str) -> Option<Url> {
 }
 
 pub fn run(args: Vec<String>) -> ExitCode {
-    match args.first().map(String::as_str) {
+    let first = args.first().map(String::as_str);
+    let closed = matches!(first, Some(child::OPTION | child::CHECK | unpack::OPTION));
+    // Before anything else: afterwards there are files of its own.
+    let alone = if closed {
+        inherited::close()
+    } else {
+        inherited::keep()
+    };
+    if let Err(e) = alone {
+        eprintln!("liminal-browser: no se pudieron soltar los archivos heredados: {e}");
+        return ExitCode::FAILURE;
+    }
+    match first {
         Some(child::OPTION) => return child::run(false),
         Some(child::CHECK) => return child::run(true),
+        Some(unpack::OPTION) => return unpack::run(),
         _ => {}
     }
     let mut o = capture::Options::default();
-    let (mut target, mut out, mut tells) = (None, None, false);
+    let (mut target, mut out, mut tells, mut apart) = (None, None, false, true);
     let mut args = args.into_iter();
     while let Some(a) = args.next() {
         let mut number = || {
@@ -74,6 +90,11 @@ pub fn run(args: Vec<String>) -> ExitCode {
                 tells = true;
                 true
             }
+            // To compare, and to know whose a fault is.
+            "--marcos-juntos" => {
+                apart = false;
+                true
+            }
             "--help" | "--ayuda" | "-h" => {
                 println!("{}", t(T::Usage));
                 return ExitCode::SUCCESS;
@@ -95,10 +116,12 @@ pub fn run(args: Vec<String>) -> ExitCode {
     }
     let config = Config {
         language: texts::language().into(),
+        data: Some("/usr/share/liminal-browser".into()),
+        unpack: Some(unpack::Unpackers::new(process::program())),
         ..Config::default()
     };
     let Some(out) = out else {
-        return window(config, target, tells);
+        return window(config, target, tells, apart);
     };
     let Some(url) = target.as_deref().and_then(address) else {
         eprintln!("{}: {}", t(T::BadAddress), target.unwrap_or_default());
@@ -133,11 +156,11 @@ pub fn run(args: Vec<String>) -> ExitCode {
     }
 }
 
-fn window(mut config: Config, target: Option<String>, tells: bool) -> ExitCode {
+fn window(mut config: Config, target: Option<String>, tells: bool, apart: bool) -> ExitCode {
     config.profile = store::profile();
     let done = service::Service::new(config)
         .map_err(|e| texts::error(&e).0.into())
-        .and_then(|s| wayland::run(s, target, tells));
+        .and_then(|s| wayland::run(s, target, tells, apart));
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

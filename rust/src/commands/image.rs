@@ -76,7 +76,7 @@ pub const COMMANDS: &[Command] = &[
     },
 ];
 
-fn hex(c: [u8; 3]) -> String {
+pub fn hex(c: [u8; 3]) -> String {
     format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
 }
 
@@ -369,6 +369,12 @@ fn dominant(img: &Img) -> [u8; 3] {
 
 /// Background (from the corners) and text colour (furthest from it) of a crop, as JSON.
 fn text_color(img: &DynamicImage) -> String {
+    let (background, text) = ground_and_text(img);
+    format!(r#"{{"background": "{}", "text": "{}"}}"#, hex(background), hex(text))
+}
+
+/// The shade of the corners, and that of what differs the most from it.
+pub fn ground_and_text(img: &DynamicImage) -> ([u8; 3], [u8; 3]) {
     let img = Img::rgb(img);
     let at = |x: usize, y: usize| &img.px[(y * img.w + x) * 3..][..3];
     let corners = [at(0, 0), at(img.w - 1, 0), at(0, img.h - 1), at(img.w - 1, img.h - 1)];
@@ -392,7 +398,7 @@ fn text_color(img: &DynamicImage) -> String {
         let n: usize = hist[c].iter().sum();
         ((nth(&hist[c], (n - 1) / 2) + nth(&hist[c], n / 2)) / 2) as u8
     });
-    format!(r#"{{"background": "{}", "text": "{}"}}"#, hex(background), hex(text))
+    (background, text)
 }
 
 /// Value at position `n` of the sorted data behind a histogram.

@@ -136,6 +136,13 @@ pub fn folders() -> Vec<PathBuf> {
     cans().into_iter().map(|(c, _)| c.join("files")).filter(|d| d.is_dir()).collect()
 }
 
+/// Whether there is something in it. The disk of one of the cans may be a network one that no longer answers, and then
+/// it does not count: the window is waiting for this.
+pub fn is_full() -> bool {
+    let any = || cans().iter().any(|(c, _)| fs::read_dir(c.join("files")).is_ok_and(|mut d| d.next().is_some()));
+    disk::soon(std::time::Duration::from_millis(500), any).unwrap_or(false)
+}
+
 pub fn list() -> Vec<Item> {
     let mut v = vec![];
     for (can, top) in cans() {

@@ -5,7 +5,7 @@ use crate::{
 };
 use regex::Regex;
 use serde_json::json;
-use std::{collections::BTreeSet, path::Path, thread};
+use std::{collections::BTreeSet, io::Write, os::unix::net::UnixListener, path::Path, thread};
 
 pub const LOOKS: [Look; 5] = [
     Look { family: "ii", colors: "oscuro", language: "es_MX" },
@@ -98,6 +98,8 @@ const CASES: &[Case] = &[
     Case { name: "configuracion", qml: "settings.qml", id: "liminal-ajustes", walk: settings },
     Case { name: "programas", qml: "programas.qml", id: "liminal-programas", walk: programs },
     Case { name: "archivos", qml: "archivos.qml", id: "liminal-archivos", walk: still },
+    Case { name: "elegir", qml: "elegir.qml", id: "liminal-elegir", walk: still },
+    Case { name: "guardar", qml: "elegir.qml", id: "liminal-elegir", walk: still },
     Case { name: "visor", qml: "visor.qml", id: "liminal-imagenes", walk: still },
     Case { name: "calculadora", qml: "calculadora.qml", id: "liminal-calculadora", walk: still },
     Case { name: "camara", qml: "camara.qml", id: "liminal-camara", walk: still },
@@ -123,17 +125,43 @@ pub const PANELS: &[(&str, &str)] = &[
     ("region", "screenshot"),
 ];
 
+/// In the place of `liminal files portal`: hears the dialog and asks it for a file.
+fn asks(s: &Stage, name: &str, question: serde_json::Value) -> Res<String> {
+    let path = s.dir.join(format!("{name}.sock"));
+    let _ = fs::remove_file(&path);
+    let door = UnixListener::bind(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    thread::spawn(move || {
+        let Ok((mut dialog, _)) = door.accept() else { return };
+        // It closes by itself when nobody listens
+        if dialog.write_all(format!("{question}\n").as_bytes()).is_ok() {
+            let _ = std::io::copy(&mut dialog, &mut std::io::sink());
+        }
+    });
+    Ok(path.display().to_string())
+}
+
 /// What a window is started with.
-fn start(s: &Stage, name: &str) -> Vec<(&'static str, String)> {
+fn start(s: &Stage, name: &str) -> Res<Vec<(&'static str, String)>> {
     let home = s.home();
     let uri = |p: &str| format!("file://{}", home.join(p).display().to_string().replace(' ', "%20").replace('$', "%24"));
+    if ["elegir", "guardar"].contains(&name) {
+        let kind = if name == "guardar" { "save" } else { "open" };
+        let question = json!({
+            "do": "pick", "id": 1, "kind": kind, "title": "", "accept": "", "multiple": true, "start": uri("Documentos"), "select": [],
+            "name": "Informe nuevo.txt", "filter": 0, "program": "Editor", "parent": null,
+            "filters": [{ "name": "Texto", "globs": ["*.txt"], "types": [] }, { "name": "Todo", "globs": ["*"], "types": [] }],
+            "choices": [{ "id": "a", "name": "Con copia", "options": [], "value": "false" },
+                { "id": "b", "name": "Codificación", "options": [{ "id": "u", "name": "UTF-8" }], "value": "u" }],
+        });
+        return Ok(vec![("LIMINAL_PICKER", asks(s, name, question)?)]);
+    }
     let open = match name {
         "archivos" => json!({ "places": [{ "uri": uri("Documentos"), "select": [] }] }),
         "visor" => json!({ "files": [uri("Imágenes/Fondo d'été $1.jpg")] }),
         "compartir" => json!({ "screens": [{ "name": "HEADLESS-1", "size": "1600 × 900" }], "windows": [] }),
         _ => json!({}),
     };
-    vec![("LIMINAL_OPEN", open.to_string())]
+    Ok(vec![("LIMINAL_OPEN", open.to_string())])
 }
 
 /// Whether the whole picture is of one color: something is in front, or nothing has been drawn.
@@ -206,7 +234,7 @@ fn all(look: Look, only: &[&str]) -> Res<Vec<String>> {
     let wanted = |name: &str| only.is_empty() || only.contains(&name);
     // The windows are the same in both families.
     for c in CASES.iter().filter(|c| look.family == "ii" && wanted(c.name)) {
-        let mut p = s.open(c.name, c.qml, &start(&s, c.name))?;
+        let mut p = s.open(c.name, c.qml, &start(&s, c.name)?)?;
         let shown = until(25, || !p.alive() || s.windows().iter().any(|w| c.id.is_empty() || w.0 == c.id));
         let walked = if shown && p.alive() { (c.walk)(&s, &mut p) } else { Err("la ventana no ha salido".into()) };
         judge(&s, c.name, walked, &mut p, &mut bad);
