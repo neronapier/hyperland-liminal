@@ -37,7 +37,7 @@ mod table;
 mod task;
 mod tree;
 pub use font::RealMetrics;
-pub use svg::svg_picture;
+pub use svg::{path_data, svg_picture};
 
 use paint::{Decoration, Painter};
 use place::Scene;

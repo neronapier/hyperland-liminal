@@ -691,6 +691,10 @@ impl Cx {
         }
         Ok(())
     }
+    /// How long what is running may still take, from now: after waiting for the person, for example.
+    pub fn restart_time(&mut self, limit: Duration) {
+        self.deadline = Some(Instant::now() + limit);
+    }
     pub fn has_jobs(&self) -> bool {
         !self.jobs.is_empty()
     }

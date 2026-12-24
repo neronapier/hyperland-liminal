@@ -179,6 +179,7 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - SFTP enseña la huella del servidor la primera vez y no se conecta si cambia.
 - Móviles por USB en Archivos: ver, copiar en los dos sentidos y expulsar.
 - El lanzador encuentra archivos por su nombre, sin distinguir tildes ni mayúsculas. Ctrl+Intro abre su carpeta. Se desactiva en Configuración, Servicios.
+- Liminal Browser, un navegador con motor propio, está en desarrollo en el repositorio. No viene instalado: Firefox sigue siendo el navegador.
 - Lector de pantalla, en Accesibilidad: Orca se instala al pedirlo y se enciende también con Ctrl+Super+Intro. Los botones, campos, interruptores y listas dicen su nombre y su estado, en las ventanas y en los paneles.
 - Filtro de color para toda la pantalla, en Accesibilidad: verde, rojo o azul débil, y grises.
 - Teclas especiales: Mayús, Ctrl y Alt esperan a la tecla siguiente sin mantenerlas pulsadas.
