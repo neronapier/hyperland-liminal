@@ -50,6 +50,13 @@ pub(crate) enum Wide {
     RevertLayer,
 }
 
+/// Words that mean something in any property, so nothing can be called like that without quotes.
+pub(crate) fn is_reserved(name: &str) -> bool {
+    Wide::from_name(name).is_some()
+        || name.eq_ignore_ascii_case("default")
+        || name.eq_ignore_ascii_case("none")
+}
+
 impl Wide {
     pub fn from_name(name: &str) -> Option<Self> {
         const ALL: [Wide; 5] = [
@@ -106,9 +113,12 @@ pub(crate) fn find_longhand(name: &str) -> Option<Property> {
     use std::sync::OnceLock;
     static NAMES: OnceLock<HashMap<&'static str, Property>> = OnceLock::new();
     let names = NAMES.get_or_init(|| {
-        let own = Id::ALL.iter().map(|id| (id.name(), Property::Longhand(*id)));
+        let own = Id::ALL
+            .iter()
+            .map(|id| (id.name(), Property::Longhand(*id)));
         let logical = LOGICAL.iter().enumerate();
-        own.chain(logical.map(|(n, l)| (l.name, Property::Logical(n as u8)))).collect()
+        own.chain(logical.map(|(n, l)| (l.name, Property::Logical(n as u8))))
+            .collect()
     });
     names.get(name).cloned()
 }
@@ -117,7 +127,10 @@ pub(crate) fn find_shorthand(name: &str) -> Option<&'static Shorthand> {
     use std::collections::HashMap;
     use std::sync::OnceLock;
     static NAMES: OnceLock<HashMap<&'static str, &'static Shorthand>> = OnceLock::new();
-    NAMES.get_or_init(|| SHORTHANDS.iter().map(|s| (s.name, s)).collect()).get(name).copied()
+    NAMES
+        .get_or_init(|| SHORTHANDS.iter().map(|s| (s.name, s)).collect())
+        .get(name)
+        .copied()
 }
 
 /// `true` if there is some `var()` or `env()`, and `None` if one of them, or the value itself, is badly written.
@@ -170,10 +183,17 @@ pub(crate) fn scan(mut p: Parser) -> Option<bool> {
 }
 
 /// Adds what `name: value` means to `out`. `false` if it is not valid.
-pub(crate) fn declare(name: &str, value: Parser, important: bool, out: &mut Vec<Declaration>) -> bool {
+pub(crate) fn declare(
+    name: &str,
+    value: Parser,
+    important: bool,
+    out: &mut Vec<Declaration>,
+) -> bool {
     let wide = {
         let mut p = value;
-        p.any_ident().filter(|_| p.at_end()).and_then(Wide::from_name)
+        p.any_ident()
+            .filter(|_| p.at_end())
+            .and_then(Wide::from_name)
     };
     if name.starts_with("--") {
         if name.len() == 2 {
@@ -187,14 +207,20 @@ pub(crate) fn declare(name: &str, value: Parser, important: bool, out: &mut Vec<
                 None => return false,
             },
         };
-        out.push(Declaration { property, value, important });
+        out.push(Declaration {
+            property,
+            value,
+            important,
+        });
         return true;
     }
     let lower = name.to_ascii_lowercase();
     let name = canonical(&lower);
     if name == "all" {
         let Some(w) = wide else { return false };
-        let ids = Id::ALL.iter().filter(|id| !matches!(id, Id::Direction | Id::UnicodeBidi));
+        let ids = Id::ALL
+            .iter()
+            .filter(|id| !matches!(id, Id::Direction | Id::UnicodeBidi));
         out.extend(ids.map(|id| Declaration {
             property: Property::Longhand(*id),
             value: Declared::Wide(w),
@@ -203,7 +229,11 @@ pub(crate) fn declare(name: &str, value: Parser, important: bool, out: &mut Vec<
         return true;
     }
     let longhand = find_longhand(name);
-    let shorthand = if longhand.is_none() { find_shorthand(name) } else { None };
+    let shorthand = if longhand.is_none() {
+        find_shorthand(name)
+    } else {
+        None
+    };
     let own: [Property; 1];
     let parts: &[Property] = match (&longhand, shorthand) {
         (Some(l), _) => {
@@ -240,15 +270,28 @@ pub(crate) fn declare(name: &str, value: Parser, important: bool, out: &mut Vec<
     let wanted = Cell::new(false);
     // With shorter names for the lifetimes: the cell only has to last while it is read.
     let read = |out: &mut Vec<Declaration>| -> bool {
-        let options = Options { wanted: Some(&wanted), ..value.options };
-        read_parts(longhand.as_ref(), shorthand, shorten(value, options), important, out)
+        let options = Options {
+            wanted: Some(&wanted),
+            ..value.options
+        };
+        read_parts(
+            longhand.as_ref(),
+            shorthand,
+            shorten(value, options),
+            important,
+            out,
+        )
     };
     if read(out) {
         return true;
     }
     if wanted.get() {
         let v = unparsed(value);
-        out.extend(parts.iter().map(|p| Declaration { property: p.clone(), value: v.clone(), important }));
+        out.extend(parts.iter().map(|p| Declaration {
+            property: p.clone(),
+            value: v.clone(),
+            important,
+        }));
         return true;
     }
     false
@@ -272,24 +315,39 @@ pub(crate) fn read_parts(
         p.options.quirks = quirks && matches!(l, Property::Longhand(_)) && id.has_quirks();
         return match id.read(p) {
             Some(v) => {
-                out.push(Declaration { property: l.clone(), value: Declared::Value(v), important });
+                out.push(Declaration {
+                    property: l.clone(),
+                    value: Declared::Value(v),
+                    important,
+                });
                 true
             }
             None => false,
         };
     }
     let Some(s) = shorthand else { return false };
-    p.options.quirks =
-        quirks && matches!(s.name, "margin" | "padding" | "inset" | "border-width" | "border-color");
+    p.options.quirks = quirks
+        && matches!(
+            s.name,
+            "margin" | "padding" | "inset" | "border-width" | "border-color"
+        );
     let mut read = Vec::with_capacity(s.parts.len());
     if (s.read)(&mut p, s.parts, &mut read).is_none() || !p.at_end() {
         return false;
     }
     let start = out.len();
-    out.extend(read.into_iter().map(|(property, value)| Declaration { property, value, important }));
+    out.extend(read.into_iter().map(|(property, value)| Declaration {
+        property,
+        value,
+        important,
+    }));
     for part in s.parts {
         if !out[start..].iter().any(|d| d.property == *part) {
-            out.push(Declaration { property: part.clone(), value: Declared::Omitted, important });
+            out.push(Declaration {
+                property: part.clone(),
+                value: Declared::Omitted,
+                important,
+            });
         }
     }
     true
@@ -311,7 +369,9 @@ fn scan_custom(p: Parser) -> Option<bool> {
     while let Some(t) = q.raw() {
         match t {
             Token::BadString | Token::BadUrl => return None,
-            Token::Function(n) => found |= n.eq_ignore_ascii_case("var") || n.eq_ignore_ascii_case("env"),
+            Token::Function(n) => {
+                found |= n.eq_ignore_ascii_case("var") || n.eq_ignore_ascii_case("env")
+            }
             _ => {}
         }
     }
@@ -330,7 +390,11 @@ fn value_of<'i>(p: &mut Parser<'i>, braces: bool) -> Option<(Parser<'i>, bool)> 
             _ => p.skip(),
         };
     }
-    let mut value = Parser { at: start, end: p.at, ..*p };
+    let mut value = Parser {
+        at: start,
+        end: p.at,
+        ..*p
+    };
     p.raw();
     let trim = |value: &mut Parser| {
         while value.end > value.at && value.tokens[value.end - 1].token == Token::Space {
@@ -338,10 +402,14 @@ fn value_of<'i>(p: &mut Parser<'i>, braces: bool) -> Option<(Parser<'i>, bool)> 
         }
     };
     trim(&mut value);
-    let last = |v: &Parser, f: &dyn Fn(&Token) -> bool| v.end > v.at && f(&v.tokens[v.end - 1].token);
+    let last =
+        |v: &Parser, f: &dyn Fn(&Token) -> bool| v.end > v.at && f(&v.tokens[v.end - 1].token);
     let mut important = false;
     let back = value;
-    if last(&value, &|t| matches!(t, Token::Ident(i) if i.eq_ignore_ascii_case("important"))) {
+    if last(
+        &value,
+        &|t| matches!(t, Token::Ident(i) if i.eq_ignore_ascii_case("important")),
+    ) {
         value.end -= 1;
         trim(&mut value);
         if last(&value, &|t| *t == Token::Delim('!')) {
@@ -379,8 +447,12 @@ impl Declarations {
         let (mut easing, mut composition) = (None, None);
         self.items.retain(|d| {
             match (&d.property, &d.value) {
-                (_, Declared::Value(Value::AnimationTimingFunction(e))) => easing = e.first().cloned(),
-                (_, Declared::Value(Value::AnimationComposition(c))) => composition = c.first().copied(),
+                (_, Declared::Value(Value::AnimationTimingFunction(e))) => {
+                    easing = e.first().cloned()
+                }
+                (_, Declared::Value(Value::AnimationComposition(c))) => {
+                    composition = c.first().copied()
+                }
                 (Property::Longhand(id), _) if id.group() == "motion" => {}
                 _ => return true,
             }
@@ -397,7 +469,14 @@ impl Declarations {
     pub(crate) fn parse_with(text: &str, quirks: bool) -> Self {
         let text = preprocess(text);
         let tokens = tokenize(&text);
-        let mut p = Parser::new(&text, &tokens, Options { quirks, ..Default::default() });
+        let mut p = Parser::new(
+            &text,
+            &tokens,
+            Options {
+                quirks,
+                ..Default::default()
+            },
+        );
         let mut out = Self::default();
         let mut read = vec![];
         while !p.at_end() {
@@ -448,10 +527,19 @@ impl Declarations {
     pub fn get(&self, name: &str) -> String {
         let (longhand, shorthand) = lookup(name);
         if let Some(l) = longhand {
-            return self.find(&l).map_or(String::new(), |d| written(&d.value, &d.property));
+            return self
+                .find(&l)
+                .map_or(String::new(), |d| written(&d.value, &d.property));
         }
-        let Some(s) = shorthand else { return String::new() };
-        let Some(all) = s.parts.iter().map(|p| self.find(p)).collect::<Option<Vec<_>>>() else {
+        let Some(s) = shorthand else {
+            return String::new();
+        };
+        let Some(all) = s
+            .parts
+            .iter()
+            .map(|p| self.find(p))
+            .collect::<Option<Vec<_>>>()
+        else {
             return String::new();
         };
         let equal = |f: fn(&Declaration) -> bool| all.iter().all(|d| f(d) == f(all[0]));
@@ -459,14 +547,23 @@ impl Declarations {
             return String::new();
         }
         if let Declared::Unparsed(u) = &all[0].value {
-            let same = all.iter().all(|d| matches!(&d.value, Declared::Unparsed(v) if Arc::ptr_eq(u, v)));
-            return if same { u.text.to_string() } else { String::new() };
+            let same = all
+                .iter()
+                .all(|d| matches!(&d.value, Declared::Unparsed(v) if Arc::ptr_eq(u, v)));
+            return if same {
+                u.text.to_string()
+            } else {
+                String::new()
+            };
         }
         if let Declared::Wide(w) = &all[0].value {
             let same = all.iter().all(|d| d.value == all[0].value);
             return if same { w.name().into() } else { String::new() };
         }
-        if all.iter().any(|d| matches!(d.value, Declared::Unparsed(_) | Declared::Wide(_))) {
+        if all
+            .iter()
+            .any(|d| matches!(d.value, Declared::Unparsed(_) | Declared::Wide(_)))
+        {
             return String::new();
         }
         let texts: Vec<String> = all.iter().map(|d| written(&d.value, &d.property)).collect();
@@ -502,7 +599,9 @@ impl Declarations {
 
     /// `false` if it was not there.
     pub fn remove(&mut self, name: &str) -> bool {
-        let Some(parts) = parts_of(name) else { return false };
+        let Some(parts) = parts_of(name) else {
+            return false;
+        };
         let before = self.items.len();
         self.items.retain(|d| !parts.contains(&d.property));
         self.items.len() < before
@@ -530,8 +629,10 @@ impl Declarations {
                 continue;
             }
             // The largest shorthand that says the same.
-            let mut candidates: Vec<&Shorthand> =
-                SHORTHANDS.iter().filter(|s| s.parts.contains(&d.property)).collect();
+            let mut candidates: Vec<&Shorthand> = SHORTHANDS
+                .iter()
+                .filter(|s| s.parts.contains(&d.property))
+                .collect();
             candidates.sort_by_key(|s| std::cmp::Reverse(s.parts.len()));
             let mut written_as_one = false;
             for s in candidates {
@@ -553,7 +654,11 @@ impl Declarations {
                 }
             }
             if !written_as_one {
-                add(d.property.name(), &written(&d.value, &d.property), d.important);
+                add(
+                    d.property.name(),
+                    &written(&d.value, &d.property),
+                    d.important,
+                );
             }
         }
         out
@@ -605,8 +710,12 @@ fn written(v: &Declared, p: &Property) -> String {
 pub(crate) fn initial_text(id: Id) -> String {
     match id {
         // As it is declared, not as it ends up when there is no line.
-        Id::BorderTopWidth | Id::BorderRightWidth | Id::BorderBottomWidth | Id::BorderLeftWidth
-        | Id::OutlineWidth | Id::ColumnRuleWidth => "medium".into(),
+        Id::BorderTopWidth
+        | Id::BorderRightWidth
+        | Id::BorderBottomWidth
+        | Id::BorderLeftWidth
+        | Id::OutlineWidth
+        | Id::ColumnRuleWidth => "medium".into(),
         Id::FontSize => "medium".into(),
         _ => {
             let mut w = Writer::default();
@@ -644,16 +753,18 @@ pub(crate) fn join(s: &Shorthand, texts: &[String]) -> Option<String> {
         Join::Sides => Some(four([t(0), t(1), t(2), t(3)])),
         Join::Pair if t(0) == t(1) => Some(texts[0].clone()),
         Join::Pair => Some(format!("{} {}", t(0), t(1))),
-        Join::Words => Some(words(&mut (0..texts.len())).unwrap_or_else(|| match s.name {
-            "border-top" | "border-right" | "border-bottom" | "border-left" => "medium".into(),
-            "columns" => "auto".into(),
-            "text-wrap" => "wrap".into(),
-            "list-style" => "outside".into(),
-            "font-variant" => "normal".into(),
-            "flex-flow" => "row".into(),
-            n if n.starts_with("border-") => "medium".into(),
-            _ => "none".into(),
-        })),
+        Join::Words => Some(
+            words(&mut (0..texts.len())).unwrap_or_else(|| match s.name {
+                "border-top" | "border-right" | "border-bottom" | "border-left" => "medium".into(),
+                "columns" => "auto".into(),
+                "text-wrap" => "wrap".into(),
+                "list-style" => "outside".into(),
+                "font-variant" => "normal".into(),
+                "flex-flow" => "row".into(),
+                n if n.starts_with("border-") => "medium".into(),
+                _ => "none".into(),
+            }),
+        ),
         Join::Border => {
             let kinds = if s.name == "border" { 4 } else { 2 };
             let same = |n: usize| (1..kinds).all(|k| t(n * kinds) == t(n * kinds + k));
@@ -687,7 +798,9 @@ fn layers(s: &Shorthand, texts: &[String]) -> Option<String> {
     let lists: Vec<Vec<&str>> = texts.iter().map(|t| split_commas(t)).collect();
     let count = lists[if s.name == "animation" { 7 } else { 0 }].len();
     let color = (s.name == "background").then_some(8);
-    if (0..lists.len()).any(|n| Some(n) != color && lists[n].len() != count) {
+    let composition = (s.name == "animation").then_some(8);
+    if (0..lists.len()).any(|n| ![color, composition].contains(&Some(n)) && lists[n].len() != count)
+    {
         return None;
     }
     let initial: Vec<String> = s.parts.iter().map(|p| initial_text(p.any_id())).collect();
@@ -700,6 +813,8 @@ fn layers(s: &Shorthand, texts: &[String]) -> Option<String> {
                     continue;
                 }
                 list[0]
+            } else if Some(n) == composition {
+                list.iter().find(|v| **v != "replace").unwrap_or(&list[0])
             } else {
                 list[layer]
             };
@@ -753,7 +868,14 @@ fn layers(s: &Shorthand, texts: &[String]) -> Option<String> {
             }
         }
         if words.is_empty() {
-            words.push(if s.name == "transition" { "all" } else { "none" }.into());
+            words.push(
+                if s.name == "transition" {
+                    "all"
+                } else {
+                    "none"
+                }
+                .into(),
+            );
         }
         out.push(words.join(" "));
     }
@@ -769,13 +891,19 @@ fn special(
     let t = |n: usize| texts[n].as_str();
     // A line that the shorthand would guess by itself from the other.
     let guessed = |a: &str, b: &str| {
-        let number = |s: &str| s.starts_with(|c: char| c.is_ascii_digit() || c == '-') || s.starts_with("span");
+        let number = |s: &str| {
+            s.trim_start_matches('-')
+                .starts_with(|c: char| c.is_ascii_digit())
+                || s.starts_with("span ")
+        };
         b == if number(a) { "auto" } else { a }
     };
     Some(match name {
         "border-radius" => {
-            let halves: Vec<(&str, &str)> =
-                texts.iter().map(|t| split_space(t).map_or((t.as_str(), t.as_str()), |h| h)).collect();
+            let halves: Vec<(&str, &str)> = texts
+                .iter()
+                .map(|t| split_space(t).unwrap_or((t.as_str(), t.as_str())))
+                .collect();
             let h = four([halves[0].0, halves[1].0, halves[2].0, halves[3].0]);
             let v = four([halves[0].1, halves[1].1, halves[2].1, halves[3].1]);
             if h == v { h } else { format!("{h} / {v}") }
@@ -803,14 +931,22 @@ fn special(
             if !is_initial(4) {
                 out.push(texts[4].clone());
             }
-            if out.is_empty() { "none".into() } else { out.join(" ") }
+            if out.is_empty() {
+                "none".into()
+            } else {
+                out.join(" ")
+            }
         }
         "background-position" | "mask-position" => {
             let (x, y) = (split_commas(t(0)), split_commas(t(1)));
             if x.len() != y.len() {
                 return None;
             }
-            x.iter().zip(y).map(|(x, y)| format!("{x} {y}")).collect::<Vec<_>>().join(", ")
+            x.iter()
+                .zip(y)
+                .map(|(x, y)| format!("{x} {y}"))
+                .collect::<Vec<_>>()
+                .join(", ")
         }
         "font" => {
             if !(7..texts.len()).all(is_initial) {
@@ -837,7 +973,11 @@ fn special(
                     n => t(n),
                 });
             }
-            let size = if t(5) == "normal" { t(4).to_owned() } else { format!("{} / {}", t(4), t(5)) };
+            let size = if t(5) == "normal" {
+                t(4).to_owned()
+            } else {
+                format!("{} / {}", t(4), t(5))
+            };
             out.push(&size);
             out.push(t(6));
             out.join(" ")
@@ -880,7 +1020,13 @@ fn special(
                     return None;
                 }
                 let dense = if flow.contains("dense") { " dense" } else { "" };
-                let auto = |v: &str| if v == "auto" { String::new() } else { format!(" {v}") };
+                let auto = |v: &str| {
+                    if v == "auto" {
+                        String::new()
+                    } else {
+                        format!(" {v}")
+                    }
+                };
                 if flow.starts_with("column") && columns == "none" && is_initial(4) {
                     return Some(format!("{rows} / auto-flow{dense}{}", auto(t(5))));
                 }
@@ -956,5 +1102,8 @@ fn split_space(s: &str) -> Option<(&str, &str)> {
     if p.at_end() {
         return None;
     }
-    Some((p.slice_of(s, 0, middle), p.slice_of(s, middle, tokens.len())))
+    Some((
+        p.slice_of(s, 0, middle),
+        p.slice_of(s, middle, tokens.len()),
+    ))
 }

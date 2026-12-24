@@ -76,7 +76,10 @@ pub(crate) fn resolve_custom(
     }
     // What is registered as not inherited does not come from the parent.
     for (name, rule) in registered {
-        if !rule.inherits && !declared.contains_key(name) && parent.get(name) != rule.initial.as_deref() {
+        if !rule.inherits
+            && !declared.contains_key(name)
+            && parent.get(name) != rule.initial.as_deref()
+        {
             changes.push((name.clone(), rule.initial.clone()));
         }
     }
@@ -113,14 +116,22 @@ impl Resolver<'_> {
         let initial = || rule.as_ref().and_then(|r| r.initial.clone());
         let inherits = rule.as_ref().is_none_or(|r| r.inherits);
         let inherited = || {
-            if inherits { self.parent.values.get(name).cloned().or_else(initial) } else { initial() }
+            if inherits {
+                self.parent.values.get(name).cloned().or_else(initial)
+            } else {
+                initial()
+            }
         };
-        let Some((key, (declared, _))) = self.declared.get_key_value(name) else { return inherited() };
+        let Some((key, (declared, _))) = self.declared.get_key_value(name) else {
+            return inherited();
+        };
         let value = match declared {
             Declared::Wide(Wide::Initial) => initial(),
             Declared::Wide(Wide::Inherit) => self.parent.values.get(name).cloned().or_else(initial),
             Declared::Wide(_) => inherited(),
-            Declared::Custom(text, false) => self.check(rule.as_deref(), text.clone()).or_else(inherited_or(&rule, self.parent, name)),
+            Declared::Custom(text, false) => self
+                .check(rule.as_deref(), text.clone())
+                .or_else(inherited_or(&rule, self.parent, name)),
             Declared::Custom(text, true) => {
                 if depth > MAX_DEPTH {
                     return None;
@@ -131,7 +142,8 @@ impl Resolver<'_> {
                 let ok = self.substitute(text, &mut out, depth + 1);
                 let circle = self.stack.pop().is_some_and(|s| s.1);
                 if ok.is_some() && !circle {
-                    self.check(rule.as_deref(), out.trim().into()).or_else(inherited_or(&rule, self.parent, name))
+                    self.check(rule.as_deref(), out.trim().into())
+                        .or_else(inherited_or(&rule, self.parent, name))
                 } else if rule.is_some() {
                     inherited()
                 } else {
@@ -153,7 +165,9 @@ impl Resolver<'_> {
 
     fn substitute(&mut self, text: &str, out: &mut String, depth: u32) -> Option<()> {
         let budget = self.budget;
-        substitute(text, out, budget, depth, &mut |name, depth| self.get(name, depth))
+        substitute(text, out, budget, depth, &mut |name, depth| {
+            self.get(name, depth)
+        })
     }
 }
 
@@ -165,7 +179,11 @@ fn inherited_or<'a>(
 ) -> impl FnOnce() -> Option<Arc<str>> + 'a {
     move || {
         let rule = rule.as_ref()?;
-        let from_parent = if rule.inherits { parent.values.get(name).cloned() } else { None };
+        let from_parent = if rule.inherits {
+            parent.values.get(name).cloned()
+        } else {
+            None
+        };
         from_parent.or_else(|| rule.initial.clone())
     }
 }
@@ -187,7 +205,13 @@ fn substitute(
     let mut copied = 0;
     // What goes next to what was put cannot stick to it and make another token.
     let glue = |out: &mut String, next: &str| {
-        let sticks = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '%' | '#' | '@' | '.' | '+' | '\\' | '/' | '*' | '(');
+        let sticks = |c: char| {
+            c.is_alphanumeric()
+                || matches!(
+                    c,
+                    '-' | '_' | '%' | '#' | '@' | '.' | '+' | '\\' | '/' | '*' | '('
+                )
+        };
         if out.ends_with(sticks) && next.starts_with(|c| sticks(c) || !c.is_ascii()) {
             out.push_str("/**/");
         }
@@ -210,7 +234,12 @@ fn substitute(
             get(name, depth)
         } else {
             // There is nothing that covers the corners of the window.
-            let safe = ["safe-area-inset-top", "safe-area-inset-right", "safe-area-inset-bottom", "safe-area-inset-left"];
+            let safe = [
+                "safe-area-inset-top",
+                "safe-area-inset-right",
+                "safe-area-inset-bottom",
+                "safe-area-inset-left",
+            ];
             safe.contains(&name).then(|| "0px".into())
         };
         match value {
@@ -221,7 +250,7 @@ fn substitute(
             }
             None => {
                 inner.comma().then_some(())?;
-                let fallback = inner.rest();
+                let fallback = without_braces(inner.rest());
                 let mut value = String::new();
                 substitute(fallback, &mut value, budget, depth + 1, get)?;
                 glue(out, &value);
@@ -239,9 +268,24 @@ fn substitute(
     Some(())
 }
 
+/// `{a, b}` is `a, b`.
+fn without_braces(text: &str) -> &str {
+    let t = text.trim();
+    let Some(inside) = t.strip_prefix('{').and_then(|t| t.strip_suffix('}')) else {
+        return text;
+    };
+    // Only if they are the two ends of the same block.
+    let tokens = tokenize(t);
+    let mut p = Parser::new(t, &tokens, Options::default());
+    p.skip();
+    if p.at_end() { inside } else { text }
+}
+
 /// For the other properties: all the custom ones have their value already.
 pub(crate) fn put_values(text: &str, custom: &CustomProperties, budget: &Budget) -> Option<String> {
     let mut out = String::new();
-    substitute(text, &mut out, budget, 0, &mut |name, _| custom.values.get(name).cloned())?;
+    substitute(text, &mut out, budget, 0, &mut |name, _| {
+        custom.values.get(name).cloned()
+    })?;
     Some(out)
 }

@@ -1,6 +1,8 @@
 //! Which elements a selector chooses.
 use crate::engine::State;
-use crate::selectors::{Attribute, Combinator, Complex, List, Nth, Operator, PseudoClass, Selector, Simple};
+use crate::selectors::{
+    Attribute, Combinator, Complex, List, Nth, Operator, PartOf, PseudoClass, Selector, Simple,
+};
 use lb_dom::{Document, Element, Namespace, NodeData, NodeId, QuirksMode};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -63,8 +65,24 @@ impl<'a> Matcher<'a> {
         if self.fuel.get() == 0 { Err(()) } else { Ok(r) }
     }
 
+    /// What goes after `::part()`.
+    pub fn is_part(&self, part: &PartOf, id: NodeId) -> bool {
+        self.fuel.set(FUEL);
+        let Some(e) = self.document.element(id) else {
+            return false;
+        };
+        let names = e.attribute("part").unwrap_or("");
+        let has = |n: &str| names.split_ascii_whitespace().any(|x| x == n);
+        part.names.iter().all(|n| has(n)) && part.simples.iter().all(|s| self.simple(s, id, e))
+    }
+
     pub fn matches_any(&self, l: &List, id: NodeId) -> bool {
-        l.0.iter().any(|c| c.pseudo.is_none() && c.slotted.is_none() && self.matches(c, id) == Ok(true))
+        l.0.iter().any(|c| {
+            c.pseudo.is_none()
+                && c.slotted.is_none()
+                && c.part.is_none()
+                && self.matches(c, id) == Ok(true)
+        })
     }
 
     fn list(&self, l: &List, id: NodeId) -> bool {
@@ -86,7 +104,8 @@ impl<'a> Matcher<'a> {
         if self.document.element(p).is_some() {
             return Some(p);
         }
-        self.host.filter(|h| self.document.shadow(*h).is_some_and(|s| s.root == p))
+        self.host
+            .filter(|h| self.document.shadow(*h).is_some_and(|s| s.root == p))
     }
     fn previous_element(&self, id: NodeId) -> Option<NodeId> {
         let mut at = self.document.previous_sibling(id)?;
@@ -108,8 +127,12 @@ impl<'a> Matcher<'a> {
         if !self.spend() {
             return Outcome::Never;
         }
-        let Some(part) = c.parts.get(n) else { return Outcome::Yes };
-        let Some(e) = self.document.element(id) else { return Outcome::No };
+        let Some(part) = c.parts.get(n) else {
+            return Outcome::Yes;
+        };
+        let Some(e) = self.document.element(id) else {
+            return Outcome::No;
+        };
         let fits = if self.host == Some(id) {
             !part.simples.is_empty() && part.simples.iter().all(|s| self.host_simple(s, id))
         } else {
@@ -118,7 +141,9 @@ impl<'a> Matcher<'a> {
         if !fits {
             return Outcome::No;
         }
-        let Some(combinator) = part.combinator else { return Outcome::Yes };
+        let Some(combinator) = part.combinator else {
+            return Outcome::Yes;
+        };
         match combinator {
             Combinator::Child => match self.parent_element(id) {
                 Some(p) => match self.from(c, n + 1, p) {
@@ -184,10 +209,20 @@ impl<'a> Matcher<'a> {
     }
 
     fn simple(&self, s: &Simple, id: NodeId, e: &Element) -> bool {
-        let same = |a: &str, b: &str| if self.quirks { a.eq_ignore_ascii_case(b) } else { a == b };
+        let same = |a: &str, b: &str| {
+            if self.quirks {
+                a.eq_ignore_ascii_case(b)
+            } else {
+                a == b
+            }
+        };
         match s {
             Simple::Tag { name, lower, .. } => {
-                if e.namespace == Namespace::Html { *e.name == **lower } else { *e.name == **name }
+                if e.namespace == Namespace::Html {
+                    *e.name == **lower
+                } else {
+                    *e.name == **name
+                }
             }
             Simple::Namespace(n) => n.is_none_or(|n| n == e.namespace),
             Simple::Id(name, _) => e.attribute("id").is_some_and(|v| same(v, name)),
@@ -198,10 +233,24 @@ impl<'a> Matcher<'a> {
             Simple::Has(l) => self.has(l, id),
             Simple::Nth(n) => self.nth(n, id),
             Simple::State(s) => self.state(*s, id, e),
-            Simple::Lang(ranges) => self.language(id).is_some_and(|l| ranges.iter().any(|r| speaks(r, l))),
+            Simple::Lang(ranges) => self
+                .language(id)
+                .is_some_and(|l| ranges.iter().any(|r| speaks(r, l))),
             Simple::Dir(rtl) => self.is_rtl(id) == *rtl,
             // Whoever knows about shadow trees sees to it before.
-            Simple::Host(_) | Simple::Never => false,
+            Simple::Heading(levels) => {
+                let own = match &*e.name {
+                    "h1" => 1,
+                    "h2" => 2,
+                    "h3" => 3,
+                    "h4" => 4,
+                    "h5" => 5,
+                    "h6" => 6,
+                    _ => return false,
+                };
+                e.namespace == Namespace::Html && (levels.is_empty() || levels.contains(&own))
+            }
+            Simple::Host(_) | Simple::Never(..) => false,
         }
     }
 
@@ -221,7 +270,11 @@ impl<'a> Matcher<'a> {
 
     fn has_one(&self, c: &Complex, anchor: NodeId) -> bool {
         // The last part is the anchor itself, and the one before says where to look.
-        let first = c.parts.len().checked_sub(2).and_then(|n| c.parts[n].combinator);
+        let first = c
+            .parts
+            .len()
+            .checked_sub(2)
+            .and_then(|n| c.parts[n].combinator);
         let inner = Matcher {
             scope: Cell::new(Some(anchor)),
             fuel: Cell::new(self.fuel.get()),
@@ -231,29 +284,36 @@ impl<'a> Matcher<'a> {
             ..*self
         };
         // Counting the siblings again for each anchor would be too much.
-        std::mem::swap(&mut *inner.places.borrow_mut(), &mut *self.places.borrow_mut());
-        let test = |id: NodeId| {
-            inner.spend() && inner.complex(c, id)
-        };
+        std::mem::swap(
+            &mut *inner.places.borrow_mut(),
+            &mut *self.places.borrow_mut(),
+        );
+        let test = |id: NodeId| inner.spend() && inner.complex(c, id);
         let d = self.document;
         let below = |id: NodeId| d.subtree(id).skip(1).filter(|n| d.element(*n).is_some());
         let one_step = c.parts.len() == 2;
         let siblings = std::iter::successors(self.next_element(anchor), |n| self.next_element(*n));
         let found = match first {
-            Some(Combinator::Child) if one_step => {
-                d.children(anchor).any(|n| inner.fuel.get() > 0 && d.element(n).is_some() && test(n))
-            }
+            Some(Combinator::Child) if one_step => d
+                .children(anchor)
+                .any(|n| inner.fuel.get() > 0 && d.element(n).is_some() && test(n)),
             Some(Combinator::Child | Combinator::Descendant) => {
                 below(anchor).take_while(|_| inner.fuel.get() > 0).any(test)
             }
             Some(Combinator::Next) if one_step => self.next_element(anchor).is_some_and(test),
-            Some(Combinator::Next | Combinator::Later) => siblings
-                .take_while(|_| inner.fuel.get() > 0)
-                .any(|s| test(s) || (!one_step && below(s).take_while(|_| inner.fuel.get() > 0).any(test))),
+            Some(Combinator::Next | Combinator::Later) => {
+                siblings.take_while(|_| inner.fuel.get() > 0).any(|s| {
+                    test(s)
+                        || (!one_step && below(s).take_while(|_| inner.fuel.get() > 0).any(test))
+                })
+            }
             None => false,
         };
         self.fuel.set(inner.fuel.get());
-        std::mem::swap(&mut *inner.places.borrow_mut(), &mut *self.places.borrow_mut());
+        std::mem::swap(
+            &mut *inner.places.borrow_mut(),
+            &mut *self.places.borrow_mut(),
+        );
         found
     }
 
@@ -270,7 +330,11 @@ impl<'a> Matcher<'a> {
         };
         let (place, offset, step) = (i64::from(place), i64::from(n.offset), i64::from(n.step));
         let d = place - offset;
-        if step == 0 { d == 0 } else { d % step == 0 && d / step >= 0 }
+        if step == 0 {
+            d == 0
+        } else {
+            d % step == 0 && d / step >= 0
+        }
     }
 
     /// All the siblings are counted at once: one by one it would be the square.
@@ -279,9 +343,13 @@ impl<'a> Matcher<'a> {
             return *p;
         }
         let d = self.document;
-        let Some(parent) = d.parent(id) else { return [1; 4] };
-        let siblings: Vec<(NodeId, &Element)> =
-            d.children(parent).filter_map(|n| d.element(n).map(|e| (n, e))).collect();
+        let Some(parent) = d.parent(id) else {
+            return [1; 4];
+        };
+        let siblings: Vec<(NodeId, &Element)> = d
+            .children(parent)
+            .filter_map(|n| d.element(n).map(|e| (n, e)))
+            .collect();
         let mut types: HashMap<(&str, Namespace), u32> = HashMap::new();
         let mut known = self.places.borrow_mut();
         let count = siblings.len() as u32;
@@ -291,7 +359,8 @@ impl<'a> Matcher<'a> {
             known.insert(*id, [n as u32 + 1, count - n as u32, *t, 0]);
         }
         for (id, e) in &siblings {
-            if let (Some(p), Some(total)) = (known.get_mut(id), types.get(&(&*e.name, e.namespace))) {
+            if let (Some(p), Some(total)) = (known.get_mut(id), types.get(&(&*e.name, e.namespace)))
+            {
                 p[3] = total - p[2] + 1;
             }
         }
@@ -304,9 +373,13 @@ impl<'a> Matcher<'a> {
             return *p;
         }
         let d = self.document;
-        let Some(parent) = d.parent(id) else { return (1, 1) };
-        let chosen: Vec<NodeId> =
-            d.children(parent).filter(|n| d.element(*n).is_some() && self.list(l, *n)).collect();
+        let Some(parent) = d.parent(id) else {
+            return (1, 1);
+        };
+        let chosen: Vec<NodeId> = d
+            .children(parent)
+            .filter(|n| d.element(*n).is_some() && self.list(l, *n))
+            .collect();
         let mut known = self.places_of.borrow_mut();
         let count = chosen.len() as u32;
         for (n, id) in chosen.into_iter().enumerate() {
@@ -348,20 +421,22 @@ impl<'a> Matcher<'a> {
         let has = |a: &str| e.attribute(a).is_some();
         let kind = || e.attribute("type").unwrap_or("").to_ascii_lowercase();
         let state = self.state;
-        let within = |at: Option<NodeId>| {
-            at.is_some_and(|at| at == id || d.ancestors(at).any(|a| a == id))
-        };
+        let within =
+            |at: Option<NodeId>| at.is_some_and(|at| at == id || d.ancestors(at).any(|a| a == id));
         let is_link = || match e.namespace {
             Namespace::Html => matches!(tag, "a" | "area") && has("href"),
             Namespace::Svg => e.name == "a" && (has("href") || has("xlink:href")),
             Namespace::MathMl => false,
         };
         let is_control = || {
-            matches!(tag, "button" | "input" | "select" | "textarea" | "optgroup" | "option" | "fieldset")
+            matches!(
+                tag,
+                "button" | "input" | "select" | "textarea" | "optgroup" | "option" | "fieldset"
+            )
         };
         let is_field = || matches!(tag, "input" | "select" | "textarea");
         match s {
-            Root => d.parent(id) == Some(d.root()) ,
+            Root => d.parent(id) == Some(d.root()),
             Scope => match self.scope.get() {
                 Some(s) => s == id,
                 None => d.parent(id) == Some(d.root()),
@@ -372,8 +447,13 @@ impl<'a> Matcher<'a> {
                 _ => false,
             }),
             AnyLink => is_link(),
-            Visited => self.reveal_visited && is_link() && state.is_some_and(|s| s.visited.contains(&id)),
-            Link => is_link() && !(self.reveal_visited && state.is_some_and(|s| s.visited.contains(&id))),
+            Visited => {
+                self.reveal_visited && is_link() && state.is_some_and(|s| s.visited.contains(&id))
+            }
+            Link => {
+                is_link()
+                    && !(self.reveal_visited && state.is_some_and(|s| s.visited.contains(&id)))
+            }
             LocalLink => false,
             Hover => state.is_some_and(|s| within(s.hover)),
             Active => state.is_some_and(|s| within(s.active)),
@@ -387,13 +467,18 @@ impl<'a> Matcher<'a> {
             Checked => match tag {
                 "input" => {
                     matches!(&*kind(), "checkbox" | "radio")
-                        && state.and_then(|s| s.checked.get(&id).copied()).unwrap_or_else(|| has("checked"))
+                        && state
+                            .and_then(|s| s.checked.get(&id).copied())
+                            .unwrap_or_else(|| has("checked"))
                 }
-                "option" => state.and_then(|s| s.checked.get(&id).copied()).unwrap_or_else(|| has("selected")),
+                "option" => state
+                    .and_then(|s| s.checked.get(&id).copied())
+                    .unwrap_or_else(|| has("selected")),
                 _ => false,
             },
             Indeterminate => {
-                state.is_some_and(|s| s.indeterminate.contains(&id)) || (tag == "progress" && !has("value"))
+                state.is_some_and(|s| s.indeterminate.contains(&id))
+                    || (tag == "progress" && !has("value"))
             }
             Default => match tag {
                 "input" => match &*kind() {
@@ -412,17 +497,27 @@ impl<'a> Matcher<'a> {
             PlaceholderShown => {
                 matches!(tag, "input" | "textarea")
                     && has("placeholder")
-                    && state.and_then(|s| s.empty_field.get(&id).copied()).unwrap_or_else(|| {
-                        if tag == "input" { e.attribute("value").unwrap_or("").is_empty() } else { d.text(id).is_empty() }
-                    })
+                    && state
+                        .and_then(|s| s.empty_field.get(&id).copied())
+                        .unwrap_or_else(|| {
+                            if tag == "input" {
+                                e.attribute("value").unwrap_or("").is_empty()
+                            } else {
+                                d.text(id).is_empty()
+                            }
+                        })
             }
             Valid => {
                 (is_field() || matches!(tag, "button" | "form" | "fieldset"))
                     && !state.is_some_and(|s| s.invalid.contains(&id))
             }
             Invalid => state.is_some_and(|s| s.invalid.contains(&id)),
-            UserInvalid => state.is_some_and(|s| s.invalid.contains(&id) && s.user_touched.contains(&id)),
-            UserValid => state.is_some_and(|s| !s.invalid.contains(&id) && s.user_touched.contains(&id)),
+            UserInvalid => {
+                state.is_some_and(|s| s.invalid.contains(&id) && s.user_touched.contains(&id))
+            }
+            UserValid => {
+                state.is_some_and(|s| !s.invalid.contains(&id) && s.user_touched.contains(&id))
+            }
             InRange | OutOfRange => {
                 let limited = tag == "input"
                     && matches!(
@@ -464,7 +559,9 @@ impl<'a> Matcher<'a> {
                 && f.name == "fieldset"
                 && f.attribute("disabled").is_some()
             {
-                let legend = d.children(a).find(|c| d.element(*c).is_some_and(|e| e.name == "legend"));
+                let legend = d
+                    .children(a)
+                    .find(|c| d.element(*c).is_some_and(|e| e.name == "legend"));
                 if legend != Some(below) {
                     return true;
                 }
@@ -476,7 +573,9 @@ impl<'a> Matcher<'a> {
 
     fn is_default_button(&self, id: NodeId) -> bool {
         let d = self.document;
-        let form = d.ancestors(id).find(|a| d.element(*a).is_some_and(|e| e.name == "form"));
+        let form = d
+            .ancestors(id)
+            .find(|a| d.element(*a).is_some_and(|e| e.name == "form"));
         let submits = |n: &NodeId| {
             d.element(*n).is_some_and(|e| {
                 let t = e.attribute("type").unwrap_or("").to_ascii_lowercase();
@@ -495,7 +594,15 @@ impl<'a> Matcher<'a> {
                 let t = e.attribute("type").unwrap_or("text").to_ascii_lowercase();
                 let never = matches!(
                     &*t,
-                    "hidden" | "range" | "color" | "checkbox" | "radio" | "file" | "submit" | "image" | "reset"
+                    "hidden"
+                        | "range"
+                        | "color"
+                        | "checkbox"
+                        | "radio"
+                        | "file"
+                        | "submit"
+                        | "image"
+                        | "reset"
                         | "button"
                 );
                 return !never && !locked();
@@ -526,7 +633,10 @@ fn in_range(e: &Element) -> bool {
 fn text_is_rtl(d: &Document, id: NodeId) -> Option<bool> {
     d.subtree(id).find_map(|n| match &d.node(n).data {
         NodeData::Text(t) => t.chars().find_map(|c| match c {
-            '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}' | '\u{10800}'..='\u{10fff}'
+            '\u{590}'..='\u{8ff}'
+            | '\u{fb1d}'..='\u{fdff}'
+            | '\u{fe70}'..='\u{fefc}'
+            | '\u{10800}'..='\u{10fff}'
             | '\u{1e800}'..='\u{1efff}' => Some(true),
             c if c.is_alphabetic() => Some(false),
             _ => None,
@@ -565,24 +675,79 @@ fn speaks(range: &str, l: &str) -> bool {
 
 /// Those whose value HTML does not distinguish by case.
 const LOOSE: &[&str] = &[
-    "accept", "accept-charset", "align", "alink", "axis", "bgcolor", "charset", "checked", "clear", "codetype",
-    "color", "compact", "declare", "defer", "dir", "direction", "disabled", "enctype", "face", "frame", "hreflang",
-    "http-equiv", "lang", "language", "link", "media", "method", "multiple", "nohref", "noresize", "noshade",
-    "nowrap", "readonly", "rel", "rev", "rules", "scope", "scrolling", "selected", "shape", "target", "text", "type",
-    "valign", "valuetype", "vlink",
+    "accept",
+    "accept-charset",
+    "align",
+    "alink",
+    "axis",
+    "bgcolor",
+    "charset",
+    "checked",
+    "clear",
+    "codetype",
+    "color",
+    "compact",
+    "declare",
+    "defer",
+    "dir",
+    "direction",
+    "disabled",
+    "enctype",
+    "face",
+    "frame",
+    "hreflang",
+    "http-equiv",
+    "lang",
+    "language",
+    "link",
+    "media",
+    "method",
+    "multiple",
+    "nohref",
+    "noresize",
+    "noshade",
+    "nowrap",
+    "readonly",
+    "rel",
+    "rev",
+    "rules",
+    "scope",
+    "scrolling",
+    "selected",
+    "shape",
+    "target",
+    "text",
+    "type",
+    "valign",
+    "valuetype",
+    "vlink",
 ];
 
 fn attribute(a: &Attribute, e: &Element) -> bool {
     let html = e.namespace == Namespace::Html;
     let name: &str = if html { &a.name } else { &a.exact };
     let found = e.attributes.iter().filter(|x| {
-        x.name == name || (a.any_namespace && x.name.split_once(':').is_some_and(|(_, local)| local == name))
+        x.name == name
+            || (a.any_namespace
+                && x.name
+                    .split_once(':')
+                    .is_some_and(|(_, local)| local == name))
     });
-    let loose = a.ignore_case.unwrap_or_else(|| html && LOOSE.contains(&name));
-    let same = |x: &str, y: &str| if loose { x.eq_ignore_ascii_case(y) } else { x == y };
+    let loose = a
+        .ignore_case
+        .unwrap_or_else(|| html && LOOSE.contains(&name));
+    let same = |x: &str, y: &str| {
+        if loose {
+            x.eq_ignore_ascii_case(y)
+        } else {
+            x == y
+        }
+    };
     let at = |v: &str, from: Option<usize>, to: Option<usize>| {
         // In bytes: a cut in the middle of a letter is that it does not match.
-        from.zip(to).and_then(|(f, t)| v.get(f..t)).is_some_and(|p| same(p, &a.value))
+        from.zip(to)
+            .and_then(|(f, t)| v.get(f..t))
+            .is_some_and(|p| same(p, &a.value))
     };
     let (w, n) = (&*a.value, a.value.len());
     found.into_iter().any(|x| {
@@ -591,9 +756,13 @@ fn attribute(a: &Attribute, e: &Element) -> bool {
             Operator::Exists => true,
             Operator::Equals => same(v, w),
             Operator::Includes => {
-                !w.is_empty() && v.split([' ', '\t', '\n', '\r', '\x0c']).any(|p| !p.is_empty() && same(p, w))
+                !w.is_empty()
+                    && v.split([' ', '\t', '\n', '\r', '\x0c'])
+                        .any(|p| !p.is_empty() && same(p, w))
             }
-            Operator::Dash => same(v, w) || (v.as_bytes().get(n) == Some(&b'-') && at(v, Some(0), Some(n))),
+            Operator::Dash => {
+                same(v, w) || (v.as_bytes().get(n) == Some(&b'-') && at(v, Some(0), Some(n)))
+            }
             Operator::Prefix => n > 0 && at(v, Some(0), Some(n)),
             Operator::Suffix => n > 0 && at(v, v.len().checked_sub(n), Some(v.len())),
             Operator::Contains if n == 0 => false,
@@ -615,7 +784,9 @@ impl Selector {
     pub fn closest(&self, document: &Document, state: &State, element: NodeId) -> Option<NodeId> {
         let m = Matcher::new(document, Some(state));
         m.scope.set(Some(element));
-        std::iter::once(element).chain(document.ancestors(element)).find(|n| m.matches_any(&self.list, *n))
+        std::iter::once(element)
+            .chain(document.ancestors(element))
+            .find(|n| m.matches_any(&self.list, *n))
     }
 
     /// `querySelector()` on `root`: a document, a fragment or an element, that is not included.
@@ -643,12 +814,9 @@ impl Selector {
     ) -> Option<NodeId> {
         let m = Matcher::new(document, Some(state));
         m.scope.set(document.element(root).map(|_| root));
-        for id in document.subtree(root).skip(1) {
-            if document.element(id).is_some() && m.matches_any(&self.list, id) && !more(id) {
-                return Some(id);
-            }
-        }
-        None
+        document.subtree(root).skip(1).find(|&id| {
+            document.element(id).is_some() && m.matches_any(&self.list, id) && !more(id)
+        })
     }
 
     /// The largest of the list, as (ids, classes, tags).

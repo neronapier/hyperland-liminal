@@ -84,7 +84,11 @@ fn one(p: &mut Parser, part: &Property) -> Option<Declared> {
             }
         }
         for end in ends.into_iter().rev() {
-            if let Some(v) = id.read(Parser { at: start, end, ..*p }) {
+            if let Some(v) = id.read(Parser {
+                at: start,
+                end,
+                ..*p
+            }) {
                 p.at = end;
                 return Some(Declared::Value(v));
             }
@@ -100,7 +104,11 @@ fn single<'i>(p: &mut Parser<'i>, part: &Property) -> Option<Parser<'i>> {
         p.skip_spaces();
         let start = p.at;
         p.skip()?;
-        let piece = Parser { at: start, end: p.at, ..*p };
+        let piece = Parser {
+            at: start,
+            end: p.at,
+            ..*p
+        };
         part.any_id().read(piece).map(|_| piece)
     })
 }
@@ -128,7 +136,10 @@ fn sides(p: &mut Parser, parts: &'static [Property], out: &mut Out) -> Option<()
         3 => [0, 1, 2, 1],
         _ => [0, 1, 2, 3],
     };
-    parts.iter().zip(from).try_for_each(|(part, n)| same(values[n], std::slice::from_ref(part), out))
+    parts
+        .iter()
+        .zip(from)
+        .try_for_each(|(part, n)| same(values[n], std::slice::from_ref(part), out))
 }
 
 /// One value for both, or one for each.
@@ -148,7 +159,9 @@ fn pair(p: &mut Parser, parts: &'static [Property], out: &mut Out) -> Option<()>
 /// In any order, each one at most once.
 fn any(p: &mut Parser, parts: &'static [Property], out: &mut Out) -> Option<()> {
     p.any_order(parts.len(), |p, n| {
-        one(p, &parts[n]).map(|v| out.push((parts[n].clone(), v))).is_some()
+        one(p, &parts[n])
+            .map(|v| out.push((parts[n].clone(), v)))
+            .is_some()
     })
     .then_some(())
 }
@@ -192,7 +205,9 @@ fn border_radius(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Optio
 fn border_image(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
     p.any_order(3, |p, n| {
         match n {
-            0 => p.image_or_none().map(|i| put(out, Value::BorderImageSource(i))),
+            0 => p
+                .image_or_none()
+                .map(|i| put(out, Value::BorderImageSource(i))),
             1 => p.attempt(|p| {
                 let s = slice(p)?;
                 let mut more = vec![Value::BorderImageSlice(s)];
@@ -209,7 +224,9 @@ fn border_image(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option
                 more.into_iter().for_each(|v| put(out, v));
                 Some(())
             }),
-            _ => p.attempt(border_image_repeat).map(|r| put(out, Value::BorderImageRepeat(r))),
+            _ => p
+                .attempt(border_image_repeat)
+                .map(|r| put(out, Value::BorderImageRepeat(r))),
         }
         .is_some()
     })
@@ -217,12 +234,28 @@ fn border_image(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option
 }
 
 fn background(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
-    let mut b = Background { ..Default::default() };
+    let mut b = Background {
+        ..Default::default()
+    };
     let mut color = None;
     let mut repeat = vec![];
-    let lists = (&mut b.images, &mut b.x, &mut b.y, &mut b.size, &mut b.origin, &mut b.clip, &mut b.attachment);
+    let lists = (
+        &mut b.images,
+        &mut b.x,
+        &mut b.y,
+        &mut b.size,
+        &mut b.origin,
+        &mut b.clip,
+        &mut b.attachment,
+    );
     let (images, xs, ys, sizes, origins, clips, attachments) = lists;
-    (images.clear(), xs.clear(), ys.clear(), sizes.clear(), origins.clear(), clips.clear(), attachments.clear());
+    images.clear();
+    xs.clear();
+    ys.clear();
+    sizes.clear();
+    origins.clear();
+    clips.clear();
+    attachments.clear();
     p.list(|p| {
         if color.is_some() {
             return None;
@@ -241,13 +274,22 @@ fn background(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<(
                 })
                 .is_some(),
             2 => p.attempt(repeat_pair).map(|r| rep = Some(r)).is_some(),
-            3 => p.keyword(Attachment::from_keyword).map(|a| attachment = a).is_some(),
-            4 | 5 => p.attempt(|p| area(p, true)).map(|a| boxes.push(a)).is_some(),
+            3 => p
+                .keyword(Attachment::from_keyword)
+                .map(|a| attachment = a)
+                .is_some(),
+            4 | 5 => p
+                .attempt(|p| area(p, true))
+                .map(|a| boxes.push(a))
+                .is_some(),
             _ => p.color().map(|c| color = Some(c)).is_some(),
         })
         .then_some(())?;
         images.push(image);
-        let place = place.unwrap_or(crate::Position2 { x: Length::percent(0.0), y: Length::percent(0.0) });
+        let place = place.unwrap_or(crate::Position2 {
+            x: Length::percent(0.0),
+            y: Length::percent(0.0),
+        });
         xs.push(place.x);
         ys.push(place.y);
         sizes.push(size);
@@ -280,13 +322,19 @@ fn background(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<(
 }
 
 fn background_position(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
-    let (x, y) = p.list(|p| p.position(true).map(|p| (p.x, p.y)))?.into_iter().unzip();
+    let (x, y) = p
+        .list(|p| p.position(true).map(|p| (p.x, p.y)))?
+        .into_iter()
+        .unzip();
     put(out, Value::BackgroundPositionX(x));
     put(out, Value::BackgroundPositionY(y));
     Some(())
 }
 fn mask_position(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
-    let (x, y) = p.list(|p| p.position(true).map(|p| (p.x, p.y)))?.into_iter().unzip();
+    let (x, y) = p
+        .list(|p| p.position(true).map(|p| (p.x, p.y)))?
+        .into_iter()
+        .unzip();
     put(out, Value::MaskPositionX(x));
     put(out, Value::MaskPositionY(y));
     Some(())
@@ -307,7 +355,8 @@ fn mask(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
     };
     p.list(|p| {
         let (mut image, mut place, mut size) = (Image::None, None, BackgroundSize::default());
-        let (mut rep, mut mode, mut composite, mut boxes) = (None, MaskMode::default(), MaskComposite::default(), vec![]);
+        let (mut rep, mut mode, mut composite, mut boxes) =
+            (None, MaskMode::default(), MaskComposite::default(), vec![]);
         p.any_order(7, |p, n| match n {
             0 => p.image_or_none().map(|i| image = i).is_some(),
             1 => p
@@ -320,13 +369,25 @@ fn mask(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
                 })
                 .is_some(),
             2 => p.attempt(repeat_pair).map(|r| rep = Some(r)).is_some(),
-            3 => p.keyword(MaskMode::from_keyword).map(|a| mode = a).is_some(),
-            4 => p.keyword(MaskComposite::from_keyword).map(|a| composite = a).is_some(),
-            _ => p.attempt(|p| mask_area(p, true)).map(|a| boxes.push(a)).is_some(),
+            3 => p
+                .keyword(MaskMode::from_keyword)
+                .map(|a| mode = a)
+                .is_some(),
+            4 => p
+                .keyword(MaskComposite::from_keyword)
+                .map(|a| composite = a)
+                .is_some(),
+            _ => p
+                .attempt(|p| mask_area(p, true))
+                .map(|a| boxes.push(a))
+                .is_some(),
         })
         .then_some(())?;
         m.images.push(image);
-        let place = place.unwrap_or(crate::Position2 { x: Length::percent(0.0), y: Length::percent(0.0) });
+        let place = place.unwrap_or(crate::Position2 {
+            x: Length::percent(0.0),
+            y: Length::percent(0.0),
+        });
         m.x.push(place.x);
         m.y.push(place.y);
         m.size.push(size);
@@ -358,10 +419,23 @@ fn mask(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
 }
 
 fn font(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
-    const SYSTEM: [&str; 6] = ["caption", "icon", "menu", "message-box", "small-caption", "status-bar"];
+    const SYSTEM: [&str; 6] = [
+        "caption",
+        "icon",
+        "menu",
+        "message-box",
+        "small-caption",
+        "status-bar",
+    ];
     if p.one_of(&SYSTEM).is_some() {
-        put(out, Value::FontFamily(Arc::new([FontFamily::Generic(GenericFamily::SystemUi)])));
-        put(out, Value::FontSize(FontSize::Length(Length::px(40.0 / 3.0))));
+        put(
+            out,
+            Value::FontFamily(Arc::new([FontFamily::Generic(GenericFamily::SystemUi)])),
+        );
+        put(
+            out,
+            Value::FontSize(FontSize::Length(Length::px(40.0 / 3.0))),
+        );
         return Some(());
     }
     let mut done = [false; 4];
@@ -372,13 +446,24 @@ fn font(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
         let read = (0..4).find(|&n| {
             !done[n]
                 && match n {
-                    0 => p.attempt(font_style).map(|v| put(out, Value::FontStyle(v))).is_some(),
-                    1 => p.ident("small-caps") && {
-                        put(out, Value::FontVariantCaps(FontCaps::SmallCaps));
-                        true
-                    },
-                    2 => p.attempt(font_weight).map(|v| put(out, Value::FontWeight(v))).is_some(),
-                    _ => p.keyword(stretch_keyword).map(|v| put(out, Value::FontStretch(v))).is_some(),
+                    0 => p
+                        .attempt(font_style)
+                        .map(|v| put(out, Value::FontStyle(v)))
+                        .is_some(),
+                    1 => {
+                        p.ident("small-caps") && {
+                            put(out, Value::FontVariantCaps(FontCaps::SmallCaps));
+                            true
+                        }
+                    }
+                    2 => p
+                        .attempt(font_weight)
+                        .map(|v| put(out, Value::FontWeight(v)))
+                        .is_some(),
+                    _ => p
+                        .keyword(stretch_keyword)
+                        .map(|v| put(out, Value::FontStretch(v)))
+                        .is_some(),
                 }
         });
         match read {
@@ -485,7 +570,9 @@ fn white_space(p: &mut Parser, parts: &'static [Property], out: &mut Out) -> Opt
 fn columns(p: &mut Parser, parts: &'static [Property], out: &mut Out) -> Option<()> {
     let autos = {
         let mut q = *p;
-        std::iter::from_fn(|| q.ident("auto").then_some(())).take(3).count()
+        std::iter::from_fn(|| q.ident("auto").then_some(()))
+            .take(3)
+            .count()
     };
     if autos > 0 && autos < 3 {
         p.many(|p| p.ident("auto").then_some(()));
@@ -499,7 +586,7 @@ fn columns(p: &mut Parser, parts: &'static [Property], out: &mut Out) -> Option<
 }
 
 fn flex(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
-    let zero = Size::Length(Length::px(0.0));
+    let zero = Size::Length(Length::percent(0.0));
     let (grow, shrink, basis) = if p.ident("none") {
         (0.0, 0.0, Size::Auto)
     } else {
@@ -539,7 +626,11 @@ fn place_content(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Optio
     let a = alignment(p, true, false, false)?;
     let j = if p.at_end() {
         // A baseline is not valid in the other axis.
-        if matches!(a.at, Align::Baseline | Align::LastBaseline) { Alignment::new(Align::Start) } else { a }
+        if matches!(a.at, Align::Baseline | Align::LastBaseline) {
+            Alignment::new(Align::Start)
+        } else {
+            a
+        }
     } else {
         alignment(p, true, true, false)?
     };
@@ -556,7 +647,11 @@ fn place_items(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<
 }
 fn place_self(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
     let a = alignment(p, false, false, true)?;
-    let j = if p.at_end() { a } else { alignment(p, false, true, true)? };
+    let j = if p.at_end() {
+        a
+    } else {
+        alignment(p, false, true, true)?
+    };
     put(out, Value::AlignSelf(a));
     put(out, Value::JustifySelf(j));
     Some(())
@@ -571,7 +666,11 @@ fn opposite(l: &GridLine) -> GridLine {
 }
 fn grid_lines(p: &mut Parser) -> Option<(GridLine, GridLine)> {
     let a = grid_line(p)?;
-    let b = if p.delim('/') { grid_line(p)? } else { opposite(&a) };
+    let b = if p.delim('/') {
+        grid_line(p)?
+    } else {
+        opposite(&a)
+    };
     Some((a, b))
 }
 fn grid_row(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
@@ -588,7 +687,13 @@ fn grid_column(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<
 }
 fn grid_area(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
     let row = grid_line(p)?;
-    let mut next = |other: &GridLine| if p.delim('/') { grid_line(p) } else { Some(opposite(other)) };
+    let mut next = |other: &GridLine| {
+        if p.delim('/') {
+            grid_line(p)
+        } else {
+            Some(opposite(other))
+        }
+    };
     let column = next(&row)?;
     let row_end = next(&row)?;
     let column_end = next(&column)?;
@@ -600,7 +705,9 @@ fn grid_area(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()
 }
 
 fn grid_template_all(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
-    if p.ident("none") {
+    if p.attempt(|p| (p.ident("none") && p.at_end()).then_some(()))
+        .is_some()
+    {
         return Some(());
     }
     let plain = p.attempt(|p| {
@@ -631,18 +738,28 @@ fn grid_template_all(p: &mut Parser, _: &'static [Property], out: &mut Out) -> O
             (None, _) => {}
         };
         join(before);
-        let size = p.attempt(track_size).unwrap_or(TrackSize::Breadth(TrackBreadth::Auto));
+        let size = p
+            .attempt(track_size)
+            .unwrap_or(TrackSize::Breadth(TrackBreadth::Auto));
         rows.push(Track::Size(size));
         if let Some(n) = p.attempt(line_names).filter(|n| !n.is_empty()) {
             rows.push(Track::Names(n));
         }
     }
-    put(out, Value::GridTemplateAreas(OrNone(Some(areas_from(&names)?))));
-    put(out, Value::GridTemplateRows(GridTemplate::Tracks(rows.into())));
+    put(
+        out,
+        Value::GridTemplateAreas(OrNone(Some(areas_from(&names)?))),
+    );
+    put(
+        out,
+        Value::GridTemplateRows(GridTemplate::Tracks(rows.into())),
+    );
     if p.delim('/') {
         let columns = grid_template(p)?;
         let ok = match &columns {
-            GridTemplate::Tracks(t) => t.iter().all(|t| matches!(t, Track::Names(_) | Track::Size(_))),
+            GridTemplate::Tracks(t) => t
+                .iter()
+                .all(|t| matches!(t, Track::Names(_) | Track::Size(_))),
             _ => false,
         };
         ok.then_some(())?;
@@ -669,7 +786,13 @@ fn grid(p: &mut Parser, parts: &'static [Property], out: &mut Out) -> Option<()>
     if let Some(dense) = p.attempt(flow) {
         let rows = p.attempt(auto_tracks);
         p.delim('/').then_some(())?;
-        put(out, Value::GridAutoFlow(GridAutoFlow { column: false, dense }));
+        put(
+            out,
+            Value::GridAutoFlow(GridAutoFlow {
+                column: false,
+                dense,
+            }),
+        );
         if let Some(r) = rows {
             put(out, Value::GridAutoRows(r));
         }
@@ -680,7 +803,13 @@ fn grid(p: &mut Parser, parts: &'static [Property], out: &mut Out) -> Option<()>
     p.delim('/').then_some(())?;
     let dense = flow(p)?;
     put(out, Value::GridTemplateRows(rows));
-    put(out, Value::GridAutoFlow(GridAutoFlow { column: true, dense }));
+    put(
+        out,
+        Value::GridAutoFlow(GridAutoFlow {
+            column: true,
+            dense,
+        }),
+    );
     if let Some(c) = p.attempt(auto_tracks) {
         put(out, Value::GridAutoColumns(c));
     }
@@ -688,15 +817,22 @@ fn grid(p: &mut Parser, parts: &'static [Property], out: &mut Out) -> Option<()>
 }
 
 fn container(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
-    put(out, Value::ContainerName(names(p, &["none", "and", "or", "not"])?));
+    put(
+        out,
+        Value::ContainerName(names(p, &["none", "and", "or", "not"])?),
+    );
     if p.delim('/') {
-        put(out, Value::ContainerType(p.keyword(ContainerType::from_keyword)?));
+        put(
+            out,
+            Value::ContainerType(p.keyword(ContainerType::from_keyword)?),
+        );
     }
     Some(())
 }
 
 fn transition(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
-    let (mut names, mut durations, mut delays, mut easings, mut behaviors) = (vec![], vec![], vec![], vec![], vec![]);
+    let (mut names, mut durations, mut delays, mut easings, mut behaviors) =
+        (vec![], vec![], vec![], vec![], vec![]);
     p.list(|p| {
         let (mut name, mut times) = (None, vec![]);
         let (mut easing, mut behavior) = (Easing::EASE, TransitionBehavior::Normal);
@@ -704,8 +840,14 @@ fn transition(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<(
             0 => p.time(0.0).map(|t| times.push(t)).is_some(),
             1 => !times.is_empty() && p.time(f32::MIN).map(|t| times.push(t)).is_some(),
             2 => images::easing(p).map(|e| easing = e).is_some(),
-            3 => p.keyword(TransitionBehavior::from_keyword).map(|b| behavior = b).is_some(),
-            _ => p.attempt(transition_property).map(|n| name = Some(n)).is_some(),
+            3 => p
+                .keyword(TransitionBehavior::from_keyword)
+                .map(|b| behavior = b)
+                .is_some(),
+            _ => p
+                .attempt(transition_property)
+                .map(|n| name = Some(n))
+                .is_some(),
         })
         .then_some(())?;
         names.push(name.unwrap_or(TransitionProperty::All));
@@ -746,9 +888,18 @@ fn animation(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()
             1 => !times.is_empty() && p.time(f32::MIN).map(|t| times.push(t)).is_some(),
             2 => images::easing(p).map(|e| easing = e).is_some(),
             3 => p.attempt(iterations).map(|c| count = c).is_some(),
-            4 => p.keyword(AnimationDirection::from_keyword).map(|d| direction = d).is_some(),
-            5 => p.keyword(AnimationFill::from_keyword).map(|f| fill = f).is_some(),
-            6 => p.keyword(AnimationState::from_keyword).map(|s| state = s).is_some(),
+            4 => p
+                .keyword(AnimationDirection::from_keyword)
+                .map(|d| direction = d)
+                .is_some(),
+            5 => p
+                .keyword(AnimationFill::from_keyword)
+                .map(|f| fill = f)
+                .is_some(),
+            6 => p
+                .keyword(AnimationState::from_keyword)
+                .map(|s| state = s)
+                .is_some(),
             _ => p.attempt(animation_name).map(|n| name = Some(n)).is_some(),
         })
         .then_some(())?;
@@ -825,7 +976,7 @@ shorthands! {
         BorderBottomLeftRadius];
     "border-image" Special border_image, [BorderImageSource BorderImageSlice BorderImageWidth BorderImageOutset
         BorderImageRepeat];
-    "outline" Words any, [OutlineColor OutlineStyle OutlineWidth];
+    "outline" Words any, [OutlineWidth OutlineStyle OutlineColor];
     "background" Layers background, [BackgroundImage BackgroundPositionX BackgroundPositionY BackgroundSize
         BackgroundRepeat BackgroundAttachment BackgroundOrigin BackgroundClip BackgroundColor];
     "background-position" Special background_position, [BackgroundPositionX BackgroundPositionY];
@@ -894,25 +1045,96 @@ pub(crate) const ALIASES: &[(&str, &str)] = &[
     ("-webkit-column-break-inside", "break-inside"),
     ("-webkit-border-top-left-radius", "border-top-left-radius"),
     ("-webkit-border-top-right-radius", "border-top-right-radius"),
-    ("-webkit-border-bottom-left-radius", "border-bottom-left-radius"),
-    ("-webkit-border-bottom-right-radius", "border-bottom-right-radius"),
+    (
+        "-webkit-border-bottom-left-radius",
+        "border-bottom-left-radius",
+    ),
+    (
+        "-webkit-border-bottom-right-radius",
+        "border-bottom-right-radius",
+    ),
 ];
 
 /// Those that every browser takes with `-webkit-` in front, and some with `-moz-`.
 const PREFIXED: &[&str] = &[
-    "align-content", "align-items", "align-self", "animation", "animation-delay", "animation-direction",
-    "animation-duration", "animation-fill-mode", "animation-iteration-count", "animation-name",
-    "animation-play-state", "animation-timing-function", "appearance", "backdrop-filter", "backface-visibility",
-    "background-clip", "background-origin", "background-size", "border-radius", "box-shadow", "box-sizing", "clip-path",
-    "column-count", "column-fill", "column-gap", "column-rule", "column-rule-color", "column-rule-style",
-    "column-rule-width", "column-span", "column-width", "columns", "filter", "flex", "flex-basis", "flex-direction",
-    "flex-flow", "flex-grow", "flex-shrink", "flex-wrap", "font-feature-settings", "font-kerning", "hyphens",
-    "justify-content", "mask", "mask-clip", "mask-composite", "mask-image", "mask-origin", "mask-position",
-    "mask-position-x", "mask-position-y", "mask-repeat", "mask-size", "opacity", "order", "perspective",
-    "perspective-origin", "print-color-adjust", "shape-margin", "text-decoration", "text-decoration-color",
-    "text-decoration-line", "text-decoration-style", "text-emphasis", "text-emphasis-color", "text-emphasis-style",
-    "text-orientation", "transform", "transform-origin", "transform-style", "transition", "transition-delay",
-    "transition-duration", "transition-property", "transition-timing-function", "user-select", "writing-mode",
+    "align-content",
+    "align-items",
+    "align-self",
+    "animation",
+    "animation-delay",
+    "animation-direction",
+    "animation-duration",
+    "animation-fill-mode",
+    "animation-iteration-count",
+    "animation-name",
+    "animation-play-state",
+    "animation-timing-function",
+    "appearance",
+    "backdrop-filter",
+    "backface-visibility",
+    "background-clip",
+    "background-origin",
+    "background-size",
+    "border-radius",
+    "box-shadow",
+    "box-sizing",
+    "clip-path",
+    "column-count",
+    "column-fill",
+    "column-gap",
+    "column-rule",
+    "column-rule-color",
+    "column-rule-style",
+    "column-rule-width",
+    "column-span",
+    "column-width",
+    "columns",
+    "filter",
+    "flex",
+    "flex-basis",
+    "flex-direction",
+    "flex-flow",
+    "flex-grow",
+    "flex-shrink",
+    "flex-wrap",
+    "font-feature-settings",
+    "font-kerning",
+    "hyphens",
+    "justify-content",
+    "mask",
+    "mask-clip",
+    "mask-composite",
+    "mask-image",
+    "mask-origin",
+    "mask-position",
+    "mask-position-x",
+    "mask-position-y",
+    "mask-repeat",
+    "mask-size",
+    "opacity",
+    "order",
+    "perspective",
+    "perspective-origin",
+    "print-color-adjust",
+    "shape-margin",
+    "text-decoration",
+    "text-decoration-color",
+    "text-decoration-line",
+    "text-decoration-style",
+    "text-emphasis",
+    "text-emphasis-color",
+    "text-emphasis-style",
+    "text-orientation",
+    "transform",
+    "transform-origin",
+    "transform-style",
+    "transition",
+    "transition-delay",
+    "transition-duration",
+    "transition-property",
+    "transition-timing-function",
+    "user-select",
+    "writing-mode",
 ];
 
 /// The name that is used here for `name`, already in lower case.
@@ -920,7 +1142,9 @@ pub(crate) fn canonical(name: &str) -> &str {
     if let Some(a) = ALIASES.iter().find(|a| a.0 == name) {
         return a.1;
     }
-    let bare = name.strip_prefix("-webkit-").or_else(|| name.strip_prefix("-moz-"));
+    let bare = name
+        .strip_prefix("-webkit-")
+        .or_else(|| name.strip_prefix("-moz-"));
     match bare {
         Some(b) if PREFIXED.contains(&b) => b,
         _ => name,

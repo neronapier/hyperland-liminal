@@ -124,24 +124,40 @@ impl CounterStyle {
     }
 
     pub fn read(prelude: Parser, block: Parser) -> Option<Self> {
-        let name = prelude.whole(|p| p.custom_ident(&["none", "decimal", "disc", "square", "circle"]))?;
+        let name =
+            prelude.whole(|p| p.custom_ident(&["none", "decimal", "disc", "square", "circle"]))?;
         let all = descriptors(block);
         let find = |n: &'static str| all.iter().filter(move |d| d.0 == n).map(|d| d.1);
         let symbol = |p: &mut Parser| p.string().map(Atom::from).or_else(|| p.custom_ident(&[]));
         let mut s = Self::named(&name, System::Symbolic);
         for p in find("system").take(1) {
             let mut p = p;
-            match p.one_of(&["cyclic", "numeric", "alphabetic", "symbolic", "additive", "fixed", "extends"]) {
+            match p.one_of(&[
+                "cyclic",
+                "numeric",
+                "alphabetic",
+                "symbolic",
+                "additive",
+                "fixed",
+                "extends",
+            ]) {
                 Some(5) => s.system = System::Fixed(p.integer(i32::MIN).unwrap_or(1)),
                 Some(6) => s.extends = Some(p.custom_ident(&["none"])?),
                 Some(n) => {
-                    s.system =
-                        [System::Cyclic, System::Numeric, System::Alphabetic, System::Symbolic, System::Additive][n];
+                    s.system = [
+                        System::Cyclic,
+                        System::Numeric,
+                        System::Alphabetic,
+                        System::Symbolic,
+                        System::Additive,
+                    ][n];
                 }
                 None => return None,
             }
         }
-        s.symbols = find("symbols").find_map(|p| p.whole(|p| p.many(symbol))).unwrap_or_default();
+        s.symbols = find("symbols")
+            .find_map(|p| p.whole(|p| p.many(symbol)))
+            .unwrap_or_default();
         let additive = find("additive-symbols").find_map(|p| {
             p.whole(|p| {
                 p.list(|p| {
@@ -175,7 +191,11 @@ impl CounterStyle {
                     return None;
                 }
                 let end = |p: &mut Parser, infinite| {
-                    if p.ident("infinite") { Some(infinite) } else { p.integer(i32::MIN) }
+                    if p.ident("infinite") {
+                        Some(infinite)
+                    } else {
+                        p.integer(i32::MIN)
+                    }
                 };
                 p.list(|p| Some((end(p, i32::MIN)?, end(p, i32::MAX)?)))
             })
@@ -206,7 +226,11 @@ impl CounterStyle {
             self.system,
             System::Numeric | System::Alphabetic | System::Symbolic | System::Additive
         );
-        let n = if signed { i64::from(value).unsigned_abs() } else { 0 };
+        let n = if signed {
+            i64::from(value).unsigned_abs()
+        } else {
+            0
+        };
         let count = self.symbols.len() as u64;
         let mut out = String::new();
         match self.system {
@@ -243,7 +267,10 @@ impl CounterStyle {
                         n /= count;
                     }
                 }
-                digits.iter().rev().for_each(|d| out.push_str(&self.symbols[*d]));
+                digits
+                    .iter()
+                    .rev()
+                    .for_each(|d| out.push_str(&self.symbols[*d]));
             }
             System::Additive => {
                 let mut left = n;
@@ -302,7 +329,11 @@ impl CounterStyles {
         let mut steps = 0;
         while let Some(base) = s.extends.take() {
             steps += 1;
-            let b = if steps > 32 { None } else { self.own.get(&base).map(|b| (**b).clone()) };
+            let b = if steps > 32 {
+                None
+            } else {
+                self.own.get(&base).map(|b| (**b).clone())
+            };
             let b = b.or_else(|| CounterStyle::known(if steps > 32 { "decimal" } else { &base }));
             let b = b.or_else(|| CounterStyle::known("decimal"))?;
             s = CounterStyle {
@@ -356,7 +387,11 @@ impl CounterStyles {
                 let s = self.find(name);
                 let part = |f: fn(CounterStyle) -> Option<Atom>| s.clone().and_then(f);
                 let (prefix, suffix) = (part(|s| s.prefix), part(|s| s.suffix));
-                format!("{}{text}{}", prefix.as_deref().unwrap_or(""), suffix.as_deref().unwrap_or(". "))
+                format!(
+                    "{}{text}{}",
+                    prefix.as_deref().unwrap_or(""),
+                    suffix.as_deref().unwrap_or(". ")
+                )
             }
         }
     }

@@ -365,6 +365,7 @@ properties! {
     BackdropFilter "backdrop-filter" effects [backdrop_filter] Filters = Filters::read;
     BoxShadow "box-shadow" effects [box_shadow] BoxShadows = BoxShadows::read;
     ClipPath "clip-path" effects [clip_path] ClipPath = images::clip_path;
+    Clip "clip" effects [clip] Clip = images::clip;
     MaskImage "mask-image" effects [mask.images] Vec<Image> = |p| p.list(|p| p.image_or_none());
     MaskPositionX "mask-position-x" effects [mask.x] Vec<Length> = |p| p.list(|p| position_axis(p, ["left", "right"]));
     MaskPositionY "mask-position-y" effects [mask.y] Vec<Length> = |p| p.list(|p| position_axis(p, ["top", "bottom"]));
@@ -464,12 +465,39 @@ impl Id {
         use Id::*;
         matches!(
             self,
-            Top | Right | Bottom | Left | MarginTop | MarginRight | MarginBottom | MarginLeft
-                | PaddingTop | PaddingRight | PaddingBottom | PaddingLeft | Width | Height
-                | MinWidth | MinHeight | MaxWidth | MaxHeight | BorderTopWidth | BorderRightWidth
-                | BorderBottomWidth | BorderLeftWidth | BorderSpacing | FontSize | LetterSpacing
-                | WordSpacing | TextIndent | VerticalAlign | BackgroundColor | Color
-                | BorderTopColor | BorderRightColor | BorderBottomColor | BorderLeftColor
+            Top | Right
+                | Bottom
+                | Left
+                | MarginTop
+                | MarginRight
+                | MarginBottom
+                | MarginLeft
+                | PaddingTop
+                | PaddingRight
+                | PaddingBottom
+                | PaddingLeft
+                | Width
+                | Height
+                | MinWidth
+                | MinHeight
+                | MaxWidth
+                | MaxHeight
+                | BorderTopWidth
+                | BorderRightWidth
+                | BorderBottomWidth
+                | BorderLeftWidth
+                | BorderSpacing
+                | FontSize
+                | LetterSpacing
+                | WordSpacing
+                | TextIndent
+                | VerticalAlign
+                | BackgroundColor
+                | Color
+                | BorderTopColor
+                | BorderRightColor
+                | BorderBottomColor
+                | BorderLeftColor
         )
     }
 }
@@ -503,7 +531,11 @@ macro_rules! logical {
     };
 }
 const fn four(ids: &[Id]) -> [Id; 4] {
-    if ids.len() == 2 { [ids[0], ids[1], ids[0], ids[1]] } else { [ids[0], ids[1], ids[2], ids[3]] }
+    if ids.len() == 2 {
+        [ids[0], ids[1], ids[0], ids[1]]
+    } else {
+        [ids[0], ids[1], ids[2], ids[3]]
+    }
 }
 logical! {
     "margin-block-start" BlockStart [MarginTop, MarginRight, MarginBottom, MarginLeft];

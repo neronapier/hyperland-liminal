@@ -1,7 +1,9 @@
 //! What `::before`, `::after` and `::marker` draw: texts, counters and quotes.
 use crate::counters::CounterStyles;
 use crate::engine::{Changes, Damage, Piece, Pseudo, Styles};
-use crate::style::{Atom, ComputedStyle, Content, ContentItem, Display, Image, ListStyleType, Quotes};
+use crate::style::{
+    Atom, ComputedStyle, Content, ContentItem, Display, Image, ListStyleType, Quotes,
+};
 use lb_dom::{Document, Element, NodeId};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -31,12 +33,20 @@ impl Counters {
         while levels.last().is_some_and(|l| l.depth >= depth) {
             levels.pop();
         }
-        levels.push(Level { depth, value, reversed });
+        levels.push(Level {
+            depth,
+            value,
+            reversed,
+        });
     }
     fn current(&mut self, name: &Atom, depth: usize) -> &mut Level {
         let levels = self.all.entry(name.clone()).or_default();
         if levels.is_empty() {
-            levels.push(Level { depth, value: 0, reversed: false });
+            levels.push(Level {
+                depth,
+                value: 0,
+                reversed: false,
+            });
         }
         let last = levels.len() - 1;
         &mut levels[last]
@@ -60,7 +70,8 @@ impl Counters {
             };
             self.reset(&r.name, value, r.reversed, depth);
         }
-        let implicit = s.layout.display.is_list_item() && !c.counter_increment.iter().any(|i| *i.0 == *LIST_ITEM);
+        let implicit = s.layout.display.is_list_item()
+            && !c.counter_increment.iter().any(|i| *i.0 == *LIST_ITEM);
         if implicit {
             let l = self.current(&LIST_ITEM.into(), depth);
             l.value = l.value.saturating_add(if l.reversed { -1 } else { 1 });
@@ -74,7 +85,13 @@ impl Counters {
         }
     }
 
-    fn content(&mut self, items: &[ContentItem], e: &Element, s: &ComputedStyle, styles: &CounterStyles) -> Vec<Piece> {
+    fn content(
+        &mut self,
+        items: &[ContentItem],
+        e: &Element,
+        s: &ComputedStyle,
+        styles: &CounterStyles,
+    ) -> Vec<Piece> {
         let mut out: Vec<Piece> = vec![];
         let mut text = String::new();
         for i in items {
@@ -90,7 +107,11 @@ impl Counters {
                     text.push_str(e.attribute(name).or(fallback.as_deref()).unwrap_or(""));
                 }
                 ContentItem::Counter(name, style) => {
-                    let value = self.all.get(name).and_then(|l| l.last()).map_or(0, |l| l.value);
+                    let value = self
+                        .all
+                        .get(name)
+                        .and_then(|l| l.last())
+                        .map_or(0, |l| l.value);
                     text.push_str(&styles.text(value, style));
                 }
                 ContentItem::Counters(name, between, style) => {
@@ -152,7 +173,12 @@ enum Step {
     Leave(NodeId, usize),
 }
 
-pub(crate) fn generate(document: &Document, styles: &mut Styles, names: &CounterStyles, changes: &mut Changes) {
+pub(crate) fn generate(
+    document: &Document,
+    styles: &mut Styles,
+    names: &CounterStyles,
+    changes: &mut Changes,
+) {
     let mut new: HashMap<(NodeId, Pseudo), Vec<Piece>> = HashMap::new();
     let mut counters = Counters::default();
     let mut stack = vec![Step::Enter(document.root(), 0)];
@@ -161,7 +187,9 @@ pub(crate) fn generate(document: &Document, styles: &mut Styles, names: &Counter
         match step {
             Step::Enter(id, depth) => {
                 if let Some(e) = document.element(id) {
-                    let Some(s) = styles.get(id).cloned() else { continue };
+                    let Some(s) = styles.get(id).cloned() else {
+                        continue;
+                    };
                     if s.layout.display == Display::None {
                         continue;
                     }
@@ -171,7 +199,10 @@ pub(crate) fn generate(document: &Document, styles: &mut Styles, names: &Counter
                     dirty = depth;
                     counters.apply(&s, depth, || count_items(document, styles, id));
                     if s.layout.display.is_list_item() {
-                        let marker = styles.pseudo(id, Pseudo::Marker).cloned().unwrap_or_else(|| s.clone());
+                        let marker = styles
+                            .pseudo(id, Pseudo::Marker)
+                            .cloned()
+                            .unwrap_or_else(|| s.clone());
                         let pieces = match &marker.content.content {
                             Content::Items(items, _) => counters.content(items, e, &marker, names),
                             Content::None => vec![],
@@ -188,18 +219,41 @@ pub(crate) fn generate(document: &Document, styles: &mut Styles, names: &Counter
                             new.insert((id, Pseudo::Marker), pieces);
                         }
                     }
-                    pseudo(id, e, Pseudo::Before, depth, styles, names, &mut counters, &mut new);
+                    pseudo(
+                        id,
+                        e,
+                        Pseudo::Before,
+                        depth,
+                        styles,
+                        names,
+                        &mut counters,
+                        &mut new,
+                    );
                     stack.push(Step::Leave(id, depth));
                 }
                 let children = crate::flat::flat_children(document, id);
-                stack.extend(children.into_iter().rev().map(|c| Step::Enter(c, depth + 1)));
+                stack.extend(
+                    children
+                        .into_iter()
+                        .rev()
+                        .map(|c| Step::Enter(c, depth + 1)),
+                );
             }
             Step::Leave(id, depth) => {
                 if let Some(e) = document.element(id) {
                     if dirty > depth + 1 {
                         counters.leave(depth + 1);
                     }
-                    pseudo(id, e, Pseudo::After, depth, styles, names, &mut counters, &mut new);
+                    pseudo(
+                        id,
+                        e,
+                        Pseudo::After,
+                        depth,
+                        styles,
+                        names,
+                        &mut counters,
+                        &mut new,
+                    );
                     counters.leave(depth);
                     dirty = depth;
                 }
@@ -212,12 +266,23 @@ pub(crate) fn generate(document: &Document, styles: &mut Styles, names: &Counter
             changed.push(k.0);
         }
     }
-    changed.extend(styles.generated.keys().filter(|k| !new.contains_key(k)).map(|k| k.0));
+    changed.extend(
+        styles
+            .generated
+            .keys()
+            .filter(|k| !new.contains_key(k))
+            .map(|k| k.0),
+    );
     styles.generated = new;
     if changed.is_empty() {
         return;
     }
-    let mut known: HashMap<NodeId, usize> = changes.elements.iter().enumerate().map(|(n, c)| (c.0, n)).collect();
+    let mut known: HashMap<NodeId, usize> = changes
+        .elements
+        .iter()
+        .enumerate()
+        .map(|(n, c)| (c.0, n))
+        .collect();
     for id in changed {
         // Those that are gone are no longer of interest.
         if styles.get(id).is_none() {
@@ -244,7 +309,9 @@ fn pseudo(
     counters: &mut Counters,
     out: &mut HashMap<(NodeId, Pseudo), Vec<Piece>>,
 ) {
-    let Some(s): Option<Arc<ComputedStyle>> = styles.pseudo(id, which).cloned() else { return };
+    let Some(s): Option<Arc<ComputedStyle>> = styles.pseudo(id, which).cloned() else {
+        return;
+    };
     counters.apply(&s, depth + 1, || 0);
     if let Content::Items(items, _) = &s.content.content {
         let pieces = counters.content(items, e, &s, names);
@@ -254,9 +321,23 @@ fn pseudo(
 
 /// Where a reversed list starts, so that it ends in 1.
 fn count_items(document: &Document, styles: &Styles, list: NodeId) -> i32 {
-    let is_list = |n: NodeId| document.element(n).is_some_and(|e| matches!(&*e.name, "ol" | "ul" | "menu"));
-    let item = |n: &NodeId| styles.get(*n).is_some_and(|s| s.layout.display.is_list_item());
+    let is_list = |n: NodeId| {
+        document
+            .element(n)
+            .is_some_and(|e| matches!(&*e.name, "ol" | "ul" | "menu"))
+    };
+    let item = |n: &NodeId| {
+        styles
+            .get(*n)
+            .is_some_and(|s| s.layout.display.is_list_item())
+    };
     // Those of a list inside are of that one.
     let own = |n: &NodeId| document.ancestors(*n).find(|a| is_list(*a)) == Some(list);
-    document.subtree(list).skip(1).filter(item).filter(own).count() as i32 + 1
+    document
+        .subtree(list)
+        .skip(1)
+        .filter(item)
+        .filter(own)
+        .count() as i32
+        + 1
 }

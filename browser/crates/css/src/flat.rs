@@ -8,20 +8,35 @@ pub fn flat_children(document: &Document, node: NodeId) -> Vec<NodeId> {
         return document.children(s.root).collect();
     }
     let assigned = assigned_nodes(document, node);
-    if assigned.is_empty() { document.children(node).collect() } else { assigned }
+    if assigned.is_empty() {
+        document.children(node).collect()
+    } else {
+        assigned
+    }
 }
 
 /// The children of the host that go in this `<slot>` (`slot.assignedNodes()`).
 pub fn assigned_nodes(document: &Document, slot: NodeId) -> Vec<NodeId> {
-    let Some(e) = document.element(slot).filter(|e| e.name == "slot") else { return vec![] };
+    let Some(e) = document.element(slot).filter(|e| e.name == "slot") else {
+        return vec![];
+    };
     let root = document.tree_root(slot);
-    let Some(host) = document.host(root) else { return vec![] };
-    let Some(shadow) = document.shadow(host).filter(|s| s.root == root && !s.manual_slots) else { return vec![] };
+    let Some(host) = document.host(root) else {
+        return vec![];
+    };
+    let Some(shadow) = document
+        .shadow(host)
+        .filter(|s| s.root == root && !s.manual_slots)
+    else {
+        return vec![];
+    };
     let name = e.attribute("name").unwrap_or("");
     // Only the first one with each name gets something.
-    let first = document
-        .subtree(shadow.root)
-        .find(|n| document.element(*n).is_some_and(|e| e.name == "slot" && e.attribute("name").unwrap_or("") == name));
+    let first = document.subtree(shadow.root).find(|n| {
+        document
+            .element(*n)
+            .is_some_and(|e| e.name == "slot" && e.attribute("name").unwrap_or("") == name)
+    });
     if first != Some(slot) {
         return vec![];
     }
