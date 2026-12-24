@@ -793,6 +793,20 @@ fn split_commas(s: &str) -> Vec<&str> {
     out
 }
 
+/// If one says from which edge it goes, the other one has to say it too.
+fn both_axes(x: &str, y: &str) -> String {
+    let away = |s: &str| ["left ", "right ", "top ", "bottom "].iter().any(|e| s.starts_with(e));
+    let length = |s: &str| !s.starts_with(|c: char| "lrtb".contains(c)) && s != "center";
+    let edge = |name: &str, s: &str, other: &str| {
+        if away(other) && (length(s) || s.starts_with("calc(")) {
+            format!("{name} {s}")
+        } else {
+            s.to_owned()
+        }
+    };
+    format!("{} {}", edge("left", x, y), edge("top", y, x))
+}
+
 fn layers(s: &Shorthand, texts: &[String]) -> Option<String> {
     let background = matches!(s.name, "background" | "mask");
     let lists: Vec<Vec<&str>> = texts.iter().map(|t| split_commas(t)).collect();
@@ -824,7 +838,7 @@ fn layers(s: &Shorthand, texts: &[String]) -> Option<String> {
                         // Position and size go together.
                         let (y, size) = (lists[2][layer], lists[3][layer]);
                         if v != "0%" || y != "0%" || size != "auto" {
-                            words.push(format!("{v} {y}"));
+                            words.push(both_axes(v, y));
                         }
                         if size != "auto" {
                             words.push(format!("/ {size}"));
@@ -944,7 +958,7 @@ fn special(
             }
             x.iter()
                 .zip(y)
-                .map(|(x, y)| format!("{x} {y}"))
+                .map(|(x, y)| both_axes(x, y))
                 .collect::<Vec<_>>()
                 .join(", ")
         }

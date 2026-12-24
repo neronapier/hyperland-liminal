@@ -332,7 +332,7 @@ fn background_position(p: &mut Parser, _: &'static [Property], out: &mut Out) ->
 }
 fn mask_position(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
     let (x, y) = p
-        .list(|p| p.position(true).map(|p| (p.x, p.y)))?
+        .list(|p| p.position(false).map(|p| (p.x, p.y)))?
         .into_iter()
         .unzip();
     put(out, Value::MaskPositionX(x));
@@ -361,7 +361,7 @@ fn mask(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
             0 => p.image_or_none().map(|i| image = i).is_some(),
             1 => p
                 .attempt(|p| {
-                    place = Some(p.position(true)?);
+                    place = Some(p.position(false)?);
                     if p.delim('/') {
                         size = background_size(p)?;
                     }

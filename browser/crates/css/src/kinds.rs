@@ -8,7 +8,7 @@ use crate::images::{lerp_shadows, multiply, shadow};
 use crate::parser::Parser;
 use crate::style::*;
 use crate::tokens::Token;
-use crate::values::{Length, Position2, Url};
+use crate::values::{Edge, Length, Position2, Repr, Url};
 use std::sync::Arc;
 
 // ---------------------------------------------------------------------------------------------- wrappers
@@ -2068,21 +2068,16 @@ impl Css for BackgroundSize {
 
 /// `background-position-x`, or `-y`.
 pub(crate) fn position_axis(p: &mut Parser, names: [&str; 2]) -> Option<Length> {
-    if p.ident("center") {
-        return Some(Length::percent(0.5));
-    }
-    match p.one_of(&names) {
-        Some(n) => {
-            let l = p.length(LENGTH_PERCENT).unwrap_or(Length::ZERO);
-            Some(match n {
-                0 if l.is_zero() => Length::percent(0.0),
-                0 => l,
-                _ if l.is_zero() => Length::percent(1.0),
-                _ => l.mirrored(),
-            })
-        }
-        None => p.length(LENGTH_PERCENT),
-    }
+    let edge = match p.one_of(&[names[0], names[1], "center"]) {
+        Some(0) if names[0] == "left" => Edge::Left,
+        Some(0) => Edge::Top,
+        Some(1) if names[1] == "right" => Edge::Right,
+        Some(1) => Edge::Bottom,
+        Some(_) => return Some(Length(Repr::Edge(Edge::Center, None))),
+        None => return p.length(LENGTH_PERCENT),
+    };
+    let away = p.length(LENGTH_PERCENT).map(Arc::new);
+    Some(Length(Repr::Edge(edge, away)))
 }
 
 pub(crate) fn area(p: &mut Parser, clip: bool) -> Option<BackgroundBox> {
@@ -2098,7 +2093,7 @@ pub(crate) fn mask_area(p: &mut Parser, clip: bool) -> Option<BackgroundBox> {
     use BackgroundBox::*;
     let b = p.keyword(BackgroundBox::from_keyword)?;
     match b {
-        BorderArea => None,
+        BorderArea | MarginBox => None,
         NoClip | Text if !clip => None,
         _ => Some(b),
     }
@@ -2431,7 +2426,7 @@ impl Field<Option<[f32; 3]>> for Scale {
 }
 
 pub(crate) fn transform_origin(p: &mut Parser) -> Option<Box<Three>> {
-    let two = p.position(false)?;
+    let two = p.position_of(2, false)?;
     let z = p.length(LENGTH).unwrap_or(Length::ZERO);
     Some(Box::new((two.x, two.y, z)))
 }

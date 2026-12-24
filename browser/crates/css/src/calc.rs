@@ -113,6 +113,15 @@ impl Node {
         }
     }
 
+    /// Almost everything that has one of these inside is one too.
+    pub fn has_nan(&self) -> bool {
+        match self {
+            Self::Value(v, _) | Self::Unit(v, _) => v.is_nan(),
+            Self::Sum(v) | Self::Product(v) | Self::Call(_, v) => v.iter().any(Self::has_nan),
+            Self::Invert(n) => n.has_nan(),
+        }
+    }
+
     /// `base` is 100%. Relative units have to be gone already.
     pub fn resolve(&self, base: f64) -> f64 {
         self.eval(&|n| match n {

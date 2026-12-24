@@ -1,11 +1,12 @@
 //! Images, gradients, shapes, filters and transformations.
 
+use crate::calc::Kind;
 use crate::color::{Color, Interpolation, Space};
 use crate::context::Context;
 use crate::css::{Css, LENGTH, LENGTH_PERCENT, POSITIVE, POSITIVE_PERCENT, Writer, between};
 use crate::parser::Parser;
 use crate::style::*;
-use crate::values::{Length, Position2};
+use crate::values::{Length, Position2, Repr};
 use std::sync::Arc;
 
 impl Css for Image {
@@ -115,14 +116,14 @@ impl Gradient {
                 start = w.out.len();
                 if (*x, *y) != (0, 1) {
                     w.text("to");
-                    w.text(match y {
-                        -1 => " top",
-                        1 => " bottom",
-                        _ => "",
-                    });
                     w.text(match x {
                         -1 => " left",
                         1 => " right",
+                        _ => "",
+                    });
+                    w.text(match y {
+                        -1 => " top",
+                        1 => " bottom",
                         _ => "",
                     });
                 }
@@ -299,10 +300,15 @@ impl Parser<'_> {
         let mut stops: Vec<GradientStop> = vec![];
         let at = |p: &mut Self| {
             if cone {
-                if let Some(a) = p.angle(true) {
-                    return Some(Length::percent(a / 360.0));
+                if let Some(p) = p.percentage(f32::MIN, f32::MAX) {
+                    return Some(Length::percent(p));
                 }
-                return p.percentage(f32::MIN, f32::MAX).map(Length::percent);
+                if let Some(a) = p.angle(true) {
+                    return Some(Length(Repr::Degrees(a)));
+                }
+                // Both in the same sum.
+                let node = crate::calc::parse(p, Kind::Degrees, Some(Kind::Degrees))?;
+                return (!node.has_units()).then(|| Length::declared(node, false));
             }
             p.length(LENGTH_PERCENT)
         };
@@ -657,8 +663,10 @@ impl Css for BasicShape {
                 let some = *a != ShapeRadius::ClosestSide || *b != ShapeRadius::ClosestSide;
                 if some {
                     a.write(w);
-                    w.text(" ");
-                    b.write(w);
+                    if a != b {
+                        w.text(" ");
+                        b.write(w);
+                    }
                 }
                 at(w, p, some);
             }
@@ -917,7 +925,10 @@ impl Parser<'_> {
                 }
                 "circle" => BasicShape::Circle(radius(p).unwrap_or_default(), at(p)?),
                 "ellipse" => match radius(p) {
-                    Some(a) => BasicShape::Ellipse(a, radius(p)?, at(p)?),
+                    Some(a) => {
+                        let b = radius(p).unwrap_or_else(|| a.clone());
+                        BasicShape::Ellipse(a, b, at(p)?)
+                    }
                     None => BasicShape::Ellipse(Default::default(), Default::default(), at(p)?),
                 },
                 "polygon" => {
@@ -929,7 +940,11 @@ impl Parser<'_> {
                 }
                 "path" => {
                     let r = rule(p);
-                    BasicShape::Path(r, p.string()?.into())
+                    let d = p.string()?;
+                    if d.trim().is_empty() {
+                        return None;
+                    }
+                    BasicShape::Path(r, d.into())
                 }
                 _ => return None,
             };
