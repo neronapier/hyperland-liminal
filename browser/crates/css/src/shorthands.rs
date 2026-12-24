@@ -373,10 +373,7 @@ fn mask(p: &mut Parser, _: &'static [Property], out: &mut Out) -> Option<()> {
                 .keyword(MaskMode::from_keyword)
                 .map(|a| mode = a)
                 .is_some(),
-            4 => p
-                .keyword(MaskComposite::from_keyword)
-                .map(|a| composite = a)
-                .is_some(),
+            4 => mask_composite(p).map(|a| composite = a).is_some(),
             _ => p
                 .attempt(|p| mask_area(p, true))
                 .map(|a| boxes.push(a))

@@ -4,6 +4,7 @@ use crate::calc::Kind;
 use crate::color::{Color, Interpolation, Space};
 use crate::context::Context;
 use crate::css::{Css, LENGTH, LENGTH_PERCENT, POSITIVE, POSITIVE_PERCENT, Writer, between};
+use crate::kinds::Transforms;
 use crate::parser::Parser;
 use crate::style::*;
 use crate::values::{Length, Position2, Repr};
@@ -86,7 +87,28 @@ impl Css for Image {
 }
 
 impl Gradient {
+    /// `image(red)`: from a color to the same one, towards nowhere.
+    fn plain(color: Color) -> Arc<Self> {
+        let stop = GradientStop {
+            color: Some(color),
+            at: None,
+        };
+        Arc::new(Self {
+            kind: GradientKind::LinearTo(0, 0),
+            repeating: false,
+            stops: vec![stop.clone(), stop],
+            space: Interpolation::default(),
+        })
+    }
+
     fn write(&self, w: &mut Writer) {
+        if self.kind == GradientKind::LinearTo(0, 0)
+            && let Some(GradientStop { color: Some(c), .. }) = self.stops.first()
+        {
+            w.text("image(");
+            c.write(w);
+            return w.text(")");
+        }
         if self.repeating {
             w.text("repeating-");
         }
@@ -209,6 +231,13 @@ impl Gradient {
 }
 
 impl Parser<'_> {
+    /// `-webkit-perspective` and `-webkit-transform` took it without unit.
+    pub fn old_perspective(&mut self) -> Option<Length> {
+        let literal = matches!(self.peek()?, crate::tokens::Token::Number(..));
+        let v = (literal && self.options.prefixed).then(|| self.number(0.0))??;
+        Some(Length::px(v))
+    }
+
     /// Also `none`.
     pub fn image_or_none(&mut self) -> Option<Image> {
         if self.ident("none") {
@@ -227,6 +256,12 @@ impl Parser<'_> {
             let mut name = name.to_ascii_lowercase();
             if matches!(&*name, "image-set" | "-webkit-image-set") {
                 return inner.image_set();
+            }
+            if name == "image" {
+                let color = inner.color()?;
+                return inner
+                    .at_end()
+                    .then(|| Image::Gradient(Gradient::plain(color)));
             }
             let old = name.starts_with("-webkit-");
             if old {
@@ -1197,12 +1232,61 @@ impl Css for TransformOp {
         }
     }
     fn write(&self, w: &mut Writer) {
+        self.write_as("", w);
+    }
+    fn lerp(&self, to: &Self, t: f32) -> Option<Self> {
+        Some(match (self, to) {
+            (Self::Translate(a, b, c), Self::Translate(x, y, z)) => {
+                Self::Translate(a.lerp(x, t)?, b.lerp(y, t)?, c.lerp(z, t)?)
+            }
+            (Self::Scale(a, b, c), Self::Scale(x, y, z)) => {
+                Self::Scale(between(*a, *x, t), between(*b, *y, t), between(*c, *z, t))
+            }
+            (Self::Rotate(a, x), Self::Rotate(b, y)) if a == b => {
+                Self::Rotate(*a, between(*x, *y, t))
+            }
+            (Self::Skew(a, b), Self::Skew(x, y)) => {
+                Self::Skew(between(*a, *x, t), between(*b, *y, t))
+            }
+            (a, b) if a == b => a.clone(),
+            _ => return None,
+        })
+    }
+}
+
+impl TransformOp {
+    /// With the function it was written with, or `""` for the one that says it best.
+    pub(crate) fn write_as(&self, name: &str, w: &mut Writer) {
+        let one = |w: &mut Writer, v: &dyn Fn(&mut Writer)| {
+            w.text(name);
+            w.text("(");
+            v(w);
+            w.text(")");
+        };
+        let degrees = |v: f32| {
+            move |w: &mut Writer| {
+                w.number(v);
+                w.text("deg");
+            }
+        };
+        match (self, name) {
+            (Self::Translate(x, _, _), "translateX") => return one(w, &|w| x.write(w)),
+            (Self::Translate(_, y, _), "translateY") => return one(w, &|w| y.write(w)),
+            (Self::Translate(_, _, z), "translateZ") => return one(w, &|w| z.write(w)),
+            (Self::Scale(x, _, _), "scalex") => return one(w, &|w| w.number(*x)),
+            (Self::Scale(_, y, _), "scaley") => return one(w, &|w| w.number(*y)),
+            (Self::Scale(_, _, z), "scalez") => return one(w, &|w| w.number(*z)),
+            (Self::Rotate(_, a), "rotateX" | "rotateY" | "rotateZ") => return one(w, &degrees(*a)),
+            (Self::Skew(x, _), "skewx") => return one(w, &degrees(*x)),
+            (Self::Skew(_, y), "skewy") => return one(w, &degrees(*y)),
+            _ => {}
+        }
         match self {
             Self::Translate(x, y, z) => {
-                let flat = z.is_zero();
+                let flat = name != "translate3d" && z.is_zero();
                 w.text(if flat { "translate(" } else { "translate3d(" });
                 x.write(w);
-                if !flat || !y.is_zero() {
+                if !flat || *y != Length::ZERO {
                     w.text(", ");
                     y.write(w);
                 }
@@ -1212,7 +1296,7 @@ impl Css for TransformOp {
                 }
             }
             Self::Scale(x, y, z) => {
-                let flat = *z == 1.0;
+                let flat = name != "scale3d" && *z == 1.0;
                 w.text(if flat { "scale(" } else { "scale3d(" });
                 w.number(*x);
                 if !flat || x != y {
@@ -1225,7 +1309,7 @@ impl Css for TransformOp {
                 }
             }
             Self::Rotate(axis, a) => {
-                if *axis == [0.0, 0.0, 1.0] {
+                if name != "rotate3d" && *axis == [0.0, 0.0, 1.0] {
                     w.text("rotate(");
                 } else {
                     w.text("rotate3d(");
@@ -1265,35 +1349,34 @@ impl Css for TransformOp {
         }
         w.text(")");
     }
-    fn lerp(&self, to: &Self, t: f32) -> Option<Self> {
-        Some(match (self, to) {
-            (Self::Translate(a, b, c), Self::Translate(x, y, z)) => {
-                Self::Translate(a.lerp(x, t)?, b.lerp(y, t)?, c.lerp(z, t)?)
-            }
-            (Self::Scale(a, b, c), Self::Scale(x, y, z)) => {
-                Self::Scale(between(*a, *x, t), between(*b, *y, t), between(*c, *z, t))
-            }
-            (Self::Rotate(a, x), Self::Rotate(b, y)) if a == b => {
-                Self::Rotate(*a, between(*x, *y, t))
-            }
-            (Self::Skew(a, b), Self::Skew(x, y)) => {
-                Self::Skew(between(*a, *x, t), between(*b, *y, t))
-            }
-            (a, b) if a == b => a.clone(),
-            _ => return None,
-        })
-    }
 }
 
-pub(crate) fn transform(p: &mut Parser) -> Option<Vec<TransformOp>> {
+pub(crate) fn transform(p: &mut Parser) -> Option<Transforms> {
     if p.ident("none") {
-        Some(vec![])
-    } else {
-        p.many(transform_function)
+        return Some(Transforms::default());
     }
+    let (ops, names) = p.many(transform_function)?.into_iter().unzip();
+    Some(Transforms(ops, names))
 }
 
-fn transform_function(p: &mut Parser) -> Option<TransformOp> {
+fn transform_function(p: &mut Parser) -> Option<(TransformOp, &'static str)> {
+    /// With the case browsers write them.
+    const NAMES: &[&str] = &[
+        "translateX",
+        "translateY",
+        "translateZ",
+        "translate3d",
+        "scalex",
+        "scaley",
+        "scalez",
+        "scale3d",
+        "rotateX",
+        "rotateY",
+        "rotateZ",
+        "rotate3d",
+        "skewx",
+        "skewy",
+    ];
     use TransformOp::*;
     const ZERO: Length = Length::ZERO;
     let (name, mut inner) = p.any_function()?;
@@ -1364,10 +1447,12 @@ fn transform_function(p: &mut Parser) -> Option<TransformOp> {
         "skewx" => Skew(angle(p)?, 0.0),
         "skewy" => Skew(0.0, angle(p)?),
         "perspective" if p.ident("none") => Perspective(None),
-        "perspective" => Perspective(Some(p.length(POSITIVE)?)),
+        "perspective" => Perspective(Some(p.length(POSITIVE).or_else(|| p.old_perspective())?)),
         _ => return None,
     };
-    p.at_end().then_some(op)
+    let written = NAMES.iter().find(|n| n.eq_ignore_ascii_case(name));
+    p.at_end()
+        .then_some((op, written.copied().unwrap_or_default()))
 }
 
 /// By columns, as in `matrix3d()`.

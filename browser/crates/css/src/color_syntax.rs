@@ -416,6 +416,10 @@ impl Parser<'_> {
     pub fn calc_number(&mut self, kind: Kind) -> Option<f32> {
         self.attempt(|p| {
             let n = calc::parse(p, kind, None)?;
+            // There is nothing they could be of.
+            if kind != Kind::Percent && n.has_percent() {
+                return None;
+            }
             p.evaluate(&n)
         })
     }

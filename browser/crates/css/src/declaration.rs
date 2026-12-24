@@ -133,6 +133,39 @@ pub(crate) fn find_shorthand(name: &str) -> Option<&'static Shorthand> {
         .copied()
 }
 
+/// Until the comma, something; and if there is a block, only the block, with something inside.
+fn argument(p: &mut Parser) -> bool {
+    let (mut parts, mut block) = (0, false);
+    while let Some(t) = p.peek() {
+        match t {
+            Token::Comma => break,
+            Token::Brace => {
+                p.next();
+                block = true;
+                if p.inside().at_end() {
+                    return false;
+                }
+            }
+            _ => {
+                p.skip_spaces();
+                p.skip();
+            }
+        }
+        parts += 1;
+    }
+    parts > 0 && (!block || parts == 1)
+}
+
+/// If it starts with a block, it cannot be mixed with anything else.
+fn fallback(mut p: Parser) -> bool {
+    if p.peek() != Some(&Token::Brace) {
+        return true;
+    }
+    p.next();
+    p.inside();
+    p.at_end()
+}
+
 /// `true` if there is some `var()` or `env()`, and `None` if one of them, or the value itself, is badly written.
 pub(crate) fn scan(mut p: Parser) -> Option<bool> {
     let mut found = false;
@@ -156,14 +189,16 @@ pub(crate) fn scan(mut p: Parser) -> Option<bool> {
                 let is_var = name.eq_ignore_ascii_case("var");
                 if is_var || name.eq_ignore_ascii_case("env") {
                     let mut inner = Parser { ..p }.inside();
-                    let name = inner.any_ident()?;
-                    if is_var && !(name.starts_with("--") && name.len() > 2) {
-                        return None;
-                    }
-                    if !is_var {
+                    if is_var {
+                        // What the name turns out to be is only known with everything in its place.
+                        if !argument(&mut inner) {
+                            return None;
+                        }
+                    } else {
+                        inner.any_ident()?;
                         while inner.integer(0).is_some() {}
                     }
-                    if !inner.at_end() && !inner.comma() {
+                    if !inner.at_end() && !(inner.comma() && fallback(inner)) {
                         return None;
                     }
                     found = true;
@@ -216,6 +251,11 @@ pub(crate) fn declare(
     }
     let lower = name.to_ascii_lowercase();
     let name = canonical(&lower);
+    let options = Options {
+        prefixed: lower.starts_with("-webkit-"),
+        ..value.options
+    };
+    let value = shorten(value, options);
     if name == "all" {
         let Some(w) = wide else { return false };
         let ids = Id::ALL
@@ -795,7 +835,11 @@ fn split_commas(s: &str) -> Vec<&str> {
 
 /// If one says from which edge it goes, the other one has to say it too.
 fn both_axes(x: &str, y: &str) -> String {
-    let away = |s: &str| ["left ", "right ", "top ", "bottom "].iter().any(|e| s.starts_with(e));
+    let away = |s: &str| {
+        ["left ", "right ", "top ", "bottom "]
+            .iter()
+            .any(|e| s.starts_with(e))
+    };
     let length = |s: &str| !s.starts_with(|c: char| "lrtb".contains(c)) && s != "center";
     let edge = |name: &str, s: &str, other: &str| {
         if away(other) && (length(s) || s.starts_with("calc(")) {

@@ -569,7 +569,9 @@ impl Parser<'_> {
                 (x, y)
             }
             [Part::X(x), Part::Length(l), Part::Y(y), Part::Length(m)]
-            | [Part::Y(y), Part::Length(m), Part::X(x), Part::Length(l)] => (from(x, l), from(y, m)),
+            | [Part::Y(y), Part::Length(m), Part::X(x), Part::Length(l)] => {
+                (from(x, l), from(y, m))
+            }
             [Part::X(x), Part::Length(l), Part::Y(y)] if three => (from(x, l), at(y)),
             [Part::X(x), Part::Length(l), Part::Center] if three => (from(x, l), half),
             [Part::X(x), Part::Y(y), Part::Length(m)] if three => (at(x), from(y, m)),

@@ -509,6 +509,8 @@ pub struct Layout {
     pub aspect_ratio: AspectRatio,
     /// `visible` next to something else is already `auto`.
     pub overflow_x: Overflow,
+    /// How far from which box `overflow: clip` cuts.
+    pub overflow_clip_margin: OverflowClipMargin,
     pub overflow_y: Overflow,
     pub overflow_anchor: OverflowAnchor,
     pub overscroll_x: Overscroll,
@@ -1331,6 +1333,22 @@ pub enum Filter {
     Sepia(f32),
     DropShadow(Shadow),
     Url(Url),
+}
+
+/// `area` can only be one of the three first boxes.
+#[derive(Clone, PartialEq, Debug)]
+pub struct OverflowClipMargin {
+    pub area: BackgroundBox,
+    pub away: Length,
+}
+
+impl Default for OverflowClipMargin {
+    fn default() -> Self {
+        Self {
+            area: BackgroundBox::PaddingBox,
+            away: Length::ZERO,
+        }
+    }
 }
 
 /// `clip: rect(…)`: how far each side is from the top left corner of the box, and `auto` is where it was.
