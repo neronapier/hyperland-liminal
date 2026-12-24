@@ -12,6 +12,7 @@ mod apps;
 mod backup;
 mod bluetooth;
 mod calendar;
+mod check;
 mod displays;
 mod encryption;
 mod fingerprint;
@@ -70,6 +71,7 @@ pub const TABLES: &[&[cli::Command]] = &[
     kernel::COMMANDS,
     secure_boot::COMMANDS,
     report::COMMANDS,
+    check::COMMANDS,
 ];
 
 /// The few changes that no service of the system offers. polkit asks for permission for each one,

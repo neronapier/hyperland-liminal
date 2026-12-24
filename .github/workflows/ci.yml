@@ -107,7 +107,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - run: shellcheck -S warning install.sh packages/build.sh os/build.sh os/airootfs/root/customize_airootfs.sh
+      - run: shellcheck -S warning install.sh packages/{build,clave,ensayo-firma}.sh os/build.sh os/airootfs/root/customize_airootfs.sh
         working-directory: .
   bibliotecas:
     runs-on: ubuntu-latest

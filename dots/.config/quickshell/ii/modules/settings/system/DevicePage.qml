@@ -128,6 +128,13 @@ SettingPage {
         section: "report"
         title: Translation.tr("Ask for help")
         SettingRow {
+            icon: "fact_check"
+            title: Translation.tr("Check this computer")
+            subtitle: Translation.tr("Looks at whether everything works, one part at a time, and tells you what to do")
+            clickable: true
+            onClicked: Quickshell.execDetached(["liminal", "settings", "check"])
+        }
+        SettingRow {
             icon: "bug_report"
             title: Translation.tr("Error report")
             subtitle: Translation.tr("Failed services, programs that crashed and recent warnings. You see it before saving it, and it is not sent anywhere")

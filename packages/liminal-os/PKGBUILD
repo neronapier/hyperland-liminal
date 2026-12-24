@@ -28,4 +28,6 @@ package() {
     ln -s "/usr/share/hyperland-liminal/dots/.config/quickshell/ii/assets/images/$i" "$pkgdir/usr/share/backgrounds/liminal/$i"
   done
   install -Dm644 "$_repo/LICENSE" -t "$pkgdir/usr/share/licenses/$pkgname/"
+  # Las letras del menú de GRUB salen de las Adwaita
+  install -Dm644 "$_repo/licenses/OFL-adwaita.txt" -t "$pkgdir/usr/share/licenses/$pkgname/"
 }

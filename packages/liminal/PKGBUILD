@@ -66,6 +66,9 @@ options=(!lto) # Cargo ya hace LTO; el de makepkg rompe el C de ring
 build() {
   cd "$_repo/rust"
   CARGO_TARGET_DIR="$srcdir/target" cargo build --release --locked
+  # Los avisos de las bibliotecas que lleva dentro, de las versiones con las que se ha compilado
+  rustc --edition 2024 -o "$srcdir/avisos" "$_repo/packages/avisos.rs"
+  "$srcdir/avisos" liminal > "$srcdir/rust-crates.txt"
 }
 
 check() {
@@ -118,5 +121,5 @@ package() {
   install -d "$pkgdir/usr/share/swcatalog/xml"
   gzip -nc "$_repo/packages/liminal/liminal-browser.appstream.xml" > "$pkgdir/usr/share/swcatalog/xml/liminal.xml.gz"
   install -Dm644 "$_repo/packages/liminal-browser/liminal-browser.svg" -t "$pkgdir/usr/share/swcatalog/icons/liminal/128x128/"
-  install -Dm644 "$_repo/LICENSE" "$_repo"/licenses/* -t "$pkgdir/usr/share/licenses/$pkgname/"
+  install -Dm644 "$_repo/LICENSE" "$_repo"/licenses/* "$srcdir/rust-crates.txt" -t "$pkgdir/usr/share/licenses/$pkgname/"
 }

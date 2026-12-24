@@ -6,12 +6,16 @@ const datos = {
   url: /^https:\/\/\S+\.iso$/.test(iso.url) ? iso.url : '',
   tamano: iso.bytes > 0 ? `${(iso.bytes / 1e9).toLocaleString('es', { maximumFractionDigits: 1 })} GB` : '',
   sha256: /^[0-9a-f]{64}$/i.test(iso.sha256) ? iso.sha256.toLowerCase() : '',
+  // En grupos de cuatro, como la escribe gpg.
+  clave: /^[0-9A-F]{40}$/i.test(iso.clave) ? iso.clave.toUpperCase().match(/.{4}/g).join(' ') : '',
 };
 const estadoIso = Object.values(datos).every(Boolean) ? 'lista' : 'pendiente';
 document.querySelectorAll('[data-descarga]').forEach((e) => { e.hidden = e.dataset.descarga !== estadoIso; });
 if (estadoIso === 'lista') {
   document.querySelectorAll('[data-iso]').forEach((e) => {
     if (e.dataset.iso === 'url') e.href = datos.url;
+    else if (e.dataset.iso === 'firma') e.href = `${datos.url}.sig`;
+    else if (e.dataset.iso === 'publica') e.href = new URL('liminal.gpg', datos.url).href;
     else e.textContent = datos[e.dataset.iso];
   });
 }
