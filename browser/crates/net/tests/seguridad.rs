@@ -1,0 +1,109 @@
+//! What a hostile page, or its process once taken over, tries to get out of the network.
+mod common;
+use common::{Asked, Authority, Server, ok, reply};
+use lb_net::{
+    Blocked, Cancel, Client, Config, Credentials, Destination, Error, Fetcher, Mode, Origin,
+    Redirect, Request, Response, Result, Url,
+};
+use std::{io::Write, sync::Arc};
+
+fn u(s: &str) -> Url {
+    s.parse().unwrap()
+}
+fn fetcher(names: &[(&str, &Server)]) -> Arc<Fetcher> {
+    configured(names, Config::default())
+}
+fn configured(names: &[(&str, &Server)], c: Config) -> Arc<Fetcher> {
+    Fetcher::new(Config {
+        roots: Some(c.roots.unwrap_or_else(rustls::RootCertStore::empty)),
+        names: names
+            .iter()
+            .map(|(n, s)| ((*n).to_string(), s.address))
+            .collect(),
+        ..c
+    })
+    .unwrap()
+}
+fn run(f: &Arc<Fetcher>, r: Request) -> Result<Response> {
+    f.fetch(r, &Cancel::default())
+}
+fn page(url: &str) -> Arc<Client> {
+    Arc::new(Client::new(u(url)))
+}
+fn asks(c: &Arc<Client>, url: &str, mode: Mode) -> Request {
+    Request {
+        mode,
+        credentials: Credentials::Include,
+        ..Request::resource(u(url), Destination::Empty, c.clone())
+    }
+}
+fn echo() -> Server {
+    Server::start(|a: &Asked| ok("Content-Type: text/plain", &a.target))
+}
+
+#[test]
+fn a_method_cannot_carry_another_request() {
+    let s = echo();
+    let f = fetcher(&[("web.example", &s)]);
+    let c = page("http://web.example/");
+    for m in [
+        "GET /robo HTTP/1.1\r\nHost: web.example\r\n\r\nGET",
+        "GET /robo",
+        "",
+        "CONNECT",
+        "trace",
+    ] {
+        for mode in [Mode::SameOrigin, Mode::NoCors, Mode::Cors, Mode::Navigate] {
+            let r = Request {
+                method: m.into(),
+                ..asks(&c, "http://web.example/", mode)
+            };
+            assert!(run(&f, r).is_err(), "{m:?} {mode:?}");
+        }
+    }
+    assert!(s.asked().is_empty(), "{:?}", s.asked());
+}
+
+#[test]
+fn without_permission_only_what_a_form_could_send() {
+    let s = echo();
+    let f = fetcher(&[("banco.example", &s)]);
+    let c = page("http://web.example/");
+    let base = || asks(&c, "http://banco.example/", Mode::NoCors);
+    let put = Request {
+        method: "PUT".into(),
+        ..base()
+    };
+    assert_eq!(run(&f, put).unwrap_err(), Error::Blocked(Blocked::Cors));
+    for (n, v) in [
+        ("X-Token", "1"),
+        ("Content-Type", "application/json"),
+        ("Authorization", "x"),
+    ] {
+        let mut r = Request {
+            method: "POST".into(),
+            body: b"{}".to_vec(),
+            ..base()
+        };
+        r.headers.set(n, v);
+        assert_eq!(
+            run(&f, r).unwrap_err(),
+            Error::Blocked(Blocked::Cors),
+            "{n}"
+        );
+    }
+    let delete = Request {
+        method: "DELETE".into(),
+        ..asks(&c, "http://banco.example/", Mode::Navigate)
+    };
+    assert!(run(&f, delete).is_err());
+    assert!(s.asked().is_empty(), "{:?}", s.asked());
+    let mut form = Request {
+        method: "POST".into(),
+        body: b"a=1".to_vec(),
+        ..base()
+    };
+    form.headers
+        .set("Content-Type", "application/x-www-form-urlencoded");
+    assert!(run(&f, form).is_ok());
+}

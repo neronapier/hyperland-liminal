@@ -515,6 +515,15 @@ impl Fetcher {
                         });
                     }
                     Redirect::Follow => {}
+        // What asks may be a process that someone has taken over: what its API would not let through is stopped here too.
+        if !crate::types::is_token(&r.method) || cors::is_forbidden_method(&r.method) {
+            return Err(Error::Protocol);
+        }
+        if matches!(r.mode, Mode::NoCors | Mode::Navigate)
+            && (!cors::is_simple_method(&r.method) || !cors::unsafe_names(&r.headers).is_empty())
+        {
+            return Err(Error::Blocked(Blocked::Cors));
+        }
                 }
                 hops += 1;
                 if hops > MAX_REDIRECTS {
