@@ -157,6 +157,7 @@ El instalador y las herramientas propias están en Rust. El proyecto entero no: 
 | Lua | `~/.config/hypr` | Es el formato de configuración de Hyprland |
 | Bash | `install.sh` | Arranque mínimo: instala el paquete que contiene `liminal`, así que no puede depender de él |
 | Bash | `packages/*/PKGBUILD` y `packages/build.sh` | `makepkg` exige ese formato. Solo se usan para preparar los paquetes |
+| Bash | `packages/clave.sh` y `packages/ensayo-firma.sh` | Encadenan órdenes de `gpg` y `pacman`: así puede leerlos enteros quien vaya a confiarles la clave. Solo los usa quien publica |
 | Bash | `os/build.sh`, `os/profiledef.sh` y `customize_airootfs.sh` | Son los de `mkarchiso`. Solo se usan para preparar la imagen ISO |
 | Órdenes que escribe el usuario | `UserOrder.qml`, un solo sitio | Los programas de `apps` en la configuración, lo que sigue a `$` en el buscador y lo que propone la IA y se aprueba se escriben en el lenguaje de la shell. Todo lo demás son listas de argumentos u órdenes de `liminal`, y `rust/tests/interface.rs` lo comprueba |
 | fish y zsh | `~/.config/fish` y `~/.config/zshrc.d` | Configuración de esas shells |
@@ -195,7 +196,7 @@ Las que `liminal` usa directamente, según `rust/Cargo.toml`:
 | `sha1`, `sha2`, `md-5` | Sumas de archivos y nombres de las miniaturas |
 | `regex`, `libc` | Expresiones regulares y llamadas al sistema |
 
-Quedan enlazadas en el programa, no se instalan aparte. La lista completa, con sus licencias, está en [`licenses/rust-crates.txt`](../licenses/rust-crates.txt). Para compilar, consulta [Compilar desde el código](instalacion.md#compilar-desde-el-código).
+Quedan enlazadas en el programa, no se instalan aparte. La lista completa, con sus licencias, está en `/usr/share/licenses/liminal/rust-crates.txt`, que se genera al compilar el paquete. Para compilar, consulta [Compilar desde el código](instalacion.md#compilar-desde-el-código).
 
 ## Programas externos
 

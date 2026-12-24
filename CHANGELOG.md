@@ -192,6 +192,8 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - El primer clic en una ventana o un panel recién abiertos ya no se pierde.
 - El menú de inicio de Waffle se abre siempre con Super, aunque se pulse mientras se está cerrando.
 - Al recorrer una lista desplegable con el teclado se ve la opción en la que se está.
+- La imagen llevará, además de su suma, una firma que dice quién la hizo. La guía explica cómo comprobarla.
+- Al instalar solo Umbra sobre Arch no se descarga lo que es de Liminal OS ni los controladores de NVIDIA.
 
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 

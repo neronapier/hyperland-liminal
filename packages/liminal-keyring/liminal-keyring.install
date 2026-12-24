@@ -1,6 +1,9 @@
 post_install() {
   # En la imagen de instalación aún no hay claves: el instalador las crea después.
-  [ ! -d /etc/pacman.d/gnupg/private-keys-v1.d ] || pacman-key --populate liminal
+  [ -d /etc/pacman.d/gnupg/private-keys-v1.d ] || return 0
+  pacman-key --populate liminal
+  # Si la clave llegó a caducar en este equipo, pacman-key no vuelve a calcular la confianza y la renovada seguiría sin valer.
+  gpg --homedir /etc/pacman.d/gnupg --no-permission-warning --quiet --check-trustdb 2>/dev/null || true
 }
 
 post_upgrade() {
