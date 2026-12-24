@@ -123,6 +123,20 @@ pub fn can_break_between(before: &str, after: &str) -> bool {
     linebreaks(&all).any(|(at, _)| at == tail.len() && at < all.len())
 }
 
+/// If it goes together with the first letter of a text (`::first-letter`): before it, or after it.
+pub fn joins_first_letter(c: char, after: bool) -> bool {
+    use unicode_properties::{GeneralCategory as G, UnicodeGeneralCategory};
+    match c.general_category() {
+        G::OpenPunctuation | G::DashPunctuation => !after,
+        G::ClosePunctuation
+        | G::InitialPunctuation
+        | G::FinalPunctuation
+        | G::ConnectorPunctuation
+        | G::OtherPunctuation => true,
+        _ => false,
+    }
+}
+
 /// Words, with where they start: for double click and `text-transform: capitalize`.
 pub fn words(text: &str) -> impl Iterator<Item = (usize, &str)> {
     text.unicode_word_indices()

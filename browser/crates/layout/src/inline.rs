@@ -125,6 +125,8 @@ pub struct Builder {
     needs_bidi: bool,
     /// It is a password.
     pub masked: bool,
+    /// What there is in the node before the text that is given.
+    pub before: usize,
 }
 
 fn is_rtl_char(c: char) -> bool {
@@ -151,6 +153,7 @@ impl Builder {
             plaintext: style.layout.unicode_bidi == UnicodeBidi::Plaintext,
             needs_bidi: rtl,
             masked: false,
+            before: 0,
         }
     }
 
@@ -287,7 +290,9 @@ impl Builder {
             t.white_space,
             WhiteSpaceCollapse::Collapse | WhiteSpaceCollapse::PreserveBreaks
         );
+        let before = self.before;
         let mark = |map: &mut Vec<(u32, u32)>, here: usize, there: usize| {
+            let there = there + before;
             let far = |m: &(u32, u32)| m.1 as i64 - m.0 as i64;
             let new = (here as u32, there as u32);
             if map.last().is_none_or(|m| far(m) != far(&new)) {

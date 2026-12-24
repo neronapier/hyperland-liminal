@@ -191,6 +191,8 @@ pub struct TreeBuilder<'a> {
     resources: &'a dyn Resources,
     tree: Tree,
     open: Vec<Open>,
+    /// The `::first-letter` that nobody has taken yet: whose it is, its style, and how many were open.
+    letter: Option<(NodeId, Arc<ComputedStyle>, usize)>,
     /// Some spaces after an anonymous table: they count if there is text after them.
     spaces: bool,
 }
@@ -214,6 +216,7 @@ impl<'a> TreeBuilder<'a> {
                 text_order: HashMap::new(),
             },
             open: vec![],
+            letter: None,
             spaces: false,
         };
         b.push_box(None, None, initial.clone(), Kind::Block, None);
@@ -504,6 +507,7 @@ impl<'a> TreeBuilder<'a> {
         while self.open.len() > depth {
             self.close_top();
         }
+        self.letter.take_if(|l| l.2 > depth);
     }
 
     fn text(&mut self, node: NodeId, text: &str) {
@@ -525,10 +529,50 @@ impl<'a> TreeBuilder<'a> {
             _ => {}
         }
         self.make_room(None);
-        let i = self.container();
         let n = self.tree.text_order.len() as u32;
         self.tree.text_order.insert(node, n);
-        self.lines(i).text(Some(node), text, &style);
+        self.write(Some(node), text, &style);
+    }
+
+    /// Text in the current lines, with its first letter apart if somebody wants it.
+    fn write(&mut self, node: Option<NodeId>, text: &str, style: &Arc<ComputedStyle>) {
+        let mut from = 0;
+        if let Some((owner, letter, depth)) = self.letter.clone()
+            && self.is_first_line(depth)
+            && let Some(range) = first_letter(text)
+        {
+            self.letter = None;
+            let i = self.container();
+            self.lines(i).text(node, &text[..range.start], style);
+            let open = self.open.len();
+            self.open_box(owner, Some(Pseudo::FirstLetter), letter, None);
+            let style = self.style_now();
+            let i = self.container();
+            let l = self.lines(i);
+            l.before = range.start;
+            l.text(node, &text[range.clone()], &style);
+            l.before = 0;
+            self.close_to(open);
+            from = range.end;
+        }
+        let i = self.container();
+        let l = self.lines(i);
+        l.before = from;
+        l.text(node, &text[from..], style);
+        l.before = 0;
+    }
+
+    /// If what is written now is in the first line of what was open at that depth: not in a float or in something
+    /// that is a single thing in the line.
+    fn is_first_line(&self, depth: usize) -> bool {
+        self.open.len() >= depth
+            && self.open[depth..].iter().all(|o| {
+                let b = self.tree.get(o.target);
+                o.kind != OpenKind::Container
+                    || (b.kind == Kind::Block
+                        && b.is_in_flow()
+                        && !b.style.layout.display.is_inline())
+            })
     }
 
     /// If there is something inside to go through, where it has been opened: the anonymous boxes made for it stay for
@@ -667,6 +711,10 @@ impl<'a> TreeBuilder<'a> {
             return;
         }
         self.attach(id);
+        if kind == Kind::Inline || replaced.is_some() {
+            // It is the first thing of the line, and it is not a letter.
+            self.letter.take_if(|l| l.2 <= self.open.len());
+        }
         if let Some(r) = replaced {
             if matches!(r, Replaced::Field | Replaced::TextArea | Replaced::Select) {
                 self.field(node, id, r, &style);
@@ -683,6 +731,12 @@ impl<'a> TreeBuilder<'a> {
         });
         if display.is_list_item() && pseudo.is_none() {
             self.marker(node, id, &style);
+        }
+        if pseudo.is_none()
+            && matches!(kind, Kind::Block | Kind::Cell | Kind::Caption)
+            && let Some(s) = self.styles.pseudo(node, Pseudo::FirstLetter)
+        {
+            self.letter = Some((node, s.clone(), self.open.len()));
         }
     }
 
@@ -827,8 +881,12 @@ impl<'a> TreeBuilder<'a> {
                 Piece::Text(t) => {
                     self.make_room(None);
                     let style = self.style_now();
-                    let i = self.container();
-                    self.lines(i).text(None, t, &style);
+                    if pseudo == Pseudo::Marker {
+                        let i = self.container();
+                        self.lines(i).text(None, t, &style);
+                    } else {
+                        self.write(None, t, &style);
+                    }
                 }
                 Piece::Image(image) => {
                     let style = Arc::new(self.style_now().anonymous(Display::Inline));
@@ -846,6 +904,27 @@ impl<'a> TreeBuilder<'a> {
             }
         }
     }
+}
+
+/// The first letter with the punctuation around it, that goes with it. `None` if it does not start with one.
+fn first_letter(text: &str) -> Option<std::ops::Range<usize>> {
+    use lb_text::unicode_segmentation::UnicodeSegmentation;
+    let start = text.len()
+        - text
+            .trim_start_matches([' ', '\t', '\n', '\r', '\u{c}'])
+            .len();
+    let mut end = None;
+    for (i, g) in text[start..].grapheme_indices(true).take(64) {
+        let c = g.chars().next()?;
+        let joins = lb_text::joins_first_letter(c, end.is_some());
+        if c.is_whitespace() || (end.is_some() && !joins) {
+            break;
+        }
+        if !joins || end.is_some() {
+            end = Some(start + i + g.len());
+        }
+    }
+    end.map(|e| start..e)
 }
 
 /// `None` for normal elements.
