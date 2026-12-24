@@ -100,6 +100,11 @@ fn view_box(d: &Document, n: NodeId) -> Option<Rect> {
     (v.len() == 4 && v[2] > 0.0 && v[3] > 0.0).then(|| Rect::new(v[0], v[1], v[2], v[3]))
 }
 
+/// A `viewBox` without size: nothing is drawn.
+fn disabled(v: &[f32]) -> bool {
+    v.len() == 4 && v[2] >= 0.0 && v[3] >= 0.0 && (v[2] == 0.0 || v[3] == 0.0)
+}
+
 /// With units, as in an attribute. The percentages, of `base`; `None` if there is no base.
 fn length(s: &str, em: f32, base: Option<f32>) -> Option<f32> {
     let mut r = Reader::new(s);
@@ -241,13 +246,18 @@ impl<'a> Reader<'a> {
 
 /// As in the `d` of a `<path>`. If there is an error, up to it.
 pub(crate) fn path_data(d: &str) -> Path {
-    let mut p = Path::default();
-    let mut r = Reader::new(d);
-    let _ = read_path(&mut r, &mut p);
-    p
+    path_with_joints(d).0
 }
 
-fn read_path(r: &mut Reader, p: &mut Path) -> Option<()> {
+/// And which segments end in the middle of an arc, where there are no markers.
+fn path_with_joints(d: &str) -> (Path, Vec<usize>) {
+    let (mut p, mut joints) = (Path::default(), vec![]);
+    let mut r = Reader::new(d);
+    let _ = read_path(&mut r, &mut p, &mut joints);
+    (p, joints)
+}
+
+fn read_path(r: &mut Reader, p: &mut Path, joints: &mut Vec<usize>) -> Option<()> {
     let (mut now, mut start) = (Point::default(), Point::default());
     let mut command = 0u8;
     // The last control point, to go on smoothly.
@@ -329,7 +339,9 @@ fn read_path(r: &mut Reader, p: &mut Path) -> Option<()> {
                 let (rx, ry, turn) = (r.number()?, r.number()?, r.number()?);
                 let (large, sweep) = (r.flag()?, r.flag()?);
                 let to = point(r)?;
+                let first = p.segments.len();
                 arc(p, now, to, (rx, ry), turn, large, sweep);
+                joints.extend(first..p.segments.len().saturating_sub(1));
                 now = to;
             }
             b'Z' => {
@@ -455,12 +467,14 @@ struct Context {
     /// Inside of a `<use>`: what is inherited comes from it, and not from where the original is.
     used: bool,
     nested: u8,
+    /// Fill and stroke of the `<use>` or of the shape with the marker, with the color of the text there.
+    given: Option<Rc<(style::Svg, Rgba)>>,
 }
 
 enum Step {
     Node(NodeId, Context),
     /// As it is, although it is of those that are not drawn by themselves (`<symbol>`, the `<svg>` of a `<use>`).
-    Viewport(NodeId, Context, Option<(f32, f32)>),
+    Viewport(NodeId, Context, (Option<f32>, Option<f32>)),
     Children(NodeId, Context),
     Pop(u8),
     /// The mask goes after what it cuts.
@@ -487,22 +501,7 @@ fn draw(
     size: Size,
 ) -> DisplayList {
     // The references are to the whole document, not only to this drawing.
-    let mut ids = HashMap::new();
-    for n in d.subtree(d.root()) {
-        if let Some(id) = attribute(d, n, "id") {
-            ids.entry(id).or_insert(n);
-        }
-    }
-    let mut w = Drawer {
-        d,
-        styles,
-        fonts,
-        resources,
-        ids,
-        out: vec![],
-        steps: vec![],
-        left: MOST_NODES,
-    };
+    let mut w = Drawer::new(d, styles, fonts, resources);
     let style = styles.get(root).cloned().unwrap_or_default();
     let area = Rect::new(0.0, 0.0, size.width, size.height);
     let (t, view) = match view_box(d, root) {
@@ -519,13 +518,76 @@ fn draw(
         view,
         used: false,
         nested: 0,
+        given: None,
     };
+    if attribute(d, root, "viewBox").is_some_and(|v| disabled(&numbers(v))) {
+        return DisplayList::default();
+    }
     w.steps.push(Step::Children(root, context));
     w.run();
     DisplayList { items: w.out }
 }
 
+/// The `<clipPath>` with that name, for a box of the page.
+pub(crate) fn clip_of_box(e: &crate::flow::Flow, name: &str, area: Rect) -> Option<(Path, bool)> {
+    let w = Drawer::new(e.document, e.styles, e.fonts, e.resources);
+    let k = *w.ids.get(name)?;
+    let bounds = Rect::new(0.0, 0.0, area.width, area.height);
+    w.clip(k, &|| bounds, &Context::of_box(area))
+}
+
+/// What the `<mask>` with that name leaves seen of a box of the page, as something to draw.
+pub(crate) fn mask_of_box(e: &crate::flow::Flow, name: &str, area: Rect) -> Option<Vec<Item>> {
+    let mut w = Drawer::new(e.document, e.styles, e.fonts, e.resources);
+    let k = *w.ids.get(name)?;
+    if w.name(k) != "mask" {
+        return None;
+    }
+    let bounds = Rect::new(0.0, 0.0, area.width, area.height);
+    w.mask(k, &Context::of_box(area), bounds);
+    w.run();
+    Some(w.out)
+}
+
+impl Context {
+    fn of_box(area: Rect) -> Self {
+        Self {
+            t: Transform::translate(area.x, area.y),
+            svg: Rc::default(),
+            color: Rgba::BLACK,
+            view: (area.width, area.height),
+            used: false,
+            nested: 1,
+            given: None,
+        }
+    }
+}
+
 impl<'a> Drawer<'a> {
+    fn new(
+        d: &'a Document,
+        styles: &'a Styles,
+        fonts: &'a Fonts,
+        resources: &'a dyn Resources,
+    ) -> Self {
+        let mut ids = HashMap::new();
+        for n in d.subtree(d.root()) {
+            if let Some(id) = attribute(d, n, "id") {
+                ids.entry(id).or_insert(n);
+            }
+        }
+        Self {
+            d,
+            styles,
+            fonts,
+            resources,
+            ids,
+            out: vec![],
+            steps: vec![],
+            left: MOST_NODES,
+        }
+    }
+
     fn run(&mut self) {
         while let Some(s) = self.steps.pop() {
             if self.left == 0 {
@@ -559,7 +621,8 @@ impl<'a> Drawer<'a> {
     }
 
     fn number(&self, n: NodeId, name: &str, base: f32) -> Option<f32> {
-        length(attribute(self.d, n, name)?, 16.0, Some(base))
+        let em = self.styles.get(n).map_or(16.0, |s| s.font.size);
+        length(attribute(self.d, n, name)?, em, Some(base))
     }
 
     fn link(&self, n: NodeId) -> Option<NodeId> {
@@ -619,7 +682,10 @@ impl<'a> Drawer<'a> {
     }
 
     fn own_transform(&self, n: NodeId, s: &ComputedStyle, c: &Context) -> Transform {
-        if s.is_transformed() {
+        let list = attribute(self.d, n, "transform").filter(|_| !s.is_transformed());
+        let o = &s.effects.transform_origin;
+        let plain = o.0.is_zero() && o.1.is_zero();
+        if s.is_transformed() || (list.is_some() && !plain) {
             // Its origin is that of the drawing unless it says something else.
             let area = Rect::new(0.0, 0.0, c.view.0, c.view.1);
             let area = if s.effects.transform_box == style::TransformBox::ViewBox {
@@ -627,9 +693,16 @@ impl<'a> Drawer<'a> {
             } else {
                 self.shape(n, s, c).map_or(area, |p| p.bounds())
             };
-            return crate::place::matrix(s, area);
+            let Some(list) = list else {
+                return crate::place::matrix(s, area);
+            };
+            let x = area.x + o.0.resolve(area.width);
+            let y = area.y + o.1.resolve(area.height);
+            return Transform::translate(x, y)
+                .over(&transform_list(list))
+                .over(&Transform::translate(-x, -y));
         }
-        attribute(self.d, n, "transform").map_or(Transform::default(), transform_list)
+        list.map_or(Transform::default(), transform_list)
     }
 
     fn node(&mut self, n: NodeId, c: Context) {
@@ -663,7 +736,7 @@ impl<'a> Drawer<'a> {
         c.t = c.t.over(&self.own_transform(n, &s, &c));
         self.group(n, &s, &c);
         match name {
-            "svg" => self.steps.push(Step::Viewport(n, c, None)),
+            "svg" => self.steps.push(Step::Viewport(n, c, (None, None))),
             "g" | "a" => self.steps.push(Step::Children(n, c)),
             "switch" => {
                 let first = self.d.children(n).find(|k| {
@@ -685,14 +758,10 @@ impl<'a> Drawer<'a> {
                 c.t = c.t.over(&Transform::translate(x, y));
                 c.used = true;
                 c.nested += 1;
+                c.given = Some(Rc::new(((*c.svg).clone(), c.color)));
                 if matches!(self.name(k), "symbol" | "svg") {
                     let of = |name, base| self.number(n, name, base);
-                    let size = match (of("width", c.view.0), of("height", c.view.1)) {
-                        (None, None) => None,
-                        (w, h) => Some((w.unwrap_or(c.view.0), h.unwrap_or(c.view.1))),
-                    };
-                    let size =
-                        size.or_else(|| (self.name(k) == "symbol").then_some((c.view.0, c.view.1)));
+                    let size = (of("width", c.view.0), of("height", c.view.1));
                     self.steps.push(Step::Viewport(k, c, size));
                 } else {
                     self.steps.push(Step::Node(k, c));
@@ -711,7 +780,7 @@ impl<'a> Drawer<'a> {
     }
 
     /// A `<svg>` or `<symbol>` with coordinates of its own.
-    fn viewport(&mut self, n: NodeId, c: Context, size: Option<(f32, f32)>) {
+    fn viewport(&mut self, n: NodeId, c: Context, size: (Option<f32>, Option<f32>)) {
         let Some((s, mut c)) = self.enter(n, &c) else {
             return;
         };
@@ -721,13 +790,13 @@ impl<'a> Drawer<'a> {
         } else {
             (s.shape.x.resolve(c.view.0), s.shape.y.resolve(c.view.1))
         };
-        let (w, h) = size.unwrap_or_else(|| {
-            (
-                self.number(n, "width", c.view.0).unwrap_or(c.view.0),
-                self.number(n, "height", c.view.1).unwrap_or(c.view.1),
-            )
-        });
-        if w <= 0.0 || h <= 0.0 {
+        let of = |given: Option<f32>, name, base| {
+            given.or_else(|| self.number(n, name, base)).unwrap_or(base)
+        };
+        let w = of(size.0, "width", c.view.0);
+        let h = of(size.1, "height", c.view.1);
+        let nothing = attribute(self.d, n, "viewBox").is_some_and(|v| disabled(&numbers(v)));
+        if w <= 0.0 || h <= 0.0 || nothing {
             return;
         }
         let area = Rect::new(x, y, w, h);
@@ -770,7 +839,7 @@ impl<'a> Drawer<'a> {
         let mut pops = 0;
         if let style::ClipPath::Url(u) = &e.clip_path
             && let Some(k) = self.at_url(u)
-            && let Some((path, even_odd)) = self.clip(k, n, c)
+            && let Some((path, even_odd)) = self.clip(k, &|| self.bounds(n, c), c)
         {
             self.out.push(Item::PushClipPath {
                 path: Arc::new(path),
@@ -837,6 +906,7 @@ impl<'a> Drawer<'a> {
             corners: Corners::default(),
             border: [0.0; 4],
             padding: [0.0; 4],
+            whole: None,
         };
         let (p, rule) = crate::background::clip_shape(s, &e)?;
         Some((p.transformed(&c.t), rule))
@@ -942,14 +1012,14 @@ impl<'a> Drawer<'a> {
     }
 
     /// The union of the shapes of a `<clipPath>`, in the coordinates of the image.
-    fn clip(&self, k: NodeId, n: NodeId, c: &Context) -> Option<(Path, bool)> {
+    fn clip(&self, k: NodeId, bounds: &dyn Fn() -> Rect, c: &Context) -> Option<(Path, bool)> {
         if self.name(k) != "clipPath" {
             return None;
         }
         let mut t = c.t;
         let mut view = c.view;
         if attribute(self.d, k, "clipPathUnits") == Some("objectBoundingBox") {
-            t = t.over(&unit(self.bounds(n, c)));
+            t = t.over(&unit(bounds()));
             view = (1.0, 1.0);
         }
         if let Some(own) = attribute(self.d, k, "transform") {
@@ -1137,7 +1207,8 @@ impl<'a> Drawer<'a> {
                     );
                 }
                 PaintStep::Stroke => {
-                    if let Some(line) = stroked(p, &v, s, c) {
+                    let whole = n.and_then(|n| self.number(n, "pathLength", 1.0));
+                    if let Some(line) = stroked(p, &v, s, c, whole) {
                         self.fill(&line, &v.stroke, v.stroke_opacity, false, bounds, c, s);
                     }
                 }
@@ -1149,7 +1220,11 @@ impl<'a> Drawer<'a> {
                         matches!(self.name(n), "path" | "line" | "polyline" | "polygon")
                     });
                     if has && takes && c.nested < MOST_NESTED {
-                        self.markers(p, &v, c);
+                        let d = n.filter(|n| self.name(*n) == "path").and_then(|n| {
+                            s.shape.d.as_deref().or_else(|| attribute(self.d, n, "d"))
+                        });
+                        let joints = d.map_or(vec![], |d| path_with_joints(d).1);
+                        self.markers(p, &joints, &v, c);
                     }
                 }
             }
@@ -1171,6 +1246,20 @@ impl<'a> Drawer<'a> {
             let mut k = col(k.resolve(c.color));
             k.a *= opacity;
             Paint::Solid(k)
+        };
+        let given = c.given.clone();
+        let (paint, color): (_, &dyn Fn(&lb_css::Color) -> Paint) = match (paint, &given) {
+            (style::Paint::ContextFill, Some(g)) => (&g.0.fill, &|k| {
+                let mut k = col(k.resolve(g.1));
+                k.a *= opacity * g.0.fill_opacity;
+                Paint::Solid(k)
+            }),
+            (style::Paint::ContextStroke, Some(g)) => (&g.0.stroke, &|k| {
+                let mut k = col(k.resolve(g.1));
+                k.a *= opacity * g.0.stroke_opacity;
+                Paint::Solid(k)
+            }),
+            (p, _) => (p, &color),
         };
         let solid = match paint {
             style::Paint::None => return,
@@ -1351,12 +1440,46 @@ impl<'a> Drawer<'a> {
             if r <= 0.0 {
                 return Some((Paint::Solid(last), Transform::default()));
             }
+            let center = Point {
+                x: of("cx", w, 0.5),
+                y: of("cy", h, 0.5),
+            };
+            let one = |name: &str, base: f32| {
+                self.inherited(n, name)
+                    .and_then(|v| length(v, 16.0, Some(base)))
+            };
+            let r0 = one("fr", w.hypot(h) / std::f32::consts::SQRT_2)
+                .unwrap_or(0.0)
+                .max(0.0);
+            let mut focus = Point {
+                x: one("fx", w).unwrap_or(center.x),
+                y: one("fy", h).unwrap_or(center.y),
+            };
+            // It has to be inside of the other one.
+            let (dx, dy) = (focus.x - center.x, focus.y - center.y);
+            let (far, most) = (dx.hypot(dy), (r - r0).max(0.0) * 0.999);
+            if far > most {
+                focus = Point {
+                    x: center.x + dx / far * most,
+                    y: center.y + dy / far * most,
+                };
+            }
+            // Twice as far, with the same shape.
+            let from = (r0 > 0.0 || focus != center).then_some((focus, r0));
+            let center = if from.is_some() {
+                Point {
+                    x: focus.x + (center.x - focus.x) * k,
+                    y: focus.y + (center.y - focus.y) * k,
+                }
+            } else {
+                center
+            };
+            let r = r0 + (r - r0) * k;
+            let k = 1.0;
             Paint::Radial {
-                center: Point {
-                    x: of("cx", w, 0.5),
-                    y: of("cy", h, 0.5),
-                },
+                center,
                 radius: (r * k, r * k),
+                from,
                 stops,
                 repeat,
             }
@@ -1439,11 +1562,23 @@ impl<'a> Drawer<'a> {
             pops += 1;
         }
         self.steps.push(Step::Pop(pops));
+        let Some((_, inside)) = self.enter(n, c) else {
+            return;
+        };
+        // It inherits from where it is, and not from what it fills.
+        let inside = Context {
+            svg: self
+                .styles
+                .get(content)
+                .map_or(inside.svg.clone(), |s| Rc::new((*s.svg).clone())),
+            used: false,
+            ..inside
+        };
         let view = view_box(self.d, content);
         let boxed = self.inherited(n, "patternContentUnits") == Some("objectBoundingBox");
         for y in (y0..y1).rev() {
             for x in (x0..x1).rev() {
-                let mut c = c.clone();
+                let mut c = inside.clone();
                 c.nested += 1;
                 let at = tile.moved(x as f32 * tile.width, y as f32 * tile.height);
                 c.t = c.t.over(&own).over(&Transform::translate(at.x, at.y));
@@ -1461,16 +1596,21 @@ impl<'a> Drawer<'a> {
         }
     }
 
-    fn markers(&mut self, p: &Path, v: &style::Svg, c: &Context) {
+    fn markers(&mut self, p: &Path, joints: &[usize], v: &style::Svg, c: &Context) {
         // The points of the path, with the directions in which it arrives and leaves.
         let mut points: Vec<(Point, Option<f32>, Option<f32>)> = vec![];
         let angle = |a: Point, b: Point| (a != b).then(|| (b.y - a.y).atan2(b.x - a.x));
         let (mut now, mut start) = (Point::default(), Point::default());
-        for s in &p.segments {
+        // Where the figure starts in the list, and the ends of a closed one with the direction of the other.
+        let mut first = 0;
+        for (i, s) in p.segments.iter().enumerate() {
+            let inside = joints.binary_search(&i).is_ok();
+            let after = i > 0 && joints.binary_search(&(i - 1)).is_ok();
             let (to, leaves, arrives) = match *s {
                 Segment::Move(to) => {
                     start = to;
                     now = to;
+                    first = points.len();
                     points.push((to, None, None));
                     continue;
                 }
@@ -1483,10 +1623,25 @@ impl<'a> Drawer<'a> {
                 ),
                 Segment::Close => (start, angle(now, start), angle(now, start)),
             };
-            if let Some(l) = points.last_mut() {
+            if !after && let Some(l) = points.last_mut() {
                 l.2 = leaves;
             }
-            points.push((to, arrives, None));
+            if !inside {
+                points.push((to, arrives, None));
+            }
+            if matches!(s, Segment::Close) {
+                let last = points.len() - 1;
+                let leaves = points.get(first).and_then(|p| p.2);
+                // If it was already there, closing adds no direction.
+                let arrives =
+                    arrives.or_else(|| points.get(last.wrapping_sub(1)).and_then(|p| p.1));
+                points[last].1 = arrives;
+                points[last].2 = leaves;
+                if let Some(p) = points.get_mut(first) {
+                    p.1 = arrives;
+                }
+                first = last;
+            }
             now = to;
         }
         let n = points.len();
@@ -1538,6 +1693,7 @@ impl<'a> Drawer<'a> {
             };
             inside.nested += 1;
             inside.used = false;
+            inside.given = Some(Rc::new((v.clone(), c.color)));
             inside.t = t.over(&inner);
             if s.layout.overflow_x != style::Overflow::Visible {
                 self.out.push(Item::PushClipPath {
@@ -1635,6 +1791,7 @@ impl<'a> Drawer<'a> {
                     let Some(s) = self.d.parent(n).and_then(|p| self.styles.get(p)).cloned() else {
                         continue;
                     };
+                    let t = cased(t, s.text.transform.case);
                     let keep = s.text.white_space == style::WhiteSpaceCollapse::Preserve;
                     let mut text = String::new();
                     for ch in t.chars() {
@@ -1850,6 +2007,27 @@ impl<'a> Drawer<'a> {
     }
 }
 
+fn cased(t: &str, case: style::TextCase) -> String {
+    match case {
+        style::TextCase::None => t.to_owned(),
+        style::TextCase::Uppercase => t.to_uppercase(),
+        style::TextCase::Lowercase => t.to_lowercase(),
+        style::TextCase::Capitalize => {
+            let mut before = ' ';
+            let mut out = String::with_capacity(t.len());
+            for c in t.chars() {
+                if before.is_alphanumeric() || before == '\'' {
+                    out.push(c);
+                } else {
+                    out.extend(c.to_uppercase());
+                }
+                before = c;
+            }
+            out
+        }
+    }
+}
+
 #[rustfmt::skip]
 const SAME: [f32; 20] = [
     1.0, 0.0, 0.0, 0.0, 0.0,
@@ -1876,7 +2054,13 @@ fn unit(r: Rect) -> Transform {
     Transform([r.width, 0.0, 0.0, r.height, r.x, r.y])
 }
 
-fn stroked(p: &Path, v: &style::Svg, s: &ComputedStyle, c: &Context) -> Option<Path> {
+fn stroked(
+    p: &Path,
+    v: &style::Svg,
+    s: &ComputedStyle,
+    c: &Context,
+    whole: Option<f32>,
+) -> Option<Path> {
     if v.stroke == style::Paint::None {
         return None;
     }
@@ -1900,6 +2084,14 @@ fn stroked(p: &Path, v: &style::Svg, s: &ComputedStyle, c: &Context) -> Option<P
     } else {
         vec![]
     };
+    // The dashes, in the length that the author says it has.
+    let real = whole
+        .filter(|w| *w > 0.0 && !dashes.is_empty())
+        .map_or(1.0, |w| {
+            let one = p.length(k.max(0.01)) / w;
+            if one > 0.0 { one } else { 1.0 }
+        });
+    let dashes: Vec<f32> = dashes.into_iter().map(|d| d * real).collect();
     let stroke = Stroke {
         width,
         cap: match v.line_cap {
@@ -1914,7 +2106,7 @@ fn stroked(p: &Path, v: &style::Svg, s: &ComputedStyle, c: &Context) -> Option<P
         },
         miter_limit: v.miter_limit,
         dashes,
-        dash_offset: of(&v.dash_offset),
+        dash_offset: of(&v.dash_offset) * real,
     };
     Some(p.stroke(&stroke, k.max(0.01)))
 }

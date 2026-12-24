@@ -35,6 +35,7 @@ mod svg;
 mod table;
 mod task;
 mod tree;
+pub use font::RealMetrics;
 pub use svg::svg_picture;
 
 use paint::{Decoration, Painter};
@@ -171,6 +172,9 @@ pub struct Layout {
     pub(crate) viewport: Size,
     pub(crate) pictures: HashMap<BoxId, Picture>,
     urls: HashMap<Url, Picture>,
+    /// `clip-path` and `mask` that are an element of the page, from the corner of their box.
+    pub(crate) cuts: HashMap<BoxId, (Arc<lb_gfx::Path>, bool)>,
+    pub(crate) masks: HashMap<(BoxId, usize), Vec<lb_gfx::Item>>,
     pub(crate) fields: HashMap<BoxId, forms::Field>,
     /// The lines that each box puts to its text: its own and those of the boxes around it.
     pub(crate) decorations: HashMap<BoxId, Vec<Arc<Decoration>>>,
@@ -182,7 +186,7 @@ pub struct Layout {
 
 impl Layout {
     pub fn new(input: &Input) -> Self {
-        let tree = TreeBuilder::build(input.document, input.styles);
+        let tree = TreeBuilder::build(input.document, input.styles, input.resources);
         let mut out = Self {
             viewport: input.viewport,
             ..Self::default()
@@ -236,7 +240,12 @@ impl Layout {
                     self.fields.insert(id, f);
                 }
             }
+            if let Some(f) = forms::option(e, id) {
+                self.fields.insert(id, f);
+            }
+            self.references(e, id);
             let images = b.style.background.images.iter();
+            let images = images.chain(&b.style.effects.mask.images);
             for i in images.chain([&b.style.border.image.source]) {
                 if let lb_css::style::Image::Url(u) = i
                     && !self.urls.contains_key(u)
@@ -280,6 +289,37 @@ impl Layout {
             });
             body.copied().filter(has)
         });
+    }
+
+    fn references(&mut self, e: &flow::Flow, id: BoxId) {
+        let effects = &e.style(id).effects;
+        let name = |u: &Url| u.text.trim().strip_prefix('#').map(str::to_owned);
+        let cut = match &effects.clip_path {
+            lb_css::style::ClipPath::Url(u) => name(u),
+            _ => None,
+        };
+        let masks = &effects.mask.images;
+        let has_mask = masks
+            .iter()
+            .any(|i| matches!(i, lb_css::style::Image::Url(_)));
+        if cut.is_none() && !has_mask {
+            return;
+        }
+        let Some(n) = self.scene.of_box.get(&id).and_then(|l| l.first()) else {
+            return;
+        };
+        let r = self.scene.items[*n as usize].rect;
+        if let Some((p, rule)) = cut.and_then(|c| svg::clip_of_box(e, &c, r.moved(-r.x, -r.y))) {
+            self.cuts.insert(id, (Arc::new(p), rule));
+        }
+        for (n, i) in masks.iter().enumerate().take(background::MOST_MASKS) {
+            if let lb_css::style::Image::Url(u) = i
+                && let Some(items) =
+                    name(u).and_then(|m| svg::mask_of_box(e, &m, r.moved(-r.x, -r.y)))
+            {
+                self.masks.insert((id, n), items);
+            }
+        }
     }
 
     pub(crate) fn find(&self, i: &lb_css::style::Image) -> Option<Picture> {

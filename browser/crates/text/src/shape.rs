@@ -1,6 +1,6 @@
 //! From text to placed letters.
 use crate::{Face, Selection, lock};
-use harfrust::{Buffer, BufferFlags, Direction, Feature, Language, Script, Tag};
+use harfrust::{Buffer, Direction, Feature, Language, Script, Tag};
 use std::{collections::HashMap, ops::Range, sync::Arc};
 use unicode_properties::UnicodeEmoji;
 use unicode_script::UnicodeScript;
@@ -330,7 +330,7 @@ impl Selection {
         for (part, low) in parts {
             let size = if low { q.size * 0.8 } else { q.size };
             let mut b = Buffer::new();
-            b.set_flags(BufferFlags::REMOVE_DEFAULT_IGNORABLES);
+            // The ones that are not seen stay without width: removing them would give their place to the next letter.
             for (i, c) in text[part.clone()].char_indices() {
                 let at = (part.start + i) as u32;
                 match c {

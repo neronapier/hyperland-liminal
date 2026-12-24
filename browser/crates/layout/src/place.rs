@@ -4,11 +4,11 @@ use crate::{
     Scroll, Size,
     flow::{BOTTOM, Edges, Flow, LEFT, RIGHT, TOP, scrolls},
     fragment::{Body, FragId, Fragment},
-    tree::{BoxId, Kind, Tree},
+    tree::{BoxId, Kind, LayoutBox, Tree},
 };
 use lb_css::{
     ComputedStyle, Length,
-    style::{Float, Overflow, Position, TransformOp},
+    style::{Backface, Overflow, Position, TransformOp, TransformStyle},
 };
 use lb_gfx::{Corners, Point, Rect, Transform};
 use std::collections::HashMap;
@@ -90,6 +90,10 @@ pub struct Scene {
     pub scrollers: HashMap<BoxId, Scroller>,
     /// The first one of each box, and how many more there are.
     pub of_box: HashMap<BoxId, Vec<u32>>,
+    /// The whole matrix of what shares its depth with what is inside (`preserve-3d`), by box.
+    deep: HashMap<BoxId, Matrix>,
+    /// The layers with their back to who looks, and with `backface-visibility: hidden`.
+    pub turned: std::collections::HashSet<u32>,
     pub page: Size,
 }
 
@@ -119,20 +123,47 @@ pub fn shrunk(r: Rect, by: &Edges) -> Rect {
     r
 }
 
+pub type Matrix = [[f32; 4]; 4];
+
+fn multiply(a: &Matrix, b: &Matrix) -> Matrix {
+    let mut o = [[0.0f32; 4]; 4];
+    for (i, row) in o.iter_mut().enumerate() {
+        for (j, v) in row.iter_mut().enumerate() {
+            *v = (0..4).map(|k| a[i][k] * b[k][j]).sum();
+        }
+    }
+    o
+}
+
 /// The matrix of a box that goes at `r`, already around its origin.
 pub fn matrix(s: &ComputedStyle, r: Rect) -> Transform {
+    flat(&matrix3d(s, r))
+}
+
+/// What is in the plane of the screen: enough without real perspective.
+fn flat(m: &Matrix) -> Transform {
+    let w = if m[3][3] != 0.0 { m[3][3] } else { 1.0 };
+    Transform([
+        m[0][0] / w,
+        m[1][0] / w,
+        m[0][1] / w,
+        m[1][1] / w,
+        m[0][3] / w,
+        m[1][3] / w,
+    ])
+}
+
+/// Whether it is its back that is seen.
+fn from_behind(m: &Matrix) -> bool {
+    // The third component of what is perpendicular to it, in the inverse.
+    m[0][0] * m[1][1] - m[0][1] * m[1][0] < 0.0
+}
+
+fn matrix3d(s: &ComputedStyle, r: Rect) -> Matrix {
     let e = &s.effects;
     let mut m = [[0.0f32; 4]; 4];
     (0..4).for_each(|i| m[i][i] = 1.0);
-    let mul = |a: &[[f32; 4]; 4], b: &[[f32; 4]; 4]| {
-        let mut o = [[0.0f32; 4]; 4];
-        for (i, row) in o.iter_mut().enumerate() {
-            for (j, v) in row.iter_mut().enumerate() {
-                *v = (0..4).map(|k| a[i][k] * b[k][j]).sum();
-            }
-        }
-        o
-    };
+    let mul = multiply;
     let id = m;
     let translate = |x: f32, y: f32, z: f32| {
         let mut t = id;
@@ -216,50 +247,18 @@ pub fn matrix(s: &ComputedStyle, r: Rect) -> Transform {
         r.x + e.transform_origin.0.resolve(r.width),
         r.y + e.transform_origin.1.resolve(r.height),
     );
-    // What is in the plane of the screen: enough without real perspective.
-    let w = if m[3][3] != 0.0 { m[3][3] } else { 1.0 };
-    let flat = Transform([
-        m[0][0] / w,
-        m[1][0] / w,
-        m[0][1] / w,
-        m[1][1] / w,
-        m[0][3] / w,
-        m[1][3] / w,
-    ]);
-    Transform::translate(ox, oy)
-        .over(&flat)
-        .over(&Transform::translate(-ox, -oy))
+    let oz = e.transform_origin.2.resolve(0.0);
+    mul(&mul(&translate(ox, oy, oz), &m), &translate(-ox, -oy, -oz))
 }
 
-fn clips(tree: &Tree, id: BoxId, view: Option<BoxId>) -> bool {
+fn clips(tree: &Tree, id: BoxId) -> bool {
     let b = tree.get(id);
     let l = &b.style.layout;
-    Some(id) != view
-        && !matches!(b.kind, Kind::Inline | Kind::RowGroup | Kind::Row)
+    !matches!(b.kind, Kind::Inline | Kind::RowGroup | Kind::Row)
         && (scrolls(b)
             || l.overflow_x == Overflow::Clip
             || l.overflow_y == Overflow::Clip
             || l.contain.paint)
-}
-
-/// The box whose `overflow` is that of the window: the one of `<html>`, or that of `<body>`.
-fn viewport_box(e: &Flow) -> Option<BoxId> {
-    let html = *e.tree.get(BoxId::ROOT).children.first()?;
-    let visible = |b: BoxId| {
-        let l = &e.style(b).layout;
-        l.overflow_x == Overflow::Visible && l.overflow_y == Overflow::Visible
-    };
-    if !visible(html) {
-        return Some(html);
-    }
-    let body = e.tree.get(html).children.iter().find(|b| {
-        e.tree
-            .get(**b)
-            .node
-            .and_then(|n| e.document.element(n))
-            .is_some_and(|e| e.name == "body")
-    });
-    body.copied()
 }
 
 /// How far shadows, outlines and letters go outside of a box.
@@ -321,7 +320,6 @@ impl Scene {
             }],
             ..Self::default()
         };
-        let view = viewport_box(e);
         // What there is to scroll in each open box.
         let mut over: Vec<Rect> = vec![];
         let mut steps = vec![Step::Enter(root, Point::default(), 0)];
@@ -332,7 +330,7 @@ impl Scene {
                         continue;
                     };
                     let n = s.items.len() as u32;
-                    let children = s.enter(e, f, at, parent, view);
+                    let children = s.enter(e, f, at, parent);
                     over.push(s.items[n as usize].rect);
                     steps.push(Step::Leave(n));
                     let o = s.items[n as usize].rect;
@@ -351,14 +349,7 @@ impl Scene {
         s
     }
 
-    fn enter(
-        &mut self,
-        e: &Flow,
-        f: Fragment,
-        at: Point,
-        parent: u32,
-        view: Option<BoxId>,
-    ) -> Vec<(FragId, Point)> {
+    fn enter(&mut self, e: &Flow, f: Fragment, at: Point, parent: u32) -> Vec<(FragId, Point)> {
         let n = self.items.len() as u32;
         let b = e.get(f.id);
         let s = &*b.style;
@@ -373,9 +364,15 @@ impl Scene {
             .parent
             .is_some_and(|p| matches!(e.get(p).kind, Kind::Flex | Kind::Grid));
         let boxed = !matches!(f.body, Body::Inline { .. });
+        // A block is painted with the positioned inline that it cuts.
+        let around = (matches!(f.body, Body::Box) && !s.layout.display.is_inline())
+            .then(|| crate::block::cut_inlines(e, f.id).find(|b| e.style(*b).is_positioned()))
+            .flatten();
         let layer = own
             && n > 0
-            && (s.is_positioned()
+            && (around.is_some()
+                || s.is_positioned()
+                || s.effects.backface == Backface::Hidden
                 || (s.is_stacking_context(in_flex) && (boxed || s.effects.opacity < 1.0)));
         if own && s.layout.position == Position::Fixed && b.fixed_in == BoxId::ROOT {
             (space, clip) = (0, 0);
@@ -383,7 +380,7 @@ impl Scene {
         if own && s.layout.position == Position::Sticky {
             let mut up = b.parent;
             while let Some(p) = up
-                && !(scrolls(e.get(p)) && Some(p) != view)
+                && !scrolls(e.get(p))
             {
                 up = e.get(p).parent;
             }
@@ -396,16 +393,50 @@ impl Scene {
             });
             space = self.spaces.len() as u32 - 1;
         }
-        let outside = (space, clip);
-        if own && boxed && s.is_transformed() {
-            self.spaces.push(Space {
-                parent: space,
-                kind: Moves::Transform(matrix(s, rect)),
-            });
-            space = self.spaces.len() as u32 - 1;
+        let moved = own && boxed && s.is_transformed();
+        let around3d = b.parent.and_then(|p| self.deep.get(&p)).copied();
+        if own && boxed && (moved || around3d.is_some()) {
+            let mine = matrix3d(s, rect);
+            let whole = around3d.map_or(mine, |a| multiply(&a, &mine));
+            if s.effects.backface == Backface::Hidden && from_behind(&whole) {
+                self.turned.insert(n);
+            }
+            if s.effects.transform_style == TransformStyle::Preserve3d && !clips(e.tree, f.id) {
+                self.deep.insert(f.id, whole);
+            }
+            if moved {
+                // Flattened at the end, and not each one by itself.
+                let t = around3d
+                    .and_then(|a| Some(flat(&a).invert()?.over(&flat(&whole))))
+                    .unwrap_or_else(|| flat(&mine));
+                self.spaces.push(Space {
+                    parent: space,
+                    kind: Moves::Transform(t),
+                });
+                space = self.spaces.len() as u32 - 1;
+            }
         }
         let (mut inner_space, mut inner_clip) = (space, clip);
-        if matches!(f.body, Body::Box) && clips(e.tree, f.id, view) {
+        // `clip` cuts also the box itself.
+        if matches!(f.body, Body::Box)
+            && b.is_out_of_flow()
+            && let Some(c) = &s.effects.clip.0
+        {
+            let at = |v: &lb_css::style::LengthOrAuto| v.resolve(0.0);
+            let (x, y) = (at(&c.left).unwrap_or(0.0), at(&c.top).unwrap_or(0.0));
+            let right = at(&c.right).unwrap_or(rect.width);
+            let bottom = at(&c.bottom).unwrap_or(rect.height);
+            let (w, h) = ((right - x).max(0.0), (bottom - y).max(0.0));
+            self.clips.push(Clip {
+                parent: clip,
+                space,
+                rect: Rect::new(rect.x + x, rect.y + y, w, h),
+                corners: Corners::default(),
+            });
+            clip = self.clips.len() as u32 - 1;
+            inner_clip = clip;
+        }
+        if matches!(f.body, Body::Box) && clips(e.tree, f.id) {
             let l = &s.layout;
             let mut port = shrunk(rect, &f.border);
             let corners = radii(s, rect).inset(f.border);
@@ -448,7 +479,12 @@ impl Scene {
             }
             self.layers.push(Layer {
                 item: n,
-                z: s.layout.z_index.unwrap_or(0),
+                z: around
+                    .filter(|_| !s.is_positioned())
+                    .map_or(s, |b| e.style(b))
+                    .layout
+                    .z_index
+                    .unwrap_or(0),
                 context: n == 0 || s.is_stacking_context(in_flex),
                 children: vec![],
             });
@@ -457,7 +493,6 @@ impl Scene {
             self.of_box.entry(f.id).or_default().push(n);
         }
         let ink = ink(s, rect, &f.body);
-        let _ = outside;
         self.items.push(Placed {
             id: f.id,
             body: f.body,
@@ -550,10 +585,11 @@ impl Scene {
             let up = e.get(id).parent.map_or(0, |p| of[p.index()]);
             self.layers[up as usize].children.push(n as u32);
         }
-        let keys: Vec<(i32, BoxId, u32)> = self
+        let rank = ranks(e.tree);
+        let keys: Vec<(i32, u32, u32)> = self
             .layers
             .iter()
-            .map(|l| (l.z, self.items[l.item as usize].id, l.item))
+            .map(|l| (l.z, rank[self.items[l.item as usize].id.index()], l.item))
             .collect();
         for l in &mut self.layers {
             l.children.sort_by_key(|c| keys[*c as usize]);
@@ -683,6 +719,37 @@ impl Scene {
     }
 }
 
-pub fn floats(s: &ComputedStyle) -> bool {
-    s.layout.float != Float::None
+/// The order of the document changed by `order`.
+fn ranks(tree: &Tree) -> Vec<u32> {
+    let n = tree.boxes.len();
+    let mut rank: Vec<u32> = (0..n as u32).collect();
+    let order = |id: &BoxId| tree.get(*id).style.flex.order;
+    let changed = |b: &LayoutBox| {
+        matches!(b.kind, Kind::Flex | Kind::Grid) && b.children.iter().any(|k| order(k) != 0)
+    };
+    if !tree.boxes.iter().any(changed) {
+        return rank;
+    }
+    // Where what is inside each one ends.
+    let mut end: Vec<usize> = (1..=n).collect();
+    for i in (0..n).rev() {
+        if let Some(p) = tree.boxes[i].parent {
+            end[p.index()] = end[p.index()].max(end[i]);
+        }
+    }
+    for b in tree.boxes.iter().filter(|b| changed(b)) {
+        let Some(mut next) = b.children.iter().map(|k| rank[k.index()]).min() else {
+            continue;
+        };
+        let mut list = b.children.clone();
+        list.sort_by_key(order);
+        for k in list {
+            let was = rank[k.index()];
+            for r in &mut rank[k.index()..end[k.index()]] {
+                *r = *r - was + next;
+            }
+            next += (end[k.index()] - k.index()) as u32;
+        }
+    }
+    rank
 }

@@ -35,6 +35,7 @@ pub async fn layout_root<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Sp
             floats,
             at: Point::default(),
             root: true,
+            part: None,
         },
     ))
     .await
@@ -49,6 +50,8 @@ pub struct Block {
     /// Its corner in the coordinates of the floats.
     pub at: Point,
     pub root: bool,
+    /// Only these children, as the content of a column: without its edges, and with what is out of flow still waiting.
+    pub part: Option<std::ops::Range<usize>>,
 }
 
 /// The moved position of something with `position: relative`.
@@ -74,6 +77,26 @@ pub fn relative(e: &Flow, id: BoxId, base: f32, base_height: Option<f32>) -> Poi
         _ => 0.0,
     };
     Point { x, y }
+}
+
+/// The same for a block, that also moves with the inlines that it cuts in two.
+fn relative_block(e: &Flow, id: BoxId, base: f32, base_height: Option<f32>) -> Point {
+    let mut all = relative(e, id, base, base_height);
+    for b in cut_inlines(e, id) {
+        let r = relative(e, b, base, base_height);
+        all.x += r.x;
+        all.y += r.y;
+    }
+    all
+}
+
+/// The inlines that a block has around it in its container.
+pub fn cut_inlines<'a>(e: &'a Flow, id: BoxId) -> impl Iterator<Item = BoxId> + 'a {
+    let up = move |b: BoxId| {
+        let p = e.get(b).parent?;
+        (e.get(p).kind == Kind::Inline).then_some(p)
+    };
+    std::iter::successors(up(id), move |b| up(*b))
 }
 
 /// The margin above a box together with those of its first children, and if all of it, also below, is the same margin.
@@ -104,9 +127,17 @@ pub async fn leading<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, base: f32) ->
             && l.aspect_ratio.ratio.is_none();
         if i[TOP] == 0.0 && b.inline.as_ref().is_none_or(|i| !i.has_content) {
             let inner = content_width(e, id, base, f);
+            let mut floats = false;
             for child in &b.children {
-                if !e.get(*child).is_in_flow() {
+                let k = e.get(*child);
+                if !k.is_in_flow() {
+                    floats |= k.is_float() && !k.is_out_of_flow();
                     continue;
+                }
+                // It goes below them, and its margin does not move what is before.
+                if floats && k.style.layout.clear != Clear::None {
+                    through = false;
+                    break;
                 }
                 let (s, t) = c.call(leading(e, c.clone(), *child, inner)).await;
                 strut = strut.and(s);
@@ -147,6 +178,10 @@ fn content_width(e: &Flow, id: BoxId, base: f32, f: Frame) -> f32 {
     }
 }
 
+fn is_float(e: &Flow, f: FragId) -> bool {
+    e.get(e.frag(f).id).is_float()
+}
+
 pub fn wants_left(e: &Flow, id: BoxId, container: BoxId) -> bool {
     match e.style(id).layout.float {
         Float::Right => false,
@@ -164,10 +199,15 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
         floats,
         at,
         root,
+        part,
     } = b;
     let it = e.get(id);
     let style = &*it.style;
-    let f = e.frame(id, space.base);
+    let f = if part.is_some() {
+        Frame::default()
+    } else {
+        e.frame(id, space.base)
+    };
     let i = f.inner();
     let inner = (width - across(&i)).max(0.0);
     let auto = e.height_is_auto(id, space);
@@ -182,8 +222,12 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
     if space.height.is_some() && !space.height_is_definite {
         inner_height = None;
     }
-    // In quirks mode, the percentages go through the boxes with automatic height.
-    if inner_height.is_none() && e.tree.quirks && it.is_in_flow() && it.kind == Kind::Block {
+    if id == BoxId::ROOT || part.is_some() {
+        inner_height = space.base_height;
+    }
+    // The percentages go through the boxes that nobody wrote, and in quirks mode through all with automatic height.
+    let through = e.tree.quirks || (it.node.is_none() && it.pseudo.is_none());
+    if inner_height.is_none() && through && it.is_in_flow() && it.kind == Kind::Block {
         inner_height = space.base_height;
     }
     let mut children: Vec<(FragId, Point)> = vec![];
@@ -194,7 +238,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
     let mut first = !root && i[TOP] == 0.0;
     let x = i[LEFT];
     let (left, right) = (at.x + x, at.x + x + inner);
-    if it.inline.is_some() {
+    if it.inline.is_some() && part.as_ref().is_none_or(|p| p.start == 0) {
         let out = c
             .call(lines::layout(
                 e,
@@ -229,7 +273,11 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
         y += out.height;
         first = false;
     }
-    for &child in &it.children {
+    let list = match &part {
+        Some(p) => &it.children[p.clone()],
+        None => &it.children,
+    };
+    for &child in list {
         let k = e.get(child);
         let s = &*k.style;
         let l = &s.layout;
@@ -259,7 +307,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
             }
             let to_left = wants_left(e, child, id);
             let p = floats.borrow_mut().place(size, top, left, right, to_left);
-            let r = relative(e, child, inner, inner_height);
+            let r = relative_block(e, child, inner, inner_height);
             let p = Point {
                 x: p.x - at.x + cf.margin[LEFT] + r.x,
                 y: p.y - at.y + cf.margin[TOP] + r.y,
@@ -268,6 +316,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
             pending.extend(out.pending.into_iter().map(|q| moved(q, p)));
             continue;
         }
+        first &= l.clear == Clear::None || !children.iter().any(|c| is_float(e, c.0));
         let alone = e.is_independent(child);
         let (lead, through) = c.call(leading(e, c.clone(), child, inner)).await;
         let mut top = if first { y } else { y + strut.and(lead).sum() };
@@ -276,50 +325,82 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
             && v - at.y > top
         {
             top = v - at.y;
+            if through && !alone {
+                // What comes after no longer joins its margin with what there was above.
+                (y, strut, first) = (top - lead.sum(), Strut::default(), false);
+            }
         }
         let (out, dx) = if alone {
             // It cannot be under a float: beside it if it fits, and below if not.
-            let mut cspace = cspace;
             let narrow = matches!(l.width, style::Size::Auto) && !k.is_replaced();
-            let mut room = (left, right);
-            let clear = floats.borrow().is_empty() || at.y + top >= floats.borrow().bottom();
-            if !clear {
-                let least = if narrow {
-                    c.call(crate::sizes::outer(e, c.clone(), child, inner))
-                        .await
-                        .min
-                } else {
-                    c.call(e.width(c.clone(), child, cspace, cf)).await + across(&cf.margin)
-                };
+            let clear = |top: f32| {
+                let f = floats.borrow();
+                f.is_empty() || at.y + top >= f.bottom()
+            };
+            let least = if clear(top) {
+                0.0
+            } else if narrow {
+                let all = c
+                    .call(crate::sizes::outer(e, c.clone(), child, inner))
+                    .await;
+                all.min - across(&cf.margin)
+            } else {
+                c.call(e.width(c.clone(), child, cspace, cf)).await
+            };
+            // How tall it is is not known until its width is.
+            let mut tall = 1.0;
+            let mut tries = 0;
+            let (out, room) = loop {
+                let mut room;
                 loop {
+                    room = (left, right);
+                    if clear(top) {
+                        break;
+                    }
                     let fl = floats.borrow();
-                    let (l, r) = fl.free(at.y + top, 1.0, left, right);
-                    room = (
-                        l.max(left + cf.margin[LEFT].max(0.0)),
-                        r.min(right - cf.margin[RIGHT].max(0.0)),
-                    );
-                    if r - l >= least - 0.01 || (l <= left && r >= right) {
-                        room = (l, r);
+                    let (l, r) = fl.free(at.y + top, tall, f32::MIN, f32::MAX);
+                    // Its margins can be under the floats, but not its border.
+                    let start = l.max(left + cf.margin[LEFT]);
+                    let end = r.min(right - cf.margin[RIGHT]);
+                    room = (start - cf.margin[LEFT], end + cf.margin[RIGHT]);
+                    if end - start >= least - 0.01 || (l <= left && r >= right) {
                         break;
                     }
                     match fl.next(at.y + top) {
-                        Some(n) => top = n - at.y,
+                        Some(n) => (top, tall) = (n - at.y, 1.0),
                         None => break,
                     }
                 }
-                cspace.available = room.1 - room.0;
-            }
-            let w = c.call(e.width(c.clone(), child, cspace, cf)).await;
-            let out = c
-                .call(e.layout(
-                    c.clone(),
-                    child,
-                    Space {
-                        width: (k.kind != Kind::Table).then_some(w),
-                        ..cspace
-                    },
-                ))
-                .await;
+                let cspace = Space {
+                    available: room.1 - room.0,
+                    ..cspace
+                };
+                let w = c.call(e.width(c.clone(), child, cspace, cf)).await;
+                let out = c
+                    .call(e.layout(
+                        c.clone(),
+                        child,
+                        Space {
+                            width: (k.kind != Kind::Table).then_some(w),
+                            ..cspace
+                        },
+                    ))
+                    .await;
+                tries += 1;
+                let more = out.size.height > tall && !clear(top) && tries < 20;
+                if more {
+                    let (l, r) =
+                        floats
+                            .borrow()
+                            .free(at.y + top, out.size.height, f32::MIN, f32::MAX);
+                    let x = room.0 + align(e, id, child, room.1 - room.0, out.size.width, cf);
+                    if (l > left && l > x + 0.01) || (r < right && r < x + out.size.width - 0.01) {
+                        tall = out.size.height;
+                        continue;
+                    }
+                }
+                break (out, room);
+            };
             let dx = align(e, id, child, room.1 - room.0, out.size.width, cf);
             (out, x + dx + room.0 - left)
         } else {
@@ -335,10 +416,11 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
                     y: at.y + top,
                 },
                 root: false,
+                part: None,
             };
             (c.call(layout(e, c.clone(), block)).await, dx)
         };
-        let r = relative(e, child, inner, inner_height);
+        let r = relative_block(e, child, inner, inner_height);
         let p = Point {
             x: dx + r.x,
             y: top + r.y,
@@ -375,12 +457,28 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
             // It only counts if the minimum height does not leave it inside.
             y += strut.sum().max(0.0);
         }
-    } else {
+    } else if root || i[BOTTOM] != 0.0 || e.ratio(id).is_none() {
         y += strut.sum();
     }
     let mut content = y.max(i[TOP]);
     if root && !floats.borrow().is_empty() {
         content = content.max(floats.borrow().bottom() - at.y);
+    }
+    if part.is_some() {
+        let size = Size {
+            width,
+            height: content,
+        };
+        let mut all = crate::fragment::Fragment::new(id, crate::fragment::Body::Box, size);
+        all.children = children;
+        return Out {
+            frag: e.add(all),
+            size,
+            first_baseline: baselines.0,
+            last_baseline: baselines.1,
+            end: Strut::default(),
+            pending,
+        };
     }
     if let Some(m) = it.marker {
         let marker = c
@@ -392,7 +490,13 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
         if baselines.0.is_none() {
             content = content.max(i[TOP] + marker.size.height);
         }
-        let mf = e.frame(m, inner);
+        let mut mf = e.frame(m, inner);
+        // The dots go a little further away than the numbers.
+        if matches!(&style.text.list_type, style::ListStyleType::Name(n)
+            if matches!(&**n, "disc" | "circle" | "square"))
+        {
+            mf.margin[RIGHT] += style.font.size * 0.2;
+        }
         let p = Point {
             x: if is_rtl(style) {
                 width + mf.margin[RIGHT]
@@ -402,6 +506,23 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
             y: line - own,
         };
         children.push((marker.frag, p));
+    }
+    // An open list is as tall as the rows it says.
+    if it.tag.as_deref() == Some("select")
+        && let Some(rows) = it.node.and_then(|n| crate::forms::rows(e.document, n))
+    {
+        let is_option = |id: BoxId| e.get(id).tag.as_deref() == Some("option");
+        let row = children.iter().find_map(|c| {
+            let f = e.frag(c.0);
+            let inside = f.children.iter().find(|g| is_option(e.frag(g.0).id));
+            match inside {
+                _ if is_option(f.id) => Some(f.size.height),
+                Some(g) => Some(e.frag(g.0).size.height),
+                None => None,
+            }
+        });
+        let row = row.unwrap_or(style.font.size * 1.2 + 1.0);
+        content = i[TOP] + row * rows as f32;
     }
     let mut height = content + i[BOTTOM];
     if style.layout.contain.size {

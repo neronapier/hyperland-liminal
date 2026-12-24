@@ -34,6 +34,7 @@ pub struct Gradient {
 enum Kind {
     Linear(Point, Point),
     Radial(Point, (f32, f32)),
+    Cone(Point, f32, Point, f32),
     Conic(Point, f32),
 }
 
@@ -99,13 +100,18 @@ impl Shader {
             Paint::Radial {
                 center,
                 radius,
+                from,
                 stops,
                 repeat,
             } => {
                 if !(radius.0 > 0.0 && radius.1 > 0.0) {
                     return stops.last().map(|s| Self::Solid(pack(s.color)));
                 }
-                gradient(Kind::Radial(*center, *radius), stops, *repeat)
+                let kind = match *from {
+                    Some((a, r)) => Kind::Cone(a, r, *center, radius.0),
+                    None => Kind::Radial(*center, *radius),
+                };
+                gradient(kind, stops, *repeat)
             }
             Paint::Conic {
                 center,
@@ -314,6 +320,25 @@ impl Gradient {
                 ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)
             }
             Kind::Radial(c, r) => ((p.x - c.x) / r.0).hypot((p.y - c.y) / r.1),
+            // The largest of the circles between both that goes through the point.
+            Kind::Cone(f, r0, c, r1) => {
+                let (dx, dy, ex, ey) = (p.x - f.x, p.y - f.y, c.x - f.x, c.y - f.y);
+                let dr = r1 - r0;
+                let a = ex * ex + ey * ey - dr * dr;
+                let b = dx * ex + dy * ey + r0 * dr;
+                let k = dx * dx + dy * dy - r0 * r0;
+                if a.abs() < 1e-6 {
+                    return if b.abs() < 1e-6 { 0.0 } else { k / (2.0 * b) };
+                }
+                let root = (b * b - a * k).max(0.0).sqrt();
+                let (x, y) = ((b + root) / a, (b - root) / a);
+                let fits = |t: f32| r0 + t * dr >= 0.0;
+                match (fits(x), fits(y)) {
+                    (true, true) => x.max(y),
+                    (true, false) => x,
+                    _ => y,
+                }
+            }
             Kind::Conic(c, angle) => {
                 let a = (p.x - c.x).atan2(c.y - p.y) - angle;
                 (a / std::f32::consts::TAU).rem_euclid(1.0)
@@ -356,12 +381,14 @@ impl Gradient {
 }
 
 /// Darkened as browsers do for `inset`, `groove` and the like.
+/// How much is left of a color on the side with no light.
+const DARK: f32 = 0.67;
+
 pub fn darker(c: Color) -> Color {
-    // What is almost black gets no darker: there the lit side is made lighter instead.
     Color {
-        r: c.r * 0.55,
-        g: c.g * 0.55,
-        b: c.b * 0.55,
+        r: c.r * DARK,
+        g: c.g * DARK,
+        b: c.b * DARK,
         a: c.a,
     }
 }

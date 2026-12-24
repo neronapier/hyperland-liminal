@@ -7,8 +7,9 @@ use crate::{
         across, down, is_rtl, moved, scrolls,
     },
     fragment::FragId,
+    replaced::Ask,
     task::Calls,
-    tree::BoxId,
+    tree::{BoxId, Kind},
 };
 use lb_css::{
     ComputedStyle, Length,
@@ -39,6 +40,26 @@ struct Item {
     out: Option<Out>,
 }
 
+/// What is needed of an item to lay it out.
+#[derive(Clone, Copy)]
+struct Bound {
+    id: BoxId,
+    frame: Frame,
+    main: f32,
+    stretch: bool,
+}
+
+impl Item {
+    fn bound(&self, e: &Flow, row: bool) -> Bound {
+        Bound {
+            id: self.id,
+            frame: self.frame,
+            main: self.main,
+            stretch: stretched(e, self, row),
+        }
+    }
+}
+
 /// How much goes before the first one, and between each two.
 pub fn distribute(a: Alignment, free: f32, n: usize) -> (f32, f32) {
     let k = n as f32;
@@ -58,8 +79,9 @@ pub fn distribute(a: Alignment, free: f32, n: usize) -> (f32, f32) {
 
 /// `start`, `end`, `left` and `right` do not follow the direction of the container: here they are turned into those
 /// that do.
-fn physical(mut a: Alignment, reversed: bool, rtl: bool) -> Alignment {
+fn physical(mut a: Alignment, row: bool, reversed: bool, rtl: bool) -> Alignment {
     a.at = match a.at {
+        Align::Left | Align::Right if !row => Align::Start,
         Align::Left if rtl => Align::End,
         Align::Right if rtl => Align::Start,
         Align::Left => Align::Start,
@@ -72,6 +94,19 @@ fn physical(mut a: Alignment, reversed: bool, rtl: bool) -> Alignment {
             Align::End | Align::SelfEnd => Align::FlexStart,
             o => o,
         };
+    }
+    a
+}
+
+/// What must not get lost goes from the start if it does not fit.
+fn held(mut a: Alignment, free: f32, reversed: bool) -> Alignment {
+    if free < 0.0 && a.overflow == AlignOverflow::Safe {
+        a.at = if reversed {
+            Align::FlexEnd
+        } else {
+            Align::FlexStart
+        };
+        a.overflow = AlignOverflow::Unsafe;
     }
     a
 }
@@ -160,8 +195,8 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
     };
     let mut from = 0;
     let mut used = 0.0;
-    for n in 0..items.len() {
-        let w = items[n].hypothetical + items[n].margins;
+    for (n, i) in items.iter().enumerate() {
+        let w = i.hypothetical + i.margins;
         let g = if n > from { main_gap } else { 0.0 };
         if n > from && used + g + w > limit + 0.01 {
             lines.push(from..n);
@@ -203,7 +238,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
             &mut items[l.clone()],
             main - main_gap * (l.len() - 1) as f32,
         );
-        let (mut above, mut below, mut thick) = (0.0f32, 0.0f32, 0.0f32);
+        let (mut above, mut below, mut thick) = (0.0f32, f32::MIN, 0.0f32);
         for k in &mut items[l.clone()] {
             let single = (!wrap).then_some(cross_known).flatten();
             let thickness = if row {
@@ -211,7 +246,17 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
             } else {
                 single.or((!wrap).then_some(inner_w))
             };
-            let sp = space_of(e, k, item_space, row, main_definite, thickness);
+            let sp = c
+                .call(space_of(
+                    e,
+                    c.clone(),
+                    k.bound(e, row),
+                    item_space,
+                    row,
+                    main_definite,
+                    thickness,
+                ))
+                .await;
             let out = c.call(e.layout(c.clone(), k.id, sp)).await;
             let m = &k.frame.margin;
             let size = if row {
@@ -248,7 +293,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
     };
     // §9.6: the lines in the container.
     let free = if wrap { cross - sum } else { 0.0 };
-    let content = physical(s.flex.align_content, wrap_reversed, false);
+    let content = physical(s.flex.align_content, true, wrap_reversed, false);
     let stretches = matches!(content.at, Align::Normal | Align::Stretch | Align::Auto);
     if stretches && free > 0.0 && wrap {
         let each = free / crosses.len().max(1) as f32;
@@ -257,19 +302,31 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
     let (mut at_cross, between) = if stretches || !wrap {
         (0.0, 0.0)
     } else {
-        distribute(content, free, lines.len())
+        distribute(held(content, free, wrap_reversed), free, lines.len())
     };
 
     let mut children: Vec<(BoxId, FragId, Point)> = vec![];
     let mut pending: Vec<Pending> = vec![];
     let mut baselines = (None, None);
-    let justify = physical(s.flex.justify_content, reversed, row && rtl);
+    let justify = physical(s.flex.justify_content, row, reversed, row && rtl);
     for (l, (thick, above)) in lines.iter().zip(&crosses) {
         let list = &mut items[l.clone()];
         // Those that stretch are laid out again with their final thickness.
         for k in list.iter_mut() {
-            if stretched(e, k, row) && (wrap || cross_known.is_none()) {
-                let sp = space_of(e, k, item_space, row, main_definite, Some(*thick));
+            let again = stretched(e, k, row) && (wrap || cross_known.is_none());
+            // In a column the lines can end up wider than the container.
+            if again || (!row && wrap && *thick > inner_w) {
+                let sp = c
+                    .call(space_of(
+                        e,
+                        c.clone(),
+                        k.bound(e, row),
+                        item_space,
+                        row,
+                        main_definite,
+                        Some(*thick),
+                    ))
+                    .await;
                 let out = c.call(e.layout(c.clone(), k.id, sp)).await;
                 k.out = Some(out);
             }
@@ -285,7 +342,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
         } else {
             0.0
         };
-        let (mut x, between_items) = distribute(justify, free, list.len());
+        let (mut x, between_items) = distribute(held(justify, free, reversed), free, list.len());
         let mut line_baseline = None;
         for k in list.iter() {
             let Some(out) = &k.out else { continue };
@@ -397,6 +454,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
         let m = place(justify.at, main_flipped);
         let a = physical(
             align_of(ks.flex.align_self, s.flex.align_items),
+            true,
             wrap_reversed,
             false,
         );
@@ -570,26 +628,23 @@ async fn measure<'a>(
                     sp.height = Some(h - down(&frame.margin));
                 }
                 sp.shrink = true;
-                let w = crate::replaced::size(e, id, sp, frame, false).width;
-                let w = if l.width == style::Size::Auto {
-                    w
-                } else {
-                    s.max
-                };
+                let w = crate::replaced::size(e, id, sp, frame, Ask::FreeWidth).width;
                 MinMax { min: w, max: w }
             }
             None => s,
         }
-    } else if fixed.is_none() || needs_min {
+    } else if fixed.is_none()
+        || needs_min
+        || !matches!(min, style::Size::Auto | style::Size::Length(_))
+        || !matches!(max, MaxSize::None | MaxSize::Length(_))
+    {
         let mut sp = space.shrink();
         if cross_stretch {
-            sp.width = Some(clamp_width(
-                e,
-                id,
-                space.base,
-                &frame,
-                space.base - across(&frame.margin),
-            ));
+            let room = space.base - across(&frame.margin);
+            sp.width = Some(
+                c.call(stretch_width(e, c.clone(), id, space, frame, room))
+                    .await,
+            );
         }
         // Its content, as if it said nothing of its height.
         let v = match by_ratio() {
@@ -603,7 +658,13 @@ async fn measure<'a>(
     item.base = match (size, fixed) {
         (_, Some(v)) => v,
         (style::Size::MinContent, _) => content.min,
-        (style::Size::FitContent(_), _) if row => content.fit(space.base - margins),
+        (style::Size::FitContent(v), _) => {
+            let v = v
+                .as_ref()
+                .and_then(border)
+                .or(base_main.map(|m| m - margins));
+            content.fit(v.unwrap_or(f32::INFINITY))
+        }
         _ => content.max,
     };
     let of = |s: &style::Size| match s {
@@ -631,6 +692,12 @@ async fn measure<'a>(
     } else {
         of(min).unwrap_or(0.0)
     };
+    // A table never cuts what is in it.
+    let least = if row && b.kind == Kind::Table {
+        least.max(content.min)
+    } else {
+        least
+    };
     let least = least.max(inner);
     item.limits = (least, most.max(least));
     item.hypothetical = item.base.min(item.limits.1).max(item.limits.0);
@@ -640,36 +707,163 @@ async fn measure<'a>(
 
 /// The height with border and padding of the content alone.
 async fn content_height<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, mut space: Space) -> f32 {
-    let l = &e.style(id).layout;
-    if l.height == style::Size::Auto
-        && matches!(l.min_height, style::Size::Auto)
-        && l.max_height == MaxSize::None
-    {
-        return c.call(e.layout(c.clone(), id, space)).await.size.height;
-    }
-    // With limits or with a height of its own, what is inside has to be asked for.
     if e.get(id).is_replaced() {
-        return c.call(e.layout(c.clone(), id, space)).await.size.height;
+        let f = e.frame(id, space.base);
+        return crate::replaced::size(e, id, space, f, Ask::FreeHeight).height;
     }
-    space.base_height = None;
-    space.height = None;
-    let frame = e.frame(id, space.base);
-    let out = c.call(e.layout(c.clone(), id, space)).await;
-    let f = e.frag(out.frag);
-    let bottom = f
-        .children
-        .iter()
-        .map(|(g, p)| {
-            let k = e.frag(*g);
-            let m = if matches!(k.body, crate::fragment::Body::Box) && e.get(k.id).is_in_flow() {
-                e.frame(k.id, space.base).margin[BOTTOM]
-            } else {
-                0.0
+    (space.base_height, space.height, space.free_height) = (None, None, true);
+    c.call(e.layout(c.clone(), id, space)).await.size.height
+}
+
+/// As wide as this, but within its limits.
+async fn stretch_width<'a>(
+    e: &'a Flow<'a>,
+    c: Calls<'a>,
+    id: BoxId,
+    space: Space,
+    f: Frame,
+    width: f32,
+) -> f32 {
+    let b = e.get(id);
+    if b.is_replaced() || b.kind == Kind::Table || b.style.layout.width != style::Size::Auto {
+        return clamp_width(e, id, space.base, &f, width);
+    }
+    let space = Space {
+        available: width + across(&f.margin),
+        shrink: false,
+        width: None,
+        height: None,
+        ..space
+    };
+    if e.ratio(id).is_some() {
+        return clamp_width(e, id, space.base, &f, width);
+    }
+    c.call(e.width(c.clone(), id, space, f)).await
+}
+
+/// How narrow and how wide the content of a container wants to be.
+pub async fn sizes<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId) -> MinMax {
+    let b = e.get(id);
+    let s = &*b.style;
+    let f = e.frame(id, 0.0);
+    let gap = |g: &Option<Length>| g.as_ref().map_or(0.0, |g| g.resolve(0.0)).max(0.0);
+    let (across_gap, down_gap) = (gap(&s.flex.column_gap), gap(&s.flex.row_gap));
+    let height = e.height(id, Space::new(0.0, None), f, None);
+    let height = height.map(|h| (h - down(&f.inner())).max(0.0));
+    let wrap = s.flex.wrap != FlexWrap::NoWrap;
+    let row = is_row(s);
+    let mut out = MinMax::default();
+    // In a column with several lines: those already closed, and the open one.
+    let (mut closed, mut line, mut used) = (0.0f32, 0.0f32, 0.0f32);
+    let mut n = 0;
+    for &k in &b.children {
+        let kb = e.get(k);
+        if kb.is_out_of_flow() {
+            continue;
+        }
+        let l = &kb.style.layout;
+        let kf = e.frame(k, 0.0);
+        let mut m = c.call(crate::sizes::outer(e, c.clone(), k, 0.0)).await;
+        n += 1;
+        if !row {
+            out = out.union(m);
+            if wrap && let Some(room) = height {
+                let mut sp = Space::new(m.max, height).shrink();
+                sp.available = m.max;
+                let long = match &kb.style.flex.basis {
+                    style::Size::Length(v) => v.resolve(room) + down(&kf.margin),
+                    _ => {
+                        let o = c.call(e.layout(c.clone(), k, sp)).await;
+                        o.size.height + down(&kf.margin)
+                    }
+                };
+                if used > 0.0 && used + down_gap + long > room + 0.01 {
+                    closed += line + across_gap;
+                    (line, used) = (m.max, long);
+                } else {
+                    used += long + if used > 0.0 { down_gap } else { 0.0 };
+                    line = line.max(m.max);
+                }
+            }
+            continue;
+        }
+        let item = item_stretches(e, k, s);
+        // What has a proportion follows the height that it is going to have.
+        if let Some(h) = height.filter(|_| !wrap && item && l.width == style::Size::Auto) {
+            let h = h - down(&kf.margin);
+            if kb.is_replaced() {
+                let mut sp = Space::new(0.0, None);
+                sp.height = Some(h);
+                let w = crate::replaced::size(e, k, sp, kf, Ask::Measuring).width;
+                m = MinMax::both(w + across(&kf.margin));
+            } else if let Some(r) = e.ratio(k) {
+                let w = e.width_from(k, h, r, kf) + across(&kf.margin);
+                m = MinMax::both(w.max(m.min));
+            }
+        }
+        // If it cannot grow it is not wider than where it starts from, and if it cannot shrink, not narrower.
+        let inner = across(&kf.inner());
+        let border = |v: &Length| {
+            let v = v.resolve(0.0);
+            across(&kf.margin)
+                + if l.box_sizing == style::BoxSizing::ContentBox {
+                    v + inner
+                } else {
+                    v.max(inner)
+                }
+        };
+        if let style::Size::Length(v) = &kb.style.flex.basis
+            && !v.has_percent()
+        {
+            let least = m.min;
+            let start = border(v);
+            let hold = |w: f32| {
+                let w = if kb.style.flex.grow == 0.0 {
+                    w.min(start)
+                } else {
+                    w
+                };
+                let w = if kb.style.flex.shrink == 0.0 {
+                    w.max(start)
+                } else {
+                    w
+                };
+                let w = if l.min_width == style::Size::Auto && !scrolls(kb) {
+                    w.max(least)
+                } else {
+                    w
+                };
+                match &l.max_width {
+                    MaxSize::Length(v) if !v.has_percent() => w.min(border(v)),
+                    _ => w,
+                }
             };
-            p.y + k.size.height + m
-        })
-        .fold(frame.border[TOP] + frame.padding[TOP], f32::max);
-    bottom + frame.border[BOTTOM] + frame.padding[BOTTOM]
+            m = MinMax {
+                min: hold(m.min),
+                max: hold(m.max),
+            };
+        }
+        let g = if n > 1 { across_gap } else { 0.0 };
+        out.max += m.max + g;
+        if wrap {
+            out.min = out.min.max(m.min);
+        } else {
+            out.min += m.min + g;
+        }
+    }
+    if !row && wrap && height.is_some() {
+        out = MinMax::both(closed + line);
+    }
+    out
+}
+
+/// If a child is as thick as its line.
+fn item_stretches(e: &Flow, id: BoxId, parent: &ComputedStyle) -> bool {
+    let s = e.style(id);
+    let a = align_of(s.flex.align_self, parent.flex.align_items).at;
+    matches!(a, Align::Normal | Align::Stretch)
+        && s.layout.height == style::Size::Auto
+        && autos(e, id, true).1 == 0
 }
 
 /// A width within `min-width` and `max-width`.
@@ -700,7 +894,8 @@ fn flexible(e: &Flow, items: &mut [Item], room: f32) {
     let grow = sum < room;
     let factor = |k: &Item| {
         let f = &e.style(k.id).flex;
-        if grow { f.grow } else { f.shrink }
+        // They can be infinite.
+        if grow { f.grow } else { f.shrink }.min(1e9)
     };
     let mut frozen: Vec<bool> = items
         .iter()
@@ -768,16 +963,17 @@ fn flexible(e: &Flow, items: &mut [Item], room: f32) {
 }
 
 /// With its final length, and stretched to `thick` if it has to be.
-fn space_of(
-    e: &Flow,
-    k: &Item,
+async fn space_of<'a>(
+    e: &'a Flow<'a>,
+    c: Calls<'a>,
+    k: Bound,
     space: Space,
     row: bool,
     main_definite: bool,
     thick: Option<f32>,
 ) -> Space {
     let mut s = space.shrink();
-    let stretch = stretched(e, k, row);
+    let stretch = k.stretch;
     let m = &k.frame.margin;
     if row {
         s.width = Some(k.main);
@@ -790,12 +986,17 @@ fn space_of(
             s.height = Some(e.height(k.id, limits, k.frame, Some(h)).unwrap_or(h));
         }
     } else {
+        let own = Space {
+            height: None,
+            ..space
+        };
         s.height = Some(k.main);
-        s.height_is_definite = main_definite;
+        s.height_is_definite = main_definite || !e.height_is_auto(k.id, own);
         if stretch && let Some(t) = thick {
-            s.width = Some(clamp_width(e, k.id, space.base, &k.frame, t - across(m)));
+            let width = stretch_width(e, c.clone(), k.id, space, k.frame, t - across(m));
+            s.width = Some(c.call(width).await);
         } else {
-            s.available = space.base;
+            s.available = thick.unwrap_or(space.base);
         }
     }
     s

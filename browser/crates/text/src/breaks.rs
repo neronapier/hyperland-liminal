@@ -46,6 +46,37 @@ fn is_letter(c: char) -> bool {
 
 /// The places where the text can or must be broken, in order. The end of the text is not one of them.
 pub fn breaks(text: &str, rules: BreakRules) -> Vec<Break> {
+    if !text.contains(is_bidi_control) {
+        return breaks_of(text, rules);
+    }
+    // The marks of direction are not there for this: a break goes after what they close and before what they open.
+    let bare: String = text.chars().filter(|c| !is_bidi_control(*c)).collect();
+    let mut out = breaks_of(&bare, rules);
+    let mut all = text.char_indices().peekable();
+    let mut passed = 0;
+    for b in &mut out {
+        let mut at = text.len();
+        while let Some(&(i, c)) = all.peek() {
+            let closes = matches!(c, '\u{202c}' | '\u{2069}');
+            if passed == b.at && !closes {
+                at = i;
+                break;
+            }
+            if !is_bidi_control(c) {
+                passed += c.len_utf8();
+            }
+            all.next();
+        }
+        b.at = at;
+    }
+    out
+}
+
+fn is_bidi_control(c: char) -> bool {
+    matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+fn breaks_of(text: &str, rules: BreakRules) -> Vec<Break> {
     let mut out: Vec<Break> = linebreaks(text)
         .filter(|(at, _)| *at < text.len())
         .map(|(at, o)| Break {
@@ -92,6 +123,20 @@ pub fn can_break_between(before: &str, after: &str) -> bool {
     linebreaks(&all).any(|(at, _)| at == tail.len() && at < all.len())
 }
 
+/// If it goes together with the first letter of a text (`::first-letter`): before it, or after it.
+pub fn joins_first_letter(c: char, after: bool) -> bool {
+    use unicode_properties::{GeneralCategory as G, UnicodeGeneralCategory};
+    match c.general_category() {
+        G::OpenPunctuation | G::DashPunctuation => !after,
+        G::ClosePunctuation
+        | G::InitialPunctuation
+        | G::FinalPunctuation
+        | G::ConnectorPunctuation
+        | G::OtherPunctuation => true,
+        _ => false,
+    }
+}
+
 /// Words, with where they start: for double click and `text-transform: capitalize`.
 pub fn words(text: &str) -> impl Iterator<Item = (usize, &str)> {
     text.unicode_word_indices()
@@ -127,6 +172,11 @@ mod tests {
     fn rules() {
         assert_eq!(at("uno dos-tres", BreakRules::Normal), [4, 8]);
         assert_eq!(at("ab c.", BreakRules::BreakAll), [1, 3]);
+        // Between two isolated texts: after the mark that closes the first one.
+        assert_eq!(
+            at("\u{2066}a \u{2069}\u{2066}b\u{2069}", BreakRules::Normal),
+            [8]
+        );
         assert_eq!(at("ab.", BreakRules::Anywhere), [1, 2]);
         assert_eq!(at("水火 木", BreakRules::Normal), [3, 7]);
         assert_eq!(at("水火 木", BreakRules::KeepAll), [7]);

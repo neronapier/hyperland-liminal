@@ -1,7 +1,7 @@
 //! The order in which things are painted (CSS 2, appendix E), and what each one is. Looking for what is under a point
 //! is the same traversal without drawing.
 use crate::{
-    Layout, Marks, Scroll, Size, TextPosition,
+    Layout, Marks, Scroll, TextPosition,
     background::{self, Edged, col},
     flow::Edges,
     fragment::{Body, TextPiece},
@@ -42,6 +42,8 @@ enum Work {
         pops: usize,
         start: usize,
         plane: bool,
+        /// What has a mask that goes over the group.
+        mask: Option<u32>,
     },
 }
 
@@ -131,9 +133,13 @@ impl<'a> Painter<'a> {
                     pops,
                     start,
                     plane,
+                    mask,
                 } => {
                     self.clip_to(self.base);
                     self.base = base;
+                    if let Some(n) = mask.filter(|_| self.out.len() > start) {
+                        self.mask(n);
+                    }
                     if self.out.len() == start {
                         // Nothing was seen: neither is the group needed.
                         self.out.truncate(start - pops);
@@ -226,13 +232,19 @@ impl<'a> Painter<'a> {
             _ => None,
         };
         let edged = self.edged(it);
-        let clip_path = background::clip_shape(s, &edged);
+        let clip_path = background::clip_shape(s, &edged).or_else(|| {
+            let (p, rule) = self.l.cuts.get(&it.id)?;
+            let to = Transform::translate(edged.rect.x, edged.rect.y);
+            Some((p.transformed(&to), *rule))
+        });
+        let masked = !self.hitting && e.mask.images.iter().any(|i| *i != Image::None);
         let grouped = e.opacity < 1.0
             || !e.filter.is_empty()
+            || masked
             || !e.backdrop_filter.is_empty()
             || e.blend != lb_css::style::BlendMode::Normal
             || e.isolation == lb_css::style::Isolation::Isolate;
-        if e.opacity <= 0.0 && !self.hitting {
+        if (e.opacity <= 0.0 && !self.hitting) || scene.turned.contains(&layer.item) {
             return;
         }
         if transformed.is_some() || clip_path.is_some() || grouped {
@@ -289,12 +301,22 @@ impl<'a> Painter<'a> {
                 pops,
                 start: self.out.len(),
                 plane: transformed.is_some(),
+                mask: masked.then_some(layer.item),
             });
         }
         work.push(Work::Content {
             item: layer.item,
             layer: layer.context.then_some(n),
         });
+    }
+
+    fn mask(&mut self, n: u32) {
+        let it = &self.l.scene.items[n as usize];
+        let s = self.style(it.id);
+        let edged = self.edged(it);
+        let own = |k: usize| self.l.masks.get(&(it.id, k)).cloned();
+        let find = |i: &Image| self.l.find(i);
+        background::masks(&mut self.out, s, &edged, &own, &find);
     }
 
     fn passes(&self, mut c: u32, p: Point) -> bool {
@@ -415,7 +437,37 @@ impl<'a> Painter<'a> {
             corners,
             border: it.border,
             padding: it.padding,
+            whole: self.whole(it, rect),
         }
+    }
+
+    fn whole(&self, it: &Placed, rect: Rect) -> Option<(Rect, Edges, Edges)> {
+        let Body::Inline { first, last } = it.body else {
+            return None;
+        };
+        let s = self.style(it.id);
+        if first && last || s.background.layers().next().is_none() {
+            return None;
+        }
+        let list = self.l.scene.of_box.get(&it.id)?;
+        let items = || list.iter().map(|n| &self.l.scene.items[*n as usize]);
+        let total: f32 = items().map(|i| i.rect.width).sum();
+        let mut before: f32 = items()
+            .take_while(|i| !std::ptr::eq(*i, it))
+            .map(|i| i.rect.width)
+            .sum();
+        if crate::flow::is_rtl(s) {
+            before = total - before - rect.width;
+        }
+        // Each side is in the piece that has it.
+        let widest = |of: fn(&Placed) -> Edges| {
+            items().fold([0.0; 4], |a: Edges, i| {
+                let b = of(i);
+                [0, 1, 2, 3].map(|n| a[n].max(b[n]))
+            })
+        };
+        let area = Rect::new(rect.x - before, rect.y, total, rect.height);
+        Some((area, widest(|i| i.border), widest(|i| i.padding)))
     }
 
     fn hit(&mut self, n: u32, it: &Placed) {
@@ -465,9 +517,7 @@ impl<'a> Painter<'a> {
             return;
         };
         let find = |i: &Image| self.l.find(i);
-        let mut e = self.edged(root);
-        let origin = e;
-        e.corners = Corners::default();
+        let origin = self.edged(root);
         let mut out = vec![];
         for l in s.background.layers().rev() {
             // Cut by the window and not by the box.
@@ -485,6 +535,7 @@ impl<'a> Painter<'a> {
                     area.x - v.x,
                 ],
                 padding: [0.0; 4],
+                whole: None,
             };
             background::image_layer(&mut out, s, &edged, &l, &find, v);
         }
@@ -514,7 +565,12 @@ impl<'a> Painter<'a> {
             && s.text.border_collapse == lb_css::style::BorderCollapse::Separate
             && b.children.is_empty()
             && b.inline.as_ref().is_none_or(|i| !i.has_content);
-        if !hidden {
+        if matches!(
+            b.kind,
+            Kind::Row | Kind::RowGroup | Kind::Column | Kind::ColumnGroup
+        ) {
+            self.behind_cells(&mut out, n, s, &e);
+        } else if !hidden {
             background::shadows(&mut out, s, &e, false);
             if Some(it.id) != l.canvas {
                 self.background(&mut out, n, s, &e);
@@ -533,6 +589,11 @@ impl<'a> Painter<'a> {
             };
             self.replaced(&mut out, it, kind, s, area, &e);
         }
+        if !b.is_replaced()
+            && let Some(f) = l.fields.get(&it.id)
+        {
+            f.draw(&mut out, s, e.rect, &e);
+        }
         if let Some(rules) = l.rules.get(&it.id) {
             for r in rules {
                 let r = r.moved(e.rect.x, e.rect.y);
@@ -547,6 +608,54 @@ impl<'a> Painter<'a> {
         if !out.is_empty() {
             self.set_clip(it.clip);
             self.out.append(&mut out);
+        }
+    }
+
+    /// The background of rows and columns is only seen in their cells, and not in the space between them.
+    fn behind_cells(&self, out: &mut Vec<Item>, n: u32, s: &ComputedStyle, e: &Edged) {
+        if s.background_color().a <= 0.0 && s.background.layers().next().is_none() {
+            return;
+        }
+        let all = &self.l.scene.items;
+        let kind = |i: &Placed| self.l.tree.get(i.id).kind;
+        let is_cell = |i: &&Placed| matches!(i.body, Body::Box) && kind(i) == Kind::Cell;
+        let it = &all[n as usize];
+        let column = matches!(kind(it), Kind::Column | Kind::ColumnGroup);
+        let range = if column {
+            let table = &all[it.parent as usize];
+            n as usize..table.end as usize
+        } else {
+            n as usize..it.end as usize
+        };
+        let gap = &s.text.border_spacing;
+        let joined = s.text.border_collapse == lb_css::style::BorderCollapse::Collapse
+            || (gap.0.is_zero() && gap.1.is_zero());
+        if joined && !column {
+            self.background(out, n, s, e);
+            return;
+        }
+        for c in all[range].iter().filter(is_cell) {
+            // Those of a table inside of a cell are not its own.
+            let row = &all[c.parent as usize];
+            let above = &all[row.parent as usize];
+            let mine = if column {
+                let middle = c.rect.x + 0.5;
+                (row.parent == it.parent || above.parent == it.parent)
+                    && middle >= it.rect.x
+                    && middle < it.rect.right()
+            } else {
+                c.parent == n || row.parent == n
+            };
+            if !mine {
+                continue;
+            }
+            let o = self.offset(c.space);
+            out.push(Item::PushClip {
+                rect: c.rect.moved(o.x, o.y),
+                corners: Corners::default(),
+            });
+            self.background(out, n, s, e);
+            out.push(Item::Pop);
         }
     }
 
@@ -631,7 +740,7 @@ impl<'a> Painter<'a> {
             Replaced::Frame => {}
             _ => {
                 if let Some(f) = self.l.fields.get(&it.id) {
-                    f.draw(out, s, area, e, self.marks);
+                    f.draw(out, s, area, e);
                 }
             }
         }
@@ -1056,9 +1165,4 @@ pub fn inside(p: Point, r: Rect, c: Corners) -> bool {
         }
         ((rx - dx) / rx).powi(2) + ((ry - dy) / ry).powi(2) <= 1.0
     })
-}
-
-/// To know what is needed of an empty size.
-pub fn is_empty(s: Size) -> bool {
-    s.width <= 0.0 || s.height <= 0.0
 }

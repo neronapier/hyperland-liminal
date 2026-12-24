@@ -44,7 +44,6 @@ pub enum Item {
         at: usize,
     },
     Break {
-        id: BoxId,
         clear: Clear,
         at: usize,
     },
@@ -58,6 +57,8 @@ pub struct TextItem {
     pub parent: Option<BoxId>,
     /// Pairs of a byte of the text and one of the node, wherever the distance between them changes.
     pub map: Vec<(u32, u32)>,
+    /// How long what is written is, without what is added to make room for the caret.
+    pub limit: usize,
 }
 
 impl TextItem {
@@ -69,9 +70,9 @@ impl TextItem {
         let d = byte - m.0 as usize;
         // What has been collapsed or changed does not go beyond the next mark.
         let most = self.map.get(i).map_or(usize::MAX, |n| n.1 as usize);
-        (m.1 as usize + d).min(most)
+        (m.1 as usize + d).min(most).min(self.limit)
     }
-    pub fn from_node(&self, byte: usize) -> usize {
+    pub fn byte_of(&self, byte: usize) -> usize {
         let i = self.map.partition_point(|m| m.1 as usize <= byte);
         let Some(m) = i.checked_sub(1).map(|i| self.map[i]) else {
             return self.range.start;
@@ -122,6 +123,10 @@ pub struct Builder {
     rtl: bool,
     plaintext: bool,
     needs_bidi: bool,
+    /// It is a password.
+    pub masked: bool,
+    /// What there is in the node before the text that is given.
+    pub before: usize,
 }
 
 fn is_rtl_char(c: char) -> bool {
@@ -147,6 +152,8 @@ impl Builder {
             rtl,
             plaintext: style.layout.unicode_bidi == UnicodeBidi::Plaintext,
             needs_bidi: rtl,
+            masked: false,
+            before: 0,
         }
     }
 
@@ -169,6 +176,15 @@ impl Builder {
                 .any(|i| matches!(i, Item::Open { edge: true, .. }))
     }
 
+    /// Only spaces, also if they are kept.
+    pub fn is_blank(&self) -> bool {
+        self.items.iter().all(|i| matches!(i, Item::Text(_)))
+            && self
+                .text
+                .bytes()
+                .all(|b| matches!(b, b' ' | b'\n' | b'\t' | b'\r' | 12))
+    }
+
     pub fn finish(self) -> Inline {
         Inline {
             has_content: self.content,
@@ -183,17 +199,7 @@ impl Builder {
 
     pub fn open(&mut self, id: BoxId, style: &ComputedStyle, edge: bool) {
         let l = &style.layout;
-        if edge
-            && (!l.padding.left.is_zero()
-                || !l.padding.right.is_zero()
-                || !style.border.width.left.is_zero()
-                || !style.border.width.right.is_zero()
-                || [&l.margin.left, &l.margin.right]
-                    .iter()
-                    .any(|m| m.resolve(1.0).is_some_and(|v| v != 0.0)))
-        {
-            self.content = true;
-        }
+        self.content |= edge && has_edges(style);
         let at = self.text.len();
         self.items.push(Item::Open { id, edge, at });
         self.open.push(id);
@@ -224,7 +230,8 @@ impl Builder {
         self.text.push_str(c);
     }
 
-    pub fn close(&mut self, id: BoxId, edge: bool) {
+    pub fn close(&mut self, id: BoxId, style: &ComputedStyle, edge: bool) {
+        self.content |= edge && has_edges(style);
         let k = self.controls.pop().unwrap_or(0);
         if k & 1 != 0 {
             self.text.push('\u{202c}');
@@ -250,11 +257,11 @@ impl Builder {
         self.items.push(Item::Moved { id, float, at });
     }
 
-    pub fn line_break(&mut self, id: BoxId, clear: Clear) {
+    pub fn line_break(&mut self, clear: Clear) {
         self.trim_space();
         let at = self.text.len();
         self.text.push('\n');
-        self.items.push(Item::Break { id, clear, at });
+        self.items.push(Item::Break { clear, at });
         self.space = true;
         self.content = true;
     }
@@ -283,7 +290,9 @@ impl Builder {
             t.white_space,
             WhiteSpaceCollapse::Collapse | WhiteSpaceCollapse::PreserveBreaks
         );
+        let before = self.before;
         let mark = |map: &mut Vec<(u32, u32)>, here: usize, there: usize| {
+            let there = there + before;
             let far = |m: &(u32, u32)| m.1 as i64 - m.0 as i64;
             let new = (here as u32, there as u32);
             if map.last().is_none_or(|m| far(m) != far(&new)) {
@@ -329,6 +338,7 @@ impl Builder {
             }
             mark(&mut map, self.text.len(), i);
             match ch {
+                _ if self.masked => self.text.push('•'),
                 // The end of a line can come as one, as two or as the other one.
                 '\r' if source[i + 1..].starts_with('\n') => continue,
                 '\r' => self.text.push('\n'),
@@ -370,7 +380,34 @@ impl Builder {
             style: style.clone(),
             parent: self.open.last().copied(),
             map,
+            limit: usize::MAX,
         }));
+    }
+
+    /// What is written in a field: there is always a last place for the caret, also when it is empty or after a break.
+    pub fn field(&mut self, node: NodeId, value: &str, style: &Arc<ComputedStyle>) {
+        let masked = self.masked;
+        self.text(Some(node), value, style);
+        self.masked = false;
+        let at = self.text.len();
+        self.text.push('\u{200b}');
+        self.content = true;
+        match self.items.last_mut() {
+            Some(Item::Text(t)) if !value.is_empty() => {
+                t.range.end = self.text.len();
+                t.map.push((at as u32, value.len() as u32));
+                t.limit = value.len();
+            }
+            _ => self.items.push(Item::Text(TextItem {
+                node: Some(node),
+                range: at..self.text.len(),
+                style: style.clone(),
+                parent: None,
+                map: vec![(at as u32, 0)],
+                limit: 0,
+            })),
+        }
+        self.masked = masked;
     }
 }
 
@@ -516,4 +553,15 @@ impl Inline {
             _ => None,
         }
     }
+}
+
+/// It is seen although there is nothing in it.
+fn has_edges(style: &ComputedStyle) -> bool {
+    let (l, w) = (&style.layout, &style.border.width);
+    [&l.padding.left, &l.padding.right, &w.left, &w.right]
+        .iter()
+        .any(|v| !v.is_zero())
+        || [&l.margin.left, &l.margin.right]
+            .iter()
+            .any(|m| m.resolve(1.0).is_some_and(|v| v != 0.0))
 }

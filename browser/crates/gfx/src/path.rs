@@ -243,6 +243,20 @@ impl Path {
         all
     }
 
+    /// How long all of its lines are.
+    pub fn length(&self, scale: f32) -> f32 {
+        let far = |a: Point, b: Point| (b.x - a.x).hypot(b.y - a.y);
+        let one = |(c, closed): (Vec<Point>, bool)| {
+            let end = match (closed, c.first(), c.last()) {
+                (true, Some(a), Some(b)) => far(*a, *b),
+                _ => 0.0,
+            };
+            c.windows(2).map(|w| far(w[0], w[1])).sum::<f32>() + end
+        };
+        let all = self.contours(&Transform::scale(scale, scale));
+        all.into_iter().map(one).sum::<f32>() / scale
+    }
+
     /// The outline of what a pen would draw along it. `scale` is how much it will be enlarged, to choose how fine
     /// the curves are.
     pub fn stroke(&self, stroke: &Stroke, scale: f32) -> Path {

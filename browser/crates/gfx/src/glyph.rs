@@ -422,6 +422,7 @@ impl ColorPainter for Colr<'_> {
                 repeat: extend != Extend::Pad,
             },
             Brush::RadialGradient {
+                c0,
                 r0,
                 c1,
                 r1,
@@ -431,7 +432,8 @@ impl ColorPainter for Colr<'_> {
             } => Paint::Radial {
                 center: q(c1),
                 radius: (r1, r1),
-                stops: self.stops(color_stops, |v| (r0 + (r1 - r0) * v) / r1.max(1e-6)),
+                from: Some((q(c0), r0)),
+                stops: self.stops(color_stops, |v| v),
                 repeat: extend != Extend::Pad,
             },
             Brush::SweepGradient {

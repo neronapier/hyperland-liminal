@@ -18,7 +18,7 @@ use lb_css::{
         TrackBreadth, TrackSize,
     },
 };
-use lb_gfx::Point;
+use lb_gfx::{Point, Rect};
 use std::{collections::HashMap, rc::Rc, sync::Arc};
 
 type Atom = Arc<str>;
@@ -129,7 +129,7 @@ fn explicit(
             }
         })
         .sum();
-    let mut add = |out: &mut Explicit, t: &Written| match t {
+    let add = |out: &mut Explicit, t: &Written| match t {
         Written::Names(n) => {
             for n in n {
                 let at = out.tracks.len() as i32;
@@ -240,6 +240,28 @@ impl Explicit {
         self.line(1, Some(name))
     }
 
+    /// The lines of something out of flow. Where there is none, it goes up to the edge of the container.
+    fn edges(&self, start: &GridLine, end: &GridLine) -> (Option<i32>, Option<i32>) {
+        let of = |l: &GridLine, is_start: bool| match l {
+            GridLine::Line(n, name) => Some(self.line(*n, name.as_ref())),
+            GridLine::Name(n) => Some(self.named(n, is_start)),
+            _ => None,
+        };
+        match (of(start, true), of(end, false)) {
+            (Some(a), Some(b)) if a == b => (Some(a), None),
+            (Some(a), Some(b)) => (Some(a.min(b)), Some(a.max(b))),
+            (Some(a), None) => match end {
+                GridLine::Span(n, None) => (Some(a), Some(a + (*n).min(MOST as u32) as i32)),
+                _ => (Some(a), None),
+            },
+            (None, Some(b)) => match start {
+                GridLine::Span(n, None) => (Some(b - (*n).min(MOST as u32) as i32), Some(b)),
+                _ => (None, Some(b)),
+            },
+            _ => (None, None),
+        }
+    }
+
     fn place(&self, start: &GridLine, end: &GridLine) -> Place {
         let of = |l: &GridLine, is_start: bool| match l {
             GridLine::Line(n, name) => Some(self.line(*n, name.as_ref())),
@@ -338,6 +360,7 @@ struct Plan {
     /// How many there are before the explicit ones.
     before: (i32, i32),
     rows: i32,
+    explicit_columns: Explicit,
     explicit_rows: Explicit,
 }
 
@@ -485,6 +508,7 @@ fn plan(
         items,
         before,
         rows: rows_n,
+        explicit_columns: cols,
         explicit_rows: rows,
     }
 }
@@ -1001,7 +1025,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
         known = e.height(id, space, f, Some(e.height_from(id, width, r, f)));
     }
     let known = known.map(|h| (h - down(&i)).max(0.0));
-    let (gx, gy) = (
+    let (gx, mut gy) = (
         gap(&s.flex.column_gap, inner),
         gap(&s.flex.row_gap, known.unwrap_or(0.0)),
     );
@@ -1077,6 +1101,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
         });
     }
     let stretch = is_stretch(s.flex.align_content.at);
+    let mut again = asks.clone();
     let mut inner_h = known;
     if inner_h.is_none() {
         size(&mut rows, &mut asks, Room::Most, gy, false);
@@ -1098,6 +1123,27 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
         size(&mut rows, &mut asks, Room::Is(h), gy, stretch);
     }
     let inner_h = inner_h.unwrap_or(0.0);
+    // The percentages of a height that depended on them, now that it is known.
+    let percent = |b: &TrackBreadth| matches!(b, TrackBreadth::Length(l) if l.has_percent());
+    let in_rows = (p.explicit_rows.tracks.iter())
+        .chain(&s.grid.auto_rows)
+        .any(|t| match t {
+            TrackSize::Breadth(b) => percent(b),
+            TrackSize::MinMax(a, b) => percent(a) || percent(b),
+            TrackSize::FitContent(l) => l.has_percent(),
+        });
+    if known.is_none() && (in_rows || s.flex.row_gap.as_ref().is_some_and(Length::has_percent)) {
+        gy = gap(&s.flex.row_gap, inner_h);
+        rows = tracks(
+            &p.explicit_rows,
+            &s.grid.auto_rows,
+            p.before.1,
+            p.rows,
+            Some(inner_h),
+            &|t| p.items.iter().any(|i| i.row <= t && i.row + i.rows > t),
+        );
+        size(&mut rows, &mut again, Room::Is(inner_h), gy, stretch);
+    }
     let ys = starts(&rows, s.flex.align_content, inner_h, gy);
 
     let mut children: Vec<(FragId, Point)> = vec![];
@@ -1174,11 +1220,71 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
         let ks = e.style(*k);
         let jx = side(align_of(ks.flex.justify_self, s.flex.justify_items).at, rtl);
         let jy = side(align_of(ks.flex.align_self, s.flex.align_items).at, false);
+        let mut from = Rect::new(i[LEFT], i[TOP], inner, inner_h);
+        if e.get(*k).absolute_in == id {
+            let g = &ks.grid;
+            let edges = |x: &Explicit, a, b, before: i32, count: usize| {
+                let (a, b) = x.edges(a, b);
+                let there = |v: Option<i32>| {
+                    v.map(|v| v + before)
+                        .filter(|v| *v >= 0 && *v <= count as i32)
+                        .map(|v| v as usize)
+                };
+                (there(a), there(b))
+            };
+            let cs = edges(
+                &p.explicit_columns,
+                &g.column_start,
+                &g.column_end,
+                p.before.0,
+                columns.len(),
+            );
+            let rs = edges(
+                &p.explicit_rows,
+                &g.row_start,
+                &g.row_end,
+                p.before.1,
+                rows.len(),
+            );
+            // A line is the end of a track or the start of the next one.
+            let start = |at: &[f32], t: &[Track], n: usize| {
+                if n < t.len() || n == 0 {
+                    at[n]
+                } else {
+                    at[n - 1] + t[n - 1].base
+                }
+            };
+            let end = |at: &[f32], t: &[Track], n: usize| {
+                if n > 0 {
+                    at[n - 1] + t[n - 1].base
+                } else {
+                    at[0]
+                }
+            };
+            let (pl, pr) = (f.padding[LEFT], f.padding[RIGHT]);
+            let (before, after) = if rtl { (pr, pl) } else { (pl, pr) };
+            let x0 = cs.0.map_or(-before, |n| start(&xs, &columns, n));
+            let x1 = cs.1.map_or(inner + after, |n| end(&xs, &columns, n));
+            let y0 = rs.0.map_or(-f.padding[TOP], |n| start(&ys, &rows, n));
+            let y1 =
+                rs.1.map_or(inner_h + f.padding[BOTTOM], |n| end(&ys, &rows, n));
+            let w = (x1 - x0).max(0.0);
+            let x = if rtl { inner - x0 - w } else { x0 };
+            let r = Rect::new(i[LEFT] + x, i[TOP] + y0, w, (y1 - y0).max(0.0));
+            e.areas.borrow_mut().insert(*k, r);
+            // Without any line, where it would have been is still the content.
+            if cs != (None, None) {
+                (from.x, from.width) = (r.x, r.width);
+            }
+            if rs != (None, None) {
+                (from.y, from.height) = (r.y, r.height);
+            }
+        }
         pending.push(Pending {
             id: *k,
             at: Point {
-                x: i[LEFT] + jx * inner,
-                y: i[TOP] + jy * inner_h,
+                x: from.x + jx * from.width,
+                y: from.y + jy * from.height,
             },
             anchor: (jx, jy),
         });

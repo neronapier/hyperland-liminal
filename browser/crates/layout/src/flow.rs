@@ -63,6 +63,8 @@ pub struct Space {
     pub height: Option<f32>,
     /// The percentages inside can refer to that height.
     pub height_is_definite: bool,
+    /// As tall as its content, whatever its style says.
+    pub free_height: bool,
 }
 
 impl Space {
@@ -75,6 +77,7 @@ impl Space {
             width: None,
             height: None,
             height_is_definite: true,
+            free_height: false,
         }
     }
     pub fn shrink(mut self) -> Self {
@@ -92,11 +95,12 @@ impl Space {
             [o(self.base_height), o(self.width), o(self.height)],
             self.shrink,
             self.height_is_definite,
+            self.free_height,
         )
     }
 }
 
-type SpaceKey = ([u32; 2], [Option<u32>; 3], bool, bool);
+type SpaceKey = ([u32; 2], [Option<u32>; 3], bool, bool, bool);
 
 /// Something out of flow that waits for the box that places it.
 #[derive(Clone, Copy, Debug)]
@@ -191,6 +195,8 @@ pub struct Flow<'a> {
     pub(crate) tables: RefCell<HashMap<BoxId, std::rc::Rc<crate::table::Grid>>>,
     /// Half of the lines that surround each cell and table with `border-collapse`.
     pub(crate) collapsed: RefCell<HashMap<BoxId, Edges>>,
+    /// What `position: absolute` refers to in a grid, for its own children.
+    pub(crate) areas: RefCell<HashMap<BoxId, lb_gfx::Rect>>,
     pub(crate) struts: RefCell<HashMap<BoxId, (u32, Strut, bool)>>,
 }
 
@@ -207,6 +213,7 @@ impl<'a> Flow<'a> {
             selected: RefCell::default(),
             sizes: RefCell::default(),
             done: RefCell::default(),
+            areas: RefCell::default(),
             struts: RefCell::default(),
             rules: RefCell::default(),
             tables: RefCell::default(),
@@ -369,6 +376,9 @@ impl<'a> Flow<'a> {
             return w;
         }
         let b = self.get(id);
+        if b.is_replaced() {
+            return crate::replaced::size(self, id, space, f, crate::replaced::Ask::Size).width;
+        }
         let l = &b.style.layout;
         let inner = across(&f.inner());
         let free = space.available - across(&f.margin);
@@ -379,10 +389,17 @@ impl<'a> Flow<'a> {
             _ => None,
         };
         let fill = !space.shrink && b.kind != Kind::Table;
+        let not_cut = !scrolls(b);
         let needs = |s: &style::Size| match s {
-            style::Size::Auto => !fill && by_ratio.is_none(),
+            style::Size::Auto => !fill || (by_ratio.is_some() && not_cut),
             style::Size::Length(_) | style::Size::Stretch => false,
             _ => true,
+        };
+        // What the limits of its height say of its width.
+        let (least, limit) = if l.width == style::Size::Auto {
+            self.through_ratio(id, space, f)
+        } else {
+            (0.0, f32::INFINITY)
         };
         let needs_max = matches!(
             l.max_width,
@@ -409,12 +426,17 @@ impl<'a> Flow<'a> {
         let mut w = one(&l.width)
             .or(by_ratio)
             .unwrap_or(if fill { free } else { sizes.fit(free) });
+        w = w.min(limit).max(least);
+        if by_ratio.is_some() && l.min_width == style::Size::Auto && not_cut {
+            w = w.max(sizes.min);
+        }
         let most = match &l.max_width {
             MaxSize::None => f32::INFINITY,
             MaxSize::Length(v) => to_border(v.resolve(space.base)),
             MaxSize::MinContent => sizes.min,
             MaxSize::MaxContent => sizes.max,
-            MaxSize::FitContent(_) => sizes.fit(free),
+            MaxSize::FitContent(None) => sizes.fit(free),
+            MaxSize::FitContent(Some(v)) => sizes.fit(to_border(v.resolve(space.base))),
             MaxSize::Stretch => free,
         };
         w = w.min(most);
@@ -438,13 +460,43 @@ impl<'a> Flow<'a> {
         if matches!(b.kind, Kind::Table | Kind::Inline) {
             return None;
         }
-        b.style.layout.aspect_ratio.ratio.map(|(w, h)| w / h)
+        let r = b.style.layout.aspect_ratio.ratio.map(|(w, h)| w / h);
+        r.filter(|r| r.is_finite() && *r > 0.0)
+    }
+
+    /// `min-height` and `max-height` taken to the width, for a box with proportion.
+    pub fn through_ratio(&self, id: BoxId, space: Space, f: Frame) -> (f32, f32) {
+        let s = self.style(id);
+        let (Some(r), false) = (self.ratio(id), space.height.is_some()) else {
+            return (0.0, f32::INFINITY);
+        };
+        let of = |v: &Length| {
+            if v.has_percent() && space.base_height.is_none() {
+                return None;
+            }
+            let h = v.resolve(space.base_height.unwrap_or(0.0));
+            Some(self.width_from(id, self.to_border(s, h, down(&f.inner())), r, f))
+        };
+        let least = match &s.layout.min_height {
+            style::Size::Length(v) if !v.is_zero() => of(v),
+            _ => None,
+        };
+        let most = match &s.layout.max_height {
+            MaxSize::Length(v) => of(v),
+            _ => None,
+        };
+        (least.unwrap_or(0.0), most.unwrap_or(f32::INFINITY))
+    }
+
+    fn ratio_of_border(&self, id: BoxId) -> bool {
+        let l = &self.style(id).layout;
+        l.box_sizing == BoxSizing::BorderBox && !l.aspect_ratio.auto
     }
 
     /// The proportion is that of the box that `box-sizing` says.
     pub fn width_from(&self, id: BoxId, height: f32, ratio: f32, f: Frame) -> f32 {
         let i = f.inner();
-        if self.style(id).layout.box_sizing == BoxSizing::BorderBox {
+        if self.ratio_of_border(id) {
             height * ratio
         } else {
             (height - down(&i)).max(0.0) * ratio + across(&i)
@@ -452,7 +504,7 @@ impl<'a> Flow<'a> {
     }
     pub fn height_from(&self, id: BoxId, width: f32, ratio: f32, f: Frame) -> f32 {
         let i = f.inner();
-        if self.style(id).layout.box_sizing == BoxSizing::BorderBox {
+        if self.ratio_of_border(id) {
             width / ratio
         } else {
             (width - across(&i)).max(0.0) / ratio + down(&i)
@@ -468,6 +520,9 @@ impl<'a> Flow<'a> {
         let s = self.style(id);
         let l = &s.layout;
         let inner = down(&f.inner());
+        if space.free_height {
+            return auto.map(|h| h.max(inner));
+        }
         let length = |v: &Length| -> Option<f32> {
             if v.has_percent() && space.base_height.is_none() {
                 return None;
@@ -494,11 +549,12 @@ impl<'a> Flow<'a> {
     /// If its height depends on what is inside.
     pub fn height_is_auto(&self, id: BoxId, space: Space) -> bool {
         space.height.is_none()
-            && match &self.style(id).layout.height {
-                style::Size::Length(l) => l.has_percent() && space.base_height.is_none(),
-                style::Size::Stretch => space.base_height.is_none(),
-                _ => true,
-            }
+            && (space.free_height
+                || match &self.style(id).layout.height {
+                    style::Size::Length(l) => l.has_percent() && space.base_height.is_none(),
+                    style::Size::Stretch => space.base_height.is_none(),
+                    _ => true,
+                })
     }
 
     /// The fragment of a box, once its content is known, and in its place what was waiting for it.

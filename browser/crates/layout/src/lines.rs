@@ -21,7 +21,6 @@ use lb_text::Shaped;
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,
-    sync::Arc,
 };
 
 pub struct Lines {
@@ -139,6 +138,8 @@ impl<'a> Breaker<'a> {
         let mut solid = indent;
         // The last place where it could have been cut: how many pieces, where, and how wide.
         let mut last: Option<(usize, Cursor, f32)> = None;
+        // Its byte: what opens there goes to the next line with what is inside.
+        let mut last_at = usize::MAX;
         let mut empty = true;
         let mut u = start.unit;
         let mut byte = start.byte;
@@ -149,8 +150,9 @@ impl<'a> Breaker<'a> {
                     let here = Cursor { unit: u, byte: 0 };
                     match &self.inline.items[*n] {
                         Item::Open { id, edge, at } => {
-                            if !empty && self.break_at(*at) {
+                            if !empty && last_at != *at && self.break_at(*at) {
                                 last = Some((line.pieces.len(), here, solid));
+                                last_at = *at;
                             }
                             let w = if *edge { self.edge(*id, true) } else { 0.0 };
                             used += w;
@@ -167,8 +169,9 @@ impl<'a> Breaker<'a> {
                             let w = if *edge { self.edge(*id, false) } else { 0.0 };
                             used += w;
                             if w != 0.0 {
-                                solid = used;
-                                if used > room + 0.01
+                                // The spaces before it are also at the end if nothing comes after.
+                                solid += w;
+                                if solid > room + 0.01
                                     && let Some(l) = last
                                 {
                                     return self.cut(line, l, indent);
@@ -182,8 +185,9 @@ impl<'a> Breaker<'a> {
                         }
                         Item::Atomic { id, at } => {
                             let w = (self.sizes)(*id);
-                            if !empty && self.break_at(*at) {
+                            if !empty && last_at != *at && self.break_at(*at) {
                                 last = Some((line.pieces.len(), here, solid));
+                                last_at = *at;
                             }
                             if used + w > room + 0.01
                                 && let Some(l) = last
@@ -240,8 +244,9 @@ impl<'a> Breaker<'a> {
                         unit: u,
                         byte: from,
                     };
-                    if !empty && from == range.start && self.break_at(from) {
+                    if !empty && from == range.start && last_at != from && self.break_at(from) {
                         last = Some((line.pieces.len(), here, solid));
+                        last_at = from;
                     }
                     if *tab {
                         let w = self.tab(&t.style, used);
@@ -285,6 +290,13 @@ impl<'a> Breaker<'a> {
                                 },
                                 width: w,
                             });
+                            if !forced && let Some(b) = self.last_break(t, from, range.end) {
+                                let to = Cursor { unit: u, byte: b };
+                                let bare = self.bare(t, range, shaped, from, b);
+                                let bare = bare + self.hyphen(t, b);
+                                last = Some((line.pieces.len(), to, used + bare));
+                                last_at = b;
+                            }
                             if bare > 0.0 {
                                 solid = used + bare;
                             }
@@ -302,12 +314,11 @@ impl<'a> Breaker<'a> {
                         }
                         Fill::Until { end, forced } => {
                             let bare = self.bare(t, range, shaped, from, end);
-                            let hyphen = self.inline.text[..end].ends_with('\u{ad}');
-                            let mut w = shaped.advance_to(end - range.start)
-                                - shaped.advance_to(from - range.start);
-                            if hyphen {
-                                w += self.e.font(&t.style).width("‐");
-                            }
+                            let hyphen = self.hyphen(t, end);
+                            let w = shaped.advance_to(end - range.start)
+                                - shaped.advance_to(from - range.start)
+                                + hyphen;
+                            let hyphen = hyphen > 0.0;
                             line.pieces.push(Piece {
                                 unit: u,
                                 kind: PieceKind::Text {
@@ -326,6 +337,11 @@ impl<'a> Breaker<'a> {
                             };
                             line.width = if bare > 0.0 { used + bare } else { solid } - indent;
                             line.forced = forced;
+                            return line;
+                        }
+                        Fill::Nothing => {
+                            line.end = here;
+                            line.width = solid - indent;
                             return line;
                         }
                         Fill::Before => {
@@ -348,9 +364,47 @@ impl<'a> Breaker<'a> {
 
     fn cut(&self, mut line: Line, (pieces, end, width): (usize, Cursor, f32), indent: f32) -> Line {
         line.pieces.truncate(pieces);
+        // It can be in the middle of the last one.
+        if let Some(p) = line.pieces.last_mut()
+            && p.unit == end.unit
+            && let PieceKind::Text { range, hyphen } = &mut p.kind
+            && let Unit::Text {
+                range: unit,
+                shaped,
+                ..
+            } = &self.units.list[end.unit]
+            && let Item::Text(t) = self.item(&self.units.list[end.unit])
+            && end.byte > range.start
+        {
+            let extra = self.hyphen(t, end.byte);
+            range.end = end.byte;
+            *hyphen = extra > 0.0;
+            p.width = shaped.advance_to(range.end - unit.start)
+                - shaped.advance_to(range.start - unit.start)
+                + extra;
+        }
         line.end = end;
         line.width = width - indent;
         line
+    }
+
+    /// What the hyphen takes, if the break that ends there shows it.
+    fn hyphen(&self, t: &TextItem, end: usize) -> f32 {
+        if self.inline.text[..end].ends_with('\u{ad}') {
+            self.e.font(&t.style).width("‐")
+        } else {
+            0.0
+        }
+    }
+
+    /// The last place inside of a text where the line can end.
+    fn last_break(&self, t: &TextItem, from: usize, end: usize) -> Option<usize> {
+        if self.narrowest || !wraps(&t.style) {
+            return None;
+        }
+        let all = &self.units.breaks;
+        let b = all[..all.partition_point(|b| b.at < end)].last()?;
+        (b.at > from).then_some(b.at)
     }
 
     fn tab(&self, s: &ComputedStyle, used: f32) -> f32 {
@@ -440,6 +494,7 @@ impl<'a> Breaker<'a> {
             }
             return match best {
                 Some(end) => Fill::Until { end, forced: false },
+                None if !empty => Fill::Nothing,
                 None => Fill::All { forced: false },
             };
         }
@@ -466,6 +521,8 @@ enum Fill {
     },
     /// Nothing of it: the line ends at the last place where it could.
     Before,
+    /// Nothing of it, and the line ends right there.
+    Nothing,
 }
 
 /// The width of all its content in the narrowest and in the widest way.
@@ -822,8 +879,16 @@ impl Maker<'_, '_> {
             bottom: below,
             at: Place::Root,
         }];
-        // In quirks mode, an empty strut does not make the line higher.
-        if e.tree.quirks && !has_text {
+        // In quirks mode, an empty strut does not make the line higher. A break is as high as its text.
+        let has_break = line.pieces.iter().any(|p| match &self.units.list[p.unit] {
+            Unit::Item(n, _) => matches!(self.inline.items[*n], Item::Break { .. }),
+            Unit::Text { .. } => false,
+        });
+        let has_picture = line.pieces.iter().any(|p| match &self.units.list[p.unit] {
+            Unit::Item(n, _) => matches!(self.inline.items[*n], Item::Atomic { .. }),
+            Unit::Text { .. } => false,
+        });
+        if e.tree.quirks && !has_text && (has_picture || !has_break) {
             (groups[0].top, groups[0].bottom) = (f32::MAX, f32::MIN);
         }
         let mut levels = vec![Level {
@@ -1213,11 +1278,11 @@ impl Maker<'_, '_> {
     fn trim_end(&self, line: &mut Line) -> f32 {
         for p in line.pieces.iter_mut().rev() {
             match (&mut p.kind, &self.units.list[p.unit]) {
-                (PieceKind::Item, Unit::Item(n, _)) => match &self.inline.items[*n] {
-                    Item::Atomic { .. } => break,
-                    Item::Open { .. } | Item::Close { .. } if p.width != 0.0 => break,
-                    _ => {}
-                },
+                (PieceKind::Item, Unit::Item(n, _)) => {
+                    if matches!(self.inline.items[*n], Item::Atomic { .. }) {
+                        break;
+                    }
+                }
                 (
                     PieceKind::Text { range, .. },
                     Unit::Text {

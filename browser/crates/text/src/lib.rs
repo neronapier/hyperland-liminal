@@ -12,7 +12,9 @@ mod shape;
 mod system;
 mod woff;
 
-pub use breaks::{Break, BreakRules, breaks, can_break_between, levels, reorder, words};
+pub use breaks::{
+    Break, BreakRules, breaks, can_break_between, joins_first_letter, levels, reorder, words,
+};
 pub use face::{Face, Metrics};
 pub use shape::{Run, Shaped, ShapedGlyph};
 pub use unicode_segmentation;

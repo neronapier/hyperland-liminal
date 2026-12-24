@@ -253,7 +253,7 @@ impl Layout {
             let Some(item) = self.item_of(t).filter(|i| i.node == Some(at.node)) else {
                 continue;
             };
-            let byte = item.from_node(at.offset);
+            let byte = item.byte_of(at.offset);
             let text = self.text_of(t.owner)?;
             if byte < t.range.start && last.is_some() {
                 break;
@@ -296,13 +296,14 @@ impl Layout {
         if n < a.0 || n > b.0 {
             return None;
         }
-        let from = if n == a.0 { item.from_node(a.1) } else { 0 };
+        let from = if n == a.0 { item.byte_of(a.1) } else { 0 };
         let to = if n == b.0 {
-            item.from_node(b.1)
+            item.byte_of(b.1)
         } else {
             usize::MAX
         };
-        let (from, to) = (from.max(t.range.start), to.min(t.range.end));
+        let most = item.byte_of(item.limit).min(t.range.end);
+        let (from, to) = (from.max(t.range.start), to.min(most));
         (from < to).then_some((from, to))
     }
 
