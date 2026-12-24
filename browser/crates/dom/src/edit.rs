@@ -226,9 +226,9 @@ impl Document {
     }
 
     fn copy_one(&mut self, from: Option<&Document>, id: NodeId) -> NodeId {
-        let source = from.unwrap_or(self).node(id);
-        let started = source.script_started;
-        let mut data = match &source.data {
+        let source = from.unwrap_or(self);
+        let started = source.script_started(id);
+        let mut data = match &source.node(id).data {
             // A document has only one root: its copy is a fragment.
             NodeData::Document => NodeData::Fragment,
             other => other.clone(),
@@ -238,7 +238,7 @@ impl Document {
             template = e.template.take().is_some();
         }
         let new = self.create(data);
-        self.slot(new).script_started = started;
+        self.set_script_started(new, started);
         if template {
             self.template_contents(new);
         }

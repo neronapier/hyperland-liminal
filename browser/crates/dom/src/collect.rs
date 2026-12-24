@@ -5,7 +5,7 @@ use std::num::NonZeroU32;
 impl Document {
     pub(crate) fn living(&self) -> impl Iterator<Item = NodeId> + '_ {
         self.nodes.iter().zip(1u32..).filter_map(|(n, place)| {
-            n.alive.then_some(NodeId {
+            n.generation.is_multiple_of(2).then_some(NodeId {
                 place: NonZeroU32::new(place)?,
                 generation: n.generation,
             })
@@ -41,7 +41,11 @@ impl Document {
         for (place, _) in (1u32..).zip(&seen).filter(|(_, seen)| !**seen) {
             freed += usize::from(self.free_place(place));
         }
-        self.after_free(freed);
+        self.loose = 0;
+        if freed > 0 {
+            self.ids.forget();
+            self.forget_dead();
+        }
         freed
     }
 
@@ -61,43 +65,30 @@ impl Document {
             }
         }
         // The index of ids drops the dead by itself when they turn up.
-        self.hosts.retain(|n, _| self.nodes[n.index()].alive);
-        self.shadows.retain(|n, _| self.nodes[n.index()].alive);
-        self.forms.retain(|n, _| self.nodes[n.index()].alive);
+        self.forget_dead();
         freed
     }
 
     fn free_place(&mut self, place: u32) -> bool {
         let slot = &mut self.nodes[place as usize - 1];
-        if !slot.alive {
+        if !slot.generation.is_multiple_of(2) {
             return false;
         }
-        let generation = slot.generation.wrapping_add(1);
-        *slot = Node {
-            alive: false,
-            ..Node::new(NodeData::Fragment, generation)
-        };
-        // After four thousand million lives a place is retired, so that no id is ever repeated.
-        if generation != 0 {
+        *slot = Node::new(NodeData::Fragment, slot.generation + 1);
+        // After two thousand million lives a place is retired, so that no id is ever repeated.
+        if slot.generation != u32::MAX {
             self.free.push(place);
         }
         true
     }
 
-    fn after_free(&mut self, freed: usize) {
-        self.loose = 0;
-        if freed == 0 {
-            return;
-        }
-        self.ids.forget();
+    fn forget_dead(&mut self) {
         let nodes = &self.nodes;
-        let alive = |n: &NodeId| {
-            let slot = &nodes[n.index()];
-            slot.alive && slot.generation == n.generation
-        };
+        let alive = |n: &NodeId| nodes[n.index()].generation == n.generation;
         self.hosts.retain(|n, _| alive(n));
         self.shadows.retain(|n, _| alive(n));
         self.forms.retain(|n, _| alive(n));
+        self.started.retain(alive);
     }
 }
 
