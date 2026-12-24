@@ -72,17 +72,25 @@ fn names_of(f: &[u32]) -> Names {
     }
 }
 
+/// Only to know if a value is still the same.
+fn quick_hash(text: &str) -> u32 {
+    let mut h = text.len() as u64;
+    let mut add = |v: u64| h = (h.rotate_left(5) ^ v).wrapping_mul(0x517c_c1b7_2722_0a95);
+    let chunks = text.as_bytes().chunks_exact(8);
+    let mut last = 0;
+    chunks.remainder().iter().for_each(|b| last = last << 8 | u64::from(*b));
+    chunks.for_each(|c| add(u64::from_le_bytes(c.try_into().unwrap_or_default())));
+    add(last);
+    (h ^ h >> 32) as u32
+}
+
 fn features(e: &Element, out: &mut Vec<u32>) {
     out.clear();
     out.extend([hash(&e.name), e.attribute("id").map_or(0, hash), 0]);
     out.extend(e.classes().map(hash));
     out[2] = out.len() as u32 - 3;
     for a in &e.attributes {
-        let mut h: u32 = 0x811c_9dc5;
-        for b in a.value.bytes() {
-            h = (h ^ u32::from(b)).wrapping_mul(0x0100_0193);
-        }
-        out.extend([hash(&a.name), h]);
+        out.extend([hash(&a.name), quick_hash(&a.value)]);
     }
 }
 
@@ -201,9 +209,17 @@ struct Updater<'a> {
     round: u32,
     quirks: bool,
     slots: HashMap<NodeId, NodeId>,
+    /// What does not change is not even visited.
+    shortcuts: bool,
+    /// Something has been hidden, with all it had inside.
+    gone: bool,
 }
 
+/// Instead of the number of an update.
+const GONE: u32 = u32::MAX;
 const MARKED: u8 = 1;
+/// Something that hangs from it is marked.
+const BELOW: u8 = 2;
 
 impl Engine {
     /// Brings the styles up to date with the document, the sheets and the state. It finds out by itself what has
@@ -225,9 +241,10 @@ impl Engine {
                 r
             }
         };
-        self.kept.round = self.kept.round.wrapping_add(1);
+        self.kept.round = (self.kept.round + 1) % GONE;
         let mut marks = vec![0; self.kept.entries.len()];
         let mut all = everything || self.kept.containers_changed;
+        let mut shortcuts = false;
         if !all {
             let mut m = Marker {
                 document,
@@ -237,6 +254,7 @@ impl Engine {
                 steps: 0,
                 limit: 4 * self.kept.entries.len() + 10_000,
                 everywhere: vec![],
+                moved: false,
             };
             if !same_document {
                 m.compare_document();
@@ -244,6 +262,7 @@ impl Engine {
             m.compare_state(&self.kept.state, state, &self.kept.chains);
             m.finish();
             all = m.steps > m.limit;
+            shortcuts = !m.moved && !all;
         }
         let mut updater = Updater {
             document,
@@ -264,13 +283,21 @@ impl Engine {
             round: self.kept.round,
             quirks,
             slots: HashMap::new(),
+            shortcuts: false,
+            gone: false,
         };
         let mut changes = Changes::default();
+        updater.shortcuts = shortcuts && self.shadow_sheets.is_empty();
         updater.walk(&mut self.styles, &mut self.kept, &marks, all, &mut changes);
+        let shortcuts = updater.shortcuts;
         // What is no longer there, or is not shown.
         let round = self.kept.round;
+        let gone = updater.gone;
         for (n, slot) in self.kept.entries.iter_mut().enumerate() {
-            if let Some(e) = slot.take_if(|e| e.seen != round) {
+            if shortcuts && !gone {
+                break;
+            }
+            if let Some(e) = slot.take_if(|e| if shortcuts { e.seen == GONE } else { e.seen != round }) {
                 if e.has_pseudos {
                     Pseudo::ALL.iter().for_each(|p| {
                         self.styles.pseudos.remove(&(e.id, *p));
@@ -355,6 +382,8 @@ struct Marker<'a> {
     steps: usize,
     limit: usize,
     everywhere: Vec<&'a Reach>,
+    /// Some element has other children, or there are shadow trees: there are no shortcuts.
+    moved: bool,
 }
 
 /// Its element children, and whether it is empty.
@@ -465,8 +494,10 @@ impl<'a> Marker<'a> {
                 self.mark(id);
                 self.apply(ANY_ATTRIBUTE_STATE, id);
             }
+            self.moved |= self.document.shadow(id).is_some();
             let children = signature(self.document, id);
             if children != entry.children {
+                self.moved = true;
                 self.apply(HAS, id);
                 if children & 1 != entry.children & 1 {
                     self.apply(EMPTINESS, id);
@@ -576,13 +607,30 @@ impl<'a> Marker<'a> {
 
     fn finish(&mut self) {
         let all = std::mem::take(&mut self.everywhere);
-        if all.is_empty() {
-            return;
-        }
         for e in self.entries.iter().flatten() {
+            if all.is_empty() {
+                break;
+            }
             let names = names_of(&e.features);
             if all.iter().any(|r| r.is_target(&names)) {
                 self.mark(e.id);
+            }
+        }
+        if self.moved || self.steps > self.limit {
+            return;
+        }
+        // The way to each one from the root.
+        for e in self.entries.iter().flatten() {
+            if self.marks[e.id.index()] & MARKED == 0 {
+                continue;
+            }
+            for a in self.document.ancestors(e.id) {
+                match self.marks.get_mut(a.index()) {
+                    Some(m) if *m & BELOW == 0 => *m |= BELOW,
+                    Some(_) => break,
+                    // Those that are not elements.
+                    None => {}
+                }
             }
         }
     }
@@ -769,6 +817,18 @@ impl<'a> Updater<'a> {
             });
             // What is inside of `<defs>` and the like is not shown there, but drawings use it from elsewhere.
             if display == Display::None && !has_drawings(d, id) {
+                if self.shortcuts && changed {
+                    for n in d.subtree(id).skip(1) {
+                        if let Some(e) = kept.entries.get_mut(n.index()).and_then(Option::as_mut).filter(|e| e.id == n) {
+                            e.seen = GONE;
+                            self.gone = true;
+                        }
+                    }
+                }
+                continue;
+            }
+            let below = marks.get(n).is_some_and(|m| *m & BELOW != 0);
+            if self.shortcuts && !below && !changed && !match_below && !root_changed {
                 continue;
             }
             self.push_children(&work, e, &frame, &mut stack);
@@ -815,7 +875,9 @@ impl<'a> Updater<'a> {
     }
 
     fn try_rule(&self, m: &Matcher, at: RuleRef, rule: &Rule, id: NodeId, work: &Work) -> Option<u32> {
-        let steps = self.spent.borrow().get(&at).copied().unwrap_or(0);
+        let spent = self.spent.borrow();
+        let steps = if spent.is_empty() { 0 } else { spent.get(&at).copied().unwrap_or(0) };
+        drop(spent);
         if steps > RULE_STEPS || (self.total.get() > ALL_STEPS && steps > 1000) {
             return None;
         }
@@ -924,8 +986,8 @@ impl<'a> Updater<'a> {
                 out.push((Level::of(rule.origin), at, p, rule.selector().pseudo));
             }
         };
-        index.own.candidates(names, &mut test);
-        index.pseudos.candidates(names, &mut test);
+        index.own.candidates(names, &bloom, &mut test);
+        index.pseudos.candidates(names, &bloom, &mut test);
     }
 
     /// The rules that a shadow tree has for its host, or for what is put in its slots.

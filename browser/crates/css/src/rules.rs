@@ -102,11 +102,18 @@ impl Bloom {
 /// Places in `Index::rules`, by what the element has to have.
 #[derive(Default)]
 pub(crate) struct Buckets {
-    ids: QuickMap<u32, Vec<u32>>,
-    classes: QuickMap<u32, Vec<u32>>,
-    tags: QuickMap<u32, Vec<u32>>,
-    attributes: QuickMap<u32, Vec<u32>>,
-    rest: Vec<u32>,
+    ids: QuickMap<u32, Vec<Candidate>>,
+    classes: QuickMap<u32, Vec<Candidate>>,
+    tags: QuickMap<u32, Vec<Candidate>>,
+    attributes: QuickMap<u32, Vec<Candidate>>,
+    rest: Vec<Candidate>,
+}
+
+/// A rule, with the first thing it needs of the ancestors at hand: most are discarded without looking at the rule.
+#[derive(Clone, Copy, PartialEq)]
+struct Candidate {
+    rule: u32,
+    need: u32,
 }
 
 /// The names an element can be found by. Their hashes do not tell upper case.
@@ -119,7 +126,7 @@ pub(crate) struct Names {
 }
 
 impl Buckets {
-    fn add(&mut self, key: &Key, rule: u32) {
+    fn add(&mut self, key: &Key, rule: u32, need: u32) {
         let list = match key {
             Key::Id(h) => self.ids.entry(*h).or_default(),
             Key::Class(h) => self.classes.entry(*h).or_default(),
@@ -127,15 +134,22 @@ impl Buckets {
             Key::Attribute(h) => self.attributes.entry(*h).or_default(),
             Key::Any => &mut self.rest,
         };
-        if list.last() != Some(&rule) {
-            list.push(rule);
+        if list.last().is_none_or(|c| c.rule != rule) {
+            list.push(Candidate { rule, need });
         }
     }
 
-    pub fn candidates(&self, n: &Names, mut f: impl FnMut(u32)) {
-        let mut all = |m: &QuickMap<u32, Vec<u32>>, h: u32| {
+    pub fn candidates(&self, n: &Names, ancestors: &Bloom, mut f: impl FnMut(u32)) {
+        let mut list = |l: &[Candidate]| {
+            for c in l {
+                if c.need == 0 || ancestors.has(c.need) {
+                    f(c.rule);
+                }
+            }
+        };
+        let mut all = |m: &QuickMap<u32, Vec<Candidate>>, h: u32| {
             if let Some(l) = m.get(&h) {
-                l.iter().for_each(|r| f(*r));
+                list(l);
             }
         };
         if n.id != 0 {
@@ -146,7 +160,7 @@ impl Buckets {
         if !self.attributes.is_empty() {
             n.attributes.iter().for_each(|a| all(&self.attributes, *a));
         }
-        self.rest.iter().for_each(|r| f(*r));
+        list(&self.rest);
     }
 }
 
@@ -329,7 +343,8 @@ impl Index {
             self.host.push(place);
         } else {
             let to = if c.pseudo.is_some() { &mut self.pseudos } else { &mut self.own };
-            keys.iter().for_each(|k| to.add(k, place));
+            let need = self.rules[n].needs[0];
+            keys.iter().for_each(|k| to.add(k, place, need));
         }
         let targets: Vec<u32> = if c.slotted.is_some() { vec![0] } else { keys.iter().map(hash_of).collect() };
         self.reach(c, Path::Itself, &targets, 0);
