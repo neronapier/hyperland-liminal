@@ -19,6 +19,18 @@ pub struct Mouse {
     pub clicks: u32,
     pub mods: Mods,
     pub related: Option<NodeId>,
+    /// How much it has moved since the last time.
+    pub moved: (f32, f32),
+}
+
+/// An object of the page.
+#[derive(Clone)]
+pub struct Held(pub lb_js::Global);
+
+impl std::fmt::Debug for Held {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("Held")
+    }
 }
 
 /// What a `DataTransfer` has: each kind of data with its text.
@@ -50,6 +62,7 @@ pub enum Detail {
     Focus {
         related: Option<NodeId>,
     },
+    FormData(Held),
     Submit {
         submitter: Option<NodeId>,
     },

@@ -706,8 +706,8 @@ pub fn create(cx: &mut Cx, w: &Rc<World>, event: &Event) -> JsResult<Object> {
             ("button", Value::number(f64::from(m.button))),
             ("buttons", Value::number(f64::from(m.buttons))),
             ("relatedTarget", related),
-            ("movementX", ZERO),
-            ("movementY", ZERO),
+            ("movementX", num(m.moved.0)),
+            ("movementY", num(m.moved.1)),
         ]);
         Ok(())
     };
@@ -802,6 +802,10 @@ pub fn create(cx: &mut Cx, w: &Rc<World>, event: &Event) -> JsResult<Object> {
             let r = related.js(cx, w)?;
             f.extend([("view", global), ("detail", ZERO), ("relatedTarget", r)]);
             "FocusEvent"
+        }
+        Detail::FormData(d) => {
+            f.push(("formData", d.0.get()));
+            "FormDataEvent"
         }
         Detail::Submit { submitter } => {
             let v = submitter.js(cx, w)?;

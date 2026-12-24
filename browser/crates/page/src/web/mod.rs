@@ -28,6 +28,7 @@ pub mod core;
 pub mod document;
 pub mod elements;
 pub mod event;
+pub mod internals;
 pub mod lists;
 pub mod measure;
 pub mod modules;

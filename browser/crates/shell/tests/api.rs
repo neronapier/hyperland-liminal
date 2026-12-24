@@ -2,7 +2,7 @@
 #[path = "../examples/servir.rs"]
 #[allow(dead_code)]
 mod servir;
-use lb_page::protocol::ToShell;
+use lb_page::protocol::{Input, Mods, ToPage, ToShell};
 use lb_shell::{
     capture::{Options, Session, capture},
     service::Service,
@@ -34,15 +34,88 @@ fn said(s: &Session, all: &mut Vec<String>) {
     }));
 }
 
+/// What a page asks for with `mano()`, of `prueba.js`: the mouse and the keyboard as the window sends them.
+fn by_hand(s: &mut Session, orders: &str) {
+    let key = |s: &mut Session, name: &str, mods: Mods| {
+        let text = if name.chars().count() == 1 && !mods.ctrl {
+            name.into()
+        } else {
+            String::new()
+        };
+        for down in [true, false] {
+            s.send(ToPage::Input {
+                input: Input::Key {
+                    down,
+                    key: name.into(),
+                    code: String::new(),
+                    text: if down { text.clone() } else { String::new() },
+                    repeat: false,
+                    mods,
+                },
+            });
+        }
+    };
+    for order in orders.split('|') {
+        let (what, rest) = order.split_once(' ').unwrap_or((order, ""));
+        let words: Vec<&str> = rest.split(' ').collect();
+        let n = |i: usize| words.get(i).and_then(|w| w.parse::<f32>().ok());
+        let (x, y) = (n(0).unwrap_or_default(), n(1).unwrap_or_default());
+        let mods = Mods {
+            ctrl: words.contains(&"ctrl"),
+            shift: words.contains(&"shift"),
+            alt: words.contains(&"alt"),
+            logo: false,
+        };
+        let input = match what {
+            "mueve" => Input::Move { x, y, mods },
+            "baja" => Input::Down {
+                x,
+                y,
+                button: 0,
+                clicks: n(2).unwrap_or(1.0) as u8,
+                mods,
+            },
+            "sube" => Input::Up {
+                x,
+                y,
+                button: 0,
+                mods,
+            },
+            "pega" => Input::Text { text: rest.into() },
+            "tecla" => {
+                key(s, words[0], mods);
+                continue;
+            }
+            "escribe" => {
+                for c in rest.chars() {
+                    key(s, &c.to_string(), Mods::default());
+                }
+                continue;
+            }
+            _ => panic!("no se sabe hacer «{order}»"),
+        };
+        s.send(ToPage::Input { input });
+    }
+    key(s, "F20", Mods::default());
+}
+
 fn run(name: &str) {
     let (mut s, mut all) = open(name);
     let end = Instant::now() + Duration::from_secs(60);
+    let mut read = 0;
     loop {
         said(&s, &mut all);
+        for t in all.split_off(read) {
+            match t.strip_prefix("MANO ") {
+                Some(orders) => by_hand(&mut s, orders),
+                None => all.push(t),
+            }
+        }
+        read = all.len();
         if all.iter().any(|t| t.starts_with("FIN ")) || Instant::now() > end {
             break;
         }
-        s.settle(Duration::from_secs(1));
+        s.settle(Duration::from_millis(20));
     }
     let last = all.iter().find(|t| t.starts_with("FIN "));
     println!("{name}: {last:?}");
@@ -54,6 +127,10 @@ fn run(name: &str) {
 #[test]
 fn tree() {
     run("api/arbol.html");
+}
+#[test]
+fn controls() {
+    run("api/controles.html");
 }
 #[test]
 fn window() {

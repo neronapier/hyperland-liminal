@@ -1,7 +1,7 @@
 //! What each kind of element adds: links, forms, images, tables…
 use super::{
     change,
-    core::{Call, Js, Table, class, members},
+    core::{Call, Table, class, members},
     lists::Kind,
     node::{get_int, get_link, get_text, set_text},
 };
@@ -60,15 +60,6 @@ impl Call<'_> {
             s.stale_paint = true;
         }
         Ok(())
-    }
-
-    fn validity(&mut self) -> JsResult<Option<&'static str>> {
-        let n = self.node()?;
-        let own = self.field("custom_validity")?;
-        if self.cx.truthy(own) {
-            return Ok(Some("customError"));
-        }
-        Ok(self.s().problem(n))
     }
 
     fn picture(&mut self) -> JsResult<Option<(f32, f32)>> {
@@ -170,38 +161,18 @@ macro_rules! control {
             text "name" = "name";
             flag "disabled" = "disabled", "required" = "required";
             get "form" { let n = $c.node()?; $c.s().doc.form_owner(n) }
-            get "willValidate" { true }
-            get "validationMessage" {
-                let own = $c.field("custom_validity")?;
-                if $c.cx.truthy(own) { $c.cx.to_rust_string(own)? } else { $c.validity()?.map(crate::forms::problem_text).unwrap_or_default().to_string() }
+            get "willValidate" { let n = $c.node()?; $c.s().is_validated(n) }
+            get "validationMessage" { let n = $c.node()?; $c.s().complaint(n) }
+            get "validity" { $c.node()?; let me = $c.me; $c.of_element("validity", "ValidityState", me)? }
+            fun "setCustomValidity" 1 {
+                let (n, v) = ($c.node()?, $c.str(0)?);
+                let mut s = $c.s();
+                s.said.entry(n).or_default().message = v;
+                s.stale_style = true;
             }
-            get "validity" {
-                let bad = $c.validity()?;
-                let o = $c.cx.new_object();
-                for k in ["valueMissing", "typeMismatch", "patternMismatch", "tooLong", "tooShort", "rangeUnderflow",
-                    "rangeOverflow", "stepMismatch", "badInput", "customError"] {
-                    $c.cx.set_str(o, k, bad == Some(k))?;
-                }
-                $c.cx.set_str(o, "valid", bad.is_none())?;
-                o
-            }
-            fun "setCustomValidity" 1 { let v = $c.str(0)?.js($c.cx, &$c.w.clone())?; $c.set_field("custom_validity", v)?; }
-            fun "checkValidity" 0 { check($c)? }
-            fun "reportValidity" 0 {
-                let ok = check($c)?;
-                let n = $c.node()?;
-                if !ok { $c.page().focus(Some(n), true); }
-                ok
-            }
-            get "labels" {
-                let n = $c.node()?;
-                let all: Vec<NodeId> = {
-                    let s = $c.s();
-                    let top = s.doc.tree_root(n);
-                    s.doc.subtree(top).filter(|l| tag(&s.doc, *l) == "label" && s.labelled(*l) == Some(n)).collect()
-                };
-                $c.list("NodeList", Kind::Fixed(all.into()))?
-            }
+            fun "checkValidity" 0 { let n = $c.node()?; $c.page().check(n, false) }
+            fun "reportValidity" 0 { let n = $c.node()?; $c.page().check(n, true) }
+            get "labels" { let n = $c.node()?; $c.labels(n)? }
         );
     };
 }
@@ -281,19 +252,6 @@ macro_rules! list_of_files {
     ($s:ident $c:ident) => {
         members!($s $c get "length" { 0 } fun "item" 1 { None::<bool> });
     };
-}
-
-fn check(c: &mut Call) -> JsResult<bool> {
-    let n = c.node()?;
-    if c.validity()?.is_none() {
-        return Ok(true);
-    }
-    let e = Event {
-        bubbles: false,
-        ..Event::cancelable("invalid")
-    };
-    c.page().fire(Target::Node(n), e);
-    Ok(false)
 }
 
 fn kind_of(c: &mut Call) -> JsResult<String> {
@@ -490,7 +448,7 @@ pub fn classes(t: &mut Table) {
         get "length" { let n = c.node()?; c.s().controls(n).len() }
         fun "submit" 0 { let n = c.node()?; c.page().send_form(n, None); }
         fun "requestSubmit" 0 { let (n, b) = (c.node()?, c.opt_node_arg(0)?); c.page().submit(n, b); }
-        fun "reset" 0 { let n = c.node()?; if c.page().fire(Target::Node(n), Event::cancelable("reset")) { c.s().reset_form(n); } }
+        fun "reset" 0 { let n = c.node()?; c.page().reset(n); }
         fun "checkValidity" 0 { let n = c.node()?; c.page().validate(n, false) }
         fun "reportValidity" 0 { let n = c.node()?; c.page().validate(n, true) }
     });

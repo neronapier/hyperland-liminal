@@ -25,6 +25,11 @@ pub struct Pointer {
     /// The layout with which it was last known what is under it.
     turn: u64,
     pressed: Option<NodeId>,
+    /// Who has asked for all that the pointer does until it is released, and who has been told so.
+    pub wanted: Option<NodeId>,
+    captured: Option<NodeId>,
+    /// Where it was the last time that it was told.
+    told: Point,
     selecting: bool,
     bar: Option<bars::Held>,
     pub buttons: u16,
@@ -507,7 +512,7 @@ impl State {
     }
 
     pub fn is_focusable(&self, n: NodeId) -> bool {
-        if is_disabled(&self.doc, n) || self.engine.styles().get(n).is_none() {
+        if self.is_off(n) || self.engine.styles().get(n).is_none() {
             return false;
         }
         let index =
@@ -622,6 +627,44 @@ impl Run<'_> {
             clicks,
             mods,
             related: None,
+            moved: (0.0, 0.0),
+        }
+    }
+
+    /// Who gets what the pointer does: the one under it, or the one that has captured it.
+    fn aimed(&mut self, hit: Option<Hit>, m: &Mouse) -> Option<Hit> {
+        let (wanted, captured) = {
+            let mut p = self.w.web.pointer.borrow_mut();
+            let s = self.w.state.borrow();
+            if p.wanted
+                .is_some_and(|n| !crate::web::change::is_connected_in(&s, n))
+            {
+                p.wanted = None;
+            }
+            let wanted = p.wanted;
+            (wanted, std::mem::replace(&mut p.captured, wanted))
+        };
+        if wanted != captured {
+            let event = |name| Event::bubbling(name).with(Detail::Pointer(m.clone()));
+            if let Some(n) = captured {
+                let there = crate::web::change::is_connected_in(&self.w.state.borrow(), n);
+                let to = if there {
+                    Target::Node(n)
+                } else {
+                    Target::Document
+                };
+                self.fire(to, event("lostpointercapture"));
+            }
+            if let Some(n) = wanted {
+                self.fire(Target::Node(n), event("gotpointercapture"));
+            }
+        }
+        match wanted {
+            Some(element) => Some(Hit {
+                element,
+                text: None,
+            }),
+            None => hit,
         }
     }
 
@@ -724,7 +767,10 @@ impl Run<'_> {
             return;
         }
         let hit = self.w.state.borrow_mut().hit(at);
-        let m = self.mouse(at, 0, 0, mods);
+        let mut m = self.mouse(at, 0, 0, mods);
+        let hit = self.aimed(hit, &m);
+        let told = std::mem::replace(&mut self.w.web.pointer.borrow_mut().told, at);
+        m.moved = (at.x - told.x, at.y - told.y);
         self.hover(hit, &m);
         if let Some(h) = hit {
             self.fire_mouse(h.element, "pointermove", "mousemove", &m);
@@ -798,6 +844,8 @@ impl Run<'_> {
         }
         let hit = self.w.state.borrow_mut().hit(at);
         let m = self.mouse(at, i16::from(button), u32::from(clicks), mods);
+        let hit = self.aimed(hit, &m);
+        self.w.web.pointer.borrow_mut().told = at;
         self.hover(hit, &m);
         if self.close_popup(at) {
             return;
@@ -899,10 +947,19 @@ impl Run<'_> {
             s.style_state.active = None;
             s.stale_style = true;
         }
-        let hit = self.w.state.borrow_mut().hit(at);
-        let Some(h) = hit else { return };
+        let under = self.w.state.borrow_mut().hit(at);
         let m = self.mouse(at, i16::from(button), 1, mods);
-        self.fire_mouse(h.element, "pointerup", "mouseup", &m);
+        let hit = self.aimed(under, &m);
+        if let Some(h) = hit {
+            self.fire_mouse(h.element, "pointerup", "mouseup", &m);
+        }
+        if self.w.web.pointer.borrow().buttons == 0 {
+            // Now that it is released, it is of the one that is under it again.
+            self.w.web.pointer.borrow_mut().wanted = None;
+            self.aimed(under, &m);
+            self.hover(under, &m);
+        }
+        let Some(h) = hit else { return };
         let Some(p) = pressed else { return };
         // A click belongs to the closest element that was both pressed and released.
         let common = {
@@ -964,7 +1021,7 @@ impl Run<'_> {
 
     /// `click` and what the element does by itself. Also `element.click()`.
     pub fn click(&mut self, n: NodeId, m: Mouse) {
-        if is_disabled(&self.w.state.borrow().doc, n) {
+        if self.w.state.borrow().is_off(n) {
             return;
         }
         // The element that does something: the one pressed or the closest around it.
@@ -1043,9 +1100,7 @@ impl Run<'_> {
             "a" | "area" => self.follow(a, m.mods.ctrl),
             "input" | "button" => match (kind.as_str(), form) {
                 ("submit" | "image", Some(f)) => self.submit(f, Some(a)),
-                ("reset", Some(f)) if self.fire(Target::Node(f), Event::cancelable("reset")) => {
-                    self.w.state.borrow_mut().reset_form(f);
-                }
+                ("reset", Some(f)) => self.reset(f),
                 _ => {}
             },
             "label" => {
@@ -1613,8 +1668,9 @@ impl State {
             None => self.doc.subtree(label).find(|n| {
                 matches!(
                     tag(&self.doc, *n),
-                    "input" | "select" | "textarea" | "button"
+                    "input" | "select" | "textarea" | "button" | "meter" | "output" | "progress"
                 ) && input_type(&self.doc, *n) != "hidden"
+                    || self.style_state.associated.contains(n)
             }),
         }
     }

@@ -72,6 +72,13 @@ pub struct Xhr {
 impl Net {
     pub fn size(&self) -> usize {
         match self {
+            Self::Form(f) => f
+                .iter()
+                .map(|e| match &e.1 {
+                    Entry::Text(t) => t.len(),
+                    Entry::File(b, ..) => b.len(),
+                })
+                .sum(),
             Self::Blob { bytes, .. }
             | Self::Body {
                 bytes: Some(bytes), ..
@@ -262,7 +269,7 @@ impl Call<'_> {
         Ok(())
     }
 
-    fn form_entry(&mut self, i: usize) -> JsResult<Entry> {
+    pub fn form_entry(&mut self, i: usize) -> JsResult<Entry> {
         let v = self.arg(i);
         if let Some(Net::Blob { bytes, kind }) = net(self.cx, v) {
             let (b, k) = (bytes.clone(), kind.clone());
@@ -549,17 +556,44 @@ fn strip_mark(b: &[u8]) -> &[u8] {
     b.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(b)
 }
 
-fn multipart(f: &[(String, Entry)]) -> (String, Vec<u8>) {
+/// Each line break, as the standard wants them, no matter how it was written.
+pub fn lines(s: &str) -> String {
+    s.replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace('\n', "\r\n")
+}
+
+/// What is going to be sent, after letting the page add or take away with the `formdata` event.
+pub fn ask_entries(
+    cx: &mut Cx,
+    w: &Rc<World>,
+    form: lb_dom::NodeId,
+    all: Vec<(String, Entry)>,
+) -> Vec<(String, Entry)> {
+    if !w.web.is_heard("formdata") {
+        return all;
+    }
+    let data = match make(cx, w, "FormData", Data::Net(Net::Form(all.clone()))) {
+        Ok(o) => o,
+        Err(_) => return all,
+    };
+    let e = crate::events::Event::bubbling("formdata").with(crate::events::Detail::FormData(
+        crate::events::Held(cx.global_handle(data)),
+    ));
+    super::event::fire(w, cx, crate::events::Target::Node(form), &e);
+    match net(cx, data) {
+        Some(Net::Form(f)) => f.clone(),
+        _ => all,
+    }
+}
+
+pub fn multipart(f: &[(String, Entry)]) -> (String, Vec<u8>) {
     let mark = format!(
         "----LiminalForm{:016x}{:016x}",
         super::random(),
         super::random()
     );
-    let name = |s: &str| {
-        s.replace("\r\n", "%0D%0A")
-            .replace(['\r', '\n'], "%0A")
-            .replace('"', "%22")
-    };
+    let name = |s: &str| lines(s).replace("\r\n", "%0D%0A").replace('"', "%22");
     let mut out = vec![];
     for (k, e) in f {
         out.extend_from_slice(
@@ -570,7 +604,7 @@ fn multipart(f: &[(String, Entry)]) -> (String, Vec<u8>) {
             .as_bytes(),
         );
         match e {
-            Entry::Text(t) => out.extend_from_slice(format!("\r\n\r\n{t}").as_bytes()),
+            Entry::Text(t) => out.extend_from_slice(format!("\r\n\r\n{}", lines(t)).as_bytes()),
             Entry::File(b, kind, n) => {
                 let kind = if kind.is_empty() {
                     "application/octet-stream"
@@ -1169,7 +1203,8 @@ pub fn classes(t: &mut Table) {
         new 0 {
             let form = c.opt_node_arg(0)?;
             let by = c.opt_node_arg(1)?;
-            let all = form.map(|f| c.s().entries(f, by)).unwrap_or_default().into_iter().map(|(k, v)| (k, Entry::Text(v))).collect();
+            let mut all = form.map(|f| c.s().entries(f, by)).unwrap_or_default();
+            if let Some(f) = form { all = ask_entries(c.cx, &c.w.clone(), f, all); }
             c.build("FormData", Data::Net(Net::Form(all)))?
         }
         fun "append" 2 { let (k, v) = (c.str(0)?, c.form_entry(1)?); want!(c, Net::Form(f) => f.push((k, v))); }

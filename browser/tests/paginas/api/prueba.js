@@ -24,3 +24,20 @@ async function corre() {
   console.log(`FIN ${bien} bien, ${mal} mal`);
 }
 addEventListener('load', corre);
+// Ratón y teclado de verdad: quien lanza la prueba lee la línea, lo hace y avisa con una tecla que nadie usa.
+// Cada orden: «mueve x y», «baja x y [veces]», «sube x y», «tecla Nombre [ctrl|shift|alt…]», «escribe texto», «pega texto».
+const mano = (...ordenes) => new Promise(r => {
+  addEventListener('keydown', function hecho(e) {
+    if (e.key !== 'F20') return;
+    e.stopImmediatePropagation();
+    removeEventListener('keydown', hecho, true);
+    r();
+  }, true);
+  console.log('MANO ' + ordenes.join('|'));
+});
+// El centro de un elemento, o el punto a esa parte de su ancho y su alto.
+const punto = (e, x = .5, y = .5) => {
+  const r = e.getBoundingClientRect();
+  return `${r.x + r.width * x} ${r.y + r.height * y}`;
+};
+const pulsa = (e, x, y) => { const p = punto(e, x, y); return mano(`mueve ${p}`, `baja ${p}`, `sube ${p}`); };

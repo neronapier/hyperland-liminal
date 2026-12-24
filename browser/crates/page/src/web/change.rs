@@ -2,7 +2,7 @@
 //! observers, custom elements, scripts that are put in and images that change.
 use super::{
     core::{Js, dom_error},
-    event,
+    event, internals,
     node::wrap,
     observer::{self, Record},
 };
@@ -18,11 +18,29 @@ use std::rc::Rc;
 pub struct Definition {
     pub class: Global,
     pub observed: Vec<String>,
-    /// `connected`, `disconnected`, `attributeChanged` and `adopted`.
-    pub calls: [Global; 4],
+    /// Those of `CALLS`.
+    pub calls: [Global; 7],
+    /// `static formAssociated`: it is one more control of a form.
+    pub control: bool,
+    /// Not in `static disabledFeatures`.
+    pub internals: bool,
+    pub shadow: bool,
     /// For `<button is="…">`: the element it extends.
     pub extends: Option<String>,
 }
+
+pub const CALLS: [&str; 7] = [
+    "connectedCallback",
+    "disconnectedCallback",
+    "attributeChangedCallback",
+    "adoptedCallback",
+    "formAssociatedCallback",
+    "formDisabledCallback",
+    "formResetCallback",
+];
+pub const FORM: usize = 4;
+pub const DISABLED: usize = 5;
+pub const RESET: usize = 6;
 
 /// One that calls itself while it is being inserted would never end.
 const MAX_NESTED: u32 = 200;
@@ -156,6 +174,7 @@ pub fn entered(cx: &mut Cx, w: &Rc<World>, nodes: &[NodeId]) -> JsResult<()> {
             upgrade(cx, w, n);
         } else if is_connected(w, n) {
             react(cx, w, n, 0, &[]);
+            internals::look_around(cx, w, n);
         }
     }
     for n in scripts {
@@ -212,6 +231,7 @@ pub fn remove(cx: &mut Cx, w: &Rc<World>, node: NodeId) -> JsResult<()> {
         for n in list {
             if !is_connected(w, n) {
                 react(cx, w, n, 1, &[]);
+                internals::look_around(cx, w, n);
             }
         }
     }
@@ -277,6 +297,7 @@ pub fn set_attribute(
     if w.web.upgraded.borrow().contains(&n) {
         attribute_changed(cx, w, n, name, old, value.map(str::to_string))?;
     }
+    internals::attribute_set(cx, w, n, name);
     Ok(())
 }
 
@@ -319,7 +340,7 @@ pub fn set_data(cx: &mut Cx, w: &Rc<World>, n: NodeId, text: &str) {
 
 // --- Custom elements.
 
-fn react(cx: &mut Cx, w: &Rc<World>, n: NodeId, which: usize, args: &[Value]) {
+pub fn react(cx: &mut Cx, w: &Rc<World>, n: NodeId, which: usize, args: &[Value]) {
     let f = {
         let s = w.state.borrow();
         let all = w.web.custom.borrow();
@@ -380,6 +401,7 @@ pub fn upgrade(cx: &mut Cx, w: &Rc<World>, n: NodeId) {
     if is_connected(w, n) {
         react(cx, w, n, 0, &[]);
     }
+    internals::look_around(cx, w, n);
 }
 
 /// Those that the parser has made since the last time.

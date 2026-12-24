@@ -110,6 +110,8 @@ pub struct Field {
     pub redo: Vec<(String, usize)>,
     /// Value when it was entered, to know whether there has to be a `change`.
     pub before: String,
+    /// The last one to write was the person: only then does its length matter.
+    pub written: bool,
 }
 
 /// What layout asks for.
@@ -228,6 +230,7 @@ pub struct State {
 
     pub engine: Engine,
     pub style_state: lb_css::State,
+    pub said: HashMap<NodeId, crate::forms::Said>,
     pub sheets: Vec<Sheet>,
     /// Those whose shadow tree has sheets of its own.
     shadow_hosts: HashSet<NodeId>,
@@ -347,6 +350,7 @@ impl State {
             made_sheets: vec![],
             adopted: vec![],
             shown: Shown::default(),
+            said: HashMap::new(),
             faces: HashSet::new(),
             seen_meta: HashSet::new(),
             synced: u64::MAX,
@@ -1102,7 +1106,18 @@ impl State {
     }
 
     fn update_styles(&mut self) {
+        if self.engine.looks_at_validity() {
+            self.sync_validity();
+        }
+        self.stale_style = false;
+        let known = self.engine.looks_at_validity();
         let changes = self.engine.update(&self.doc, &self.style_state);
+        if !known && self.engine.looks_at_validity() && self.sync_validity() {
+            // The sheets that ask for it have just arrived.
+            self.styles_changed(&changes);
+            self.stale_layout = true;
+            return self.update_styles();
+        }
         self.styles_changed(&changes);
         if self.laid != self.doc.version() || !changes.elements.is_empty() {
             self.stale_layout = true;
@@ -1352,11 +1367,14 @@ impl State {
         let st = &mut self.style_state;
         st.checked.retain(|n, _| d.is_alive(*n));
         st.empty_field.retain(|n, _| d.is_alive(*n));
+        st.custom.retain(|n, _| d.is_alive(*n));
+        self.said.retain(|n, _| d.is_alive(*n));
         for set in [
             &mut st.visited,
             &mut st.indeterminate,
             &mut st.invalid,
             &mut st.user_touched,
+            &mut st.associated,
         ] {
             set.retain(|n| d.is_alive(*n));
         }

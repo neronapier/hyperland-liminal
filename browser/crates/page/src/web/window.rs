@@ -1344,12 +1344,7 @@ fn define(c: &mut Call) -> JsResult<()> {
     };
     let proto = c.cx.get_str(f, "prototype")?;
     let mut calls = vec![];
-    for k in [
-        "connectedCallback",
-        "disconnectedCallback",
-        "attributeChangedCallback",
-        "adoptedCallback",
-    ] {
+    for k in change::CALLS {
         let v = option(c.cx, proto, k)?;
         calls.push(c.cx.global_handle(v));
     }
@@ -1358,6 +1353,15 @@ fn define(c: &mut Call) -> JsResult<()> {
     if list.is_object() {
         for v in c.cx.list_from(list)? {
             observed.push(c.cx.to_rust_string(v)?);
+        }
+    }
+    let v = c.cx.get_str(f, "formAssociated")?;
+    let control = c.cx.truthy(v);
+    let list = c.cx.get_str(f, "disabledFeatures")?;
+    let mut without = vec![];
+    if list.is_object() {
+        for v in c.cx.list_from(list)? {
+            without.push(c.cx.to_rust_string(v)?);
         }
     }
     let Ok(calls) = calls.try_into() else {
@@ -1372,6 +1376,9 @@ fn define(c: &mut Call) -> JsResult<()> {
             observed,
             calls,
             extends,
+            control,
+            internals: !without.iter().any(|f| f == "internals"),
+            shadow: !without.iter().any(|f| f == "shadow"),
         },
     );
     c.w.web.looked.set(0);

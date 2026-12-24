@@ -39,6 +39,7 @@ pub use api::*;
 pub use convert::Hint;
 pub use cx::{Args, Cx, RealmId};
 pub use kinds::{ElemType, NativeFn, PromiseState};
+pub use regexp::fits;
 pub use text::Text;
 pub use value::{
     BigIntId, Error, Fatal, JsResult, Object, PropDesc, PropKey, Str, Symbol, Value, ValueKind,
