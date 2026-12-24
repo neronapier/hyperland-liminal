@@ -2,7 +2,7 @@
 use super::{
     Out, apps, archive, clip, disk, drives, gvfs, info, list, mime, network,
     ops::{Answer, Choice, Control, Job, Progress, Question, R, Step, Stop},
-    phone, remote, trash, uri,
+    phone, pick, remote, trash, uri,
     views::{Source, Views},
 };
 use crate::{commands::thumbnails, util::*};
@@ -164,6 +164,28 @@ fn prefs_file() -> PathBuf {
     config().join("illogical-impulse/archivos.json")
 }
 
+/// The dialog to choose files looks its own way, but the favorites are the same.
+fn picker_file() -> Option<PathBuf> {
+    std::env::var_os("LIMINAL_PICKER").map(|_| config().join("illogical-impulse/elegir.json"))
+}
+
+fn read_prefs() -> Option<Value> {
+    let all = read_json(&prefs_file());
+    let Some(own) = picker_file() else { return all };
+    let mut v = read_json(&own).filter(Value::is_object).unwrap_or_else(|| json!({ "preview": true }));
+    v["favorites"] = all.map(|a| a["favorites"].clone()).filter(Value::is_array).unwrap_or_else(|| json!([]));
+    Some(v)
+}
+
+fn save_prefs(v: &Value) -> Res {
+    let Some(own) = picker_file() else { return write_json(&prefs_file(), v) };
+    let mut v = v.clone();
+    if let Some(o) = v.as_object_mut() {
+        o.remove("favorites");
+    }
+    write_json(&own, &v)
+}
+
 impl Engine {
     fn wait(&self, limit: Duration) {
         let jobs = held(&self.jobs);
@@ -260,8 +282,9 @@ impl Engine {
         let what = text(v, "do");
         match what {
             "hello" => return Ok(self.hello()),
+            "pick" => return pick::check(v),
             "places" => return Ok(places(v)),
-            "prefs" => return write_json(&prefs_file(), &v["prefs"]).map(|()| Value::Null),
+            "prefs" => return save_prefs(&v["prefs"]).map(|()| Value::Null),
             "resolve" => return info::resolve(text(v, "text"), &path(v, "base").unwrap_or_else(|_| home())),
             "complete" => {
                 let base = path(v, "base").unwrap_or_else(|_| home());
@@ -353,11 +376,12 @@ impl Engine {
     }
 
     fn hello(&self) -> Value {
+        let dirs = disk::soon(Duration::from_secs(1), info::user_dirs).unwrap_or_default();
         let dirs: Vec<Value> =
-            info::user_dirs().into_iter().map(|(k, p)| json!({ "key": k, "uri": uri::of(&p), "name": uri::name(&p) })).collect();
+            dirs.into_iter().map(|(k, p)| json!({ "key": k, "uri": uri::of(&p), "name": uri::name(&p) })).collect();
         json!({
-            "home": uri::of(&home()), "dirs": dirs, "prefs": read_json(&prefs_file()), "formats": archive::FORMATS,
-            "trash": !trash::list().is_empty(), "drives": held(&self.drives).clone(), "net": held(&self.net).clone(),
+            "home": uri::of(&home()), "dirs": dirs, "prefs": read_prefs(), "formats": archive::FORMATS,
+            "trash": trash::is_full(), "drives": held(&self.drives).clone(), "net": held(&self.net).clone(),
         })
     }
 
@@ -681,7 +705,7 @@ impl Engine {
         let last = |l: &Mutex<Vec<Past>>| held(l).last().map(|p| p.kind.clone());
         (o["undo"], o["redo"]) = (last(&self.undo).into(), last(&self.redo).into());
         (o["ev"], o["job"], o["kind"], o["state"]) = ("done".into(), v["job"].clone(), kind.into(), state.into());
-        o["trash"] = (!trash::list().is_empty()).into();
+        o["trash"] = trash::is_full().into();
         self.out.send(o);
         self.views.refresh_trash();
         self.send_drives();

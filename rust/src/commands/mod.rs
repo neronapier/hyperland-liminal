@@ -9,7 +9,6 @@ pub mod colors;
 pub mod emoji;
 pub mod fetch;
 pub mod files;
-pub mod gcloud;
 pub mod gpu;
 pub mod hyprconfig;
 pub mod i18n;
@@ -22,6 +21,7 @@ pub mod launch;
 pub mod music;
 pub mod privacy;
 pub mod record;
+mod screen;
 pub mod session;
 pub mod share;
 mod shell;
@@ -50,6 +50,7 @@ const TABLES: &[&[Command]] = &[
     music::COMMANDS,
     emoji::COMMANDS,
     shot::COMMANDS,
+    screen::COMMANDS,
     clipboard::COMMANDS,
     fetch::COMMANDS,
     key::COMMANDS,
@@ -58,7 +59,6 @@ const TABLES: &[&[Command]] = &[
     keyring::COMMANDS,
     gpu::COMMANDS,
     ai::COMMANDS,
-    gcloud::COMMANDS,
     i18n::COMMANDS,
 ];
 

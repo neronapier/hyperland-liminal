@@ -1,5 +1,5 @@
 //! Contents of folders: what is known of each file, their order and the search.
-use super::{disk, mime, remote, trash, uri};
+use super::{disk, mime, pick::Accept, remote, trash, uri};
 use crate::util::*;
 use serde_json::{Map, Value, json};
 use std::{
@@ -200,6 +200,8 @@ pub struct Sort {
     pub desc: bool,
     pub hidden: bool,
     pub filter: Vec<String>,
+    /// What the program that asks for a file accepts.
+    pub accept: Accept,
 }
 
 impl Sort {
@@ -214,12 +216,15 @@ impl Sort {
             _ => By::Name,
         };
         let on = |k: &str| v[k].as_bool().unwrap_or(false);
-        Self { by, desc: on("desc"), hidden: on("hidden"), filter: words(v["filter"].as_str().unwrap_or_default()) }
+        let filter = words(v["filter"].as_str().unwrap_or_default());
+        Self { by, desc: on("desc"), hidden: on("hidden"), filter, accept: Accept::read(&v["accept"]) }
     }
 
     /// Identifiers of what is seen, in order.
     pub fn apply(&self, entries: &[Entry]) -> Vec<u32> {
-        let seen = entries.iter().filter(|e| (self.hidden || !e.hidden) && e.fits(&self.filter));
+        let mut known = Default::default();
+        let seen =
+            entries.iter().filter(|e| (self.hidden || !e.hidden) && e.fits(&self.filter) && self.accept.fits(e, &mut known));
         let mut v: Vec<(&Entry, Option<String>)> =
             seen.map(|e| (e, (self.by == By::Type).then(|| mime::describe(&e.mime)))).collect();
         v.sort_by(|a, b| self.compare(a, b));
