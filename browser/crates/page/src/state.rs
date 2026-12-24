@@ -84,12 +84,13 @@ const MAX_CONTAINER_TURNS: usize = 4;
 pub struct Sheet {
     pub node: NodeId,
     /// Whose shadow tree it is in: it only counts inside.
-    host: Option<NodeId>,
+    pub host: Option<NodeId>,
     /// Of its text or of its address: whether it is still the same.
     mark: u64,
     /// In `State::sheet_files`, if it comes from outside.
-    key: Option<String>,
-    own: Option<Arc<Stylesheet>>,
+    pub key: Option<String>,
+    /// The one of a `<style>`, or one that a script has changed.
+    pub own: Option<Arc<Stylesheet>>,
 }
 
 #[derive(Clone, Default, Debug)]
@@ -192,8 +193,11 @@ pub struct State {
     pub sheets: Vec<Sheet>,
     /// Those whose shadow tree has sheets of its own.
     shadow_hosts: HashSet<NodeId>,
-    sheet_files: HashMap<String, Slot<Arc<Stylesheet>>>,
-    sheets_changed: bool,
+    pub(crate) sheet_files: HashMap<String, Slot<Arc<Stylesheet>>>,
+    pub(crate) sheets_changed: bool,
+    /// Those of `new CSSStyleSheet()`, and who uses which.
+    pub(crate) made_sheets: Vec<Arc<Stylesheet>>,
+    pub(crate) adopted: Vec<(Option<NodeId>, Vec<u64>)>,
     pub shown: Shown,
     faces: HashSet<String>,
     seen_meta: HashSet<NodeId>,
@@ -291,6 +295,8 @@ impl State {
             shadow_hosts: HashSet::new(),
             sheet_files: HashMap::new(),
             sheets_changed: true,
+            made_sheets: vec![],
+            adopted: vec![],
             shown: Shown::default(),
             faces: HashSet::new(),
             seen_meta: HashSet::new(),
@@ -674,6 +680,9 @@ impl State {
         let media = attribute(&self.doc, n, "media").unwrap_or_default();
         let key = url.without_fragment().to_string();
         let mark = mark(&[&key, media]);
+        if let Some(i) = self.sheets.iter().position(|s| s.node == n && s.mark == mark && s.own.is_some()) {
+            return Some(self.sheets.swap_remove(i));
+        }
         self.load_sheet(&url, Some(n));
         Some(Sheet {
             node: n,
@@ -809,16 +818,17 @@ impl State {
         let mut left = MAX_IMPORTS;
         let mut out = vec![];
         for (host, key, own, media) in roots {
-            let sheet = match &key {
-                Some(k) => self.sheet_files.get(k).and_then(Slot::ready).cloned(),
-                None => own,
-            };
+            let file = || self.sheet_files.get(key.as_ref()?).and_then(Slot::ready).cloned();
+            let sheet = own.or_else(file);
             let Some(sheet) = sheet else { continue };
             let mut sheet = self.with_imports(sheet, &mut key.into_iter().collect(), &mut left);
             if media.is_some() {
                 Arc::make_mut(&mut sheet).media = media;
             }
             out.push((host, sheet));
+        }
+        for (host, ids) in &self.adopted {
+            out.extend(ids.iter().filter_map(|i| Some((*host, self.made_sheets.get(*i as usize)?.clone()))));
         }
         out
     }

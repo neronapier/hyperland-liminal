@@ -38,8 +38,6 @@ pub enum Data {
     Style(super::style::Style),
     Net(super::net::Net),
     Observer(super::observer::Observer),
-    Range(super::range::Range),
-    Canvas(Box<super::canvas::Canvas>),
 }
 
 /// The data of every object of the web.
@@ -79,15 +77,13 @@ impl HostData for Obj {
             Data::Node(n) => super::node::trace_tree(&self.w, *n, t),
             Data::Window => super::node::trace_waiting(&self.w, t),
             Data::Event(e) => e.trace(t),
-            Data::List(l) => super::node::trace_tree(&self.w, l.node(), t),
+            Data::List(l) => l.nodes().iter().for_each(|n| super::node::trace_tree(&self.w, *n, t)),
             Data::Style(s) => {
                 if let Some(n) = s.node() {
                     super::node::trace_tree(&self.w, n, t);
                 }
             }
             Data::Observer(o) => o.trace(t),
-            Data::Range(r) => super::node::trace_tree(&self.w, r.start.node, t),
-            Data::Canvas(c) => super::node::trace_tree(&self.w, c.node, t),
             Data::Plain | Data::Net(_) => {}
         }
     }
@@ -96,7 +92,6 @@ impl HostData for Obj {
             // The node counts too: a script that makes them without end has to find its limit.
             Data::Node(_) => 400,
             Data::Net(n) => 200 + n.size(),
-            Data::Canvas(c) => c.size(),
             _ => 200,
         }
     }
@@ -430,18 +425,20 @@ macro_rules! members {
     };
 }
 
-/// `class!(table, "Name", "Parent", |c| { members })`. Before the members, `exotic (…)` if it has some of its own.
+/// `class!(table, "Name", "Parent", |c| { members } + shared)`. Before the members, `exotic (…)` if it has some that
+/// are not fixed; after them, the macros with the members it shares with other classes.
 macro_rules! class {
-    ($t:expr, $n:literal, $p:literal, |$c:ident| { exotic ($x:expr) $($m:tt)* }) => {{
+    ($t:expr, $n:literal, $p:literal, |$c:ident| { exotic ($x:expr) $($m:tt)* } $(+ $more:ident)*) => {
+        class!(@ $t, $n, $p, $c, lb_js::ClassSpec::new($n).exotic($x), { $($m)* } $($more)*)
+    };
+    ($t:expr, $n:literal, $p:literal, |$c:ident| { $($m:tt)* } $(+ $more:ident)*) => {
+        class!(@ $t, $n, $p, $c, lb_js::ClassSpec::new($n), { $($m)* } $($more)*)
+    };
+    (@ $t:expr, $n:literal, $p:literal, $c:ident, $s:expr, { $($m:tt)* } $($more:ident)*) => {{
         #[allow(unused_mut)]
-        let mut s = lb_js::ClassSpec::new($n).exotic($x);
+        let mut s = $s;
         members!(s $c $($m)*);
-        $t.define($n, $p, s);
-    }};
-    ($t:expr, $n:literal, $p:literal, |$c:ident| { $($m:tt)* }) => {{
-        #[allow(unused_mut)]
-        let mut s = lb_js::ClassSpec::new($n);
-        members!(s $c $($m)*);
+        $( $more!(s $c); )*
         $t.define($n, $p, s);
     }};
 }

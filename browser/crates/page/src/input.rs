@@ -1575,9 +1575,10 @@ impl State {
 
     /// A place in the tree from one in the text, for `Range`.
     pub fn to_dom(&self, p: TextPosition) -> Position {
+        let text = self.doc.text(p.node);
         Position {
             node: p.node,
-            offset: p.offset,
+            offset: text.get(..p.offset).map_or(p.offset, |t| t.encode_utf16().count()),
         }
     }
 }
