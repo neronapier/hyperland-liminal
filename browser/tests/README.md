@@ -71,3 +71,38 @@ cargo test -p lb-layout --test reftests   # Las propias, en crates/layout/tests/
 Resultado del 23 de diciembre de 2026: **11056 de 15010 (73,7 %)**; CSS2, 5407 de 5929. `css-flexbox` 92,0 %, `CSS2` 91,2 %, `css-transforms` 86,9 %, `css-backgrounds` 84,5 %, `css-grid` 78,4 %, `css-position` 68,7 %, `css-tables` 68,1 %, `svg` 66,2 %, `css-ui` 65,8 %, `css-sizing` 63,3 %, `css-masking` 63,1 %, `css-images` 62,9 %, `css-text` 61,9 %, `css-text-decor` 61,4 %, `compositing` 59,6 %, `css-multicol` 58,6 %, `css-display` 58,5 %, `css-lists` 57,3 %, `css-pseudo` 53,5 %, `css-align` 47,0 %, `filter-effects` 45,2 %, `css-content` 43,1 %, `css-borders` 35,1 %, `css-overflow` 28,4 %, `css-inline` 16,9 %, `css-box` 5,1 %, `css-gaps` 4,7 %.
 
 Fuera, sin contar: 2999 con JavaScript, 1045 grid-lanes, 619 escritura vertical, 58 impresión, 32 flex-wrap: balance, 32 sin referencia o ilegible, 1 MathML. Lo que no se admite todavía cuenta como fallo, y en algunas carpetas es casi todo: `line-clamp` nuevo en `css-overflow`, `margin-trim` en `css-box`, `text-box-trim` e `initial-letter` en `css-inline`, líneas entre huecos en `css-gaps`.
+
+## test262 (motor de JavaScript)
+
+Revisión usada: `3bdf15a6e251c469fea90cc613486b84272785a7` (2026-12-20).
+
+```sh
+git init tests/externas/test262
+git -C tests/externas/test262 fetch --depth 1 https://github.com/tc39/test262 3bdf15a6e251c469fea90cc613486b84272785a7
+git -C tests/externas/test262 checkout FETCH_HEAD
+cargo run --release -p lb-js --example test262 -- --list tests/test262-fallos.txt
+```
+
+Sin carpetas corre todo salvo `intl402`, que se pide aparte. Cada prueba sin marca de modo se ejecuta dos
+veces, en modo normal y en estricto, y solo cuenta si pasan las dos. Lo que el motor no implementa cuenta como
+fallo. Tope de cada ejecución: 10 segundos y 512 MB.
+
+`test262-fallos.txt` es la lista de fallos conocidos: el corredor termina con error si falla algo que no está
+en ella. Se rehace con `--write tests/test262-fallos.txt`.
+
+Resultado del 2026-12-24, sin caídas ni pruebas que pasen del tiempo:
+
+| Carpeta | Pasan | Total | % |
+|---|---|---|---|
+| `annexB` | 1071 | 1074 | 99,72 |
+| `built-ins` | 19005 | 24008 | 79,16 |
+| `harness` | 119 | 119 | 100,00 |
+| `language` | 23814 | 23987 | 99,28 |
+| `staging` | 1463 | 1487 | 98,39 |
+| **Todo lo anterior** | **45472** | **50675** | **89,73** |
+| `intl402`, aparte | 963 | 3436 | 28,03 |
+
+`Temporal` no está hecho y suma 4630 de esos fallos (2071 en `intl402`). Tampoco están: `Atomics.waitAsync` y los
+agentes de prueba, `ShadowRealm`, las propiedades de Unicode 17 y las de cadenas en expresiones regulares,
+`import defer`, los módulos de fuente y de bytes, los decoradores y las llamadas de cola. `Intl` solo sabe inglés y
+español, con calendario gregoriano, y no tiene `DisplayNames` ni `DurationFormat`.
