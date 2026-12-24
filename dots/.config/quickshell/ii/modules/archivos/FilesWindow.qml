@@ -757,7 +757,7 @@ ApplicationWindow {
                     id: moreButton
                     symbol: "more_vert"
                     tip: Translation.tr("More options")
-                    onClicked: menu.show(root.mainMenu(), moreButton, moreButton.width - 260, moreButton.height + 6)
+                    onClicked: menu.show(root.mainMenu(), moreButton, Translation.rightToLeft ? 260 : moreButton.width - 260, moreButton.height + 6)
                 }
                 FilesButton {
                     visible: Config.options?.windows.showTitlebar ?? true

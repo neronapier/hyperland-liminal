@@ -85,6 +85,8 @@ Rectangle {
                     StyledText {
                         anchors.fill: parent
                         anchors.margins: 12
+                        LayoutMirroring.enabled: false
+                        horizontalAlignment: undefined // The side is that of what the file says
                         text: root.text
                         textFormat: Text.PlainText
                         wrapMode: Text.WrapAnywhere

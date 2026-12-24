@@ -421,7 +421,7 @@ ApplicationWindow {
                         id: moreButton
                         symbol: "more_vert"
                         tip: Translation.tr("More options")
-                        onClicked: menu.show(root.menuItems(), moreButton, moreButton.width - 260, moreButton.height + 6)
+                        onClicked: menu.show(root.menuItems(), moreButton, Translation.rightToLeft ? 260 : moreButton.width - 260, moreButton.height + 6)
                     }
                 }
 
@@ -666,7 +666,7 @@ ApplicationWindow {
         case Qt.Key_Backspace: t.back.length > 0 && !t.isFolder ? t.goBack() : t.goUp(); return;
         case Qt.Key_Menu: case Qt.Key_F10:
             if (event.key === Qt.Key_F10 && !shift) break;
-            menu.show(root.menuItems(), view, 40, 40);
+            menu.show(root.menuItems(), view, Translation.rightToLeft ? view.width - 40 : 40, 40);
             return;
         case Qt.Key_A:
             if (!ctrl || !root.request.multiple) break;

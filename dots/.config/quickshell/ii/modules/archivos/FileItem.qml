@@ -25,6 +25,11 @@ Item {
     property bool dropTarget: false
     property bool focusVisible: false
 
+    /** Where something this wide goes when from the left it would be at `x`. */
+    function side(x, width) {
+        return Translation.rightToLeft ? root.width - x - width : x;
+    }
+
     property var look: null
     readonly property string thumb: look?.thumb ?? row?.thumb ?? ""
     readonly property string kind: look?.k ?? row?.k ?? "file"
@@ -58,7 +63,8 @@ Item {
 
     /** Whether this point is on the file itself and not on the space around it. */
     function hits(x, y) {
-        if (!root.grid) return x <= nameArea.x + Math.min(nameArea.width, nameText.contentWidth + 12) && x >= 6;
+        const along = side(x, 0);
+        if (!root.grid) return along <= nameArea.start + Math.min(nameArea.width, nameText.contentWidth + 12) && along >= 6;
         const inside = (item) => {
             const p = root.mapToItem(item, x, y);
             return p.x >= 0 && p.y >= 0 && p.x <= item.width && p.y <= item.height;
@@ -85,7 +91,7 @@ Item {
 
     Item {
         id: iconArea
-        x: root.grid ? (root.width - width) / 2 : 14
+        x: root.grid ? (root.width - width) / 2 : root.side(14, width)
         y: root.grid ? 10 : (root.height - height) / 2
         width: root.grid ? root.iconSize : root.iconSize
         height: root.iconSize
@@ -168,8 +174,9 @@ Item {
     Item {
         id: nameArea
         visible: !root.grid
-        x: iconArea.x + iconArea.width + 12
-        width: Math.max(0, root.width - x - 18 - root.columns.reduce((w, c) => w + c.width, 0))
+        readonly property real start: iconArea.width + 26
+        x: root.side(start, width)
+        width: Math.max(0, root.width - start - 18 - root.columns.reduce((w, c) => w + c.width, 0))
         height: parent.height
         StyledText {
             id: nameText
@@ -195,7 +202,8 @@ Item {
                 required property var modelData
                 width: modelData.width
                 height: root.height
-                leftPadding: 12
+                leftPadding: Translation.rightToLeft ? 0 : 12
+                rightPadding: Translation.rightToLeft ? 12 : 0
                 text: root.row === null ? "" : root.cell(modelData.key)
                 horizontalAlignment: modelData.right ? Text.AlignRight : Text.AlignLeft
                 elide: Text.ElideRight
@@ -230,7 +238,7 @@ Item {
     Loader {
         id: editor
         active: root.renaming
-        x: root.grid ? 4 : nameArea.x - 8
+        x: root.grid ? 4 : root.side(nameArea.start - 8, width)
         y: root.grid ? label.y - 3 : (root.height - height) / 2
         width: root.grid ? root.width - 8 : Math.max(220, Math.min(nameArea.width, 520))
         sourceComponent: FilesField {

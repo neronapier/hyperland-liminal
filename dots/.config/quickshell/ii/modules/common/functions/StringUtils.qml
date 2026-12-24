@@ -1,5 +1,6 @@
 pragma Singleton
 import Quickshell
+import qs.services
 
 Singleton {
     id: root
@@ -17,7 +18,8 @@ Singleton {
             n /= 1000;
             i++;
         }
-        return `${root.decimal(n, i === 0 || n >= 99.95 ? 0 : 1)} ${units[i]}`;
+        const said = `${root.decimal(n, i === 0 || n >= 99.95 ? 0 : 1)} ${units[i]}`;
+        return Translation.rightToLeft ? `\u2066${said}\u2069` : said; // Or inside a sentence the unit would come first
     }
 
     /**

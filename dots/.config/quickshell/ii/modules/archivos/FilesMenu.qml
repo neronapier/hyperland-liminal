@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import Quickshell
+import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
@@ -39,7 +40,7 @@ Menu {
         }
         root.fill(root, items);
         root.parent = parent;
-        root.popup(parent, x, y);
+        root.popup(parent, Translation.rightToLeft ? x - root.implicitWidth : x, y);
     }
 
     function fill(menu, items) {
@@ -115,11 +116,12 @@ Menu {
             color: item.highlighted && item.enabled ? (item.danger ? Appearance.colors.colErrorContainer : Appearance.colors.colLayer3Hover) : "transparent"
         }
         contentItem: Item {
-            LayoutMirroring.enabled: false
+            LayoutMirroring.enabled: Translation.rightToLeft
             LayoutMirroring.childrenInherit: true
             MaterialSymbol {
                 id: glyph
-                x: 12
+                anchors.left: parent.left
+                anchors.leftMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
                 visible: !picture.visible
                 text: item.info?.checked ? "check" : item.symbol
@@ -129,7 +131,8 @@ Menu {
             Image { // Of a program
                 id: picture
                 visible: (item.info?.image ?? "") !== ""
-                x: 12
+                anchors.left: parent.left
+                anchors.leftMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
                 width: 20
                 height: 20
@@ -139,8 +142,9 @@ Menu {
             }
             StyledText {
                 id: label
-                x: 44
-                width: parent.width - x - 12 - (keys.visible ? keys.implicitWidth + 16 : item.subMenu ? 20 : 0)
+                anchors.left: parent.left
+                anchors.leftMargin: 44
+                width: parent.width - 56 - (keys.visible ? keys.implicitWidth + 16 : item.subMenu ? 20 : 0)
                 anchors.verticalCenter: parent.verticalCenter
                 text: item.text
                 textFormat: Text.PlainText
