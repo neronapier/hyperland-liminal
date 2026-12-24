@@ -119,7 +119,7 @@ macro_rules! words {
     };
 }
 
-fn natural(p: &mut Parser) -> Option<u32> {
+pub(crate) fn natural(p: &mut Parser) -> Option<u32> {
     p.integer(1).map(|v| v as u32)
 }
 
@@ -278,6 +278,7 @@ properties! {
     BreakAfter "break-after" layout [break_after] Break = word!(Break);
     BreakInside "break-inside" layout [break_inside] BreakInside = word!(BreakInside);
     TextOverflow "text-overflow" layout [text_overflow] TextOverflow = text_overflow;
+    MaxLines "line-clamp" layout [max_lines] MaxLines = max_lines;
     LineClamp "-webkit-line-clamp" layout [line_clamp] OrNone<u32> = |p| OrNone::read(p, natural);
     UnicodeBidi "unicode-bidi" layout [unicode_bidi] UnicodeBidi = word!(UnicodeBidi);
     Resize "resize" layout [resize] Resize = word!(Resize);

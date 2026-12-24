@@ -35,6 +35,20 @@ Item {
         target: Programs
         function onChanged() { root.reload(); }
     }
+    /** The list of Flathub, only when it is asked for. */
+    readonly property bool offered: root.searching && root.loaded && command.result?.flathub === false
+    readonly property bool possible: command.result?.flatpak ?? false
+    SystemCommand {
+        id: fetch
+        onDone: root.reload()
+    }
+    component Offer: SettingButton {
+        visible: root.offered && !fetch.busy
+        enabled: !Programs.busy
+        symbol: "travel_explore"
+        buttonText: root.possible ? Translation.tr("Search in Flathub too") : Translation.tr("Add support for Flathub")
+        onClicked: root.possible ? fetch.ask(["liminal", "apps", "flathub"]) : Programs.install(["flatpak"], false)
+    }
     SystemCommand {
         id: command
         onDone: v => {
@@ -70,7 +84,15 @@ Item {
             Layout.leftMargin: root.side
             Layout.rightMargin: root.side
             error: true
-            text: command.error
+            text: command.error || fetch.error
+        }
+        SettingNotice {
+            Layout.leftMargin: root.side
+            Layout.rightMargin: root.side
+            visible: root.offered && root.items.length > 0
+            icon: "storefront"
+            text: fetch.busy ? Translation.tr("Downloading the list…") : Translation.tr("There are more programs in Flathub, many of them published by their authors. The list takes 12 MB.")
+            Offer {}
         }
         ProgramGrid {
             id: grid
@@ -88,6 +110,9 @@ Item {
         visible: root.searching && root.loaded && !command.busy && root.items.length === 0
         icon: "search_off"
         title: Translation.tr("Nothing found")
-        text: Translation.tr("Try another word, or its name in English. Only programs from the official repositories are shown.")
+        text: fetch.busy ? Translation.tr("Downloading the list…")
+            : root.offered ? Translation.tr("Try another word, or its name in English. It may also be in Flathub, where many authors publish their programs. The list takes 12 MB.")
+            : Translation.tr("Try another word, or its name in English.")
+        Offer {}
     }
 }

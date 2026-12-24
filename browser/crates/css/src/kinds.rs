@@ -1257,6 +1257,39 @@ pub(crate) fn snap_align(p: &mut Parser) -> Option<(SnapAlign, SnapAlign)> {
     Some((a, p.keyword(SnapAlign::from_keyword).unwrap_or(a)))
 }
 
+pub(crate) fn max_lines(p: &mut Parser) -> Option<MaxLines> {
+    let mut out = MaxLines::default();
+    if p.ident("none") {
+        return Some(out);
+    }
+    let mark = |p: &mut Parser| match p.one_of(&["auto", "no-ellipsis"]) {
+        Some(0) => Some(TextOverflow::Ellipsis),
+        Some(_) => Some(TextOverflow::Clip),
+        None => p.string().map(|s| TextOverflow::Text(s.into())),
+    };
+    let first = mark(p);
+    out.lines = Some(crate::properties::natural(p)?);
+    if let Some(m) = first.or_else(|| mark(p)) {
+        out.mark = m;
+    }
+    Some(out)
+}
+impl Css for MaxLines {
+    fn write(&self, w: &mut Writer) {
+        let Some(n) = self.lines else {
+            return w.text("none");
+        };
+        w.text(&n.to_string());
+        match &self.mark {
+            TextOverflow::Ellipsis => {}
+            TextOverflow::Clip => w.text(" no-ellipsis"),
+            TextOverflow::Text(s) => {
+                w.text(" ");
+                w.string(s);
+            }
+        }
+    }
+}
 pub(crate) fn text_overflow(p: &mut Parser) -> Option<TextOverflow> {
     let one = |p: &mut Parser| match p.one_of(&["clip", "ellipsis"]) {
         Some(0) => Some(TextOverflow::Clip),

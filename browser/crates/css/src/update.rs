@@ -1686,6 +1686,13 @@ fn inherits_differently(a: &ComputedStyle, b: &ComputedStyle) -> bool {
         || a.layout.display != b.layout.display
 }
 
+impl ComputedStyle {
+    /// What has to be done again if a box goes from this style to that one.
+    pub fn damage(&self, to: &Self) -> Damage {
+        damage_between(self, to)
+    }
+}
+
 fn damage_between(a: &ComputedStyle, b: &ComputedStyle) -> Damage {
     let (x, y) = (&*a.layout, &*b.layout);
     let boxes = x.display != y.display

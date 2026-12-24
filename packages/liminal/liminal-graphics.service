@@ -1,0 +1,17 @@
+[Unit]
+Description=Graphics driver of the older NVIDIA cards, or the free one if it does not work
+# Antes de que udev reparta los controladores, y nada más poder leer los módulos.
+DefaultDependencies=no
+ConditionPathExists=/usr/lib/modprobe.d/nvidia-580xx.conf
+After=systemd-remount-fs.service liminal-kernel-modules.service
+Before=systemd-modules-load.service systemd-udev-trigger.service sysinit.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/liminal root-kernel graphics
+TimeoutStartSec=30
+
+[Install]
+WantedBy=sysinit.target

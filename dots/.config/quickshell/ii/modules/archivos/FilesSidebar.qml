@@ -8,7 +8,7 @@ import qs.modules.common.widgets
 import qs.modules.common.functions
 
 /**
- * Places of the user, favorites and disks.
+ * Places of the user, favorites, disks, phones and servers.
  */
 Item {
     id: root
@@ -30,8 +30,9 @@ Item {
 
     /** The place that best explains where one is. */
     readonly property string active: {
-        const all = [...root.places.map(p => p.uri), ...FilesEngine.favorites.map(p => p.uri), ...FilesEngine.drives.map(d => d.uri ?? "")];
-        const fits = u => u !== "" && (root.uri === u || root.uri.startsWith(u.endsWith("/") ? u : u + "/"));
+        const all = [...root.places.map(p => p.uri), ...FilesEngine.favorites.map(p => p.uri), ...FilesEngine.drives.map(d => d.uri ?? ""), ...FilesEngine.farPlaces.map(p => p.uri)];
+        const far = FilesEngine.isFar(root.uri); // It is not part of the disk of the system, even if its address is
+        const fits = u => u !== "" && !(far && !FilesEngine.isFar(u)) && (root.uri === u || root.uri.startsWith(u.endsWith("/") ? u : u + "/"));
         return all.filter(fits).sort((a, b) => b.length - a.length)[0] ?? "";
     }
 
@@ -41,6 +42,9 @@ Item {
         if (d.locked) return Translation.tr("Encrypted disk, %1").arg(FilesEngine.size(d.size));
         return (d.removable ? Translation.tr("USB drive, %1") : Translation.tr("Disk, %1")).arg(FilesEngine.size(d.size));
     }
+
+    // Those that are already in the list are not repeated, but a Windows or a NAS may have more folders to open
+    readonly property var found: FilesEngine.found.filter(f => f.kind === "smb" || !FilesEngine.servers.some(s => s.kind === f.kind && s.host === f.host))
 
     component Title: StyledText {
         Layout.fillWidth: true
@@ -79,9 +83,9 @@ Item {
         readonly property color ink: isActive ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer1
         readonly property color dim: isActive ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colSubtext
 
-        onClicked: info.uri !== "" ? root.go(info.uri, false) : root.driveAction("open", info)
+        onClicked: info.uri !== "" ? root.go(info.start || info.uri, false) : root.driveAction("open", info)
         middleClickAction: () => {
-            if (info.uri !== "") root.go(info.uri, true);
+            if (info.uri !== "") root.go(info.start || info.uri, true);
         }
         altAction: event => {
             const p = mapToItem(root, event.x, event.y);
@@ -172,6 +176,28 @@ Item {
         }
     }
 
+    // A phone or a server
+    component Far: Place {
+        id: far
+        required property var modelData
+        readonly property bool mounted: (modelData.uri ?? "") !== ""
+        readonly property bool connecting: FilesEngine.connecting.includes(modelData.id)
+        property string leaveTip: ""
+        symbol: FilesEngine.farIcon(info)
+        trailing: mounted ? leaveComponent : null
+        Component {
+            id: leaveComponent
+            FilesButton {
+                implicitWidth: 30
+                implicitHeight: 30
+                symbol: "eject"
+                iconSize: 18
+                tip: far.leaveTip
+                onClicked: root.driveAction("leave", far.info)
+            }
+        }
+    }
+
     StyledFlickable {
         anchors.fill: parent
         contentHeight: column.implicitHeight + 12
@@ -241,7 +267,7 @@ Item {
             }
 
             Title {
-                visible: FilesEngine.drives.length > 0
+                visible: FilesEngine.drives.length + FilesEngine.phones.length > 0
                 text: Translation.tr("Devices")
             }
             Repeater {
@@ -269,6 +295,51 @@ Item {
                         }
                     }
                 }
+            }
+            Repeater {
+                model: FilesEngine.phones
+                Far {
+                    info: Object.assign({}, modelData, { uri: modelData.uri ?? "", phone: true })
+                    detail: connecting ? Translation.tr("Connecting…") : mounted ? Translation.tr("Phone") : Translation.tr("Click to open")
+                    leaveTip: Translation.tr("Eject safely")
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Title { text: Translation.tr("Network") }
+                FilesButton {
+                    Layout.topMargin: 10
+                    Layout.rightMargin: 6
+                    implicitWidth: 30
+                    implicitHeight: 30
+                    iconSize: 18
+                    symbol: "refresh"
+                    enabled: !FilesEngine.looking
+                    opacity: enabled ? 1 : 0.4
+                    tip: Translation.tr("Look for computers in the network")
+                    onClicked: FilesEngine.discover(true)
+                }
+            }
+            Repeater {
+                model: FilesEngine.servers
+                Far {
+                    info: Object.assign({}, modelData, { uri: modelData.uri ?? "", server: true })
+                    detail: connecting ? Translation.tr("Connecting…") : !mounted ? Translation.tr("Not connected")
+                        : modelData.host !== modelData.name ? modelData.host : modelData.user
+                    leaveTip: Translation.tr("Disconnect")
+                }
+            }
+            Repeater {
+                model: root.found
+                Far {
+                    info: Object.assign({}, modelData, { uri: "", server: true, found: true })
+                    detail: connecting ? Translation.tr("Connecting…") : modelData.kind === "sftp" ? Translation.tr("In this network, SFTP") : Translation.tr("In this network")
+                }
+            }
+            Place {
+                info: ({ uri: "", name: Translation.tr("Connect to a server…"), icon: "add_link", connect: true })
+                altAction: () => {}
             }
         }
     }

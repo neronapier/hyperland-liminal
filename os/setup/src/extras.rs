@@ -90,7 +90,7 @@ impl Group {
 /// The same for what is not in a group.
 pub fn sizes() -> Value {
     let one = |download: u64, size: u64| json!({ "download": download << 20, "size": size << 20 });
-    json!({ "nvidia": one(558, 1961), "games": one(166, 609), "letters": one(188, 298) })
+    json!({ "nvidia": one(558, 1961), "nvidia-580": one(567, 2114), "games": one(166, 609), "letters": one(188, 298) })
 }
 
 pub fn wanted(a: &Answers) -> bool {
@@ -103,18 +103,18 @@ fn east_asian(locale: &str) -> bool {
 }
 
 /// The driver of NVIDIA, only if there is a card for it: without one, it would leave the others without theirs.
-fn driver(a: &Answers, found: &[Card]) -> bool {
-    a.nvidia && cards::has(found, "nvidia")
+fn driver(a: &Answers, found: &[Card]) -> Option<&'static str> {
+    cards::wanted(found).filter(|_| a.nvidia)
 }
 
 /// Everything to install, in one go: pacman only downloads and updates the system once.
-fn packages(a: &Answers, found: &[Card]) -> Vec<String> {
+fn packages_of(a: &Answers, found: &[Card], driver: Option<&str>) -> Vec<String> {
     let mut v = vec![];
-    if driver(a, found) {
+    if driver.is_some() {
         v.extend(cards::driver_packages(found, &cards::kernels(Path::new(ROOT))));
     }
     if a.games {
-        v.extend(cards::game_packages(found, driver(a, found)));
+        v.extend(cards::game_packages(found, driver == Some("nvidia")));
     }
     if east_asian(&a.locale) {
         v.push("noto-fonts-cjk".to_owned());
@@ -126,7 +126,9 @@ fn packages(a: &Answers, found: &[Card]) -> Vec<String> {
 
 pub fn install(a: &Answers) -> Res {
     let found = data::cards();
-    match download_and_install(a, &found) {
+    let done = download_and_install(a, &found);
+    let _ = fs::remove_file(Path::new(ROOT).join(REST));
+    match done {
         Ok(()) => Ok(()),
         Err(e) => {
             // Being asked to stop is not a failure of the network.
@@ -134,13 +136,13 @@ pub fn install(a: &Answers) -> Res {
             ui::say(json!({ "log": &e }));
             // As the packages have ended up: without the driver, the card needs the free one.
             let root = Path::new(ROOT);
-            let there = cards::installed(root).iter().any(|p| p == "nvidia-utils");
+            let there = cards::driver(&cards::installed(root)).map(|d| d.0);
             cards::configure(root, &found, there)?;
-            if driver(a, &found) || !boot::healthy() {
+            if driver(a, &found).is_some() || !boot::healthy() {
                 inside("mkinitcpio", &["-P"])?;
             }
             // New lists with old packages would break the first program that is installed.
-            if !there {
+            if there.is_none() {
                 let _ = fs::remove_dir_all(root.join("var/lib/pacman/sync"));
             }
             // What pacman, which speaks English here, and the system say.
@@ -161,8 +163,13 @@ pub fn install(a: &Answers) -> Res {
     }
 }
 
+/// The settings of pacman without our repository, while its server does not answer. Pacman would not install anything else.
+const REST: &str = "etc/pacman.d/.liminal-setup.conf";
+
 fn pacman(args: &[&str], packages: &[String]) -> Vec<String> {
-    let all = [&[ROOT, "pacman", "--noconfirm", "--noprogressbar"], args].concat();
+    let rest = format!("/{REST}");
+    let conf: &[&str] = if Path::new(ROOT).join(REST).is_file() { &["--config", &rest] } else { &[] };
+    let all = [&[ROOT, "pacman", "--noconfirm", "--noprogressbar"], conf, args].concat();
     all.into_iter().map(str::to_owned).chain(packages.iter().cloned()).collect()
 }
 
@@ -170,12 +177,21 @@ fn download_and_install(a: &Answers, found: &[Card]) -> Res {
     if !data::online() {
         return Err(t("No hay conexión a internet.", "There is no internet connection."));
     }
-    let packages = packages(a, found);
+    let mut driver = driver(a, found);
+    let mut packages = packages_of(a, found, driver);
     if packages.iter().any(|p| p.starts_with("lib32-") || *p == "steam") {
         multilib()?;
     }
     let slow = Duration::from_secs(3 * 3600);
-    Job::new("arch-chroot", &pacman(&["-Sy"], &[])).limit(Duration::from_secs(300)).run()?;
+    lists()?;
+    if driver == Some("nvidia-580") && !known("nvidia-580xx-dkms") {
+        free_one(t(
+            "El repositorio de Liminal OS, donde está el controlador de NVIDIA para esta tarjeta, no responde.",
+            "The repository of Liminal OS, where the NVIDIA driver for this card is, does not answer.",
+        ));
+        driver = None;
+        packages = packages_of(a, found, None);
+    }
     // The kernel and its modules have to be of the same version, so the whole system is updated.
     let list = Job::new("arch-chroot", &pacman(&["-Sup", "--print-format", "%s"], &packages)).run()?;
     let total: u64 = list.lines().filter_map(|l| l.trim().parse::<u64>().ok()).sum();
@@ -210,10 +226,22 @@ fn download_and_install(a: &Answers, found: &[Card]) -> Res {
         }
     };
     // Before, because the packages make the start image again.
-    cards::configure(Path::new(ROOT), found, driver(a, found))?;
+    let root = Path::new(ROOT);
+    cards::configure(root, found, driver)?;
     let put = pacman(&["-Su", "--needed"], &packages);
     Job::new("arch-chroot", &put).on_text(&mut read).firm().run()?;
-    cards::steam_entry(Path::new(ROOT), found, driver(a, found))?;
+    if driver == Some("nvidia-580") && !cards::built(root) {
+        free_one(t(
+            "El controlador de NVIDIA para esta tarjeta no se ha podido preparar para el núcleo de este sistema.",
+            "The NVIDIA driver for this card could not be built for the kernel of this system.",
+        ));
+        let gone: Vec<String> = cards::installed(root).into_iter().filter(|p| cards::of_driver(p)).collect();
+        Job::new("arch-chroot", &pacman(&["-Rs"], &gone)).firm().run()?;
+        driver = None;
+        cards::configure(root, found, None)?;
+        inside("mkinitcpio", &["-P"])?;
+    }
+    cards::steam_entry(root, found, driver.is_some())?;
     if a.games {
         // It lets the performance be changed while playing, without asking for a password.
         inside("gpasswd", &["-a", &a.user, "gamemode"])?;
@@ -225,6 +253,35 @@ fn download_and_install(a: &Answers, found: &[Card]) -> Res {
         }
     }
     Ok(())
+}
+
+/// The lists of the repositories. If the one that does not answer is ours, the rest go on without it.
+fn lists() -> Res {
+    let root = Path::new(ROOT);
+    let get = || Job::new("arch-chroot", &pacman(&["-Sy"], &[])).limit(Duration::from_secs(300)).run().map(drop);
+    let _ = fs::remove_file(root.join(REST));
+    let done = get();
+    if done.is_ok() && (!cards::own_repository(root) || root.join("var/lib/pacman/sync/liminal.db").exists()) {
+        return Ok(());
+    }
+    check_cancel()?;
+    let conf = fs::read_to_string(root.join("etc/pacman.conf")).unwrap_or_default();
+    let Some(rest) = cards::without_ours(&conf) else { return done };
+    write(&root.join(REST), &rest)?;
+    get()
+}
+
+/// Whether a package is in the lists.
+fn known(package: &str) -> bool {
+    Job::new("arch-chroot", &pacman(&["-Si"], &[package.to_owned()])).run().is_ok()
+}
+
+fn free_one(why: String) {
+    let rest = t(
+        "Se usa el libre, ya incluido. Podrás probar de nuevo en Configuración › Juegos.",
+        "The free one, already included, is used. You can try again in Settings › Games.",
+    );
+    warn(format!("{why} {rest}"));
 }
 
 fn size(dir: &Path) -> u64 {
@@ -264,7 +321,8 @@ mod tests {
     fn chosen() {
         let card = |vendor, device, module: &str| Card { vendor, device, main: true, module: module.into(), ..Card::default() };
         let all = sample(json!({"nvidia":true,"games":true,"packages":["mail"]}));
-        let new = packages(&all, &[card(0x10de, 0x2684, "nouveau")]).join(" ");
+        let of = |device, driver| packages_of(&all, &[card(0x10de, device, "nouveau")], driver).join(" ");
+        let new = of(0x2684, Some("nvidia"));
         assert!(
             new.contains("nvidia-open")
                 && new.contains("steam")
@@ -272,7 +330,14 @@ mod tests {
                 && !new.contains("lib32-vulkan-nouveau")
         );
         // The window does not offer it, but an old card must never end up without its driver.
-        let old = packages(&all, &[card(0x10de, 0x1b80, "nouveau")]).join(" ");
+        let old = [card(0x10de, 0x0fc6, "nouveau")];
+        assert_eq!(driver(&all, &old), None);
+        let old = packages_of(&all, &old, None).join(" ");
         assert!(!old.contains("nvidia") && old.contains("lib32-vulkan-nouveau"));
+        assert_eq!(driver(&all, &[card(0x10de, 0x1b80, "nouveau")]), Some("nvidia-580"));
+        let pascal = of(0x1b80, Some("nvidia-580"));
+        assert!(
+            pascal.contains("nvidia-580xx-dkms") && pascal.contains("lib32-vulkan-nouveau") && !pascal.contains("nvidia-open")
+        );
     }
 }

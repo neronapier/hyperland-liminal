@@ -7,6 +7,24 @@ use std::path::Path;
 use support::{Page, differ, save, test_fonts};
 
 #[test]
+fn in_parts_it_is_the_same_as_whole() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pages");
+    let fonts = test_fonts();
+    let size = Size {
+        width: 400.0,
+        height: 300.0,
+    };
+    for f in std::fs::read_dir(&folder).expect("pages").flatten() {
+        for seed in 1..4 {
+            let mut p = Page::open(&f.path(), &folder, size, &fonts).expect("page");
+            if let Err(e) = p.shake(15, seed * 7919) {
+                panic!("{:?}, {seed}: {e}", f.file_name());
+            }
+        }
+    }
+}
+
+#[test]
 fn each_page_looks_like_its_reference() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pages");
     let out = Path::new(env!("CARGO_TARGET_TMPDIR"));
@@ -21,7 +39,7 @@ fn each_page_looks_like_its_reference() {
         .filter_map(|n| n.strip_suffix("-ref.html").map(str::to_owned))
         .collect();
     names.sort();
-    assert!(names.len() >= 16, "only {}", names.len());
+    assert!(names.len() >= 21, "only {}", names.len());
     let mut wrong = vec![];
     for n in &names {
         let draw = |file: String| {

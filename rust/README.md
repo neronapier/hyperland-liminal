@@ -54,6 +54,9 @@ a su biblioteca: si una actualización trae una libalpm nueva, `liminal` sigue a
 | `apps remove <paquete…>` | quita, con lo que solo usaban ellos |
 | `apps update` · `apps repair` | actualiza todo · termina lo que se cortó a medias |
 | `apps restore <copia>` · `apps forget <copia>` | vuelve a una copia · la borra |
+| `apps install --flathub <id>` · `apps remove --flathub <id>` | lo mismo con un programa de Flathub, sin pedir permiso |
+| `apps flathub` | descarga la lista de Flathub; desde entonces `search` y `explore` la incluyen |
+| `apps access <id>` | permisos amplios y tamaño de un programa de Flathub |
 | `apps watch` | repite los sucesos de la operación en marcha desde el principio y la sigue |
 | `apps cancel` · `apps answer <pregunta> <opción>` | cancela (solo hasta que acaba la descarga) · responde |
 | `apps open [página]` · `apps notice` | abre la ventana · avisa al iniciar la sesión de un corte, de una copia en uso o de actualizaciones |
@@ -72,6 +75,7 @@ si la interfaz de su carpeta no es la del sistema (`session`) y, tras un corte, 
 
 ```jsonc
 {"job":"install","packages":["vlc"],"update":false}       // siempre el primero
+{"names":{"firefox":"Firefox"}}                            // cómo se llaman esos paquetes, si son programas
 {"stage":"download","cancellable":true}                   // waiting (con "who") | resolve | download | copy | install | remove | restore | finish
 {"plan":{"download":0,"size":0,"packages":[],"removed":[]}}  // bytes; lo que se va a instalar y a quitar
 {"percent":37.5,"done":0,"total":0}                       // del total; al instalar, con "package", "n" y "of"
@@ -91,6 +95,13 @@ contraseña), `denied`, `cancelled`, `stale` (hay que repetir con `--update`), `
 libres), `boot-space`, `conflict`, `dependencies`, `files`, `missing`, `signature`, `vital` (no se puede quitar), `copy` (no se ha podido
 hacer la copia; no se ha cambiado nada), `elsewhere` (se ha arrancado una copia, o hay que reiniciar tras volver a una), `boot`,
 `interrupted` (quedó a medias: `apps repair`, o `apps restore` con `copy`), `busy`, `pacman`, `other`.
+
+**Flathub.** `repo` es `flathub` y `package` su identificador. El trabajo lo hace el servicio de usuario `liminal-flathub`, con los mismos
+sucesos: el primero lleva `"flathub":true`, la etapa es `flathub` y, si falla, el código puede ser `flatpak`. `apps update` actualiza primero
+el sistema y después estos; el final es el del sistema con `"system":true` y, si solo fallan
+ellos, `"flathub":"<código>"`. Un programa que está en los dos sitios sale
+una vez, el de Arch salvo que el instalado sea el otro, y `apps show` da el otro en `other`. Se reconocen por el identificador, o por el
+mismo nombre con la misma página web.
 
 **Nunca hay actualizaciones parciales.** Los repositorios se consultan en una base de datos aparte, donde se resuelve y se descarga
 todo; la del sistema solo cambia justo antes de instalar. Por eso un sistema antiguo puede contestar `stale`: lo que conoce ya no está en

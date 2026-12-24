@@ -317,11 +317,21 @@ fn ram() -> u64 {
     kib.unwrap_or(0) * 1024
 }
 
-/// The kinds are the ones that the window knows: `nvidia`, `nvidia-legacy`, `amd`, `intel` and `other`.
+/// The kinds are the ones that the window knows: `nvidia`, `nvidia-580`, `nvidia-legacy`, `amd`, `intel` and `other`. `offer`: this
+/// image can install the driver of NVIDIA that it needs.
 fn gpus() -> Vec<Value> {
     let names = ask("lspci", &["-Dmm"]).unwrap_or_default();
-    cards().iter().map(|c| json!({ "name": cards::name(&names, &c.slot), "driver": c.kind() })).collect()
+    let all = cards();
+    let one = |c: &cards::Card| {
+        // The 580 series is only in our repository, and an image without its key and its server cannot reach it.
+        let offer = cards::wanted(&all) == Some(c.kind()) && (c.kind() == "nvidia" || Path::new(OWN_SERVERS).is_file());
+        json!({ "name": cards::name(&names, &c.slot), "driver": c.kind(), "offer": offer })
+    };
+    all.iter().map(one).collect()
 }
+
+/// It comes with `liminal-keyring`.
+pub const OWN_SERVERS: &str = "/etc/pacman.d/liminal-mirrorlist";
 
 pub fn cards() -> Vec<cards::Card> {
     cards::read(Path::new(cards::DEVICES))

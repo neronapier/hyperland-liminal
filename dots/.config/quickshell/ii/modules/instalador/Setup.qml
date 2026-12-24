@@ -271,7 +271,7 @@ Singleton {
             root.retry = false;
             root.info = result;
             if (first) {
-                root.nvidia = root.online && result.gpus.some(g => g.driver === "nvidia");
+                root.nvidia = root.online && result.gpus.some(g => g.offer);
                 root.packages = result.packages.filter(p => p.default).map(p => p.key);
                 if (!result.bootloaders.includes(root.bootloader))
                     root.bootloader = result.bootloaders[0] ?? "";

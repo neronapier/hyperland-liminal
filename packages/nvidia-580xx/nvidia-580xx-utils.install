@@ -1,0 +1,3 @@
+_sleep='nvidia-suspend.service nvidia-hibernate.service nvidia-resume.service'
+post_install() { systemctl --quiet enable $_sleep; }
+pre_remove() { systemctl --quiet disable $_sleep; }

@@ -159,6 +159,9 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - El traductor de pantalla salía en negro la primera vez y esperaba sin fin con el llavero cerrado.
 - Super+Punto con el portapapeles abierto pasa a los emojis en vez de cerrarlo.
 - Avisos claros cuando falta el gestor de archivos (Super+E) u Ollama.
+- Programas también busca, instala, actualiza y quita los de Flathub, cuando lo pides. Dice de dónde viene cada uno, si su autor está verificado y a qué puede acceder; si está en los dos sitios, recomienda el de Arch.
+- Almacenamiento cuenta los programas de Flathub como aplicaciones y no como archivos tuyos. Las copias de seguridad los dejan fuera, pero guardan sus datos.
+- Las NVIDIA GTX 750, 900 y 1000 podrán usar la serie 580 del controlador cuando se publique el repositorio de Liminal OS. Si su módulo no se puede preparar para el núcleo, el equipo arranca con el controlador libre.
 
 #### Equipo
 - Almacenamiento enseña la salud de cada disco, su temperatura, sus horas y su desgaste, y el sistema avisa una vez si alguno empieza a fallar.
@@ -171,6 +174,11 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - La pantalla gira sola en los equipos con sensor.
 - El menú de arranque espera 3 segundos en vez de 5 cuando hay otro sistema.
 - El medidor de la tarjeta NVIDIA solo la consulta mientras está a la vista, y no despierta la que duerme.
+- Carpetas de red en Archivos: Windows, NAS (SMB) y SFTP, con los equipos de la red a la vista. La contraseña se puede guardar en el depósito de claves.
+- Un servidor que deja de responder no congela la ventana: avisa, y se puede volver a conectar y seguir con la copia.
+- SFTP enseña la huella del servidor la primera vez y no se conecta si cambia.
+- Móviles por USB en Archivos: ver, copiar en los dos sentidos y expulsar.
+- El lanzador encuentra archivos por su nombre, sin distinguir tildes ni mayúsculas. Ctrl+Intro abre su carpeta. Se desactiva en Configuración, Servicios.
 - Lector de pantalla, en Accesibilidad: Orca se instala al pedirlo y se enciende también con Ctrl+Super+Intro. Los botones, campos, interruptores y listas dicen su nombre y su estado, en las ventanas y en los paneles.
 - Filtro de color para toda la pantalla, en Accesibilidad: verde, rojo o azul débil, y grises.
 - Teclas especiales: Mayús, Ctrl y Alt esperan a la tecla siguiente sin mantenerlas pulsadas.
