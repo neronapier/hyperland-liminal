@@ -89,11 +89,22 @@ pub fn computed(s: &mut State, n: NodeId, pseudo: Option<Pseudo>, name: &str) ->
         s.relayout();
     }
     let styles = s.engine.styles();
+    let own = styles.get(n);
     let found = match pseudo {
-        Some(p) => styles.pseudo(n, p),
-        None => styles.get(n),
+        Some(p) => styles
+            .pseudo_style(n, p)
+            .cloned()
+            .or_else(|| Some(Arc::new(own?.inherited()))),
+        None => own.cloned(),
     };
-    let Some(st) = found.cloned() else {
+    if name == "content"
+        && matches!(pseudo, Some(Pseudo::Before | Pseudo::After))
+        && let Some(st) = &found
+        && !matches!(st.content.content, lb_css::style::Content::Items(..))
+    {
+        return "none".into();
+    }
+    let Some(st) = found else {
         // What is inside of something that is not shown has no style of its own: the initial ones, and not shown.
         return if name == "display" {
             "none".into()

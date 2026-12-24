@@ -1,7 +1,7 @@
 //! From a document and its sheets to the style of each element.
 use crate::rules::QuickMap;
 use crate::sheet::Stylesheet;
-use crate::style::{Atom, ComputedStyle, Font, Image};
+use crate::style::{Atom, ComputedStyle, Content, Display, Font, Image};
 use crate::table::{OfNode, Table};
 use crate::update::Kept;
 use crate::values::Url;
@@ -175,6 +175,11 @@ impl Styles {
     /// `None` if it generates nothing: there is no rule for it, or its `content` or `display` is `none`. A list item
     /// always has a `Marker`.
     pub fn pseudo(&self, element: NodeId, pseudo: Pseudo) -> Option<&Arc<ComputedStyle>> {
+        self.pseudo_style(element, pseudo)
+            .filter(|s| generates(pseudo, s))
+    }
+    /// The one that `getComputedStyle` sees: also if it generates nothing.
+    pub fn pseudo_style(&self, element: NodeId, pseudo: Pseudo) -> Option<&Arc<ComputedStyle>> {
         self.pseudos.get(&(element, pseudo))
     }
     /// Of `Before`, `After` and `Marker`.
@@ -183,6 +188,11 @@ impl Styles {
             .get(&(element, pseudo))
             .map_or(&[], Vec::as_slice)
     }
+}
+
+pub(crate) fn generates(pseudo: Pseudo, s: &ComputedStyle) -> bool {
+    !matches!(pseudo, Pseudo::Before | Pseudo::After)
+        || matches!(s.content.content, Content::Items(..)) && s.layout.display != Display::None
 }
 
 impl Styles {
@@ -201,7 +211,7 @@ impl Styles {
         for (id, s) in self.all() {
             add(id, None, s);
         }
-        for ((id, p), s) in &self.pseudos {
+        for ((id, p), s) in self.pseudos.iter().filter(|((_, p), s)| generates(*p, s)) {
             add(*id, Some(*p), s);
         }
         out

@@ -13,6 +13,12 @@ prueba('lo que se puede cambiar por otro', () => {
   screenX = 7; igual(screenX, 7); window.self = 1; igual(self, 1); document = 3; igual(typeof document, 'object'); window.top = 4; igual(typeof top, 'object');
 });
 prueba('sin guiones no se ve', () => { const n = document.querySelector('noscript'); igual(getComputedStyle(n).display, 'none'); igual(n.offsetHeight, 0); });
+prueba('::before sin contenido también tiene estilo', () => {
+  const s = document.createElement('style'); s.textContent = '#x{color:rgb(1,2,3)} #x::before{opacity:0;content:none} #x::after{content:"a";opacity:.5}'; document.head.append(s);
+  const de = p => { const c = getComputedStyle(document.getElementById('x'), p); return [c.opacity, c.content, c.color]; };
+  igual(de(':before'), ['0', 'none', 'rgb(1, 2, 3)']); igual(de('::after'), ['0.5', '"a"', 'rgb(1, 2, 3)']);
+  s.textContent = '#x{color:rgb(1,2,3)}'; igual(de('::before'), ['1', 'none', 'rgb(1, 2, 3)']);
+});
 prueba('CSS', () => {
   igual(CSS.supports('display', 'grid'), true); igual(CSS.supports('display', 'nada'), false); igual(CSS.supports('(display: flex) and (not (color: nada))'), true); igual(CSS.supports('color: red'), true);
   igual(CSS.escape('1a.b c'), '\\31 a\\.b\\ c'); igual(CSS.escape('-'), '\\-'); igual(CSS.escape('-1ñ'), '-\\31 ñ');
