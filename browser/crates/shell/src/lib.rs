@@ -5,6 +5,7 @@ use std::{path::PathBuf, process::ExitCode};
 
 pub mod address;
 pub mod app;
+pub mod bases;
 pub mod capture;
 pub mod child;
 pub mod downloads;

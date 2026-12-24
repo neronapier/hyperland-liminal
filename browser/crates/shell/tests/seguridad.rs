@@ -855,3 +855,95 @@ fn makes_keys_inside_its_walls() {
     w.app.new_tab(Some(u(&format!("http://{}/", s.at))), true);
     w.until("la firma", |a| a.tab().unwrap().title == "firma true");
 }
+
+#[test]
+fn the_databases_are_of_the_origin_that_the_main_process_knows() {
+    use lb_page::data::{News, Order, Store, Work};
+    let s = site(|_| (String::new(), "x".into()));
+    let mut t = Taken::new(&s, &["web.example", "sub.web.example", "malo.example"]);
+    let service = t.desk.service().clone();
+    let say = |t: &mut Taken, document: u64, conn: u64, order: Order| {
+        t.desk
+            .handle(ToShell::Data {
+                document,
+                conn,
+                order,
+            })
+            .unwrap();
+    };
+    let next = |t: &Taken| match t.next() {
+        ToPage::Data { conn, news } => (conn, news),
+        m => panic!("{m:?}"),
+    };
+    let names = |t: &mut Taken, document: u64| {
+        say(t, document, 99, Order::List);
+        match next(t).1 {
+            News::Names { all } => all.len(),
+            n => panic!("{n:?}"),
+        }
+    };
+    t.open(&service, 1, "http://web.example/");
+    let open = |name: &str| Order::Open {
+        name: name.into(),
+        version: None,
+    };
+    say(&mut t, 1, 5, open("cuentas"));
+    assert!(matches!(next(&t), (5, News::Upgrade { .. })));
+    // Without the page of the browser, anything can be said: none of it is a reason to stop.
+    let work = |tx, work| Order::Do {
+        tx,
+        request: 6,
+        work,
+    };
+    let store = |name: &str| Work::NewStore {
+        store: Store {
+            name: name.into(),
+            path: String::new(),
+            numbers: false,
+            indexes: vec![],
+        },
+    };
+    say(&mut t, 1, 5, work(5, store("a")));
+    assert_eq!(next(&t).1, News::Done { request: 6 });
+    say(&mut t, 1, 5, work(8, store("b")));
+    assert!(matches!(next(&t).1, News::Failed { .. }));
+    say(&mut t, 1, 5, open("otra"));
+    assert!(matches!(next(&t).1, News::Failed { .. }));
+    let put = Work::Put {
+        store: "a".into(),
+        key: None,
+        value: Blob::default(),
+        entries: vec![("nada".into(), Blob::default())],
+        add: true,
+    };
+    say(&mut t, 1, 5, work(5, put));
+    assert!(matches!(next(&t).1, News::Failed { .. }));
+    say(&mut t, 1, 5, Order::Commit { tx: 5 });
+    assert_eq!(next(&t).1, News::Finished { tx: 5, error: None });
+    assert_eq!(names(&mut t, 1), 1);
+    // A document that is not its own, and a part of its own with no rights.
+    say(&mut t, 2, 7, open("cuentas"));
+    assert!(matches!(next(&t), (7, News::Failed { .. })));
+    t.desk
+        .handle(ToShell::Apart { document: 3, of: 1 })
+        .unwrap();
+    assert_eq!(names(&mut t, 3), 0);
+
+    // Neither does another origin see them, even of the same site; and the same one does, after closing.
+    t.open(&service, 10, "http://sub.web.example/");
+    assert_eq!(names(&mut t, 10), 0);
+    t.open(&service, 11, "http://malo.example/");
+    assert_eq!(names(&mut t, 11), 0);
+    // This profile is not kept, so someone has to be looking.
+    let mut other = Taken::on(service.clone());
+    other.open(&service, 20, "http://web.example/");
+    say(&mut other, 20, 1, open("cuentas"));
+    next(&other);
+    say(&mut other, 20, 1, Order::Commit { tx: 1 });
+    next(&other);
+    t.open(&service, 12, "http://web.example/");
+    assert_eq!(names(&mut t, 12), 1);
+    service.clear_data().unwrap();
+    assert_eq!(next(&other), (1, News::Lost));
+    assert_eq!(names(&mut t, 12), 0);
+}

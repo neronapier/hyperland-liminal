@@ -1,4 +1,5 @@
 //! What the main process and that of a page tell each other. The page has no network and no disk: it asks.
+use crate::data::{News, Order};
 use crate::wire;
 use crate::wire::Blob;
 use lb_net::{
@@ -89,6 +90,8 @@ wire! {
         /// Another window says something to a document of this process. `peer` is its number: 0 is the one that opened it.
         Posted { document: u64, peer: u64, origin: String, data: Blob },
         WindowGone { document: u64, peer: u64 },
+        /// Of a database, for the connection that has that number.
+        Data { conn: u64, news: News },
         /// To what `Fetch` asked for.
         Reply { id: u64, result: Result<(Head, Blob), Error> },
         /// The beginning of an answer that comes in pieces.
@@ -187,6 +190,8 @@ wire! {
         Say { id: u64, text: bool, data: Blob },
         /// Says goodbye.
         Hang { id: u64, code: Option<u16>, reason: String },
+        /// To the databases of the origin of `document`.
+        Data { document: u64, conn: u64, order: Order },
         /// To a window that this document has opened, or to the one that opened it (0). It only arrives if its document is of the
         /// origin `target`, or that is `*`.
         Post { document: u64, peer: u64, target: String, data: Blob },

@@ -1,5 +1,6 @@
 //! The network and the storage, on behalf of the pages. It is the only one that touches them, and it believes nothing of
 //! what a page says about itself: who asks is known from the document that was sent to it.
+use crate::bases::{Bases, Seat};
 use lb_net::{
     Blocked, Cancel, Config, Credentials, Destination, Error, Fetcher, Head, Headers, Held, Mode,
     Origin, Request, Response, Url,
@@ -9,6 +10,7 @@ use lb_net::{
     ws::{Order, Said},
 };
 use lb_page::{
+    data::{News, Order as DataOrder},
     protocol::{Answer, Fetch, Question, ToPage, ToShell},
     wire::Blob,
 };
@@ -170,6 +172,7 @@ pub struct Service {
     pub fetcher: Arc<Fetcher>,
     workers: Workers,
     storage: Mutex<Storage>,
+    bases: Bases,
 }
 
 #[derive(Default)]
@@ -216,9 +219,11 @@ impl Storage {
 impl Service {
     pub fn new(config: Config) -> lb_net::Result<Arc<Self>> {
         let folder = config.profile.as_ref().map(|p| p.join("almacen"));
+        let bases = Bases::new(config.profile.as_ref().map(|p| p.join("bases")));
         Ok(Arc::new(Self {
             fetcher: Fetcher::new(config)?,
             workers: Workers::default(),
+            bases,
             storage: Mutex::new(Storage {
                 folder,
                 origins: HashMap::new(),
@@ -256,6 +261,8 @@ impl Service {
         {
             std::fs::remove_dir_all(f)?;
         }
+        drop(s);
+        self.bases.clear()?;
         self.fetcher.clear_data()
     }
 }
@@ -267,6 +274,8 @@ pub struct Desk {
     document: Option<(u64, Client)>,
     /// Those of its `<iframe>`, by the number of the request that brought them.
     frames: Arc<Mutex<HashMap<u64, Inner>>>,
+    /// The documents that use databases.
+    seats: HashMap<u64, Seat>,
     asked: Arc<Mutex<HashMap<u64, Asked>>>,
     flows: Arc<AtomicUsize>,
     /// Its script is stopped until the answer to one arrives: there cannot be two.
@@ -302,6 +311,7 @@ impl Desk {
             reply,
             document: None,
             frames: Arc::default(),
+            seats: HashMap::new(),
             asked: Arc::default(),
             flows: Arc::default(),
             stopped: Arc::default(),
@@ -336,6 +346,7 @@ impl Desk {
     ) {
         self.cancel_all();
         self.frames = Arc::default();
+        self.seats.clear();
         let client = self.service.fetcher.client_of(&response.head, None);
         let runs = client.policies.sandbox_allows("allow-scripts");
         self.document = Some((id, client));
@@ -449,7 +460,13 @@ impl Desk {
                     }
                 }
             }
+            ToShell::Data {
+                document,
+                conn,
+                order,
+            } => self.data(document, conn, order),
             ToShell::Gone { document } => {
+                self.seats.remove(&document);
                 lock(&self.frames).remove(&document);
             }
             ToShell::SetCookie { document, text } => {
@@ -509,6 +526,36 @@ impl Desk {
             other => return Err(other),
         }
         Ok(None)
+    }
+
+    fn data(&mut self, document: u64, conn: u64, order: DataOrder) {
+        let refuse = |error: &str| {
+            (self.reply)(ToPage::Data {
+                conn,
+                news: News::Failed {
+                    request: conn,
+                    error: error.into(),
+                },
+            });
+        };
+        let Some(d) = self.who(document) else {
+            return refuse("InvalidStateError");
+        };
+        if let std::collections::hash_map::Entry::Vacant(v) = self.seats.entry(document) {
+            // Another site inside the page has its own, that nobody else sees and that goes with it.
+            let own = !d.stranger && !d.client.origin.is_opaque();
+            let folder = own.then(|| file_name(&d.client.origin.to_string()));
+            let folder = folder.as_deref().map(|f| f.trim_end_matches(".json"));
+            match self.service.bases.sit(folder, self.reply.clone()) {
+                Ok(s) => drop(v.insert(s)),
+                Err(_) => return refuse("UnknownError"),
+            }
+        }
+        if !self.seats[&document].order(conn, order) {
+            // What is lost would leave the page waiting: it is better that it begins again.
+            self.seats.remove(&document);
+            refuse("QuotaExceededError");
+        }
     }
 
     /// Who a document of this process is, also if it is that of a frame.

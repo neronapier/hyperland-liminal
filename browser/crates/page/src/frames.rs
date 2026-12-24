@@ -66,6 +66,7 @@ impl Host for Inside {
             | ToShell::Socket { .. }
             | ToShell::Say { .. }
             | ToShell::Hang { .. }
+            | ToShell::Data { .. }
             | ToShell::Post { .. }
             | ToShell::Steer { .. }
             | ToShell::Raise { .. }
@@ -755,6 +756,7 @@ pub fn owner(w: &Rc<World>, message: &ToPage) -> Rc<World> {
             | ToPage::Message { .. }
             | ToPage::Sent { .. }
             | ToPage::Closed { .. }
+            | ToPage::Data { .. }
             | ToPage::Posted { .. }
             | ToPage::WindowGone { .. }
             | ToPage::Files { .. }
@@ -771,6 +773,7 @@ pub fn owner(w: &Rc<World>, message: &ToPage) -> Rc<World> {
         | ToPage::Message { id, .. }
         | ToPage::Sent { id, .. }
         | ToPage::Closed { id, .. } => x.web.sockets.borrow().contains_key(id),
+        ToPage::Data { conn, .. } => x.web.bases.has(*conn),
         ToPage::Posted { document, .. } | ToPage::WindowGone { document, .. } => {
             // A worker says that it is the document it is of.
             x.state.borrow().id == *document && x.web.worker.number.get().is_none()

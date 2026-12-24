@@ -279,6 +279,7 @@ impl Run<'_> {
     fn receive(&mut self, message: ToPage) {
         match message {
             ToPage::Open { .. } | ToPage::Opened | ToPage::Shown | ToPage::Answer { .. } => {}
+            ToPage::Data { conn, news } => self.base_news(conn, news),
             ToPage::Posted {
                 document,
                 peer,

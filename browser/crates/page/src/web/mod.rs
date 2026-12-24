@@ -21,6 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub mod base;
 pub mod blobs;
 pub mod canvas;
 pub mod change;
@@ -133,6 +134,7 @@ pub struct Web {
     pub tickets: RefCell<HashMap<u64, (u64, Done)>>,
     pub feeds: RefCell<HashMap<u64, feed::Feed>>,
     pub windows: far::Windows,
+    pub bases: base::Bases,
     pub sockets: RefCell<HashMap<u64, Global>>,
     /// What gives the functions of `streams.js`.
     pub streams: RefCell<Option<Global>>,
@@ -196,6 +198,7 @@ impl Default for Web {
             tickets: RefCell::default(),
             feeds: RefCell::default(),
             windows: Default::default(),
+            bases: Default::default(),
             sockets: RefCell::default(),
             streams: RefCell::default(),
             signals: RefCell::default(),
@@ -282,6 +285,7 @@ impl Web {
             words,
             made,
             windows,
+            bases,
             sockets,
             streams,
             wrappers,
@@ -309,6 +313,7 @@ impl Web {
         *streams.borrow_mut() = None;
         sockets.borrow_mut().clear();
         windows.forget();
+        bases.forget();
         feed::forget(self);
         *history.borrow_mut() = None;
         wrappers.borrow_mut().clear();
@@ -484,6 +489,7 @@ fn define(cx: &mut Cx, w: &Rc<World>) -> Result<(), Thrown> {
     cx.call(own, Value::UNDEFINED, &[worker.into()])?;
     stream::define(cx, w)?;
     subtle::define(cx, w)?;
+    base::define(cx, w)?;
     if worker {
         worker::strip(cx)?;
     }
