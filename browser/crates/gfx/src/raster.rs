@@ -485,11 +485,7 @@ impl<'a> Preparation<'a> {
             } => {
                 let t = t.over(transform);
                 let zoom = (t.0[0] * t.0[3] - t.0[1] * t.0[2]).abs().sqrt();
-                // Those of SVG are for what is drawn, and not for what is behind.
-                let filters: Vec<_> = (filters.iter())
-                    .filter(|f| !matches!(f, Filter::Graph(_)))
-                    .map(|f| scaled(f, zoom, &t))
-                    .collect();
+                let filters: Vec<_> = filters.iter().map(|f| scaled(f, zoom, &t)).collect();
                 let reach = (filters.iter()).fold(0, |all, f| (all + reach(f)).min(MAX_REACH));
                 let shape = round_shape(*rect, *corners, &t);
                 let layer = Layer {
@@ -1319,8 +1315,9 @@ impl<'p, 's> Band<'p, 's> {
             };
         }
         let mirror = |v: i32, from: i32, n: i32| {
-            let k = (v - from).rem_euclid(2 * n);
-            if k < n { k } else { 2 * n - 1 - k }
+            // The last one is not repeated.
+            let k = (v - from).rem_euclid((2 * n - 2).max(1));
+            if k < n { k } else { 2 * n - 2 - k }
         };
         let columns: Vec<i32> = (region.x..region.right())
             .map(|x| mirror(x, whole.x, whole.width) + whole.x - source.x)

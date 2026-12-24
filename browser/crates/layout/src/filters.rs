@@ -46,18 +46,24 @@ impl Around<'_> {
             return None;
         }
         let is = |n: NodeId, name: &str, v: &str| svg::attribute(self.d, n, name) == Some(v);
-        let b = self.bounds;
+        let boxed = !is(f, "filterUnits", "userSpaceOnUse");
+        let b = if boxed {
+            self.bounds
+        } else {
+            Rect::new(0.0, 0.0, self.view.0, self.view.1)
+        };
         let usual = [
             b.x - b.width * 0.1,
             b.y - b.height * 0.1,
             b.width * 1.2,
             b.height * 1.2,
         ];
-        let region = self.area(f, !is(f, "filterUnits", "userSpaceOnUse"), |i| usual[i]);
+        let region = self.area(f, boxed, |i| usual[i]);
         let boxed = is(f, "primitiveUnits", "objectBoundingBox");
         let mut out = Builder {
             steps: vec![],
             names: HashMap::new(),
+            private: vec![],
         };
         for k in self.d.children(f) {
             let name = self.name(k);
@@ -73,6 +79,15 @@ impl Around<'_> {
             let whole = [region.x, region.y, region.width, region.height];
             let own = own.then(|| self.area(k, boxed, |i| whole[i]));
             self.step(k, name, &mut out, own, linear(self.d, f, k), boxed, region)?;
+            let color = |s: &Arc<ComputedStyle>| s.shape.flood_color == lb_css::Color::CURRENT;
+            let own =
+                matches!(name, "feFlood" | "feDropShadow") && self.styles.get(k).is_some_and(color);
+            for i in out.private.len()..out.steps.len() {
+                let of =
+                    |k: &Input| matches!(k, Input::Step(k) if out.private.get(*k) == Some(&true));
+                let private = own || out.steps[i].inputs.iter().any(of);
+                out.private.push(private);
+            }
             if let Some(r) = svg::attribute(self.d, k, "result") {
                 out.names.insert(r.trim(), out.steps.len() - 1);
             }
@@ -173,7 +188,7 @@ impl Around<'_> {
                         m[15..18].copy_from_slice(&[0.2125, 0.7154, 0.0721]);
                         m
                     }
-                    _ => v.try_into().unwrap_or(SAME),
+                    _ => v.try_into().unwrap_or(crate::background::SAME),
                 };
                 put(Op::Matrix(m), vec![first]);
             }
@@ -253,6 +268,45 @@ impl Around<'_> {
                 );
                 put(Op::Turbulence(Arc::new(noise)), vec![]);
             }
+            "feTile" => {
+                let of = match first {
+                    Input::Step(i) => out.steps.get(i).and_then(|s| s.region),
+                    _ => None,
+                };
+                out.steps.push(Primitive {
+                    op: Op::Tile(of.unwrap_or(whole)),
+                    inputs: vec![first],
+                    region,
+                    linear,
+                });
+            }
+            "feDisplacementMap" => {
+                let channel = |a: &str| match get(a) {
+                    Some("R") => 0,
+                    Some("G") => 1,
+                    Some("B") => 2,
+                    _ => 3,
+                };
+                let second = out.input(get("in2"));
+                let private = |i: usize| out.private.get(i) == Some(&true);
+                let scale = match second {
+                    Input::Step(i) if private(i) => 0.0,
+                    _ => one("scale", 0.0),
+                };
+                out.steps.push(Primitive {
+                    op: Op::Displace {
+                        by: Point {
+                            x: scale * kx,
+                            y: scale * ky,
+                        },
+                        x: channel("xChannelSelector"),
+                        y: channel("yChannelSelector"),
+                    },
+                    inputs: vec![first, second],
+                    region,
+                    linear,
+                });
+            }
             _ => return None,
         }
         Some(())
@@ -298,14 +352,6 @@ impl Around<'_> {
     }
 }
 
-#[rustfmt::skip]
-const SAME: [f32; 20] = [
-    1.0, 0.0, 0.0, 0.0, 0.0,
-    0.0, 1.0, 0.0, 0.0, 0.0,
-    0.0, 0.0, 1.0, 0.0, 0.0,
-    0.0, 0.0, 0.0, 1.0, 0.0,
-];
-
 /// `color-interpolation-filters`, that inherits.
 fn linear(d: &Document, f: NodeId, k: NodeId) -> bool {
     const NAME: &str = "color-interpolation-filters";
@@ -328,6 +374,8 @@ fn linear(d: &Document, f: NodeId, k: NodeId) -> bool {
 struct Builder<'a> {
     steps: Vec<Primitive>,
     names: HashMap<&'a str, usize>,
+    /// Those that let `currentcolor` be known, that could be that of a visited link.
+    private: Vec<bool>,
 }
 
 impl Builder<'_> {

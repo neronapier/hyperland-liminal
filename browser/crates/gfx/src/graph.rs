@@ -55,6 +55,14 @@ pub enum Op {
         y: f32,
     },
     Turbulence(Arc<Noise>),
+    /// Repeats what there is in there.
+    Tile(Rect),
+    /// Moves each pixel of the first input by what the second one says in these channels, from red to alpha.
+    Displace {
+        by: Point,
+        x: u8,
+        y: u8,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -81,7 +89,8 @@ impl Graph {
                 Op::Blur(x, y) | Op::Morphology { x, y, .. } => {
                     (*x, *y) = ((*x * zoom).clamp(0.0, 300.0), (*y * zoom).clamp(0.0, 300.0));
                 }
-                Op::Offset(p) => (p.x, p.y) = (p.x * zoom, p.y * zoom),
+                Op::Tile(r) => *r = now.apply_rect(*r),
+                Op::Displace { by: p, .. } | Op::Offset(p) => (p.x, p.y) = (p.x * zoom, p.y * zoom),
                 _ => {}
             }
         }
@@ -93,6 +102,8 @@ impl Graph {
         let of = |s: &Primitive| match s.op {
             Op::Blur(x, y) => x.max(y) * 3.0,
             Op::Offset(p) => p.x.abs().max(p.y.abs()),
+            Op::Displace { by, .. } => by.x.abs().max(by.y.abs()) / 2.0,
+            Op::Tile(r) => r.width.max(r.height),
             Op::Morphology { x, y, .. } => x.max(y),
             _ => 0.0,
         };
@@ -124,6 +135,7 @@ impl Graph {
             if alive * px.len() > PIXELS {
                 return;
             }
+            let displaces = matches!(s.op, Op::Displace { .. });
             let input = |k: usize| -> Vec<u32> {
                 let mut v = match s.inputs.get(k) {
                     Some(Input::Graphic) => px.clone(),
@@ -134,13 +146,14 @@ impl Graph {
                     }
                     None => vec![0; px.len()],
                 };
-                if s.linear {
+                // What is moved is not mixed.
+                if s.linear && !(displaces && k == 0) {
                     convert(&mut v, &tables().0);
                 }
                 v
             };
             let mut out = s.op.run(&input, s.inputs.len(), w, rect, &self.to_user);
-            let own = matches!(s.op, Op::Flood(_) | Op::Turbulence(_));
+            let own = displaces || matches!(s.op, Op::Flood(_) | Op::Turbulence(_));
             if s.linear && !own {
                 convert(&mut out, &tables().1);
             }
@@ -310,6 +323,44 @@ impl Op {
                 spread(&to, &mut v, (w, len / w), (1, w), y, *grow);
                 v
             }
+            Op::Tile(r) => {
+                let from = input(0);
+                let r = PixelRect::around(*r).intersect(&rect);
+                if r.is_empty() {
+                    return vec![0; len];
+                }
+                let mut out = Vec::with_capacity(len);
+                for y in rect.y..rect.bottom() {
+                    let v = (y - r.y).rem_euclid(r.height) + r.y - rect.y;
+                    for x in rect.x..rect.right() {
+                        let u = (x - r.x).rem_euclid(r.width) + r.x - rect.x;
+                        out.push(from[v as usize * w + u as usize]);
+                    }
+                }
+                out
+            }
+            Op::Displace { by, x, y } => {
+                let (from, map) = (input(0), input(1));
+                let shift = |c: u8| [16, 8, 0, 24][usize::from(c.min(3))];
+                let of = |p: u32, c: u8| {
+                    let a = (p >> 24) as f32;
+                    let v = (p >> shift(c) & 255) as f32;
+                    match a {
+                        0.0 => -0.5,
+                        _ if c == 3 => a / 255.0 - 0.5,
+                        _ => v / a - 0.5,
+                    }
+                };
+                let mut out = Vec::with_capacity(len);
+                for (i, p) in map.iter().enumerate() {
+                    let u = (i % w) as f32 + 0.5 + by.x * of(*p, *x);
+                    let v = (i / w) as f32 + 0.5 + by.y * of(*p, *y);
+                    let inside = u >= 0.0 && v >= 0.0 && u < w as f32;
+                    let at = (v.max(0.0) as usize).saturating_mul(w) + u.max(0.0) as usize;
+                    out.push(from.get(at).copied().filter(|_| inside).unwrap_or(0));
+                }
+                out
+            }
             Op::Turbulence(n) => {
                 let mut out = Vec::with_capacity(len);
                 for y in rect.y..rect.bottom() {
@@ -410,7 +461,7 @@ impl Noise {
         stitch: Option<Rect>,
         linear: bool,
     ) -> Self {
-        let mut seed = seed.round() as i64;
+        let mut seed = seed.trunc() as i64;
         if seed <= 0 {
             seed = -(seed % 2_147_483_646) + 1;
         }

@@ -1127,6 +1127,15 @@ pub fn clip_shape(s: &ComputedStyle, b: &Edged) -> Option<(Path, bool)> {
     })
 }
 
+/// Changes nothing.
+#[rustfmt::skip]
+pub const SAME: [f32; 20] = [
+    1.0, 0.0, 0.0, 0.0, 0.0,
+    0.0, 1.0, 0.0, 0.0, 0.0,
+    0.0, 0.0, 1.0, 0.0, 0.0,
+    0.0, 0.0, 0.0, 1.0, 0.0,
+];
+
 fn rows(r: [[f32; 3]; 3]) -> [f32; 20] {
     let mut m = [0.0; 20];
     for (i, r) in r.iter().enumerate() {

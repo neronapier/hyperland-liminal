@@ -942,7 +942,7 @@ impl<'a> Drawer<'a> {
             };
             if masked {
                 // With something to do, or it would not be drawn apart.
-                list.push(Filter::Matrix(SAME));
+                list.push(Filter::Matrix(crate::background::SAME));
             }
             self.out.push(Item::PushLayer {
                 opacity: e.opacity.clamp(0.0, 1.0),
@@ -2196,14 +2196,6 @@ fn cased(t: &str, case: style::TextCase) -> String {
         }
     }
 }
-
-#[rustfmt::skip]
-const SAME: [f32; 20] = [
-    1.0, 0.0, 0.0, 0.0, 0.0,
-    0.0, 1.0, 0.0, 0.0, 0.0,
-    0.0, 0.0, 1.0, 0.0, 0.0,
-    0.0, 0.0, 0.0, 1.0, 0.0,
-];
 
 /// How light each point is becomes how opaque.
 #[rustfmt::skip]

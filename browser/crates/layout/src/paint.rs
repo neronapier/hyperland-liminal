@@ -46,6 +46,8 @@ enum Work {
         mask: Option<u32>,
         /// The last thing opened is only for its filters: the mask comes after them.
         apart: bool,
+        /// A filter can draw without anything inside.
+        keep: bool,
     },
 }
 
@@ -143,18 +145,19 @@ impl<'a> Painter<'a> {
                     plane,
                     mask,
                     apart,
+                    keep,
                 } => {
                     self.clip_to(self.base);
                     self.base = base;
                     let mut pops = pops;
-                    if apart && self.out.len() > start {
+                    if apart && (keep || self.out.len() > start) {
                         self.out.push(Item::Pop);
                         pops -= 1;
                     }
-                    if let Some(n) = mask.filter(|_| self.out.len() > start) {
+                    if let Some(n) = mask.filter(|_| keep || self.out.len() > start) {
                         self.mask(n);
                     }
-                    if self.out.len() == start {
+                    if self.out.len() == start && !keep {
                         // Nothing was seen: neither is the group needed.
                         self.out.truncate(start - pops);
                     } else {
@@ -264,8 +267,36 @@ impl<'a> Painter<'a> {
             return;
         }
         if transformed.is_some() || clip_path.is_some() || grouped {
+            let graph = |k: usize, _: &lb_css::Url| {
+                let g = self.l.graphs.get(&(it.id, k))?;
+                let to = Transform::translate(edged.rect.x, edged.rect.y);
+                Some(g.moved(1.0, &to))
+            };
+            let mut filters = background::filters(&e.filter, s, &graph);
+            let behind =
+                background::filters(&e.backdrop_filter, s, &|k, u| graph(k + crate::BEHIND, u));
+            // What is seen through something inside ends here.
+            let alone = !self.hitting
+                && (clip_path.is_some() || !e.backdrop_filter.is_empty())
+                && filters.is_empty()
+                && self.sees_through(layer.item);
+            if alone {
+                filters.push(lb_gfx::Filter::Matrix(background::SAME));
+            }
             let base = self.base;
-            if transformed.is_some() || clip_path.is_some() {
+            if !self.hitting && !behind.is_empty() && transformed.is_none() {
+                self.set_clip(it.clip);
+                self.backdrop(
+                    &edged,
+                    clip_path.as_ref(),
+                    Transform::default(),
+                    e.opacity,
+                    &behind,
+                );
+            }
+            // Nothing can get out of a filter, and the clips come after it.
+            let filtered = !e.filter.is_empty();
+            if transformed.is_some() || clip_path.is_some() || filtered {
                 self.set_clip(it.clip);
                 self.base = self.clips.len();
             } else {
@@ -293,36 +324,15 @@ impl<'a> Painter<'a> {
                     self.point.push(back.apply(p));
                 }
             }
+            if !self.hitting && !behind.is_empty() && transformed.is_some() {
+                self.backdrop(&edged, clip_path.as_ref(), t, e.opacity, &behind);
+            }
+            let keep = !self.hitting
+                && filters
+                    .iter()
+                    .any(|f| matches!(f, lb_gfx::Filter::Graph(_)));
             let mut pops = 0;
             // First the filters, then the clip, the mask and the opacity.
-            let graph = |k: usize, _: &lb_css::Url| {
-                let g = self.l.graphs.get(&(it.id, k))?;
-                let to = Transform::translate(edged.rect.x, edged.rect.y);
-                Some(g.moved(1.0, &to))
-            };
-            let mut filters = background::filters(&e.filter, s, &graph);
-            if !self.hitting && !e.backdrop_filter.is_empty() {
-                let cut = clip_path
-                    .as_ref()
-                    .map(|(p, rule)| (p.transformed(&t), *rule));
-                let cuts = cut.is_some();
-                if let Some((path, even_odd)) = cut {
-                    self.out.push(Item::PushClipPath {
-                        path: Arc::new(path),
-                        even_odd,
-                    });
-                }
-                self.out.push(Item::Backdrop {
-                    rect: edged.rect,
-                    corners: edged.corners,
-                    transform: t,
-                    opacity: e.opacity.clamp(0.0, 1.0),
-                    filters: background::filters(&e.backdrop_filter, s, &|_, _| None),
-                });
-                if cuts {
-                    self.out.push(Item::Pop);
-                }
-            }
             let apart = !self.hitting && !filters.is_empty() && (clip_path.is_some() || masked);
             if !self.hitting {
                 if transformed.is_some() || grouped {
@@ -362,12 +372,48 @@ impl<'a> Painter<'a> {
                 plane: transformed.is_some(),
                 mask: masked.then_some(layer.item),
                 apart,
+                keep,
             });
         }
         work.push(Work::Content {
             item: layer.item,
             layer: layer.context.then_some(n),
         });
+    }
+
+    fn sees_through(&self, n: u32) -> bool {
+        let scene = &self.l.scene;
+        if !self.l.see_through {
+            return false;
+        }
+        let inside = &scene.items[n as usize + 1..scene.items[n as usize].end as usize];
+        (inside.iter()).any(|i| i.layer && !self.style(i.id).effects.backdrop_filter.is_empty())
+    }
+
+    fn backdrop(
+        &mut self,
+        edged: &Edged,
+        cut: Option<&(Path, bool)>,
+        t: Transform,
+        opacity: f32,
+        filters: &[lb_gfx::Filter],
+    ) {
+        if let Some((path, even_odd)) = cut {
+            self.out.push(Item::PushClipPath {
+                path: Arc::new(path.transformed(&t)),
+                even_odd: *even_odd,
+            });
+        }
+        self.out.push(Item::Backdrop {
+            rect: edged.rect,
+            corners: edged.corners,
+            transform: t,
+            opacity: opacity.clamp(0.0, 1.0),
+            filters: filters.to_vec(),
+        });
+        if cut.is_some() {
+            self.out.push(Item::Pop);
+        }
     }
 
     fn mask(&mut self, n: u32) {

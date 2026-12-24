@@ -237,6 +237,8 @@ pub(crate) const SELECTION: Color = Color {
 
 /// In one element.
 const MOST_GRAPHS: usize = 8;
+/// From this one on they are those of `backdrop-filter`.
+pub(crate) const BEHIND: usize = 1000;
 
 /// The boxes of a page. It keeps nothing of `Input`, and can be sent to another thread.
 #[derive(Default)]
@@ -253,6 +255,8 @@ pub struct Layout {
     pub(crate) masks: HashMap<(BoxId, usize), Vec<lb_gfx::Item>>,
     /// The same with `filter`.
     pub(crate) graphs: HashMap<(BoxId, usize), lb_gfx::Graph>,
+    /// Something has a `backdrop-filter`.
+    pub(crate) see_through: bool,
     pub(crate) fields: HashMap<BoxId, forms::Field>,
     /// The lines that each box puts to its text: its own and those of the boxes around it.
     pub(crate) decorations: HashMap<BoxId, Vec<Arc<Decoration>>>,
@@ -424,6 +428,7 @@ impl Layout {
 
     fn references(&mut self, e: &flow::Flow, id: BoxId) {
         let effects = &e.style(id).effects;
+        self.see_through |= !effects.backdrop_filter.is_empty();
         let name = |u: &Url| u.text.trim().strip_prefix('#').map(str::to_owned);
         let cut = match &effects.clip_path {
             lb_css::style::ClipPath::Url(u) => name(u),
@@ -433,7 +438,8 @@ impl Layout {
         let has_mask = masks
             .iter()
             .any(|i| matches!(i, lb_css::style::Image::Url(_)));
-        let has_graph = (effects.filter.iter()).any(|f| matches!(f, lb_css::style::Filter::Url(_)));
+        let has_graph = (effects.filter.iter().chain(&effects.backdrop_filter))
+            .any(|f| matches!(f, lb_css::style::Filter::Url(_)));
         if cut.is_none() && !has_mask && !has_graph {
             return;
         }
@@ -444,7 +450,9 @@ impl Layout {
         if let Some((p, rule)) = cut.and_then(|c| svg::clip_of_box(e, &c, r.moved(-r.x, -r.y))) {
             self.cuts.insert(id, (Arc::new(p), rule));
         }
-        for (n, f) in effects.filter.iter().enumerate().take(MOST_GRAPHS) {
+        let behind = (effects.backdrop_filter.iter().enumerate()).map(|(n, f)| (n + BEHIND, f));
+        let own = effects.filter.iter().enumerate().take(MOST_GRAPHS);
+        for (n, f) in own.chain(behind.take(MOST_GRAPHS)) {
             if let lb_css::style::Filter::Url(u) = f
                 && let Some(g) =
                     name(u).and_then(|f| svg::filter_of_box(e, &f, r.moved(-r.x, -r.y)))
