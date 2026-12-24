@@ -26,14 +26,19 @@ Item {
             /** What was read ends where its letters do, and a line needs the space of all of them. */
             readonly property real over: Math.max(margin, box.size * 0.3)
 
-            visible: box.text !== "" && box.text !== box.paragraph.text
+            /** A name stays as it was, and what is under is seen. */
+            readonly property bool same: box.text === box.paragraph.text
+
+            visible: box.text !== ""
+            Accessible.role: Accessible.StaticText
+            Accessible.name: box.text
             x: box.paragraph.x * root.ratio - margin
             y: box.paragraph.y * root.ratio - over
             // It may be longer in the other language: it goes on over what is empty to its right
             width: box.paragraph.lines > 1 ? natural : Math.max(natural, Math.min(natural + Math.max(0, box.paragraph.room - 4) * root.ratio, full.advanceWidth + margin * 2 + 2))
             height: box.paragraph.h * root.ratio + over * 2
             radius: Appearance.rounding.unsharpen
-            color: box.paragraph.background
+            color: box.same ? "transparent" : box.paragraph.background
 
             TextMetrics {
                 id: full
@@ -42,6 +47,8 @@ Item {
             }
             StyledText {
                 id: written
+                visible: !box.same
+                Accessible.ignored: true
                 anchors.fill: parent
                 anchors.leftMargin: box.margin
                 anchors.rightMargin: box.margin

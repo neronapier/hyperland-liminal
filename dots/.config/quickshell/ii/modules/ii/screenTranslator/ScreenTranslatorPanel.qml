@@ -342,7 +342,7 @@ PanelWindow {
                     text: "visibility"
                     toggled: root.original
                     onClicked: root.original = !root.original
-                    StyledToolTip { text: Translation.tr("Show the original") }
+                    StyledToolTip { text: root.original ? Translation.tr("Show the translation") : Translation.tr("Show the original") }
                 }
                 IconToolbarButton {
                     id: copy

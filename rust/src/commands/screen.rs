@@ -430,7 +430,17 @@ fn paragraphs(mut lines: Vec<Block>) -> Vec<Block> {
             out.push((l.clone(), l));
         }
     }
-    out.into_iter().map(|(p, _)| p).collect()
+    // As it is read: what is at the same height, from left to right
+    let mut all: Vec<Block> = out.into_iter().map(|(p, _)| p).collect();
+    all.sort_by(|a, b| a.y.total_cmp(&b.y));
+    let mut start = 0;
+    while start < all.len() {
+        let (y, letter) = (all[start].y, all[start].letter);
+        let end = start + all[start..].iter().take_while(|p| p.y - y < 0.5 * letter.min(p.letter)).count().max(1);
+        all[start..end].sort_by(|a, b| a.x.total_cmp(&b.x));
+        start = end;
+    }
+    all
 }
 
 /// What fits in one request: the text travels in the address.
@@ -549,6 +559,9 @@ mod tests {
         assert_eq!(read_as(&columns), ["First column goes on down here", "Second column goes on there too"]);
         let menu = [word(1, 10, 10, 40, "Open"), word(2, 10, 50, 150, "Save as another"), word(3, 10, 90, 40, "Quit")];
         assert_eq!(read_as(&menu), ["Open", "Save as another", "Quit"]);
+        // The cells of a table are never read at exactly the same height, and it is copied in this order
+        let table = [word(1, 10, 12, 80, "Customer"), word(1, 300, 10, 150, "What they bought"), word(1, 600, 11, 60, "Status")];
+        assert_eq!(read_as(&table), ["Customer", "What they bought", "Status"]);
     }
 
     #[test]
