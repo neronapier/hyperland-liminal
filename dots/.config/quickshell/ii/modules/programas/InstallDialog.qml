@@ -14,7 +14,10 @@ SettingDialog {
     onClosed: if (!root.agreed) root.declined()
 
     /** Installs straight away, unless there is something to say first. */
-    function ask(packages: var) {
+    function ask(program: var) {
+        const packages = [program.package];
+        // Flathub does not touch the system
+        if (program.repo === "flathub") return Programs.installFlathub(program.package);
         root.packages = packages;
         root.plan = null;
         root.agreed = false;

@@ -22,7 +22,7 @@ Item {
     implicitHeight: 64
     Accessible.role: Accessible.ListItem
     Accessible.name: root.program.name
-    Accessible.description: root.subtitle
+    Accessible.description: line.text
 
     Rectangle {
         anchors { fill: parent; leftMargin: root.side; rightMargin: root.side }
@@ -62,9 +62,10 @@ Item {
                 elide: Text.ElideRight
             }
             StyledText {
+                id: line
                 Layout.fillWidth: true
-                visible: root.subtitle.length > 0
-                text: root.subtitle
+                visible: text.length > 0
+                text: [root.program.repo === "flathub" ? "Flathub" : "", root.subtitle].filter(t => t.length > 0).join(" · ")
                 textFormat: Text.PlainText
                 font.pixelSize: Appearance.font.pixelSize.smallie
                 color: Appearance.colors.colOnSurfaceVariant

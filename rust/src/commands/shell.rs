@@ -29,6 +29,7 @@ const LAST: i64 = i32::MAX as i64;
 fn shell() -> Res<i32> {
     let name = env::var("qsConfig").ok().filter(|n| !n.is_empty()).unwrap_or_else(|| "ii".into());
     let mut falls: Vec<Instant> = vec![];
+    super::apps::flatpak::prepare();
     loop {
         let mut c = std::process::Command::new("qs");
         // Its own handler opens a window in English that offers to report it, and there is nothing to do: it is opened again here.

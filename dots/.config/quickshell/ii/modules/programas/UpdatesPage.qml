@@ -119,7 +119,7 @@ Item {
                 Layout.fillWidth: true
                 spacing: 6
                 Fact {
-                    visible: root.status !== null
+                    visible: root.status !== null && root.info?.system > 0
                     symbol: root.status?.supported ? "history" : "warning"
                     text: root.status?.supported ? Translation.tr("A copy of the system is kept first, to be able to go back.")
                         : Translation.tr("This disk uses %1, which cannot keep copies of the system: if something goes wrong, there is no going back.").replace("%1", root.status?.filesystem ?? "")
@@ -144,7 +144,7 @@ Item {
             clickable: false
             program: modelData
             current: list.activeFocus && ListView.isCurrentItem
-            subtitle: modelData.old.length > 0 ? `${modelData.old} → ${modelData.new}` : Translation.tr("New: %1").replace("%1", modelData.new)
+            subtitle: (modelData.old ?? "").length > 0 && modelData.new.length > 0 && modelData.old !== modelData.new ? `${modelData.old} → ${modelData.new}` : modelData.new.length === 0 ? "" : Translation.tr("New: %1").replace("%1", modelData.new)
             detail: modelData.download > 0 ? Programs.size(modelData.download) : ""
         }
 

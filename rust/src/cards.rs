@@ -12,6 +12,9 @@ pub const NVIDIA: u32 = 0x10de;
 /// The open modules, which are the only ones that Arch packages, start at Turing (GTX 16 and RTX 20, 2018).
 /// All the identifiers of the list of the driver are above this one, and all those it calls legacy, below.
 const TURING: u32 = 0x1e00;
+/// From here to Turing (Maxwell, Pascal and Volta: GTX 750, 900 and 1000), the last driver is the 580 series, that Arch no
+/// longer has and is in our repository. The list of that driver has no other card in this range, nor any older one.
+const MAXWELL: u32 = 0x1340;
 const AMPERE: u32 = 0x2200;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -26,10 +29,11 @@ pub struct Card {
     pub module: String,
 }
 
-/// The brand and, for NVIDIA, whether the current driver knows the card.
+/// The brand and, for NVIDIA, which driver knows the card: the current one, the 580 series or none that still works.
 pub fn kind(vendor: u32, device: u32) -> &'static str {
     match vendor {
         NVIDIA if device >= TURING => "nvidia",
+        NVIDIA if device >= MAXWELL => "nvidia-580",
         NVIDIA => "nvidia-legacy",
         0x1002 | 0x1022 => "amd",
         0x8086 => "intel",
@@ -71,9 +75,28 @@ pub fn has(cards: &[Card], kind: &str) -> bool {
     cards.iter().any(|c| c.kind() == kind)
 }
 
+/// Which driver of NVIDIA is for this computer, as in [`kind`]. They cannot be installed together: the newest card wins.
+pub fn wanted(cards: &[Card]) -> Option<&'static str> {
+    ["nvidia", "nvidia-580"].into_iter().find(|k| has(cards, k))
+}
+
+/// The packages with the libraries of each driver, which say whether it is installed.
+const UTILS: [(&str, &str); 2] = [("nvidia", "nvidia-utils"), ("nvidia-580", "nvidia-580xx-utils")];
+
+/// The driver of NVIDIA that is installed, as in [`kind`], and its package.
+pub fn driver(installed: &[String]) -> Option<(&'static str, &'static str)> {
+    UTILS.into_iter().find(|(_, p)| installed.iter().any(|i| i == p))
+}
+
+/// Whether a package is part of any of the two drivers.
+pub fn of_driver(package: &str) -> bool {
+    let p = package.trim_start_matches("lib32-");
+    p.starts_with("nvidia-open") || p.starts_with("nvidia-580xx") || ["nvidia-utils", "opencl-nvidia"].contains(&p)
+}
+
 /// The screen hangs from another card, and the NVIDIA one only works when a program asks for it.
 pub fn hybrid(cards: &[Card]) -> bool {
-    has(cards, "nvidia") && !cards.iter().any(|c| c.main && c.vendor == NVIDIA)
+    wanted(cards).is_some() && !cards.iter().any(|c| c.main && c.vendor == NVIDIA)
 }
 
 /// Kernels with modules in the system: `linux`, `linux-lts`…
@@ -90,16 +113,21 @@ pub fn kernels(root: &Path) -> Vec<String> {
 }
 
 /// The driver of NVIDIA. For the kernels of Arch it comes built and is updated with them; for any other it is
-/// built here at each update.
+/// built here at each update, and so is always the 580 series.
 pub fn driver_packages(cards: &[Card], kernels: &[String]) -> Vec<String> {
-    let mut v: Vec<String> = if kernels.iter().all(|k| k == "linux" || k == "linux-lts") {
+    let old = wanted(cards) == Some("nvidia-580");
+    let headers = kernels.iter().map(|k| format!("{k}-headers"));
+    let mut v: Vec<String> = if old {
+        headers.chain(["nvidia-580xx-dkms".into()]).collect()
+    } else if kernels.iter().all(|k| k == "linux" || k == "linux-lts") {
         let lts = kernels.iter().any(|k| k == "linux-lts");
         let main = !lts || kernels.iter().any(|k| k == "linux");
         [(main, "nvidia-open"), (lts, "nvidia-open-lts")].into_iter().filter(|p| p.0).map(|p| p.1.to_owned()).collect()
     } else {
-        kernels.iter().map(|k| format!("{k}-headers")).chain(["nvidia-open-dkms".into()]).collect()
+        headers.chain(["nvidia-open-dkms".into()]).collect()
     };
-    v.extend(["nvidia-utils", "lib32-nvidia-utils", "libva-nvidia-driver"].map(String::from));
+    let utils = if old { ["nvidia-580xx-utils", "lib32-nvidia-580xx-utils"] } else { ["nvidia-utils", "lib32-nvidia-utils"] };
+    v.extend(utils.into_iter().chain(["libva-nvidia-driver"]).map(String::from));
     if hybrid(cards) {
         v.push("nvidia-prime".into());
     }
@@ -127,7 +155,8 @@ pub fn game_packages(cards: &[Card], driver: bool) -> Vec<String> {
         "amd" => Some("radeon"),
         "intel" => Some("intel"),
         "nvidia" if driver => None,
-        "nvidia" | "nvidia-legacy" => Some("nouveau"),
+        // With the 580 series too: a new kernel may be too much for it, and then nouveau comes back.
+        "nvidia" | "nvidia-580" | "nvidia-legacy" => Some("nouveau"),
         _ => Some("swrast"),
     };
     let mut names: Vec<&str> = cards.iter().filter_map(free).collect();
@@ -142,6 +171,15 @@ pub fn game_packages(cards: &[Card], driver: bool) -> Vec<String> {
     v
 }
 
+/// Whether some kernel of the system has the driver that is built here. DKMS does not fail when it cannot.
+pub fn built(root: &Path) -> bool {
+    let dirs = fs::read_dir(root.join("usr/lib/modules")).into_iter().flatten().flatten();
+    dirs.map(|d| d.path()).filter(|d| d.join("pkgbase").is_file()).any(|d| {
+        let modules = fs::read_dir(d.join("updates/dkms")).into_iter().flatten().flatten();
+        modules.filter_map(|m| m.file_name().into_string().ok()).any(|m| m.starts_with("nvidia.ko"))
+    })
+}
+
 /// Packages installed, as pacman keeps them: a folder `name-version-release` for each one.
 pub fn installed(root: &Path) -> Vec<String> {
     let dirs = fs::read_dir(root.join("var/lib/pacman/local")).into_iter().flatten().flatten();
@@ -154,10 +192,11 @@ const SAVING: &str = "etc/modprobe.d/liminal-graphics.conf";
 const SAVING_RULES: &str = "etc/udev/rules.d/80-liminal-graphics.rules";
 const NOTE: &str = "# Escrito por Liminal OS según las tarjetas gráficas del equipo.\n";
 
-/// The settings that these cards need, as `(path, text)`; without text, the file is not needed.
-fn files(cards: &[Card], driver: bool, laptop: bool) -> [(&'static str, Option<String>); 4] {
+/// The settings that these cards need, as `(path, text)`; without text, the file is not needed. `driver`: the one that is or
+/// will be there, as in [`kind`].
+fn files(cards: &[Card], driver: Option<&str>, laptop: bool) -> [(&'static str, Option<String>); 4] {
     let nvidia = cards.iter().any(|c| c.vendor == NVIDIA);
-    let driver = driver && has(cards, "nvidia");
+    let driver = driver.filter(|d| wanted(cards) == Some(d));
     // «kms» would put nouveau in the start image, with 110 MB of firmware that fill a boot partition shared with
     // Windows, and it would take the card before the driver of NVIDIA. The other card is still ready from the start if it
     // draws the screen. If it does not, as in a desktop computer whose processor has graphics too, it can wait: it has no
@@ -171,10 +210,12 @@ fn files(cards: &[Card], driver: bool, laptop: bool) -> [(&'static str, Option<S
         format!("{NOTE}HOOKS=(${{HOOKS[@]/kms/}})\n{more}")
     });
     // In its place, before anything draws on the screen: if it arrived later, it would take it from the login.
-    let load = nvidia.then(|| format!("{NOTE}{}\n", if driver { "nvidia_drm" } else { "nouveau" }));
+    // The 580 series is loaded by `liminal-graphics.service`, which puts nouveau in its place if it cannot be.
+    let load = (nvidia && driver != Some("nvidia-580"))
+        .then(|| format!("{NOTE}{}\n", if driver.is_some() { "nvidia_drm" } else { "nouveau" }));
     // From Ampere on, laptops turn the card off by themselves when nobody uses it. Turing has to be told.
     let turing = |c: &Card| c.vendor == NVIDIA && (TURING..AMPERE).contains(&c.device);
-    let saves = driver && laptop && hybrid(cards) && cards.iter().any(turing);
+    let saves = driver == Some("nvidia") && laptop && hybrid(cards) && cards.iter().any(turing);
     let saving = saves.then(|| format!("{NOTE}options nvidia NVreg_DynamicPowerManagement=0x02\n"));
     let rules = saves.then(|| {
         let one = |on: &str, class: &str, value: &str| {
@@ -191,7 +232,7 @@ fn files(cards: &[Card], driver: bool, laptop: bool) -> [(&'static str, Option<S
 
 /// Leaves the settings as the cards of this computer need. To be called before the packages change: the start
 /// image is made again with them.
-pub fn configure(root: &Path, cards: &[Card], driver: bool) -> Result<(), String> {
+pub fn configure(root: &Path, cards: &[Card], driver: Option<&str>) -> Result<(), String> {
     for (path, text) in files(cards, driver, laptop()) {
         put(&root.join(path), text.as_deref())?;
     }
@@ -251,6 +292,27 @@ pub fn with_multilib(conf: &str) -> String {
     if conf.contains(off) { conf.replacen(off, section, 1) } else { format!("{}\n\n{section}\n", conf.trim_end()) }
 }
 
+/// The settings of pacman without our repository; None if it is not there.
+pub fn without_ours(conf: &str) -> Option<String> {
+    let ours = |l: &str| l.trim() == "[liminal]";
+    if !conf.lines().any(ours) {
+        return None;
+    }
+    let mut inside = false;
+    let rest = conf.lines().filter(|l| {
+        if l.trim_start().starts_with('[') {
+            inside = ours(l);
+        }
+        !inside
+    });
+    Some(rest.flat_map(|l| [l, "\n"]).collect())
+}
+
+/// Whether the packages of Liminal OS can be asked for here: the driver of the old cards is only there.
+pub fn own_repository(root: &Path) -> bool {
+    fs::read_to_string(root.join("etc/pacman.conf")).is_ok_and(|t| without_ours(&t).is_some())
+}
+
 /// The part that pacman has done: `( 3/40) installing steam`.
 pub fn fraction(line: &str) -> Option<f64> {
     let (n, of) = line.trim().strip_prefix('(')?.split_once(')')?.0.split_once('/')?;
@@ -308,10 +370,13 @@ mod tests {
             (0x2204, "nvidia"),        // RTX 3090
             (0x28e0, "nvidia"),        // RTX 4060 Mobile
             (0x2b85, "nvidia"),        // RTX 5090
-            (0x1db1, "nvidia-legacy"), // Tesla V100
-            (0x1b80, "nvidia-legacy"), // GTX 1080
-            (0x1c8d, "nvidia-legacy"), // GTX 1050 Mobile
-            (0x13c2, "nvidia-legacy"), // GTX 970
+            (0x1db1, "nvidia-580"),    // Tesla V100
+            (0x1b80, "nvidia-580"),    // GTX 1080
+            (0x1c8d, "nvidia-580"),    // GTX 1050 Mobile
+            (0x13c2, "nvidia-580"),    // GTX 970
+            (0x1381, "nvidia-580"),    // GTX 750
+            (0x1340, "nvidia-580"),    // 830M
+            (0x1290, "nvidia-legacy"), // GT 730M
             (0x0fc6, "nvidia-legacy"), // GTX 650
             (0x0402, "nvidia-legacy"), // 8600 GT
         ] {
@@ -350,6 +415,16 @@ mod tests {
         assert!(of(&["linux", "linux-zen"]).starts_with("linux-headers linux-zen-headers nvidia-open-dkms nvidia-utils"));
         let two = [card(0x8086, 0xa780, true, "i915"), card(NVIDIA, 0x2684, false, "")];
         assert!(driver_packages(&two, &["linux".into()]).contains(&"nvidia-prime".into()));
+        let old = card(NVIDIA, 0x1b80, true, "nouveau");
+        assert_eq!(
+            driver_packages(std::slice::from_ref(&old), &["linux".into(), "linux-lts".into()]).join(" "),
+            "linux-headers linux-lts-headers nvidia-580xx-dkms nvidia-580xx-utils lib32-nvidia-580xx-utils libva-nvidia-driver"
+        );
+        // With one of each, the driver of the new one.
+        assert!(!driver_packages(&[old, one[0].clone()], &["linux".into()]).join(" ").contains("580xx"));
+        let there = |p: &str| driver(&["mesa".to_owned(), p.to_owned()]).map(|d| d.0);
+        assert_eq!((there("nvidia-580xx-utils"), there("nvidia-utils"), there("x")), (Some("nvidia-580"), Some("nvidia"), None));
+        assert!(of_driver("lib32-nvidia-580xx-utils") && of_driver("nvidia-open-lts") && !of_driver("vulkan-nouveau"));
     }
 
     #[test]
@@ -370,7 +445,9 @@ mod tests {
 
     #[test]
     fn settings() {
-        let text = |cards: &[Card], driver, laptop| files(cards, driver, laptop).map(|f| f.1.unwrap_or_default());
+        let text = |cards: &[Card], driver: bool, laptop| {
+            files(cards, wanted(cards).filter(|_| driver), laptop).map(|f| f.1.unwrap_or_default())
+        };
         let (intel, turing) = (card(0x8086, 1, true, "i915"), card(NVIDIA, 0x1f9d, false, "nouveau"));
         assert_eq!(text(std::slice::from_ref(&intel), true, true), ["", "", "", ""]);
         let both = [intel, turing];
@@ -384,9 +461,16 @@ mod tests {
         assert!(!hybrid(&desktop) && !image.contains("MODULES") && load.ends_with("\nnvidia_drm\n"));
         assert!(saving.is_empty() && rules.is_empty());
         assert!(!driver_packages(&desktop, &["linux".into()]).contains(&"nvidia-prime".into()));
-        // One without a driver in Arch keeps nouveau, whatever is installed.
-        let old = text(&[card(NVIDIA, 0x1b80, true, "nouveau")], true, true);
-        assert!(old[1].ends_with("\nnouveau\n") && !old[0].contains("MODULES") && old[2].is_empty());
+        // One without a driver keeps nouveau, whatever is installed.
+        for (device, driver) in [(0x0fc6, "nvidia"), (0x0fc6, "nvidia-580"), (0x1b80, "nvidia")] {
+            let old = files(&[card(NVIDIA, device, true, "nouveau")], Some(driver), true).map(|f| f.1.unwrap_or_default());
+            assert!(old[1].ends_with("\nnouveau\n") && !old[0].contains("MODULES") && old[2].is_empty());
+        }
+        // The 580 series is loaded apart, and nouveau must not be in its way.
+        let pascal = [card(0x8086, 1, true, "i915"), card(NVIDIA, 0x1c8d, false, "nouveau")];
+        let [image, load, saving, _] = text(&pascal, true, true);
+        assert!(image.contains("/kms/") && load.is_empty() && saving.is_empty());
+        assert!(text(&pascal, false, true)[1].ends_with("\nnouveau\n"));
     }
 
     #[test]
@@ -394,7 +478,7 @@ mod tests {
         let d = Dir::new("root");
         let cards = [card(0x1002, 1, true, "amdgpu"), card(NVIDIA, 0x2684, false, "nouveau")];
         d.put(STEAM, "[Desktop Entry]\nExec=/usr/bin/steam %U\n\n[Desktop Action Store]\nExec=/usr/bin/steam steam://store\n");
-        configure(&d.0, &cards, true).unwrap();
+        configure(&d.0, &cards, Some("nvidia")).unwrap();
         steam_entry(&d.0, &cards, true).unwrap();
         let own = fs::read_to_string(d.0.join(OWN_STEAM)).unwrap();
         assert!(
@@ -402,7 +486,7 @@ mod tests {
                 && own.contains("prime-run /usr/bin/steam steam://store")
         );
         assert!(d.0.join(IMAGE).is_file() && d.0.join(LOAD).is_file());
-        configure(&d.0, &cards[..1], true).unwrap();
+        configure(&d.0, &cards[..1], Some("nvidia")).unwrap();
         steam_entry(&d.0, &cards, false).unwrap();
         assert!(!d.0.join(IMAGE).exists() && !d.0.join(LOAD).exists() && !d.0.join(OWN_STEAM).exists());
         d.put(OWN_STEAM, "[Desktop Entry]\nName=Mío\n");
@@ -421,6 +505,9 @@ mod tests {
         d.put("usr/lib/modules/7.0-x/pkgbase", "a b; rm\n");
         let mut all = installed(&d.0);
         all.sort();
+        assert!(!built(&d.0));
+        d.put("usr/lib/modules/7.3.9-arch1-1/updates/dkms/nvidia.ko.zst", "");
+        assert!(built(&d.0));
         assert_eq!((all.join(" ").as_str(), kernels(&d.0)), ("lib32-mesa linux nvidia-utils", vec!["linux".to_owned()]));
     }
 
@@ -430,6 +517,11 @@ mod tests {
         let on = with_multilib(conf);
         assert_eq!(on, "[core]\nInclude = x\n\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n");
         assert_eq!(with_multilib(&on), on);
+        assert_eq!(
+            without_ours("[options]\nA\n[liminal]\nServer = x\n\n[otro]\nB\n").as_deref(),
+            Some("[options]\nA\n[otro]\nB\n")
+        );
+        assert_eq!(without_ours("[core]\n#[liminal]\n"), None);
         assert!(with_multilib("[core]\n").ends_with("\n\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n"));
     }
 

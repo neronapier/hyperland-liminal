@@ -159,6 +159,9 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - El traductor de pantalla salía en negro la primera vez y esperaba sin fin con el llavero cerrado.
 - Super+Punto con el portapapeles abierto pasa a los emojis en vez de cerrarlo.
 - Avisos claros cuando falta el gestor de archivos (Super+E) u Ollama.
+- Programas también busca, instala, actualiza y quita los de Flathub, cuando lo pides. Dice de dónde viene cada uno, si su autor está verificado y a qué puede acceder; si está en los dos sitios, recomienda el de Arch.
+- Almacenamiento cuenta los programas de Flathub como aplicaciones y no como archivos tuyos. Las copias de seguridad los dejan fuera, pero guardan sus datos.
+- Las NVIDIA GTX 750, 900 y 1000 podrán usar la serie 580 del controlador cuando se publique el repositorio de Liminal OS. Si su módulo no se puede preparar para el núcleo, el equipo arranca con el controlador libre.
 
 #### Equipo
 - Almacenamiento enseña la salud de cada disco, su temperatura, sus horas y su desgaste, y el sistema avisa una vez si alguno empieza a fallar.

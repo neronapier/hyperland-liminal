@@ -18,7 +18,7 @@ SettingDialog {
     function ask(program: var) {
         root.program = program;
         command.result = null;
-        command.ask(["liminal", "apps", "plan", "remove", program.package]);
+        command.ask(["liminal", "apps", "plan", ...Programs.from(program), "remove", program.package]);
         root.open();
     }
 
@@ -38,7 +38,7 @@ SettingDialog {
     error: command.error
     onAccepted: {
         root.close();
-        Programs.remove([root.program.package]);
+        Programs.remove(root.program);
     }
 
     property SystemCommand command: SystemCommand {}

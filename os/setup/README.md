@@ -60,8 +60,9 @@ un argumento opcional: `liminal-setup data en`. Un idioma desconocido se trata c
 `parts`:[{`path`,`start`,`size`,`fs`,`label`,`os`,`min_size` (0 = no se puede encoger, y `why` dice por qué)}] con los huecos como `{"path":"","fs":"free",…}`}],
 `locales` [{`key`,`name`}], `zones` [{`key`,`lat`,`lon`,`country`}] (`country`: código de dos letras de `zone.tab`), `models`, `layouts` [{`key`,`name`,`variants`:[{`key`,`name`}]}],
 `bootloaders` y `filesystems` (listas de claves, `["limine","systemd-boot","grub"]`, solo con lo posible en ese equipo; los nombres y las
-descripciones los pone la ventana), `gpus` [{`name`,`driver`: `nvidia`|`nvidia-legacy`|`amd`|`intel`|`other`}], `packages` [{`key`,`name`,`about`,`download`,`size` (instalado),`default`}],
-`sizes` {`nvidia`,`games`,`letters`: {`download`,`size`}} (medidos a mano y aproximados; sin contar las actualizaciones que haya),
+descripciones los pone la ventana), `gpus` [{`name`,`driver`: `nvidia`|`nvidia-580`|`nvidia-legacy`|`amd`|`intel`|`other`,`offer`: esta imagen puede
+instalar su controlador de NVIDIA; el 580, de las GTX 750, 900 y 1000, solo está en `[liminal]`}], `packages` [{`key`,`name`,`about`,`download`,`size` (instalado),`default`}],
+`sizes` {`nvidia`,`nvidia-580`,`games`,`letters`: {`download`,`size`}} (medidos a mano y aproximados; sin contar las actualizaciones que haya),
 `taken` (nombres que no puede tener el usuario nuevo: los de los usuarios y grupos del sistema).
 
 ## Sucesos de `run`

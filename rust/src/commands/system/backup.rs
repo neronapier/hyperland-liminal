@@ -571,8 +571,7 @@ impl Drop for Progress {
 
 /// What programs create again by themselves, or is already deleted.
 fn left_out(settings: &Value) -> Vec<String> {
-    let own =
-        ["Trash", "containers", "flatpak/repo", "baloo", "gvfs-metadata", "Steam", "lutris/runners"].map(|d| data().join(d));
+    let own = ["Trash", "containers", "flatpak", "baloo", "gvfs-metadata", "Steam", "lutris/runners"].map(|d| data().join(d));
     let mut all: Vec<String> = paths(&settings["exclude"]).iter().chain(&own).map(|p| literal(&p.to_string_lossy())).collect();
     // Only where programs keep them: a folder of the user can have the same name.
     for place in [config(), data()].map(|p| literal(&p.to_string_lossy())) {

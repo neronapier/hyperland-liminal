@@ -14,7 +14,7 @@ Item {
     property bool bySize: false
     readonly property var items: {
         const wanted = filter.text.trim().toLowerCase();
-        const list = (command.result?.items ?? []).filter(i => wanted.length === 0 || i.name.toLowerCase().includes(wanted) || i.package.includes(wanted));
+        const list = (command.result?.items ?? []).filter(i => wanted.length === 0 || i.name.toLowerCase().includes(wanted) || i.package.toLowerCase().includes(wanted));
         return root.bySize ? list.sort((a, b) => b.size - a.size) : list;
     }
 
