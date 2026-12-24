@@ -1,0 +1,20 @@
+<!DOCTYPE html><meta charset="utf-8">
+<style>
+body { margin: 0; font: 16px/20px sans-serif }
+.list { display: grid; grid-template-columns: auto 1fr; gap: 10px; width: 400px }
+.card { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; padding: 5px; background: #eee }
+.a { width: 60px; background: #8ac }
+.wide { width: 120px }
+.b { background: #ca8 }
+.rows { display: grid; grid-template: auto auto / 100px 100px; width: 200px }
+.rows > div { display: grid; grid-template-rows: subgrid; grid-row: span 2; background: #dde }
+.h { height: 30px } .tall { height: 50px } .f { background: #9c9 }
+</style>
+<div class=list>
+  <div class=card><div class=a>&nbsp;</div><div class=b>1</div></div>
+  <div class=card><div class="a wide">&nbsp;</div><div class=b>2</div></div>
+</div>
+<div class=rows>
+  <div><div class=h></div><div class=f>1</div></div>
+  <div><div class=tall></div><div class=f>2</div></div>
+</div>

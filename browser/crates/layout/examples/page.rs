@@ -4,9 +4,45 @@
 mod support;
 
 use lb_gfx::{Pixmap, Point, Renderer};
-use lb_layout::{Scroll, Size};
+use lb_layout::{Layout, Scroll, Size};
 use std::path::Path;
 use support::{Page, timed};
+
+/// What it costs that a script changes something small, in the middle of the page.
+fn change(mut page: Page, mut layout: Layout) -> Layout {
+    let d = &page.document;
+    let all: Vec<_> = d
+        .subtree(d.root())
+        .filter(|n| d.element(*n).is_some_and(|e| e.name == "p"))
+        .collect();
+    let Some(p) = all.get(all.len() / 2).copied() else {
+        return layout;
+    };
+    for (what, name, value) in [
+        ("color", "style", "color: red"),
+        (
+            "words",
+            "",
+            "palabras nuevas que ocupan otra línea de texto ",
+        ),
+        ("size", "style", "padding: 20px"),
+        ("nothing", "data-x", "1"),
+    ] {
+        if name.is_empty() {
+            page.document.insert_text(p, None, &value.repeat(4));
+        } else {
+            page.document.set_attribute(p, name, value);
+        }
+        let (_, s) = timed(|| {
+            page.engine
+                .update(&page.document, &lb_css::State::default())
+        });
+        let (new, t) = timed(|| page.layout_after(layout));
+        layout = new;
+        println!("change of {what}: style {s:?}, layout {t:?}");
+    }
+    layout
+}
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -30,6 +66,7 @@ fn main() {
     println!("parse and style {t:?}");
     let (layout, t) = timed(|| page.layout());
     println!("layout {t:?}, page {:?}", layout.page_size());
+    let layout = change(page, layout);
     let scroll = Scroll {
         page: Point {
             x: 0.0,

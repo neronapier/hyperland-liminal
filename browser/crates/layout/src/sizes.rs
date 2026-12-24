@@ -6,16 +6,28 @@ use crate::{
 };
 use lb_css::style::{self, BoxSizing, MaxSize};
 
-/// Of the content alone.
-pub async fn content<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId) -> MinMax {
-    if let Some(s) = e.sizes.borrow().get(&id) {
-        return *s;
+/// Of the content alone. `tall` is the height that the percentages of what is inside refer to; for something replaced,
+/// that of its container.
+pub async fn content<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, tall: Option<f32>) -> MinMax {
+    let tall = tall.filter(|_| e.is_tall(id));
+    let key = tall.map(f32::to_bits);
+    let find = |m: &mut crate::reuse::Memo| m.sizes.iter().find(|s| s.0 == key).map(|s| s.1);
+    if let Some(s) = e.memo(id, find) {
+        return s;
     }
+    let keep = |v: MinMax| {
+        e.memo(id, |m| {
+            if m.sizes.len() >= 4 {
+                m.sizes.remove(0);
+            }
+            m.sizes.push((key, v));
+        });
+    };
     let b = e.get(id);
     let s = &b.style;
     let mut out = MinMax::default();
     if s.layout.contain.size {
-        e.sizes.borrow_mut().insert(id, out);
+        keep(out);
         return out;
     }
     match b.kind {
@@ -24,7 +36,7 @@ pub async fn content<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId) -> MinMax {
             let size = crate::replaced::size(
                 e,
                 id,
-                Space::new(0.0, None),
+                Space::new(0.0, tall),
                 f,
                 crate::replaced::Ask::Measuring,
             );
@@ -33,11 +45,11 @@ pub async fn content<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId) -> MinMax {
         Kind::Table => out = c.call(crate::table::sizes(e, c.clone(), id)).await,
         Kind::Grid => out = c.call(crate::grid::sizes(e, c.clone(), id)).await,
         Kind::Flex => {
-            out = c.call(crate::flex::sizes(e, c.clone(), id)).await;
+            out = c.call(crate::flex::sizes(e, c.clone(), id, tall)).await;
         }
         _ => {
             if b.inline.is_some() {
-                out = c.call(crate::lines::sizes(e, c.clone(), id)).await;
+                out = c.call(crate::lines::sizes(e, c.clone(), id, tall)).await;
             }
             // Those that float go one beside the other.
             let mut floats = 0.0f32;
@@ -46,7 +58,7 @@ pub async fn content<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId) -> MinMax {
                 if k_box.is_out_of_flow() {
                     continue;
                 }
-                let w = c.call(outer(e, c.clone(), *k, 0.0)).await;
+                let w = c.call(outer(e, c.clone(), *k, 0.0, tall)).await;
                 out.min = out.min.max(w.min);
                 if k_box.style.layout.clear != style::Clear::None {
                     floats = 0.0;
@@ -82,20 +94,32 @@ pub async fn content<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId) -> MinMax {
         }
     }
     out.max = out.max.max(out.min);
-    e.sizes.borrow_mut().insert(id, out);
+    keep(out);
     out
 }
 
 /// What a box adds to its container: with its margins, and with the sizes that its style says. The percentages of
-/// `base`, that is 0 when it is not known.
-pub async fn outer<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, base: f32) -> MinMax {
+/// `base`, that is 0 when it is not known, and of `tall`.
+pub async fn outer<'a>(
+    e: &'a Flow<'a>,
+    c: Calls<'a>,
+    id: BoxId,
+    base: f32,
+    tall: Option<f32>,
+) -> MinMax {
     let f = e.frame(id, base);
-    c.call(border_box(e, c.clone(), id, base))
+    c.call(border_box(e, c.clone(), id, base, tall))
         .await
         .plus(across(&f.margin))
 }
 
-pub async fn border_box<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, base: f32) -> MinMax {
+pub async fn border_box<'a>(
+    e: &'a Flow<'a>,
+    c: Calls<'a>,
+    id: BoxId,
+    base: f32,
+    tall: Option<f32>,
+) -> MinMax {
     let b = e.get(id);
     let l = &b.style.layout;
     let f = e.frame(id, base);
@@ -116,6 +140,10 @@ pub async fn border_box<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, base: f32)
         style::Size::Length(v) => length(v).map(MinMax::both),
         style::Size::MinContent => Some(MinMax::both(all.min)),
         style::Size::MaxContent => Some(MinMax::both(all.max)),
+        style::Size::FitContent(Some(v)) if !v.has_percent() || known => Some(MinMax {
+            min: all.min,
+            max: all.fit(v.resolve(base) - across(&f.margin)),
+        }),
         _ => None,
     };
     let fixed = match &l.width {
@@ -123,37 +151,49 @@ pub async fn border_box<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, base: f32)
         _ => None,
     };
     let all = match fixed {
-        Some(_) if matches!(l.min_width, style::Size::Auto | style::Size::Length(_)) => {
+        Some(_)
+            if matches!(l.min_width, style::Size::Auto | style::Size::Length(_))
+                && matches!(l.max_width, MaxSize::None | MaxSize::Length(_)) =>
+        {
             MinMax::default()
         }
-        _ => c.call(content(e, c.clone(), id)).await.plus(inner),
+        _ => {
+            let inside = if b.is_replaced() {
+                tall
+            } else {
+                e.inner_height(id, Space::new(base, tall), f)
+            };
+            c.call(content(e, c.clone(), id, inside)).await.plus(inner)
+        }
+    };
+    let space = Space::new(base, tall);
+    let by_ratio = e
+        .ratio(id)
+        .filter(|_| !b.is_replaced())
+        .and_then(|r| Some(e.width_from(id, e.height(id, space, f, None)?, r, f)));
+    let own = all;
+    let all = match by_ratio {
+        Some(w) => MinMax::both(w),
+        None if b.is_replaced() => all,
+        None => {
+            let (least, most) = e.through_ratio(id, space, f);
+            MinMax {
+                min: all.min.min(most).max(least),
+                max: all.max.min(most).max(least),
+            }
+        }
     };
     let mut out = match fixed {
         Some(w) => MinMax::both(w),
-        None => {
-            let space = Space::new(base, None);
-            let by_ratio = e
-                .ratio(id)
-                .filter(|_| l.width == style::Size::Auto && !b.is_replaced())
-                .and_then(|r| Some((r, e.height(id, space, f, None)?)));
-            match by_ratio {
-                Some((r, h)) => {
-                    let mut w = e.width_from(id, h, r, f);
-                    if l.min_width == style::Size::Auto && !crate::flow::scrolls(b) {
-                        w = w.max(all.min);
-                    }
-                    MinMax::both(w)
+        None => match by_ratio {
+            Some(mut w) => {
+                if l.min_width == style::Size::Auto && !crate::flow::scrolls(b) {
+                    w = w.max(own.min);
                 }
-                None if l.width == style::Size::Auto && !b.is_replaced() => {
-                    let (least, most) = e.through_ratio(id, space, f);
-                    MinMax {
-                        min: all.min.min(most).max(least),
-                        max: all.max.min(most).max(least),
-                    }
-                }
-                None => of(&l.width, all).unwrap_or(all),
+                MinMax::both(w)
             }
-        }
+            None => of(&l.width, all).unwrap_or(all),
+        },
     };
     // A fixed table with a percentage wants all that there is.
     if b.kind == Kind::Table

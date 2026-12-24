@@ -22,7 +22,12 @@ impl Layout {
         self.inline_of(t.owner)?.text_item(t.item)
     }
     pub(crate) fn item_style(&self, t: &TextPiece) -> Option<&ComputedStyle> {
-        Some(&self.item_of(t)?.style)
+        let inline = self.inline_of(t.owner)?;
+        let s = &inline.text_item(t.item)?.style;
+        Some(match &inline.first {
+            Some(f) if t.first => f.of(s),
+            _ => s,
+        })
     }
 
     /// Without transformations.

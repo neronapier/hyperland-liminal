@@ -22,6 +22,8 @@ use std::{collections::HashMap, rc::Rc, sync::Arc};
 /// A drawing cannot multiply itself with `<use>` beyond this.
 const MOST_NODES: usize = 200_000;
 const MOST_NESTED: u8 = 12;
+/// `<foreignObject>` one inside another: each one is a whole layout inside of the other.
+const MOST_FOREIGN: u8 = 3;
 
 /// An SVG file as an image: for `<img>`, backgrounds and the like. It does not run scripts nor ask for anything
 /// outside of it. `None` if its root is not `<svg>`.
@@ -52,7 +54,11 @@ pub fn svg_picture(document: &Document, fonts: &Fonts) -> Option<Picture> {
         width: size.0,
         height: size.1,
     };
-    let list = draw(document, engine.styles(), fonts, &(), root, size);
+    let list = draw(
+        Drawer::new(document, engine.styles(), fonts, &(), 0),
+        root,
+        size,
+    );
     Some(Picture {
         content: Content::Drawing(Arc::new(list), size),
         width: w,
@@ -62,19 +68,9 @@ pub fn svg_picture(document: &Document, fonts: &Fonts) -> Option<Picture> {
 }
 
 /// An `<svg>` of the page, for a box of this size.
-pub(crate) fn inline_picture(
-    document: &Document,
-    styles: &Styles,
-    fonts: &Fonts,
-    resources: &dyn Resources,
-    node: NodeId,
-    size: Size,
-) -> Picture {
+pub(crate) fn inline_picture(e: &crate::flow::Flow, node: NodeId, size: Size) -> Picture {
     Picture {
-        content: Content::Drawing(
-            Arc::new(draw(document, styles, fonts, resources, node, size)),
-            size,
-        ),
+        content: Content::Drawing(Arc::new(draw(Drawer::of(e), node, size)), size),
         width: Some(size.width),
         height: Some(size.height),
         ratio: None,
@@ -486,22 +482,17 @@ struct Drawer<'a> {
     styles: &'a Styles,
     fonts: &'a Fonts,
     resources: &'a dyn Resources,
+    /// To the whole document, not only to this drawing.
     ids: HashMap<&'a str, NodeId>,
+    /// How many `<foreignObject>` it is inside of.
+    depth: u8,
     out: Vec<Item>,
     steps: Vec<Step>,
     left: usize,
 }
 
-fn draw(
-    d: &Document,
-    styles: &Styles,
-    fonts: &Fonts,
-    resources: &dyn Resources,
-    root: NodeId,
-    size: Size,
-) -> DisplayList {
-    // The references are to the whole document, not only to this drawing.
-    let mut w = Drawer::new(d, styles, fonts, resources);
+fn draw(mut w: Drawer, root: NodeId, size: Size) -> DisplayList {
+    let (d, styles) = (w.d, w.styles);
     let style = styles.get(root).cloned().unwrap_or_default();
     let area = Rect::new(0.0, 0.0, size.width, size.height);
     let (t, view) = match view_box(d, root) {
@@ -530,7 +521,7 @@ fn draw(
 
 /// The `<clipPath>` with that name, for a box of the page.
 pub(crate) fn clip_of_box(e: &crate::flow::Flow, name: &str, area: Rect) -> Option<(Path, bool)> {
-    let w = Drawer::new(e.document, e.styles, e.fonts, e.resources);
+    let w = Drawer::of(e);
     let k = *w.ids.get(name)?;
     let bounds = Rect::new(0.0, 0.0, area.width, area.height);
     w.clip(k, &|| bounds, &Context::of_box(area))
@@ -538,7 +529,7 @@ pub(crate) fn clip_of_box(e: &crate::flow::Flow, name: &str, area: Rect) -> Opti
 
 /// What the `<mask>` with that name leaves seen of a box of the page, as something to draw.
 pub(crate) fn mask_of_box(e: &crate::flow::Flow, name: &str, area: Rect) -> Option<Vec<Item>> {
-    let mut w = Drawer::new(e.document, e.styles, e.fonts, e.resources);
+    let mut w = Drawer::of(e);
     let k = *w.ids.get(name)?;
     if w.name(k) != "mask" {
         return None;
@@ -569,6 +560,7 @@ impl<'a> Drawer<'a> {
         styles: &'a Styles,
         fonts: &'a Fonts,
         resources: &'a dyn Resources,
+        depth: u8,
     ) -> Self {
         let mut ids = HashMap::new();
         for n in d.subtree(d.root()) {
@@ -582,10 +574,15 @@ impl<'a> Drawer<'a> {
             fonts,
             resources,
             ids,
+            depth,
             out: vec![],
             steps: vec![],
             left: MOST_NODES,
         }
+    }
+
+    fn of(e: &crate::flow::Flow<'a>) -> Self {
+        Self::new(e.document, e.styles, e.fonts, e.resources, e.depth)
     }
 
     fn run(&mut self) {
@@ -723,7 +720,6 @@ impl<'a> Drawer<'a> {
                 | "metadata"
                 | "style"
                 | "script"
-                | "foreignObject"
         ) {
             return;
         }
@@ -744,7 +740,7 @@ impl<'a> Drawer<'a> {
                         e.attribute("requiredExtensions").is_none_or(str::is_empty)
                             && e.attribute("systemLanguage")
                                 .is_none_or(|l| l.starts_with("es"))
-                    }) && self.name(*k) != "foreignObject"
+                    })
                 });
                 if let Some(k) = first {
                     self.steps.push(Step::Node(k, c));
@@ -768,6 +764,7 @@ impl<'a> Drawer<'a> {
                 }
             }
             "image" => self.image(n, &s, &c),
+            "foreignObject" => self.foreign(n, &s, &c),
             "text" => self.text(n, &s, &c),
             _ => {
                 if s.text.visibility == Visibility::Visible
@@ -1096,6 +1093,10 @@ impl<'a> Drawer<'a> {
                         m.ascent + m.descent,
                     );
                     let r = t.apply_rect(r);
+                    out = Some(out.map_or(r, |o| o.union(&r)));
+                }
+                "foreignObject" => {
+                    let r = t.apply_rect(self.foreign_area(n, s, c));
                     out = Some(out.map_or(r, |o| o.union(&r)));
                 }
                 _ => {
@@ -1758,6 +1759,66 @@ impl<'a> Drawer<'a> {
         }
         crate::background::draw_picture(&mut self.out, &p, t.apply_rect(own), Sampling::Smooth);
         if slice {
+            self.out.push(Item::Pop);
+        }
+        self.out.push(Item::Pop);
+    }
+
+    fn foreign_area(&self, n: NodeId, s: &ComputedStyle, c: &Context) -> Rect {
+        let of = |v: &style::Size, name, base: f32| match v {
+            style::Size::Length(l) => Some(l.resolve(base)),
+            _ => self.number(n, name, base),
+        };
+        Rect::new(
+            s.shape.x.resolve(c.view.0),
+            s.shape.y.resolve(c.view.1),
+            of(&s.layout.width, "width", c.view.0).unwrap_or(0.0),
+            of(&s.layout.height, "height", c.view.1).unwrap_or(0.0),
+        )
+    }
+
+    /// A piece of a page, with a layout of its own.
+    fn foreign(&mut self, n: NodeId, s: &ComputedStyle, c: &Context) {
+        let area = self.foreign_area(n, s, c);
+        if area.is_empty() || self.depth >= MOST_FOREIGN {
+            return;
+        }
+        let input = crate::Input {
+            document: self.d,
+            styles: self.styles,
+            fonts: self.fonts,
+            resources: self.resources,
+            viewport: Size {
+                width: area.width,
+                height: area.height,
+            },
+        };
+        let inside = crate::Layout::inside(&input, n, self.depth + 1);
+        self.out.push(Item::PushLayer {
+            opacity: 1.0,
+            transform: c.t.over(&Transform::translate(area.x, area.y)),
+            blend: Blend::Normal,
+            filters: vec![],
+        });
+        let own = Rect::new(0.0, 0.0, area.width, area.height);
+        let clips = s.layout.overflow_x != style::Overflow::Visible;
+        if clips {
+            self.out.push(Item::PushClip {
+                rect: own,
+                corners: Corners::default(),
+            });
+        }
+        let back = s.background_color();
+        if back.a > 0.0 && s.text.visibility == Visibility::Visible {
+            self.out.push(Item::Fill {
+                rect: own,
+                corners: Corners::default(),
+                paint: Paint::Solid(col(back)),
+            });
+        }
+        let list = inside.display_list(&crate::Scroll::default());
+        self.out.extend(list.items);
+        if clips {
             self.out.push(Item::Pop);
         }
         self.out.push(Item::Pop);

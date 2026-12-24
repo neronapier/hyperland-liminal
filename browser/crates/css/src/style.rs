@@ -539,6 +539,7 @@ pub struct Layout {
     pub text_overflow: TextOverflow,
     /// `-webkit-line-clamp`.
     pub line_clamp: Option<u32>,
+    pub max_lines: MaxLines,
     pub unicode_bidi: UnicodeBidi,
     pub resize: Resize,
     pub appearance: Appearance,
@@ -772,6 +773,22 @@ pub struct ColumnRuleWidth(pub Length);
 impl Default for ColumnRuleWidth {
     fn default() -> Self {
         Self(Length::px(3.0))
+    }
+}
+
+/// `line-clamp`: after how many lines it ends, and with what.
+#[derive(Clone, PartialEq, Debug)]
+pub struct MaxLines {
+    pub lines: Option<u32>,
+    pub mark: TextOverflow,
+}
+
+impl Default for MaxLines {
+    fn default() -> Self {
+        Self {
+            lines: None,
+            mark: TextOverflow::Ellipsis,
+        }
     }
 }
 
