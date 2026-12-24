@@ -194,6 +194,7 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - Al recorrer una lista desplegable con el teclado se ve la opción en la que se está.
 - El instalador puede activar el arranque seguro sin depender de Microsoft: con la placa en «Setup Mode», crea las claves del equipo, firma Liminal OS y las guarda en la placa. Si algo falla, el sistema queda instalado y arranca con Secure Boot desactivado.
 - Al reparar un sistema firmado desde el USB, los núcleos rehechos se firman, y una placa que guarda solo parte de las claves ya no se da por buena.
+- Con GRUB y el disco cifrado, tardar más de minuto y medio en escribir la contraseña ya no deja el arranque en modo de emergencia.
 
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 
