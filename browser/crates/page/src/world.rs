@@ -27,6 +27,8 @@ pub struct World {
     pub boxed: Cell<bool>,
     /// If it is inside another: which one, and the element it is in.
     pub up: Option<(Weak<World>, NodeId)>,
+    /// The same, if the one around is in another process.
+    pub within: RefCell<Option<crate::protocol::Within>>,
 }
 
 /// Something that is being done to a page. `cx` is there if it has scripts, that will find out.
@@ -45,6 +47,7 @@ impl World {
     fn with(state: State, up: Option<(Weak<World>, NodeId)>) -> Rc<Self> {
         Rc::new(Self {
             up,
+            within: RefCell::default(),
             frames: Default::default(),
             workers: Default::default(),
             boxed: Cell::default(),

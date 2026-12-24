@@ -1,0 +1,53 @@
+<!doctype html><meta charset="utf-8"><title>Rangos que siguen a lo que señalan</title>
+<script src="prueba.js"></script>
+<div id="e" contenteditable></div>
+<script>
+const e = document.getElementById('e'), sel = getSelection();
+const pon = h => { e.innerHTML = h; const r = document.createRange(); r.selectNodeContents(e); return r; };
+const nombre = n => n === e ? 'e' : n.nodeName === '#text' ? `"${n.data}"` : n.nodeName;
+const en = r => `${nombre(r.startContainer)} ${r.startOffset} ${nombre(r.endContainer)} ${r.endOffset}`;
+prueba('hijos que entran y salen', () => {
+  const r = pon('<i>1</i><b>2</b><u>3</u>'); r.setStart(e, 1); r.setEnd(e, 2);
+  e.prepend(document.createElement('hr')); igual(en(r), 'e 2 e 3');
+  e.append('fin'); igual(en(r), 'e 2 e 3');
+  e.firstChild.remove(); e.firstChild.remove(); igual(en(r), 'e 0 e 1');
+  r.setStart(e.querySelector('b').firstChild, 1); e.querySelector('b').remove(); igual(en(r), 'e 0 e 0');
+  igual(r.collapsed, true);
+});
+prueba('textos que cambian', () => {
+  const r = pon('uno dos tres'), t = e.firstChild; r.setStart(t, 4); r.setEnd(t, 7); igual(String(r), 'dos');
+  t.insertData(0, '¡Eh! '); igual(String(r), 'dos'); t.deleteData(0, 5); igual(String(r), 'dos');
+  t.appendData('.'); igual(String(r), 'dos'); t.replaceData(5, 1, '__'); igual(String(r), 'd__s');
+  t.data = 'otra cosa'; igual(en(r), '"otra cosa" 0 "otra cosa" 0');
+});
+prueba('partir y juntar', () => {
+  const r = pon('uno dos'), t = e.firstChild; r.setStart(t, 1); r.setEnd(t, 6);
+  const otro = t.splitText(4); igual(en(r), '"uno " 1 "dos" 2'); igual(otro.previousSibling, t);
+  e.normalize(); igual(en(r), '"uno dos" 1 "uno dos" 6');
+  r.setStart(e, 1); r.collapse(true); e.append('', 'x', document.createElement('b')); e.prepend(''); igual(en(r), 'e 2 e 2');
+  e.normalize(); igual(en(r), '"uno dosx" 7 "uno dosx" 7');
+});
+prueba('poner y sacar con el rango', () => {
+  const r = pon('uno dos'), t = e.firstChild; r.setStart(t, 3); r.collapse(true);
+  const b = document.createElement('b'); r.insertNode(b); igual(en(r), '"uno" 3 e 2');
+  const q = pon('uno dos tres'); q.setStart(e.firstChild, 4); q.setEnd(e.firstChild, 7);
+  q.surroundContents(document.createElement('i')); igual(e.innerHTML, 'uno <i>dos</i> tres'); igual(en(q), 'e 1 e 2');
+  const f = q.extractContents(); igual(f.firstChild.outerHTML, '<i>dos</i>'); igual(en(q), 'e 1 e 1');
+});
+prueba('cada uno el suyo', () => {
+  const r = pon('abc'), c = r.cloneRange(); r.collapse(true); igual([r.collapsed, c.collapsed], [true, false]);
+  for (let i = 0; i < 500; i++) document.createRange();
+  e.prepend('z'); igual(en(c), 'e 0 e 2');
+});
+prueba('lo elegido va con su rango', () => {
+  pon('uno dos'); const t = e.firstChild; sel.setBaseAndExtent(t, 0, t, 3);
+  const r = sel.getRangeAt(0); r.setEnd(t, 7); igual(String(sel), 'uno dos');
+  r.collapse(false); igual(sel.isCollapsed, true); igual(sel.focusOffset, 7);
+  // The one of before no longer has anything to do with it.
+  sel.collapse(t, 1); r.setStart(t, 0); igual(sel.anchorOffset, 1);
+});
+prueba('lo que se escribe', async () => {
+  pon('uno dos'); const t = e.firstChild, r = document.createRange(); r.setStart(t, 4); r.setEnd(t, 7);
+  e.focus(); sel.collapse(t, 3); await mano('escribe s'); igual(e.textContent, 'unos dos'); igual(String(r), 'dos');
+});
+</script>

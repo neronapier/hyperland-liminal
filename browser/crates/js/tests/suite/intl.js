@@ -18,6 +18,8 @@ t('honest', () => [Intl.NumberFormat.supportedLocalesOf(['de', 'es-PE', 'fr', 'e
 t('order', () => ['ñu', 'oso', 'nube', 'Árbol', 'arbol', 'zeta'].sort((a, b) => a.localeCompare(b, 'es')).join(), 'arbol,Árbol,nube,ñu,oso,zeta');
 t('numeric order', () => ['a10', 'a9', 'a1'].sort(new Intl.Collator('en', { numeric: true }).compare).join(), 'a1,a9,a10');
 t('lists', () => [new Intl.ListFormat('es').format(['Ana', 'Luis', 'Inés']), new Intl.ListFormat('en').format(['a', 'b', 'c'])], ['Ana, Luis e Inés', 'a, b, and c']);
+t('names', () => { const n = (l, type, c, o) => new Intl.DisplayNames(l, { type, ...o }).of(c); return [n('es', 'language', 'es'), n('en', 'language', 'es-mx'), n('fr', 'language', 'fr'), n('es-PE', 'region', 'us'), n('es', 'currency', 'pen'), n('en', 'region', 'QQ', { fallback: 'none' })]; }, ['español', 'Spanish (Mexico)', 'français', 'Estados Unidos', 'PEN', undefined]);
+t('names want a type', () => [{}, { type: 'region' }].map(o => { try { return new Intl.DisplayNames('es', o).of('x'); } catch (e) { return e.name; } }), ['TypeError', 'RangeError']);
 t('relative', () => [new Intl.RelativeTimeFormat('es', { numeric: 'auto' }).format(-1, 'day'), new Intl.RelativeTimeFormat('en').format(3, 'months')], ['ayer', 'in 3 months']);
 t('plural', () => [1, 2, 3, 11, 21].map(x => new Intl.PluralRules('en', { type: 'ordinal' }).select(x)), ['one', 'two', 'few', 'other', 'one']);
 t('segments', () => [[...new Intl.Segmenter().segment('a👨‍👩‍👧é')].length, [...new Intl.Segmenter('es', { granularity: 'word' }).segment('Hola, ¿qué tal?')].filter(x => x.isWordLike).map(x => x.segment)], [3, ['Hola', 'qué', 'tal']]);

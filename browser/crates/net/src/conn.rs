@@ -1,5 +1,7 @@
 //! Connections: names, TCP, TLS, and those left open to be used again.
-use crate::{Blocked, Cancel, CertificateProblem, Error, Result, Security, h2, x509};
+use crate::{
+    Blocked, Cancel, CertificateProblem, Error, Result, Security, h2, revoked::Revoked, x509,
+};
 use dns_lookup::{AddrInfoHints, LookupErrorKind, SockType, getaddrinfo};
 use rustls::{
     CertificateError, ClientConfig, ClientConnection, RootCertStore, pki_types::ServerName,
@@ -8,7 +10,8 @@ use std::{
     collections::HashMap,
     io::{self, Read, Write},
     net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream},
-    sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc},
+    path::PathBuf,
+    sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -266,6 +269,10 @@ type Found = (Instant, Vec<IpAddr>);
 pub struct Pool {
     slots: Mutex<HashMap<Key, Slots>>,
     freed: Condvar,
+    roots: Arc<RootCertStore>,
+    /// Where the cancelled certificates are, and what was read of it.
+    data: Option<PathBuf>,
+    revoked: OnceLock<Option<Revoked>>,
     tls: Arc<ClientConfig>,
     /// Without HTTP/2: for what takes the connection for itself.
     tls1: Arc<ClientConfig>,
@@ -334,14 +341,19 @@ fn in_turns(all: Vec<IpAddr>) -> Vec<IpAddr> {
 }
 
 impl Pool {
-    pub fn new(roots: RootCertStore, names: HashMap<String, Vec<SocketAddr>>) -> Result<Arc<Self>> {
+    pub fn new(
+        roots: RootCertStore,
+        data: Option<PathBuf>,
+        names: HashMap<String, Vec<SocketAddr>>,
+    ) -> Result<Arc<Self>> {
+        let roots = Arc::new(roots);
         // Deprecated because it has no post-quantum key exchange. The other one that is audited, `aws-lc`, is all C.
         #[allow(deprecated)]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let mut tls = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(|_| Error::Tls)?
-            .with_root_certificates(roots)
+            .with_root_certificates(roots.clone())
             .with_no_client_auth();
         tls.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
         let mut tls1 = tls.clone();
@@ -349,12 +361,25 @@ impl Pool {
         Ok(Arc::new(Self {
             slots: Mutex::default(),
             freed: Condvar::new(),
+            roots,
+            data,
+            revoked: OnceLock::new(),
             tls: Arc::new(tls),
             tls1: Arc::new(tls1),
             names,
             found: Mutex::default(),
             spaces: Mutex::default(),
         }))
+    }
+
+    pub fn revoked(&self) -> Option<&Revoked> {
+        let open = || {
+            let path = self.data.as_ref()?;
+            let r = Revoked::open(path);
+            r.inspect_err(|e| eprintln!("liminal-browser: {}: {e}", path.display()))
+                .ok()
+        };
+        self.revoked.get_or_init(open).as_ref()
     }
 
     /// Where a name is, as far as it is known. The names of the tests count as if they were outside.
@@ -606,6 +631,13 @@ impl Pool {
         while tls.is_handshaking() {
             tls.complete_io(&mut tcp).map_err(|e| unwrap(&e))?;
         }
+        // `rustls` has already said that it is good. Nothing has been asked for yet.
+        if let (Some(r), Some(chain)) = (self.revoked(), tls.peer_certificates()) {
+            let chain: Vec<&[u8]> = chain.iter().map(|c| c.as_ref()).collect();
+            if r.has(&chain, &self.roots) {
+                return Err(Error::Certificate(CertificateProblem::Revoked));
+            }
+        }
         let h2 = tls.alpn_protocol() == Some(b"h2");
         let security = describe(&tls);
         let stream = Stream::Tls(Box::new(rustls::StreamOwned::new(tls, tcp)));
@@ -715,7 +747,7 @@ mod tests {
 
     #[test]
     fn a_name_that_moves_inside() {
-        let pool = Pool::new(RootCertStore::empty(), HashMap::new()).unwrap();
+        let pool = Pool::new(RootCertStore::empty(), None, HashMap::new()).unwrap();
         let at = |ip: &str| vec![SocketAddr::new(ip.parse().unwrap(), 80)];
         let blocked = Err(Error::Blocked(Blocked::LocalNetwork));
         let go = |name: &str, ip: &str, from| pool.reachable(name, at(ip), from).map(|a| a.len());

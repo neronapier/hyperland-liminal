@@ -65,7 +65,9 @@ Las capturas se hacen con todo en un mismo proceso y no guardan nada en el disco
 
 El proceso principal tiene la ventana, la red, las cookies y lo guardado. Cada pestaña y sitio tiene otro, sin acceso a archivos ni a la red, con 1 GB de tope; sus programas, 512 MB. Pasarse termina los programas de esa página, o la página, nunca el resto.
 
-Un `<iframe>` va en el proceso de la página que lo contiene, con su propio documento y su propio motor de JavaScript: los dos solo se hablan con `postMessage`, también si son del mismo origen. Si es de otro sitio, se pide sin cookies y no tiene almacenamiento, así que en ese proceso no hay nada del usuario que sea de ese sitio.
+Un `<iframe>` de otro sitio va en su propio proceso, uno por sitio y pestaña, hasta doce; se pide sin cookies y no tiene almacenamiento. Los del mismo sitio van en el de la página, con su propio documento y su propio motor de JavaScript. En los dos casos solo se hablan con `postMessage`, también si son del mismo origen. `--marcos-juntos` los pone todos en el de la página, para comparar.
+
+Los cuerpos comprimidos se abren en otros procesos, uno por sitio que responde, que se cierran a los ocho segundos sin uso. Las listas de certificados anulados y de sitios solo cifrados van en el paquete `liminal-browser-datos`.
 
 Qué protege todo esto, qué no y por qué no debe usarse aún con contraseñas: [SEGURIDAD.md](SEGURIDAD.md).
 
@@ -75,7 +77,8 @@ WebGL y WebGPU, audio y vídeo, `ServiceWorker` y `SharedWorker`, imágenes AVIF
 
 - Un `Worker` se ejecuta por turnos en el hilo de su página: no la acelera, y si tarda mucho la detiene. Hay ocho por documento como mucho.
 - Las animaciones y transiciones de las hojas y las de `element.animate()` se ven y avisan con sus sucesos. No se animan las propiedades propias (`--x`), y `composite` solo admite `replace`. Lo que cuelga de un elemento animado no hereda sus valores intermedios. Si dibujar la página cuesta mucho, van a menos fotogramas.
-- Al copiar solo sale el texto, sin su formato. Al escribir con formato no hay `designMode`, y los `Range` no se mueven solos cuando la página cambia. Lo que una web abre en otra pestaña con `blob:` (algunos PDF y vistas previas) no se ve; guardarlo sí funciona.
+- Lo que se copia lleva también su formato, pero lo que se pega de otro programa entra como texto; no hay `ClipboardItem` ni `navigator.clipboard.write()`. Al escribir con formato no hay `designMode`. Lo que una web abre en otra pestaña con `blob:` (algunos PDF y vistas previas) no se ve; guardarlo sí funciona.
+- Con `hyphens: auto` se parten palabras en español, inglés, portugués, francés, italiano, alemán, neerlandés y polaco; en los demás idiomas, solo donde lo diga la página. El tailandés y otros sin espacios se cortan sin diccionario.
 - Al abrir vuelven las pestañas que había. Las cookies de sesión y `sessionStorage` no se guardan, así que algunas webs piden entrar otra vez.
 - Las ventanas de `window.open` son pestañas. Quien abre y quien es abierto se hablan con `postMessage`, `closed`, `close()` y `location`; `popup.document` no existe, aunque sean del mismo origen, y si la página que abrió cambia de documento dejan de conocerse. `sessionStorage` no pasa a la ventana nueva.
 - `crypto.subtle` tiene SHA, HMAC, AES-GCM (128 y 256 bits), ECDSA (P-256 y P-384), HKDF, PBKDF2 y comprobar firmas RSA. Lo demás (AES-CBC, RSA para firmar o cifrar, ECDH, Ed25519) da `NotSupportedError`. Una `CryptoKey` no se puede pasar a otra ventana ni guardar en IndexedDB.

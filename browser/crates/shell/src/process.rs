@@ -3,14 +3,11 @@ use crate::{
     child, link, sandbox,
     service::{Desk, Service, lock},
 };
-use lb_page::{
-    protocol::{Input, ToPage, ToShell, Zone},
-    wire::encode,
-};
+use lb_page::protocol::{Input, ToPage, ToShell, Zone};
 use rustix::fs::{MemfdFlags, memfd_create};
 use std::{
     borrow::Cow,
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     fs::File,
     io,
     net::Shutdown,
@@ -34,11 +31,13 @@ const MAX_UNREAD: usize = 256 << 20;
 /// Files that can come after one touch.
 const MAX_FILES: usize = 10;
 /// After the person has touched the page, how long it can open tabs.
-const ACTIVE: Duration = Duration::from_secs(5);
+pub(crate) const ACTIVE: Duration = Duration::from_secs(5);
 
 #[allow(clippy::large_enum_variant)]
 pub enum FromPage {
     Message(ToShell),
+    /// From one of the pages that it has besides the first.
+    Guest(u32, ToShell),
     /// It has ended, by itself or not.
     Gone,
 }
@@ -49,6 +48,8 @@ pub struct Process {
     out: Arc<Outbox>,
     frames: File,
     pub desk: Desk,
+    /// Those of the pages that it has besides the first.
+    pub(crate) guests: HashMap<u32, Desk>,
     touched: Option<Instant>,
     pasting: Option<Instant>,
     opened_tab: bool,
@@ -72,8 +73,8 @@ struct Unread {
 
 impl Outbox {
     /// `false`: the page is no longer worth it.
-    fn put(&self, m: &ToPage) -> bool {
-        let m = encode(m);
+    fn put(&self, slot: u32, m: &ToPage) -> bool {
+        let m = link::packed(slot, m);
         let mut i = lock(&self.inside);
         if i.closed {
             return false;
@@ -196,7 +197,8 @@ impl Process {
                 'all: while let Ok(true) = incoming.read(&mut reader) {
                     loop {
                         match incoming.take() {
-                            Ok(Some(m)) => post(FromPage::Message(m)),
+                            Ok(Some((0u32, m))) => post(FromPage::Message(m)),
+                            Ok(Some((slot, m))) => post(FromPage::Guest(slot, m)),
                             Ok(None) => break,
                             // It does not speak the protocol: someone else is in there.
                             Err(_) => {
@@ -230,7 +232,7 @@ impl Process {
         let desk = Desk::new(
             service,
             Arc::new(move |m| {
-                tx.put(&m);
+                tx.put(0, &m);
             }),
         );
         Ok(Self {
@@ -239,6 +241,7 @@ impl Process {
             out,
             frames,
             desk,
+            guests: HashMap::new(),
             touched: None,
             pasting: None,
             opened_tab: false,
@@ -283,7 +286,40 @@ impl Process {
                 self.pasting = Some(Instant::now());
             }
         }
-        self.out.put(&m);
+        self.out.put(0, &m);
+    }
+
+    pub(crate) fn send_to(&self, slot: u32, m: &ToPage) {
+        self.out.put(slot, m);
+    }
+
+    /// Another page in it, still empty.
+    pub(crate) fn add_guest(&mut self, slot: u32) -> &mut Desk {
+        let tx = self.out.clone();
+        let reply = Arc::new(move |m| {
+            tx.put(slot, &m);
+        });
+        let desk = Desk::new(self.desk.service().clone(), reply);
+        self.guests.entry(slot).or_insert(desk)
+    }
+
+    pub(crate) fn desk_of(&self, slot: u32) -> Option<&Desk> {
+        match slot {
+            0 => Some(&self.desk),
+            n => self.guests.get(&n),
+        }
+    }
+
+    pub(crate) fn desk_of_mut(&mut self, slot: u32) -> Option<&mut Desk> {
+        match slot {
+            0 => Some(&mut self.desk),
+            n => self.guests.get_mut(&n),
+        }
+    }
+
+    /// When the person did something in it for the last time.
+    pub(crate) fn touched(&self) -> Option<Instant> {
+        self.touched
     }
 
     /// What it has been sent and has not gone out yet.
@@ -378,12 +414,12 @@ mod tests {
                 text: "x".repeat(8 << 20),
             },
         );
-        let fit = (0..100).take_while(|_| out.put(&m)).count();
+        let fit = (0..100).take_while(|_| out.put(0, &m)).count();
         assert!((16..=32).contains(&fit), "{fit}");
         assert!(lock(&out.inside).messages.is_empty() && out.take().is_none());
         // One that reads can receive as much as it wants.
         let out = Outbox::default();
-        assert!((0..100).all(|_| out.put(&m) && out.take().is_some()));
+        assert!((0..100).all(|_| out.put(0, &m) && out.take().is_some()));
     }
 
     #[test]

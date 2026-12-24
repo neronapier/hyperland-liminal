@@ -2167,6 +2167,11 @@ impl App {
                 lines.push(with(T::SecureHelp, &[&host]));
                 lines.push(with(T::Issuer, &[&s.issuer]));
                 lines.push(with(T::ValidUntil, &[&texts::date(s.valid_until)]));
+                lines.push(match self.service.fetcher.revoked_until() {
+                    Some((day, false)) => with(T::RevokedUntil, &[&texts::date(day)]),
+                    Some((day, true)) => with(T::RevokedOld, &[&texts::date(day)]),
+                    None => t(T::RevokedNone).into(),
+                });
                 (Icon::Lock, t(T::Secure), th.ink)
             }
             ("http" | "https", _) if !url.origin().is_trustworthy() || url.scheme() == "https" => {

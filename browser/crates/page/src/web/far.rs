@@ -5,7 +5,7 @@ use super::{
     event, packed, window,
 };
 use crate::{
-    protocol::{Answer, Question, ToShell},
+    protocol::{Answer, FRAMES, PARENT, Question, TOP, ToShell},
     state::next_number,
     wire::Blob,
     world::Run,
@@ -29,6 +29,9 @@ impl Windows {
     pub fn forget(&self) {
         self.all.borrow_mut().clear();
     }
+    pub fn drop(&self, n: u64) {
+        self.all.borrow_mut().retain(|f| f.0 != n);
+    }
     fn is_there(&self, n: u64) -> bool {
         self.all.borrow().iter().any(|f| f.0 == n)
     }
@@ -51,6 +54,35 @@ fn add(c: &mut Call, n: u64, name: String) -> JsResult<Object> {
     let held = c.cx.global_handle(o);
     c.w.web.windows.all.borrow_mut().push((n, name, held));
     Ok(o)
+}
+
+/// The window of a frame of another process, or that of the page around this one.
+pub fn frame(c: &mut Call, n: u64) -> JsResult {
+    let known = |f: &&(u64, String, Global)| f.0 == n;
+    let v =
+        c.w.web
+            .windows
+            .all
+            .borrow()
+            .iter()
+            .find(known)
+            .map(|f| f.2.get());
+    match v {
+        Some(v) => Ok(v),
+        None => add(c, n, String::new()).map(Value::from),
+    }
+}
+
+/// `parent` or `top` of this window, if it is of another process.
+pub fn around(c: &mut Call, top: bool) -> JsResult<Option<Value>> {
+    let w = if top { c.w.outermost() } else { c.w.clone() };
+    let depth = w.within.borrow().as_ref().map(|w| w.depth);
+    match depth {
+        // With only one around, it is the same window.
+        Some(d) if top && d > 1 => frame(c, TOP).map(Some),
+        Some(_) => frame(c, PARENT).map(Some),
+        None => Ok(None),
+    }
 }
 
 /// Many put `null` so as not to be known by those they open.
@@ -293,6 +325,13 @@ impl Run<'_> {
                 None if peer == OPENER && w.web.windows.opened.get() => {
                     let g = cx.global();
                     cx.get_str(g, "opener")?
+                }
+                None if peer >= FRAMES => {
+                    let o = super::core::make(cx, &w, "WindowProxy", Data::Far(peer))?;
+                    let held = cx.global_handle(o);
+                    let mut all = w.web.windows.all.borrow_mut();
+                    all.push((peer, String::new(), held));
+                    o.into()
                 }
                 None => return Ok(None),
             };
