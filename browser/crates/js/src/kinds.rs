@@ -240,8 +240,6 @@ pub struct ForIn {
     pub keys: Vec<PropKey>,
     pub at: usize,
     pub seen: FxSet<PropKey>,
-    /// Nothing can hide a key of the first object, nor can the first one be deleted unnoticed.
-    pub first: bool,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum IterKind {

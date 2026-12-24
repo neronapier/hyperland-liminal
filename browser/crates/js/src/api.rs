@@ -99,6 +99,7 @@ impl Engine {
                 stack_limit: config.stack_limit,
                 stack_base: stack_here(),
                 thrown: None,
+                syntax_at: None,
                 sources: 0,
                 gc_epoch: 0,
                 async_order: 0,
@@ -879,7 +880,13 @@ impl Cx {
         {
             trace = t.clone();
         }
-        let stack = self.resolve_trace(&trace);
+        let mut stack = self.resolve_trace(&trace);
+        if let Some((v, file, line, column)) = &self.syntax_at
+            && *v == error
+        {
+            // First where the text is wrong, and then who asked for it to be compiled.
+            stack.insert(0, StackFrame { function: String::new(), file: file.clone(), line: *line, column: *column });
+        }
         ExceptionInfo {
             name,
             message,

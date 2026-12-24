@@ -97,6 +97,11 @@ pub enum Op {
         a: R,
         i: i16,
     },
+    SubInt {
+        to: R,
+        a: R,
+        i: i16,
+    },
     AndInt {
         to: R,
         a: R,
@@ -405,15 +410,9 @@ pub enum Op {
         v: R,
         ic: u16,
     },
-    /// Whether an assignment in strict code may go on: the name existed before evaluating the value.
-    HasGlobal {
+    /// `this` at the top of a script, seen from an arrow.
+    GlobalThis {
         to: R,
-        k: u32,
-    },
-    SetGlobalStrict {
-        v: R,
-        had: R,
-        ic: u16,
     },
     InitLex {
         v: R,
@@ -480,7 +479,7 @@ pub enum Op {
         to: R,
         k: u32,
     },
-    SetName2 {
+    PutName {
         base: R,
         v: R,
         k: K16,
@@ -558,7 +557,7 @@ pub enum Op {
         n: u16,
         to: R,
     },
-    NewArray2 {
+    NewSpread {
         f: R,
         to: R,
     },
@@ -619,6 +618,10 @@ pub enum Op {
         a: R,
         this: R,
     },
+    /// Binds `this` after `super()`: an error if it already was.
+    BindThis {
+        this: R,
+    },
 
     /// Iterator in `to` and its `next` in `to + 1`.
     GetIter {
@@ -662,7 +665,14 @@ pub enum Op {
         jump: i16,
     },
 
+    /// `mode` tells how it was resumed: 0 next, 1 throw (only with `YieldStar`), 2 return.
     Yield {
+        to: R,
+        a: R,
+        mode: R,
+    },
+    /// Gives `a`, the result of an inner iterator, as it is.
+    YieldStar {
         to: R,
         a: R,
         mode: R,
@@ -673,9 +683,6 @@ pub enum Op {
     },
     /// Where a generator stops the first time.
     Start,
-    AsyncGenReturn {
-        a: R,
-    },
     ImportCall {
         to: R,
         a: R,
@@ -696,11 +703,12 @@ pub enum Op {
         to: R,
         jump: i16,
     },
+    /// Joins an error of a disposal with what was on its way.
     DisposeError {
-        list: R,
+        kind: R,
+        v: R,
         err: R,
     },
-    Debug,
 }
 
 /// A constant index in two bytes, for instructions with two registers.
@@ -747,6 +755,10 @@ pub struct Code {
     pub keeps_args: bool,
     pub templates: Vec<(Vec<Option<Str>>, Vec<Str>, Cell<Option<Object>>)>,
     pub module: Option<u32>,
+    pub strict: bool,
+    pub derived: bool,
+    /// A constructor of a class: it cannot be called without `new`.
+    pub is_class: bool,
 }
 
 /// A function of the source. Its code is made the first time it is called.
@@ -756,6 +768,8 @@ pub struct FuncProto {
     pub name: Option<Str>,
     pub code: OnceCell<Rc<Code>>,
     pub module: Option<u32>,
+    /// An async function that is not a generator: calling it makes a promise.
+    pub is_async: bool,
     pub mark: Cell<u32>,
 }
 impl FuncProto {
