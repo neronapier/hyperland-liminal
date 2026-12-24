@@ -175,7 +175,7 @@ pub fn compile(cx: &mut Cx, f: &Rc<FuncProto>) -> P<Rc<Code>> {
             .any(|o| matches!(o, Op::Arguments { .. } | Op::Rest { .. }));
         let labels = &c.labels;
         let place = |t: Vec<(Value, Label)>| t.into_iter().map(|(v, l)| (v, labels[l].0)).collect();
-        let tables = c.tables.into_iter().map(place).collect();
+        let tables: Box<[FxMap<Value, u32>]> = c.tables.into_iter().map(place).collect();
         f.ast.store.compiled(f.index);
         let mut mapped = vec![];
         if keeps_args && func.simple_params && !func.strict {
@@ -196,22 +196,22 @@ pub fn compile(cx: &mut Cx, f: &Rc<FuncProto>) -> P<Rc<Code>> {
             tables,
             func: f.info.clone(),
             mark: Default::default(),
-            ops: c.ops,
-            consts: c.consts,
-            funcs: c.funcs,
-            infos: c.infos,
-            ics: c.ics,
-            handlers: c.handlers,
-            lines: c.lines,
+            ops: c.ops.into(),
+            consts: c.consts.into(),
+            funcs: c.funcs.into(),
+            infos: c.infos.into(),
+            ics: c.ics.into(),
+            handlers: c.handlers.into(),
+            lines: Lines::new(&c.lines),
             regs: c.max as u16 + 1,
             vars,
             params: func.arity as u16,
-            mapped,
+            mapped: mapped.into(),
             made: Default::default(),
             born: Default::default(),
             easy: !keeps_args && !matches!(func.kind, FuncKind::Ctor | FuncKind::DerivedCtor),
             keeps_args,
-            templates: c.templates,
+            templates: c.templates.into(),
             module: f.module,
             strict: func.strict,
             derived: func.kind == FuncKind::DerivedCtor,
@@ -303,8 +303,10 @@ impl Compiler<'_> {
         }
     }
     fn ic(&mut self, key: Str) -> Option<u16> {
-        let key = self.cx.key_of_str(key);
-        if !matches!(key, PropKey::Str(_)) || self.ics.len() >= u16::MAX as usize {
+        let PropKey::Str(key) = self.cx.key_of_str(key) else {
+            return None;
+        };
+        if self.ics.len() >= u16::MAX as usize {
             return None;
         }
         self.ics.push(Cell::new(Ic {
