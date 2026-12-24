@@ -258,8 +258,7 @@ impl State {
             let mut out = plays.and_then(|_| self.engine.animated(of.0, of.1, parent, &seconds));
             if let Some(fades) = m.fading.get_mut(&of) {
                 fades.retain_mut(|f| {
-                    let time =
-                        now.saturating_duration_since(f.start).as_secs_f32() - f.what.delay;
+                    let time = now.saturating_duration_since(f.start).as_secs_f32() - f.what.delay;
                     if time >= 0.0 && !f.started {
                         f.started = true;
                         say("transitionstart", f.what.property, 0.0);

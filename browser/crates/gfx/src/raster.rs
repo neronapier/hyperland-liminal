@@ -777,8 +777,7 @@ impl<'a> Preparation<'a> {
             let mut p = Path::rounded(ro, co);
             if !ri.is_empty() {
                 // In the other direction, so that where a side has no width the two edges cancel each other.
-                p.segments
-                    .extend(Path::rounded(ri, ci).reversed().segments);
+                p.segments.extend(Path::rounded(ri, ci).reversed().segments);
             }
             Shape::lines(&p, t, false)
         };
@@ -1628,7 +1627,7 @@ mod tests {
             );
             // The upper half has nothing of the two sides without width; the lower one has the arrow.
             assert!(p.pixels[..60 * 22].iter().all(|c| *c == 0xffff_ffff));
-            assert!(p.pixels[60 * 27..].iter().any(|c| *c == 0xffff_0000));
+            assert!(p.pixels[60 * 27..].contains(&0xffff_0000));
         }
     }
 

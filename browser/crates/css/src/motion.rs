@@ -148,9 +148,8 @@ fn nth_easing(list: &[Easing], n: usize) -> Easing {
 impl ComputedStyle {
     pub(crate) fn has_transitions(&self) -> bool {
         let m = &self.motion;
-        (0..m.transition_durations.len().max(m.transition_delays.len())).any(|n| {
-            nth(&m.transition_durations, n).max(0.0) + nth(&m.transition_delays, n) > 0.0
-        })
+        (0..m.transition_durations.len().max(m.transition_delays.len()))
+            .any(|n| nth(&m.transition_durations, n).max(0.0) + nth(&m.transition_delays, n) > 0.0)
     }
 
     /// The transitions that start when an element that was like this becomes like `after`.
