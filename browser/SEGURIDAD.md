@@ -116,7 +116,7 @@ PNG, GIF, WebP y las fuentes se leen con bibliotecas que también lo prohíben. 
 
 - `crates/net/tests/seguridad.rs` y `crates/shell/tests/seguridad.rs`: un fallo corregido, una prueba.
 - `crates/shell/tests/azar.rs` y `crates/net/src/azar.rs`: páginas, programas, imágenes, fuentes y respuestas hechas al azar. Para buscar más tiempo: `SEGUNDOS=600 SEMILLA=1000000 cargo test -p lb-shell --test azar`.
-- `crates/shell/tests/hostil.rs`: un programa hostil ocupa el sitio de la página, con sus mismas barreras, y lo intenta todo: archivos, procesos, memoria, todas las llamadas al sistema, los datos de otros documentos, el marco de otro sitio y mensajes falsos. La prueba falla si consigue algo que no esté escrito.
+- `crates/shell/tests/hostil.rs`: un programa hostil ocupa el sitio de la página, con sus mismas barreras, y lo intenta todo: archivos, procesos, memoria, todas las llamadas al sistema, los datos de otros documentos, el marco de otro sitio y mensajes falsos. La prueba falla si consigue algo que no esté escrito. Hoy consigue lo que ya es suyo: su memoria, su documento con las cookies que no son `HttpOnly` y su almacén, las fuentes, la hora con su zona y gastar procesador. En esa prueba está el otro `unsafe` del navegador, para llamar al sistema sin pasar por ninguna biblioteca; no va en el programa.
 - `crates/shell/tests/marcos.rs`: las mismas páginas con los marcos dentro y aparte.
 - `crates/shell/src/sandbox.rs`: qué llamadas y argumentos deja pasar el filtro.
 
