@@ -1031,7 +1031,14 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
             },
         ))
         .await;
-    let baseline = (rows > 0).then(|| ys[0] + baselines[0]);
+    // Without any text, only what goes in a line itself needs one.
+    let has_text = g
+        .cells
+        .iter()
+        .zip(&outs)
+        .any(|(k, o)| k.row == 0 && o.first_baseline.is_some());
+    let baseline =
+        (rows > 0 && (has_text || s.layout.display.is_inline())).then(|| ys[0] + baselines[0]);
     if g.captions.is_empty() {
         return Out {
             frag,

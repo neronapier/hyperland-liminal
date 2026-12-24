@@ -107,7 +107,7 @@ fn read(root: &Path, path: &Path) -> Option<Test> {
         fuzzy = (parts.next().unwrap_or(0) as u32, parts.next().unwrap_or(0));
     }
     let any = |list: &[&str]| list.iter().any(|w| text.contains(w));
-    let out = if any(&["<script", "reftest-wait"]) {
+    let out = if any(&["<script", "reftest-wait", "onload="]) {
         Some("con JavaScript")
     } else if any(&[
         "writing-mode: vertical",
