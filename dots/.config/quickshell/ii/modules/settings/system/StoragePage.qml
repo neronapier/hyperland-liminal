@@ -167,7 +167,7 @@ SettingPage {
                         text: healthRow.advice
                         SettingButton {
                             visible: healthRow.modelData.state !== "good"
-                            primary: healthRow.failing
+                            primary: true
                             buttonText: Translation.tr("Make a backup")
                             onClicked: Quickshell.execDetached(["liminal", "settings", "backup"])
                         }
