@@ -269,3 +269,35 @@ fn a_page_of_the_internet_does_not_reach_this_computer() {
     );
     assert!(run(&f, r).is_err());
 }
+
+#[test]
+fn what_grows_when_unpacked_has_an_end() {
+    let mut z = flate2::write::GzEncoder::new(vec![], flate2::Compression::best());
+    let piece = vec![0u8; 1 << 20];
+    for _ in 0..6 {
+        z.write_all(&piece).unwrap();
+    }
+    let packed = z.finish().unwrap();
+    assert!(packed.len() < 10_000);
+    let s = Server::start(move |_| reply(200, "Content-Encoding: gzip", &packed));
+    let f = fetcher(&[("web.example", &s)]);
+    let one = Request {
+        max_body: 5 << 20,
+        ..Request::navigate(u("http://web.example/"))
+    };
+    assert_eq!(run(&f, one).unwrap_err(), Error::TooBig);
+    assert!(run(&f, Request::navigate(u("http://web.example/"))).is_ok());
+    // All that is arriving at the same time shares one room, that is given back at the end.
+    let small = configured(
+        &[("web.example", &s)],
+        Config {
+            max_loading: 4 << 20,
+            ..Config::default()
+        },
+    );
+    for _ in 0..2 {
+        let r = run(&small, Request::navigate(u("http://web.example/")));
+        assert_eq!(r.unwrap_err(), Error::TooBig);
+        assert_eq!(small.loading(), 0);
+    }
+}
