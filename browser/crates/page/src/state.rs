@@ -501,6 +501,9 @@ impl State {
             (h.ok() || h.url.scheme() != "http" && h.status == 200)
                 && (css || (quirks && h.url.origin() == self.url.origin()))
         });
+        if result.is_some_and(|(h, _)| h.tainting == lb_net::Tainting::Opaque) {
+            self.shown.foreign.insert(key.into());
+        }
         let slot = match good {
             Some((h, b)) => {
                 let charset = h
