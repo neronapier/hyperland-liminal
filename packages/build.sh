@@ -35,10 +35,16 @@ in_root() {
 
 # make_repo <huella>: lo que se sube al servidor. La clave privada solo la toca gpg, que pide su contraseña.
 make_repo() {
-  local key=$1 out=$dist/repo/x86_64 keys=$here/liminal-keyring home f
+  local key=$1 out=$dist/repo/x86_64 keys=$here/liminal-keyring home f n names
   [[ $key =~ ^[0-9A-F]{40}$ ]] || die "la clave se indica con su huella completa, sin espacios"
   grep -qx "$key:4:" "$keys/liminal-trusted" 2>/dev/null || die "liminal-keyring no trae esa clave (docs/repositorio.md)"
   compgen -G "$dist/liminal-keyring-*.pkg.tar.zst" >/dev/null || die "falta liminal-keyring en dist: compílalo antes"
+  # Va delante de Arch: un paquete ya retirado de packages/ que siguiera en dist taparía el suyo para siempre.
+  names=$(for f in "$here"/*/PKGBUILD; do bash -c 'source "$1"; printf "%s\n" "${pkgname[@]}"' _ "$f"; done)
+  for f in "$dist"/*.pkg.tar.zst; do
+    n=$(bsdtar -xOf "$f" .PKGINFO | sed -n 's/^pkgname = //p')
+    grep -qxF -- "$n" <<<"$names" || die "$n no está en packages/: borra ${f##*/} de dist (docs/repositorio.md)"
+  done
   rm -rf "$out"; mkdir -p "$out"
   cp "$dist"/*.pkg.tar.zst "$out/"
   for f in "$out"/*.pkg.tar.zst; do gpg --local-user "$key" --detach-sign --no-armor "$f"; done

@@ -6,6 +6,8 @@
 pkgname=quickshell
 pkgver=0.3.2
 pkgrel=1.3
+# El Qt con el que se compiló lo publicado: lo compara con el de Arch .github/workflows/arch.yml
+_qt=6.12.1
 pkgdesc='Flexible toolkit for making desktop shells with QtQuick'
 arch=(x86_64)
 url="https://git.outfoxxed.me/$pkgname/$pkgname"
