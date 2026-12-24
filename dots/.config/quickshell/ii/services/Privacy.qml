@@ -38,7 +38,13 @@ Singleton {
             "screen": Translation.tr("the shared screen")
         })
     /** One line for each program, for whoever cannot see the icons. */
-    readonly property string description: root.programs.map(p => Translation.tr("%1 is using %2").arg(p.name).arg(p.uses.map(use => root.names[use]).join(", "))).join("\n")
+    readonly property string description: root.programs.map(p => Translation.tr("%1 is using %2").arg(p.name).arg(root.inWords(p.uses))).join("\n")
+
+    function inWords(uses): string {
+        const words = uses.map(use => root.names[use]);
+        const last = words.pop();
+        return words.length > 0 ? Translation.tr("%1 and %2").arg(words.join(", ")).arg(last) : last;
+    }
 
     /** { since, sound, mic } while we are recording the screen; null if not. */
     readonly property var recording: root.watched.recording

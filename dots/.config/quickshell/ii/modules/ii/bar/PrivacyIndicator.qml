@@ -12,7 +12,8 @@ import Quickshell
 GridLayout {
     id: root
     property bool vertical: false
-    property bool compact: root.vertical // Without words
+    /** What the bar leaves for it. The words go away before they cover anything. */
+    property real room: 0
 
     readonly property var icons: ({
             "microphone": "mic",
@@ -20,6 +21,17 @@ GridLayout {
             "screen": "screen_share"
         })
     readonly property real thickness: root.vertical ? Appearance.sizes.baseVerticalBarWidth - 12 : 26
+
+    // How long each notice is without the words
+    readonly property real iconSize: Appearance.font.pixelSize.larger
+    readonly property real recordingLength: !Privacy.recording ? 0 : (root.vertical ? 20 + timeSize.height : 26 + timeSize.advanceWidth) + iconSize + (Privacy.recording.mic ? 6 + Appearance.font.pixelSize.large : 0)
+    readonly property real usesLength: Privacy.uses.length > 0 ? 15 + Privacy.uses.length * (iconSize + 5) : 0
+    readonly property real nameWidth: Math.min(110, nameText.implicitWidth)
+    readonly property real spare: root.room - recordingLength - usesLength - 4
+    // On small screens, with both notices at once
+    readonly property bool tight: spare < 0
+    readonly property bool withName: !root.vertical && Privacy.programs.length > 0 && spare >= nameWidth + 5
+    readonly property bool withStop: !root.vertical && spare - (Privacy.programs.length > 0 ? nameWidth + 5 : 0) >= stopText.implicitWidth + 6
 
     columns: root.vertical ? 1 : -1
     columnSpacing: 0
@@ -33,8 +45,8 @@ GridLayout {
         RippleButton {
             id: stopButton
             // In what is left of the bar, to be as easy to reach as the rest
-            implicitWidth: root.vertical ? root.thickness : recordingContent.implicitWidth + 20
-            implicitHeight: root.vertical ? recordingContent.implicitHeight + 16 : root.thickness
+            implicitWidth: root.vertical ? root.thickness : recordingContent.implicitWidth + (root.tight ? 12 : 20)
+            implicitHeight: root.vertical ? recordingContent.implicitHeight + (root.tight ? 10 : 16) : root.thickness
             buttonRadius: Appearance.rounding.full
             colBackground: Appearance.colors.colErrorContainer
             colBackgroundHover: Appearance.colors.colErrorContainerHover
@@ -80,15 +92,16 @@ GridLayout {
                     }
                     MaterialSymbol {
                         Layout.alignment: Qt.AlignCenter
-                        visible: Privacy.recording?.mic ?? false
+                        visible: (Privacy.recording?.mic ?? false) && !root.tight
                         text: "mic"
                         fill: 1
                         iconSize: Appearance.font.pixelSize.large
                         color: Appearance.colors.colOnErrorContainer
                     }
                     StyledText {
+                        id: stopText
                         Layout.alignment: Qt.AlignCenter
-                        visible: !root.compact
+                        visible: root.withStop
                         text: Translation.tr("Stop")
                         color: Appearance.colors.colOnErrorContainer
                         font.pixelSize: Appearance.font.pixelSize.small
@@ -129,8 +142,8 @@ GridLayout {
                 restoreMode: Binding.RestoreNone
             }
 
-            implicitWidth: root.vertical ? root.thickness : usesContent.implicitWidth + 20
-            implicitHeight: root.vertical ? usesContent.implicitHeight + 16 : root.thickness
+            implicitWidth: root.vertical ? root.thickness : usesContent.implicitWidth + (root.tight ? 12 : 20)
+            implicitHeight: root.vertical ? usesContent.implicitHeight + (root.tight ? 10 : 16) : root.thickness
             hoverEnabled: true
             acceptedButtons: Qt.NoButton
             Accessible.role: Accessible.StaticText
@@ -150,7 +163,7 @@ GridLayout {
                 rowSpacing: 6
 
                 Repeater {
-                    model: usesArea.uses
+                    model: root.tight ? usesArea.uses.slice(-1) : usesArea.uses
                     MaterialSymbol {
                         required property string modelData
                         Layout.alignment: Qt.AlignCenter
@@ -161,9 +174,18 @@ GridLayout {
                     }
                 }
                 StyledText {
+                    visible: root.tight && !root.vertical && usesArea.uses.length > 1
+                    text: `+${usesArea.uses.length - 1}`
+                    color: Appearance.colors.colOnPrimary
+                    font.pixelSize: Appearance.font.pixelSize.small
+                    font.weight: Font.DemiBold
+                    Accessible.ignored: true
+                }
+                StyledText {
+                    id: nameText
                     Layout.alignment: Qt.AlignCenter
-                    Layout.maximumWidth: 110
-                    visible: !root.compact
+                    Layout.preferredWidth: root.nameWidth
+                    visible: root.withName
                     elide: Text.ElideRight
                     text: usesArea.programs.length > 1 ? String(usesArea.programs.length) : (usesArea.programs[0]?.name ?? "")
                     color: Appearance.colors.colOnPrimary
