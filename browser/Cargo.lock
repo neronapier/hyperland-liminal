@@ -197,6 +197,7 @@ dependencies = [
  "flate2",
  "harfrust",
  "lb-gfx",
+ "png",
  "skrifa",
  "unicode-bidi",
  "unicode-linebreak",

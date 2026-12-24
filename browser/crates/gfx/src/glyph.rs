@@ -236,9 +236,15 @@ impl Scaler {
             BitmapData::Mask(_) => return None,
         };
         let (w, h) = (picture.width as f32, picture.height as f32);
+        // One of them goes in units of the font and the other in pixels of the bitmap.
+        let unit = g.ppem_y / f.head().ok()?.units_per_em().max(1) as f32;
+        let (left, up) = (
+            g.bearing_x * unit + g.inner_bearing_x,
+            g.bearing_y * unit + g.inner_bearing_y,
+        );
         let top = match g.placement_origin {
-            Origin::TopLeft => -g.bearing_y,
-            Origin::BottomLeft => -g.bearing_y - h,
+            Origin::TopLeft => -up,
+            Origin::BottomLeft => -up - h,
         };
         let size = |v: f32| (v * k + 0.5).clamp(1.0, 2048.0) as u32;
         let s = image::scale(
@@ -249,7 +255,7 @@ impl Scaler {
             crate::Sampling::Smooth,
         )?;
         Some(Mask {
-            left: (g.bearing_x * k).round() as i32,
+            left: (left * k).round() as i32,
             top: (top * k).round() as i32,
             width: s.width as i32,
             height: s.height as i32,
