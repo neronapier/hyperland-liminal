@@ -238,6 +238,7 @@ Rectangle {
                 model: root.failed === "" ? suggestions.items : []
                 RippleButton {
                     id: suggestion
+                    Accessible.name: modelData
                     required property string modelData
                     required property int index
                     width: parent.width

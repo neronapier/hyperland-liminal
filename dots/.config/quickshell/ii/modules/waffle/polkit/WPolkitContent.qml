@@ -61,6 +61,8 @@ Rectangle {
             }
             BodyRectangle {
                 id: dialogBody
+                Accessible.role: Accessible.Dialog
+                Accessible.name: PolkitService.cleanMessage
                 implicitHeight: bodyContent.implicitHeight + 48
                 implicitWidth: 434
                 color: Looks.colors.bg1Base

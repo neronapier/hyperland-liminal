@@ -188,6 +188,7 @@ SettingPage {
         }
         SettingField {
             id: name
+            input.Accessible.name: rename.title
             input.maximumLength: 63
             onAccepted: rename.submit()
         }

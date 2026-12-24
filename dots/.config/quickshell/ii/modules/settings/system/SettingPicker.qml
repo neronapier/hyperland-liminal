@@ -43,6 +43,12 @@ SettingDialog {
         search.focusInput();
     }
 
+    /** The keyboard stays in the search box, so the screen reader has to be told which one it is on. */
+    function say() {
+        const item = root.found[list.currentIndex];
+        search.input.Accessible.announce(item ? [item.name, item.detail ?? ""].filter(t => t.length > 0).join(", ") : root.emptyText, Accessible.Assertive);
+    }
+
     function choose(index: int) {
         const item = root.found[index];
         if (!item) return;
@@ -54,9 +60,16 @@ SettingDialog {
         id: search
         placeholder: root.searchHint
         input.onTextChanged: list.currentIndex = 0
+        input.onTextEdited: Qt.callLater(root.say)
         onAccepted: root.choose(list.currentIndex)
-        Keys.onDownPressed: list.currentIndex = Math.min(list.count - 1, list.currentIndex + 1)
-        Keys.onUpPressed: list.currentIndex = Math.max(0, list.currentIndex - 1)
+        Keys.onDownPressed: {
+            list.currentIndex = Math.min(list.count - 1, list.currentIndex + 1);
+            root.say();
+        }
+        Keys.onUpPressed: {
+            list.currentIndex = Math.max(0, list.currentIndex - 1);
+            root.say();
+        }
     }
     ListView {
         id: list

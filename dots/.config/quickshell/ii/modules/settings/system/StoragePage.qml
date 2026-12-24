@@ -148,6 +148,7 @@ SettingPage {
                 icon: "hard_drive"
                 title: modelData.name || Translation.tr("Disk")
                 subtitle: root.healthDetails(modelData)
+                Accessible.description: [root.healthNames[modelData.state], healthRow.subtitle].join(". ")
                 MaterialSymbol {
                     text: root.healthIcons[healthRow.modelData.state]
                     iconSize: 20

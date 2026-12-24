@@ -123,6 +123,7 @@ FilesDialog {
                                 Layout.fillWidth: false
                                 Layout.preferredWidth: 210
                                 implicitHeight: 36
+                                Accessible.name: line.modelData.name
                                 enabled: root.info.mine ?? false
                                 opacity: enabled ? 1 : 0.6
                                 model: [Translation.tr("No access"), Translation.tr("Only read"), Translation.tr("Read and write")]

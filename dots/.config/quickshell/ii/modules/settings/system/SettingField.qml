@@ -53,8 +53,9 @@ ColumnLayout {
             pixelSize: Appearance.font.pixelSize.small
             variableAxes: Appearance.font.variableAxes.main
         }
-        Accessible.name: root.label
-        Accessible.description: root.problem
+        Accessible.name: root.label || root.placeholder
+        // Qt gives no name to those of passwords
+        Accessible.description: [root.secret && !root.revealed ? root.label : "", root.problem].filter(t => t.length > 0).join(". ")
         onAccepted: root.accepted()
         background: Rectangle {
             radius: Appearance.rounding.small
