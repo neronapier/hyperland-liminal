@@ -25,12 +25,37 @@ StyledFlickable {
     signal back()
     signal installAsked(var program)
     signal removeAsked(var program)
+    /** The same one, from the other place where it is. */
+    signal otherAsked(var program)
+
+    readonly property bool flathub: root.program.repo === "flathub"
+    /** What its author asks for it to be able to touch, and what it takes up. Only its server knows. */
+    readonly property var extra: access.result
+    readonly property var folders: ({
+        "xdg-desktop": Translation.tr("Desktop"), "xdg-documents": Translation.tr("Documents"), "xdg-download": Translation.tr("Downloads"),
+        "xdg-music": Translation.tr("Music"), "xdg-pictures": Translation.tr("Pictures"), "xdg-videos": Translation.tr("Videos")
+    })
+    readonly property var permissions: (root.extra?.access ?? []).map(a => Object.assign({ which: a.which }, ({
+        "escape": { icon: "warning", title: Translation.tr("Everything, without limits"), text: Translation.tr("It can run any program outside its own space, as if it were not isolated.") },
+        "files": { icon: "folder_open", title: Translation.tr("All your files"), text: Translation.tr("It can read, change and delete everything in your personal folder and in other disks.") },
+        "files-read": { icon: "folder_open", title: Translation.tr("All your files, only to read them"), text: Translation.tr("Those in your personal folder and in other disks.") },
+        "home": { icon: "folder_open", title: Translation.tr("Your whole personal folder"), text: Translation.tr("It can read, change and delete everything in it.") },
+        "home-read": { icon: "folder_open", title: Translation.tr("Your whole personal folder, only to read it"), text: "" },
+        "folders": { icon: "folder", title: Translation.tr("Some folders"), text: [...new Set(a.which.map(f => root.folders[f.split("/")[0]] ?? f))].join(", ") },
+        "bus": { icon: "hub", title: Translation.tr("The other programs and the system"), text: Translation.tr("It can give them orders without limits.") },
+        "devices": { icon: "usb", title: Translation.tr("The devices"), text: Translation.tr("Camera, controllers, USB drives and the rest of what is connected.") },
+        "x11": { icon: "keyboard", title: Translation.tr("What is typed in some programs"), text: Translation.tr("It draws its windows in an older way, which does not keep it apart from others that do the same.") }
+    })[a.what] ?? { icon: "help", title: a.what, text: "" }))
 
     function reload() {
-        command.ask(["liminal", "apps", "show", "--id", root.program.id, "--", root.program.package]);
+        command.ask(["liminal", "apps", "show", ...Programs.from(root.program), "--id", root.program.id, "--", root.program.package]);
+        // `flathub` may still be that of the previous one
+        if (Programs.from(root.program).length > 0) access.ask(["liminal", "apps", "access", "--", root.program.package]);
     }
     onProgramChanged: {
         command.result = null;
+        access.result = null;
+        access.error = "";
         root.broken = [];
         root.contentY = 0;
         root.reload();
@@ -45,6 +70,7 @@ StyledFlickable {
         function onChanged() { root.reload(); }
     }
     SystemCommand { id: command }
+    SystemCommand { id: access }
 
     clip: true
     contentHeight: column.implicitHeight + 64
@@ -170,16 +196,17 @@ StyledFlickable {
             GridLayout {
                 id: facts
                 anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 20 }
-                columns: root.width < 620 ? 2 : 4
+                columns: root.width < 620 ? 2 : 5
                 uniformCellWidths: true
                 columnSpacing: 16
                 rowSpacing: 14
                 Repeater {
                     model: [
-                        { name: Translation.tr("To download"), value: Programs.size(root.info.download) },
-                        { name: Translation.tr("On disk"), value: Programs.size(root.info.size) },
+                        { name: Translation.tr("To download"), value: root.flathub ? (root.extra?.download > 0 ? Programs.size(root.extra.download) : access.busy ? "…" : "") : Programs.size(root.info.download) },
+                        { name: Translation.tr("On disk"), value: root.flathub ? (root.extra ? Programs.size(root.extra.size) : access.busy ? "…" : "") : Programs.size(root.info.size) },
                         { name: Translation.tr("Version"), value: (root.info.version || root.info.installed).replace(/^\d+:/, "").replace(/-[\d.]+$/, "") },
-                        { name: Translation.tr("License"), value: root.info.license ?? "" }
+                        { name: Translation.tr("License"), value: (root.info.license ?? "").startsWith("LicenseRef-proprietary") ? Translation.tr("Proprietary") : root.info.license ?? "" },
+                        { name: Translation.tr("Source"), value: root.flathub ? "Flathub" : "Arch Linux" }
                     ].filter(f => f.value.length > 0)
                     ColumnLayout {
                         id: fact
@@ -201,6 +228,80 @@ StyledFlickable {
                             elide: Text.ElideRight
                         }
                     }
+                }
+            }
+        }
+
+        StyledText {
+            visible: root.flathub && !root.installed && (root.extra?.shared ?? 0) > 0
+            Layout.fillWidth: true
+            Layout.maximumWidth: 720
+            Layout.topMargin: -10
+            text: Translation.tr("Besides, at least %1 of parts that programs from Flathub share, only the first time.").replace("%1", Programs.size(root.extra?.shared ?? 0))
+            wrapMode: Text.Wrap
+            font.pixelSize: Appearance.font.pixelSize.smallie
+            color: Appearance.colors.colOnSurfaceVariant
+        }
+
+        SettingGroup {
+            id: sources
+            visible: !!root.info.other
+            title: Translation.tr("Where to get it from")
+            Repeater {
+                model: !root.info.other ? [] : [{ flathub: false }, { flathub: true }]
+                SettingRow {
+                    id: place
+                    required property var modelData
+                    readonly property bool chosen: place.modelData.flathub === root.flathub
+                    readonly property bool there: (place.chosen ? root.info : root.info.other).installed.length > 0
+                    clickable: !place.chosen
+                    arrowSpace: false
+                    icon: place.chosen ? "radio_button_checked" : "radio_button_unchecked"
+                    title: (place.modelData.flathub ? "Flathub" : Translation.tr("Arch Linux (recommended)")) + (place.there ? ` · ${Translation.tr("Installed")}` : "")
+                    subtitle: place.modelData.flathub ? Translation.tr("It comes with everything it needs and runs apart from the system. It takes up more.")
+                        : Translation.tr("It takes up less and is updated with the system.")
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.checked: place.chosen
+                    onClicked: root.otherAsked(root.info.other)
+                }
+            }
+        }
+
+        SettingGroup {
+            visible: root.flathub
+            title: Translation.tr("What it can access")
+            description: Translation.tr("The files that you choose in its windows can always be opened.")
+            SettingRow {
+                visible: root.info.verified !== undefined
+                icon: root.info.verified ? "verified" : "help"
+                title: root.info.verified ? Translation.tr("Published by its author") : Translation.tr("Author not verified")
+                subtitle: root.info.verified ? ((root.info.by ?? "").length > 0 ? Translation.tr("Flathub has checked it with %1.").replace("%1", root.info.by) : Translation.tr("Flathub has checked it."))
+                    : Translation.tr("Flathub has not checked who publishes it. It may be someone other than its author.")
+            }
+            Repeater {
+                model: root.permissions
+                SettingRow {
+                    required property var modelData
+                    icon: modelData.icon
+                    title: modelData.title
+                    subtitle: modelData.text
+                }
+            }
+            SettingRow {
+                visible: root.extra !== null && root.permissions.length === 0
+                icon: "shield"
+                title: Translation.tr("Nothing else of yours")
+                subtitle: Translation.tr("It does not ask for access to your folders or your devices.")
+            }
+            SettingRow {
+                visible: root.extra === null
+                icon: access.error.length > 0 ? "wifi_off" : "hourglass_empty"
+                title: access.error.length > 0 ? Translation.tr("Its permissions could not be read") : Translation.tr("Reading its permissions…")
+                subtitle: access.error
+                SettingButton {
+                    visible: access.error.length > 0
+                    buttonText: Translation.tr("Try again")
+                    onClicked: root.reload()
                 }
             }
         }

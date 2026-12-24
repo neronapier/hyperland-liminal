@@ -27,15 +27,15 @@ Rectangle {
         if (!j) return "";
         const what = Programs.titleOf(j.packages ?? []);
         if (root.job) return ({
-            install: Translation.tr("Installing %1"), remove: Translation.tr("Removing %1"), update: Translation.tr("Updating the system"),
+            install: Translation.tr("Installing %1"), remove: Translation.tr("Removing %1"), update: j.flathub ? Translation.tr("Updating the programs from Flathub") : Translation.tr("Updating the system"),
             repair: Translation.tr("Repairing the system"), restore: Translation.tr("Going back to an earlier copy"), forget: Translation.tr("Deleting a copy")
         }[j.kind] ?? "").replace("%1", what);
         if (j.ok) return j.nothing ? Translation.tr("There was nothing to change") : ({
-            install: Translation.tr("%1 is installed"), remove: Translation.tr("%1 has been removed"), update: Translation.tr("The system is up to date"),
+            install: Translation.tr("%1 is installed"), remove: Translation.tr("%1 has been removed"), update: j.ofFlathub ? Translation.tr("The programs from Flathub are up to date") : Translation.tr("The system is up to date"),
             repair: Translation.tr("The system is repaired"), restore: Translation.tr("The earlier copy is ready"), forget: Translation.tr("The copy has been deleted")
         }[j.kind] ?? "").replace("%1", what);
         return ({
-            install: Translation.tr("%1 could not be installed"), remove: Translation.tr("%1 could not be removed"), update: Translation.tr("The system could not be updated"),
+            install: Translation.tr("%1 could not be installed"), remove: Translation.tr("%1 could not be removed"), update: j.ofFlathub ? Translation.tr("The programs from Flathub could not be updated") : Translation.tr("The system could not be updated"),
             repair: Translation.tr("The system could not be repaired"), restore: Translation.tr("It was not possible to go back"), forget: Translation.tr("The copy could not be deleted")
         }[j.kind] ?? Translation.tr("Something went wrong")).replace("%1", what);
     }
@@ -48,6 +48,7 @@ Rectangle {
             case "waiting": return Translation.tr("Waiting for another program to finish: %1").replace("%1", j.who);
             case "resolve": return Translation.tr("Preparing…");
             case "download": return j.total > 0 ? Translation.tr("Downloading: %1 of %2").replace("%1", Programs.size(j.done)).replace("%2", Programs.size(j.total)) : Translation.tr("Downloading…");
+            case "flathub": return j.of > 1 ? Translation.tr("Downloading and installing: part %1 of %2").replace("%1", j.n).replace("%2", j.of) : Translation.tr("Downloading and installing…");
             case "copy": return Translation.tr("Keeping a copy of the system…");
             case "install": case "remove":
                 return j.item ? Translation.tr("%1 (%2 of %3)").replace("%1", Programs.nameOf(j.item)).replace("%2", j.n).replace("%3", j.of) : Translation.tr("Applying the changes…");
@@ -57,6 +58,7 @@ Rectangle {
         const o = root.outcome;
         if (!o) return "";
         if (o.ok) {
+            if (o.flathub) return Translation.tr("The programs from Flathub could not be updated. You can try again later.");
             if (o.kind === "restore") return o.kept === false ? Translation.tr("Restart to use it.") : Translation.tr("Restart to use it. What you had is kept as another copy.");
             if ((o.reboot ?? []).length > 0) return o.reboot.includes("kernel") ? Translation.tr("Restart when you can: the kernel has changed.")
                 : o.reboot.includes("driver") ? Translation.tr("Restart when you can: the graphics driver has changed.") : Translation.tr("Restart when you can: basic parts of the system have changed.");
@@ -67,6 +69,8 @@ Rectangle {
         }
         const spaces = String(o.error).split(" ").map(Number);
         const bootSpace = Number(String(o.error).match(/^\/boot: (\d+)$/)?.[1] ?? 0);
+        if (o.ofFlathub && o.code === "network") return Translation.tr("The connection was lost or Flathub does not answer. Nothing has changed.");
+        if (o.ofFlathub && o.code === "missing") return Translation.tr("It is no longer in Flathub.");
         return ({
             running: Translation.tr("There is another operation in progress. Try again when it ends."),
             denied: Translation.tr("Permission could not be asked for."),
@@ -209,7 +213,7 @@ Rectangle {
         }
         StyledText {
             // Said before anyone looks for the button that is no longer there
-            visible: root.job !== null && ["copy", "install", "remove", "restore", "finish"].includes(root.job.stage)
+            visible: root.job !== null && !root.job.flathub && ["copy", "install", "remove", "restore", "finish"].includes(root.job.stage)
             Layout.fillWidth: true
             text: Translation.tr("It can no longer be cancelled: stopping now would leave the system half changed. Do not turn the computer off. You can close this window.")
             wrapMode: Text.Wrap

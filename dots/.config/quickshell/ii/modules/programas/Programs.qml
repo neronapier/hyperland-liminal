@@ -65,6 +65,11 @@ Singleton {
         return `${day}, ${time}`;
     }
 
+    /** What says to `liminal apps` where a program is from. */
+    function from(program: var): var {
+        return program?.repo === "flathub" ? ["--flathub"] : [];
+    }
+
     function learn(items: var) {
         const names = root.names;
         for (const i of items ?? []) names[i.package] = i.name;
@@ -90,8 +95,11 @@ Singleton {
     function install(packages: var, update: bool) {
         root.start("install", packages, ["liminal", "apps", "install", ...(update ? ["--update"] : []), ...packages]);
     }
-    function remove(packages: var) {
-        root.start("remove", packages, ["liminal", "apps", "remove", ...packages]);
+    function installFlathub(id: string) {
+        root.start("install", [id], ["liminal", "apps", "install", "--flathub", id]);
+    }
+    function remove(program: var) {
+        root.start("remove", [program.package], ["liminal", "apps", "remove", ...root.from(program), program.package]);
     }
     function update() {
         root.start("update", [], ["liminal", "apps", "update"]);
@@ -137,7 +145,7 @@ Singleton {
         }
         const job = root.job ?? {};
         if (v.job) {
-            root.job = Object.assign({}, job, { kind: v.job, packages: v.packages, stage: "resolve" });
+            root.job = Object.assign({}, job, { kind: v.job, packages: v.packages, stage: "resolve", percent: 0, flathub: v.flathub ?? false });
         } else if (v.stage) {
             root.job = Object.assign({}, job, { stage: v.stage, who: v.who ?? "", cancellable: v.cancellable && !job.cancelling, item: "", hook: "" });
         } else if (v.percent !== undefined) {
@@ -151,7 +159,7 @@ Singleton {
             root.question = null;
         } else if (v.done || v.error !== undefined) {
             root.question = null;
-            root.outcome = Object.assign({ kind: job.kind, packages: job.packages, ok: v.done === true, code: "", copy: "", reboot: [], pacnew: [] }, v);
+            root.outcome = Object.assign({ kind: job.kind, packages: job.packages, ofFlathub: job.flathub ?? false, ok: v.done === true, code: "", copy: "", reboot: [], pacnew: [] }, v);
         }
     }
 

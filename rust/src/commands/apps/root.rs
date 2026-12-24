@@ -1129,7 +1129,7 @@ fn keyrings() -> Vec<PathBuf> {
 }
 
 /// Our end and the one of the program. So wide that no list is cut in several lines.
-fn terminal() -> Res<(OwnedFd, OwnedFd)> {
+pub fn terminal() -> Res<(OwnedFd, OwnedFd)> {
     let (mut a, mut b) = (0, 0);
     let size = libc::winsize { ws_row: 50, ws_col: u16::MAX, ws_xpixel: 0, ws_ypixel: 0 };
     // SAFETY: the pointers are valid, and the descriptors, new and only ours, are checked before owning them.
