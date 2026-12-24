@@ -419,9 +419,34 @@ impl Document {
         Some(contents)
     }
 
-    /// Gives `host` a shadow tree. `None` if it is not an element or has one already.
+    /// Gives `host` a shadow tree. `None` if it has one already or is not of those that can: custom elements and some
+    /// of HTML.
     pub fn attach_shadow(&mut self, host: NodeId, mode: ShadowMode) -> Option<&mut ShadowRoot> {
-        self.element(host)?;
+        let e = self.element(host)?;
+        let can = matches!(
+            e.name.as_str(),
+            "article"
+                | "aside"
+                | "blockquote"
+                | "body"
+                | "div"
+                | "footer"
+                | "h1"
+                | "h2"
+                | "h3"
+                | "h4"
+                | "h5"
+                | "h6"
+                | "header"
+                | "main"
+                | "nav"
+                | "p"
+                | "section"
+                | "span"
+        ) || e.name.contains('-') && e.name.starts_with(|c: char| c.is_ascii_lowercase());
+        if e.namespace != Namespace::Html || !can {
+            return None;
+        }
         if self.shadows.contains_key(&host) {
             return None;
         }
