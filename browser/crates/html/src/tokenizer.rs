@@ -16,6 +16,11 @@ pub(crate) struct Tag {
 }
 
 impl Tag {
+    /// In a list of the exact size: one that grows keeps room for four, and most tags have one or two. The tag keeps
+    /// its own for the next one.
+    pub(crate) fn take_attributes(&mut self) -> Vec<Attribute> {
+        self.attributes.drain(..).collect()
+    }
     pub(crate) fn attribute(&self, name: &str) -> Option<&str> {
         let a = self.attributes.iter().find(|a| a.name == name)?;
         Some(&a.value)
@@ -171,9 +176,9 @@ pub(crate) struct Tokenizer {
 #[derive(Default)]
 struct Errors {
     list: Vec<ParseError>,
-    /// Characters before the piece being read.
+    /// UTF-16 units before the piece being read.
     before: usize,
-    /// The last place counted in this piece, in bytes and in characters, so as not to count from the start each time.
+    /// The last place counted in this piece, in bytes and in units, so as not to count from the start each time.
     counted: (usize, usize),
     /// Where the reference or keyword being read started.
     mark: usize,
@@ -184,9 +189,9 @@ impl Errors {
         let at = at.min(text.len());
         let (bytes, chars) = self.counted;
         let now = if at >= bytes {
-            chars + text[bytes..at].chars().count()
+            chars + units(&text[bytes..at])
         } else {
-            chars - text[at..bytes].chars().count()
+            chars - units(&text[at..bytes])
         };
         self.counted = (at, now);
         self.before + now
@@ -196,6 +201,10 @@ impl Errors {
             self.list.push(ParseError { code, offset });
         }
     }
+}
+
+fn units(text: &str) -> usize {
+    text.chars().map(char::len_utf16).sum()
 }
 
 fn is_space(b: u8) -> bool {
@@ -1282,8 +1291,9 @@ impl Tokenizer {
                             let code = "missing-semicolon-after-character-reference";
                             self.error(code, text, i);
                         }
-                        self.end_numeric(text, i, to);
-                        if c != b';' {
+                        let whole = c == b';';
+                        self.end_numeric(text, i + usize::from(whole), to);
+                        if !whole {
                             continue;
                         }
                     }
@@ -1545,9 +1555,12 @@ impl Errors {
             } else if c.is_control() && !matches!(c, '\0' | '\t' | '\n' | '\x0C') {
                 self.add("control-character-in-input-stream", self.before + chars);
             }
-            chars += 1;
+            chars += c.len_utf16();
         }
         self.before += chars;
         self.counted = (0, 0);
     }
 }
+
+#[cfg(test)]
+mod tests;

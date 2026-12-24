@@ -518,11 +518,8 @@ impl Builder<'_> {
 
     /// *Insert an HTML element* for a tag, which loses its attributes.
     fn insert(&mut self, name: Name, tag: &mut Tag) -> NodeId {
-        let node = self.create(
-            &tag.name,
-            Namespace::Html,
-            std::mem::take(&mut tag.attributes),
-        );
+        let attributes = tag.take_attributes();
+        let node = self.create(&tag.name, Namespace::Html, attributes);
         self.insert_node(node, name)
     }
     /// The same, for a tag that is not written.
@@ -584,7 +581,7 @@ impl Builder<'_> {
     }
 
     fn insert_foreign(&mut self, name: Name, namespace: Namespace, tag: &mut Tag) {
-        let mut attributes = std::mem::take(&mut tag.attributes);
+        let mut attributes = tag.take_attributes();
         let mut text = tag.name.as_str();
         if namespace == Namespace::Svg {
             text = svg_element(text).unwrap_or(text);
@@ -941,11 +938,8 @@ impl Builder<'_> {
         let host = self.tree.current().copied();
         let host_is_root = self.tree.stack.len() <= 1;
         let place = self.place();
-        let node = self.create(
-            &tag.name,
-            Namespace::Html,
-            std::mem::take(&mut tag.attributes),
-        );
+        let attributes = tag.take_attributes();
+        let node = self.create(&tag.name, Namespace::Html, attributes);
         self.tree
             .stack
             .push(Entry::new(node, Name::TEMPLATE, Namespace::Html, false));
@@ -1138,7 +1132,7 @@ fn instruction_attribute(data: &str, name: &str) -> Option<String> {
         fn text(&mut self, _: &str) {}
         fn null(&mut self) {}
         fn start(&mut self, tag: &mut Tag) -> Next {
-            self.0 = Some(std::mem::take(&mut tag.attributes));
+            self.0 = Some(tag.take_attributes());
             Next::Stop
         }
         fn end(&mut self, _: &mut Tag) -> Next {
@@ -1212,8 +1206,7 @@ impl Builder<'_> {
                     self.implied_html();
                     return Again;
                 }
-                let html =
-                    self.create("html", Namespace::Html, std::mem::take(&mut tag.attributes));
+                let html = self.create("html", Namespace::Html, tag.take_attributes());
                 self.push_html(html);
                 GO
             }
@@ -1469,7 +1462,7 @@ impl Builder<'_> {
     }
 
     fn merge_attributes(&mut self, node: NodeId, tag: &mut Tag) {
-        let attributes = std::mem::take(&mut tag.attributes);
+        let attributes = tag.take_attributes();
         let Some(e) = self.doc.element(node) else {
             return;
         };
