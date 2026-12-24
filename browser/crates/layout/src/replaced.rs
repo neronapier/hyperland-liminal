@@ -163,9 +163,14 @@ pub fn size(e: &Flow, id: BoxId, space: Space, f: Frame, ask: Ask) -> Size {
         style::Size::Stretch => base.map(|_| (fill - inner).max(0.0)),
         _ => None,
     };
-    let most = |v: &MaxSize, base: Option<f32>, inner: f32| match v {
-        MaxSize::Length(v) => content(v, base, inner).unwrap_or(f32::INFINITY),
-        _ => f32::INFINITY,
+    let most = |v: &MaxSize, base: Option<f32>, inner: f32, own: Option<f32>, fill: f32| {
+        let v = match v {
+            MaxSize::Length(v) => content(v, base, inner),
+            MaxSize::None => None,
+            MaxSize::Stretch => base.map(|_| (fill - inner).max(0.0)),
+            _ => own,
+        };
+        v.unwrap_or(f32::INFINITY)
     };
     let fill_w = space.available - across(&f.margin);
     let fill_h = space.base_height.unwrap_or(0.0) - down(&f.margin);
@@ -177,13 +182,16 @@ pub fn size(e: &Flow, id: BoxId, space: Space, f: Frame, ask: Ask) -> Size {
         let h = of(&l.height, space.base_height, ih, None, fill_h);
         h.filter(|_| ask != Ask::FreeHeight)
     });
+    // How large it would be by itself, when the other side is known.
+    let nw = h.zip(ratio).map(|(h, r)| to_w(h, r)).or(nw);
+    let nh = w.zip(ratio).map(|(w, r)| to_h(w, r)).or(nh);
     let (mut min_w, mut max_w) = (
         of(&l.min_width, base, iw, nw, fill_w).unwrap_or(0.0),
-        most(&l.max_width, base, iw),
+        most(&l.max_width, base, iw, nw, fill_w),
     );
     let (mut min_h, mut max_h) = (
         of(&l.min_height, space.base_height, ih, nh, fill_h).unwrap_or(0.0),
-        most(&l.max_height, space.base_height, ih),
+        most(&l.max_height, space.base_height, ih, nh, fill_h),
     );
     if space.width.is_some() || ask == Ask::FreeWidth {
         (min_w, max_w) = (0.0, f32::INFINITY);

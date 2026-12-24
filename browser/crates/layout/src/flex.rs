@@ -1032,12 +1032,8 @@ async fn space_of<'a>(
             s.height = Some(e.height(k.id, limits, k.frame, Some(h)).unwrap_or(h));
         }
     } else {
-        let own = Space {
-            height: None,
-            ..space
-        };
         s.height = Some(k.main);
-        s.height_is_definite = main_definite || !e.height_is_auto(k.id, own);
+        s.height_is_definite = main_definite;
         if stretch && let Some(t) = thick {
             let width = stretch_width(e, c.clone(), k.id, space, k.frame, t - across(m));
             s.width = Some(c.call(width).await);

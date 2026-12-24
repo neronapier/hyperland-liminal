@@ -140,6 +140,10 @@ pub async fn border_box<'a>(
         style::Size::Length(v) => length(v).map(MinMax::both),
         style::Size::MinContent => Some(MinMax::both(all.min)),
         style::Size::MaxContent => Some(MinMax::both(all.max)),
+        style::Size::FitContent(Some(v)) if !v.has_percent() || known => Some(MinMax {
+            min: all.min,
+            max: all.fit(v.resolve(base) - across(&f.margin)),
+        }),
         _ => None,
     };
     let fixed = match &l.width {
@@ -147,7 +151,10 @@ pub async fn border_box<'a>(
         _ => None,
     };
     let all = match fixed {
-        Some(_) if matches!(l.min_width, style::Size::Auto | style::Size::Length(_)) => {
+        Some(_)
+            if matches!(l.min_width, style::Size::Auto | style::Size::Length(_))
+                && matches!(l.max_width, MaxSize::None | MaxSize::Length(_)) =>
+        {
             MinMax::default()
         }
         _ => {
@@ -159,32 +166,34 @@ pub async fn border_box<'a>(
             c.call(content(e, c.clone(), id, inside)).await.plus(inner)
         }
     };
-    let mut out = match fixed {
+    let space = Space::new(base, tall);
+    let by_ratio = e
+        .ratio(id)
+        .filter(|_| !b.is_replaced())
+        .and_then(|r| Some(e.width_from(id, e.height(id, space, f, None)?, r, f)));
+    let own = all;
+    let all = match by_ratio {
         Some(w) => MinMax::both(w),
+        None if b.is_replaced() => all,
         None => {
-            let space = Space::new(base, tall);
-            let by_ratio = e
-                .ratio(id)
-                .filter(|_| l.width == style::Size::Auto && !b.is_replaced())
-                .and_then(|r| Some((r, e.height(id, space, f, None)?)));
-            match by_ratio {
-                Some((r, h)) => {
-                    let mut w = e.width_from(id, h, r, f);
-                    if l.min_width == style::Size::Auto && !crate::flow::scrolls(b) {
-                        w = w.max(all.min);
-                    }
-                    MinMax::both(w)
-                }
-                None if l.width == style::Size::Auto && !b.is_replaced() => {
-                    let (least, most) = e.through_ratio(id, space, f);
-                    MinMax {
-                        min: all.min.min(most).max(least),
-                        max: all.max.min(most).max(least),
-                    }
-                }
-                None => of(&l.width, all).unwrap_or(all),
+            let (least, most) = e.through_ratio(id, space, f);
+            MinMax {
+                min: all.min.min(most).max(least),
+                max: all.max.min(most).max(least),
             }
         }
+    };
+    let mut out = match fixed {
+        Some(w) => MinMax::both(w),
+        None => match by_ratio {
+            Some(mut w) => {
+                if l.min_width == style::Size::Auto && !crate::flow::scrolls(b) {
+                    w = w.max(own.min);
+                }
+                MinMax::both(w)
+            }
+            None => of(&l.width, all).unwrap_or(all),
+        },
     };
     // A fixed table with a percentage wants all that there is.
     if b.kind == Kind::Table

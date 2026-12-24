@@ -978,10 +978,13 @@ fn in_area(e: &Flow, parent: &ComputedStyle, id: BoxId, width: f32, height: Opti
     let f = e.frame(id, width);
     let justify = align_of(s.flex.justify_self, parent.flex.justify_items);
     let align = align_of(s.flex.align_self, parent.flex.align_items);
-    let own = b.is_replaced() || e.ratio(id).is_some();
-    let stretches =
-        |a: Align| a == Align::Stretch || (matches!(a, Align::Normal | Align::Auto) && !own);
-    let mut sp = Space::new(width, height).shrink();
+    let ratio = e.ratio(id).is_some();
+    let own = b.is_replaced() || ratio;
+    let usual = |a: Align| matches!(a, Align::Normal | Align::Auto);
+    let stretches = |a: Align| a == Align::Stretch || (usual(a) && !own);
+    let mut sp = Space::new(width, height);
+    // With a proportion, as wide as a block would be.
+    sp.shrink = !(ratio && !b.is_replaced() && usual(justify.at));
     if l.width == style::Size::Auto
         && stretches(justify.at)
         && !l.margin.left.is_auto()
@@ -1000,7 +1003,7 @@ fn in_area(e: &Flow, parent: &ComputedStyle, id: BoxId, width: f32, height: Opti
         && stretches(align.at)
         && !l.margin.top.is_auto()
         && !l.margin.bottom.is_auto()
-        && !(e.ratio(id).is_some() && sp.width.is_none())
+        && !(ratio && sp.width.is_none() && usual(align.at))
     {
         let h = (h - down(&f.margin)).max(0.0);
         let limits = Space { height: None, ..sp };
@@ -1021,12 +1024,14 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
     let width = c.call(e.width(c.clone(), id, space, f)).await;
     let inner = (width - across(&i)).max(0.0);
     let mut known = e.height(id, space, f, None);
+    let mut grows = false;
     if known.is_none()
         && let Some(r) = e.ratio(id)
     {
+        grows = s.layout.min_height == style::Size::Auto && !scrolls(b);
         known = e.height(id, space, f, Some(e.height_from(id, width, r, f)));
     }
-    let known = known.map(|h| (h - down(&i)).max(0.0));
+    let mut known = known.map(|h| (h - down(&i)).max(0.0));
     let (gx, mut gy) = (
         gap(&s.flex.column_gap, inner),
         gap(&s.flex.row_gap, known.unwrap_or(0.0)),
@@ -1104,13 +1109,21 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
     }
     let stretch = is_stretch(s.flex.align_content.at);
     let mut again = asks.clone();
+    let whole = |t: &[Track], gy: f32| {
+        let h = t.iter().map(|t| t.base).sum::<f32>() + gaps_in(t, 0, t.len(), gy);
+        let held = e.height(id, space, f, Some(h + down(&i)));
+        (h, held.map_or(h, |v| v - down(&i)))
+    };
+    if grows {
+        // The proportion does not leave the content outside.
+        let mut t = rows.clone();
+        size(&mut t, &mut asks.clone(), Room::Most, gy, false);
+        known = known.map(|k| k.max(whole(&t, gy).1));
+    }
     let mut inner_h = known;
     if inner_h.is_none() {
         size(&mut rows, &mut asks, Room::Most, gy, false);
-        let h = rows.iter().map(|t| t.base).sum::<f32>() + gaps_in(&rows, 0, rows.len(), gy);
-        let held = e
-            .height(id, space, f, Some(h + down(&i)))
-            .map_or(h, |v| v - down(&i));
+        let (h, held) = whole(&rows, gy);
         if held > h + 0.01 {
             // A minimum height gives room to share out.
             inner_h = Some(held);
