@@ -552,6 +552,11 @@ pub enum Op {
         to: R,
     },
     /// The arguments in an array at `f + 2`.
+    /// `eval(...list)`.
+    EvalArray {
+        f: R,
+        to: R,
+    },
     CallArray {
         f: R,
         to: R,

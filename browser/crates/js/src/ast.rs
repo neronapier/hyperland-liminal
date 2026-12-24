@@ -13,6 +13,8 @@ pub struct Source {
     pub text: Vec<u8>,
     /// Where the text starts inside its file, for a script inside a page.
     pub first_line: u32,
+    /// For what `eval` compiles: the file of whoever asked, which is where its imports start from.
+    pub base: Option<String>,
 }
 impl Source {
     /// Line and column, from 1. The column counts UTF-16 units.

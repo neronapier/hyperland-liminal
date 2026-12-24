@@ -565,7 +565,8 @@ impl Parser<'_> {
             '0' if !matches!(self.peek(), Some(48..=57)) => 0,
             '0'..='7' if !self.u => {
                 let mut v = c - 48;
-                while let Some(d) = self.peek().filter(|d| (48..56).contains(d)) {
+                for _ in 0..2 {
+                    let Some(d) = self.peek().filter(|d| (48..56).contains(d)) else { break };
                     if v * 8 + d - 48 > 255 {
                         break;
                     }

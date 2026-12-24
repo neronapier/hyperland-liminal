@@ -111,7 +111,17 @@ impl Cx {
         let name = self.str_const("[Symbol.hasInstance]");
         let f = self.native(name, 1, |cx, a| Ok(cx.has_instance(a.this, a.get(0))?.into()), 0);
         self.put_raw(p, PropKey::Sym(sym::has_instance), f.into(), 0);
-        let t = self.native(atom::empty.into(), 0, |cx, _| {
+        let t = self.native(atom::empty.into(), 0, |cx, a| {
+            // Old code asks a sloppy function who called it: nobody it may know.
+            if let Kind::Closure(c) = cx.kind_of(a.this)
+                && c.func.func().kind == FuncKind::Normal
+                && !c.func.func().strict
+                && !c.func.func().is_async
+                && !c.func.func().generator
+                && a.len() == 0
+            {
+                return Ok(Value::UNDEFINED);
+            }
             Err(cx.type_error("'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them"))
         }, 0);
         for k in [atom::length, atom::name] {

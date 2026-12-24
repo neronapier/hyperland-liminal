@@ -142,13 +142,17 @@ impl Cx {
     }
 
     // --- `eval`.
+    fn eval_base(&self) -> Option<String> {
+        let s = &self.frames.last()?.code.func.ast.source;
+        Some(s.base.as_ref().unwrap_or(&s.name).clone())
+    }
     fn eval_source(&mut self, v: Value) -> JsResult<Rc<Source>> {
         let text = self.to_text(v)?;
         if !self.hooks.clone().allow_eval(self, &text.to_string()) {
             return Err(self.error(Intr::EvalErrorProto, "Code generation from strings disallowed for this context"));
         }
         self.sources += 1;
-        Ok(Rc::new(Source { name: format!("eval{}", self.sources), text: text.to_wtf8(), first_line: 1 }))
+        Ok(Rc::new(Source { name: format!("eval{}", self.sources), text: text.to_wtf8(), first_line: 1, base: self.eval_base() }))
     }
     pub(crate) fn indirect_eval(&mut self, v: Value) -> JsResult {
         if !v.is_string() {
@@ -304,7 +308,7 @@ impl Cx {
             return Err(self.error(Intr::EvalErrorProto, "Code generation from strings disallowed for this context"));
         }
         self.sources += 1;
-        let src = Rc::new(Source { name: format!("eval{}", self.sources), text, first_line: 1 });
+        let src = Rc::new(Source { name: format!("eval{}", self.sources), text, first_line: 1, base: self.eval_base() });
         let outer = Outer::default();
         let ast = Parser::new(self, src.clone(), Goal::Function, &outer)
             .parse_function(params_end, body_start)

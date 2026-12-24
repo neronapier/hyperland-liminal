@@ -1260,6 +1260,7 @@ impl Compiler<'_> {
                 self.closure_to(*i, Some(name), to);
                 Ok(to)
             }
+            Node::Paren(x) if self.is_anonymous(*x) => self.named(*x, Some(name), dst),
             Node::Class(c) if c.name.is_none() => {
                 let to = dst.unwrap_or_else(|| self.temp());
                 let m = self.top;
@@ -1587,6 +1588,7 @@ impl Compiler<'_> {
                 match count {
                     Some(n) if eval => self.emit(Op::Eval { f, n, to }),
                     Some(n) => self.emit(Op::Call { f, n, to }),
+                    None if eval => self.emit(Op::EvalArray { f, to }),
                     None => self.emit(Op::CallArray { f, to }),
                 }
                 if let Some(t) = this {
@@ -1653,7 +1655,11 @@ impl Compiler<'_> {
         match op {
             UnOp::Delete => return self.delete(x, to),
             UnOp::Typeof => {
-                if let Node::Ident(s) = *self.node(x) {
+                let mut y = x;
+                while let Node::Paren(z) = *self.node(y) {
+                    y = z;
+                }
+                if let Node::Ident(s) = *self.node(y) {
                     match self.find(s).place {
                         Place::Global => {
                             match self.ic(s) {
@@ -2239,6 +2245,16 @@ impl Compiler<'_> {
         self.emit(Op::ThrowError { type_: 3, k: 0 });
 
         self.bind(returns);
+        if is_async {
+            // A promise that fails while returning is thrown inside, not returned.
+            let start = self.ops.len() as u32;
+            self.emit(Op::Await { to: got, a: got });
+            let on = self.label();
+            self.go(on);
+            self.protect(start, start + 1, &[], got);
+            self.go(throws);
+            self.bind(on);
+        }
         let k = self.k16(atom::return_);
         self.emit(Op::IterMethod { to: f, it, k });
         let missing = self.label();

@@ -1258,13 +1258,13 @@ impl Cx {
                     let args = self.stack[at + 2..at + 2 + n as usize].to_vec();
                     let top = self.frames.len() - 1;
                     self.frames[top].pc = self.pc;
-                    r!(to) = if x == self.intr(Intr::Eval).into() {
-                        self.direct_eval(args.first().copied().unwrap_or_default(), code.strict)?
-                    } else if self.is_callable(x) {
-                        self.call_with(x, r!(f + 1), &args, Value::UNDEFINED)?
-                    } else {
-                        return Err(self.not_callable(x));
-                    };
+                    r!(to) = self.call_eval(x, r!(f + 1), &args, code.strict)?;
+                }
+                Op::EvalArray { f, to } => {
+                    let args = self.list_from(r!(f + 2))?;
+                    let top = self.frames.len() - 1;
+                    self.frames[top].pc = self.pc;
+                    r!(to) = self.call_eval(r!(f), r!(f + 1), &args, code.strict)?;
                 }
                 Op::ThisSloppy => {
                     let t = r!(0);
@@ -2147,10 +2147,24 @@ impl Cx {
         Ok(())
     }
     /// `kind`: 0 field, 1 method, 2 getter, 3 setter.
+    /// A call written `eval(...)`, whatever that name is now.
+    fn call_eval(&mut self, f: Value, this: Value, args: &[Value], strict: bool) -> JsResult {
+        if f == self.intr(Intr::Eval).into() {
+            self.direct_eval(args.first().copied().unwrap_or_default(), strict)
+        } else if self.is_callable(f) {
+            self.call_with(f, this, args, Value::UNDEFINED)
+        } else {
+            Err(self.not_callable(f))
+        }
+    }
     fn init_private(&mut self, o: Object, name: Value, v: Value, kind: u8) -> JsResult<()> {
         let Some(s) = name.as_symbol() else { return Ok(()) };
         let key = PropKey::Sym(s);
         let old = self.find(o, key);
+        if old.is_none() && !self.has_flag(o, EXTENSIBLE) {
+            let n = self.key_text(key);
+            return Err(self.type_error(format!("Cannot define private {n}: the object is not extensible")));
+        }
         if kind >= 2 {
             let (mut g, mut st) = (Value::UNDEFINED, Value::UNDEFINED);
             if let Some((l, _)) = old {
@@ -2166,7 +2180,7 @@ impl Cx {
             self.put_accessor(o, key, g, st, 0);
             return Ok(());
         }
-        if old.is_some() || !self.has_flag(o, EXTENSIBLE) {
+        if old.is_some() {
             let n = self.key_text(key);
             return Err(self.type_error(format!("Cannot initialize {n} twice on the same object")));
         }

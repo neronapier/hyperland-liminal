@@ -374,7 +374,7 @@ const FROM_ASYNC: &str = "(async function fromAsync(C, items, f, t, isCtor, asyn
   return r;
 })";
 fn from_async(cx: &mut Cx, a: &Args) -> JsResult {
-    let src = crate::ast::Source { name: "fromAsync".into(), text: FROM_ASYNC.into(), first_line: 1 };
+    let src = crate::ast::Source { name: "fromAsync".into(), text: FROM_ASYNC.into(), first_line: 1, base: None };
     let src = std::rc::Rc::new(src);
     let f = cx.parse(&src, crate::ast::Goal::Function, &Default::default())?;
     let f = cx.run_code(f, None)?;

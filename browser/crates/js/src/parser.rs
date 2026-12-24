@@ -453,6 +453,9 @@ impl<'a> Parser<'a> {
     fn binding_name(&mut self) -> P<Str> {
         let Tok::Name(s) = self.lx.tok else { return self.unexpected() };
         self.check_binding(s, self.lx.start)?;
+        if s == atom::await_ {
+            self.await_name_at = self.lx.start;
+        }
         self.next()?;
         Ok(s)
     }
@@ -1197,6 +1200,7 @@ impl<'a> Parser<'a> {
             && self.funcs[i as usize].strict
         {
             self.c.strict = true;
+            self.c.static_block &= !is_expr;
             self.check_binding(s, at)?;
             self.c = c;
         }
@@ -2438,7 +2442,15 @@ impl<'a> Parser<'a> {
         self.next()?;
         if self.is(t!("=>")) && !self.lx.newline {
             self.cover = old;
-            return self.arrow(pos, list, false);
+            let f = self.arrow(pos, list, false)?;
+            // What was said before in the parameters of an arrow around still counts.
+            if self.suspend_at == NONE {
+                self.suspend_at = suspend;
+            }
+            if name != NONE {
+                self.await_name_at = name;
+            }
+            return Ok(f);
         }
         if list.is_empty() {
             return self.unexpected();

@@ -494,7 +494,14 @@ impl Analyzer<'_> {
         self.settle_candidates();
         let func = &self.ast.funcs[f as usize];
         let (kind, name, is_expr, separate) = (func.kind, func.name, func.is_expr, func.scope != func.body_scope);
+        let takes = !matches!(kind, FuncKind::Arrow | FuncKind::Field | FuncKind::Top);
         if separate {
+            if takes && self.s().find(atom::arguments).is_some() {
+                let t = self.tick();
+                let up = self.s().parent.unwrap_or(0);
+                let u = Use { time: t, pos: 0, crossed: false, dynamic: false, assigned: false };
+                self.ast.scopes[up as usize].uses.entry(atom::arguments).or_insert(u);
+            }
             self.close()?;
             self.settle_candidates();
         }
@@ -506,6 +513,14 @@ impl Analyzer<'_> {
                 if kind != FuncKind::Field {
                     names.push(atom::arguments);
                 }
+            }
+            // `var arguments` is the same variable, with its value.
+            if takes
+                && let Some(i) = self.s().find(atom::arguments)
+                && let v = &mut self.s().vars[i as usize]
+                && v.kind == VarKind::Var
+            {
+                v.kind = VarKind::Pseudo;
             }
             for n in names {
                 if (eval || self.s().uses.contains_key(&n)) && self.s().find(n).is_none() {

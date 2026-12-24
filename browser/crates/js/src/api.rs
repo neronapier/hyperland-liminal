@@ -654,6 +654,7 @@ impl Cx {
             name: name.into(),
             text: source.as_bytes().to_vec(),
             first_line,
+            base: None,
         };
         let r = self.run_script(Rc::new(src));
         if let Ok(v) = r {
