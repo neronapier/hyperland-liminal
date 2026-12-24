@@ -14,7 +14,7 @@ Singleton {
             pages: [
                 { id: "network", icon: "wifi", name: Translation.tr("Network"), file: "system/NetworkPage.qml",
                     words: Translation.tr("internet wi-fi wireless ethernet cable router password proxy"),
-                    entries: [[Translation.tr("Wi-Fi"), "wifi"], [Translation.tr("Hidden network"), "wifi"], [Translation.tr("Airplane mode"), "airplane"], [Translation.tr("Wired"), "wired"], [Translation.tr("VPN"), "vpn"], [Translation.tr("DNS servers"), "wifi"], [Translation.tr("IP address"), "wifi"]] },
+                    entries: [[Translation.tr("Wi-Fi"), "wifi"], [Translation.tr("Hidden network"), "wifi"], [Translation.tr("Airplane mode"), "airplane"], [Translation.tr("Wired"), "wired"], [Translation.tr("Share the internet"), "hotspot"], [Translation.tr("VPN"), "vpn"], [Translation.tr("DNS servers"), "wifi"], [Translation.tr("IP address"), "wifi"]] },
                 { id: "bluetooth", icon: "bluetooth", name: Translation.tr("Bluetooth"), file: "system/BluetoothPage.qml",
                     words: Translation.tr("headphones pair mouse keyboard wireless device"), entries: [[Translation.tr("Pair a device"), "nearby"]] },
                 { id: "sound", icon: "volume_up", name: Translation.tr("Sound"), file: "system/SoundPage.qml",

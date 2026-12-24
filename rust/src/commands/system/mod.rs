@@ -19,6 +19,7 @@ mod firewall;
 pub mod firmware;
 mod games;
 mod health;
+mod hotspot;
 pub use games::steam_language;
 mod input;
 mod kernel;
@@ -39,6 +40,7 @@ pub const TABLES: &[&[cli::Command]] = &[
     alarm::COMMANDS,
     calendar::COMMANDS,
     network::COMMANDS,
+    hotspot::COMMANDS,
     bluetooth::COMMANDS,
     displays::COMMANDS,
     input::COMMANDS,

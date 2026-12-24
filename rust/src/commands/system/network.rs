@@ -1,5 +1,6 @@
 //! Networks, through NetworkManager. Passwords arrive by the standard input and leave by D-Bus:
 //! they are never in a command line, where any program could read them.
+use super::hotspot;
 use crate::{
     cli::{Args, Command, flag, opt},
     util::*,
@@ -152,21 +153,23 @@ pub const COMMANDS: &[Command] = &[
     },
 ];
 
-const NM: &str = "org.freedesktop.NetworkManager";
+pub(super) const NM: &str = "org.freedesktop.NetworkManager";
 const ROOT: &str = "/org/freedesktop/NetworkManager";
-const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
-const WIRELESS: &str = "org.freedesktop.NetworkManager.Device.Wireless";
+pub(super) const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
+pub(super) const WIRELESS: &str = "org.freedesktop.NetworkManager.Device.Wireless";
 const POINT: &str = "org.freedesktop.NetworkManager.AccessPoint";
-const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
+pub(super) const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 const SETTINGS: &str = "org.freedesktop.NetworkManager.Settings";
-const CONNECTION: &str = "org.freedesktop.NetworkManager.Settings.Connection";
+pub(super) const CONNECTION: &str = "org.freedesktop.NetworkManager.Settings.Connection";
 
 const ETHERNET: u32 = 1;
 const WIFI: u32 = 2;
+/// The mode of a card that has its own network.
+const AP: u32 = 3;
 
-type Settings = HashMap<String, PropMap>;
+pub(super) type Settings = HashMap<String, PropMap>;
 
-fn nm(bus: &Bus) -> Object<'_> {
+pub(super) fn nm(bus: &Bus) -> Object<'_> {
     bus.object(NM, ROOT)
 }
 
@@ -174,11 +177,11 @@ fn devices(bus: &Bus) -> Res<Vec<Path<'static>>> {
     nm(bus).get(NM, "Devices").ok_or_else(|| "NetworkManager no está en marcha".to_owned())
 }
 
-fn active(bus: &Bus) -> Vec<Path<'static>> {
+pub(super) fn active(bus: &Bus) -> Vec<Path<'static>> {
     nm(bus).get(NM, "ActiveConnections").unwrap_or_default()
 }
 
-fn connections(bus: &Bus) -> Vec<(Path<'static>, Settings)> {
+pub(super) fn connections(bus: &Bus) -> Vec<(Path<'static>, Settings)> {
     let list = bus.object(NM, format!("{ROOT}/Settings")).call::<_, (Vec<Path<'static>>,)>(SETTINGS, "ListConnections", ());
     let read = |p: Path<'static>| {
         let s = bus.object(NM, p.clone()).call::<_, (Settings,)>(CONNECTION, "GetSettings", ()).ok()?;
@@ -192,11 +195,11 @@ fn saved(bus: &Bus, uuid: &str) -> Res<(Path<'static>, Settings)> {
     found.ok_or_else(|| "esa conexión ya no existe".to_owned())
 }
 
-fn field(s: &Settings, group: &str, key: &str) -> String {
+pub(super) fn field(s: &Settings, group: &str, key: &str) -> String {
     s.get(group).map(|g| prop_str(g, key)).unwrap_or_default()
 }
 
-fn ssid(s: &Settings) -> Option<Vec<u8>> {
+pub(super) fn ssid(s: &Settings) -> Option<Vec<u8>> {
     prop_cast::<Vec<u8>>(s.get("802-11-wireless")?, "ssid").cloned()
 }
 
@@ -251,6 +254,10 @@ fn in_short(bus: &Bus) -> Res<Value> {
             }
             Some(WIFI) => {
                 present = true;
+                // Its own network, for others: it is not connected to anything.
+                if d.get::<u32>(WIRELESS, "Mode") == Some(AP) {
+                    continue;
+                }
                 names[1] = names[1].take().or_else(connection);
                 match code {
                     100 => {
@@ -341,6 +348,7 @@ fn status(bus: &Bus) -> Res<Value> {
     }
     let mut all: Vec<Value> = connections(bus)
         .iter()
+        .filter(|(_, s)| !hotspot::is_own(s))
         .filter_map(|(_, s)| {
             let kind = match field(s, "connection", "type").as_str() {
                 "802-3-ethernet" => "ethernet",
@@ -380,6 +388,7 @@ fn status(bus: &Bus) -> Res<Value> {
             // Off by a key or a switch of the computer.
             "blocked": !root.get::<bool>(NM, "WirelessHardwareEnabled").unwrap_or(true),
         },
+        "hotspot": hotspot::state(bus),
         "airplane": is_airplane(),
         "online": match root.get::<u32>(NM, "Connectivity") { Some(4) => "yes", Some(2) => "portal", Some(3) => "limited", Some(1) => "no", _ => "unknown" },
         "openvpn": std::path::Path::new("/usr/lib/NetworkManager/VPN/nm-openvpn-service.name").exists(),
@@ -392,7 +401,7 @@ fn pairs(g: &PropMap, key: &str) -> Vec<(String, String)> {
     all.chunks(2).filter(|c| c.len() == 2).map(|c| (c[0].clone(), c[1].clone())).collect()
 }
 
-fn wireless(bus: &Bus) -> Vec<Path<'static>> {
+pub(super) fn wireless(bus: &Bus) -> Vec<Path<'static>> {
     let is_wifi = |p: &Path<'static>| {
         let d = bus.object(NM, p.clone());
         d.get::<u32>(DEVICE, "DeviceType") == Some(WIFI) && d.get::<u32>(DEVICE, "State").is_some_and(|s| s > 10)
@@ -434,13 +443,20 @@ fn security(flags: u32, wpa: u32, rsn: u32) -> &'static str {
 fn wifi(bus: &Bus) -> Res<Value> {
     let known = connections(bus);
     let mut best: BTreeMap<Vec<u8>, Value> = BTreeMap::new();
-    for card in wireless(bus) {
+    let (sharing, cards): (Vec<_>, Vec<_>) =
+        wireless(bus).into_iter().partition(|p| bus.object(NM, p.clone()).get::<u32>(WIRELESS, "Mode") == Some(AP));
+    // Another card of this computer also sees its network.
+    let own: Vec<String> = sharing.into_iter().filter_map(|p| bus.object(NM, p).get(DEVICE, "HwAddress")).collect();
+    for card in cards {
         let d = bus.object(NM, card);
         let used = d.get::<Path<'static>>(WIRELESS, "ActiveAccessPoint");
         let code = d.get::<u32>(DEVICE, "State").unwrap_or(0);
         for path in d.get::<Vec<Path<'static>>>(WIRELESS, "AccessPoints").unwrap_or_default() {
             let a = bus.object(NM, path.clone());
             let Some(name) = a.get::<Vec<u8>>(POINT, "Ssid").filter(|n| n.iter().any(|b| *b != 0)) else { continue };
+            if a.get::<String>(POINT, "HwAddress").is_some_and(|m| own.contains(&m)) {
+                continue;
+            }
             let n = |k: &str| a.get::<u32>(POINT, k).unwrap_or(0);
             let strength = a.get::<u8>(POINT, "Strength").unwrap_or(0);
             let state = match code {
@@ -498,11 +514,11 @@ fn airplane(bus: &Bus, on: bool) -> Res {
     f.write_all(&event).map_err(|e| format!("/dev/rfkill: {e}"))
 }
 
-fn variant(v: impl RefArg + 'static) -> Variant<Box<dyn RefArg>> {
+pub(super) fn variant(v: impl RefArg + 'static) -> Variant<Box<dyn RefArg>> {
     Variant(Box::new(v))
 }
 
-fn group(all: Vec<(&str, Variant<Box<dyn RefArg>>)>) -> PropMap {
+pub(super) fn group(all: Vec<(&str, Variant<Box<dyn RefArg>>)>) -> PropMap {
     all.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()
 }
 
@@ -578,7 +594,7 @@ fn join(a: Args) -> Res<i32> {
 }
 
 /// The last reason why a card stopped. It is only told by a signal: the state lasts milliseconds.
-fn watch(bus: &Bus, card: &Path<'static>) -> Res<Rc<Cell<u32>>> {
+pub(super) fn watch(bus: &Bus, card: &Path<'static>) -> Res<Rc<Cell<u32>>> {
     let reason = Rc::new(Cell::new(0));
     let kept = reason.clone();
     let rule = MatchRule::new_signal(DEVICE, "StateChanged").with_path(card.clone());
@@ -592,7 +608,7 @@ fn watch(bus: &Bus, card: &Path<'static>) -> Res<Rc<Cell<u32>>> {
 }
 
 /// Until it is connected, or the reason why it is not.
-fn wait(bus: &Bus, running: &Path<'static>, reason: &Cell<u32>) -> Res {
+pub(super) fn wait(bus: &Bus, running: &Path<'static>, reason: &Cell<u32>) -> Res {
     let end = Instant::now() + Duration::from_secs(60);
     let turn = || {
         let _ = bus.raw().process(Duration::from_millis(200));
@@ -622,7 +638,7 @@ fn wait(bus: &Bus, running: &Path<'static>, reason: &Cell<u32>) -> Res {
 }
 
 /// Whether it was active.
-fn down(bus: &Bus, uuid: &str) -> Res<bool> {
+pub(super) fn down(bus: &Bus, uuid: &str) -> Res<bool> {
     let mut was = false;
     for path in active(bus) {
         if bus.object(NM, path.clone()).get::<String>(ACTIVE, "Uuid").as_deref() == Some(uuid) {
@@ -746,7 +762,7 @@ fn edit(a: Args) -> Res<i32> {
     Ok(0)
 }
 
-fn secrets(bus: &Bus, path: &Path<'static>, group: &str) -> Res<Settings> {
+pub(super) fn secrets(bus: &Bus, path: &Path<'static>, group: &str) -> Res<Settings> {
     bus.object(NM, path.clone()).call::<_, (Settings,)>(CONNECTION, "GetSecrets", (group,)).map(|r| r.0)
 }
 
