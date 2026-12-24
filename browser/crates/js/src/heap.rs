@@ -1064,7 +1064,7 @@ impl Heap {
         }
         false
     }
-    /// What has changed since it was looked at, and what may have changed without anybody saying so.
+    /// What has changed since it was looked at.
     pub fn look_again(&mut self, t: &mut Tracer) {
         t.done.clear();
         let again = |a: &mut Vec<u32>| std::mem::take(a).into_iter();
@@ -1089,6 +1089,9 @@ impl Heap {
         for i in again(&mut self.tables.again) {
             self.reach_table(TableId::from_index(i), t);
         }
+    }
+    /// They may have changed without anybody saying so.
+    pub fn look_at_hosts(&self, t: &mut Tracer) {
         for o in std::mem::take(&mut t.hosts) {
             if self.objs.is_marked(o) {
                 self.objs[o].kind.trace(t);

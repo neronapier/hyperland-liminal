@@ -28,6 +28,9 @@ pub struct Cycle {
     t: Tracer,
     codes: Vec<Rc<Code>>,
     realms: Vec<bool>,
+    /// Times that what had changed has been looked at again, and pieces since the last one.
+    rounds: u32,
+    pieces: u32,
 }
 /// How long the script stops each time, and how much it may allocate until the next one.
 const PIECE: Duration = Duration::from_micros(1500);
@@ -79,9 +82,19 @@ impl Cx {
             match self.cycle.phase {
                 Phase::Rest => self.start_cycle(),
                 Phase::Mark => {
+                    self.cycle.pieces += 1;
                     if self.mark_some() {
-                        self.end_mark();
-                        found = true;
+                        // What the script has made or changed meanwhile may be a lot, and the end is all at once: only
+                        // when there was little to look at in the last round, unless it never gets shorter.
+                        if self.cycle.pieces <= 4 || self.cycle.rounds >= 8 {
+                            self.end_mark();
+                            found = true;
+                        } else {
+                            self.cycle.rounds += 1;
+                            self.cycle.pieces = 0;
+                            self.trace_roots();
+                            self.heap.look_again(&mut self.cycle.t);
+                        }
                     }
                 }
                 Phase::Codes(from) => {
@@ -258,6 +271,7 @@ impl Cx {
         self.trace_roots();
         let mut t = std::mem::take(&mut self.cycle.t);
         self.heap.look_again(&mut t);
+        self.heap.look_at_hosts(&mut t);
         let seen = std::mem::take(&mut self.cycle.realms);
         t.realms
             .extend((0..).zip(&seen).filter(|r| *r.1).map(|r| r.0));

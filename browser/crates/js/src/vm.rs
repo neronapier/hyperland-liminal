@@ -1176,7 +1176,6 @@ impl Cx {
                                             .fill(Value::UNDEFINED);
                                     }
                                     self.realm = c.realm;
-                                    // `extend` writes it in its place; `push` makes it apart and copies it.
                                     let frame = Frame {
                                         code: code.clone(),
                                         pc: u32::MAX,
@@ -1190,7 +1189,7 @@ impl Cx {
                                         coroutine: None,
                                         args: None,
                                     };
-                                    self.frames.extend(std::iter::once(frame));
+                                    self.frames.push(frame);
                                     continue 'frame;
                                 }
                                 self.enter_closure(
