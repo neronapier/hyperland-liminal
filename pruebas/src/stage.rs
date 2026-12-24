@@ -60,7 +60,8 @@ fn apart() -> Res {
 }
 
 impl Stage {
-    pub fn new(look: Look) -> Res<Stage> {
+    /// `reader`: as if a screen reader were on, which also takes memory.
+    pub fn new(look: Look, reader: bool) -> Res<Stage> {
         apart()?;
         for tool in ["qs", "sway", "swaymsg", "grim", "dbus-daemon", "hyprctl", "liminal"] {
             let found = env::var_os("PATH").is_some_and(|p| env::split_paths(&p).any(|d| d.join(tool).exists()));
@@ -99,7 +100,7 @@ impl Stage {
 
         hyprland::serve(&run).map_err(fail)?;
         let path = format!("{}:{}", bin.display(), env::var("PATH").unwrap_or_default());
-        let env = vec![
+        let mut env = vec![
             ("HOME", home.display().to_string()),
             ("XDG_RUNTIME_DIR", run.display().to_string()),
             ("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={}/bus", run.display())),
@@ -118,9 +119,10 @@ impl Stage {
             ("TZ", "UTC".into()),
             ("QS_DISABLE_CRASH_HANDLER", "1".into()),
             ("QT_IMAGEIO_MAXALLOC", "1536".into()),
-            // As if a screen reader were on.
-            ("QT_LINUX_ACCESSIBILITY_ALWAYS_ON", "1".into()),
         ];
+        if reader {
+            env.push(("QT_LINUX_ACCESSIBILITY_ALWAYS_ON", "1".into()));
+        }
         let mut stage = Stage { dir, look, env, children: vec![], mute: RefCell::default() };
         let bus = format!("--address=unix:path={}/bus", run.display());
         let child =

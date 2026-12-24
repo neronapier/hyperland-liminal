@@ -188,7 +188,7 @@ fn panels(s: &Stage, p: &mut Program) -> Res {
 }
 
 fn all(look: Look, only: &[&str]) -> Res<Vec<String>> {
-    let s = Stage::new(look)?;
+    let s = Stage::new(look, true)?;
     let mut bad = vec![];
     let wanted = |name: &str| only.is_empty() || only.contains(&name);
     if wanted("escritorio") {
@@ -214,11 +214,10 @@ fn all(look: Look, only: &[&str]) -> Res<Vec<String>> {
 pub fn check(only: &[&str]) -> Res<bool> {
     let results: Vec<Res<Vec<String>>> = thread::scope(|t| {
         // Two at a time: with all of them, each would take so long to draw that it would be measuring the machine.
-        let half = |n: usize| t.spawn(move || LOOKS.iter().skip(n).step_by(2).map(|l| all(*l, only)).collect::<Vec<_>>());
-        [half(0), half(1)]
-            .into_iter()
-            .flat_map(|h| h.join().unwrap_or_else(|_| vec![Err("una prueba se ha roto".into())]))
-            .collect()
+        let lanes = env::var("UMBRA_A_LA_VEZ").ok().and_then(|n| n.parse().ok()).unwrap_or(2_usize).clamp(1, LOOKS.len());
+        let lane = |n| t.spawn(move || LOOKS.iter().skip(n).step_by(lanes).map(|l| all(*l, only)).collect::<Vec<_>>());
+        let started: Vec<_> = (0..lanes).map(lane).collect();
+        started.into_iter().flat_map(|h| h.join().unwrap_or_else(|_| vec![Err("una prueba se ha roto".into())])).collect()
     });
     let mut bad = vec![];
     for r in results {

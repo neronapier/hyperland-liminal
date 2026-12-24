@@ -78,7 +78,7 @@ fn take(s: &Stage, shot: &Shot) -> Res<RgbImage> {
 pub fn check(accept: bool) -> Res<bool> {
     let mut good = true;
     for look in [CLEAR, DARK] {
-        let s = Stage::new(look)?;
+        let s = Stage::new(look, false)?;
         for shot in SHOTS.iter().filter(|x| x.look.name() == look.name()) {
             let name = format!("{}-{}.png", shot.name, look.name());
             let now = take(&s, shot)?;
