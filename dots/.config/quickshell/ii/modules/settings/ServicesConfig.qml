@@ -98,6 +98,17 @@ ContentPage {
                 Config.options.screenRecord.savePath = text;
             }
         }
+        ConfigSwitch {
+            buttonIcon: "mic"
+            text: Translation.tr("Record the microphone with the screen")
+            checked: Config.options.screenRecord.microphone
+            onCheckedChanged: {
+                Config.options.screenRecord.microphone = checked;
+            }
+            StyledToolTip {
+                text: Translation.tr("In every recording of the screen, with or without the sound of the computer")
+            }
+        }
         
         MaterialTextArea {
             Layout.fillWidth: true

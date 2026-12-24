@@ -319,6 +319,12 @@ Item { // Bar content region
                 }
             }
 
+            PrivacyIndicator {
+                compact: root.useShortenedForm > 0
+                Layout.fillWidth: false
+                Layout.alignment: Qt.AlignVCenter
+            }
+
             SysTray {
                 visible: root.useShortenedForm === 0
                 Layout.fillWidth: false

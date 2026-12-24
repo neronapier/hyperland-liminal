@@ -190,6 +190,12 @@ Item { // Bar content region
                 invertSide: Config?.options.bar.bottom
             }
 
+            Bar.PrivacyIndicator {
+                vertical: true
+                Layout.alignment: Qt.AlignHCenter
+                Layout.fillHeight: false
+            }
+
             RippleButton { // Right sidebar button
                 id: rightSidebarButton
 

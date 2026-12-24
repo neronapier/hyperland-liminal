@@ -11,7 +11,7 @@ import qs.modules.ii.overlay
 StyledOverlayWidget {
     id: root
     minimumWidth: 310
-    minimumHeight: 130
+    minimumHeight: 180
 
     contentItem: OverlayBackground {
         id: contentItem
@@ -59,6 +59,38 @@ StyledOverlayWidget {
                     onClicked: {
                         GlobalStates.overlayOpen = false;
                         Quickshell.execDetached(["liminal", "record", "--fullscreen", "--sound"]);
+                    }
+                }
+            }
+
+            RippleButton {
+                id: micButton
+                readonly property color colText: toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer3
+                Layout.alignment: Qt.AlignHCenter
+                Layout.fillWidth: false
+                buttonRadius: height / 2
+                colBackground: Appearance.colors.colLayer3
+                colBackgroundHover: Appearance.colors.colLayer3Hover
+                colRipple: Appearance.colors.colLayer3Active
+                toggled: Config.options.screenRecord.microphone
+                Accessible.name: Translation.tr("Record the microphone")
+                Accessible.checkable: true
+                Accessible.checked: toggled
+                onClicked: Config.options.screenRecord.microphone = !Config.options.screenRecord.microphone
+                contentItem: Row {
+                    anchors.centerIn: parent
+                    spacing: 6
+                    MaterialSymbol {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: micButton.toggled ? "mic" : "mic_off"
+                        fill: micButton.toggled ? 1 : 0
+                        iconSize: 20
+                        color: micButton.colText
+                    }
+                    StyledText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: Translation.tr("Record the microphone")
+                        color: micButton.colText
                     }
                 }
             }
