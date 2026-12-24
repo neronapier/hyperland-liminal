@@ -49,8 +49,10 @@ wire! {
         Wheel { x: f32, y: f32, dx: f32, dy: f32, smooth: bool, mods: Mods },
         /// `key` and `code` as in the DOM. `text`: what it writes, if anything.
         Key { down: bool, key: String, code: String, text: String, repeat: bool, mods: Mods },
-        /// Finished by an input method, or pasted.
+        /// Pasted.
         Text { text: String },
+        /// From an input method: what it has for now or, with `done`, what stays.
+        Compose { text: String, done: bool },
     }
 }
 

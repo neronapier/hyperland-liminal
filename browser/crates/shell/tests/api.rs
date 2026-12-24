@@ -109,6 +109,11 @@ fn by_hand(s: &mut Session, orders: &str) {
                 }
                 continue;
             }
+            // Of an input method: `compone` what it has for now and `acaba` what stays.
+            "compone" | "acaba" => Input::Compose {
+                text: rest.into(),
+                done: what == "acaba",
+            },
             "pega" => Input::Text { text: rest.into() },
             "tecla" => {
                 key(s, words[0], mods);
@@ -163,6 +168,10 @@ fn tree() {
 #[test]
 fn fields() {
     run("api/campos.html");
+}
+#[test]
+fn rich_text() {
+    run("api/escribir.html");
 }
 #[test]
 fn files() {

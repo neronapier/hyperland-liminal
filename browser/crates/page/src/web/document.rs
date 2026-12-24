@@ -411,10 +411,30 @@ pub fn classes(t: &mut Table) {
         fun "elementFromPoint" 2 { super::measure::from_point(c)?.first().copied() }
         fun "elementsFromPoint" 2 { super::measure::from_point(c)? }
         fun "execCommand" 1 {
-            let copy = matches!(c.str(0)?.as_str(), "copy" | "cut");
-            copy && c.w.user_active() && super::window::copy_selection(c)
+            let name = c.str(0)?.to_ascii_lowercase();
+            match name.as_str() {
+                "copy" => c.w.user_active() && super::window::copy_selection(c),
+                "cut" => c.w.user_active() && super::window::copy_selection(c) && c.page().order("delete", ""),
+                "stylewithcss" | "defaultparagraphseparator" => true,
+                _ => {
+                    let v = if c.arg(2).is_nullish() { String::new() } else { c.str(2)? };
+                    c.page().order(&name, &v)
+                }
+            }
         }
-        fun "queryCommandSupported" 1 { c.str(0)? == "copy" }
+        fun "queryCommandSupported" 1 { let n = c.str(0)?.to_ascii_lowercase(); crate::edit::ORDERS.contains(&n.as_str()) }
+        fun "queryCommandEnabled" 1 {
+            let n = c.str(0)?.to_ascii_lowercase();
+            let s = c.s();
+            let there = match n.as_str() {
+                "copy" => s.selection.is_some_and(|(a, b)| a != b),
+                _ => s.selection.is_some_and(|(a, _)| s.host_of(a.node).is_some()),
+            };
+            there && crate::edit::ORDERS.contains(&n.as_str())
+        }
+        fun "queryCommandState" 1 { let n = c.str(0)?.to_ascii_lowercase(); let mut s = c.s(); s.restyle(); s.command_state(&n) }
+        fun "queryCommandIndeterm" 1 { false }
+        fun "queryCommandValue" 1 { let n = c.str(0)?.to_ascii_lowercase(); let mut s = c.s(); s.restyle(); s.command_value(&n) }
         fun "exitFullscreen" 0 { super::window::refused(c, "TypeError", "The document is not in fullscreen")? }
         fun "startViewTransition" 0 {
             // Without the transition, the change is made all the same.

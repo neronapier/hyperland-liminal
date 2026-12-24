@@ -315,7 +315,7 @@ impl Builder {
     }
 
     /// A collapsible space before a line break is not there.
-    fn trim_space(&mut self) {
+    pub fn trim_space(&mut self) {
         if !self.space || !self.text.ends_with(' ') {
             return;
         }

@@ -1,6 +1,7 @@
 //! A page: joins loading, script, style, layout and painting. See `browser/README.md`.
 mod bars;
 pub mod draw;
+mod edit;
 pub mod events;
 pub mod files;
 pub mod fonts;

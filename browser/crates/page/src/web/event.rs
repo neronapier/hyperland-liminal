@@ -242,8 +242,17 @@ pub fn classes(t: &mut Table) {
         get "which" { c.field("keyCode")? }
         fun "getModifierState" 1 { modifier(c)? }
     });
-    carrier!(t, "InputEvent", "UIEvent", [UI], {
-        "data" = NULL, "inputType" = UNDEFINED, "isComposing" = NO, "dataTransfer" = NULL
+    class!(t, "InputEvent", "UIEvent", |c| {
+        new 1 {
+            let empty = c.cx.string("").into();
+            let own = [("data", NULL), ("inputType", empty), ("isComposing", NO), ("dataTransfer", NULL)];
+            c.new_event("InputEvent", &[UI, &own].concat())?
+        }
+        field "data", "inputType", "isComposing", "dataTransfer";
+        fun "getTargetRanges" 0 {
+            let r = c.field("ranges")?;
+            if r.is_undefined() { c.cx.new_array(vec![]).into() } else { r }
+        }
     });
     carrier!(t, "CompositionEvent", "UIEvent", [UI], { "data" = NULL });
     carrier!(t, "FocusEvent", "UIEvent", [UI], { "relatedTarget" = NULL });
@@ -730,6 +739,17 @@ pub fn create(cx: &mut Cx, w: &Rc<World>, event: &Event) -> JsResult<Object> {
         } => {
             mods(&mut f, m);
             let (k, c) = (cx.string(key).into(), cx.string(code).into());
+            // In `keypress` both are the letter that is written.
+            let letter = match key.as_str() {
+                _ if event.name != "keypress" => 0,
+                "Enter" => 13,
+                k => k.chars().next().map_or(0, u32::from),
+            };
+            let number = if letter > 0 {
+                letter
+            } else {
+                key_code(key, code)
+            };
             f.extend([
                 ("view", global),
                 ("detail", ZERO),
@@ -746,18 +766,39 @@ pub fn create(cx: &mut Cx, w: &Rc<World>, event: &Event) -> JsResult<Object> {
                 ),
                 ("repeat", Value::bool(*repeat)),
                 ("isComposing", NO),
-                ("keyCode", Value::number(f64::from(key_code(key, code)))),
-                ("charCode", ZERO),
+                ("keyCode", Value::number(f64::from(number))),
+                ("charCode", Value::number(f64::from(letter))),
             ]);
             "KeyboardEvent"
         }
-        Detail::Input { data, kind } => {
+        Detail::Composition(data) => {
+            let d = cx.string(data).into();
+            f.push(("data", d));
+            "CompositionEvent"
+        }
+        Detail::Input {
+            data,
+            kind,
+            composing,
+            clip,
+            ranges,
+        } => {
+            let t = match clip {
+                Some(c) => make(cx, w, "DataTransfer", Data::Clip(c.clone()))?.into(),
+                None => NULL,
+            };
+            let mut all = vec![];
+            for r in ranges {
+                all.push(super::range::of_span(cx, w, *r)?);
+            }
+            let all = all.js(cx, w)?;
             let (d, k) = (text(cx, data), cx.string(kind).into());
             f.extend([
                 ("data", d),
                 ("inputType", k),
-                ("isComposing", NO),
-                ("dataTransfer", NULL),
+                ("isComposing", Value::bool(*composing)),
+                ("dataTransfer", t),
+                ("ranges", all),
             ]);
             "InputEvent"
         }

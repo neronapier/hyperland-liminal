@@ -58,7 +58,13 @@ pub enum Detail {
     Input {
         data: Option<String>,
         kind: &'static str,
+        composing: bool,
+        /// What is pasted.
+        clip: Option<Clip>,
+        /// What it is going to change.
+        ranges: Vec<crate::edit::Span>,
     },
+    Composition(String),
     Focus {
         related: Option<NodeId>,
     },
@@ -105,6 +111,18 @@ pub struct Event {
     pub bubbles: bool,
     pub cancelable: bool,
     pub detail: Detail,
+}
+
+impl Detail {
+    pub fn input(data: Option<String>, kind: &'static str, composing: bool) -> Self {
+        Self::Input {
+            data,
+            kind,
+            composing,
+            clip: None,
+            ranges: vec![],
+        }
+    }
 }
 
 impl Event {

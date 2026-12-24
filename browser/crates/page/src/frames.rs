@@ -608,7 +608,7 @@ impl Run<'_> {
                 }
                 return false;
             }
-            Input::Key { .. } | Input::Text { .. } => {
+            Input::Key { .. } | Input::Text { .. } | Input::Compose { .. } => {
                 let focus = self.w.state.borrow().style_state.focus;
                 let Some(c) = focus.and_then(|n| self.w.frame(n)) else {
                     return false;

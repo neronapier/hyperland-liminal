@@ -121,7 +121,9 @@ pub fn insert(
             Some(b) => s.doc.previous_sibling(b),
             None => s.doc.last_child(parent),
         };
-        (s.doc.insert(parent, node, before), previous)
+        let done = s.doc.insert(parent, node, before);
+        s.selection_makes_room(nodes[0], nodes.len());
+        (done, previous)
     };
     if !done {
         return Err(dom_error(
@@ -216,6 +218,7 @@ pub fn remove(cx: &mut Cx, w: &Rc<World>, node: NodeId) -> JsResult<()> {
         if active {
             s.style_state.active = None;
         }
+        s.selection_leaves(node);
         s.doc.detach(node);
         (p, around.0, around.1)
     };
@@ -328,12 +331,14 @@ fn attribute_changed(
 pub fn set_data(cx: &mut Cx, w: &Rc<World>, n: NodeId, text: &str) {
     let old = {
         let mut s = w.state.borrow_mut();
-        match s.doc.data_mut(n) {
+        let old = match s.doc.data_mut(n) {
             NodeData::Text(t)
             | NodeData::Comment(t)
             | NodeData::ProcessingInstruction { data: t, .. } => std::mem::replace(t, text.into()),
             _ => return,
-        }
+        };
+        s.selection_follows_text(n, &old);
+        old
     };
     observer::record(cx, w, || Record::text(n, old.clone()));
 }

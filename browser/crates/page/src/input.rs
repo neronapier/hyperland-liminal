@@ -143,7 +143,7 @@ impl State {
         }
     }
 
-    fn show_rect(&mut self, r: lb_gfx::Rect) {
+    pub(crate) fn show_rect(&mut self, r: lb_gfx::Rect) {
         let (view, at) = (self.viewport(), self.scroll.page);
         let mut to = at;
         if r.y < 0.0 || r.y + r.height > view.height {
@@ -250,6 +250,12 @@ impl State {
             );
             return;
         }
+        if let Some(h) = self.rich() {
+            let place = |offset| TextPosition { node: h, offset };
+            let many = self.doc.children(h).count();
+            self.select(place(0), place(many));
+            return;
+        }
         let Some(body) = self.body() else { return };
         let texts: Vec<NodeId> = self
             .doc
@@ -279,7 +285,7 @@ impl State {
     }
 
     pub fn selected_text(&mut self) -> String {
-        let Some((a, b)) = self.selection else {
+        let Some((a, b)) = self.shown_selection() else {
             return String::new();
         };
         if a.node == b.node && is_text_field(&self.doc, a.node) {
@@ -514,6 +520,16 @@ impl State {
     }
 
     pub fn is_focusable(&self, n: NodeId) -> bool {
+        match lb_layout::says_editable(&self.doc, n) {
+            Some(true) if self.host_of(n) == Some(n) => {
+                return self.engine.styles().get(n).is_some();
+            }
+            // A link that is being written is not one to follow.
+            _ if matches!(tag(&self.doc, n), "a" | "area") && self.host_of(n).is_some() => {
+                return false;
+            }
+            _ => {}
+        }
         if self.is_off(n) || self.engine.styles().get(n).is_none() {
             return false;
         }
@@ -605,6 +621,10 @@ impl Run<'_> {
                 }
                 self.key(down, &key, &code, &text, repeat, mods);
             }
+            Input::Compose { text, done } => {
+                self.w.activated.set(Some(Instant::now()));
+                self.compose(&text, done);
+            }
             Input::Text { text } => {
                 let target = self.w.state.borrow().style_state.focus;
                 let Some(t) = target else { return };
@@ -615,7 +635,11 @@ impl Run<'_> {
                 clip.borrow_mut().clear();
                 if go {
                     self.paste_date(t, &text);
-                    self.insert_text(&text, "insertFromPaste");
+                    if self.w.state.borrow().rich().is_some() {
+                        self.rich_text(&text, "insertFromPaste", true);
+                    } else {
+                        self.insert_text(&text, "insertFromPaste");
+                    }
                 }
             }
         }
@@ -899,9 +923,15 @@ impl Run<'_> {
         {
             return;
         }
+        self.finish_composing();
         let mut s = self.w.state.borrow_mut();
         s.relayout();
-        let Some(pos) = s.layout.position_at(&s.scroll, at) else {
+        let host = s.host_of(h.element);
+        let found = match host {
+            Some(host) => s.place_in(host, at),
+            None => s.layout.position_at(&s.scroll, at),
+        };
+        let Some(pos) = found else {
             s.selection = None;
             s.stale_paint = true;
             return;
@@ -926,7 +956,7 @@ impl Run<'_> {
             _ => s.select(pos, pos),
         }
         // A link is not selected by dragging it.
-        if button == 0 && (s.link_of(h.element).is_none() || field) {
+        if button == 0 && (s.link_of(h.element).is_none() || field || host.is_some()) {
             self.w.web.pointer.borrow_mut().selecting = true;
         }
     }
@@ -1027,7 +1057,7 @@ impl Run<'_> {
             .link_of(n)
             .and_then(|l| s.resolve(attribute(&s.doc, l, "href")?));
         let image = s.shown.of_node.get(&n).and_then(|(k, _)| k.parse().ok());
-        let editable = is_editable(&s.doc, n);
+        let editable = is_editable(&s.doc, n) || s.host_of(n).is_some();
         let selection = s.selected_text();
         let z = s.view.zoom;
         s.host.send(ToShell::Menu {
@@ -1312,6 +1342,7 @@ impl Run<'_> {
         if old == to {
             return;
         }
+        self.finish_composing();
         if let Some(o) = old {
             let changed = {
                 let mut s = self.w.state.borrow_mut();
@@ -1353,7 +1384,12 @@ impl Run<'_> {
             s.style_state.focus = Some(n);
             let text = is_text_field(&s.doc, n);
             let date = s.is_date(n);
-            s.style_state.focus_visible = keyboard || text || date;
+            let rich = s.host_of(n) == Some(n);
+            s.style_state.focus_visible = keyboard || text || date || rich;
+            if rich && !(s.selection).is_some_and(|x| s.host_of(x.1.node) == Some(n)) {
+                let start = s.start_in(n);
+                s.select(start, start);
+            }
             if date {
                 s.open_parts(n);
                 s.mark_part(n);
@@ -1428,7 +1464,8 @@ impl Run<'_> {
         if self.popup_key(key, mods) || self.date_key(n, key, mods) {
             return;
         }
-        let field = is_editable(&self.w.state.borrow().doc, n);
+        let rich = self.w.state.borrow().rich().is_some();
+        let field = rich || is_editable(&self.w.state.borrow().doc, n);
         if !text.is_empty() && !mods.ctrl && !mods.logo && key.chars().count() == 1 {
             let press = Event::cancelable("keypress").with(Detail::Key {
                 key: key.into(),
@@ -1437,6 +1474,10 @@ impl Run<'_> {
                 mods,
             });
             if !self.fire(Target::Node(n), press) {
+                return;
+            }
+            if rich {
+                self.rich_text(text, "insertText", true);
                 return;
             }
             if field {
@@ -1467,6 +1508,9 @@ impl Run<'_> {
         }
         if key == "Tab" && !mods.ctrl && !mods.alt {
             self.focus_next(mods.shift);
+            return;
+        }
+        if self.rich_key(key, mods) {
             return;
         }
         if is_text_field(&self.w.state.borrow().doc, n) && self.field_key(n, key, mods) {
@@ -1585,6 +1629,7 @@ impl Run<'_> {
                 };
                 s.field(n).selection = (if mods.shift { a } else { to }, to);
                 s.place_caret(n);
+                s.follow_caret = true;
             }
             _ => return false,
         }
@@ -1840,7 +1885,7 @@ impl State {
     }
 
     fn is_over_selection(&self, at: Point) -> bool {
-        self.selection.is_some_and(|(a, b)| {
+        self.shown_selection().is_some_and(|(a, b)| {
             a != b
                 && self.layout.selection(&self.scroll, a, b).iter().any(|r| {
                     (r.x..r.x + r.width).contains(&at.x) && (r.y..r.y + r.height).contains(&at.y)
@@ -1850,12 +1895,25 @@ impl State {
 
     /// A place in the tree from one in the text, for `Range`.
     pub fn to_dom(&self, p: TextPosition) -> Position {
-        let text = self.doc.text(p.node);
+        let NodeData::Text(text) = &self.doc.node(p.node).data else {
+            // What is selected in a field is not in the tree.
+            if self.shown.fields.contains_key(&p.node)
+                && let Some(up) = self.doc.parent(p.node)
+            {
+                let i = self.doc.children(up).position(|x| x == p.node);
+                return Position {
+                    node: up,
+                    offset: i.unwrap_or(0),
+                };
+            }
+            return Position {
+                node: p.node,
+                offset: p.offset,
+            };
+        };
         Position {
             node: p.node,
-            offset: text
-                .get(..p.offset)
-                .map_or(p.offset, |t| t.encode_utf16().count()),
+            offset: text.get(..p.offset).map_or(0, |t| t.encode_utf16().count()),
         }
     }
 }

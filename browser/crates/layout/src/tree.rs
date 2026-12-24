@@ -150,6 +150,37 @@ impl Tree {
     }
 }
 
+/// `contenteditable`, if the element says something of it.
+pub fn says_editable(doc: &Document, n: NodeId) -> Option<bool> {
+    let t = doc.element(n)?.attribute("contenteditable")?.trim();
+    match t.to_ascii_lowercase().as_str() {
+        "" | "true" | "plaintext-only" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    }
+}
+
+/// The outermost element that is written in as a whole, of the one where `n` is.
+pub fn editing_host(doc: &Document, n: NodeId) -> Option<NodeId> {
+    let mut host = None;
+    for a in std::iter::once(n).chain(doc.ancestors(n)) {
+        match says_editable(doc, a) {
+            Some(true) => host = Some(a),
+            Some(false) => break,
+            None => {}
+        }
+    }
+    host
+}
+
+fn is_empty(doc: &Document, n: NodeId) -> bool {
+    doc.children(n).all(|c| match &doc.node(c).data {
+        NodeData::Text(t) => t.trim_ascii().is_empty(),
+        NodeData::Element(_) => false,
+        _ => true,
+    })
+}
+
 /// If its children are placed with respect to it although they are out of flow.
 pub fn holds_absolute(s: &ComputedStyle) -> bool {
     s.is_positioned() || holds_fixed(s)
@@ -722,6 +753,11 @@ impl<'a> TreeBuilder<'a> {
                 "br" if style.layout.display != Display::Contents => {
                     self.make_room(None);
                     let i2 = self.container();
+                    let edited = editing_host(self.document, node).is_some();
+                    if edited {
+                        self.lines(i2).trim_space();
+                        self.place(node, i2, &style);
+                    }
                     self.push_box(
                         Some(node),
                         None,
@@ -793,10 +829,27 @@ impl<'a> TreeBuilder<'a> {
                 }
             }
         }
+        // What can be written in has a line, and a place for the caret, before there is anything.
+        if has_children
+            && says_editable(self.document, node) == Some(true)
+            && self.open[depth].kind == OpenKind::Container
+            && self.tree.get(self.open[depth].target).kind != Kind::Table
+            && is_empty(self.document, node)
+        {
+            let style = self.style_now();
+            self.place(node, depth, &style);
+        }
         if has_children {
             self.generated(node, Pseudo::Before);
         }
         has_children.then_some(depth)
+    }
+
+    /// Where the caret can be although there is no text.
+    fn place(&mut self, node: NodeId, container: usize, style: &Arc<ComputedStyle>) {
+        let n = self.tree.text_order.len() as u32;
+        self.tree.text_order.insert(node, n);
+        self.lines(container).field(node, "", style);
     }
 
     /// Opens it, unless it is replaced: then it is already finished.

@@ -847,7 +847,7 @@ pub fn classes(t: &mut Table) {
         rw "spellcheck" { get_text(c, "spellcheck")? != "false" } { set_text(c, "spellcheck")?; }
         rw "translate" { get_text(c, "translate")? != "no" } { }
         rw "contentEditable" { let t = get_text(c, "contenteditable")?; if t.is_empty() { "inherit".into() } else { t } } { set_text(c, "contenteditable")?; }
-        get "isContentEditable" { false }
+        get "isContentEditable" { let n = c.node()?; c.s().host_of(n).is_some() }
         rw "tabIndex" { let n = c.node()?; let d = if c.s().is_focusable(n) { 0 } else { -1 }; get_int(c, "tabindex", d)? } { set_text(c, "tabindex")?; }
         rw "innerText" { inner_text(c)? } { set_inner_text(c)?; }
         rw "outerText" { inner_text(c)? } { set_inner_text(c)?; }

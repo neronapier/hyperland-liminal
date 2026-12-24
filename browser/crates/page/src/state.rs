@@ -277,6 +277,9 @@ pub struct State {
     pub glide: Option<Glide>,
     pub selection: Option<(TextPosition, TextPosition)>,
     pub caret_on: bool,
+    pub editing: crate::edit::Editing,
+    /// The caret has moved: what is around has to scroll until it is seen.
+    pub follow_caret: bool,
     pub found: Vec<(TextPosition, TextPosition)>,
 
     pub pending: HashMap<u64, Purpose>,
@@ -381,6 +384,8 @@ impl State {
             glide: None,
             selection: None,
             caret_on: true,
+            editing: Default::default(),
+            follow_caret: false,
             found: vec![],
             pending: HashMap::new(),
             born: Instant::now(),
@@ -1291,7 +1296,7 @@ impl State {
 
     fn make_list(&self) -> DisplayList {
         let marks = Marks {
-            selection: self.selection.filter(|(a, b)| a != b),
+            selection: self.shown_selection().filter(|(a, b)| a != b),
             // The text keeps its color, so what is behind has to go well with light and with dark.
             selection_color: Some(lb_gfx::Color {
                 a: 0.45,
@@ -1300,6 +1305,20 @@ impl State {
             caret: self.caret(),
         };
         let mut list = self.layout.display_list_with(&self.scroll, &marks);
+        if let Some((at, long)) = self.editing.composing {
+            let end = TextPosition {
+                offset: at.offset + long,
+                ..at
+            };
+            let color = self.ink_of(at.node);
+            for r in self.layout.selection(&self.scroll, at, end) {
+                list.items.push(lb_gfx::Item::Fill {
+                    rect: lb_gfx::Rect::new(r.x, r.bottom() - 2.0, r.width, 1.0),
+                    corners: Default::default(),
+                    paint: lb_gfx::Paint::Solid(color),
+                });
+            }
+        }
         self.draw_bars(&mut list);
         if let Some(o) = &self.overlay {
             list.items.extend(o.items.iter().cloned());
@@ -1314,6 +1333,13 @@ impl State {
 
     fn caret_place(&self) -> Option<TextPosition> {
         let (_, at) = self.selection?;
+        if self.view.focused
+            && let Some(f) = self.style_state.focus
+            && !self.shown.fields.contains_key(&at.node)
+            && self.host_of(at.node) == Some(f)
+        {
+            return Some(self.shown_place(at, false));
+        }
         (self.view.focused
             && self.shown.fields.contains_key(&at.node)
             && self.style_state.focus == Some(at.node)
@@ -1324,7 +1350,82 @@ impl State {
         self.caret_place().is_some()
     }
     fn caret(&self) -> Option<TextPosition> {
-        self.caret_place().filter(|_| self.caret_on)
+        // With something selected, it is not known at which of the ends to write.
+        let range = self.selection.is_some_and(|(a, b)| a != b);
+        self.caret_place().filter(|_| self.caret_on && !range)
+    }
+
+    fn ink_of(&self, n: NodeId) -> lb_gfx::Color {
+        let of = self.doc.element(n).map(|_| n).or(self.doc.parent(n));
+        let c = of.and_then(|n| self.engine.styles().get(n));
+        c.map_or(crate::draw::rgb(0), |s| {
+            let c = s.color(&s.text.color);
+            lb_gfx::Color {
+                r: c.r,
+                g: c.g,
+                b: c.b,
+                a: c.a,
+            }
+        })
+    }
+
+    /// Whatever is around the caret scrolls until it is seen.
+    pub fn show_caret(&mut self) {
+        if !std::mem::take(&mut self.follow_caret) {
+            return;
+        }
+        self.relayout();
+        let Some(at) = self.caret_place() else { return };
+        let around: Vec<NodeId> = std::iter::once(at.node)
+            .chain(self.doc.ancestors(at.node))
+            .collect();
+        for n in around {
+            let most = self.max_scroll_of(Some(n));
+            if most.x <= 0.0 && most.y <= 0.0 {
+                continue;
+            }
+            let (Some(r), Some(all), Some(m)) = (
+                self.layout.caret(&self.scroll, at),
+                self.layout.bounding_rect(&self.scroll, n),
+                self.layout.metrics(n),
+            ) else {
+                continue;
+            };
+            // What is written in a field is cut by its padding too.
+            let field = crate::forms::is_text_field(&self.doc, n);
+            let pad = self.engine.styles().get(n).filter(|_| field).map(|s| {
+                let p = &s.layout.padding;
+                [&p.top, &p.right, &p.bottom, &p.left].map(|l| l.resolve(all.width))
+            });
+            let pad = pad.unwrap_or_default();
+            let (left, top) = (
+                all.x + m.border_widths[3] + pad[3],
+                all.y + m.border_widths[0] + pad[0],
+            );
+            let (wide, tall) = (
+                m.client.width - pad[1] - pad[3],
+                m.client.height - pad[0] - pad[2],
+            );
+            let by = |a: f32, b: f32, from: f32, to: f32| {
+                if a < from {
+                    a - from
+                } else {
+                    (b - to).max(0.0)
+                }
+            };
+            let old = self.scroll_of(Some(n));
+            let to = lb_gfx::Point {
+                x: old.x + by(r.x, r.right() + 2.0, left, left + wide),
+                y: old.y + by(r.y, r.bottom(), top, top + tall),
+            };
+            if to != old {
+                self.scroll_to(Some(n), to);
+                self.relayout();
+            }
+        }
+        if let Some(r) = self.layout.caret(&self.scroll, at) {
+            self.show_rect(r);
+        }
     }
 
     /// For the input method, that puts its window next to it.
@@ -1363,6 +1464,7 @@ impl State {
             .flatten()
             .collect();
         out.extend(self.selection.iter().flat_map(|(a, b)| [a.node, b.node]));
+        out.extend(self.editing.held());
         out.extend(self.pending.values().filter_map(|p| match p {
             Purpose::Script { node } => Some(*node),
             _ => None,

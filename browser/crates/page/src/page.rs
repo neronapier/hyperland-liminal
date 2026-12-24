@@ -100,7 +100,11 @@ impl Page {
             self.caret_on = true;
         }
         let to = crate::frames::owner(&w, &message);
-        to.run(|r| r.receive(message));
+        to.run(|r| {
+            r.receive(message);
+            // Two keys can come together: the second one has to find the page already told of the first one.
+            r.tell_selection();
+        });
     }
 
     fn close(&mut self) {
@@ -186,6 +190,7 @@ impl Page {
             }
             r.advance();
             r.timers(now);
+            r.tell_selection();
             if let Some(u) = r.refresh_due() {
                 r.navigate(u, false, true);
             }
@@ -234,6 +239,7 @@ impl Page {
                 s.aim = Some(f);
             }
         }
+        s.show_caret();
         let d = s.paint();
         s.tell_caret();
         d

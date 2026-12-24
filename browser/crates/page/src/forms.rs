@@ -954,14 +954,13 @@ impl Run<'_> {
         if range.is_empty() && text.is_empty() {
             return;
         }
-        let detail = Detail::Input {
-            data: (!text.is_empty()).then(|| text.into()),
-            kind,
+        let composing = self.w.state.borrow().editing.composing.is_some();
+        let detail = Detail::input((!text.is_empty()).then(|| text.into()), kind, composing);
+        let e = Event {
+            cancelable: kind != "insertCompositionText",
+            ..Event::cancelable("beforeinput").with(detail.clone())
         };
-        if !self.fire(
-            Target::Node(n),
-            Event::cancelable("beforeinput").with(detail.clone()),
-        ) {
+        if !self.fire(Target::Node(n), e) {
             return;
         }
         {
@@ -985,6 +984,7 @@ impl Run<'_> {
             f.selection = (at, at);
             s.style_state.user_touched.insert(n);
             s.place_caret(n);
+            s.follow_caret = true;
             s.field_changed(n);
         }
         self.fire(Target::Node(n), Event::bubbling("input").with(detail));
@@ -997,6 +997,10 @@ impl Run<'_> {
 
     /// Deletes what is selected or, if there is nothing, one letter or one word to a side.
     pub fn delete(&mut self, forward: bool, word: bool) {
+        if self.w.state.borrow().rich().is_some() {
+            self.rich_delete(forward, word, None, true);
+            return;
+        }
         let Some(n) = self.editable() else { return };
         let range = {
             let mut s = self.w.state.borrow_mut();
@@ -1012,10 +1016,11 @@ impl Run<'_> {
                 a..b
             }
         };
-        let kind = if forward {
-            "deleteContentForward"
-        } else {
-            "deleteContentBackward"
+        let kind = match (forward, word) {
+            (true, false) => "deleteContentForward",
+            (false, false) => "deleteContentBackward",
+            (true, true) => "deleteWordForward",
+            (false, true) => "deleteWordBackward",
         };
         self.replace(n, range, "", kind);
     }
@@ -1035,10 +1040,17 @@ impl Run<'_> {
                 let Some((text, own)) = copied else { return };
                 self.w.state.borrow().host.send(ToShell::Clipboard { text });
                 if e == Edit::Cut && !own {
-                    self.delete(true, false);
+                    if self.w.state.borrow().rich().is_some() {
+                        self.rich_delete(true, false, Some("deleteByCut"), true);
+                    } else {
+                        self.delete(true, false);
+                    }
                 }
             }
             Edit::Delete => self.delete(true, false),
+            Edit::Undo | Edit::Redo if self.w.state.borrow().rich().is_some() => {
+                self.rich_history(e == Edit::Undo, true);
+            }
             Edit::Undo | Edit::Redo => {
                 let Some(n) = self.editable() else { return };
                 {
@@ -1066,7 +1078,7 @@ impl Run<'_> {
                 };
                 self.fire(
                     Target::Node(n),
-                    Event::bubbling("input").with(Detail::Input { data: None, kind }),
+                    Event::bubbling("input").with(Detail::input(None, kind, false)),
                 );
             }
         }
