@@ -2,7 +2,7 @@
 use crate::{
     Res,
     answers::Answers,
-    boot, cards, data, extras,
+    boot, cards, country, data, extras,
     layout::Layout,
     luks,
     partition::{self, ROOT, close},
@@ -315,6 +315,10 @@ fn system(a: &Answers) -> Res {
     let class = "    Identifier \"system-keyboard\"\n    MatchIsKeyboard \"on\"\n";
     put("etc/X11/xorg.conf.d/00-keyboard.conf", &format!("Section \"InputClass\"\n{class}{lines}EndSection\n"))?;
     inside("ln", &["-sfn", &format!("/usr/share/zoneinfo/{}", a.zone), "/etc/localtime"])?;
+    let wifi = Path::new(ROOT).join(country::FILE);
+    if let (Some(code), Ok(text)) = (country::of_zone(Path::new(ROOT), &a.zone), fs::read_to_string(&wifi)) {
+        write(&wifi, &country::with(&text, &code))?;
+    }
     put("etc/hostname", &format!("{}\n", a.hostname))?;
     put("etc/hosts", &format!("127.0.0.1 localhost\n::1 localhost\n127.0.1.1 {}\n", a.hostname))?;
     inside("systemctl", &["enable", "systemd-timesyncd", "fstrim.timer"])?;

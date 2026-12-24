@@ -155,7 +155,8 @@ fn status() -> Res<i32> {
         })
         .collect();
     let trial = runtime_file("displays.json").exists();
-    answer(&json!({"displays": now, "trying": trial, "sensor": rotation::sensor(), "follower": rotation::installed()}))
+    answer(&json!({"displays": now, "trying": trial, "sensor": rotation::sensor(), "follower": rotation::installed(),
+        "autoHdr": hyprland("getoption render:cm_auto_hdr")["int"].as_i64().unwrap_or(0) != 0}))
 }
 
 /// The name that is written on it, or its connector.

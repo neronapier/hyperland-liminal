@@ -1,5 +1,5 @@
 //! Clock and time zones, through systemd-timedated.
-use crate::{cli::Command, util::*};
+use crate::{cli::Command, country, util::*};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -10,6 +10,12 @@ use std::{
 };
 
 pub const COMMANDS: &[Command] = &[
+    Command {
+        name: "root-wifi-country",
+        about: "Pone en la tarjeta Wi-Fi el país de la zona horaria (lo hace un servicio cuando cambia)",
+        run: |_| wifi_country(),
+        ..Command::BASE
+    },
     Command { name: "system time", about: "Zona horaria y estado del reloj, en JSON", run: |_| status(), ..Command::BASE },
     Command {
         name: "system time zones",
@@ -84,6 +90,21 @@ fn status() -> Res<i32> {
         "synchronized": service.get::<bool>(SERVICE, "NTPSynchronized").unwrap_or(false),
         "now": Wall::now().to_string(),
     }))
+}
+
+fn wifi_country() -> Res<i32> {
+    let file = Path::new("/").join(country::FILE);
+    let link = fs::read_link("/etc/localtime").unwrap_or_default();
+    let zone = link.to_string_lossy().split_once("zoneinfo/").map(|z| z.1.to_owned()).unwrap_or_default();
+    // UTC is not a country, and whoever has not wireless-regdb has nothing to say it to.
+    let (Some(code), Ok(old)) = (country::of_zone(Path::new("/"), &zone), fs::read_to_string(&file)) else { return Ok(0) };
+    let new = country::with(&old, &code);
+    if new != old {
+        write(&file, new.as_str())?;
+    }
+    // The next start does it by itself; without a card, nobody listens.
+    quiet("iw", &["reg", "set", country::chosen(&new).unwrap_or("00")]);
+    Ok(0)
 }
 
 /// Without asking every so often: the kernel says when the clock jumps, and when `/etc/localtime` is another one.
