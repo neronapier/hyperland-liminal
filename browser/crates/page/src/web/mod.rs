@@ -412,7 +412,7 @@ pub fn tell_rejected(cx: &mut Cx, w: &Rc<World>) {
         match go {
             Ok(false) => {}
             Ok(true) => {
-                let info = cx.exception_info(reason.get());
+                let info = core::exception_info(cx, reason.get());
                 w.state
                     .borrow()
                     .console(3, &format!("Promesa rechazada sin atender: {info}"));
@@ -518,7 +518,7 @@ impl World {
         let realm = engine.new_realm();
         let made = engine.enter(realm, |cx| {
             define(cx, self).map_err(|e| match e {
-                Thrown::Throw(v) => cx.exception_info(v).to_string(),
+                Thrown::Throw(v) => core::exception_info(cx, v).to_string(),
                 Thrown::Fatal(f) => format!("{f:?}"),
             })
         });
