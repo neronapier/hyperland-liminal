@@ -103,6 +103,8 @@ fn end(how: &str) -> Res<i32> {
     let (order, closing): (&[&str], bool) = match how {
         // It has its own checks, and locks the screen first.
         "hibernate" => return if apps::safe() { super::system::power::go(false, false) } else { Ok(1) },
+        // If it can't hibernate later, «sleep» only suspends.
+        "suspend" if crate::hibernation::after().is_some() => (&["sleep"], false),
         "suspend" => (&["suspend"], false),
         "poweroff" => (&["poweroff"], true),
         "reboot" => (&["reboot"], true),
