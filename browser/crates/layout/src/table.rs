@@ -798,7 +798,6 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
             };
         }
     }
-    heights.iter_mut().for_each(|h| *h = h.ceil());
     // Those that are taken away leave no trace.
     let gone: Vec<bool> = g
         .rows

@@ -333,6 +333,11 @@ impl<'a> Breaker<'a> {
                             line.forced = forced;
                             return line;
                         }
+                        Fill::Nothing => {
+                            line.end = here;
+                            line.width = solid - indent;
+                            return line;
+                        }
                         Fill::Before => {
                             if let Some(l) = last {
                                 return self.cut(line, l, indent);
@@ -445,6 +450,7 @@ impl<'a> Breaker<'a> {
             }
             return match best {
                 Some(end) => Fill::Until { end, forced: false },
+                None if !empty => Fill::Nothing,
                 None => Fill::All { forced: false },
             };
         }
@@ -471,6 +477,8 @@ enum Fill {
     },
     /// Nothing of it: the line ends at the last place where it could.
     Before,
+    /// Nothing of it, and the line ends right there.
+    Nothing,
 }
 
 /// The width of all its content in the narrowest and in the widest way.
