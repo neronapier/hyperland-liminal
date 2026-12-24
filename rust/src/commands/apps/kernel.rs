@@ -294,6 +294,9 @@ pub fn end() -> Res {
         settle_disks()?;
         Previous { changing: false, boot: boot_id(), ..p }.save()?;
         show_menu()?;
+    } else if menu::any() {
+        // Another kernel may have come or gone.
+        show_menu()?;
     }
     // Only a convenience until the restart: the new kernel is already in its place. Not for whoever uses pacman by hand, who may
     // want to put the old one back at once and would find those files in the way.
