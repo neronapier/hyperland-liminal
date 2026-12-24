@@ -1002,7 +1002,8 @@ pub fn report(cx: &mut Cx, w: &Rc<World>, e: Error) {
         .unwrap_or_default();
     if !w.web.reporting.replace(true) {
         if w.web.is_heard("error") {
-            let text = cx.string(&format!("Uncaught {info}")).into();
+            let what = if info.name.is_empty() { info.message.clone() } else { format!("{}: {}", info.name, info.message) };
+            let text = cx.string(&format!("Uncaught {what}")).into();
             let name = cx.string(&file).into();
             let fields = vec![
                 ("message", text), ("filename", name), ("lineno", Value::number(f64::from(line))),

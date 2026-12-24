@@ -456,7 +456,8 @@ impl Run<'_> {
     pub fn timers(&mut self, now: Instant) {
         let Some(cx) = &mut self.cx else { return };
         let w = &self.w;
-        for _ in 0..w.web.tasks.borrow().len() {
+        let waiting = w.web.tasks.borrow().len();
+        for _ in 0..waiting {
             let Some(f) = w.web.tasks.borrow_mut().pop_front() else { break };
             f(cx, w);
             event::settle(cx, w);

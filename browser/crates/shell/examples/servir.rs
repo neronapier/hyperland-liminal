@@ -33,6 +33,8 @@ pub fn serve(folder: PathBuf, port: u16) -> std::net::SocketAddr {
                         "html" => "text/html; charset=utf-8",
                         "css" => "text/css",
                         "js" => "text/javascript",
+                        "json" => "application/json",
+                        "mjs" => "text/javascript",
                         "svg" => "image/svg+xml",
                         "woff2" => "font/woff2",
                         "webp" => "image/webp",
