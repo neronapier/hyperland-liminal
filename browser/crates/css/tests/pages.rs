@@ -262,7 +262,9 @@ fn change_at_random(shadows: bool) {
         a:visited { color: green } a:visited .b { background: red } :where(.a .b, .c) > b { left: 8px } b:only-child { order: 9 } * + b { flex-grow: 2 }
         fieldset:disabled .a { top: 7px } :lang(es) .b { bottom: 4px } p:dir(rtl) .a { left: 5px }
         bdi:dir(rtl) { top: 6px } b::after { content: attr(title) open-quote } :placeholder-shown { left: 6px }
-        fieldset:has(:dir(rtl)) { opacity: .7 }";
+        fieldset:has(:dir(rtl)) { opacity: .7 } div:has(.a > .b + i) { top: 2px } b:has(.a:last-child) { top: 3px }
+        i:has(~ .c .a) { top: 4px } p:has(:is(.a .b)) { right: 4px } ul:has(:empty) { right: 6px } li:not(:has(.a)) { right: 3px }
+        a:has(+ b:has(i)) { right: 8px } a:has(:checked, :focus) p { right: 9px }";
     const MORE: &str = "::part(k) { top: 8px } .a::part(k):hover { width: 8px } .b::part(k)::before { content: 'k' }
         div { container-type: inline-size } @container (width > 150px) { .a { left: 7px } i { width: 10cqw } }
         @scope (.a) to (.b) { p, i { bottom: 8px } } p:has(slot) { top: 6px } .c { all: revert } @layer z { .b { z-index: 3 !important } }";

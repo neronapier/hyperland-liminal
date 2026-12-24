@@ -183,9 +183,13 @@ pub(crate) struct Reach {
     pub siblings_descendants: bool,
     /// Because of `:has()` and the like, there is no telling where.
     pub everywhere: bool,
+    /// What it is inside of, because of a `:has()` there, and what is before all that.
+    pub around: bool,
+    pub before: bool,
     /// What those that are not itself have to have.
     near: Targets,
-    /// And those that can be everywhere.
+    /// And those that are around, and those that can be everywhere.
+    outer: Targets,
     far: Targets,
 }
 
@@ -231,8 +235,44 @@ impl Reach {
     pub fn is_target(&self, features: &[u32]) -> bool {
         self.near.fit(features)
     }
+    pub fn is_outer_target(&self, features: &[u32]) -> bool {
+        self.outer.fit(features)
+    }
     pub fn is_far_target(&self, features: &[u32]) -> bool {
         self.far.fit(features)
+    }
+    fn add(&mut self, path: Path, targets: &[u32]) {
+        let to = match path {
+            Path::Itself => {
+                self.itself = true;
+                return;
+            }
+            Path::Descendants => {
+                self.descendants = true;
+                &mut self.near
+            }
+            Path::Siblings => {
+                self.siblings = true;
+                &mut self.near
+            }
+            Path::SiblingsDescendants => {
+                self.siblings_descendants = true;
+                &mut self.near
+            }
+            Path::Around => {
+                self.around = true;
+                &mut self.outer
+            }
+            Path::Before => {
+                self.before = true;
+                &mut self.outer
+            }
+            Path::Everywhere => {
+                self.everywhere = true;
+                &mut self.far
+            }
+        };
+        targets.iter().for_each(|t| to.add(*t));
     }
     /// The near targets of them all. `None` if there are not any.
     pub fn of_all(all: &[&Self]) -> Option<Self> {
@@ -271,10 +311,21 @@ enum Path {
     Descendants,
     Siblings,
     SiblingsDescendants,
+    /// Inside of the `:has()` of what the selector chooses.
+    Around,
+    /// The same, with `+` or `~` in it.
+    Before,
     Everywhere,
 }
 
 impl Path {
+    /// For what also changes in all that hangs from an element.
+    fn below(self) -> Self {
+        match self {
+            Self::Around | Self::Before => Self::Everywhere,
+            p => join(Self::Descendants, p),
+        }
+    }
     fn through(self, c: Option<Combinator>) -> Self {
         match (c, self) {
             (Some(Combinator::Next | Combinator::Later), Self::Itself) => Self::Siblings,
@@ -487,24 +538,8 @@ impl Index {
     }
 
     fn reach_of(&mut self, s: &Simple, path: Path, targets: &[u32], depth: u32) {
-        let mut add = |key: u32, path: Path| {
-            let r = self.reaches.entry(key).or_default();
-            match path {
-                Path::Itself => {
-                    r.itself = true;
-                    return;
-                }
-                Path::Descendants => r.descendants = true,
-                Path::Siblings => r.siblings = true,
-                Path::SiblingsDescendants => r.siblings_descendants = true,
-                Path::Everywhere => r.everywhere = true,
-            }
-            let to = match path {
-                Path::Everywhere => &mut r.far,
-                _ => &mut r.near,
-            };
-            targets.iter().for_each(|t| to.add(*t));
-        };
+        let mut add =
+            |key: u32, path: Path| self.reaches.entry(key).or_default().add(path, targets);
         match s {
             Simple::Id(_, h) | Simple::Class(_, h) => add(*h, path),
             Simple::Attribute(a) => add(attribute_key(&a.name), path),
@@ -517,7 +552,7 @@ impl Index {
                     _ => {
                         add(state_key(*p), path);
                         add(ANY_ATTRIBUTE_STATE, path);
-                        add(ANY_ATTRIBUTE_STATE, join(Path::Descendants, path));
+                        add(ANY_ATTRIBUTE_STATE, path.below());
                     }
                 }
                 if matches!(p, Link | AnyLink) {
@@ -527,11 +562,11 @@ impl Index {
             }
             Simple::Lang(_) => {
                 add(LANGUAGE, path);
-                add(LANGUAGE, join(Path::Descendants, path));
+                add(LANGUAGE, path.below());
             }
             Simple::Dir(_) => {
                 add(DIRECTION, path);
-                add(DIRECTION, join(Path::Descendants, path));
+                add(DIRECTION, path.below());
             }
             Simple::Nth(n) => {
                 // All the siblings are looked at again: it can depend on those after it.
@@ -542,8 +577,14 @@ impl Index {
                 }
             }
             Simple::Is(l) | Simple::Where(l) | Simple::Not(l) | Simple::Parent(l) => {
-                l.0.iter()
-                    .for_each(|c| self.reach(c, path, targets, depth + 1));
+                for c in &l.0 {
+                    // What this looks at can be out of what `:has()` does.
+                    let path = match path {
+                        Path::Around | Path::Before if c.parts.len() > 1 => Path::Everywhere,
+                        p => p,
+                    };
+                    self.reach(c, path, targets, depth + 1);
+                }
             }
             Simple::Host(l) => {
                 if let Some(l) = l {
@@ -552,9 +593,18 @@ impl Index {
                 }
             }
             Simple::Has(l) => {
-                add(HAS, Path::Everywhere);
-                l.0.iter()
-                    .for_each(|c| self.reach(c, Path::Everywhere, targets, depth + 1));
+                for c in &l.0 {
+                    let beside = |p: &Compound| {
+                        matches!(p.combinator, Some(Combinator::Next | Combinator::Later))
+                    };
+                    let path = match path {
+                        Path::Itself if c.parts.iter().any(beside) => Path::Before,
+                        Path::Itself => Path::Around,
+                        _ => Path::Everywhere,
+                    };
+                    self.reaches.entry(HAS).or_default().add(path, targets);
+                    self.reach(c, path, targets, depth + 1);
+                }
             }
             Simple::Tag { .. } | Simple::Namespace(_) | Simple::Heading(_) | Simple::Never(..) => {}
         }
@@ -588,6 +638,8 @@ fn href() -> Simple {
 fn join(inner: Path, outer: Path) -> Path {
     match (inner, outer) {
         (Path::Everywhere, _) | (_, Path::Everywhere) => Path::Everywhere,
+        (Path::Before, _) | (_, Path::Before) => Path::Before,
+        (Path::Around, _) | (_, Path::Around) => Path::Around,
         (p, Path::Itself) | (Path::Itself, p) => p,
         (Path::Descendants, _) => Path::Descendants,
         (Path::Siblings, Path::Siblings) => Path::Siblings,
