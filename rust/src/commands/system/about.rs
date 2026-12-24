@@ -13,7 +13,7 @@ pub const COMMANDS: &[Command] = &[
         name: "system about report",
         about: "Informe para pedir ayuda, sin datos privados",
         run: |_| {
-            print!("{}", report(&info()));
+            print!("{}", summary());
             Ok(0)
         },
         ..Command::BASE
@@ -104,31 +104,36 @@ fn info() -> Value {
 }
 
 /// The name as the user wrote it; without it, the one of the network is enough.
-fn pretty_name() -> String {
+pub fn pretty_name() -> String {
     let name = |bus: Bus| {
         bus.object("org.freedesktop.hostname1", "/org/freedesktop/hostname1").get("org.freedesktop.hostname1", "PrettyHostname")
     };
     Bus::system().ok().and_then(name).unwrap_or_default()
 }
 
-fn report(i: &Value) -> String {
+/// The same, for the report of errors.
+pub fn summary() -> String {
+    report(&info(), language().starts_with("es"))
+}
+
+fn report(i: &Value, es: bool) -> String {
     let list = |k: &str| items(&i[k]).filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
     let text = |k: &str| i[k].as_str().unwrap_or_default().to_owned();
     let lines = [
-        ("Sistema", text("system")),
-        ("Liminal", text("liminal")),
-        ("Hyprland", text("hyprland")),
-        ("Quickshell", text("quickshell")),
-        ("Kernel", text("kernel")),
-        ("Arranque", text("firmware")),
-        ("Equipo", text("model")),
-        ("Procesador", text("processor")),
-        ("Memoria", format!("{:.1} GB", i["memory"].as_f64().unwrap_or(0.0) / f64::from(1 << 30))),
-        ("Gráficos", list("graphics")),
-        ("Pantallas", list("screens")),
-        ("Idioma", std::env::var("LANG").unwrap_or_default()),
+        ("Sistema", "System", text("system")),
+        ("Liminal", "Liminal", text("liminal")),
+        ("Hyprland", "Hyprland", text("hyprland")),
+        ("Quickshell", "Quickshell", text("quickshell")),
+        ("Kernel", "Kernel", text("kernel")),
+        ("Arranque", "Startup", text("firmware")),
+        ("Equipo", "Computer", text("model")),
+        ("Procesador", "Processor", text("processor")),
+        ("Memoria", "Memory", format!("{:.1} GB", i["memory"].as_f64().unwrap_or(0.0) / f64::from(1 << 30))),
+        ("Gráficos", "Graphics", list("graphics")),
+        ("Pantallas", "Screens", list("screens")),
+        ("Idioma", "Language", std::env::var("LANG").unwrap_or_default()),
     ];
-    lines.iter().filter(|l| !l.1.is_empty()).map(|(k, v)| format!("{k}: {v}\n")).collect()
+    lines.iter().filter(|l| !l.2.is_empty()).map(|(k, en, v)| format!("{}: {v}\n", if es { k } else { en })).collect()
 }
 
 /// Letters, numbers and hyphens: what the network admits.
@@ -176,7 +181,8 @@ mod tests {
     #[test]
     fn the_report_says_nothing_private() {
         let i = json!({"system": "Liminal OS", "name": "equipo-de-gonzales", "graphics": ["AMD X"], "memory": 8u64 << 30});
-        let r = report(&i);
+        let r = report(&i, true);
         assert!(r.contains("Memoria: 8.0 GB") && r.contains("AMD X") && !r.contains("gonzales"));
+        assert!(report(&i, false).contains("Memory: 8.0 GB"));
     }
 }

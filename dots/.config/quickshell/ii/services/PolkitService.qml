@@ -26,6 +26,7 @@ Singleton {
         "org.freedesktop.accounts.user-administration": Translation.tr("Change the users of this computer"),
         "org.freedesktop.accounts.change-own-user-data": Translation.tr("Change your user"),
         "org.freedesktop.NetworkManager.settings.modify.system": Translation.tr("Change a network used by everyone"),
+        "net.reactivated.fprint.device.enroll": Translation.tr("Change your fingerprints"),
         "org.fedoraproject.FirewallD1.config": Translation.tr("Change the firewall"),
         "org.fedoraproject.FirewallD1.all": Translation.tr("Change the firewall"),
         "org.freedesktop.fwupd.enable-remote": Translation.tr("Change the firmware settings"),
