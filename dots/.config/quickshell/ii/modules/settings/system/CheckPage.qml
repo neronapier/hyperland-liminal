@@ -88,7 +88,6 @@ SettingPage {
         required property var question
         required property string value
         readonly property bool chosen: answer.question.answer === answer.value
-        symbol: answer.chosen ? "check" : ""
         primary: answer.chosen
         Accessible.role: Accessible.RadioButton
         Accessible.name: `${answer.question.title} ${answer.buttonText}`

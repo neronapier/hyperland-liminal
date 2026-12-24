@@ -524,6 +524,8 @@ fn text(v: &Value, computer: &str, day: &str) -> String {
         };
         part(title, all.iter().filter(|i| i["state"] == state).map(one).collect());
     }
+    // That it has not slept is already in what is left.
+    let asked = |q: &&Value| q["open"] == true || (q["id"] != "suspend" && q["id"] != "hibernate");
     let said = |q: &Value| {
         let answer = match q["answer"].as_str() {
             Some("yes") => tr("Yes"),
@@ -534,7 +536,7 @@ fn text(v: &Value, computer: &str, day: &str) -> String {
         let why = if q["open"] == true { String::new() } else { format!(" ({})", q["text"].as_str().unwrap_or_default()) };
         format!("- {} {answer}{why}", q["title"].as_str().unwrap_or_default())
     };
-    part(tr("What the person has seen"), items(&v["questions"]).map(said).collect());
+    part(tr("What the person has seen"), items(&v["questions"]).filter(asked).map(said).collect());
     let left: Vec<String> = ["suspend", "hibernate"]
         .iter()
         .filter(|k| !items(&v["slept"]).any(|i| i["id"] == **k))

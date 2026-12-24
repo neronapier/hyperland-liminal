@@ -8,6 +8,10 @@ use std::{
 const RATE: u32 = 48_000;
 
 pub fn play() -> Res<i32> {
+    // The silent output that the system puts when there is no other: it would play, and nobody would hear it.
+    if output("pactl", &["get-default-sink"]).unwrap_or_default().contains("auto_null") {
+        return Err(tr("The sound could not be played."));
+    }
     let volume = output("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"]).unwrap_or_default();
     if silent(&volume) {
         return Err(tr("The sound is muted or at zero. Turn it up and press again."));

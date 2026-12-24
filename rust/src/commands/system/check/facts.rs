@@ -330,16 +330,23 @@ fn sound_cards() -> usize {
     entries("/proc/asound").iter().filter(|p| file_name(p).strip_prefix("card").is_some_and(|n| n.parse::<u8>().is_ok())).count()
 }
 
-/// Listens for a second and a half and only looks at whether there is something else than zeros.
+/// Listens for a second and only looks at whether there is something else than zeros.
 fn microphone() -> Value {
     let there = sounds("sources");
     if there == 0 {
         return json!({ "inputs": 0 });
     }
+    // One second of it. When nobody was using it, it takes a while to begin.
+    let mut heard = vec![];
     let mut c = Command::new("timeout");
-    c.args(["1.5", "pw-record", "--raw", "--channels", "1", "--rate", "16000", "--format", "s16", "-"]);
-    let done = run_for(Duration::from_secs(8), c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()));
-    let heard = done.map(|d| d.stdout).unwrap_or_default();
+    c.args(["6", "pw-record", "--raw", "--channels", "1", "--rate", "16000", "--format", "s16", "-"]);
+    if let Ok(mut child) = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() {
+        if let Some(out) = child.stdout.take() {
+            // With nobody to give it to, it ends.
+            let _ = out.take(32_000).read_to_end(&mut heard);
+        }
+        let _ = child.wait();
+    }
     json!({ "inputs": there, "bytes": heard.len(), "sound": heard.iter().filter(|b| **b != 0).count() * 100 > heard.len() })
 }
 
