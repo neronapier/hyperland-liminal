@@ -58,6 +58,7 @@ SettingPage {
         SettingChoice {
             icon: "toggle_on"
             title: Translation.tr("Buttons of the right panel")
+            choiceWidth: 260
             value: side.toggles.style
             options: [
                 { value: "android", name: Translation.tr("Large, to your liking") },

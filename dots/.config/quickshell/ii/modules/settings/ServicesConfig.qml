@@ -112,6 +112,7 @@ SettingPage {
         SettingChoice {
             icon: "thermometer"
             title: Translation.tr("Units")
+            choiceWidth: 260
             value: weather.options.useUSCS
             options: [
                 { value: false, name: Translation.tr("Celsius and kilometers") },
