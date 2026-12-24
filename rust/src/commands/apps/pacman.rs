@@ -33,16 +33,41 @@ pub fn valid(name: &str) -> bool {
     (1..=128).contains(&name.len()) && name.bytes().all(fits) && !name.starts_with(['-', '.'])
 }
 
-/// The settings without our repository, if its list is not there: the server has not answered yet, or what it sent was refused.
-/// Pacman does not install anything from any other while one is missing.
-pub fn without_ours(conf: &str, db: &Path) -> Option<String> {
-    if db.join("sync/liminal.db").exists() { None } else { crate::cards::without_ours(conf) }
+/// The settings for when our repository is of no use; None if there is nothing to change. If its list is not there, because the
+/// server has not answered yet or what it sent was refused, the repository goes too: pacman does not install anything from any
+/// other while one is missing. If the server is `away`, its list may promise what can't be downloaded. In both cases our packages
+/// stay as they are: Arch has its own quickshell and sddm, without our fixes.
+pub fn without_ours(conf: &str, db: &Path, away: bool) -> Option<String> {
+    let there = db.join("sync/liminal.db").exists();
+    if there && !away {
+        return None;
+    }
+    let rest = crate::cards::without_ours(conf)?;
+    let conf = if there { conf } else { &rest };
+    let still = made_by_us(&db.join("local"));
+    if still.is_empty() {
+        return Some(conf.into());
+    }
+    Some(conf.replacen("[options]\n", &format!("[options]\nIgnorePkg = {}\n", still.join(" ")), 1))
+}
+
+/// The installed packages that packages/build.sh has made. One that Arch has taken over is already of Arch.
+pub fn made_by_us(local: &Path) -> Vec<String> {
+    let name = |f: fs::DirEntry| {
+        let text = fs::read_to_string(f.path().join("desc")).ok()?;
+        let field = |k: &str| text.split_once(&format!("%{k}%\n")).and_then(|(_, v)| v.lines().next());
+        field("PACKAGER")?.starts_with("Liminal OS").then(|| field("NAME").map(str::to_owned))?
+    };
+    let mut all: Vec<_> = fs::read_dir(local).into_iter().flatten().flatten().filter_map(name).filter(|n| valid(n)).collect();
+    all.sort();
+    all
 }
 
 pub fn ask(db: &Path, args: &[&str]) -> Res<String> {
     let mut c = Command::new("pacman");
     c.args(["--color", "never", "--dbpath"]).arg(db).env("LC_ALL", "C").stdin(Stdio::null());
-    if let Some(conf) = without_ours(&fs::read_to_string("/etc/pacman.conf").unwrap_or_default(), db) {
+    let away = db == own_database() && ours() == "away";
+    if let Some(conf) = without_ours(&fs::read_to_string("/etc/pacman.conf").unwrap_or_default(), db, away) {
         let (reader, mut writer) = std::io::pipe().map_err(|e| e.to_string())?;
         // It fits in the pipe: nobody has to be reading yet.
         writer.write_all(conf.as_bytes()).map_err(|e| e.to_string())?;
@@ -205,38 +230,42 @@ pub fn refresh() -> Res {
     }
     // We have the turn: if it is there, it is from someone who was closed halfway.
     let _ = fs::remove_file(own.join("db.lck"));
-    let mut c = Command::new("unshare");
-    c.args(["--map-root-user", "pacman", "-Sy", "--noconfirm", "--noprogressbar", "--disable-sandbox", "--color", "never"]);
-    c.args(["--logfile", "/dev/null", "--dbpath"]).arg(&own).env("LC_ALL", "C");
-    let done = run_for(Duration::from_secs(180), c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()))?;
-    let errors = String::from_utf8_lossy(&done.stderr);
+    let get = |conf: Option<String>| {
+        let mut c = Command::new("unshare");
+        c.args(["--map-root-user", "pacman", "-Sy", "--noconfirm", "--noprogressbar", "--disable-sandbox", "--color", "never"]);
+        c.args(["--logfile", "/dev/null", "--dbpath"]).arg(&own).env("LC_ALL", "C").stdin(Stdio::null());
+        if let Some(conf) = conf {
+            let (reader, mut writer) = std::io::pipe().map_err(|e| e.to_string())?;
+            writer.write_all(conf.as_bytes()).map_err(|e| e.to_string())?;
+            c.args(["--config", "/dev/stdin"]).stdin(reader);
+        }
+        let done = run_for(Duration::from_secs(180), c.stdout(Stdio::null()).stderr(Stdio::piped()))?;
+        Ok::<_, String>((done.status.success(), String::from_utf8_lossy(&done.stderr).into_owned()))
+    };
+    let (mut ok, mut errors) = get(None)?;
     // Pacman may end well even so: it goes on with the list that it had.
-    let ours = only_ours(&errors, &own);
-    if !done.status.success() && ours.is_none() {
+    let ours = trouble(&errors, &own);
+    if !ok && ours.is_some() {
+        (ok, errors) = get(crate::cards::without_ours(&fs::read_to_string("/etc/pacman.conf").unwrap_or_default()))?;
+    }
+    if !ok {
         return Err(errors.trim().to_owned());
     }
     write(&own.join("checked"), ours.unwrap_or_default())
 }
 
-/// Only our own packages could not be looked up: the server does not answer, or its list is not signed as it should. The updates
-/// of Arch, security ones included, do not wait for it. A list like that is thrown away, or nothing else could be done with the
-/// database.
-pub fn only_ours(errors: &str, db: &Path) -> Option<&'static str> {
-    let refused = errors.contains("error: liminal: ");
-    let others = errors.lines().any(|l| {
-        l.split_once("failed retrieving file '").is_some_and(|f| !f.1.starts_with("liminal.db"))
-            || l.contains("error: ") && l.contains(": signature from ") && !l.contains("error: liminal: ")
-    });
-    if others || !refused && !errors.contains("failed retrieving file 'liminal.db") {
-        return None;
+/// What has happened with our own list: the server does not answer, or what it sends is not signed as it should. A list like that
+/// is thrown away, or nothing else could be done with the database. The updates of Arch, security ones included, do not wait for
+/// ours: whoever calls asks again without it. The errors do not say if the rest went well, because there is one for each
+/// server that fails even if the next one answers.
+pub fn trouble(errors: &str, db: &Path) -> Option<&'static str> {
+    if errors.contains("error: liminal: ") {
+        for f in ["liminal.db", "liminal.db.sig"] {
+            let _ = fs::remove_file(db.join("sync").join(f));
+        }
+        return Some("refused");
     }
-    if !refused {
-        return Some("away");
-    }
-    for f in ["liminal.db", "liminal.db.sig"] {
-        let _ = fs::remove_file(db.join("sync").join(f));
-    }
-    Some("refused")
+    errors.contains("failed retrieving file 'liminal.db").then_some("away")
 }
 
 /// What happened the last time with our repository: `away`, `refused` or nothing.
@@ -292,19 +321,32 @@ mod tests {
     #[test]
     fn our_server_does_not_stop_the_updates() {
         let line = |f| format!("error: failed retrieving file '{f}' from x.example : Could not resolve host\n");
-        let signed = |r| format!("error: {r}: signature from \"x\" is invalid\n");
-        let end = "error: failed to synchronize all databases (unexpected error)\n";
-        let ours = |e: String| only_ours(&(e + end), Path::new("/nonexistent")).is_some();
-        assert!(ours(line("liminal.db") + &line("liminal.db.sig")) && ours(signed("liminal")));
-        assert!(!ours(line("liminal.db") + &line("core.db")) && !ours(signed("liminal") + &signed("core")));
-        assert!(!ours(String::new()));
+        let of = |e: &str| trouble(e, Path::new("/nonexistent"));
+        // The first server of Arch may fail too, and the second answer.
+        assert_eq!(of(&(line("core.db") + &line("liminal.db"))), Some("away"));
+        assert_eq!(of("error: GPGME error: No data\nerror: liminal: missing required signature\n"), Some("refused"));
+        assert_eq!(of("error: liminal: signature from \"x\" is invalid\n"), Some("refused"));
+        assert_eq!((of(&line("core.db")), of("")), (None, None));
     }
 
     #[test]
-    fn a_missing_list_of_ours_does_not_stop_the_rest() {
-        let (conf, dir) = ("[options]\nA\n[liminal]\nServer = x\n\n[otro]\nServer = y\n", Path::new("/nonexistent"));
-        assert_eq!(without_ours(conf, dir).as_deref(), Some("[options]\nA\n[otro]\nServer = y\n"));
-        assert_eq!(without_ours("[core]\n#[liminal]\n", dir), None);
+    fn ours_stay_as_they_are_without_our_server() {
+        let conf = "[options]\nA\n[liminal]\nServer = x\n\n[core]\nServer = y\n";
+        let db = std::env::temp_dir().join(format!("liminal-ours-{}", std::process::id()));
+        for (name, packager) in [("quickshell", "Liminal OS <https://x.example>"), ("wtype", "Gonzales Alberto <a@x.example>")] {
+            let dir = db.join("local").join(format!("{name}-1-1"));
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("desc"), format!("%NAME%\n{name}\n\n%PACKAGER%\n{packager}\n\n")).unwrap();
+        }
+        let gone = without_ours(conf, &db, false);
+        let arch = without_ours("[options]\n[core]\n#[liminal]\n", &db, true);
+        fs::create_dir_all(db.join("sync")).unwrap();
+        fs::write(db.join("sync/liminal.db"), "").unwrap();
+        let (well, away) = (without_ours(conf, &db, false), without_ours(conf, &db, true));
+        fs::remove_dir_all(&db).unwrap();
+        assert_eq!(gone.as_deref(), Some("[options]\nIgnorePkg = quickshell\nA\n[core]\nServer = y\n"));
+        assert_eq!(away, Some(conf.replace("A\n", "IgnorePkg = quickshell\nA\n")));
+        assert_eq!((arch, well), (None, None));
     }
 
     #[test]
