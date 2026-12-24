@@ -121,6 +121,7 @@ Column {
     spacing: titleSpacing
 
     StyledText {
+        anchors.left: parent.left
         text: root.titles[root.categoryName] ?? root.categoryName
         font.pixelSize: Math.round(Appearance.font.pixelSize.title * root.fit)
     }
@@ -170,6 +171,7 @@ Column {
     }
 
     Column {
+        anchors.left: parent.left // A column does not mirror by itself those of different widths
         spacing: 4
         Repeater {
             id: repeater
@@ -188,6 +190,7 @@ Column {
     }
 
     component BindLine: Row {
+        anchors.left: parent?.left
         id: bindLine
         required property var keyData
         property string categoryName: ""

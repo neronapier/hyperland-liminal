@@ -12,6 +12,8 @@ import qs.modules.common.widgets
  */
 Rectangle {
     id: root
+    LayoutMirroring.enabled: false // The real one is always written from the left
+    LayoutMirroring.childrenInherit: true
     property string kind: "limine"
     readonly property color ink: Appearance.m3colors.darkmode ? Appearance.colors.colOnSurface : Appearance.colors.colOnTooltip
     readonly property bool windows: Setup.disks.some(d => d.parts.some(p => p.os.startsWith("Windows")))

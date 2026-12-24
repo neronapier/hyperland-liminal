@@ -6,6 +6,8 @@ import qs.modules.common.widgets
 /** Drawing of the keyboard, with what each key types: `keys` as given by `liminal-setup keys`. */
 Item {
     id: root
+    LayoutMirroring.enabled: false // Its keys are where they are on the desk
+    LayoutMirroring.childrenInherit: true
     property var keys: ({})
     property bool iso: true // 105 keys, with one more next to the left Shift
 

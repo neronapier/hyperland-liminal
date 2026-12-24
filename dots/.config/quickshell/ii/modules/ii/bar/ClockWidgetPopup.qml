@@ -74,12 +74,14 @@ StyledPopup {
             Layout.fillWidth: true
 
             StyledPopupValueRow {
+                anchors.left: parent.left
                 icon: "checklist"
                 label: Translation.tr("To Do:")
                 value: ""
             }
 
             StyledText {
+                anchors.left: parent.left
                 horizontalAlignment: Text.AlignLeft
                 wrapMode: Text.Wrap
                 color: Appearance.colors.colOnSurfaceVariant

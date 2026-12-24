@@ -19,7 +19,7 @@ StyledPopup {
         anchors.centerIn: parent
         spacing: 12
 
-        Column {
+        ColumnLayout {
             anchors.top: parent.top
             spacing: 8
 
@@ -27,7 +27,7 @@ StyledPopup {
                 icon: "memory"
                 label: "RAM"
             }
-            Column {
+            ColumnLayout {
                 spacing: 4
                 StyledPopupValueRow {
                     icon: "clock_loader_60"
@@ -47,7 +47,7 @@ StyledPopup {
             }
         }
 
-        Column {
+        ColumnLayout {
             visible: ResourceUsage.swapTotal > 0
             anchors.top: parent.top
             spacing: 8
@@ -56,7 +56,7 @@ StyledPopup {
                 icon: "swap_horiz"
                 label: Translation.tr("Swap")
             }
-            Column {
+            ColumnLayout {
                 spacing: 4
                 StyledPopupValueRow {
                     icon: "clock_loader_60"
@@ -76,7 +76,7 @@ StyledPopup {
             }
         }
 
-        Column {
+        ColumnLayout {
             anchors.top: parent.top
             spacing: 8
 
@@ -84,7 +84,7 @@ StyledPopup {
                 icon: "planner_review"
                 label: "CPU"
             }
-            Column {
+            ColumnLayout {
                 spacing: 4
                 StyledPopupValueRow {
                     icon: "bolt"
@@ -94,7 +94,7 @@ StyledPopup {
             }
         }
 
-        Column {
+        ColumnLayout {
             visible: GpuUsage.available
             anchors.top: parent.top
             spacing: 8
@@ -103,7 +103,7 @@ StyledPopup {
                 icon: "developer_board"
                 label: GpuUsage.name
             }
-            Column {
+            ColumnLayout {
                 spacing: 4
                 StyledPopupValueRow {
                     icon: "clock_loader_60"

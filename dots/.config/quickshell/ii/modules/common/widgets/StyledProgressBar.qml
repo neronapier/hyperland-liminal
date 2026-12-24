@@ -37,6 +37,7 @@ ProgressBar {
     contentItem: Item {
         id: contentItem
         LayoutMirroring.enabled: false // It is turned over whole
+        LayoutMirroring.childrenInherit: true
         anchors.fill: parent
         transform: root.mirrored ? Mirror.turn(root) : []
 
