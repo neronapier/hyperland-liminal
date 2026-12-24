@@ -219,9 +219,16 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - El instalador puede activar el arranque seguro sin depender de Microsoft: con la placa en «Setup Mode», crea las claves del equipo, firma Liminal OS y las guarda en la placa. Si algo falla, el sistema queda instalado y arranca con Secure Boot desactivado.
 - Al reparar un sistema firmado desde el USB, los núcleos rehechos se firman, y una placa que guarda solo parte de las claves ya no se da por buena.
 - Con GRUB y el disco cifrado, tardar más de minuto y medio en escribir la contraseña ya no deja el arranque en modo de emergencia.
+- En Liminal Browser se puede escribir con formato en editores de correo, foros y notas: negrita, listas, enlaces, deshacer y pegar sin restos de otra web.
+- Liminal Browser tiene controles propios para fechas, horas, colores y deslizadores, con ratón y con teclado.
+- Las animaciones que las webs hacen con programas se ven en Liminal Browser.
+- Más webs se ven completas en Liminal Browser: hojas de estilo adelantadas, iconos guardados aparte, foros Discourse y tablas con cabeceras fijas.
+- «Reparar un sistema», en el USB de instalación: si tu Liminal OS no arranca, dice qué le pasa y lo arregla con unos clics, también con el disco cifrado, después de cambiar la placa o volviendo a una copia anterior. No formatea nada ni toca tus archivos.
+- Si una instalación o una reparación falla, el registro se guarda en una memoria USB con un botón, sin tu nombre, contraseñas ni direcciones. Antes se perdía al apagar el equipo.
 - El traductor de pantalla funciona sin clave ni cuenta de Google Cloud. La imagen se lee en tu equipo y no sale de él; solo se envía el texto, al mismo servicio que el traductor del panel, y la primera vez lo explica y pide permiso. Lee inglés de fábrica y otros 24 idiomas se instalan desde ahí.
 - Abrir y guardar en Firefox y en la mayoría de los programas usa una ventana propia, con vista previa, recientes, búsqueda y todo el teclado. El programa solo recibe lo que eliges. Si esa ventana fallara, sale la de KDE.
 - En Archivos, el tabulador llega también a la lista, el lector de pantalla dice cada archivo y al abrir una ruta la lista baja hasta él.
+- Un disco de red que deja de responder ya no impide que se abra Archivos.
 
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 

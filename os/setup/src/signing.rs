@@ -55,15 +55,15 @@ fn place(l: &Layout) -> Res {
 }
 
 /// Order of `liminal` in the system that is mounted in `ROOT`. Not even cancelling stops it halfway, but it can't wait for ever.
-fn order(what: &str) -> Res {
+fn order(chroot: &str, what: &str) -> Res {
     let limit = Duration::from_secs(300);
-    Job::new("arch-chroot", &[ROOT, "liminal", "root-secure", what]).firm().limit(limit).run().map(drop)
+    Job::new(chroot, &[ROOT, "liminal", "root-secure", what]).firm().limit(limit).run().map(drop)
 }
 
 /// The system is complete and starts without this: nothing here is a reason to say that the installation has failed. Returns
 /// whether the board has kept the keys.
 pub fn install() -> bool {
-    if let Err(e) = order("prepare") {
+    if let Err(e) = order("arch-chroot", "prepare") {
         log(&e);
         warn(t(
             "Liminal OS está instalado, pero no se ha podido firmar el arranque. Funciona igual con Secure Boot desactivado. Puedes repetirlo en Configuración › Firmware › Arranque seguro.",
@@ -72,7 +72,7 @@ pub fn install() -> bool {
         return false;
     }
     progress(0.8);
-    if let Err(e) = order("enroll") {
+    if let Err(e) = order("arch-chroot", "enroll") {
         log(&e);
         warn(t(
             "Liminal OS está instalado y firmado, pero la placa no ha guardado las claves. Deja Secure Boot desactivado. Puedes repetirlo en Configuración › Firmware › Arranque seguro.",
@@ -85,17 +85,16 @@ pub fn install() -> bool {
 
 /// Whether the system mounted in `ROOT` signs its startup. Then its menus are not the ones in the boot partition but the ones
 /// that `liminal` keeps, and what is changed there by hand has to go through `again`.
-#[allow(dead_code, reason = "for repairing an installed system")]
 pub fn signed() -> bool {
     Path::new(ROOT).join(FOLDER.trim_start_matches('/')).join("info.json").is_file()
 }
 
 /// After repairing the system mounted in `ROOT`, with its boot partition in its place: signs again its kernels, its menu and its
 /// boot loader, and puts this one back if it is missing. With systemd-boot, the copy of `EFI/BOOT` is only signed if it is
-/// there: `bootctl install` goes before. Nothing happens if the system does not sign its startup.
-#[allow(dead_code, reason = "for repairing an installed system")]
+/// there: `bootctl install` goes before. Nothing happens if the system does not sign its startup. Whoever repairs has already
+/// mounted what it needs, with the options of the system and not those of the USB in `/proc/cmdline`.
 pub fn again() -> Res {
-    if signed() { order("again") } else { Ok(()) }
+    if signed() { order("chroot", "again") } else { Ok(()) }
 }
 
 #[cfg(test)]

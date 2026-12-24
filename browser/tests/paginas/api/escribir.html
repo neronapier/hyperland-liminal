@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><title>Escribir en la página</title>
+<script src="prueba.js"></script>
+<style>
+  body { margin: 0; font: 16px/20px sans-serif; }
+  #e { position: absolute; left: 20px; top: 20px; width: 400px; min-height: 100px; padding: 0; }
+  p { margin: 0; } ul { margin: 0; }
+</style>
+<div id="e" contenteditable></div>
+<script>
+const e = document.getElementById('e');
+const sel = getSelection();
+// Una barra donde está el cursor, y dos si hay algo seleccionado.
+const donde = (n, i) => {
+  if (n.nodeType === 3) return [n, i];
+  return [n, i];
+};
+const pon = html => {
+  e.innerHTML = html.replaceAll('|', '<!--x-->');
+  const marcas = [];
+  const w = document.createTreeWalker(e, NodeFilter.SHOW_COMMENT);
+  while (w.nextNode()) marcas.push(w.currentNode);
+  const sitios = marcas.map(m => {
+    const a = m.previousSibling, b = m.nextSibling, p = m.parentNode;
+    m.remove();
+    if (a?.nodeType === 3 && b?.nodeType === 3) { const n = a.length; a.data += b.data; b.remove(); return [a, n]; }
+    if (a?.nodeType === 3) return [a, a.length];
+    if (b?.nodeType === 3) return [b, 0];
+    return [p, a ? [...p.childNodes].indexOf(a) + 1 : 0];
+  });
+  // Al unir dos textos, el primer sitio puede haberse quedado corto: no se usa en estas pruebas.
+  e.focus();
+  if (sitios.length) sel.setBaseAndExtent(...sitios[0], ...(sitios[1] ?? sitios[0]));
+};
+const hay = () => {
+  const c = e.cloneNode(true);
+  const mira = (n) => { const camino = []; for (; n !== e; n = n.parentNode) camino.unshift([...n.parentNode.childNodes].indexOf(n)); return camino; };
+  const ve = camino => camino.reduce((n, i) => n.childNodes[i], c);
+  const puntos = [[sel.anchorNode, sel.anchorOffset]];
+  if (!sel.isCollapsed) puntos.push([sel.focusNode, sel.focusOffset]);
+  const listos = puntos.map(([n, o]) => [ve(mira(n)), o]);
+  listos.reverse().forEach(([n, o]) => {
+    if (n.nodeType === 3) n.data = n.data.slice(0, o) + '|' + n.data.slice(o);
+    else n.insertBefore(document.createTextNode('|'), n.childNodes[o] ?? null);
+  });
+  return c.innerHTML;
+};
+const caso = async (antes, ordenes, despues) => { pon(antes); await mano(...ordenes); igual(hay(), despues, antes + ' → ' + ordenes); };
+
+prueba('escribir', async () => {
+  igual(e.isContentEditable, true);
+  igual(e.getBoundingClientRect().height, 100);
+  pon(''); await mano('escribe hola');
+  igual(hay(), 'hola|');
+  await caso('<p>ho|la</p>', ['escribe XY'], '<p>hoXY|la</p>');
+  await caso('<p>|<br></p>', ['escribe a'], '<p>a|</p>');
+  await caso('<p>hola|</p>', ['escribe  '], '<p>hola&nbsp;|</p>');
+  await caso('<p>hola|</p>', ['escribe  ', 'escribe b'], '<p>hola b|</p>');
+  await caso('<p>a |<b>b</b></p>', ['tecla Backspace'], '<p>a|<b>b</b></p>');
+  await caso('<p>u|n dos t|res</p>'.replace('u|n', '|un').replace('t|res', 'tres|'), ['escribe z'], '<p>z|</p>');
+});
+prueba('borrar', async () => {
+  await caso('<p>año|</p>', ['tecla Backspace'], '<p>añ|</p>');
+  await caso('<p>a|</p>', ['tecla Backspace'], '<p>|<br></p>');
+  await caso('<p>uno</p><p>|dos</p>', ['tecla Backspace'], '<p>uno|dos</p>');
+  await caso('<p>uno|</p><p>dos</p>', ['tecla Delete'], '<p>uno|dos</p>');
+  await caso('<p>uno</p><p>|<br></p>', ['tecla Backspace'], '<p>uno|</p>');
+  await caso('<p>uno<br>|dos</p>', ['tecla Backspace'], '<p>uno|dos</p>');
+  await caso('<p>a<img>|b</p>', ['tecla Backspace'], '<p>a|b</p>');
+  await caso('<p>u|no</p><p>medio</p><p>do|s</p>', ['tecla Delete'], '<p>u|s</p>');
+  await caso('<p>uno dos|</p>', ['tecla Backspace ctrl'], '<p>uno&nbsp;|</p>');
+  await caso('<p>x</p>\n  <p>|y</p>', ['tecla Backspace'], '<p>x|y</p>');
+  await caso('<p>a</p><hr><p>|b</p>', ['tecla Backspace'], '<p>a</p><p>|b</p>');
+  await caso('<ul><li>a</li></ul><p>|b</p>', ['tecla Backspace'], '<ul><li>a|b</li></ul>');
+});
+prueba('párrafos y líneas', async () => {
+  await caso('<p>ho|la</p>', ['tecla Enter'], '<p>ho</p><p>|la</p>');
+  await caso('<p>hola|</p>', ['tecla Enter'], '<p>hola</p><p>|<br></p>');
+  await caso('<p class="x">a<b>b|c</b></p>', ['tecla Enter'], '<p class="x">a<b>b</b></p><p class="x"><b>|c</b></p>');
+  await caso('<h1>hola|</h1>', ['tecla Enter', 'escribe x'], '<h1>hola</h1><div>x|</div>');
+  await caso('hola|', ['tecla Enter', 'escribe x'], 'hola<div>x|</div>');
+  await caso('<ul><li>a|</li></ul>', ['tecla Enter', 'escribe b'], '<ul><li>a</li><li>b|</li></ul>');
+  await caso('<ul><li>a</li><li>|<br></li></ul>', ['tecla Enter'], '<ul><li>a</li></ul><div>|<br></div>');
+  await caso('<p>hola|</p>', ['tecla Enter shift', 'escribe x'], '<p>hola<br>x|</p>');
+  await caso('<p>ho|la</p>', ['tecla Enter shift'], '<p>ho<br>|la</p>');
+});
+prueba('el cursor', async () => {
+  await caso('<p>uno|</p><p>dos</p>', ['tecla ArrowRight', 'escribe x'], '<p>uno</p><p>x|dos</p>');
+  await caso('<p>uno</p><p>dos|</p>', ['tecla ArrowUp', 'tecla End', 'escribe x'], '<p>unox|</p><p>dos</p>');
+  await caso('<p>uno</p><p>dos|</p>', ['tecla Home', 'escribe x'], '<p>uno</p><p>x|dos</p>');
+  await caso('<p>un|o</p>', ['tecla ArrowLeft shift', 'tecla ArrowLeft shift', 'escribe x'], '<p>x|o</p>');
+  await caso('<p>a<br>|<br></p><p>b</p>', ['tecla ArrowDown', 'escribe x'], '<p>a<br><br></p><p>x|b</p>');
+  pon('<p>uno</p><p>dos</p>');
+  const r = document.createRange(); r.setStart(e.lastChild.firstChild, 1); r.setEnd(e.lastChild.firstChild, 1);
+  const c = r.getBoundingClientRect();
+  await mano(`baja ${c.x + 1} ${c.y + 5}`, `sube ${c.x + 1} ${c.y + 5}`, 'escribe x');
+  igual(hay(), '<p>uno</p><p>dx|os</p>');
+  pon('<p>|uno</p><p><br></p>');
+  await mano('baja 30 50', 'sube 30 50', 'escribe x'); igual(hay(), '<p>uno</p><p>x|</p>');
+});
+prueba('negritas, y las órdenes', async () => {
+  await caso('<p>|uno| dos</p>'.replace('|uno|', '|uno').replace(' dos', '|<i></i> dos'), ['tecla b ctrl'], '<p><b>|uno|</b><i></i> dos</p>');
+  igual(document.queryCommandState('bold'), true);
+  await mano('tecla b ctrl'); igual(e.innerHTML, '<p>uno<i></i> dos</p>');
+  await caso('<p>a|</p>', ['tecla b ctrl', 'escribe b', 'tecla b ctrl', 'escribe c'], '<p>a<b>b</b>c|</p>');
+  pon('<p>|uno</p><p>dos|</p>');
+  igual(document.execCommand('insertUnorderedList'), true);
+  igual(e.innerHTML, '<ul><li>uno</li><li>dos</li></ul>');
+  document.execCommand('insertUnorderedList');
+  igual(e.textContent, 'unodos'); igual(e.querySelector('li'), null);
+  pon('<p>uno|</p>'); document.execCommand('formatBlock', false, '<h2>'); igual(hay(), '<h2>uno|</h2>');
+  igual(document.queryCommandValue('formatBlock'), 'h2');
+  pon('<p>|uno|</p>'.replace('uno|', 'uno|')); document.execCommand('createLink', false, 'https://ejemplo.pe/');
+  igual(e.innerHTML, '<p><a href="https://ejemplo.pe/">uno</a></p>');
+  document.execCommand('unlink'); igual(e.innerHTML, '<p>uno</p>');
+  pon('<p>a|</p>'); document.execCommand('insertHTML', false, '<b>x</b>y'); igual(hay(), '<p>a<b>x</b>y|</p>');
+  pon('<p>a|b</p>'); document.execCommand('insertHTML', false, '<p>x</p><p>y</p>'); igual(e.innerHTML, '<p>a</p><p>x</p><p>y</p><p>b</p>');
+  pon('<p>a|</p>'); document.execCommand('justifyCenter'); igual(e.innerHTML, '<p style="text-align: center;">a</p>');
+});
+prueba('deshacer y rehacer', async () => {
+  pon('<p>uno</p><p>|dos</p>');
+  await mano('escribe ab', 'tecla Enter', 'tecla Backspace', 'tecla Backspace');
+  const fin = hay();
+  await mano('tecla z ctrl', 'tecla z ctrl', 'tecla z ctrl');
+  igual(e.innerHTML, '<p>uno</p><p>dos</p>');
+  await mano('tecla y ctrl', 'tecla y ctrl', 'tecla y ctrl', 'tecla y ctrl');
+  igual(hay(), fin);
+});
+prueba('la página se entera, y puede decir que no', async () => {
+  pon('<p>a|</p>'); const v = [];
+  const oye = x => { v.push(`${x.type} ${x.inputType} ${x.data} ${x.getTargetRanges().length}`); if (x.data === 'n') x.preventDefault(); };
+  e.addEventListener('beforeinput', oye); e.addEventListener('input', oye);
+  await mano('escribe bn', 'tecla Enter', 'pega uno');
+  e.removeEventListener('beforeinput', oye); e.removeEventListener('input', oye);
+  igual(v, ['beforeinput insertText b 1', 'input insertText b 1', 'beforeinput insertText n 1',
+    'beforeinput insertParagraph null 1', 'input insertParagraph null 1', 'beforeinput insertFromPaste null 1', 'input insertFromPaste null 1']);
+  igual(hay(), '<p>ab</p><p>uno|</p>');
+});
+prueba('pegar limpio', async () => {
+  await caso('<p>a|b</p>', ['pega 1\n2'.replace('\n', '\n')], '<p>a1</p><p>2|b</p>');
+});
+prueba('lo que se compone', async () => {
+  pon('<p>a|</p>'); const v = [];
+  const oye = x => v.push(x.type.slice(11) + ' ' + x.data);
+  for (const t of ['start', 'update', 'end']) e.addEventListener('composition' + t, oye);
+  await mano('compone n', 'compone ni');
+  igual(hay(), '<p>ani|</p>');
+  await mano('acaba に');
+  igual(hay(), '<p>aに|</p>');
+  igual(v, ['start ', 'update n', 'update ni', 'update に', 'end に']);
+  await mano('compone x', 'compone '); igual(hay(), '<p>aに|</p>');
+  for (const t of ['start', 'update', 'end']) e.removeEventListener('composition' + t, oye);
+});
+prueba('la selección sigue a la página', async () => {
+  let n = 0; const oye = () => n++; document.addEventListener('selectionchange', oye);
+  pon('<p>uno</p><p>dos|</p>');
+  e.prepend(document.createElement('p')); await mano('escribe x'); igual(hay(), '<p></p><p>uno</p><p>dosx|</p>');
+  e.lastChild.remove(); igual([sel.anchorNode === e, sel.anchorOffset], [true, 2]);
+  document.removeEventListener('selectionchange', oye); igual(n > 0, true);
+  sel.collapse(e, 1); igual([sel.anchorNode === e, sel.anchorOffset, sel.type], [true, 1, 'Caret']);
+  pon('<p>a</p><p contenteditable="false">isla</p><p>|b</p>');
+  await mano('tecla Backspace'); igual(hay(), '<p>a</p><p>|b</p>');
+});
+prueba('el cursor sigue a su texto cuando la página lo cambia por delante', () => {
+  pon('<p>hola mun|do</p>'); const t = e.firstChild.firstChild;
+  t.data = 'do'; igual(hay(), '<p>|do</p>');
+  sel.collapse(t, 1); t.data = 'un mundo entero de texto do'; igual(hay(), '<p>un mundo entero de texto d|o</p>');
+  t.data = 'do'; igual(hay(), '<p>d|o</p>'); t.data = ''; igual(hay(), '<p>|</p>');
+});
+prueba('varias palabras seguidas', async () => {
+  const letras = t => [...t].map(l => 'escribe ' + l);
+  await caso('<p>|</p>', letras('a b c'), '<p>a b c|</p>');
+  await caso('<p>hola|</p>', ['tecla b ctrl', ...letras('un dos')], '<p>hola<b>un dos|</b></p>');
+  await caso('<p>hola |</p>', ['tecla b ctrl', ...letras('un dos')], '<p>hola <b>un dos|</b></p>');
+});
+prueba('dentro del texto que respeta los espacios', async () => {
+  e.style.whiteSpace = 'pre-wrap';
+  await caso('<p>hola|</p>', ['escribe  ', 'escribe  '], '<p>hola  |</p>');
+  e.style.whiteSpace = '';
+});
+</script>

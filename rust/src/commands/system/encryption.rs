@@ -60,7 +60,8 @@ pub const COMMANDS: &[Command] = &[
     },
 ];
 
-const OTHER: &[crate::cli::Opt] = &[opt(&["--not"], "<disco>", "disco que se está cifrando, que no vale")];
+/// Also for the log of an installation, which is kept in the same way.
+pub const OTHER: &[crate::cli::Opt] = &[opt(&["--not"], "<disco>", "disco que se está cifrando, que no vale")];
 
 fn status() -> Res<i32> {
     // Without a password that is asked at startup there is nothing to change, and no reason to ask as root.
@@ -124,12 +125,17 @@ fn save(a: Args) -> Res<i32> {
     let asked = stdin_json().map_err(|_| "entrada no válida")?;
     let key = asked["key"].as_str().filter(|k| !k.is_empty()).ok_or("falta la clave")?;
     let computer = asked["computer"].as_str().unwrap_or_default();
+    in_drive(&a, |at| write_key(at, key, computer))
+}
+
+/// Opens the USB drive that was chosen, among the usable ones, for `write`, which says the name of the file it leaves there.
+pub fn in_drive(a: &Args, write: impl FnOnce(&Path) -> Res<String>) -> Res<i32> {
     let id = &a.rest[0];
     let drive =
-        usable(&a)?.into_iter().find(|d| d["id"] == id.as_str()).ok_or_else(|| tr("That USB drive is no longer connected"))?;
+        usable(a)?.into_iter().find(|d| d["id"] == id.as_str()).ok_or_else(|| tr("That USB drive is no longer connected"))?;
     let bus = zbus::blocking::Connection::system().map_err(|e| format!("no hay conexión con el sistema (D-Bus): {e}"))?;
     let at = drives::act(&bus, "mount", id, "")?.ok_or("no se sabe dónde está montada la memoria")?;
-    let done = write_key(&at, key, computer);
+    let done = write(&at);
     // It is left as it was: if nobody was using it, it can be taken out at once.
     let ours = drive["uri"].is_null();
     let out = ours && drives::act(&bus, "unmount", id, "").is_ok();
@@ -138,7 +144,6 @@ fn save(a: Args) -> Res<i32> {
     answer(&json!({ "name": name, "file": file, "out": out }))
 }
 
-/// Never over another one: it can be the key of another computer.
 fn write_key(at: &Path, key: &str, computer: &str) -> Res<String> {
     let text = [
         format!("{}: {computer}", tr("Recovery key of the disk of")),
@@ -152,6 +157,12 @@ fn write_key(at: &Path, key: &str, computer: &str) -> Res<String> {
     ];
     let name: String = computer.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(40).collect();
     let base = format!("{} {name}", tr("Recovery key")).trim().to_owned();
+    write_new(at, &base, &text.join("\r\n"), &tr("The USB drive did not keep the key properly"))
+        .and_then(|file| file.ok_or_else(|| tr("There are already too many keys on that USB drive")))
+}
+
+/// Never over another one: it can be of another computer. `None` if there is no name left.
+pub fn write_new(at: &Path, base: &str, text: &str, bad: &str) -> Res<Option<String>> {
     for n in 1..100 {
         let file = if n == 1 { format!("{base}.txt") } else { format!("{base} ({n}).txt") };
         let path: PathBuf = at.join(&file);
@@ -160,20 +171,19 @@ fn write_key(at: &Path, key: &str, computer: &str) -> Res<String> {
             Err(e) => return Err(why(&e)),
             Ok(mut f) => {
                 // Read back, and the folder also reaches the drive: it will be taken out right after this.
-                let text = text.join("\r\n");
                 let written = f.write_all(text.as_bytes()).and_then(|()| f.sync_all());
                 let whole = written.and_then(|()| fs::File::open(at)?.sync_all()).and_then(|()| fs::read(&path));
                 return match whole {
-                    Ok(b) if b == text.as_bytes() => Ok(file),
+                    Ok(b) if b == text.as_bytes() => Ok(Some(file)),
                     other => {
                         let _ = fs::remove_file(&path);
-                        Err(other.err().map_or(tr("The USB drive did not keep the key properly"), |e| why(&e)))
+                        Err(other.err().map_or(bad.to_owned(), |e| why(&e)))
                     }
                 };
             }
         }
     }
-    Err(tr("There are already too many keys on that USB drive"))
+    Ok(None)
 }
 
 fn why(e: &std::io::Error) -> String {

@@ -1,5 +1,7 @@
 //! Attributes that say how something looks, from before there were styles (HTML, section 15).
 use crate::declaration::{Declaration, Declarations, declare};
+use crate::engine::Environment;
+use crate::media::picture_source;
 use crate::parser::{Options, Parser};
 use crate::tokens::{preprocess, tokenize, write_string};
 use lb_dom::{Document, Element, Namespace, NodeId};
@@ -78,10 +80,15 @@ const DRAWING: &[&str] = &[
 ];
 
 /// What the attributes of an element mean, as text that can be compared: many elements have the same.
-pub(crate) fn text(document: &Document, id: NodeId, e: &Element) -> String {
+pub(crate) fn text(
+    document: &Document,
+    id: NodeId,
+    e: &Element,
+    environment: &Environment,
+) -> String {
     let mut out = String::new();
     match e.namespace {
-        Namespace::Html => html(document, id, e, &mut out),
+        Namespace::Html => html(document, id, e, environment, &mut out),
         Namespace::Svg => {
             for a in &e.attributes {
                 let name = a.name.to_ascii_lowercase();
@@ -238,7 +245,7 @@ fn color(text: &str) -> Option<String> {
     ))
 }
 
-fn html(d: &Document, id: NodeId, e: &Element, out: &mut String) {
+fn html(d: &Document, id: NodeId, e: &Element, environment: &Environment, out: &mut String) {
     // Most elements have nothing of this, and there are many.
     let tag = e.name.as_str();
     // These ones, for what their table says.
@@ -251,8 +258,23 @@ fn html(d: &Document, id: NodeId, e: &Element, out: &mut String) {
     let mut put = |name: &str, value: &str| {
         let _ = write!(out, "{name}:{value};");
     };
+    // The size of an image is that of the source its `<picture>` has chosen, if it says it.
+    let source = (tag == "img")
+        .then(|| picture_source(d, id, environment))
+        .flatten()
+        .and_then(|s| d.element(s))
+        .filter(|s| s.attribute("width").is_some() || s.attribute("height").is_some());
+    let sizes = source.unwrap_or(e);
+    let measure = |a: &str| {
+        if matches!(a, "width" | "height") {
+            sizes
+        } else {
+            e
+        }
+        .attribute(a)
+    };
     let mut size = |a: &str, name: &str, positive: bool| {
-        if let Some(v) = get(a).and_then(|v| {
+        if let Some(v) = measure(a).and_then(|v| {
             if positive {
                 positive_dimension(v)
             } else {
@@ -297,7 +319,7 @@ fn html(d: &Document, id: NodeId, e: &Element, out: &mut String) {
     let align = align.as_deref().unwrap_or("");
     let ratio = |put: &mut dyn FnMut(&str, &str)| {
         let of = |a: &str| {
-            get(a)
+            measure(a)
                 .and_then(dimension)
                 .and_then(|v| v.strip_suffix("px")?.parse::<f32>().ok())
         };

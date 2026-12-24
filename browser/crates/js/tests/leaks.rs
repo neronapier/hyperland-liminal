@@ -58,11 +58,23 @@ fn engines_and_collected_code_are_freed() {
         }
         engine.collect_garbage();
     };
-    turn(30_000);
-    let before = resident();
-    turn(30_000);
-    let grown = resident().saturating_sub(before);
-    assert!(grown < 16 << 20, "{grown} bytes after 30 000 evaluations");
+    // The memory of the process goes up in steps until it settles, and where depends on the C library. A leak never settles.
+    let sizes: Vec<usize> = (0..7)
+        .map(|_| {
+            turn(30_000);
+            resident()
+        })
+        .collect();
+    let settled = sizes[1..4].iter().max();
+    let grown = sizes[4..]
+        .iter()
+        .min()
+        .zip(settled)
+        .map(|(end, start)| end.saturating_sub(*start));
+    assert!(
+        grown.is_some_and(|g| g < 8 << 20),
+        "it goes on growing: {sizes:?}"
+    );
 }
 
 /// What a finished call leaves in the registers above the top of the stack must not be found by a later collection,

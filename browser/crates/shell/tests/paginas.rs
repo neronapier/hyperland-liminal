@@ -62,6 +62,13 @@ fn loads_everything_a_page_names() {
 }
 
 #[test]
+fn an_icon_kept_out_of_sight_is_seen_where_it_is_used() {
+    let s = open("iconos.html");
+    let w = s.page.world().unwrap().state.borrow();
+    assert!(w.pixmap.pixels.contains(&0xffc8_1e5a));
+}
+
+#[test]
 fn a_form_is_written_and_sent() {
     let mut s = open("basica.html");
     s.told();

@@ -119,8 +119,14 @@ pub fn natural(e: &Flow, id: BoxId) -> Natural {
             }
             if crate::forms::kind(e.document, n) == "file" {
                 let font = e.font(s);
-                let all = font.width(crate::forms::FILE_BUTTON) + font.width(crate::forms::NO_FILE);
+                let all = font.width(crate::forms::file_button(e.document, n))
+                    + font.width(crate::forms::no_file());
                 return fixed((all + 2.0 * em).ceil(), line() + 6.0);
+            }
+            let kind = crate::forms::kind(e.document, n);
+            if crate::dates::is_date(&kind) {
+                let text = e.font(s).width(&crate::dates::blank(&kind));
+                return fixed((text * 1.08).ceil() + 2.0 * crate::forms::ARROW, line());
             }
             let size = number(e, n, "size").unwrap_or(20.0);
             fixed((size * zero()).ceil(), line())
@@ -316,7 +322,11 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
             (size.width - across(&i)).max(0.0),
             (size.height - down(&i)).max(0.0),
         );
-        if kind == Replaced::Select && b.style.layout.appearance != style::Appearance::None {
+        let opens = kind == Replaced::Select
+            || kind == Replaced::Field
+                && b.node
+                    .is_some_and(|n| crate::dates::is_date(&crate::forms::kind(e.document, n)));
+        if opens && b.style.layout.appearance != style::Appearance::None {
             let arrow = crate::forms::ARROW.min(room.width);
             room.width -= arrow;
             if is_rtl(&b.style) {

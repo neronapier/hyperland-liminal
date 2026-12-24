@@ -469,6 +469,7 @@ struct Context {
     t: Transform,
     svg: Rc<style::Svg>,
     color: Rgba,
+    visibility: Visibility,
     /// The box that percentages refer to.
     view: (f32, f32),
     /// Inside of a `<use>`: what is inherited comes from it, and not from where the original is.
@@ -520,6 +521,7 @@ fn draw(w: &mut Drawer, root: NodeId, size: Size) -> DisplayList {
         t,
         svg: Rc::new((*style.svg).clone()),
         color: style.text_color(),
+        visibility: Visibility::Visible,
         view,
         used: false,
         nested: 0,
@@ -589,6 +591,7 @@ impl Context {
             t: Transform::translate(area.x, area.y),
             svg: Rc::default(),
             color: Rgba::BLACK,
+            visibility: Visibility::Visible,
             view: (area.width, area.height),
             used: false,
             nested: 1,
@@ -716,7 +719,12 @@ impl<'a> Drawer<'a> {
             if own != up.text_color() {
                 c.color = own;
             }
+            // The drawings that a page keeps to use elsewhere are often `visibility: hidden`.
+            if s.text.visibility != up.text.visibility {
+                c.visibility = s.text.visibility;
+            }
         } else {
+            c.visibility = s.text.visibility;
             c.svg = Rc::new((*s.svg).clone());
             c.color = s.text_color();
         }
@@ -812,7 +820,7 @@ impl<'a> Drawer<'a> {
             "foreignObject" => self.foreign(n, &s, &c),
             "text" => self.text(n, &s, &c),
             _ => {
-                if s.text.visibility == Visibility::Visible
+                if c.visibility == Visibility::Visible
                     && let Some(p) = self.shape(n, &s, &c)
                 {
                     self.paint(&p, &s, &c, Some(n));
