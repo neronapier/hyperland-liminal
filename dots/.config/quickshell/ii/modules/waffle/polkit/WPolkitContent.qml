@@ -13,8 +13,15 @@ Rectangle {
     color: "#000000"
     readonly property bool usePasswordChars: !PolkitService.flow?.responseVisible ?? true
 
+    function submit(text) {
+        // While it checks one there is nobody to answer
+        if (PolkitService.interactionAvailable)
+            PolkitService.submit(text);
+    }
+
     Keys.onPressed: event => { // Esc to close
         if (event.key === Qt.Key_Escape) {
+            event.accepted = true;
             PolkitService.cancel();
         }
     }
@@ -112,17 +119,13 @@ Rectangle {
                         Layout.fillWidth: true
                         focus: true
                         enabled: PolkitService.interactionAvailable
-                        placeholderText: PolkitService.cleanPrompt
+                        readonly property bool wrong: PolkitService.wrong && PolkitService.interactionAvailable && text.length === 0
+                        placeholderText: wrong ? Translation.tr("Incorrect password") : PolkitService.cleanPrompt
+                        placeholderTextColor: wrong ? Looks.colors.fg : Looks.colors.subfg
                         echoMode: root.usePasswordChars ? TextInput.Password : TextInput.Normal
                         // What it is asked for goes here: Orca does not always say the dialog
                         Accessible.description: [inputField.placeholderText, PolkitService.cleanMessage].join("\n")
-                        onAccepted: PolkitService.submit(inputField.text)
-
-                        Keys.onPressed: event => { // Esc to close
-                            if (event.key === Qt.Key_Escape) {
-                                PolkitService.cancel();
-                            }
-                        }
+                        onAccepted: root.submit(inputField.text)
 
                         Component.onCompleted: forceActiveFocus()
                         Connections {
@@ -133,6 +136,18 @@ Rectangle {
                                 inputField.text = "";
                                 inputField.forceActiveFocus();
                             }
+                        }
+                    }
+
+                    WButton {
+                        visible: PolkitService.canChange
+                        enabled: PolkitService.interactionAvailable
+                        implicitHeight: 32
+                        colBackground: Looks.colors.bg1
+                        text: Translation.tr("Another administrator")
+                        onClicked: {
+                            PolkitService.nextIdentity();
+                            inputField.forceActiveFocus();
                         }
                     }
                 }
@@ -149,10 +164,11 @@ Rectangle {
                     WButton {
                         Layout.fillWidth: true
                         implicitHeight: 32
+                        enabled: PolkitService.interactionAvailable
                         colBackground: Looks.colors.bg1
                         horizontalAlignment: Text.AlignHCenter
                         text: Translation.tr("Yes")
-                        onClicked: PolkitService.submit(inputField.text)
+                        onClicked: root.submit(inputField.text)
                     }
                     WButton {
                         Layout.fillWidth: true

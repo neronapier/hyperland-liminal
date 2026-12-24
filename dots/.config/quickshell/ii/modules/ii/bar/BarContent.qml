@@ -319,7 +319,14 @@ Item { // Bar content region
                 }
             }
 
+            PrivacyIndicator {
+                room: barRightSideMouseArea.width - rightSidebarButton.width - Appearance.rounding.screenRounding - (sysTray.visible ? sysTray.width : 0) - (weather.active ? weather.width + 4 : 0) - rightSectionRowLayout.spacing * 4
+                Layout.fillWidth: false
+                Layout.alignment: Qt.AlignVCenter
+            }
+
             SysTray {
+                id: sysTray
                 visible: root.useShortenedForm === 0
                 Layout.fillWidth: false
                 Layout.fillHeight: true
@@ -333,6 +340,7 @@ Item { // Bar content region
 
             // Weather
             Loader {
+                id: weather
                 Layout.leftMargin: 4
                 active: Config.options.bar.weather.enable
 

@@ -28,7 +28,6 @@ The next time it starts, Windows will check its disk. This is normal. = Al pross
 Only the system is encrypted. Not encrypted: %1. = Viene cifrato solo il sistema. Non cifrato: %1.
 At the end you will see a recovery key for the disk. Without it or the password, your files cannot be recovered. = Alla fine vedrai una chiave di recupero del disco. Senza di essa né la password, i tuoi file non si possono recuperare.
 With %1 no copies of the system are kept: if an update goes wrong, there is no going back. With Btrfs, there is. = Con %1 non si conservano copie del sistema: se un aggiornamento va male, non si può tornare indietro. Con Btrfs sì.
-This computer has Secure Boot turned on, which only lets signed systems start, and Liminal OS is not signed. Turn it off in the UEFI settings of the computer before starting the installed system. If you have a Windows with BitLocker, save its recovery key first, because it may ask for it. = Su questo computer è attivo Secure Boot, che lascia avviare solo sistemi firmati, e Liminal OS non lo è. Disattivalo nelle impostazioni UEFI del computer prima di avviare il sistema installato. Se hai un Windows con BitLocker, salva prima la chiave di ripristino, perché potrebbe essere richiesta.
 There is no internet connection: the additional programs will not be installed. = Non c'è connessione a Internet: i programmi aggiuntivi non verranno installati.
 The computer is running on battery: plug it in. = Il computer funziona a batteria: collegalo alla corrente.
 it is read-only = è in sola lettura

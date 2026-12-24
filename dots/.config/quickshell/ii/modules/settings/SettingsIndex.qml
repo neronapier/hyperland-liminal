@@ -161,7 +161,7 @@ Singleton {
                         [Translation.tr("Find files in the launcher"), "search"], [Translation.tr("Search engine"), "search"],
                         [Translation.tr("Address of the search engine"), "search"], [Translation.tr("Weather"), "weather"],
                         [Translation.tr("Where the computer is"), "weather"], [Translation.tr("City name"), "weather"], [Translation.tr("Units"), "weather"],
-                        [Translation.tr("How often it is checked"), "weather"], [Translation.tr("Save paths"), "saving"], [Translation.tr("Screen recordings"), "saving"],
+                        [Translation.tr("How often it is checked"), "weather"], [Translation.tr("Save paths"), "saving"], [Translation.tr("Screen recordings"), "saving"], [Translation.tr("Record the microphone with the screen"), "saving"],
                         [Translation.tr("Screenshots"), "saving"]] },
                 { id: "advanced", icon: "construction", name: Translation.tr("Advanced"), file: "AdvancedConfig.qml",
                     words: Translation.tr("fonts terminal prefixes symbols language hyprlock polling"),

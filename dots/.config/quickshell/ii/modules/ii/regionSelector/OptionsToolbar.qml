@@ -34,4 +34,16 @@ Toolbar {
             root.selectionMode = currentIndex === 0 ? RegionSelection.SelectionMode.RectCorners : RegionSelection.SelectionMode.Circle;
         }
     }
+
+    IconToolbarButton {
+        visible: [RegionSelection.SnipAction.Record, RegionSelection.SnipAction.RecordWithSound].includes(root.action)
+        text: toggled ? "mic" : "mic_off"
+        toggled: Config.options.screenRecord.microphone
+        Accessible.checkable: true
+        Accessible.checked: toggled
+        onClicked: Config.options.screenRecord.microphone = !Config.options.screenRecord.microphone
+        StyledToolTip {
+            text: Translation.tr("Record the microphone")
+        }
+    }
 }

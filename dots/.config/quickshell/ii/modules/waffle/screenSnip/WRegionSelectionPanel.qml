@@ -335,6 +335,16 @@ PanelWindow {
             }
         }
 
+        WToolbarIconButton {
+            visible: root.mediaType === WRegionSelectionPanel.MediaType.Video
+            icon.name: checked ? "mic" : "mic-off"
+            checked: Config.options.screenRecord.microphone
+            onClicked: Config.options.screenRecord.microphone = !Config.options.screenRecord.microphone
+            WToolTip {
+                text: Translation.tr("Record the microphone")
+            }
+        }
+
         WToolbarSeparator {}
 
         // Tools

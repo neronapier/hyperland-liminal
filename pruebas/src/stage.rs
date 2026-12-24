@@ -155,10 +155,14 @@ impl Stage {
     pub fn bus(&self) -> String {
         format!("unix:path={}/run/bus", self.dir.display())
     }
+    /// Whether this is one of the combinations where the names are checked: they do not depend on the colours.
+    pub fn heard(&self) -> bool {
+        self.look.name() == "ii-oscuro-es" || self.look.family == "waffle"
+    }
     /// Writes down what a screen reader would not know how to say of what is on the screen.
     pub fn listen(&self, page: &str) -> Res {
-        // The names do not depend on the colours, and asking for all of them takes its time.
-        if self.look.name() != "ii-oscuro-es" && self.look.family != "waffle" {
+        // Asking for all of them takes its time.
+        if !self.heard() {
             return Ok(());
         }
         let reader = access::Reader::new(self)?;
@@ -209,7 +213,7 @@ impl Stage {
     /// either, so it goes the way of the screen readers.
     pub fn press(&self, names: &[&str]) -> Res {
         let reader = access::Reader::new(self)?;
-        let texts = |all: &[access::Item]| all.iter().map(|i| i.name.clone()).collect::<Vec<_>>();
+        let texts = |all: &[access::Item]| all.iter().map(|i| (i.name.clone(), i.description.clone())).collect::<Vec<_>>();
         let before = reader.items();
         let button = before.iter().find(|i| i.focusable && names.contains(&i.name.as_str()));
         let button = button.ok_or_else(|| format!("no está el botón {names:?}"))?;
@@ -223,7 +227,7 @@ impl Stage {
     pub fn picture(&self, to: &Path) -> Res {
         self.output("grim", &[&to.to_string_lossy()]).map(|_| ()).ok_or_else(|| "grim no ha podido hacer la captura".into())
     }
-    /// Opens a file of the interface; its messages go to `<name>.log`.
+    /// Opens a file of the interface, or another one with its whole path; its messages go to `<name>.log`.
     pub fn open(&self, name: &str, qml: &str, extra: &[(&str, String)]) -> Res<Program> {
         let log = self.dir.join(format!("{name}.log"));
         let file = File::create(&log).map_err(|e| e.to_string())?;

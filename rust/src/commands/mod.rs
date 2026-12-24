@@ -20,6 +20,7 @@ pub mod key;
 pub mod keyring;
 pub mod launch;
 pub mod music;
+pub mod privacy;
 pub mod record;
 pub mod session;
 pub mod share;
@@ -44,6 +45,7 @@ const TABLES: &[&[Command]] = &[
     files::COMMANDS,
     tools::COMMANDS,
     record::COMMANDS,
+    privacy::COMMANDS,
     share::COMMANDS,
     music::COMMANDS,
     emoji::COMMANDS,
