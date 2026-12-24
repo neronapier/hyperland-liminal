@@ -65,6 +65,8 @@ pub struct Parser<'a> {
 }
 
 const NONE: u32 = u32::MAX;
+/// Each one takes a register.
+const MAX_PARAMS: usize = 50_000;
 /// The token of a sign, also as a pattern: its bytes as a number.
 macro_rules! t {
     ("!") => {
@@ -315,7 +317,10 @@ impl<'a> Parser<'a> {
         self.funcs[0].body = vec![s];
         self.finish()
     }
-    fn finish(self) -> P<Ast> {
+    fn finish(mut self) -> P<Ast> {
+        self.nodes.shrink_to_fit();
+        self.pos.shrink_to_fit();
+        self.funcs.shrink_to_fit();
         Ok(Ast {
             nodes: self.nodes,
             pos: self.pos,
@@ -339,6 +344,10 @@ impl<'a> Parser<'a> {
     }
     fn next(&mut self) -> P<()> {
         self.lx.advance(self.cx)?;
+        // Counting what comes later: scopes and code.
+        if self.nodes.len() > self.cx.memory_limit / 128 {
+            return err(self.lx.start, "Script is too large");
+        }
         match self.lx.tok {
             Tok::Name(s) | Tok::Private(s) | Tok::Str(s) | Tok::BigInt(s) => {
                 self.strings.insert(s);
@@ -1448,6 +1457,9 @@ impl<'a> Parser<'a> {
                 break;
             }
             f.params.push(self.binding_element()?);
+            if f.params.len() > MAX_PARAMS {
+                return err(pos, "Too many parameters");
+            }
             if !self.is(t!(")")) {
                 self.expect(t!(","))?;
             }
@@ -1586,6 +1598,9 @@ impl<'a> Parser<'a> {
                 _ => self.to_pattern(n, true)?,
             };
             f.params.push(p);
+            if f.params.len() > MAX_PARAMS {
+                return err(self.pos[n as usize], "Too many parameters");
+            }
         }
         let slot = self.funcs.len() as u32;
         self.funcs.push(f.clone());
@@ -2756,7 +2771,7 @@ impl<'a> Parser<'a> {
                 self.strings.extend(a);
             }
         }
-        Ok(self.add(Node::Template(parts, exprs), pos))
+        Ok(self.add(Node::Template(Box::new((parts, exprs))), pos))
     }
     fn primary(&mut self) -> P<N> {
         self.deep()?;

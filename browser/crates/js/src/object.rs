@@ -23,6 +23,35 @@ enum Own {
 
 const MAX_SHARED: u32 = 128;
 
+pub(crate) const ABSENT: u32 = u32::MAX;
+/// One entry of the memory of lookups that all the accesses share.
+#[derive(Clone, Copy)]
+pub(crate) struct Memo {
+    pub shape: Option<ShapeId>,
+    key: PropKey,
+    pub holder: Option<Object>,
+    pub slot: u32,
+    pub epoch: u32,
+}
+impl Memo {
+    pub const NONE: Memo = Memo {
+        shape: None,
+        key: PropKey::Index(0),
+        holder: None,
+        slot: 0,
+        epoch: 0,
+    };
+    pub const COUNT: usize = 1024;
+    pub fn at(shape: ShapeId, key: PropKey) -> usize {
+        let k = match key {
+            PropKey::Str(s) => s.index(),
+            PropKey::Sym(s) => s.index(),
+            PropKey::Index(i) => i as usize,
+        };
+        (shape.index() ^ k.wrapping_mul(7)) % Memo::COUNT
+    }
+}
+
 impl Cx {
     pub(crate) fn proto_of(&self, o: Object) -> Option<Object> {
         self.heap.shapes[self.o(o).shape].proto
@@ -163,6 +192,7 @@ impl Cx {
         let c = self.om(o);
         if let Elems::Dense(v) = &mut c.elems {
             let m = v
+                .vec()
                 .drain(..)
                 .enumerate()
                 .filter(|v| !v.1.is_hole())
@@ -189,6 +219,7 @@ impl Cx {
                     if i < d.len() {
                         d[i] = v;
                     } else {
+                        let d = d.vec();
                         d.resize(i, Value::HOLE);
                         d.push(v);
                     }
@@ -223,9 +254,9 @@ impl Cx {
     #[inline]
     pub(crate) fn push_slot(&mut self, o: Object, v: Value) {
         let c = self.om(o);
-        let cap = c.slots.capacity();
+        let cap = c.slots.outside();
         c.slots.push(v);
-        let grown = c.slots.capacity() - cap;
+        let grown = c.slots.outside() - cap;
         self.heap.bytes += grown * 8;
     }
     fn set_attrs(&mut self, o: Object, l: Loc, attrs: u8) {
@@ -813,6 +844,7 @@ impl Cx {
         let mut to = n;
         match &mut c.elems {
             Elems::Dense(d) => {
+                let d = d.vec();
                 d.truncate(n as usize);
                 if d.capacity() > 64 && d.len() * 4 < d.capacity() {
                     d.shrink_to(d.len() * 2);
@@ -1041,8 +1073,11 @@ impl Cx {
     }
     pub(crate) fn get_from(&mut self, o: Object, key: PropKey, receiver: Value) -> JsResult {
         let mut cur = o;
+        // Only what is ordinary up to where it is found can be remembered.
+        let mut plain = false;
         loop {
             if self.has_flag(cur, EXOTIC) {
+                plain = false;
                 if let Kind::Proxy(p) = self.kind(cur) {
                     let inner = p.inner;
                     return self.proxy_get(inner, key, receiver);
@@ -1063,10 +1098,20 @@ impl Cx {
                     }
                     _ => {}
                 }
+            } else if cur == o {
+                if let Some(v) = self.remembered(o, key) {
+                    return Ok(v);
+                }
+                plain = true;
             }
             if let Some((l, _)) = self.find(cur, key) {
                 let v = self.load(cur, l);
-                let Some(p) = v.as_pair() else { return Ok(v) };
+                let Some(p) = v.as_pair() else {
+                    if let (Loc::Slot(slot), true) = (l, plain) {
+                        self.remember(o, key, cur, slot);
+                    }
+                    return Ok(v);
+                };
                 let g = self.heap.pairs[p].0;
                 return if g.is_undefined() {
                     Ok(g)
@@ -1076,9 +1121,61 @@ impl Cx {
             }
             match self.proto_of(cur) {
                 Some(p) => cur = p,
-                None => return Ok(Value::UNDEFINED),
+                None => {
+                    if plain {
+                        self.remember(o, key, o, ABSENT);
+                    }
+                    return Ok(Value::UNDEFINED);
+                }
             }
         }
+    }
+    pub(crate) fn is_enumerable(&mut self, o: Object, key: PropKey) -> JsResult<bool> {
+        if !self.has_flag(o, EXOTIC) {
+            return Ok(self.find(o, key).is_some_and(|(_, a)| a & E != 0));
+        }
+        let d = self.get_own_property(o, key)?;
+        Ok(d.is_some_and(|d| d.enumerable == Some(true)))
+    }
+    pub(crate) fn has_own(&mut self, o: Object, key: PropKey) -> JsResult<bool> {
+        if !self.has_flag(o, EXOTIC) {
+            return Ok(self.find(o, key).is_some());
+        }
+        Ok(self.get_own_property(o, key)?.is_some())
+    }
+    /// What a property of an ordinary object was the last time that somebody looked in one with its shape.
+    #[inline]
+    pub(crate) fn remembered(&self, o: Object, key: PropKey) -> Option<Value> {
+        let c = self.o(o);
+        let m = &self.memo[Memo::at(c.shape, key)];
+        if m.shape != Some(c.shape) || m.key != key || m.epoch != self.heap.epoch {
+            return None;
+        }
+        if m.slot == ABSENT {
+            return Some(Value::UNDEFINED);
+        }
+        let v = match m.holder {
+            Some(h) => self.o(h).slots.get(m.slot as usize),
+            None => c.slots.get(m.slot as usize),
+        }?;
+        (*v != Value::LAZY && v.as_pair().is_none()).then_some(*v)
+    }
+    pub(crate) fn remember(&mut self, o: Object, key: PropKey, holder: Object, slot: u32) {
+        if let PropKey::Index(_) = key {
+            return;
+        }
+        if slot == ABSENT && matches!(self.kind(o), Kind::Array(_)) {
+            return;
+        }
+        let shape = self.o(o).shape;
+        self.heap.shapes[shape].cached = true;
+        self.memo[Memo::at(shape, key)] = Memo {
+            shape: Some(shape),
+            key,
+            holder: (holder != o).then_some(holder),
+            slot,
+            epoch: self.heap.epoch,
+        };
     }
     fn proxy_get(
         &mut self,
@@ -1401,6 +1498,17 @@ impl Cx {
 
     // --- [[OwnPropertyKeys]].
     pub fn own_keys(&mut self, o: Object) -> JsResult<Vec<PropKey>> {
+        // The list, and something with each key later.
+        let n = match (self.kind(o), &self.o(o).elems) {
+            (Kind::Typed(_), _) => self.typed_len(o).unwrap_or(0),
+            (Kind::Primitive(v), _) => v.as_string().map_or(0, |s| self.heap.strs[s].len as usize),
+            (_, Elems::Dense(d)) => d.len(),
+            (_, Elems::Sparse(m)) => m.len(),
+        };
+        if n > 1 << 16 {
+            self.reserve(n * 16)?;
+            self.heap.work(n);
+        }
         let mut keys: Vec<PropKey> = vec![];
         match self.kind(o) {
             Kind::Proxy(p) => {
@@ -1475,18 +1583,19 @@ impl Cx {
         }
         let s = &self.heap.shapes[c.shape];
         let props = &self.heap.tables[s.table].props[..s.count as usize];
-        keys.extend(
-            props
-                .iter()
-                .map(|p| p.0)
-                .filter(|k| matches!(k, PropKey::Str(_))),
-        );
-        keys.extend(
-            props
-                .iter()
-                .map(|p| p.0)
-                .filter(|k| matches!(k, PropKey::Sym(s) if !self.is_private(*s))),
-        );
+        keys.reserve_exact(props.len());
+        let mut symbols = false;
+        for (k, _) in props {
+            match k {
+                PropKey::Str(_) => keys.push(*k),
+                PropKey::Sym(_) => symbols = true,
+                PropKey::Index(_) => {}
+            }
+        }
+        if symbols {
+            let mine = |k: &PropKey| matches!(k, PropKey::Sym(s) if !self.is_private(*s));
+            keys.extend(props.iter().map(|p| p.0).filter(mine));
+        }
         keys
     }
     fn proxy_keys(&mut self, inner: Option<(Object, Object)>) -> JsResult<Vec<PropKey>> {
@@ -1623,7 +1732,7 @@ impl Cx {
             && d.len() as u64 == n
             && !d.contains(&Value::HOLE)
         {
-            return Ok(d.clone());
+            return Ok(d.to_vec());
         }
         if n > MAX_STACK as u64 * 16 {
             return Err(self.range_error("Invalid array length"));

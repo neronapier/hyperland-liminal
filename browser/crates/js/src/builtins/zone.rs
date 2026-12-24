@@ -22,7 +22,7 @@ struct Rule {
     dst: Option<(String, i32, (Day, i64), (Day, i64))>,
 }
 /// Transitions, and a rule for what comes after the last one.
-#[derive(Default, Debug)]
+#[derive(Clone, Default, Debug)]
 pub struct TimeZone {
     /// As `America/Lima`.
     pub name: String,
@@ -58,8 +58,13 @@ pub(crate) fn civil_from_days(z: i64) -> (i64, i64, i64) {
 }
 
 impl TimeZone {
-    /// `TZ`, or the file that `/etc/localtime` points to; UTC if there is nothing usable.
+    /// The one of the system, read once: afterwards the process may not have access to files.
     pub fn system() -> TimeZone {
+        static SYSTEM: std::sync::OnceLock<TimeZone> = std::sync::OnceLock::new();
+        SYSTEM.get_or_init(TimeZone::read_system).clone()
+    }
+    /// `TZ`, or the file that `/etc/localtime` points to; UTC if there is nothing usable.
+    fn read_system() -> TimeZone {
         let base = std::path::Path::new("/usr/share/zoneinfo");
         if let Ok(tz) = std::env::var("TZ") {
             let tz = tz.trim_start_matches(':');
@@ -145,6 +150,43 @@ impl TimeZone {
     }
     pub fn offset(&self, t: i64) -> i32 {
         self.at(t).0
+    }
+    /// The first change of difference after `t`, or the last one before it.
+    pub fn transition(&self, t: i64, next: bool) -> Option<i64> {
+        let changes = |&x: &i64| self.offset(x - 1) != self.offset(x);
+        let last = self.times.last().copied().unwrap_or(i64::MIN);
+        let dst = self
+            .rule
+            .as_ref()
+            .and_then(|r| Some((r.std.1, r.dst.as_ref()?)));
+        // What the rule says for the years around.
+        let ruled = |t: i64| {
+            let mut v = vec![];
+            if let Some((std, (_, offset, start, end))) = dst {
+                let y = civil_from_days(t.div_euclid(DAY)).0;
+                for y in y - 1..=y + 2 {
+                    v.push(limit(y, start) - std as i64);
+                    v.push(limit(y, end) - *offset as i64);
+                }
+                v.retain(|&x| x > last);
+                v.sort();
+            }
+            v
+        };
+        if next {
+            let i = self.times.partition_point(|&x| x <= t);
+            let mut table = self.times[i..].iter().copied();
+            return table.find(changes).or_else(|| {
+                let v = ruled(t.max(last));
+                v.into_iter().filter(|&x| x > t).find(changes)
+            });
+        }
+        let v = ruled(t);
+        if let Some(x) = v.into_iter().rev().filter(|&x| x < t).find(changes) {
+            return Some(x);
+        }
+        let i = self.times.partition_point(|&x| x < t);
+        self.times[..i].iter().rev().copied().find(changes)
     }
     /// The moment at which clocks show `t`. If they show it twice, the first one; if never, as before the change.
     pub fn to_utc(&self, t: i64) -> i64 {

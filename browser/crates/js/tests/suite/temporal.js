@@ -1,0 +1,12 @@
+const { PlainDate, PlainDateTime, PlainTime, PlainYearMonth, Duration, ZonedDateTime, Instant } = Temporal;
+t('date', () => [PlainDate.from('2026-01-31').add({ months: 1 }), PlainDate.from('2024-02-29').add({ years: 1 }), PlainDate.from('2026-12-24').dayOfWeek, PlainDate.from('2027-01-01').weekOfYear].map(String), ['2026-02-28', '2025-02-28', '4', '53']);
+t('difference', () => [String(PlainDate.from('2026-01-31').until('2026-03-01', { largestUnit: 'month' })), String(PlainDateTime.from('2026-01-01T10:00').since('2025-12-30T12:30'))], ['P1M1D', 'P1DT21H30M']);
+t('time', () => String(PlainTime.from('23:30').add({ hours: 1, minutes: 45 })), '01:15:00');
+t('month', () => [PlainYearMonth.from('2028-02').daysInMonth, String(PlainYearMonth.from('2026-11').add({ months: 3 }))], [29, '2027-02']);
+t('duration', () => [Duration.from('PT36H').round({ largestUnit: 'day' }).toString(), Duration.from({ months: 1 }).total({ unit: 'day', relativeTo: '2026-02-01' }), Duration.compare('PT60M', 'PT1H')], ['P1DT12H', 28, 0]);
+t('clock change', () => { const z = ZonedDateTime.from('2026-03-08T01:30[America/New_York]'); return [z.add({ hours: 1 }), z.add({ days: 1 }), z.startOfDay().add({ days: 1 })].map(String).concat(z.hoursInDay); }, ['2026-03-08T03:30:00-04:00[America/New_York]', '2026-03-09T01:30:00-04:00[America/New_York]', '2026-03-09T00:00:00-04:00[America/New_York]', 23]);
+t('instant', () => [String(Instant.fromEpochMilliseconds(0)), Instant.from('2026-01-05T10:00-05:00').toZonedDateTimeISO('America/Lima').hour, String(new Date(0).toTemporalInstant())], ['1970-01-01T00:00:00Z', 10, '1970-01-01T00:00:00Z']);
+t('calendar', () => { const d = PlainDate.from('2026-05-01[u-ca=japanese]'); return [d.era, d.eraYear, String(d)]; }, ['reiwa', 8, '2026-05-01[u-ca=japanese]']);
+t('locale', () => [PlainDate.from('2026-12-24').toLocaleString('es', { dateStyle: 'long' }), new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(PlainDate.from('2026-12-24'))], ['24 de diciembre de 2026', 'Dec 24']);
+t('no order', () => { try { return PlainDate.from('2026-12-24') < PlainDate.from('2026-12-25'); } catch (e) { return e.name; } }, 'TypeError');
+print('done ' + count);

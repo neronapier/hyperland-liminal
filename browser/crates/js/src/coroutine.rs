@@ -499,7 +499,7 @@ impl Cx {
                 else {
                     return Ok(None);
                 };
-                let mut i = at;
+                let mut i = at.max(m.first);
                 while m.entries.get(i).is_some_and(|e| e.0.is_hole()) {
                     i += 1;
                 }
@@ -631,7 +631,7 @@ impl Cx {
             return None;
         }
         match &self.o(o).elems {
-            Elems::Dense(d) => Some(d.clone()),
+            Elems::Dense(d) => Some(d.to_vec()),
             _ => None,
         }
     }
@@ -665,6 +665,29 @@ impl Cx {
         };
         Ok(self.new_kind(None, Kind::ForIn(Box::new(f)), 0).into())
     }
+    /// Whether nothing in the prototypes would come out in a `for`…`in`: the usual.
+    fn protos_say_nothing(&self, o: Object) -> bool {
+        let mut o = o;
+        loop {
+            let c = self.o(o);
+            if c.flags & EXOTIC != 0 {
+                return false;
+            }
+            let Some(p) = self.proto_of(o) else {
+                return true;
+            };
+            let c = self.o(p);
+            let s = &self.heap.shapes[c.shape];
+            let mut props = self.heap.tables[s.table]
+                .props
+                .iter()
+                .take(s.count as usize);
+            if !matches!(&c.elems, Elems::Dense(d) if d.is_empty()) || props.any(|p| p.1 & E != 0) {
+                return false;
+            }
+            o = p;
+        }
+    }
     pub(crate) fn for_in_next(&mut self, it: Value) -> JsResult<Option<Value>> {
         let Some(it) = it.as_object() else {
             return Ok(None);
@@ -688,6 +711,12 @@ impl Cx {
                     Some(true) => return Ok(Some(self.key_value(k))),
                     _ => continue,
                 }
+            }
+            if self.protos_say_nothing(o) {
+                if let Kind::ForIn(f) = &mut self.heap.objs[it].kind {
+                    f.object = None;
+                }
+                return Ok(None);
             }
             let next = self.get_prototype_of(o)?;
             let keys = match next {

@@ -29,6 +29,7 @@ mod object;
 mod parser;
 mod regexp;
 mod script;
+mod small;
 mod text;
 mod unicode;
 mod value;

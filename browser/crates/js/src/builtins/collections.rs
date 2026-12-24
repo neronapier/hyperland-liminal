@@ -54,7 +54,7 @@ impl Cx {
                     if let Some(v) = this_map(cx, a)?.get(k) {
                         return Ok(v);
                     }
-                    add(cx, a, k, a.get(1));
+                    add(cx, a, k, a.get(1))?;
                     Ok(a.get(1))
                 }),
                 ("getOrInsertComputed", 2, |cx, a| {
@@ -67,7 +67,7 @@ impl Cx {
                     cx.root(k);
                     let key = plain_zero(a.get(0));
                     let v = cx.call(a.get(1), Value::UNDEFINED, &[key])?;
-                    add(cx, a, k, v);
+                    add(cx, a, k, v)?;
                     Ok(v)
                 }),
             ],
@@ -75,7 +75,7 @@ impl Cx {
         let f = self.method(p, "set", 2, |cx, a| {
             let k = cx.map_key(a.get(0));
             this_map(cx, a)?;
-            add(cx, a, k, a.get(1));
+            add(cx, a, k, a.get(1))?;
             Ok(a.this)
         });
         self.set_intr(Intr::MapSet, f);
@@ -133,7 +133,7 @@ impl Cx {
         let f = self.method(p, "add", 1, |cx, a| {
             let k = cx.map_key(a.get(0));
             this_set(cx, a)?;
-            add(cx, a, k, plain_zero(a.get(0)));
+            add(cx, a, k, plain_zero(a.get(0)))?;
             Ok(a.this)
         });
         self.set_intr(Intr::SetAdd, f);
@@ -433,11 +433,25 @@ fn data(cx: &mut Cx, v: Value) -> Option<&mut MapData> {
         _ => None,
     }
 }
-fn add(cx: &mut Cx, a: &Args, norm: Value, v: Value) {
-    cx.heap.bytes += 32;
-    if let Some(m) = data(cx, a.this) {
-        m.insert(norm, plain_zero(a.get(0)), v);
+fn add(cx: &mut Cx, a: &Args, norm: Value, v: Value) -> JsResult<()> {
+    put(cx, a.this, norm, a.get(0), v)?;
+    Ok(())
+}
+/// Whether it was a collection.
+fn put(cx: &mut Cx, to: Value, norm: Value, k: Value, v: Value) -> JsResult<bool> {
+    let Some(m) = data(cx, to) else {
+        return Ok(false);
+    };
+    // Growing takes a table of double size while the old one is still there.
+    let n = m.index.len();
+    if n > 1 << 12 && n == m.index.capacity() {
+        cx.reserve(n * 100)?;
     }
+    cx.heap.bytes += 32;
+    if let Some(m) = data(cx, to) {
+        m.insert(norm, plain_zero(k), v);
+    }
+    Ok(true)
 }
 fn for_each(cx: &mut Cx, a: &Args) -> JsResult {
     cx.need_function(a.get(0))?;
@@ -469,9 +483,7 @@ fn fill_entries(cx: &mut Cx, o: Object, items: Value) -> JsResult {
         let (k, v) = entry(cx, e)?;
         if direct {
             let norm = cx.map_key(k);
-            cx.heap.bytes += 32;
-            if let Some(m) = data(cx, o.into()) {
-                m.insert(norm, plain_zero(k), v);
+            if put(cx, o.into(), norm, k, v)? {
                 return Ok(true);
             }
         }
@@ -490,9 +502,7 @@ fn fill_items(cx: &mut Cx, o: Object, items: Value) -> JsResult {
     cx.iterate(items, |cx, v| {
         if direct {
             let norm = cx.map_key(v);
-            cx.heap.bytes += 32;
-            if let Some(m) = data(cx, o.into()) {
-                m.insert(norm, plain_zero(v), plain_zero(v));
+            if put(cx, o.into(), norm, v, plain_zero(v))? {
                 return Ok(true);
             }
         }
