@@ -261,7 +261,7 @@ impl<'a> TreeBuilder<'a> {
                 },
                 Step::Leave(n, depth) => {
                     b.generated(n, Pseudo::After);
-                    b.close_to(depth);
+                    b.leave(depth);
                 }
             }
         }
@@ -594,6 +594,19 @@ impl<'a> TreeBuilder<'a> {
         self.letter.take_if(|l| l.2 > depth);
     }
 
+    /// Closes the element that was opened there. The anonymous boxes that `display: contents` needed stay for what
+    /// comes after it.
+    fn leave(&mut self, depth: usize) {
+        if self.open.get(depth).map(|o| o.kind) != Some(OpenKind::Contents) {
+            return self.close_to(depth);
+        }
+        while self.open.len() > depth + 1 && self.open.last().is_some_and(|o| !o.anonymous) {
+            self.close_top();
+        }
+        self.open.remove(depth);
+        self.letter.take_if(|l| l.2 > depth);
+    }
+
     fn text(&mut self, node: NodeId, text: &str) {
         if text.is_empty() {
             return;
@@ -624,7 +637,7 @@ impl<'a> TreeBuilder<'a> {
             return None;
         }
         let d = self.document;
-        let tag = d.ancestors(node?).find_map(|n| {
+        let tag = d.ancestors(node?).take(2000).find_map(|n| {
             let e = d.element(n)?;
             e.attribute("lang").or_else(|| e.attribute("xml:lang"))
         });
@@ -654,10 +667,29 @@ impl<'a> TreeBuilder<'a> {
         }
         let i = self.container();
         let language = self.language(node, style);
+        let around = self.parent_box();
+        // Inside of `display: contents` its letters can be of another size, and that has to be seen in its line.
+        let apart = self
+            .open
+            .last()
+            .is_some_and(|o| o.kind == OpenKind::Contents)
+            && self.tree.get(around).style.font != style.font
+            && !text.trim().is_empty();
+        let apart = apart.then(|| {
+            let s = Arc::new(style.anonymous(Display::Inline));
+            let id = self.push_box(None, None, s.clone(), Kind::Inline, Some(around));
+            (id, s)
+        });
         let l = self.lines(i);
+        if let Some((id, s)) = &apart {
+            l.open(*id, s, true);
+        }
         (l.before, l.language) = (from, language);
         l.text(node, &text[from..], style);
         (l.before, l.language) = (0, None);
+        if let Some((id, s)) = &apart {
+            l.close(*id, s, true);
+        }
     }
 
     /// If what is written now is in the first line of what was open at that depth: not in a float or in something

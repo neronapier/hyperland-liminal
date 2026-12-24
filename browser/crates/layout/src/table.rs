@@ -914,8 +914,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
             let by = if cs.flex.align_content.at == style::Align::Normal {
                 by
             } else {
-                let cut = crate::flow::scrolls(e.get(k.id));
-                crate::flex::content_shift(cs.flex.align_content, h - o.size.height, cut)
+                crate::flex::content_shift(cs.flex.align_content, h - o.size.height, true)
             };
             // What is as high as its cell only knows it now.
             let whole = e.get(k.id).children.iter().any(
@@ -1079,18 +1078,19 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
             sp = sp.with_width(w);
         }
         let o = c.call(e.layout(c.clone(), *k, sp)).await;
+        let r = crate::block::relative(e, *k, width, None);
         if e.style(*k).text.caption_side == CaptionSide::Top {
-            top.push((o, m));
+            top.push((o, m, r));
         } else {
-            bottom.push((o, m));
+            bottom.push((o, m, r));
         }
     }
     let mut y = 0.0;
-    let mut put = |list: Vec<(Out, Edges)>, y: &mut f32, pending: &mut Vec<_>| {
-        for (o, m) in list {
+    let mut put = |list: Vec<(Out, Edges, Point)>, y: &mut f32, pending: &mut Vec<_>| {
+        for (o, m, r) in list {
             let p = Point {
-                x: m[LEFT],
-                y: *y + m[TOP],
+                x: m[LEFT] + r.x,
+                y: *y + m[TOP] + r.y,
             };
             all.push((o.frag, p));
             pending.extend(o.pending.iter().map(|q| moved(*q, p)));
