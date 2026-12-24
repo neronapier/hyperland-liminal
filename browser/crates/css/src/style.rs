@@ -1827,3 +1827,27 @@ impl ComputedStyle {
         self.layout.position != Position::Static
     }
 }
+
+impl ComputedStyle {
+    pub(crate) fn visit_images(&self, f: &mut dyn FnMut(&Url)) {
+        let mut image = |i: &Image| {
+            if let Image::Url(u) = i {
+                f(u);
+            }
+        };
+        self.background.images.iter().for_each(&mut image);
+        image(&self.border.image.source);
+        self.effects.mask.images.iter().for_each(&mut image);
+        if self.layout.display.is_list_item() {
+            image(&self.text.list_image);
+        }
+        self.text.cursor.images.iter().for_each(|i| image(&i.0));
+        if let Content::Items(items, _) = &self.content.content {
+            items.iter().for_each(|i| {
+                if let ContentItem::Image(i) = i {
+                    image(i);
+                }
+            });
+        }
+    }
+}

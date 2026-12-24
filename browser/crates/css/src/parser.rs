@@ -197,6 +197,10 @@ impl<'i> Parser<'i> {
             .get(token)
             .map_or(self.text.len(), |t| t.start as usize)
     }
+    /// All the text, wherever this is.
+    pub fn rest_from_start(&self) -> &'i str {
+        self.slice(0, self.tokens.len())
+    }
     /// The text from here to the end, without the spaces around it.
     pub fn rest(&self) -> &'i str {
         self.slice(self.at, self.end)

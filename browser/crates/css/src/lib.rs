@@ -14,30 +14,47 @@
 //! ```
 mod animate;
 mod calc;
+mod cascade;
 mod color;
 mod color_syntax;
+mod computed;
 mod context;
 mod counters;
 mod css;
 mod custom;
 mod declaration;
 mod engine;
+mod flat;
+mod generate;
+mod hints;
 mod images;
 mod keywords;
 mod kinds;
+mod matching;
+mod media;
 mod parser;
 mod properties;
+mod rules;
+mod selectors;
 mod sheet;
 mod shorthands;
 pub mod style;
 mod tokens;
+mod update;
 mod values;
+mod variables;
 
 pub use color::{Color, Hue, Interpolation, Rgba, Space};
 pub use custom::CustomProperties;
+pub use declaration::Declarations;
 pub use engine::{
     Changes, Damage, Engine, Environment, FontMetrics, GuessedMetrics, Measures, Piece, Pseudo, State, Styles,
 };
-pub use sheet::{Origin, Stylesheet};
+pub use flat::{assigned_nodes, flat_children};
+pub use media::{MediaList, source_size, supports_condition, supports_property};
+pub use selectors::Selector;
+pub use sheet::{
+    FontDisplay, FontFace, FontSource, Import, Keyframe, Keyframes, Origin, Stylesheet,
+};
 pub use style::ComputedStyle;
 pub use values::{Length, Position2, Url};

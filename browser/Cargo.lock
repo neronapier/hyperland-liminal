@@ -147,6 +147,7 @@ name = "lb-css"
 version = "0.1.0"
 dependencies = [
  "lb-dom",
+ "lb-html",
 ]
 
 [[package]]

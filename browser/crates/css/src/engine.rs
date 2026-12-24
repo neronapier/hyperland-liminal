@@ -1,7 +1,9 @@
 //! From a document and its sheets to the style of each element.
 use crate::sheet::Stylesheet;
 use crate::style::{Atom, ComputedStyle, Font, Image};
-use lb_dom::{Document, NodeId};
+use crate::update::Kept;
+use crate::values::Url;
+use lb_dom::NodeId;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -150,14 +152,15 @@ pub enum Piece {
 /// have one.
 #[derive(Default)]
 pub struct Styles {
-    pub(crate) elements: Vec<Option<Arc<ComputedStyle>>>,
+    /// By place in the document; places are used again, so each one with its whole id.
+    pub(crate) elements: Vec<Option<(NodeId, Arc<ComputedStyle>)>>,
     pub(crate) pseudos: HashMap<(NodeId, Pseudo), Arc<ComputedStyle>>,
     pub(crate) generated: HashMap<(NodeId, Pseudo), Vec<Piece>>,
 }
 
 impl Styles {
     pub fn get(&self, element: NodeId) -> Option<&Arc<ComputedStyle>> {
-        self.elements.get(element.index())?.as_ref()
+        self.elements.get(element.index())?.as_ref().filter(|e| e.0 == element).map(|e| &e.1)
     }
     /// `None` if it generates nothing: there is no rule for it, or its `content` or `display` is `none`. A list item
     /// always has a `Marker`.
@@ -172,11 +175,37 @@ impl Styles {
     }
 }
 
+impl Styles {
+    /// The addresses of the images that the styles ask for, with who asks. The same one can come many times.
+    pub fn images(&self) -> Vec<(NodeId, Option<Pseudo>, Url)> {
+        let mut out = vec![];
+        // Elements that share a style ask for the same.
+        let mut add = |id: NodeId, pseudo: Option<Pseudo>, s: &ComputedStyle| {
+            s.visit_images(&mut |u| out.push((id, pseudo, u.clone())));
+        };
+        for (id, s) in self.all() {
+            add(id, None, s);
+        }
+        for ((id, p), s) in &self.pseudos {
+            add(*id, Some(*p), s);
+        }
+        out
+    }
+
+    /// The elements that have a style.
+    pub fn all(&self) -> impl Iterator<Item = (NodeId, &Arc<ComputedStyle>)> {
+        self.elements.iter().flatten().map(|(id, s)| (*id, s))
+    }
+}
+
 /// Computes the styles of a document and keeps them up to date.
 pub struct Engine {
     pub(crate) environment: Environment,
     pub(crate) sheets: Vec<Arc<Stylesheet>>,
+    pub(crate) shadow_sheets: HashMap<NodeId, Vec<Arc<Stylesheet>>>,
     pub(crate) styles: Styles,
+    pub(crate) containers: HashMap<NodeId, (f32, f32)>,
+    pub(crate) kept: Kept,
 }
 
 impl Engine {
@@ -184,7 +213,10 @@ impl Engine {
         Self {
             environment,
             sheets: vec![],
+            shadow_sheets: HashMap::new(),
             styles: Styles::default(),
+            containers: HashMap::new(),
+            kept: Kept::default(),
         }
     }
 
@@ -193,66 +225,39 @@ impl Engine {
     }
     pub fn set_environment(&mut self, environment: Environment) {
         self.environment = environment;
+        self.kept.forget_rules();
     }
 
     /// Those of the page, in order. The one of the browser is already there.
     pub fn set_sheets(&mut self, sheets: Vec<Arc<Stylesheet>>) {
-        self.sheets = sheets;
+        let same = sheets.len() == self.sheets.len() && sheets.iter().zip(&self.sheets).all(|(a, b)| Arc::ptr_eq(a, b));
+        if !same {
+            self.sheets = sheets;
+            self.kept.forget_rules();
+        }
     }
 
-    /// Brings the styles up to date with the document, the sheets and the state. It finds out by itself what has
-    /// changed since the last time, and computes only what that can affect.
-    pub fn update(&mut self, document: &Document, _state: &State) -> Changes {
-        // Provisional: enough to try the layout.
-        let mut changes = Changes::default();
-        self.styles.elements.clear();
-        for id in document.subtree(document.root()) {
-            let Some(e) = document.element(id) else {
-                continue;
-            };
-            let parent = document
-                .parent(id)
-                .and_then(|p| self.styles.get(p).cloned());
-            let style = Arc::new(provisional(&e.name, parent.as_deref()));
-            if self.styles.elements.len() <= id.index() {
-                self.styles.elements.resize(id.index() + 1, None);
-            }
-            self.styles.elements[id.index()] = Some(style);
-            changes.elements.push((id, Damage::Boxes));
+    /// Those that are inside the shadow tree of `host`: they only see what is in it.
+    pub fn set_shadow_sheets(&mut self, host: NodeId, sheets: Vec<Arc<Stylesheet>>) {
+        if sheets.is_empty() {
+            self.shadow_sheets.remove(&host);
+        } else {
+            self.shadow_sheets.insert(host, sheets);
         }
-        changes.computed = changes.elements.len();
-        changes
+        self.kept.forget_rules();
+    }
+
+    /// The size of the content of each element with `container-type`, once layout knows it. `true` if some style can
+    /// change because of that, and `update` has to be called again.
+    pub fn set_container_sizes(&mut self, sizes: HashMap<NodeId, (f32, f32)>) -> bool {
+        if sizes == self.containers {
+            return false;
+        }
+        self.containers = sizes;
+        self.kept.containers_changed()
     }
 
     pub fn styles(&self) -> &Styles {
         &self.styles
     }
-}
-
-fn provisional(tag: &str, parent: Option<&ComputedStyle>) -> ComputedStyle {
-    use crate::style::{Display, LengthOrAuto};
-    use crate::values::Length;
-    let display = match tag {
-        "head" | "script" | "style" | "title" | "meta" | "link" | "template" => Display::None,
-        "span" | "a" | "b" | "i" | "em" | "strong" | "code" | "img" | "br" | "small" | "label" => {
-            Display::Inline
-        }
-        _ => Display::Block,
-    };
-    let mut s = parent
-        .unwrap_or(ComputedStyle::initial())
-        .anonymous(display);
-    if matches!(tag, "b" | "strong" | "h1" | "h2" | "h3") {
-        Arc::make_mut(&mut s.font).weight = 700.0;
-    }
-    if matches!(tag, "h1" | "p" | "body") {
-        if tag == "h1" {
-            Arc::make_mut(&mut s.font).size *= 2.0;
-        }
-        let space = if tag == "body" { 8.0 } else { s.font.size };
-        let l = Arc::make_mut(&mut s.layout);
-        l.margin.top = LengthOrAuto::Length(Length::px(space));
-        l.margin.bottom = l.margin.top.clone();
-    }
-    s
 }

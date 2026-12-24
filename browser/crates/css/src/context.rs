@@ -5,7 +5,7 @@ use crate::style::Font;
 use std::cell::Cell;
 
 /// Of the root element, for `rem` and the like.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Root {
     pub size: f32,
     pub line_height: f32,
@@ -35,7 +35,25 @@ pub(crate) struct Context<'a> {
     pub used_container: Cell<bool>,
 }
 
-impl Context<'_> {
+impl<'a> Context<'a> {
+    /// For what does not hang from any element, as the queries.
+    pub fn without_element(environment: &'a Environment, font: &'a Font) -> Self {
+        Self {
+            environment,
+            font,
+            parent_font: font,
+            root: None,
+            line_height: font.size * 1.2,
+            vertical: false,
+            rtl: false,
+            dark: environment.dark,
+            color: crate::color::Absolute::BLACK,
+            container: (None, None),
+            used_viewport: Cell::new(false),
+            used_container: Cell::new(false),
+        }
+    }
+
     pub fn measures(&self) -> Measures {
         self.environment.metrics.measure(self.font)
     }

@@ -3,7 +3,7 @@ use crate::css::Writer;
 use crate::parser::{Options, Parser};
 use crate::properties::{Id, LOGICAL, Logical, Value};
 use crate::shorthands::{Join, SHORTHANDS, Shorthand, canonical};
-use crate::style::ComputedStyle;
+use crate::style::{AnimationComposition, ComputedStyle, Easing};
 use crate::tokens::{Token, preprocess, tokenize, write_ident};
 use std::cell::Cell;
 use std::sync::Arc;
@@ -318,16 +318,21 @@ fn scan_custom(p: Parser) -> Option<bool> {
     Some(found)
 }
 
-/// The end of the declaration that starts here, without its `;`, and whether it says `!important`.
-fn value_of<'i>(p: &mut Parser<'i>) -> (Parser<'i>, bool) {
+/// The end of the declaration that starts here, without its `;`, and whether it says `!important`. `None` if there is
+/// a `{` and there cannot be one: then it is a rule, as `a:hover {`.
+fn value_of<'i>(p: &mut Parser<'i>, braces: bool) -> Option<(Parser<'i>, bool)> {
     p.skip_spaces();
     let start = p.at;
-    while p.peek_raw().is_some_and(|t| *t != Token::Semicolon) {
-        p.skip();
+    while let Some(t) = p.peek_raw() {
+        match t {
+            Token::Semicolon => break,
+            Token::Brace if !braces => return None,
+            _ => p.skip(),
+        };
     }
     let mut value = Parser { at: start, end: p.at, ..*p };
     p.raw();
-    let mut trim = |value: &mut Parser| {
+    let trim = |value: &mut Parser| {
         while value.end > value.at && value.tokens[value.end - 1].token == Token::Space {
             value.end -= 1;
         }
@@ -347,7 +352,7 @@ fn value_of<'i>(p: &mut Parser<'i>) -> (Parser<'i>, bool) {
             value = back;
         }
     }
-    (value, important)
+    Some((value, important))
 }
 
 /// One declaration, with its `;`. `None`, and `p` stays where it was, if it does not even look like one; `Some(false)`
@@ -356,7 +361,7 @@ pub(crate) fn declaration(p: &mut Parser, out: &mut Vec<Declaration>) -> Option<
     let (name, value, important) = p.attempt(|p| {
         let name = p.any_ident()?;
         (*p.next()? == Token::Colon).then_some(())?;
-        let (value, important) = value_of(p);
+        let (value, important) = value_of(p, name.starts_with("--"))?;
         Some((name, value, important))
     })?;
     Some(declare(name, value, important, out))
@@ -369,6 +374,21 @@ pub struct Declarations {
 }
 
 impl Declarations {
+    /// What a frame of an animation says about how to go to the next one, which is not animated.
+    pub(crate) fn take_frame_options(&mut self) -> (Option<Easing>, Option<AnimationComposition>) {
+        let (mut easing, mut composition) = (None, None);
+        self.items.retain(|d| {
+            match (&d.property, &d.value) {
+                (_, Declared::Value(Value::AnimationTimingFunction(e))) => easing = e.first().cloned(),
+                (_, Declared::Value(Value::AnimationComposition(c))) => composition = c.first().copied(),
+                (Property::Longhand(id), _) if id.group() == "motion" => {}
+                _ => return true,
+            }
+            false
+        });
+        (easing, composition)
+    }
+
     /// From the text of a `style` attribute.
     pub fn parse(text: &str) -> Self {
         Self::parse_with(text, false)

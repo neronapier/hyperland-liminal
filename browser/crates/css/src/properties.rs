@@ -421,6 +421,39 @@ properties! {
 
 type Unit01 = crate::kinds::Unit;
 
+macro_rules! families {
+    ($($($id:ident)+;)+) => {
+        impl Value {
+            /// The same value for another side: logical properties are read as if they were the first of theirs.
+            pub fn renamed(&self, to: Id) -> Option<Self> {
+                match self {
+                    $($(Self::$id(v))|+ => match to {
+                        $(Id::$id => Some(Self::$id(v.clone())),)+
+                        _ => None,
+                    },)+
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+families! {
+    MarginTop MarginRight MarginBottom MarginLeft;
+    PaddingTop PaddingRight PaddingBottom PaddingLeft;
+    Top Right Bottom Left;
+    BorderTopWidth BorderRightWidth BorderBottomWidth BorderLeftWidth;
+    BorderTopStyle BorderRightStyle BorderBottomStyle BorderLeftStyle;
+    BorderTopColor BorderRightColor BorderBottomColor BorderLeftColor;
+    ScrollMarginTop ScrollMarginRight ScrollMarginBottom ScrollMarginLeft;
+    ScrollPaddingTop ScrollPaddingRight ScrollPaddingBottom ScrollPaddingLeft;
+    Width Height;
+    MinWidth MinHeight;
+    MaxWidth MaxHeight;
+    OverflowX OverflowY;
+    OverscrollBehaviorX OverscrollBehaviorY;
+    BorderTopLeftRadius BorderTopRightRadius BorderBottomRightRadius BorderBottomLeftRadius;
+}
+
 impl Id {
     pub fn is_inherited(self) -> bool {
         matches!(self.group(), "font" | "text" | "svg")
