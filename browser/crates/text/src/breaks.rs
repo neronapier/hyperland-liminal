@@ -133,7 +133,7 @@ fn counts_as(c: char, before: Option<char>, how: Breaking) -> char {
         _ if class == Inseparable => was == Some(Inseparable),
         '・' | '：' | '；' | '･' | '‼' | '⁇' | '⁈' | '⁉' | '！' | '？' => how.cjk,
         '％' | '￠' | '°' | '‰' | '′' | '″' | '℃' => how.cjk,
-        '￥' | '＄' | '￡' | '№' => how.cjk,
+        '￥' | '＄' | '￡' | '№' | '€' | '±' => how.cjk,
         _ => false,
     };
     if ideograph {

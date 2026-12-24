@@ -683,6 +683,24 @@ fn vertical(v: &VerticalAlign) -> VerticalAlign {
     }
 }
 
+/// If something in a cell has a height that is a part of that of the cell.
+fn asks_height(e: &Flow, cell: BoxId) -> bool {
+    let mut left = vec![cell];
+    while let Some(b) = left.pop() {
+        for c in &e.get(b).children {
+            let k = e.get(*c);
+            if matches!(&k.style.layout.height, style::Size::Length(l) if l.has_percent()) {
+                return true;
+            }
+            // These are not there for whoever asks.
+            if k.node.is_none() || k.kind == Kind::Inline {
+                left.push(*c);
+            }
+        }
+    }
+    false
+}
+
 /// The row group being filled: which one, its rows and what waits to be placed.
 type OpenGroup = (usize, Vec<(FragId, Point)>, Vec<crate::flow::Pending>);
 
@@ -828,6 +846,8 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
         .height(id, space, f, Some(natural))
         .unwrap_or(natural)
         .max(natural);
+    // What the percentages of what is in a cell refer to, unless the cell says it.
+    let known = e.height(id, space, f, None).is_some();
     let mut extra = height - natural;
     if extra > 0.0 && rows > 0 {
         let room = height - down(&i) - row_gaps;
@@ -917,9 +937,8 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
                 crate::flex::content_shift(cs.flex.align_content, h - o.size.height, true)
             };
             // What is as high as its cell only knows it now.
-            let whole = e.get(k.id).children.iter().any(
-                |b| matches!(&e.style(*b).layout.height, style::Size::Length(l) if l.has_percent()),
-            );
+            let known = known || cs.layout.height != style::Size::Auto;
+            let whole = known && asks_height(e, k.id);
             let (frag, more) = if whole {
                 let mut sp = Space::new(w, None).with_width(w);
                 sp.height = Some(h);

@@ -490,7 +490,18 @@ impl<'a> TreeBuilder<'a> {
                 self.spaces = false;
                 return;
             }
+            // In a real table, the text that follows a loose cell goes in the same row.
+            let same_row = kind == Kind::Row && !internal && {
+                let real = self.open[..i]
+                    .iter()
+                    .rev()
+                    .find(|o| o.kind == OpenKind::Container && !o.anonymous);
+                real.is_some_and(|o| {
+                    matches!(self.tree.get(o.target).kind, Kind::Table | Kind::RowGroup)
+                })
+            };
             if anonymous
+                && !same_row
                 && !opened
                 && i + 1 == self.open.len()
                 && !(kind == Kind::Table && child == Some(Kind::Cell))
