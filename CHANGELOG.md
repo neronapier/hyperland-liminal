@@ -139,7 +139,6 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 
 - Con poca memoria caben más programas abiertos: la que no se usa se guarda comprimida.
 - La interfaz ya no ocupa más memoria cada hora de uso: devuelve la que se libera al cerrar los paneles.
-- Un programa recién instalado muestra su icono enseguida, sin reiniciar la sesión.
 - El escritorio lanza muchos menos programas auxiliares y gasta menos procesador al cambiar de ventana y de espacio.
 - El registro del sistema no pasa de 500 MB.
 
