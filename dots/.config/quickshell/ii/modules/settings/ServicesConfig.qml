@@ -134,7 +134,7 @@ SettingPage {
 
     SettingGroup {
         section: "saving"
-        title: Translation.tr("Save paths")
+        title: Translation.tr("Recordings and screenshots")
         SettingRow {
             icon: "video_library"
             title: Translation.tr("Screen recordings")
@@ -144,6 +144,13 @@ SettingPage {
                 Accessible.name: Translation.tr("Change the folder of the recordings")
                 onClicked: folder.pick(Config.options.screenRecord.savePath, path => Config.options.screenRecord.savePath = path)
             }
+        }
+        SettingSwitch {
+            icon: "mic"
+            title: Translation.tr("Record the microphone with the screen")
+            subtitle: Translation.tr("In every recording of the screen, with or without the sound of the computer")
+            checked: Config.options.screenRecord.microphone
+            onChanged: on => Config.options.screenRecord.microphone = on
         }
         SettingRow {
             readonly property string path: Config.options.screenSnip.savePath
