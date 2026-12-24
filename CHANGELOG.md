@@ -187,6 +187,8 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - En Liminal Browser funcionan los botones «Entrar con…» que abren otra web y vuelven solos.
 - Liminal Browser cifra, firma y guarda datos para las webs que lo piden (Web Crypto e IndexedDB), con un límite de espacio por web.
 - Liminal Browser gasta menos memoria en las webs con muchos programas y ya no se para un instante mientras la limpia.
+- En Liminal Browser, los anuncios y demás marcos de otras webs van en su propio proceso: si uno falla, la página sigue, y si es malicioso no llega a ella.
+- Liminal Browser rechaza los certificados anulados y abre cifrados, desde la primera visita, los sitios que solo se deben visitar así. No pregunta a nadie: las listas van en el paquete `liminal-browser-datos`.
 - Los otros doce idiomas están completos: interfaz, instalador, pantalla de entrada, nombres de los programas y errores habituales. Son traducciones automáticas sin revisar por hablantes nativos, y Configuración lo dice. En hebreo, las ventanas se leen de derecha a izquierda.
 - Arranque seguro (Secure Boot) en el sistema instalado, en Configuración › Firmware: se crean claves propias del equipo, se guardan en la placa junto a las de Microsoft y cada actualización se firma sola. Funciona con Limine, systemd-boot y GRUB.
 - Si parte del arranque queda sin firmar, se avisa antes de reiniciar, y se arregla con «Firmar otra vez».

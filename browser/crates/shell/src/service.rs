@@ -271,7 +271,9 @@ impl Service {
 pub struct Desk {
     service: Arc<Service>,
     reply: Arc<dyn Fn(ToPage) + Send + Sync>,
-    document: Option<(u64, Client)>,
+    document: Option<(u64, Inner)>,
+    /// Who opens in another process the frames of other sites. Without it, they stay in this one.
+    pub(crate) elsewhere: Option<Arc<dyn Fn(Landed) + Send + Sync>>,
     /// Those of its `<iframe>`, by the number of the request that brought them.
     frames: Arc<Mutex<HashMap<u64, Inner>>>,
     /// The documents that use databases.
@@ -284,15 +286,28 @@ pub struct Desk {
     workers: Workers,
 }
 
+/// What a frame will show, when the page that has it does not get it as an answer.
+pub struct Landed {
+    /// The document that has the frame.
+    pub(crate) document: u64,
+    /// The number of its request.
+    pub(crate) id: u64,
+    /// The one that was already in another process and goes to another place.
+    pub(crate) frame: Option<u64>,
+    /// It is for the process that has the frame, that already counts it among its own.
+    pub(crate) stays: bool,
+    pub(crate) result: Result<(Inner, Response), Error>,
+}
+
 /// The document of an `<iframe>`.
 #[derive(Clone)]
-struct Inner {
-    client: Client,
+pub(crate) struct Inner {
+    pub(crate) client: Client,
     /// It is of another site than the tab, or it is in a sandbox: the process that has it is not its own, so it gets
     /// nothing that is of the user, neither cookies nor what is stored.
-    stranger: bool,
+    pub(crate) stranger: bool,
     /// From the closest one to the tab.
-    parents: Vec<Url>,
+    pub(crate) parents: Vec<Url>,
 }
 
 /// In one page, at any depth.
@@ -310,6 +325,7 @@ impl Desk {
             service,
             reply,
             document: None,
+            elsewhere: None,
             frames: Arc::default(),
             seats: HashMap::new(),
             asked: Arc::default(),
@@ -324,7 +340,7 @@ impl Desk {
     }
 
     pub fn origin(&self) -> Option<&Origin> {
-        self.document.as_ref().map(|d| &d.1.origin)
+        self.document.as_ref().map(|d| &d.1.client.origin)
     }
 
     pub fn document(&self) -> Option<u64> {
@@ -332,7 +348,7 @@ impl Desk {
     }
 
     pub fn client(&self) -> Option<&Client> {
-        self.document.as_ref().map(|d| &d.1)
+        self.document.as_ref().map(|d| &d.1.client)
     }
 
     /// Gives the process a document. From now on, whatever it asks is asked by this one.
@@ -344,12 +360,30 @@ impl Desk {
         scroll: (f32, f32),
         scripts: bool,
     ) {
+        let client = self.service.fetcher.client_of(&response.head, None);
+        let who = Inner {
+            client,
+            stranger: false,
+            parents: vec![],
+        };
+        self.open_as(id, who, response, state, scroll, scripts);
+    }
+
+    /// The same, already knowing who it is.
+    pub(crate) fn open_as(
+        &mut self,
+        id: u64,
+        who: Inner,
+        response: Response,
+        state: Option<String>,
+        scroll: (f32, f32),
+        scripts: bool,
+    ) {
         self.cancel_all();
         self.frames = Arc::default();
         self.seats.clear();
-        let client = self.service.fetcher.client_of(&response.head, None);
-        let runs = client.policies.sandbox_allows("allow-scripts");
-        self.document = Some((id, client));
+        let runs = who.client.policies.sandbox_allows("allow-scripts");
+        self.document = Some((id, who));
         (self.reply)(ToPage::Open {
             document: id,
             head: response.head,
@@ -380,7 +414,11 @@ impl Desk {
                 let answer = move |result| reply(ToPage::Reply { id, result });
                 match self.who(document) {
                     Some(d) if fetch.destination == Destination::Frame => {
-                        self.fetch_frame(id, document, fetch, d, answer)
+                        let by = fetch.by.filter(|n| *n != document);
+                        match by.map(|n| self.who(n)) {
+                            Some(None) => answer(Err(Error::Cancelled)),
+                            by => self.fetch_frame(id, document, fetch, d, by.flatten(), None),
+                        }
                     }
                     Some(d) => self.fetch(Some(id), request(fetch, &d), answer),
                     None => answer(Err(Error::Cancelled)),
@@ -564,20 +602,16 @@ impl Desk {
     }
 
     /// The document that says it is `id`, if this process has it.
-    fn who(&self, id: u64) -> Option<Inner> {
+    pub(crate) fn who(&self, id: u64) -> Option<Inner> {
         match &self.document {
-            Some((n, c)) if *n == id => Some(Inner {
-                client: c.clone(),
-                stranger: false,
-                parents: vec![],
-            }),
+            Some((n, d)) if *n == id => Some(d.clone()),
             _ => lock(&self.frames).get(&id).cloned(),
         }
     }
 
     fn change(&mut self, id: u64, f: impl FnOnce(&mut Client)) {
         match &mut self.document {
-            Some((n, c)) if *n == id => f(c),
+            Some((n, d)) if *n == id => f(&mut d.client),
             _ => {
                 if let Some(d) = lock(&self.frames).get_mut(&id) {
                     f(&mut d.client);
@@ -593,16 +627,31 @@ impl Desk {
         document: u64,
         f: Fetch,
         of: Inner,
-        answer: impl FnOnce(Result<(Head, Blob), Error>) + Send + 'static,
+        by: Option<Inner>,
+        frame: Option<u64>,
     ) {
+        let (reply, elsewhere) = (self.reply.clone(), self.elsewhere.clone());
+        let taken = Arc::new(AtomicBool::new(false));
+        let (took, hook) = (taken.clone(), elsewhere.clone());
+        let answer = move |result: Result<(Head, Blob), Error>| match (frame, hook) {
+            _ if taken.load(Ordering::Relaxed) => {}
+            (Some(_), Some(tell)) => {
+                let l = Landed {
+                    document,
+                    id,
+                    frame,
+                    result: Err(result.err().unwrap_or(Error::Cancelled)),
+                    stays: false,
+                };
+                // This can be the thread of the window, that is who has to hear it.
+                let _ = std::thread::Builder::new().spawn(move || tell(l));
+            }
+            _ => reply(ToPage::Reply { id, result }),
+        };
+        let own = self.client().map(|c| c.url.clone());
         let parent = of.client.clone();
         let apart = of.stranger;
         let credentials = f.credentials;
-        let by = match f.by.filter(|n| *n != document).map(|n| self.who(n)) {
-            Some(None) => return answer(Err(Error::Cancelled)),
-            Some(Some(by)) => Some(by),
-            None => None,
-        };
         let mut r = request(f, by.as_ref().unwrap_or(&of));
         r.mode = Mode::Navigate;
         if let Some(c) = by.map(|b| b.client) {
@@ -662,22 +711,44 @@ impl Desk {
                 if !allows_framing(&out.head, &client, &parents) {
                     return Err(Error::Blocked(Blocked::Framing));
                 }
-                let mut all = lock(&frames);
-                if all.len() >= MAX_FRAMES {
-                    return Err(Error::Cancelled);
+                let who = Inner {
+                    client,
+                    stranger,
+                    parents,
+                };
+                let url = &out.head.url;
+                let away = elsewhere.is_some()
+                    && matches!(url.scheme(), "http" | "https")
+                    && own.is_some_and(|o| !lb_net::site::is_same_site(url, &o));
+                if !away {
+                    let mut all = lock(&frames);
+                    if all.len() >= MAX_FRAMES {
+                        return Err(Error::Cancelled);
+                    }
+                    all.insert(id, who.clone());
                 }
-                all.insert(
+                let Some(tell) = elsewhere.filter(|_| away || frame.is_some()) else {
+                    return Ok(out);
+                };
+                took.store(true, Ordering::Relaxed);
+                tell(Landed {
+                    document,
                     id,
-                    Inner {
-                        client,
-                        stranger,
-                        parents,
-                    },
-                );
-                Ok(out)
+                    frame,
+                    result: Ok((who, out)),
+                    stays: !away,
+                });
+                Err(Error::Cancelled)
             },
             answer,
         );
+    }
+
+    /// Takes to another place a frame of `document` that is in another process, in the name of `by`.
+    pub(crate) fn lead(&self, id: u64, document: u64, frame: u64, by: Inner, f: Fetch) {
+        if let Some(of) = self.who(document) {
+            self.fetch_frame(id, document, f, of, Some(by), Some(frame));
+        }
     }
 
     fn fetch(

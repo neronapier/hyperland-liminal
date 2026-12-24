@@ -257,7 +257,7 @@ pub enum Sampling {
 }
 
 /// RGBA of 8 bits, without the alpha multiplied in, by rows and without gaps.
-#[derive(PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct Image {
     pub width: u32,
     pub height: u32,

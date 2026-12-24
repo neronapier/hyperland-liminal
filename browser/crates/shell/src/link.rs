@@ -15,6 +15,14 @@ pub fn write_encoded(out: &mut impl Write, body: &[u8]) -> io::Result<()> {
     out.write_all(body)
 }
 
+/// A message for one of the pages of a process, or from it. The first one, that of the tab, is zero.
+pub fn packed(slot: u32, message: &impl Wire) -> Vec<u8> {
+    let mut out = vec![];
+    slot.put(&mut out);
+    message.put(&mut out);
+    out
+}
+
 /// Puts together the messages of what arrives in pieces.
 #[derive(Default)]
 pub struct Incoming {
