@@ -53,7 +53,7 @@ AbstractWidget {
     property string wallpaperPath: wallpaperIsVideo ? Config.options.background.thumbnailPath : Config.options.background.wallpaperPath
     
     onWallpaperPathChanged: refreshPlacementIfNeeded()
-    onPlacementStrategyChanged: refreshPlacementIfNeeded()
+    onPlacementStrategyChanged: Qt.callLater(refreshPlacementIfNeeded) // Once the command also has the new one
     Connections {
         target: Config
         function onReadyChanged() { refreshPlacementIfNeeded() }
