@@ -14,10 +14,10 @@ use std::{
 };
 
 fn open(name: &str) -> (Session, Vec<String>) {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/paginas/api");
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
     let at = servir::serve(folder.canonicalize().unwrap(), 0);
     let service = Service::new(lb_net::Config::default()).unwrap();
-    let url = format!("http://{at}/{name}").parse().unwrap();
+    let url = format!("http://{at}/paginas/{name}").parse().unwrap();
     let o = Options { whole: false, ..Options::default() };
     let (s, done) = capture(service, Fonts::system(), url, &o).unwrap();
     assert!(done, "{name} no terminó de cargar");
@@ -42,25 +42,28 @@ fn run(name: &str) {
         s.settle(Duration::from_secs(1));
     }
     let last = all.iter().find(|t| t.starts_with("FIN "));
-    assert!(last.is_some_and(|t| t.ends_with(" 0 mal")), "{name}:\n{}", all.join("\n"));
+    println!("{name}: {last:?}");
+    // One without tests has broken before getting to them.
+    let good = last.is_some_and(|t| t.ends_with(" 0 mal") && !t.starts_with("FIN 0 "));
+    assert!(good, "{name}:\n{}", all.join("\n"));
 }
 
 #[test]
 fn tree() {
-    run("arbol.html");
+    run("api/arbol.html");
 }
 #[test]
 fn events() {
-    run("eventos.html");
+    run("api/eventos.html");
 }
 #[test]
 fn network() {
-    run("red.html");
+    run("api/red.html");
 }
 #[test]
 fn what_a_script_has_is_not_collected() {
-    run("recoger.html");
-    let (mut s, mut all) = open("recoger.html");
+    run("api/recoger.html");
+    let (mut s, mut all) = open("api/recoger.html");
     let w = s.page.world().unwrap().clone();
     while !all.iter().any(|t| t.starts_with("FIN ")) {
         s.settle(Duration::from_millis(50));
@@ -75,7 +78,7 @@ fn what_a_script_has_is_not_collected() {
 /// Going over the memory is a problem of that page: its scripts stop, and what it had drawn can still be read.
 #[test]
 fn a_greedy_page_only_harms_itself() {
-    let (s, mut all) = open("glotona.html");
+    let (s, mut all) = open("api/glotona.html");
     said(&s, &mut all);
     let left = s.page.world().unwrap().state.borrow().doc.text(s.page.world().unwrap().state.borrow().body().unwrap());
     assert!(all.iter().any(|t| t.contains("más memoria")), "{all:?} {left}");
@@ -88,7 +91,7 @@ fn a_greedy_page_only_harms_itself() {
 
 #[test]
 fn closing_a_page_frees_it_all() {
-    for name in ["arbol.html", "eventos.html", "red.html", "recoger.html"] {
+    for name in ["api/arbol.html", "api/eventos.html", "api/red.html", "api/recoger.html"] {
         let (mut s, mut all) = open(name);
         s.settle(Duration::from_millis(300));
         said(&s, &mut all);
@@ -96,4 +99,13 @@ fn closing_a_page_frees_it_all() {
         drop(s);
         assert_eq!(w.strong_count(), 0, "{name} sigue en la memoria");
     }
+}
+
+/// React, Vue, jQuery and lodash, that are not in the repository: `tests/README.md` says where they come from.
+#[test]
+#[ignore = "necesita tests/externas/bibliotecas"]
+fn known_libraries() {
+    run("bibliotecas/jquery.html");
+    run("bibliotecas/vue.html");
+    run("bibliotecas/react.html");
 }

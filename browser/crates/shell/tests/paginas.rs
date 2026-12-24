@@ -140,3 +140,39 @@ fn photos() {
         }
     }
 }
+
+/// With pages from outside, that are not in the repository: `LB_PAGINAS=carpeta cargo test … capture_those_of -- --ignored`.
+/// The photos stay in `LB_FOTOS`.
+#[test]
+#[ignore = "necesita páginas guardadas"]
+fn capture_those_of_a_folder() {
+    let folder = std::path::PathBuf::from(std::env::var("LB_PAGINAS").unwrap());
+    let out = std::path::PathBuf::from(std::env::var("LB_FOTOS").unwrap());
+    let at = serve(folder.clone(), 0);
+    let mut names: Vec<String> = vec![];
+    for f in std::fs::read_dir(&folder).unwrap() {
+        let path = f.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if path.join("index.html").exists() {
+            names.push(format!("{name}/index.html"));
+        } else if name.ends_with(".html") {
+            names.push(name);
+        }
+    }
+    names.sort();
+    for n in names {
+        let start = std::time::Instant::now();
+        let o = Options { width: 1280, whole: false, height: 2000, time: std::time::Duration::from_secs(20), ..Options::default() };
+        let url = format!("http://{at}/{n}").parse().unwrap();
+        let (s, done) = capture(service(), Fonts::system(), url, &o).unwrap();
+        let js = s.page.world().and_then(|w| w.js.borrow().as_ref().map(|j| j.0.memory_usage().bytes >> 20));
+        println!("{n}: {} ms, terminó: {done}, {js:?} MB de programas", start.elapsed().as_millis());
+        for m in s.told() {
+            if let ToShell::Console { text, .. } = m {
+                println!("  {}", text.chars().take(400).collect::<String>());
+            }
+        }
+        let to = out.join(format!("{}.png", n.trim_end_matches("/index.html").trim_end_matches(".html")));
+        s.page.with_pixels(|p| lb_shell::capture::save(p, &to)).unwrap().unwrap();
+    }
+}
