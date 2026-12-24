@@ -45,7 +45,7 @@ Solo lo que sale de `packages/`: un paquete de Arch copiado aquí se quedaría v
 
 | Qué pasa | Programas | `sudo pacman -Syu` |
 |---|---|---|
-| El servidor no responde | Actualiza Arch y avisa | Actualiza Arch: usa la última lista que bajó |
+| El servidor no responde | Actualiza Arch y avisa | Actualiza Arch con la última lista nuestra que bajó; si nunca bajó una, se para |
 | No responde y hay algo nuestro a medio bajar, o falta un paquete de la lista | Actualiza Arch y avisa | Se para hasta que vuelva |
 | Lista o paquete con una firma que no vale | No instala nada nuestro, actualiza Arch y avisa | Se para sin instalar nada |
 
