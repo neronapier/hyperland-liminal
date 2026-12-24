@@ -22,12 +22,15 @@ pub struct Config {
     pub memory_limit: usize,
     /// Bytes of native stack that scripts may use, counted from `Engine::enter`. The thread needs some more.
     pub stack_limit: usize,
+    /// The language of the user, as `es-PE`: what `Intl` uses when a page asks for none that it knows.
+    pub locale: String,
 }
 impl Default for Config {
     fn default() -> Self {
         Config {
             memory_limit: 2 << 30,
             stack_limit: 1 << 20,
+            locale: "en-US".into(),
         }
     }
 }
@@ -99,11 +102,14 @@ impl Engine {
                 stack_limit: config.stack_limit,
                 stack_base: stack_here(),
                 thrown: None,
+                regexps: Default::default(),
                 syntax_at: None,
+                joining: vec![],
                 sources: 0,
                 gc_epoch: 0,
                 async_order: 0,
                 time_zone: None,
+                locale: config.locale,
             },
         }
     }
@@ -381,6 +387,21 @@ impl Cx {
     pub fn realm(&self) -> RealmId {
         self.realm
     }
+    /// Another realm, for instance for a frame that a script creates.
+    pub fn create_realm(&mut self) -> RealmId {
+        self.new_realm()
+    }
+    /// Does something as if it came from another realm.
+    pub fn in_realm<R>(&mut self, realm: RealmId, f: impl FnOnce(&mut Cx) -> R) -> R {
+        let before = std::mem::replace(&mut self.realm, realm);
+        let r = f(self);
+        self.realm = before;
+        r
+    }
+    /// The collector will run as soon as it can.
+    pub fn collect_soon(&mut self) {
+        self.heap.threshold = 0;
+    }
     pub fn global(&self) -> Object {
         self.r().global
     }
@@ -637,6 +658,7 @@ impl Cx {
             name: name.into(),
             text: source.as_bytes().to_vec(),
             first_line,
+            base: None,
         };
         let r = self.run_script(Rc::new(src));
         if let Ok(v) = r {
@@ -863,6 +885,22 @@ impl Cx {
                         break;
                     }
                     cur = self.proto_of(x);
+                }
+            }
+            if name.is_empty() {
+                // `throw new Mine()`: the name of the class says more than nothing.
+                let mut cur = Some(o);
+                while let Some(x) = cur {
+                    if let Some((l, _)) = self.find(x, PropKey::Str(atom::constructor)) {
+                        if let Some(f) = self.load(x, l).as_object().filter(|&f| self.is_callable(f.into())) {
+                            name = self.function_name(f);
+                        }
+                        break;
+                    }
+                    cur = self.proto_of(x);
+                }
+                if name == "Object" {
+                    name.clear();
                 }
             }
             if !self.is_error(o) && name.is_empty() && message.is_empty() {

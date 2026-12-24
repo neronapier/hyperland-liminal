@@ -127,10 +127,12 @@ pub struct Analyzer<'a> {
     time: u32,
     outer: &'a Outer,
     candidates: Vec<Candidate>,
+    /// What comes now is the block of a `catch` with a parameter.
+    catch_block: bool,
 }
 
 pub fn analyze(cx: &mut Cx, ast: Ast, outer: &Outer) -> P<Ast> {
-    let mut a = Analyzer { cx, ast, cur: 0, time: 1, outer, candidates: vec![] };
+    let mut a = Analyzer { cx, ast, cur: 0, time: 1, outer, candidates: vec![], catch_block: false };
     a.top()?;
     Ok(a.ast)
 }
@@ -207,7 +209,7 @@ impl Analyzer<'_> {
                 let hit = s.find(name).map(|i| s.vars[i as usize].kind);
                 match hit {
                     Some(k) if k.is_lexical() => return self.redeclared(name, pos),
-                    Some(VarKind::Function) if !var_scope => return self.redeclared(name, pos),
+                    Some(VarKind::Function) if !var_scope || s.kind == ScopeKind::Module => return self.redeclared(name, pos),
                     Some(VarKind::Param) if s.kind == ScopeKind::Catch => return self.redeclared(name, pos),
                     Some(_) if var_scope => return Ok(at),
                     _ => {}
@@ -222,7 +224,7 @@ impl Analyzer<'_> {
         }
         let func = self.s().func;
         let strict = self.ast.funcs[func as usize].strict;
-        let s = self.s();
+        let s = &mut self.ast.scopes[self.cur as usize];
         let block = !matches!(s.kind, ScopeKind::Global | ScopeKind::Module | ScopeKind::Eval | ScopeKind::Function | ScopeKind::Body);
         if kind == VarKind::Function && !block {
             let lexical = s.find(name).is_some_and(|i| s.vars[i as usize].kind.is_lexical());
@@ -254,7 +256,7 @@ impl Analyzer<'_> {
         // The names of a `catch` and the parameters are taken for the block of the body.
         if (kind.is_lexical() || kind == VarKind::Function)
             && let Some(p) = s.parent
-            && (s.kind == ScopeKind::Block && self.ast.scopes[p as usize].kind == ScopeKind::Catch
+            && (self.catch_block && self.ast.scopes[p as usize].kind == ScopeKind::Catch
                 || self.ast.scopes[self.cur as usize].kind == ScopeKind::Body)
             && let Some(i) = self.ast.scopes[p as usize].find(name)
             && matches!(self.ast.scopes[p as usize].vars[i as usize].kind, VarKind::Param | VarKind::Catch)
@@ -341,10 +343,13 @@ impl Analyzer<'_> {
                     let f = &self.ast.funcs[i as usize];
                     let name = f.name.unwrap_or(atom::p_default);
                     let plain = !f.is_async && !f.generator;
+                    let block = matches!(self.s().kind, ScopeKind::Block | ScopeKind::Switch);
+                    if !plain && block && self.s().find(name).is_some() {
+                        return self.redeclared(name, pos).map(|_: u32| ());
+                    }
                     self.declare(name, VarKind::Function, pos)?;
                     let func = self.s().func;
                     let sloppy = !self.ast.funcs[func as usize].strict;
-                    let block = matches!(self.s().kind, ScopeKind::Block | ScopeKind::Switch);
                     if plain && block {
                         let s = self.s();
                         if let Some(i) = s.find(name) {
@@ -489,7 +494,14 @@ impl Analyzer<'_> {
         self.settle_candidates();
         let func = &self.ast.funcs[f as usize];
         let (kind, name, is_expr, separate) = (func.kind, func.name, func.is_expr, func.scope != func.body_scope);
+        let takes = !matches!(kind, FuncKind::Arrow | FuncKind::Field | FuncKind::Top);
         if separate {
+            if takes && self.s().find(atom::arguments).is_some() {
+                let t = self.tick();
+                let up = self.s().parent.unwrap_or(0);
+                let u = Use { time: t, pos: 0, crossed: false, dynamic: false, assigned: false };
+                self.ast.scopes[up as usize].uses.entry(atom::arguments).or_insert(u);
+            }
             self.close()?;
             self.settle_candidates();
         }
@@ -501,6 +513,14 @@ impl Analyzer<'_> {
                 if kind != FuncKind::Field {
                     names.push(atom::arguments);
                 }
+            }
+            // `var arguments` is the same variable, with its value.
+            if takes
+                && let Some(i) = self.s().find(atom::arguments)
+                && let v = &mut self.s().vars[i as usize]
+                && v.kind == VarKind::Var
+            {
+                v.kind = VarKind::Pseudo;
             }
             for n in names {
                 if (eval || self.s().uses.contains_key(&n)) && self.s().find(n).is_none() {
@@ -634,13 +654,16 @@ impl Analyzer<'_> {
         })
     }
     fn block(&mut self, n: N, body: &[N]) -> P<()> {
+        let catch = std::mem::take(&mut self.catch_block);
         if !self.has_lexical(body) {
             return self.list(body);
         }
         let func = self.s().func;
         let s = self.open(ScopeKind::Block, func);
         self.ast.scope_of.insert(n, s);
+        self.catch_block = catch;
         self.hoist_items(body)?;
+        self.catch_block = false;
         self.list(body)?;
         self.close()
     }
@@ -651,6 +674,15 @@ impl Analyzer<'_> {
         if let Some(name) = c.name {
             self.declare(name, VarKind::Const, c.start)?;
         }
+        // What a class extends does not see its private names: they get a scope of their own.
+        let inner = c.constructor.filter(|_| c.split);
+        if let Some(k) = inner {
+            if let Some(p) = c.parent {
+                self.visit(p)?;
+            }
+            let s = self.open(ScopeKind::Class, func);
+            self.ast.scope_of.insert(k, s);
+        }
         for m in &c.members {
             if let Node::PrivateName(s) = self.ast.nodes[m.key as usize]
                 && m.kind != MemberKind::StaticBlock
@@ -659,7 +691,7 @@ impl Analyzer<'_> {
                 self.declare(s, VarKind::Private, c.start)?;
             }
         }
-        if let Some(p) = c.parent {
+        if let Some(p) = c.parent.filter(|_| inner.is_none()) {
             self.visit(p)?;
         }
         if let Some(k) = c.constructor {
@@ -677,12 +709,22 @@ impl Analyzer<'_> {
         }
         if let Some(name) = c.name {
             let t = self.tick();
-            self.enliven_name(name, t);
+            if inner.is_some() {
+                let up = self.s().parent.unwrap_or(0);
+                let at = std::mem::replace(&mut self.cur, up);
+                self.enliven_name(name, t);
+                self.cur = at;
+            } else {
+                self.enliven_name(name, t);
+            }
         }
         for m in c.members.iter().filter(|m| m.is_static) {
             if let Some(v) = m.value {
                 self.visit(v)?;
             }
+        }
+        if inner.is_some() {
+            self.close()?;
         }
         self.close()
     }
@@ -787,7 +829,11 @@ impl Analyzer<'_> {
                     self.visit(callee)?;
                 }
                 self.list(&args)?;
-                if let Node::Ident(atom::eval) = self.ast.nodes[callee as usize] {
+                let mut plain = callee;
+                while let Node::Paren(x) = self.ast.nodes[plain as usize] {
+                    plain = x;
+                }
+                if let Node::Ident(atom::eval) = self.ast.nodes[plain as usize] {
                     self.direct_eval();
                 }
             }
@@ -904,6 +950,7 @@ impl Analyzer<'_> {
                             self.enliven(p);
                             if let Node::Block(v) = self.ast.nodes[h as usize].clone() {
                                 // The block has a scope of its own, kept under the node of the parameter.
+                                self.catch_block = true;
                                 self.block(p, &v)?;
                             }
                             self.close()?;

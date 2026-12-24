@@ -117,7 +117,7 @@ impl Cx {
     }
     /// Parses a module. The host then loads what `module_requests` asks for and ties it with `link_module`.
     pub fn compile_module(&mut self, source: &str, name: &str) -> JsResult<ModuleId> {
-        let src = Rc::new(Source { name: name.into(), text: source.into(), first_line: 1 });
+        let src = Rc::new(Source { name: name.into(), text: source.into(), first_line: 1, base: None });
         let outer = Outer::default();
         let id = self.modules.len() as u32;
         let ast = Parser::new(self, src.clone(), Goal::Module, &outer).parse().and_then(|a| analyze(self, a, &outer));
@@ -298,7 +298,8 @@ impl Cx {
         let mut stack = vec![];
         match self.evaluate(m, &mut stack, &mut 0) {
             Ok(()) => {
-                if self.modules[m as usize].order.is_none() {
+                let md = &self.modules[m as usize];
+                if md.order.is_none() || md.status == Status::Evaluated {
                     self.resolve_promise(p, Value::UNDEFINED);
                 }
             }
@@ -567,7 +568,8 @@ impl Cx {
         match self.import_request(spec, opts) {
             Ok(request) => {
                 let promise = self.global_handle(p);
-                let referrer = code.func.ast.source.name.clone();
+                let source = &code.func.ast.source;
+                let referrer = source.base.as_ref().unwrap_or(&source.name).clone();
                 self.hooks.clone().import_dynamic(self, DynamicImport { referrer, request, promise });
             }
             Err(e @ Error::Fatal(_)) => return Err(e),

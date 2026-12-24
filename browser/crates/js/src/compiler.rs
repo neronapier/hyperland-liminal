@@ -145,6 +145,7 @@ pub fn compile(cx: &mut Cx, f: &Rc<FuncProto>) -> P<Rc<Code>> {
             regs: c.max as u16 + 1,
             vars,
             params: params as u16,
+            made: Default::default(),
             keeps_args,
             templates: c.templates,
             module: f.module,
@@ -326,12 +327,13 @@ impl Compiler<'_> {
         Found { place, kind: VarKind::Var, tdz: true, assigned: true }
     }
     fn info(&mut self, s: u32) -> u32 {
+        let params = self.func.scope == s && self.func.body_scope != s;
         let s = &self.ast.scopes[s as usize];
         let mut names = vec![(atom::empty, VarKind::Pseudo); s.slots as usize];
         for v in s.vars.iter().filter(|v| v.captured && !matches!(v.kind, VarKind::Import(_))) {
             names[v.slot as usize] = (v.name, v.kind);
         }
-        self.infos.push(Rc::new(ScopeInfo { names, function: s.var_object }));
+        self.infos.push(Rc::new(ScopeInfo { names, function: s.var_object, params }));
         self.infos.len() as u32 - 1
     }
     /// Enters a scope of a block. Returns what `leave` needs.
@@ -574,6 +576,7 @@ impl Compiler<'_> {
         if has(atom::p_this) && f.kind != FuncKind::Top {
             if f.kind == FuncKind::DerivedCtor {
                 self.emit(Op::Hole { to: this });
+                self.init_name(atom::p_this, this);
             } else {
                 if !f.strict {
                     self.emit(Op::ThisSloppy);
@@ -1020,7 +1023,7 @@ impl Compiler<'_> {
             }
             Ref::Prop(obj, s) => self.get_prop(to, obj, s),
             Ref::Elem(obj, key) => {
-                self.emit(Op::ToKey { to: key, a: key });
+                self.emit(Op::ToKeyOf { key, obj });
                 self.emit(Op::GetElem { to, obj, key });
             }
             Ref::Private(obj, s) => {
@@ -1258,6 +1261,7 @@ impl Compiler<'_> {
                 self.closure_to(*i, Some(name), to);
                 Ok(to)
             }
+            Node::Paren(x) if self.is_anonymous(*x) => self.named(*x, Some(name), dst),
             Node::Class(c) if c.name.is_none() => {
                 let to = dst.unwrap_or_else(|| self.temp());
                 let m = self.top;
@@ -1272,6 +1276,7 @@ impl Compiler<'_> {
         match self.node(n) {
             Node::Function(i) => self.ast.funcs[*i as usize].name.is_none(),
             Node::Class(c) => c.name.is_none(),
+            Node::Paren(x) => self.is_anonymous(*x),
             _ => false,
         }
     }
@@ -1580,10 +1585,15 @@ impl Compiler<'_> {
                 }
                 let count = self.args(&args)?;
                 self.at(callee);
-                let eval = matches!(self.node(callee), Node::Ident(atom::eval)) && !optional;
+                let mut plain = callee;
+                while let Node::Paren(x) = *self.node(plain) {
+                    plain = x;
+                }
+                let eval = matches!(self.node(plain), Node::Ident(atom::eval)) && !optional;
                 match count {
                     Some(n) if eval => self.emit(Op::Eval { f, n, to }),
                     Some(n) => self.emit(Op::Call { f, n, to }),
+                    None if eval => self.emit(Op::EvalArray { f, to }),
                     None => self.emit(Op::CallArray { f, to }),
                 }
                 if let Some(t) = this {
@@ -1650,7 +1660,11 @@ impl Compiler<'_> {
         match op {
             UnOp::Delete => return self.delete(x, to),
             UnOp::Typeof => {
-                if let Node::Ident(s) = *self.node(x) {
+                let mut y = x;
+                while let Node::Paren(z) = *self.node(y) {
+                    y = z;
+                }
+                if let Node::Ident(s) = *self.node(y) {
                     match self.find(s).place {
                         Place::Global => {
                             match self.ic(s) {
@@ -1992,6 +2006,16 @@ impl Compiler<'_> {
         let entered = self.enter(scope);
         let ctor = self.temp();
         let proto = self.temp();
+        let (mut scope, mut inner) = (scope, None);
+        if c.split {
+            if let Some(p) = c.parent {
+                self.expr(p, Some(ctor))?;
+            }
+            if let Some(&s) = c.constructor.and_then(|k| ast.scope_of.get(&k)) {
+                inner = Some(self.enter(s));
+                scope = s;
+            }
+        }
         for v in ast.scopes[scope as usize].vars.iter().filter(|v| v.kind == VarKind::Private) {
             let m = self.top;
             let r = self.temp();
@@ -2001,6 +2025,7 @@ impl Compiler<'_> {
             self.top = m;
         }
         match c.parent {
+            Some(_) if c.split => {}
             Some(p) => {
                 self.expr(p, Some(ctor))?;
             }
@@ -2134,6 +2159,9 @@ impl Compiler<'_> {
             }
             self.top = m;
         }
+        if let Some(e) = inner {
+            self.leave(e);
+        }
         self.leave(entered);
         self.mov(to, ctor);
         Ok(())
@@ -2222,6 +2250,16 @@ impl Compiler<'_> {
         self.emit(Op::ThrowError { type_: 3, k: 0 });
 
         self.bind(returns);
+        if is_async {
+            // A promise that fails while returning is thrown inside, not returned.
+            let start = self.ops.len() as u32;
+            self.emit(Op::Await { to: got, a: got });
+            let on = self.label();
+            self.go(on);
+            self.protect(start, start + 1, &[], got);
+            self.go(throws);
+            self.bind(on);
+        }
         let k = self.k16(atom::return_);
         self.emit(Op::IterMethod { to: f, it, k });
         let missing = self.label();
@@ -2921,7 +2959,8 @@ impl Compiler<'_> {
         if is_await {
             let done = self.temp();
             let got = self.temp();
-            self.emit(Op::Undef { to: got });
+            // Nothing: `next()` is called without arguments.
+            self.emit(Op::Hole { to: got });
             self.emit(Op::NextRaw { to: v, it, v: got });
             self.emit(Op::Await { to: v, a: v });
             self.emit(Op::CheckIterResult { a: v });

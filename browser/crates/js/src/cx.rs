@@ -34,11 +34,12 @@ intrinsics! {
     WeakMapProto, WeakSetProto, WeakRefProto, FinalizerProto, BufferProto, SharedBufferProto, DataViewProto,
     TypedProto, I8Proto, U8Proto, U8CProto, I16Proto, U16Proto, I32Proto, U32Proto, F16Proto, F32Proto, F64Proto,
     I64Proto, U64Proto, DisposerProto, AsyncDisposerProto, NumberFormatProto, DateTimeFormatProto, CollatorProto,
-    PluralRulesProto,
+    PluralRulesProto, ListFormatProto, RelativeTimeFormatProto, LocaleProto, SegmenterProto, SegmentsProto,
+    SegmentIteratorProto,
     Object, Function, Array, Promise, RegExp, Map, Set, Buffer, SharedBuffer, Typed, Symbol, Iterator,
     I8, U8, U8C, I16, U16, I32, U32, F16, F32, F64, I64, U64,
-    ThrowTypeError, ArrayValues, ArrayIteratorNext, MapIteratorNext, SetIteratorNext, GeneratorNext, PromiseThen,
-    PromiseResolve, Eval, ObjectToString, ArrayToString, RegExpExec, MapSet, SetAdd, StringIteratorNext,
+    HasInstance, ThrowTypeError, ArrayValues, ArrayIteratorNext, MapIteratorNext, SetIteratorNext, GeneratorNext, PromiseThen,
+    PromiseResolve, Eval, ObjectToString, ArrayToString, RegExpExec, MapSet, SetAdd, StringIteratorNext, RegExpSnapshot,
     MapEntries, SetValues, StringIterator,
 }
 
@@ -86,6 +87,8 @@ pub struct Args {
     pub(crate) few: [Value; 4],
     pub(crate) len: u32,
     pub(crate) many: Vec<Value>,
+    /// A method of typed arrays is using the one of arrays.
+    pub(crate) typed: bool,
 }
 impl Args {
     pub(crate) fn new(callee: Object, this: Value, args: &[Value], new_target: Value) -> Args {
@@ -103,6 +106,7 @@ impl Args {
             few,
             len: args.len() as u32,
             many,
+            typed: false,
         }
     }
     /// The argument at `i`, or undefined.
@@ -166,9 +170,14 @@ pub struct Cx {
     pub(crate) thrown: Option<(Value, Trace)>,
     /// The last syntax error, and where it is: file, line and column.
     pub(crate) syntax_at: Option<(Value, String, u32, u32)>,
+    /// The arrays whose text is being made, to notice those that contain themselves.
+    pub(crate) joining: Vec<Object>,
+    /// The last expressions compiled, by the hash of their text.
+    pub(crate) regexps: FxMap<u64, (Text, Text, Rc<crate::regexp::Program>)>,
     pub(crate) sources: u32,
     pub(crate) gc_epoch: u32,
     pub(crate) async_order: u64,
+    pub(crate) locale: String,
     pub(crate) time_zone: Option<Rc<crate::builtins::date::TimeZone>>,
 }
 
@@ -231,6 +240,18 @@ impl Cx {
     }
     pub fn string_from_units(&mut self, u: &[u16]) -> Str {
         self.heap.text_str(Text::from_units(u))
+    }
+    /// How long a string may be. The bytes of one in UTF-16 are half of the limit of memory at most.
+    #[inline]
+    pub(crate) fn max_string(&self) -> usize {
+        MAX_STRING.min(self.memory_limit / 4)
+    }
+    #[inline]
+    pub(crate) fn concat(&mut self, a: Str, b: Str) -> JsResult<Str> {
+        if self.heap.strs[a].len as usize + self.heap.strs[b].len as usize > self.max_string() {
+            return Err(self.range_error("Invalid string length"));
+        }
+        Ok(self.heap.concat(a, b))
     }
     pub(crate) fn text_value(&mut self, t: Text) -> Value {
         self.heap.text_str(t).into()
@@ -481,10 +502,19 @@ impl Cx {
     #[inline]
     pub fn poll(&mut self) -> JsResult<()> {
         self.polls = self.polls.wrapping_add(1);
-        if self.stop.load(Ordering::Relaxed)
-            || self.polls & 0x3FF == 0 && self.deadline.is_some_and(|d| Instant::now() >= d)
-        {
+        if self.polls & 0x3FF == 0 || self.stop.load(Ordering::Relaxed) {
+            return self.poll_slow();
+        }
+        Ok(())
+    }
+    #[cold]
+    fn poll_slow(&mut self) -> JsResult<()> {
+        if self.stop.load(Ordering::Relaxed) || self.deadline.is_some_and(|d| Instant::now() >= d) {
             return Err(Error::Fatal(Fatal::Interrupted));
+        }
+        // A native function that creates without end: the collector cannot run inside it.
+        if self.heap.bytes > self.memory_limit + (self.memory_limit >> 3) {
+            return Err(self.range_error("Out of memory"));
         }
         Ok(())
     }
@@ -508,7 +538,11 @@ impl Cx {
     fn collect_or_fail(&mut self) -> JsResult<()> {
         self.collect();
         if self.heap.bytes > self.memory_limit {
-            return Err(Error::Fatal(Fatal::OutOfMemory));
+            // The script may let go of something; if it insists, it is over.
+            if self.heap.bytes > self.memory_limit + (self.memory_limit >> 2) {
+                return Err(Error::Fatal(Fatal::OutOfMemory));
+            }
+            return Err(self.range_error("Out of memory"));
         }
         self.heap.threshold = self.heap.threshold.min(self.memory_limit);
         Ok(())
@@ -575,7 +609,7 @@ impl Cx {
                 t.realms.push(i as u32);
             }
         }
-        let mut weak = vec![];
+        let (mut weak, mut seen) = (vec![], 0);
         let mut codes = vec![];
         loop {
             self.heap.drain(&mut t, &mut weak);
@@ -601,17 +635,15 @@ impl Cx {
                 continue;
             }
             // Everything strong is marked. A live key of a weak map keeps its value.
-            for &o in &weak {
-                if let Kind::WeakMap(m) = self.kind(o) {
-                    m.iter()
-                        .filter(|(k, _)| self.heap.is_marked(**k))
-                        .for_each(|(_, v)| t.value(*v));
-                }
-            }
-            if !self.weak_pending(&weak) {
-                self.heap.drain(&mut t, &mut weak);
-                if t.codes.is_empty() && t.realms.is_empty() && !self.weak_pending(&weak) {
-                    break;
+            let Some(&o) = weak.get(seen) else { break };
+            seen += 1;
+            if let Kind::WeakMap(m) = self.kind(o) {
+                for (&k, &v) in m.iter().filter(|(_, v)| v.is_cell()) {
+                    if self.heap.is_marked(k) {
+                        t.value(v);
+                    } else {
+                        t.waiting.entry(k).or_default().push(v);
+                    }
                 }
             }
         }
@@ -645,14 +677,6 @@ impl Cx {
             }
         }
         self.tmp.shrink_to(1 << 12);
-    }
-    fn weak_pending(&self, weak: &[Object]) -> bool {
-        weak.iter().any(|&o| match self.kind(o) {
-            Kind::WeakMap(m) => m
-                .iter()
-                .any(|(k, v)| self.heap.is_marked(*k) && !self.heap.is_marked(*v)),
-            _ => false,
-        })
     }
     fn sweep_weak(&mut self, weak: &[Object]) {
         let mut moved: FxMap<Object, Vec<u32>> = FxMap::default();

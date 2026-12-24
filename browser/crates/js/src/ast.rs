@@ -13,6 +13,8 @@ pub struct Source {
     pub text: Vec<u8>,
     /// Where the text starts inside its file, for a script inside a page.
     pub first_line: u32,
+    /// For what `eval` compiles: the file of whoever asked, which is where its imports start from.
+    pub base: Option<String>,
 }
 impl Source {
     /// Line and column, from 1. The column counts UTF-16 units.
@@ -126,6 +128,8 @@ pub struct Class {
     pub parent: Option<N>,
     pub constructor: Option<N>,
     pub members: Vec<Member>,
+    /// What it extends is not a plain name: it is evaluated out of the scope of the private names.
+    pub split: bool,
     pub start: u32,
     pub end: u32,
 }

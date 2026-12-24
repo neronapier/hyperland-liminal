@@ -986,6 +986,11 @@ impl Cx {
                     let inner = p.inner;
                     return self.proxy_has(inner, key);
                 }
+                if let Kind::Namespace(m) = *self.kind(cur)
+                    && !matches!(key, PropKey::Sym(_))
+                {
+                    return Ok(self.namespace_find(m, key).is_some());
+                }
                 match self.exotic_own(cur, key)? {
                     Own::Has(_) => return Ok(true),
                     Own::No if matches!(self.kind(cur), Kind::Typed(_)) => return Ok(false),
@@ -1194,11 +1199,11 @@ impl Cx {
                     }
                     Kind::Typed(_) => {
                         if let Some(i) = self.typed_key(key) {
+                            if !self.typed_mutable(cur) {
+                                return Ok(false);
+                            }
                             if same {
                                 if let Some(i) = i {
-                                    if !self.typed_mutable(cur) {
-                                        return Ok(false);
-                                    }
                                     self.typed_set(cur, i, v)?;
                                 } else {
                                     self.typed_convert(cur, v)?;
@@ -1342,6 +1347,9 @@ impl Cx {
                     }
                 }
                 Kind::Arguments(Some(_)) => {}
+                &Kind::Namespace(m) if !matches!(key, PropKey::Sym(_)) => {
+                    return Ok(self.namespace_find(m, key).is_none());
+                }
                 _ => match self.exotic_own(o, key)? {
                     Own::Has(d) => {
                         return Ok(

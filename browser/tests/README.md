@@ -71,3 +71,33 @@ cargo test -p lb-layout --test reftests   # Las propias, en crates/layout/tests/
 Resultado del 23 de diciembre de 2026: **11056 de 15010 (73,7 %)**; CSS2, 5407 de 5929. `css-flexbox` 92,0 %, `CSS2` 91,2 %, `css-transforms` 86,9 %, `css-backgrounds` 84,5 %, `css-grid` 78,4 %, `css-position` 68,7 %, `css-tables` 68,1 %, `svg` 66,2 %, `css-ui` 65,8 %, `css-sizing` 63,3 %, `css-masking` 63,1 %, `css-images` 62,9 %, `css-text` 61,9 %, `css-text-decor` 61,4 %, `compositing` 59,6 %, `css-multicol` 58,6 %, `css-display` 58,5 %, `css-lists` 57,3 %, `css-pseudo` 53,5 %, `css-align` 47,0 %, `filter-effects` 45,2 %, `css-content` 43,1 %, `css-borders` 35,1 %, `css-overflow` 28,4 %, `css-inline` 16,9 %, `css-box` 5,1 %, `css-gaps` 4,7 %.
 
 Fuera, sin contar: 2999 con JavaScript, 1045 grid-lanes, 619 escritura vertical, 58 impresión, 32 flex-wrap: balance, 32 sin referencia o ilegible, 1 MathML. Lo que no se admite todavía cuenta como fallo, y en algunas carpetas es casi todo: `line-clamp` nuevo en `css-overflow`, `margin-trim` en `css-box`, `text-box-trim` e `initial-letter` en `css-inline`, líneas entre huecos en `css-gaps`.
+
+## test262 (motor de JavaScript)
+
+Revisión usada: `3bdf15a6e251c469fea90cc613486b84272785a7` (2026-12-20).
+
+```sh
+git init tests/externas/test262
+git -C tests/externas/test262 fetch --depth 1 https://github.com/tc39/test262 3bdf15a6e251c469fea90cc613486b84272785a7
+git -C tests/externas/test262 checkout FETCH_HEAD
+cargo run --release -p lb-js --example test262 -- --list tests/test262-fallos.txt
+```
+
+Sin carpetas corre todo salvo `intl402`, que se pide aparte. Cada prueba sin marca de modo se ejecuta dos
+veces, en modo normal y en estricto, y solo cuenta si pasan las dos. Lo que el motor no implementa cuenta como
+fallo. Tope de cada ejecución: 10 segundos y 512 MB.
+
+`test262-fallos.txt` es la lista de fallos conocidos: el corredor termina con error si falla algo que no está
+en ella. Se rehace con `--write tests/test262-fallos.txt`.
+
+## URL: web-platform-tests
+
+```sh
+mkdir -p tests/externas/url && cd tests/externas/url
+for f in urltestdata setters_tests toascii percent-encoding; do
+  curl -LO https://raw.githubusercontent.com/web-platform-tests/wpt/master/url/resources/$f.json
+done
+cd ../../.. && cargo test -p lb-net --test wpt_url -- --nocapture
+```
+
+Resultado del 23 de diciembre de 2026: 987 de 987 direcciones, 284 de 284 cambios de sus partes y 87 de 87 nombres con letras de otros alfabetos.

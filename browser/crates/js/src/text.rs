@@ -120,6 +120,88 @@ impl Text {
     }
 }
 
+/// A text that grows: in bytes until something does not fit in them.
+#[derive(Default)]
+pub(crate) struct Builder {
+    bytes: Vec<u8>,
+    units: Option<Vec<u16>>,
+}
+impl Builder {
+    pub fn with_capacity(n: usize, wide: bool) -> Builder {
+        if wide {
+            Builder { bytes: vec![], units: Some(Vec::with_capacity(n)) }
+        } else {
+            Builder { bytes: Vec::with_capacity(n), units: None }
+        }
+    }
+    pub fn ascii(&mut self, s: &[u8]) {
+        match &mut self.units {
+            Some(w) => w.extend(s.iter().map(|&c| c as u16)),
+            None => self.bytes.extend_from_slice(s),
+        }
+    }
+    #[inline]
+    pub fn unit(&mut self, c: u16) {
+        if c > 255 && self.units.is_none() {
+            self.widen();
+        }
+        match &mut self.units {
+            Some(w) => w.push(c),
+            None => self.bytes.push(c as u8),
+        }
+    }
+    fn widen(&mut self) {
+        self.units = Some(self.bytes.iter().map(|&c| c as u16).collect());
+        self.bytes = vec![];
+    }
+    pub fn code_point(&mut self, c: u32) {
+        if c >= 0x10000 {
+            self.unit(0xD7C0 + (c >> 10) as u16);
+            self.unit(0xDC00 | (c & 0x3FF) as u16);
+        } else {
+            self.unit(c as u16);
+        }
+    }
+    pub fn text(&mut self, t: &Text) {
+        self.part(t, 0, t.len());
+    }
+    /// From `a` to `b` of a text.
+    pub fn part(&mut self, t: &Text, a: usize, b: usize) {
+        let b = b.min(t.len());
+        let a = a.min(b);
+        match t {
+            Text::L(s) => self.ascii(&s[a..b]),
+            Text::U(s) => {
+                if self.units.is_none() {
+                    if s[a..b].iter().all(|&c| c < 256) {
+                        self.bytes.extend(s[a..b].iter().map(|&c| c as u8));
+                        return;
+                    }
+                    self.widen();
+                }
+                if let Some(w) = &mut self.units {
+                    w.extend_from_slice(&s[a..b]);
+                }
+            }
+        }
+    }
+    pub fn len(&self) -> usize {
+        self.units.as_ref().map_or(self.bytes.len(), Vec::len)
+    }
+    pub fn truncate(&mut self, n: usize) {
+        match &mut self.units {
+            Some(w) => w.truncate(n),
+            None => self.bytes.truncate(n),
+        }
+    }
+    pub fn finish(self) -> Text {
+        match self.units {
+            Some(w) => Text::from_units(&w),
+            None => Text::L(self.bytes.into()),
+        }
+    }
+}
+
 pub(crate) fn push_wtf8(out: &mut Vec<u8>, c: u32) {
     let b = |shift: u32| 0x80 | (c >> shift & 0x3F) as u8;
     match c {
@@ -194,5 +276,13 @@ impl std::fmt::Display for Text {
             write!(f, "{}", char::from_u32(c).unwrap_or('\u{FFFD}'))?;
         }
         Ok(())
+    }
+}
+impl std::hash::Hash for Text {
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        match self {
+            Text::L(s) => s.hash(h),
+            Text::U(s) => s.hash(h),
+        }
     }
 }
