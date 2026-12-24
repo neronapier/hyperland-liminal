@@ -42,6 +42,10 @@ jobs:
   navegador:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      # Sin esto, compilar ocupa unos 7 GB de los 14 que garantiza GitHub; así, 3
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     defaults:
       run:
         working-directory: browser
