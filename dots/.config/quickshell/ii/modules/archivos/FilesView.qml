@@ -28,6 +28,11 @@ FocusScope {
     signal dropped(var uris, string to, string action, bool ours)
     signal typed(string text)
     signal zoom(int steps)
+    signal reconnect()
+    signal giveUp()
+
+    // The server or the phone is no longer there
+    readonly property bool lost: tab !== null && tab.error !== "" && tab.isFar && tab.farPlace === null
 
     readonly property var columns: {
         const c = [];
@@ -669,10 +674,10 @@ FocusScope {
                 spacing: 6
                 MaterialSymbol {
                     Layout.alignment: Qt.AlignHCenter
-                    text: root.tab.error !== "" ? "error" : root.tab.filter !== "" ? "search_off" : root.tab.isTrash ? "delete"
+                    text: root.tab.error !== "" ? (root.lost ? "cloud_off" : "error") : root.tab.filter !== "" ? "search_off" : root.tab.isTrash ? "delete"
                         : root.tab.isRecent ? "schedule" : "folder_open"
                     iconSize: 56
-                    color: root.tab.error !== "" ? Appearance.colors.colError : Appearance.colors.colSubtext
+                    color: root.tab.error !== "" && !root.lost ? Appearance.colors.colError : Appearance.colors.colSubtext
                 }
                 StyledText {
                     Layout.fillWidth: true
@@ -684,7 +689,7 @@ FocusScope {
                         variableAxes: Appearance.font.variableAxes.title
                     }
                     color: Appearance.colors.colOnLayer1
-                    text: root.tab.error !== "" ? Translation.tr("This folder can't be opened")
+                    text: root.lost ? Translation.tr("Not connected") : root.tab.error !== "" ? Translation.tr("This folder can't be opened")
                         : root.tab.filter !== "" ? Translation.tr("Nothing matches “%1”").arg(root.tab.filter)
                         : root.tab.isTrash ? Translation.tr("The trash is empty")
                         : root.tab.isRecent ? Translation.tr("No recent files") : Translation.tr("This folder is empty")
@@ -708,8 +713,8 @@ FocusScope {
                     Layout.alignment: Qt.AlignHCenter
                     Layout.topMargin: 6
                     visible: root.tab.error !== ""
-                    buttonText: Translation.tr("Try again")
-                    onClicked: root.tab.load()
+                    buttonText: root.lost ? Translation.tr("Reconnect") : Translation.tr("Try again")
+                    onClicked: root.lost ? root.reconnect() : root.tab.load()
                 }
             }
         }
@@ -718,9 +723,36 @@ FocusScope {
     Loader { // Only if it takes long
         anchors.centerIn: parent
         active: slowTimer.done && (root.tab?.loading ?? false) && root.count === 0
-        sourceComponent: MaterialLoadingIndicator {
-            loading: true
-            implicitSize: 56
+        sourceComponent: ColumnLayout {
+            spacing: 14
+            MaterialLoadingIndicator {
+                Layout.alignment: Qt.AlignHCenter
+                loading: true
+                implicitSize: 56
+            }
+            StyledText {
+                id: waitingText
+                Layout.maximumWidth: Math.min(460, root.width - 48)
+                visible: verySlow.done && (root.tab?.isFar ?? false)
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                color: Appearance.colors.colSubtext
+                text: Translation.tr("“%1” is taking a long time to answer").arg(root.tab?.farPlace?.name ?? "")
+            }
+            DialogButton {
+                Layout.alignment: Qt.AlignHCenter
+                visible: waitingText.visible
+                buttonText: Translation.tr("Stop waiting")
+                onClicked: root.giveUp()
+            }
+            Timer {
+                id: verySlow
+                property bool done: false
+                interval: 3000
+                running: true
+                onTriggered: done = true
+            }
         }
         Timer {
             id: slowTimer

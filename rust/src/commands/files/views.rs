@@ -5,7 +5,7 @@
 use super::{
     Out, disk,
     list::{self, Entry, Sort},
-    mime, trash, uri,
+    mime, remote, trash, uri,
 };
 use serde_json::{Value, json};
 use std::{
@@ -144,10 +144,19 @@ impl Views {
         };
         match source {
             Source::Folder(dir) => {
+                let flight = remote::enter([dir]);
+                if remote::is_remote(dir) {
+                    // Where one is, at once; the rest, when the server answers.
+                    self.out.send(json!({ "ev": "folder", "view": id, "turn": turn, "head": list::place(dir) }));
+                }
                 self.out.send(json!({ "ev": "folder", "view": id, "turn": turn, "head": list::header(dir) }));
                 // Before reading it, so that nothing is lost in between.
                 self.follow(id, dir);
-                list::read(dir, |e| add(&mut batch, e, &mut flush)).map_err(|e| disk::why(&e))?;
+                list::read(dir, |e| {
+                    flight.alive();
+                    add(&mut batch, e, &mut flush)
+                })
+                .map_err(|e| remote::why(dir, &e))?;
             }
             Source::Trash => {
                 for d in trash::folders() {
@@ -163,7 +172,12 @@ impl Views {
                     total += 1;
                     add(&mut batch, e, &mut flush) && total < MOST_FOUND
                 };
-                list::search(dir, words, hidden, each, || self.is_current(id, turn));
+                let flight = remote::enter([dir]);
+                let going = || {
+                    flight.alive();
+                    self.is_current(id, turn)
+                };
+                list::search(dir, words, hidden, each, going);
             }
         }
         flush(&mut batch, true);
@@ -299,27 +313,33 @@ impl Views {
     }
 
     fn apply(self: &Arc<Self>, id: u64, c: Change) {
-        let mut views = self.views();
-        let Some(v) = views.get_mut(&id) else { return };
-        let dir = match &v.source {
-            Source::Folder(d) => d.clone(),
-            Source::Trash => {
-                drop(views);
-                return self.reread(id);
-            }
+        let Some((source, turn, ready)) = self.views().get(&id).map(|v| (v.source.clone(), v.turn, v.ready)) else { return };
+        let dir = match source {
+            Source::Folder(d) => d,
+            Source::Trash => return self.reread(id),
             _ => return,
         };
+        // From here on the disk is asked, and a server may not answer: never while the others wait for the views, nor in
+        // the thread that listens to the changes of all of them.
+        if remote::is_remote(&dir) {
+            let me = self.clone();
+            std::thread::spawn(move || me.change(id, turn, ready, &dir, c));
+        } else {
+            self.change(id, turn, ready, &dir, c);
+        }
+    }
+
+    fn change(self: &Arc<Self>, id: u64, turn: u64, ready: bool, dir: &PathBuf, c: Change) {
+        let _flight = remote::enter([dir]);
         if c.gone && !dir.is_dir() {
-            self.out.send(json!({ "ev": "gone", "view": id, "turn": v.turn, "near": near(&dir) }));
+            self.out.send(json!({ "ev": "gone", "view": id, "turn": turn, "near": near(dir) }));
             return;
         }
         if c.all {
-            drop(views);
             return self.reread(id);
         }
         // Still reading: it will be looked at again when it ends.
-        if !v.ready {
-            drop(views);
+        if !ready {
             let me = self.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(200));
@@ -332,21 +352,28 @@ impl Views {
             let e = Entry::read(path.clone(), &n).ok();
             (path, e)
         });
-        self.update(id, v, new.collect());
+        let new = new.collect();
+        if let Some(v) = self.views().get_mut(&id).filter(|v| v.turn == turn) {
+            self.update(id, v, new);
+        }
     }
 
     /// After a task: what the kernel does not say of the folders that are seen from outside (how many things they
     /// have) and of the files of a search. `renamed` takes in the search the place of the old name.
     pub fn touch(&self, paths: &HashSet<PathBuf>, renamed: &[PathBuf]) {
-        for (id, v) in self.views().iter_mut().filter(|(_, v)| v.ready) {
+        let mut seen: Vec<(u64, u64, bool, Vec<PathBuf>)> = vec![];
+        for (id, v) in self.views().iter().filter(|(_, v)| v.ready) {
             let search = match &v.source {
                 Source::Folder(_) => false,
                 Source::Trash => continue,
                 Source::Recent | Source::Search(..) => true,
             };
+            let here = v.entries.iter().filter(|e| paths.contains(&e.path)).map(|e| e.path.clone());
+            seen.push((*id, v.turn, search, here.collect()));
+        }
+        for (id, turn, search, here) in seen {
             let read = |p: &Path| p.file_name().and_then(|n| Entry::read(p.into(), n).ok());
-            let seen = v.entries.iter().filter(|e| paths.contains(&e.path));
-            let mut new: HashMap<_, _> = seen.map(|e| (e.path.clone(), read(&e.path))).collect();
+            let mut new: HashMap<_, _> = here.into_iter().map(|p| (p.clone(), read(&p))).collect();
             if search && new.values().any(Option::is_none) {
                 new.extend(renamed.iter().map(|p| {
                     let mut e = read(p);
@@ -354,7 +381,9 @@ impl Views {
                     (p.clone(), e)
                 }));
             }
-            self.update(*id, v, new);
+            if let Some(v) = self.views().get_mut(&id).filter(|v| v.turn == turn) {
+                self.update(id, v, new);
+            }
         }
     }
 
@@ -398,6 +427,7 @@ impl Views {
         std::thread::spawn(move || {
             let Some((source, turn)) = me.views().get(&id).map(|v| (v.source.clone(), v.turn)) else { return };
             let mut now = vec![];
+            let _flight = if let Source::Folder(d) = &source { Some(remote::enter([d])) } else { None };
             let ok = match &source {
                 Source::Folder(d) => list::read(d, |e| {
                     now.push(e);

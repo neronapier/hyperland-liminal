@@ -31,10 +31,14 @@ Rectangle {
         const all = tab.head.crumbs ?? [];
         const starts = [{ uri: FilesEngine.home, name: Translation.tr("Home"), icon: "home" },
             ...FilesEngine.drives.filter(d => d.uri && !d.system).map(d => ({ uri: d.uri, name: d.name || Translation.tr("Disk"), icon: d.icon }))];
+        const far = tab.farPlace;
+        if (far) starts.unshift({ uri: far.uri, name: far.name, icon: FilesEngine.farIcon(far) });
         for (const s of starts) {
             const i = all.findIndex(c => c.u === s.uri);
             if (i >= 0) return [{ n: s.name, u: s.uri, icon: s.icon }, ...all.slice(i + 1)];
         }
+        // Of a server that is no longer connected, its folder is the only thing that says something
+        if (tab.isFar) return [{ n: tab.head.path ?? "", u: tab.uri, icon: "cloud_off" }];
         return all.map((c, i) => i === 0 ? { n: Translation.tr("System"), u: c.u, icon: "computer" } : c);
     }
 

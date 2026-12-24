@@ -4,6 +4,8 @@
 //! - [`uri`], [`disk`], [`trash`], [`mime`]: names, system calls and standards.
 //! - [`ops`]: copying, moving and deleting without losing anything. [`archive`]: compressing.
 //! - [`list`], [`views`]: contents of folders, kept up to date. [`info`]: details of a file.
+//! - [`remote`]: what is not in this computer and may stop answering. [`gvfs`], [`network`], [`phone`]: servers and phones.
+//! - [`finder`]: the search of the launcher.
 //! - [`apps`], [`clip`], [`drives`], [`service`], [`window`]: the rest of the desktop.
 //! - [`engine`]: attends to the window.
 use crate::{
@@ -14,7 +16,7 @@ use serde_json::Value;
 use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 mod apps;
@@ -23,10 +25,15 @@ mod clip;
 mod disk;
 pub mod drives;
 mod engine;
+mod finder;
+mod gvfs;
 mod info;
 mod list;
 mod mime;
+mod network;
 mod ops;
+mod phone;
+mod remote;
 mod service;
 mod trash;
 pub mod uri;
@@ -49,22 +56,15 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         name: "files find",
-        args: "<palabras...>",
-        about: "Archivos de la carpeta personal con esas palabras en el nombre, los más cercanos primero, en JSON",
+        args: "[palabras...]",
+        about: "Busca por nombre en la carpeta personal, en JSON; sin palabras, atiende búsquedas por la entrada estándar",
         options: &[opt(&["--max"], "<n>", "cuántos como mucho; 5 si falta")],
         run: |a| {
-            let (max, end) = (a.number("--max", 5)?, Instant::now() + Duration::from_secs(2));
-            let mut found = vec![];
-            let words = list::words(&a.rest.join(" "));
-            if !words.is_empty() && max > 0 {
-                let each = |e: list::Entry| {
-                    found.push(e);
-                    found.len() < max
-                };
-                list::search(&home(), &words, false, each, || Instant::now() < end);
+            if a.rest.is_empty() {
+                return finder::serve();
             }
-            found.sort_by(|a, b| a.path.parent().cmp(&b.path.parent()).then_with(|| a.key.cmp(&b.key)));
-            println!("{}", Value::from(found.iter().map(list::Entry::json).collect::<Vec<_>>()));
+            let found = finder::once(&a.rest.join(" "), a.number("--max", 5)?, Duration::from_secs(10));
+            println!("{}", Value::from(found));
             Ok(0)
         },
         ..Command::BASE
@@ -72,7 +72,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "files serve",
         about: "Motor de Archivos: lee peticiones en JSON por la entrada estándar",
-        needs: &[archive::TOOL, "ffprobe"],
+        needs: &[archive::TOOL, "ffprobe", "gio", "smbclient", "ssh-keyscan", "secret-tool"],
         run: |_| engine::run(),
         ..Command::BASE
     },

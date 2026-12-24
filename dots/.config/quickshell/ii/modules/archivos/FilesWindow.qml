@@ -26,6 +26,7 @@ ApplicationWindow {
     // The disks are looked at after each task, and the folder only on entering
     readonly property real free: {
         const uri = tab?.uri ?? "";
+        if (tab?.isFar) return tab.head.free ?? 0;
         const disks = FilesEngine.drives.filter(d => d.uri && (uri === d.uri || uri.startsWith(d.uri.endsWith("/") ? d.uri : d.uri + "/")));
         return disks.sort((a, b) => b.uri.length - a.uri.length)[0]?.free ?? tab?.head.free ?? 0;
     }
@@ -78,6 +79,7 @@ ApplicationWindow {
 
     onActiveChanged: if (active) {
         root.checkClipboard();
+        FilesEngine.discover(false);
         if (tab?.isRecent) tab.reload();
     }
     onCurrentChanged: view?.forceActiveFocus()
@@ -332,7 +334,94 @@ ApplicationWindow {
         toast.show(uris.length === 1 ? Translation.tr("Path copied") : Translation.tr("Paths copied"), false);
     }
 
+    function connectDialog(props, answer) {
+        const d = connectComponent.createObject(root, props);
+        d.connected.connect(uri => root.tab.go(uri, null));
+        if (answer) d.need = answer;
+        d.open();
+    }
+
+    /** `then` instead of going to its folder. */
+    function openServer(server, then) {
+        const request = server.found ? { do: "connect", address: server.id, kind: server.kind } : { do: "connect", server: server.id };
+        const t = root.tab;
+        FilesEngine.connectTo(server.id, request, r => {
+            if (r.uri) then ? then() : root.tabs.includes(t) && t.go(r.start || r.uri, null);
+            else if (r.need) root.connectDialog({ server: server.found ? "" : server.id, address: server.id, name: server.name, kind: server.kind, user: server.user ?? "" }, r);
+            else toast.show(root.capital(r.error ?? "") + ".", true);
+        });
+    }
+
+    function openPhone(phone, then) {
+        const t = root.tab;
+        FilesEngine.connectTo(phone.id, { do: "phone", phone: phone.id }, r => {
+            if (r.uri) {
+                then ? then() : root.tabs.includes(t) && t.go(r.uri, null);
+                return;
+            }
+            if (!r.locked) {
+                toast.show(root.capital(r.error ?? "") + ".", true);
+                return;
+            }
+            const d = askComponent.createObject(root, {
+                title: Translation.tr("“%1” is locked").arg(phone.name), action: Translation.tr("Try again"),
+                text: Translation.tr("Unlock its screen. If it asks what to use USB for, choose “File transfer”.")
+            });
+            d.accepted.connect(() => root.openPhone(phone, then));
+            d.open();
+        });
+    }
+
+    function leaveFar(place, force) {
+        root.tabs.filter(t => t.uri === place.uri || t.uri.startsWith(place.uri + "/")).forEach(t => t.go(FilesEngine.home, null));
+        FilesEngine.ask(Object.assign({ do: "disconnect", force: force }, place.phone ? { phone: place.id } : { server: place.id }), r => {
+            if (r.busy) {
+                const d = askComponent.createObject(root, {
+                    title: Translation.tr("“%1” is in use").arg(place.name), action: Translation.tr("Disconnect anyway"), danger: true,
+                    text: r.busy.length > 0 ? Translation.tr("%1 has files of it open. What is not saved would be lost.").arg(r.busy.join(", ")) : Translation.tr("Some program has files of it open. What is not saved would be lost.")
+                });
+                d.accepted.connect(() => root.leaveFar(place, true));
+                d.open();
+            } else if (r.error) {
+                toast.show(root.capital(r.error) + ".", true);
+            } else {
+                toast.show(place.phone ? Translation.tr("You can now unplug “%1”").arg(place.name) : Translation.tr("“%1” disconnected").arg(place.name), false);
+            }
+        });
+    }
+
+    function forgetServer(server) {
+        const d = askComponent.createObject(root, {
+            title: Translation.tr("Remove “%1” from the list?").arg(server.name), action: Translation.tr("Remove"),
+            text: Translation.tr("Its password is also removed from the keyring. The files on the server are not touched.")
+        });
+        d.accepted.connect(() => {
+            root.tabs.filter(t => server.uri && (t.uri === server.uri || t.uri.startsWith(server.uri + "/"))).forEach(t => t.go(FilesEngine.home, null));
+            root.askEngine({ do: "forget-server", server: server.id });
+        });
+        d.open();
+    }
+
+    /** What the tab was looking at is no longer connected. */
+    function reconnect(t) {
+        const was = p => !p.uri && FilesEngine.lastPlaces[p.id] && (t.uri + "/").startsWith(FilesEngine.lastPlaces[p.id] + "/");
+        const server = FilesEngine.servers.find(was), phone = FilesEngine.phones.find(was);
+        if (server) root.openServer(server, () => t.load());
+        else if (phone) root.openPhone(phone, () => t.load());
+        else t.load();
+    }
+
     function driveAction(what, drive, password) {
+        if (drive.connect) {
+            root.connectDialog({});
+            return;
+        }
+        if (drive.server || drive.phone) {
+            if (what === "leave") root.leaveFar(drive, false);
+            else if (drive.phone) root.openPhone(drive);
+            else root.openServer(drive);
+            return;
+        }
         const request = { do: "drives", what: what === "open" ? (drive.locked ? "unlock" : "mount") : what, drive: drive.id, password: password ?? "" };
         if (drive.locked && what === "open" && !password) {
             const d = askComponent.createObject(root, {
@@ -388,8 +477,12 @@ ApplicationWindow {
         const grid = root.prefs.view === "grid";
         const places = [...sidebar.places, ...FilesEngine.favorites].map(p => ({ text: p.name, icon: p.icon, run: () => t.go(p.uri, null) }));
         const drives = FilesEngine.drives.map(d => ({ text: sidebar.driveName(d), icon: d.icon, run: () => d.uri ? t.go(d.uri, null) : root.driveAction("open", d) }));
+        const far = [...FilesEngine.phones.map(p => Object.assign({ phone: true }, p)), ...FilesEngine.servers.map(s => Object.assign({ server: true }, s)),
+            ...sidebar.found.map(s => Object.assign({ server: true, found: true }, s))]
+            .map(p => ({ text: p.name, icon: FilesEngine.farIcon(p), run: () => p.uri ? t.go(p.start || p.uri, null) : root.driveAction("open", p) }));
         return [
-            !root.roomForPlaces && { text: Translation.tr("Places"), icon: "folder_open", items: [...places, null, ...drives] },
+            !root.roomForPlaces && { text: Translation.tr("Places"), icon: "folder_open", items: [...places, null, ...drives, null, ...far,
+                { text: Translation.tr("Connect to a server…"), icon: "add_link", run: () => root.connectDialog({}) }] },
             root.tight && { text: grid ? Translation.tr("See as a list") : Translation.tr("See as tiles"), icon: grid ? "view_list" : "grid_view", keys: grid ? "Ctrl+2" : "Ctrl+1", run: () => FilesEngine.set("view", grid ? "list" : "grid") },
             !root.roomForPlaces && null,
             { text: Translation.tr("New window"), icon: "open_in_new", keys: "Ctrl+N", run: root.newWindow },
@@ -515,7 +608,7 @@ ApplicationWindow {
 
     function placeMenu(p, x, y) {
         const items = [];
-        if (p.uri) items.push({ text: Translation.tr("Open in a new tab"), icon: "tab", run: () => root.addTab(p.uri) });
+        if (p.uri) items.push({ text: Translation.tr("Open in a new tab"), icon: "tab", run: () => root.addTab(p.start || p.uri) });
         if (p.trash) items.push({ text: Translation.tr("Empty trash"), icon: "delete_forever", danger: true, enabled: FilesEngine.trashFull, run: root.emptyTrash });
         if (p.favorite) {
             const list = root.prefs.favorites, i = list.indexOf(p.uri);
@@ -533,6 +626,11 @@ ApplicationWindow {
             else items.push({ text: Translation.tr("Unmount"), icon: "eject", run: () => root.driveAction("unmount", p) });
             if (p.removable) items.push({ text: Translation.tr("Eject safely"), icon: "eject", run: () => root.driveAction("eject", p) });
         }
+        if (p.server || p.phone) {
+            if (!p.uri) items.push({ text: p.phone ? Translation.tr("Open") : Translation.tr("Connect"), icon: "link", run: () => root.driveAction("open", p) });
+            else items.push({ text: p.phone ? Translation.tr("Eject safely") : Translation.tr("Disconnect"), icon: "eject", run: () => root.driveAction("leave", p) });
+            if (p.server && !p.found) items.push({ text: Translation.tr("Remove from the list"), icon: "playlist_remove", enabled: p.saved, run: () => root.forgetServer(p) });
+        }
         if (p.uri?.startsWith("file:")) items.push(null, { text: Translation.tr("Properties"), icon: "info",
             run: () => root.showProperties([{ n: p.drive ? sidebar.driveName(p) : p.name, u: p.uri, d: true, k: "folder", s: 0, t: 0 }]) });
         menu.show(items, sidebar, x, y);
@@ -545,6 +643,7 @@ ApplicationWindow {
     FilesMenu { id: menu }
 
     Component { id: askComponent; AskDialog {} }
+    Component { id: connectComponent; ConnectDialog {} }
     Component { id: openWithComponent; OpenWithDialog {} }
     Component { id: renameComponent; RenameDialog {} }
     Component { id: compressComponent; CompressDialog {} }
@@ -922,6 +1021,8 @@ ApplicationWindow {
                             onRenameTo: (row, name) => root.run("rename", { pairs: [{ u: row.u, n: name }] })
                             onDropped: (uris, to, action, ours) => root.drop(uris, to, action, ours)
                             onZoom: steps => root.zoom(steps)
+                            onReconnect: root.reconnect(root.tab)
+                            onGiveUp: root.tab.back.length > 0 ? root.tab.goBack() : root.tab.go(FilesEngine.home, null)
                             onTyped: text => {
                                 root.tab.filtering = true;
                                 root.tab.setFilter(root.tab.filter + text, root.tab.deep);
