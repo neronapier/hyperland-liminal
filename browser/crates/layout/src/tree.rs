@@ -205,8 +205,19 @@ enum Step {
 }
 
 impl<'a> TreeBuilder<'a> {
-    pub fn build(document: &'a Document, styles: &'a Styles, resources: &'a dyn Resources) -> Tree {
-        let initial = Arc::new(ComputedStyle::initial().anonymous(Display::Block));
+    /// `inside` is the `<foreignObject>` whose content is laid out by itself, instead of the whole document.
+    pub fn build(
+        document: &'a Document,
+        styles: &'a Styles,
+        resources: &'a dyn Resources,
+        inside: Option<NodeId>,
+    ) -> Tree {
+        let given = inside.and_then(|n| styles.get(n));
+        let initial = match given {
+            Some(s) => s.anonymous(Display::Block),
+            None => ComputedStyle::initial().anonymous(Display::Block),
+        };
+        let initial = Arc::new(initial);
         let mut b = Self {
             document,
             styles,
@@ -235,7 +246,7 @@ impl<'a> TreeBuilder<'a> {
             let all = lb_css::flat_children(document, n);
             steps.extend(all.into_iter().rev().map(Step::Enter));
         };
-        children(&mut steps, document.root());
+        children(&mut steps, inside.unwrap_or(document.root()));
         while let Some(s) = steps.pop() {
             match s {
                 Step::Enter(n) => match &document.node(n).data {
@@ -256,7 +267,9 @@ impl<'a> TreeBuilder<'a> {
         }
         b.close_to(0);
         b.first_lines();
-        b.tree.free_viewport();
+        if inside.is_none() {
+            b.tree.free_viewport();
+        }
         b.tree
     }
 

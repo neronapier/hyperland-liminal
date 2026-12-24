@@ -1,8 +1,8 @@
 //! Measures that the standards say, with fonts of known sizes: in Ahem each letter is a square.
 mod support;
 
-use lb_gfx::Rect;
-use lb_layout::{Scroll, Size};
+use lb_gfx::{Point, Rect};
+use lb_layout::{Move, Scroll, Size, TextPosition};
 use std::path::Path;
 use support::Page;
 
@@ -214,4 +214,169 @@ fn columns_share_their_content() {
     assert_eq!(got[1], r(120.0, 0.0, 100.0, 20.0));
     assert_eq!(got[2], r(0.0, 40.0, 220.0, 10.0));
     assert_eq!(got[3], r(120.0, 50.0, 100.0, 20.0));
+}
+
+/// A field without border nor padding, whose first letter is at (0, 0) and are 20 by 20.
+fn field(name: &str, html: &str) -> (Page, lb_layout::Layout, lb_dom::NodeId) {
+    let style =
+        "<style>input,textarea{border:0;padding:0;margin:0;font:20px/1 Ahem;display:block}</style>";
+    let p = page(name, &format!("{style}{html}"));
+    let l = p.layout();
+    let n = p.find("f");
+    (p, l, n)
+}
+
+fn at(node: lb_dom::NodeId, offset: usize) -> TextPosition {
+    TextPosition { node, offset }
+}
+
+#[test]
+fn the_caret_of_a_field_goes_between_its_letters() {
+    let (_p, l, n) = field("caret", "<input id=f value='añb' style='width:200px'>");
+    let s = Scroll::default();
+    let x = |o| l.caret(&s, at(n, o)).expect("caret").x;
+    // The ñ takes two bytes.
+    assert_eq!([x(0), x(1), x(3), x(4)], [0.0, 20.0, 40.0, 60.0]);
+    assert_eq!(l.caret(&s, at(n, 0)).expect("caret").height, 20.0);
+    let on = |x: f32| l.position_at(&s, Point { x, y: 10.0 });
+    assert_eq!(on(8.0), Some(at(n, 0)));
+    assert_eq!(on(12.0), Some(at(n, 1)));
+    assert_eq!(on(33.0), Some(at(n, 3)));
+    assert_eq!(on(190.0), Some(at(n, 4)));
+}
+
+#[test]
+fn an_empty_field_has_a_place_for_the_caret() {
+    for (name, html) in [
+        (
+            "empty-i",
+            "<input id=f placeholder='abc' style='width:200px'>",
+        ),
+        (
+            "empty-t",
+            "<textarea id=f style='width:200px;height:60px'></textarea>",
+        ),
+    ] {
+        let (_p, l, n) = field(name, html);
+        let c = l.caret(&Scroll::default(), at(n, 0)).expect("caret");
+        assert_eq!((c.x, c.height), (0.0, 20.0), "{name}");
+        let on = l.position_at(&Scroll::default(), Point { x: 50.0, y: 8.0 });
+        assert_eq!(on, Some(at(n, 0)), "{name}");
+    }
+}
+
+#[test]
+fn a_password_does_not_say_its_letters_and_keeps_their_places() {
+    let (_p, l, n) = field(
+        "secret",
+        "<input id=f type=password value='añb' style='width:300px'>",
+    );
+    let s = Scroll::default();
+    let x = |o| l.caret(&s, at(n, o)).expect("caret").x;
+    assert!(x(0) < x(1) && x(1) < x(3) && x(3) < x(4));
+    let middle = (x(3) + x(4)) / 2.0 + 1.0;
+    let on = l.position_at(&s, Point { x: middle, y: 10.0 });
+    assert_eq!(on, Some(at(n, 4)));
+}
+
+#[test]
+fn the_caret_of_an_area_goes_through_its_lines() {
+    // Lines: `aaa `, `bbb`, an empty one and `c`.
+    let html =
+        "<textarea id=f style='width:80px;height:100px;overflow:hidden'>aaa bbb\n\nc</textarea>";
+    let (_p, l, n) = field("area", html);
+    let s = Scroll::default();
+    let place = |o| {
+        let c = l.caret(&s, at(n, o)).expect("caret");
+        (c.x, c.y)
+    };
+    assert_eq!(place(2), (40.0, 0.0));
+    assert_eq!(place(5), (20.0, 20.0));
+    assert_eq!(place(7), (60.0, 20.0));
+    assert_eq!(place(8), (0.0, 40.0));
+    assert_eq!(place(10), (20.0, 60.0));
+    let go = |o, m| l.move_caret(at(n, o), m).map(|p| p.offset);
+    assert_eq!(go(2, Move::Down), Some(6));
+    assert_eq!(go(6, Move::Up), Some(2));
+    assert_eq!(go(6, Move::Down), Some(8));
+    assert_eq!(go(8, Move::Down), Some(9));
+    assert_eq!(go(5, Move::LineStart), Some(4));
+    assert_eq!(go(5, Move::LineEnd), Some(7));
+    // Below everything, the end.
+    let on = l.position_at(&s, Point { x: 70.0, y: 95.0 });
+    assert_eq!(on, Some(at(n, 10)));
+}
+
+#[test]
+fn the_caret_after_the_last_break_is_in_a_line_of_its_own() {
+    let (_p, l, n) = field(
+        "last",
+        "<textarea id=f style='width:80px;height:100px'>a\n</textarea>",
+    );
+    let c = l.caret(&Scroll::default(), at(n, 2)).expect("caret");
+    assert_eq!((c.x, c.y), (0.0, 20.0));
+}
+
+#[test]
+fn what_is_chosen_in_a_field() {
+    let html =
+        "<textarea id=f style='width:80px;height:100px;overflow:hidden'>aaa bbb\n\nc</textarea>";
+    let (_p, l, n) = field("chosen", html);
+    let s = Scroll::default();
+    assert_eq!(l.selected_text(at(n, 1), at(n, 6)), "aa bb");
+    // The same from the end to the start.
+    assert_eq!(l.selected_text(at(n, 6), at(n, 1)), "aa bb");
+    let all = l.selection(&s, at(n, 1), at(n, 6));
+    let line = |y: f32| {
+        let mine = all.iter().filter(|r| r.y == y);
+        mine.fold((f32::MAX, 0.0f32), |a, r| {
+            (a.0.min(r.x), a.1.max(r.right()))
+        })
+    };
+    assert_eq!(line(0.0).0, 20.0);
+    assert!(line(0.0).1 >= 60.0);
+    assert_eq!(line(20.0), (0.0, 40.0));
+    assert!(l.selection(&s, at(n, 3), at(n, 3)).is_empty());
+}
+
+#[test]
+fn a_long_value_is_scrolled_inside_of_its_field() {
+    let (_p, l, n) = field(
+        "long",
+        "<input id=f value='abcdefghij' style='width:100px'>",
+    );
+    let mut s = Scroll::default();
+    let m = l.metrics(n).expect("metrics");
+    assert!(m.scroll.width >= 200.0, "{m:?}");
+    s.nodes.insert(n, Point { x: 60.0, y: 0.0 });
+    assert_eq!(l.caret(&s, at(n, 3)).expect("caret").x, 0.0);
+    let on = l.position_at(&s, Point { x: 1.0, y: 10.0 });
+    assert_eq!(on, Some(at(n, 3)));
+}
+
+#[test]
+fn a_frame_shows_what_it_is_given() {
+    let html = "<iframe id=f style='display:block;border:0;width:50px;height:40px'></iframe>";
+    let mut p = page("frame", html);
+    let mut l = p.layout();
+    let n = p.find("f");
+    let size = Size {
+        width: 50.0,
+        height: 40.0,
+    };
+    assert_eq!(l.frames(), [(n, size)]);
+    let before = l.display_list(&Scroll::default()).items.len();
+    let inside = page("inside", "hola")
+        .layout()
+        .display_list(&Scroll::default());
+    l.set_frame(n, Some(std::sync::Arc::new(inside)));
+    let l = p.layout_after(l);
+    assert!(l.display_list(&Scroll::default()).items.len() > before + 2);
+}
+
+#[test]
+fn drawings_inside_of_drawings_have_an_end() {
+    let html = "<svg><foreignObject width=100 height=100><div>".repeat(300);
+    let p = page("deep", &html);
+    assert!(!p.layout().display_list(&Scroll::default()).items.is_empty());
 }

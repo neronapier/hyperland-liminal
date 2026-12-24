@@ -179,10 +179,14 @@ pub struct Layout {
     pub(crate) fields: HashMap<BoxId, forms::Field>,
     /// The lines that each box puts to its text: its own and those of the boxes around it.
     pub(crate) decorations: HashMap<BoxId, Vec<Arc<Decoration>>>,
+    /// It is only a piece of a drawing: there is nothing behind.
+    pub(crate) is_part: bool,
     /// The box that gives its background to the whole page.
     pub(crate) canvas: Option<BoxId>,
     /// Lines between columns, from the corner of their box.
     pub(crate) rules: HashMap<BoxId, Vec<Rect>>,
+    /// What is seen in each `<iframe>`.
+    frames: HashMap<NodeId, Arc<DisplayList>>,
     /// For the next one.
     kept: reuse::Kept,
 }
@@ -195,22 +199,36 @@ impl Layout {
     /// The layout of the page as it is now, doing again only what is not as it was in this one. It finds out by
     /// itself what has changed, and always gives the same as `new`.
     pub fn after(self, input: &Input) -> Self {
+        self.lay(input, None)
+    }
+
+    /// What there is in a `<foreignObject>`, that is `depth` deep: its size is that of the window of `input`.
+    pub(crate) fn inside(input: &Input, node: NodeId, depth: u8) -> Self {
+        Self::default().lay(input, Some((node, depth)))
+    }
+
+    fn lay(self, input: &Input, inside: Option<(NodeId, u8)>) -> Self {
         let Self {
             tree: mut old,
             kept,
+            mut frames,
             viewport,
             scene,
             ..
         } = self;
         // It shares the letters with the fragments that are going to be changed.
         drop(scene);
-        let tree = TreeBuilder::build(input.document, input.styles, input.resources);
+        let node = inside.map(|i| i.0);
+        let tree = TreeBuilder::build(input.document, input.styles, input.resources, node);
+        frames.retain(|n, _| tree.of(*n).is_some());
         let mut out = Self {
             viewport: input.viewport,
+            frames,
+            is_part: inside.is_some(),
             ..Self::default()
         };
         {
-            let flow = flow::Flow::new(input, &tree);
+            let flow = flow::Flow::new(input, &tree, inside.map_or(0, |i| i.1));
             kept.give(&flow, &mut old, viewport == input.viewport);
             let space = flow::Space::new(input.viewport.width, Some(input.viewport.height));
             let root = task::run(|c| {
@@ -249,14 +267,7 @@ impl Layout {
                         height: r.height,
                     };
                     if size.width > 0.0 && size.height > 0.0 {
-                        let p = svg::inline_picture(
-                            e.document,
-                            e.styles,
-                            e.fonts,
-                            e.resources,
-                            node,
-                            size,
-                        );
+                        let p = svg::inline_picture(e, node, size);
                         self.pictures.insert(id, p);
                     }
                 }
@@ -297,6 +308,9 @@ impl Layout {
             if !all.is_empty() {
                 self.decorations.insert(id, all);
             }
+        }
+        if e.depth > 0 {
+            return;
         }
         // The background of `<html>`, or that of `<body>` if it has none.
         let has = |b: &BoxId| {
@@ -368,6 +382,28 @@ impl Layout {
             p.caret(at);
         }
         DisplayList { items: p.out }
+    }
+
+    /// The `<iframe>` with something to be seen, and the size of the window that their pages have.
+    pub fn frames(&self) -> Vec<(NodeId, Size)> {
+        let boxes = self.tree.boxes.iter().enumerate();
+        let frames = boxes.filter(|(_, b)| b.kind == Kind::Replaced(tree::Replaced::Frame));
+        let sizes = frames.filter_map(|(n, b)| {
+            let l = self.scene.of_box.get(&BoxId(n as u32))?;
+            let r = self.scene.content(&self.scene.items[*l.first()? as usize]);
+            let (width, height) = (r.width, r.height);
+            (width > 0.0 && height > 0.0).then_some((b.node?, Size { width, height }))
+        });
+        sizes.collect()
+    }
+
+    /// What is seen from now on in an `<iframe>`: the `display_list` of the layout of its page. Nothing is laid out
+    /// again, and `after` keeps it. Its points are those of the page less the corner of the content of the `<iframe>`.
+    pub fn set_frame(&mut self, node: NodeId, content: Option<Arc<DisplayList>>) {
+        match content {
+            Some(c) => self.frames.insert(node, c),
+            None => self.frames.remove(&node),
+        };
     }
 
     /// Of the whole page: never less than the window.

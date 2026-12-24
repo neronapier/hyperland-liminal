@@ -186,13 +186,19 @@ fn html_of(text: &str) -> String {
 }
 
 pub fn test_fonts() -> Fonts {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fonts");
+    fonts_with(None)
+}
+
+/// `mono` is the folder of a font where all the letters are as wide, and its name: there is none in the repository.
+pub fn fonts_with(mono: Option<(&str, &str)>) -> Fonts {
+    let mut folders = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fonts")];
+    folders.extend(mono.map(|m| m.0.into()));
     Fonts::only(
-        &[folder],
+        &folders,
         &[
             (Generic::Serif, "Noto Sans"),
             (Generic::SansSerif, "Noto Sans"),
-            (Generic::Monospace, "Noto Sans"),
+            (Generic::Monospace, mono.map_or("Noto Sans", |m| m.1)),
         ],
     )
 }

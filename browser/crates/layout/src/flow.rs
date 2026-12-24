@@ -187,6 +187,8 @@ pub struct Flow<'a> {
     pub document: &'a lb_dom::Document,
     pub styles: &'a lb_css::Styles,
     pub viewport: Size,
+    /// How many `<foreignObject>` it is inside of.
+    pub depth: u8,
     pub frags: RefCell<Vec<Fragment>>,
     selected: RefCell<HashMap<usize, Arc<Selection>>>,
     /// By box.
@@ -201,7 +203,7 @@ pub struct Flow<'a> {
 }
 
 impl<'a> Flow<'a> {
-    pub fn new(input: &crate::Input<'a>, tree: &'a Tree) -> Self {
+    pub fn new(input: &crate::Input<'a>, tree: &'a Tree, depth: u8) -> Self {
         let users = Users::new(tree);
         Self {
             tree,
@@ -210,6 +212,7 @@ impl<'a> Flow<'a> {
             document: input.document,
             styles: input.styles,
             viewport: input.viewport,
+            depth,
             frags: RefCell::default(),
             selected: RefCell::default(),
             memos: RefCell::default(),

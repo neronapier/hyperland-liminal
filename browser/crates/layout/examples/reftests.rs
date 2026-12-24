@@ -1,4 +1,5 @@
 //! Runs the reftests of web-platform-tests: two pages drawn by this engine have to be equal.
+//! `LETRA_FIJA=carpeta:Familia` gives it a monospaced font, that many tests of text count on.
 //! With `--cambios` first, each page is changed at random and what is compared is laying it out in parts and whole.
 //! `cargo run --release -p lb-layout --example reftests -- <wpt> [--fallos carpeta] css/css-flexbox css/CSS2/floats …`
 #[path = "../tests/support/mod.rs"]
@@ -234,7 +235,8 @@ fn alone(mut args: impl Iterator<Item = String>, changes: bool) {
     let (root, path) = (Path::new(&root), Path::new(&path));
     let save_to = args.next().map(PathBuf::from);
     let Some(t) = read(root, path) else { return };
-    let fonts = support::test_fonts();
+    let mono = std::env::var("LETRA_FIJA").unwrap_or_default();
+    let fonts = support::fonts_with(mono.split_once(':'));
     let end = if changes {
         shake(&t, root, &fonts)
     } else {
