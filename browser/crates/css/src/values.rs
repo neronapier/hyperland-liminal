@@ -44,7 +44,7 @@ impl Length {
                 if *positive { v.max(0.0) } else { v }
             }
         };
-        if v.is_finite() { v } else { 0.0 }
+        crate::calc::sane(f64::from(v)) as f32
     }
 
     /// `None` if it depends on a percentage.

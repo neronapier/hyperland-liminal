@@ -20,6 +20,12 @@ macro_rules! keywords {
         impl Default for $name {
             fn default() -> Self { Self::ALL[0] }
         }
+
+        impl $crate::css::Css for $name {
+            fn write(&self, w: &mut $crate::css::Writer) {
+                w.out.push_str(self.keyword());
+            }
+        }
     )+};
 }
 pub(crate) use keywords;
