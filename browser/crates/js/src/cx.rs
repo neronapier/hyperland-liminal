@@ -607,7 +607,7 @@ impl Cx {
                 t.realms.push(i as u32);
             }
         }
-        let mut weak = vec![];
+        let (mut weak, mut seen) = (vec![], 0);
         let mut codes = vec![];
         loop {
             self.heap.drain(&mut t, &mut weak);
@@ -633,17 +633,15 @@ impl Cx {
                 continue;
             }
             // Everything strong is marked. A live key of a weak map keeps its value.
-            for &o in &weak {
-                if let Kind::WeakMap(m) = self.kind(o) {
-                    m.iter()
-                        .filter(|(k, _)| self.heap.is_marked(**k))
-                        .for_each(|(_, v)| t.value(*v));
-                }
-            }
-            if !self.weak_pending(&weak) {
-                self.heap.drain(&mut t, &mut weak);
-                if t.codes.is_empty() && t.realms.is_empty() && !self.weak_pending(&weak) {
-                    break;
+            let Some(&o) = weak.get(seen) else { break };
+            seen += 1;
+            if let Kind::WeakMap(m) = self.kind(o) {
+                for (&k, &v) in m.iter().filter(|(_, v)| v.is_cell()) {
+                    if self.heap.is_marked(k) {
+                        t.value(v);
+                    } else {
+                        t.waiting.entry(k).or_default().push(v);
+                    }
                 }
             }
         }
@@ -677,14 +675,6 @@ impl Cx {
             }
         }
         self.tmp.shrink_to(1 << 12);
-    }
-    fn weak_pending(&self, weak: &[Object]) -> bool {
-        weak.iter().any(|&o| match self.kind(o) {
-            Kind::WeakMap(m) => m
-                .iter()
-                .any(|(k, v)| self.heap.is_marked(*k) && !self.heap.is_marked(*v)),
-            _ => false,
-        })
     }
     fn sweep_weak(&mut self, weak: &[Object]) {
         let mut moved: FxMap<Object, Vec<u32>> = FxMap::default();

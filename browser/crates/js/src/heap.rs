@@ -378,6 +378,8 @@ pub struct Tracer {
     values: Vec<Value>,
     pub(crate) codes: Vec<Rc<crate::bytecode::FuncProto>>,
     pub(crate) realms: Vec<u32>,
+    /// What the weak maps keep for keys that nobody has reached yet.
+    pub(crate) waiting: FxMap<Value, Vec<Value>>,
 }
 impl Tracer {
     #[inline]
@@ -388,6 +390,14 @@ impl Tracer {
     }
     pub fn values(&mut self, vs: &[Value]) {
         self.values.extend(vs.iter().filter(|v| v.is_cell()));
+    }
+    /// A key that is alive keeps its values.
+    fn reached(&mut self, key: Value) {
+        if !self.waiting.is_empty()
+            && let Some(v) = self.waiting.remove(&key)
+        {
+            self.values.extend(v);
+        }
     }
     pub fn object(&mut self, o: Object) {
         self.values.push(o.into());
@@ -744,6 +754,7 @@ impl Heap {
                 if !self.objs.mark(o) {
                     continue;
                 }
+                t.reached(v);
                 let c = &self.objs[o];
                 t.values(&c.slots);
                 match &c.elems {
@@ -784,10 +795,11 @@ impl Heap {
                     }
                 }
             } else if let Some(s) = v.as_symbol() {
-                if self.syms.mark(s)
-                    && let Some(d) = self.syms[s].desc
-                {
-                    t.values.push(d.into());
+                if self.syms.mark(s) {
+                    t.reached(v);
+                    if let Some(d) = self.syms[s].desc {
+                        t.values.push(d.into());
+                    }
                 }
             } else if let Some(b) = v.as_bigint() {
                 self.bigs.mark(b);

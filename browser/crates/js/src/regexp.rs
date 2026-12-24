@@ -1381,7 +1381,14 @@ impl<I: Input> Matcher<'_, I> {
             return None;
         }
         if !icase {
-            return (0..n).all(|k| self.s.unit(a + k) == self.s.unit(from + k)).then_some(if back { from } else { from + n });
+            // With Unicode it cannot end in the middle of a pair.
+            let edge = if back { from } else { from + n };
+            let split = self.u
+                && edge > 0
+                && edge < self.s.len()
+                && (0xDC00..0xE000).contains(&self.s.unit(edge))
+                && (0xD800..0xDC00).contains(&self.s.unit(edge - 1));
+            return (!split && (0..n).all(|k| self.s.unit(a + k) == self.s.unit(from + k))).then_some(edge);
         }
         let (mut i, mut j) = (a, from);
         while i < b {

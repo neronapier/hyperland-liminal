@@ -104,7 +104,7 @@ impl Cx {
         }
         unary! {
             "acos" = f64::acos, "acosh" = f64::acosh, "asin" = f64::asin, "asinh" = asinh, "atan" = f64::atan,
-            "atanh" = |x| if x == 0.0 { x } else { x.atanh() }, "cbrt" = f64::cbrt, "ceil" = f64::ceil,
+            "atanh" = |x| if x == 0.0 { x } else { x.abs().atanh().copysign(x) }, "cbrt" = f64::cbrt, "ceil" = f64::ceil,
             "cos" = f64::cos, "cosh" = f64::cosh, "exp" = f64::exp, "expm1" = f64::exp_m1,
             "fround" = |x| x as f32 as f64, "log" = f64::ln, "log1p" = f64::ln_1p, "log10" = f64::log10,
             "log2" = f64::log2, "sin" = f64::sin, "sinh" = f64::sinh, "sqrt" = f64::sqrt, "tan" = f64::tan,

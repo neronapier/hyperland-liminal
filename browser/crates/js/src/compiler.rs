@@ -1584,7 +1584,11 @@ impl Compiler<'_> {
                 }
                 let count = self.args(&args)?;
                 self.at(callee);
-                let eval = matches!(self.node(callee), Node::Ident(atom::eval)) && !optional;
+                let mut plain = callee;
+                while let Node::Paren(x) = *self.node(plain) {
+                    plain = x;
+                }
+                let eval = matches!(self.node(plain), Node::Ident(atom::eval)) && !optional;
                 match count {
                     Some(n) if eval => self.emit(Op::Eval { f, n, to }),
                     Some(n) => self.emit(Op::Call { f, n, to }),

@@ -829,7 +829,11 @@ impl Analyzer<'_> {
                     self.visit(callee)?;
                 }
                 self.list(&args)?;
-                if let Node::Ident(atom::eval) = self.ast.nodes[callee as usize] {
+                let mut plain = callee;
+                while let Node::Paren(x) = self.ast.nodes[plain as usize] {
+                    plain = x;
+                }
+                if let Node::Ident(atom::eval) = self.ast.nodes[plain as usize] {
                     self.direct_eval();
                 }
             }

@@ -457,12 +457,15 @@ impl SetLike {
         let r = cx.call(self.2, self.0, &[v])?;
         Ok(cx.truthy(r))
     }
-    fn each(&self, cx: &mut Cx, f: &mut dyn FnMut(&mut Cx, Value) -> JsResult<bool>) -> JsResult<()> {
+    fn open(&self, cx: &mut Cx) -> JsResult<(Value, Value)> {
         let it = cx.call(self.3, self.0, &[])?;
         if !it.is_object() {
             return Err(cx.type_error("The result of 'keys' is not an object"));
         }
-        let (it, next) = cx.direct_iterator(it)?;
+        cx.direct_iterator(it)
+    }
+    fn each(&self, cx: &mut Cx, f: &mut dyn FnMut(&mut Cx, Value) -> JsResult<bool>) -> JsResult<()> {
+        let (it, next) = self.open(cx)?;
         cx.iterate_direct(it, next, f)
     }
 }
@@ -478,6 +481,10 @@ fn own_items(cx: &mut Cx, a: &Args, f: &mut dyn FnMut(&mut Cx, Value) -> JsResul
     }
     Ok(())
 }
+type Each<'a> = &'a mut dyn FnMut(&mut Cx, Value) -> JsResult<bool>;
+fn run(cx: &mut Cx, iter: Option<(Value, Value)>, f: Each) -> JsResult<()> {
+    iter.map_or(Ok(()), |(it, next)| cx.iterate_direct(it, next, f))
+}
 fn combine(cx: &mut Cx, a: &Args, mix: Mix) -> JsResult {
     this_set(cx, a)?;
     let other = set_like(cx, a.get(0))?;
@@ -490,14 +497,17 @@ fn combine(cx: &mut Cx, a: &Args, mix: Mix) -> JsResult {
             m.insert(k, plain_zero(v), plain_zero(v));
         }
     };
+    // Asking for the iterator may change this set: the copy comes after.
+    let iter = if matches!(mix, Mix::Union | Mix::Symmetric) { Some(other.open(cx)?) } else { None };
+    let mut copy: Vec<Value> = vec![];
     if mix != Mix::Intersection {
-        let copy: Vec<Value> = this_set(cx, a)?.entries.iter().filter(|e| !e.0.is_hole()).map(|e| e.0).collect();
-        for v in copy {
+        copy = this_set(cx, a)?.entries.iter().filter(|e| !e.0.is_hole()).map(|e| e.0).collect();
+        for &v in &copy {
             put(cx, v);
         }
     }
     match mix {
-        Mix::Union => other.each(cx, &mut |cx, v| {
+        Mix::Union => run(cx, iter, &mut |cx, v| {
             put(cx, v);
             Ok(true)
         })?,
@@ -514,15 +524,19 @@ fn combine(cx: &mut Cx, a: &Args, mix: Mix) -> JsResult {
             }
             Ok(true)
         })?,
-        Mix::Difference if size <= other.1 => own_items(cx, a, &mut |cx, v| {
-            if other.has(cx, v)? {
-                let k = cx.map_key(v);
-                if let Some(m) = data(cx, r.into()) {
-                    m.remove(k);
+        Mix::Difference if size <= other.1 => {
+            // The items are safe from the script in here.
+            cx.new_array(copy.clone());
+            for v in copy {
+                cx.poll()?;
+                if other.has(cx, v)? {
+                    let k = cx.map_key(v);
+                    if let Some(m) = data(cx, r.into()) {
+                        m.remove(k);
+                    }
                 }
             }
-            Ok(true)
-        })?,
+        }
         Mix::Difference => other.each(cx, &mut |cx, v| {
             let k = cx.map_key(v);
             if let Some(m) = data(cx, r.into()) {
@@ -530,7 +544,7 @@ fn combine(cx: &mut Cx, a: &Args, mix: Mix) -> JsResult {
             }
             Ok(true)
         })?,
-        Mix::Symmetric => other.each(cx, &mut |cx, v| {
+        Mix::Symmetric => run(cx, iter, &mut |cx, v| {
             let k = cx.map_key(v);
             if data(cx, a.this).is_some_and(|m| m.index.contains_key(&k)) {
                 if let Some(m) = data(cx, r.into()) {

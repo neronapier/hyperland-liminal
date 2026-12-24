@@ -474,6 +474,11 @@ fn parse_loose(s: &str) -> Option<(f64, bool)> {
     let mut offset = None;
     let mut pm = None;
     let mut year_first = false;
+    // `1997-3-8T11:19` is neither the format of the standard nor one that people write.
+    if s.as_bytes().windows(2).any(|w| w[0].is_ascii_digit() && w[1] == b'T') {
+        return None;
+    }
+    let s = s.strip_prefix('+').filter(|r| r.starts_with(|c: char| c.is_ascii_digit())).unwrap_or(s);
     let b: Vec<char> = s.chars().collect();
     let mut i = 0;
     let number = |i: &mut usize| -> (f64, usize) {
@@ -512,7 +517,7 @@ fn parse_loose(s: &str) -> Option<(f64, bool)> {
                     }
                 }
             } else {
-                if nums.is_empty() && len > 2 {
+                if nums.is_empty() && (len > 2 || n > 31.0) {
                     year_first = true;
                 }
                 nums.push(n);
@@ -576,7 +581,7 @@ fn parse_loose(s: &str) -> Option<(f64, bool)> {
         (None, &[a, b]) => (2001.0, a - 1.0, b),
         _ => return None,
     };
-    let y = if year_first || y >= 100.0 {
+    let y = if y >= 100.0 || year_first && b.iter().take_while(|c| c.is_ascii_digit()).count() > 2 {
         y
     } else if y < 50.0 {
         2000.0 + y

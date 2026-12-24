@@ -302,6 +302,8 @@ impl<'a> Parser<'a> {
         if self.lx.tok != Tok::Eof || f.scope != params_end || f.body_scope != body_start {
             return err(params_end, "Unexpected end of parameters or body");
         }
+        // It is called `anonymous`, but nobody can say that name inside.
+        self.funcs[i as usize].is_expr = false;
         let s = self.add(Node::Expr(e), 0);
         self.funcs[0].body = vec![s];
         self.finish()
@@ -1736,7 +1738,6 @@ impl<'a> Parser<'a> {
                 }
             }
             Node::Member { .. } | Node::Index { .. } | Node::Private { .. } if !binding => {}
-            Node::Call { .. } if !binding && !self.c.strict => {}
             Node::Paren(x) if !binding && !matches!(self.nodes[x as usize], Node::Array(_) | Node::Object(_)) => {
                 self.simple_target(x, false)?;
                 return Ok(x);

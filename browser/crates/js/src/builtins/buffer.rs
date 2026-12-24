@@ -357,7 +357,9 @@ fn data_view(cx: &mut Cx, a: &Args) -> JsResult {
         if buf(cx, b).max.is_some() { None } else { Some(size - offset) }
     } else {
         let n = cx.to_index(a.get(2))?;
-        check(cx, Some(n))?;
+        if offset + n > size {
+            return Err(cx.range_error("Invalid DataView length"));
+        }
         Some(n)
     };
     let o = cx.create(a, Intr::DataViewProto, Kind::Ordinary)?;
