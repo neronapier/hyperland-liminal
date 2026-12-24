@@ -7,6 +7,7 @@
 // The dialog to open and save files of every program. `liminal files portal` starts it, says through its socket what each
 // program asks for, and hears the answers there. Without the socket nobody is waiting, so it ends.
 import QtQuick
+import QtQuick.Controls // Before any other, or Qt may start with the Material style
 import Quickshell
 import Quickshell.Io
 import qs.services
