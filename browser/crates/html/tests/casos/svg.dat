@@ -1,0 +1,33 @@
+#data
+<svg viewbox=1 xlink:href=#a><foreignobject><p>x</p></foreignobject><![CDATA[<y>]]><p>z
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       viewBox="1"
+|       xlink href="#a"
+|       <svg foreignObject>
+|         <p>
+|           "x"
+|       "<y>"
+|     <p>
+|       "z"
+
+#data
+<math definitionurl=a><mi><b>x</b></mi><annotation-xml encoding=text/html><i>y
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <math math>
+|       definitionURL="a"
+|       <math mi>
+|         <b>
+|           "x"
+|       <math annotation-xml>
+|         encoding="text/html"
+|         <i>
+|           "y"
