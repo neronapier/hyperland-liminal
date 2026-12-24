@@ -1,0 +1,76 @@
+//! Events as the engine makes them. How they travel through the listeners of the page is in `web::event`.
+use crate::protocol::Mods;
+use lb_dom::NodeId;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Target {
+    Window,
+    Document,
+    Node(NodeId),
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Mouse {
+    pub x: f32,
+    pub y: f32,
+    pub button: i16,
+    pub buttons: u16,
+    pub clicks: u32,
+    pub mods: Mods,
+    pub related: Option<NodeId>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub enum Detail {
+    #[default]
+    None,
+    Ui,
+    Mouse(Mouse),
+    /// The same, with what a pointer adds.
+    Pointer(Mouse),
+    Wheel { mouse: Mouse, dx: f32, dy: f32 },
+    Key { key: String, code: String, repeat: bool, mods: Mods },
+    Input { data: Option<String>, kind: &'static str },
+    Focus { related: Option<NodeId> },
+    Submit { submitter: Option<NodeId> },
+    Progress { loaded: f64, total: f64 },
+    PopState { state: Option<String> },
+    HashChange { old: String, new: String },
+    Storage { key: Option<String>, old: Option<String>, new: Option<String>, url: String },
+    Error { message: String, file: String, line: u32, column: u32 },
+}
+
+#[derive(Clone, Debug)]
+pub struct Event {
+    pub name: &'static str,
+    pub bubbles: bool,
+    pub cancelable: bool,
+    pub detail: Detail,
+}
+
+impl Event {
+    /// Neither goes up nor can be cancelled: `load`, `error`…
+    pub fn plain(name: &'static str) -> Self {
+        Self {
+            name,
+            bubbles: false,
+            cancelable: false,
+            detail: Detail::None,
+        }
+    }
+    pub fn bubbling(name: &'static str) -> Self {
+        Self {
+            bubbles: true,
+            ..Self::plain(name)
+        }
+    }
+    pub fn cancelable(name: &'static str) -> Self {
+        Self {
+            cancelable: true,
+            ..Self::bubbling(name)
+        }
+    }
+    pub fn with(self, detail: Detail) -> Self {
+        Self { detail, ..self }
+    }
+}

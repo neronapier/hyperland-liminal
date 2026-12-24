@@ -1,0 +1,69 @@
+//! What holds a page together: its state, its scripts, and the way to run something that needs both.
+use crate::{
+    events::{Event, Target},
+    state::State,
+    web,
+};
+use lb_js::{Cx, Engine, RealmId};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+/// After pressing something, how long a page can do what it could not do by itself, such as opening a tab.
+const ACTIVE: Duration = Duration::from_secs(5);
+
+pub struct World {
+    pub state: RefCell<State>,
+    pub js: RefCell<Option<(Engine, RealmId)>>,
+    pub web: web::Web,
+    pub activated: Cell<Option<Instant>>,
+}
+
+/// Something that is being done to a page. `cx` is there if it has scripts, that will find out.
+pub struct Run<'a> {
+    pub w: Rc<World>,
+    pub cx: Option<&'a mut Cx>,
+}
+
+impl World {
+    pub fn new(state: State) -> Rc<Self> {
+        Rc::new(Self {
+            state: RefCell::new(state),
+            js: RefCell::new(None),
+            web: web::Web::default(),
+            activated: Cell::new(None),
+        })
+    }
+
+    pub fn user_active(&self) -> bool {
+        self.activated.get().is_some_and(|t| t.elapsed() < ACTIVE)
+    }
+
+    pub fn run<R>(self: &Rc<Self>, f: impl FnOnce(&mut Run) -> R) -> R {
+        let mut js = self.js.borrow_mut();
+        let w = self.clone();
+        match &mut *js {
+            Some((engine, realm)) => {
+                engine.set_time_limit(Some(web::TIME_LIMIT));
+                engine.enter(*realm, |cx| {
+                    let r = f(&mut Run { w, cx: Some(cx) });
+                    let _ = cx.run_jobs();
+                    r
+                })
+            }
+            None => f(&mut Run { w, cx: None }),
+        }
+    }
+}
+
+impl Run<'_> {
+    /// `false` if some listener has cancelled it.
+    pub fn fire(&mut self, target: Target, event: Event) -> bool {
+        match &mut self.cx {
+            Some(cx) => web::event::fire(&self.w, cx, target, &event),
+            None => true,
+        }
+    }
+}

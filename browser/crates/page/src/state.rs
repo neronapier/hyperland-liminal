@@ -1,7 +1,7 @@
 //! What there is of a document apart from its scripts: tree, styles, layout, what it has asked for and what the
 //! person has done with it.
 use crate::{
-    images,
+    cssx, images,
     protocol::{Fetch, Host, Question, Answer, ToShell, View},
     wire::Blob,
 };
@@ -391,7 +391,7 @@ impl State {
                     .get("content-type")
                     .and_then(mime::Mime::parse)
                     .and_then(|m| m.charset);
-                let text = lb_html::decode(b, charset.as_deref(), self.encoding);
+                let text = decode_text(b, charset.as_deref(), self.encoding);
                 let mut s = Stylesheet::parse(&text, lb_css::Origin::Author);
                 s.url = Some(h.url.to_string().into());
                 Slot::Ready(Arc::new(s))
@@ -573,7 +573,7 @@ impl State {
                 let known = ["png", "jpeg", "gif", "webp", "svg+xml", "bmp", "x-icon"]
                     .iter()
                     .any(|k| kind.strip_prefix("image/") == Some(k));
-                let media = get(s, "media").is_none_or(|m| lb_css::matches_media(m, self.engine.environment()));
+                let media = get(s, "media").is_none_or(|m| cssx::matches_media(m, self.engine.environment()));
                 if known && media {
                     chosen = images::choose(get(s, "srcset").unwrap_or_default(), get(s, "sizes"), None, view, scale);
                 }
@@ -647,7 +647,7 @@ impl State {
                 None => own,
             };
             let Some(sheet) = sheet else { continue };
-            if !media.trim().is_empty() && !lb_css::matches_media(&media, self.engine.environment()) {
+            if !media.trim().is_empty() && !cssx::matches_media(&media, self.engine.environment()) {
                 continue;
             }
             self.with_imports(sheet, &mut out, &mut vec![]);
@@ -659,7 +659,7 @@ impl State {
         if out.len() > MAX_IMPORTS || path.len() > 16 {
             return;
         }
-        for import in sheet.imports(self.engine.environment()) {
+        for import in cssx::imports(&sheet, self.engine.environment()) {
             let base = sheet.url.as_ref().and_then(|u| u.parse::<Url>().ok()).unwrap_or_else(|| self.base.clone());
             let Ok(url) = base.join(&import) else { continue };
             let key = url.without_fragment().to_string();
@@ -678,7 +678,7 @@ impl State {
 
     fn load_faces(&mut self, sheets: &[Arc<Stylesheet>]) {
         for s in sheets {
-            for f in s.font_faces(self.engine.environment()) {
+            for f in cssx::font_faces(s, self.engine.environment()) {
                 let (info, sources) = crate::fonts::face(&f, s.url.as_deref(), &self.base);
                 if self.faces.insert(format!("{info:?}{sources:?}")) {
                     self.next_face(Box::new(info), sources);
@@ -740,7 +740,7 @@ impl State {
         if self.laid != self.doc.version() || !changes.elements.is_empty() {
             self.stale_layout = true;
             self.laid = self.doc.version();
-            for u in self.engine.styles().images() {
+            for u in cssx::images(self.engine.styles()) {
                 if let Some(url) = self.shown.css_key(&u).and_then(|k| k.parse().ok()) {
                     self.load_image(&url, None);
                 }
@@ -796,7 +796,14 @@ impl State {
             selection_color: None,
             caret: self.caret(),
         };
-        let mut list = self.layout.display_list_with(&self.scroll, &marks);
+        let view = self.viewport();
+        let mut list = DisplayList::default();
+        list.items.push(lb_gfx::Item::Fill {
+            rect: lb_gfx::Rect { x: 0.0, y: 0.0, width: view.width + 1.0, height: view.height + 1.0 },
+            corners: lb_gfx::Corners::default(),
+            paint: lb_gfx::Paint::Solid(self.backdrop()),
+        });
+        list.items.extend(self.layout.display_list_with(&self.scroll, &marks).items);
         if let Some(o) = &self.overlay {
             list.items.extend(o.items.iter().cloned());
         }
@@ -808,7 +815,6 @@ impl State {
             self.list.damage(&list, scale)
         };
         for zone in &damage {
-            self.renderer.clear(&mut self.pixmap, *zone, self.backdrop());
             self.renderer.draw(&list, &mut self.pixmap, scale, Some(*zone));
         }
         self.list = list;
@@ -862,4 +868,13 @@ pub fn environment(v: &View, fonts: &Fonts) -> Environment {
         metrics: Arc::new(Measurer(fonts.clone())),
         ..Environment::default()
     }
+}
+
+/// The text of a sheet or of a script: a mark at its start rules, then the header, then the page.
+pub fn decode_text(bytes: &[u8], charset: Option<&str>, page: &str) -> String {
+    let e = charset
+        .and_then(|c| encoding_rs::Encoding::for_label(c.as_bytes()))
+        .or_else(|| encoding_rs::Encoding::for_label(page.as_bytes()))
+        .unwrap_or(encoding_rs::UTF_8);
+    e.decode(bytes).0.into_owned()
 }
