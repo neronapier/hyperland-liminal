@@ -88,7 +88,7 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 - Grabar una zona funciona también con los paneles Waffle.
 - El aviso de carga completa dice «Nunca» en vez de 101.
 - El instalador propone el español del país de la zona horaria.
-- Menú de sesión: «Cambiar de usuario», si hay más de una cuenta y la pantalla de entrada lo permite (SDDM 0.21 todavía no).
+- Menú de sesión: «Cambiar de usuario», si hay más de una cuenta.
 - Los atajos para ensanchar y estrechar una ventana funcionan en cualquier teclado: son las dos teclas a la derecha de la L.
 - En Archivos, Intro abre el resultado de la búsqueda si solo queda uno.
 - La interfaz ya no pasa por la shell para trabajar: capturas, portapapeles, red y brillo responden igual o más rápido, y quedan siete programas menos por instalar.
