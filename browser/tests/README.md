@@ -90,6 +90,23 @@ fallo. Tope de cada ejecución: 10 segundos y 512 MB.
 `test262-fallos.txt` es la lista de fallos conocidos: el corredor termina con error si falla algo que no está
 en ella. Se rehace con `--write tests/test262-fallos.txt`.
 
+Resultado del 2026-12-24, sin caídas ni pruebas que pasen del tiempo:
+
+| Carpeta | Pasan | Total | % |
+|---|---|---|---|
+| `annexB` | 1071 | 1074 | 99,72 |
+| `built-ins` | 19005 | 24008 | 79,16 |
+| `harness` | 119 | 119 | 100,00 |
+| `language` | 23814 | 23987 | 99,28 |
+| `staging` | 1463 | 1487 | 98,39 |
+| **Todo lo anterior** | **45472** | **50675** | **89,73** |
+| `intl402`, aparte | 963 | 3436 | 28,03 |
+
+`Temporal` no está hecho y suma 4630 de esos fallos (2071 en `intl402`). Tampoco están: `Atomics.waitAsync` y los
+agentes de prueba, `ShadowRealm`, las propiedades de Unicode 17 y las de cadenas en expresiones regulares,
+`import defer`, los módulos de fuente y de bytes, los decoradores y las llamadas de cola. `Intl` solo sabe inglés y
+español, con calendario gregoriano, y no tiene `DisplayNames` ni `DurationFormat`.
+
 ## URL: web-platform-tests
 
 ```sh
