@@ -10,6 +10,7 @@ url='https://github.com/neronapier/hyperland-liminal'
 license=('GPL-3.0-or-later AND OFL-1.1')
 depends=(
   adwaita-fonts bibata-modern-classic hyprland layer-shell-qt liminal plymouth qt6-declarative qt6-wayland sddm
+  espeak-ng qt6-speech speech-dispatcher # La voz del lector de la pantalla de entrada: 12 MB
   ttf-google-sans-flex ttf-material-symbols-variable
 )
 backup=(etc/pam.d/polkit-1)

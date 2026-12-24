@@ -210,6 +210,8 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - **Comprobar este equipo:** página nueva en Configuración, también desde la bienvenida, que mira tarjetas gráficas, red, sonido, cámara, disco y lo demás, prueba a suspender dos veces y a hibernar, y pregunta lo que solo puede ver una persona. Se puede parar y sigue tras un reinicio.
 - El resultado de esa comprobación se lee antes de guardarlo, no lleva datos personales y no se envía a ningún sitio.
 - El informe de errores oculta también los números de serie de discos NVMe y los nombres de carpetas personales que aparecen en los servicios.
+- La interfaz gasta mucha menos memoria en reposo, sobre todo en equipos sin tarjeta gráfica y en máquinas virtuales: unos 210 MB menos, medidos en una.
+- **Lector en la pantalla de entrada:** con Ctrl+Super+Intro o con su botón, una voz dice el usuario, los botones, los menús y los errores, para poder entrar sin ver la pantalla. No dice lo que se escribe en la contraseña y sigue encendido la próxima vez.
 
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 

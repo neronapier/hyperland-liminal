@@ -170,7 +170,7 @@ SettingPage {
             icon: "record_voice_over"
             title: Translation.tr("Read the screen aloud")
             subtitle: install.running ? (install.percent > 0 ? Translation.tr("Installing… %1 %").arg(Math.round(install.percent)) : Translation.tr("Checking what is needed…"))
-                : Translation.tr("Orca says what has the focus and what is written. It is not included: about 30 MB are downloaded.")
+                : Translation.tr("Orca says what has the focus and what is written. It is not included: about 16 MB are downloaded.")
             SettingButton {
                 visible: !install.running
                 primary: true

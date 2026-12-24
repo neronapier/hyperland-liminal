@@ -1054,7 +1054,7 @@
   "Voice, speed and what it reads": "声、速さ、読み上げる内容",
   "Adjust": "調整",
   "Installing… %1 %": "インストール中… %1 %",
-  "Orca says what has the focus and what is written. It is not included: about 30 MB are downloaded.": "Orcaは、フォーカスのある項目と入力した内容を読み上げます。最初からは入っていないため、約30 MBをダウンロードします。",
+  "Orca says what has the focus and what is written. It is not included: about 16 MB are downloaded.": "Orcaは、フォーカスのある項目と入力した内容を読み上げます。最初からは入っていないため、約16 MBをダウンロードします。",
   "Sticky keys": "固定キー",
   "Shift, Ctrl and Alt wait for the next key, without holding them. Twice in a row, they stay until pressed again.": "Shift、Ctrl、Altを押し続けなくても、次のキーを待ちます。2回続けて押すと、もう一度押すまで有効のままになります。",
   "Left panel": "左サイドバー",

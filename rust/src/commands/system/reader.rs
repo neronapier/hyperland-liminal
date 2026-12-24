@@ -1,4 +1,4 @@
-//! The screen reader: Orca, which is not included because it takes about 30 MB to download and few people need it.
+//! The screen reader: Orca, which is not included because it takes about 16 MB to download and few people need it.
 use crate::{cli::Command, util::*};
 use serde_json::json;
 use std::time::Duration;
