@@ -215,3 +215,57 @@ fn a_local_page_cannot_read_the_files_beside_it() {
     assert_eq!(r.unwrap().tainting, lb_net::Tainting::Opaque);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_page_of_the_internet_does_not_reach_this_computer() {
+    let s = echo();
+    // The names of the tests count as if they were outside.
+    let f = fetcher(&[("web.example", &s)]);
+    let port = s.address.port();
+    let c = page("http://web.example/");
+    for host in [
+        "127.0.0.1",
+        "localhost",
+        "a.localhost",
+        "0.0.0.0",
+        "2130706433",
+        "[::ffff:127.0.0.1]",
+    ] {
+        let url = format!("http://{host}:{port}/");
+        for d in [
+            Destination::Image,
+            Destination::Script,
+            Destination::Frame,
+            Destination::Empty,
+        ] {
+            let r = run(&f, Request::resource(u(&url), d, c.clone()));
+            assert_eq!(
+                r.map(|_| ()).unwrap_err(),
+                Error::Blocked(Blocked::LocalNetwork),
+                "{url} {d:?}"
+            );
+        }
+        let post = Request {
+            method: "POST".into(),
+            client: Some(c.clone()),
+            ..Request::navigate(u(&url))
+        };
+        assert!(run(&f, post).is_err(), "{url}");
+    }
+    assert!(s.asked().is_empty(), "{:?}", s.asked());
+    // A link can be followed, and what is here can ask here.
+    let link = Request {
+        client: Some(c),
+        ..Request::navigate(s.url("/enlace"))
+    };
+    assert!(run(&f, link).is_ok());
+    let own = page(&s.url("/").to_string());
+    assert!(run(&f, asks(&own, &s.url("/propio").to_string(), Mode::Cors)).is_ok());
+    // Once there is an open connection it is still not for others.
+    let r = asks(
+        &page("http://web.example/"),
+        &s.url("/").to_string(),
+        Mode::NoCors,
+    );
+    assert!(run(&f, r).is_err());
+}

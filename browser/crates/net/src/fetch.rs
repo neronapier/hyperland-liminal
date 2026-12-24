@@ -3,7 +3,7 @@ use crate::{
     Blocked, CacheMode, Cancel, Client, Credentials, Destination, Error, Head, Headers, Mode,
     Origin, Redirect, ReferrerPolicy, Request, Response, Result, Security, Tainting, Url,
     cache::{self, Cache, Entry},
-    conn::{self, Connection, Key, Limits, Permit, Pool, Turn, lock},
+    conn::{self, Connection, Key, Limits, Permit, Pool, Space, Turn, lock},
     cookies::{self, Context, Jar},
     cors,
     csp::Policies,
@@ -902,7 +902,7 @@ impl Fetcher {
                     (permit, c)
                 }
                 Turn::Own(permit, None) => {
-                    let c = self.pool.open(&key, limits)?;
+                    let c = self.pool.open(&key, limits, from)?;
                     if c.h2 {
                         let c = h2::Connection::start(c)?;
                         permit.share(c.clone());
@@ -925,6 +925,34 @@ impl Fetcher {
                 r if c.reused
                     && matches!(method, "GET" | "HEAD" | "OPTIONS" | "PUT" | "DELETE") =>
                 {
+    /// How close to this computer a request can get. `None`: as much as it takes.
+    fn reach(&self, r: &Request, method: &str, url: &Url) -> Result<Option<Space>> {
+        let Some(c) = &r.client else {
+            return Ok(None);
+        };
+        // What is not known yet, such as a page that came from the cache, is taken for the farthest.
+        let from = match c.url.scheme() {
+            "http" | "https" => {
+                let same = url.hostname() == c.url.hostname();
+                let far = if same { Space::Local } else { Space::Public };
+                self.pool.space(&c.url.hostname()).unwrap_or(far)
+            }
+            // Almost always it was downloaded.
+            "file" => Space::Public,
+            _ => self.pool.space(&c.top.hostname()).unwrap_or(Space::Public),
+        };
+        let to = self.pool.space(&url.hostname());
+        // A link to the router can be followed, but nothing can be sent to it, nor can a name that was outside move.
+        let link = r.destination == Destination::Document && matches!(method, "GET" | "HEAD");
+        if link {
+            return Ok(to);
+        }
+        if to.is_some_and(|to| to < from) {
+            return Err(Error::Blocked(Blocked::LocalNetwork));
+        }
+        Ok(Some(from))
+    }
+
                     let e = r.err().map(|e| conn::unwrap(&e));
                     match e {
                         None | Some(Error::ConnectionLost) => {
@@ -944,6 +972,7 @@ impl Fetcher {
                 framing,
             };
             if wire.framing.is_done() {
+        let from = self.reach(r, method, url)?;
                 let _ = wire.read(&mut [0]);
             }
             let body = decode::decoder(&head.headers, Box::new(wire))?;

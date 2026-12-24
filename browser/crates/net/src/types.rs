@@ -337,6 +337,8 @@ pub enum Blocked {
     FileAccess,
     /// The page does not want to be inside another.
     Framing,
+    /// A page of the internet asking for something of this computer or of the house.
+    LocalNetwork,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -396,6 +398,9 @@ impl fmt::Display for Error {
             Self::Blocked(Blocked::Scheme) => "ese tipo de dirección no se puede abrir",
             Self::Blocked(Blocked::BadPort) => "ese puerto está reservado para otros usos",
             Self::Blocked(Blocked::Framing) => "la página no se deja poner dentro de otra",
+            Self::Blocked(Blocked::LocalNetwork) => {
+                "una página de internet no puede pedir nada a este equipo ni a su red"
+            }
             Self::Blocked(Blocked::FileAccess) => "una página no puede leer archivos del equipo",
             Self::FileNotFound => "el archivo no existe",
             Self::FileDenied => "no hay permiso para leer el archivo",
