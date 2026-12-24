@@ -15,6 +15,7 @@ use crate::rules::{
 use crate::selectors::{List, PseudoClass, hash};
 use crate::sheet::{Keyframes, Limit, Origin, Stylesheet, Within};
 use crate::style::{ComputedStyle, ContainerType, Content, Display, WritingMode};
+use crate::table::{OfNode, Piece, Table, Words};
 use crate::variables::Budget;
 use lb_dom::{Document, Element, Namespace, NodeData, NodeId, QuirksMode};
 use std::cell::{Cell, RefCell};
@@ -59,7 +60,7 @@ struct Entry {
     parent: Option<NodeId>,
     matched: Arc<Matched>,
     /// Its names and attributes: `[tag, id, classes, class…, attribute, value…]`.
-    features: Box<[u32]>,
+    features: Piece,
     children: u64,
     uses: Uses,
     /// The place of the host of the shadow tree it is in: a slot can have what is put in it and what was already there.
@@ -72,6 +73,12 @@ struct Entry {
     hidden: bool,
     /// In which update it was last seen.
     seen: u32,
+}
+
+impl OfNode for Entry {
+    fn node(&self) -> NodeId {
+        self.id
+    }
 }
 
 fn names_of(f: &[u32]) -> Names {
@@ -145,7 +152,7 @@ impl Rules {
 }
 
 /// What there is in the elements without a style, that `:has()` and those beside them can also look at.
-fn unseen(d: &Document, entries: &[Option<Entry>]) -> u64 {
+fn unseen(d: &Document, entries: &Table<Entry>) -> u64 {
     let mut h = crate::rules::Quick::default();
     let mut roots = vec![d.root()];
     let mut now = vec![];
@@ -153,11 +160,7 @@ fn unseen(d: &Document, entries: &[Option<Entry>]) -> u64 {
         for n in d.subtree(root) {
             let Some(e) = d.element(n) else { continue };
             roots.extend(d.shadow(n).map(|s| s.root));
-            if entries
-                .get(n.index())
-                .and_then(Option::as_ref)
-                .is_some_and(|e| e.id == n)
-            {
+            if entries.get(n).is_some() {
                 continue;
             }
             features(d, n, e, &mut now);
@@ -172,7 +175,9 @@ fn unseen(d: &Document, entries: &[Option<Entry>]) -> u64 {
 #[derive(Default)]
 pub(crate) struct Kept {
     rules: Option<Arc<Rules>>,
-    entries: Vec<Option<Entry>>,
+    entries: Table<Entry>,
+    /// The features of all of them.
+    words: Words,
     /// The document it was, the last time.
     version: Option<u64>,
     root: Option<NodeId>,
@@ -204,7 +209,7 @@ impl Kept {
             .rules
             .as_ref()
             .is_some_and(|r| r.indexes.iter().any(|i| i.has_containers));
-        self.containers_changed = rules || self.entries.iter().flatten().any(|e| e.uses.container);
+        self.containers_changed = rules || self.entries.iter().any(|e| e.uses.container);
         self.containers_changed
     }
     /// Those of the document go before those of any shadow tree.
@@ -338,7 +343,7 @@ impl Engine {
             }
         };
         self.kept.round = (self.kept.round + 1) % GONE;
-        let mut marks = vec![0; self.kept.entries.len()];
+        let mut marks = vec![0; self.kept.entries.places()];
         let mut all = everything || self.kept.containers_changed;
         let mut shortcuts = false;
         // The texts of `content` can be others, or there can be other elements without a style.
@@ -349,6 +354,7 @@ impl Engine {
                 document,
                 rules: &rules,
                 entries: &self.kept.entries,
+                words: &self.kept.words,
                 marks: &mut marks,
                 marked: vec![],
                 asked: &self.kept.asked,
@@ -381,8 +387,8 @@ impl Engine {
                 .filter(|n| document.element(*n).is_some())
                 .take(1)
                 .any(|n| {
-                    let entry = self.kept.entries.get(n.index()).and_then(Option::as_ref);
-                    entry.is_some_and(|e| e.id == n && e.parent.is_none())
+                    let entry = self.kept.entries.get(n);
+                    entry.is_some_and(|e| e.parent.is_none())
                 });
             shortcuts = !m.trees && !all && same_root;
             texts = m.texts || m.moved || m.trees || all;
@@ -393,6 +399,10 @@ impl Engine {
             for root in &away {
                 self.kept.leave(document, *root);
             }
+        }
+        if everything {
+            self.styles.elements.reserve(document.len());
+            self.kept.entries.reserve(document.len());
         }
         let mut updater = Updater {
             document,
@@ -424,28 +434,22 @@ impl Engine {
         // What is no longer there, or is not shown.
         let round = self.kept.round;
         let gone = updater.gone;
-        for (n, slot) in self.kept.entries.iter_mut().enumerate() {
-            if shortcuts && !gone {
-                break;
-            }
-            if let Some(e) = slot.take_if(|e| {
-                if shortcuts {
-                    e.seen == GONE
-                } else {
-                    e.seen != round
+        if !shortcuts || gone {
+            let old = |e: &&Entry| match shortcuts {
+                true => e.seen == GONE,
+                false => e.seen != round,
+            };
+            let old = self.kept.entries.iter().filter(old);
+            for (id, features, has_pseudos) in old
+                .map(|e| (e.id, e.features, e.has_pseudos))
+                .collect::<Vec<_>>()
+            {
+                if has_pseudos {
+                    self.styles.forget_pseudos(id);
                 }
-            }) {
-                if e.has_pseudos {
-                    Pseudo::ALL.iter().for_each(|p| {
-                        self.styles.pseudos.remove(&(e.id, *p));
-                    });
-                }
-                if self.styles.elements[n]
-                    .as_ref()
-                    .is_some_and(|s| s.0 == e.id)
-                {
-                    self.styles.elements[n] = None;
-                }
+                self.styles.elements.remove(id);
+                self.kept.entries.remove(id);
+                self.kept.words.forget(features);
             }
         }
         let boxes = changes.elements.iter().any(|c| c.1 == Damage::Boxes);
@@ -503,8 +507,7 @@ impl Kept {
     /// What was there is somewhere else, or nowhere: if nobody finds it again, it goes.
     fn leave(&mut self, d: &Document, root: NodeId) {
         let mut leave = |n: NodeId| {
-            let entry = self.entries.get_mut(n.index()).and_then(Option::as_mut);
-            if let Some(e) = entry.filter(|e| e.id == n) {
+            if let Some(e) = self.entries.get_mut(n) {
                 e.seen = GONE;
             }
         };
@@ -516,7 +519,9 @@ impl Kept {
     }
     /// Lets go of what nobody uses.
     fn clean(&mut self) {
-        let used = self.entries.iter().flatten().count();
+        self.words
+            .tidy(self.entries.iter_mut().map(|e| &mut e.features));
+        let used = self.entries.len();
         if self.matched.len() > 1000 + used {
             self.matched.retain(|_, m| Arc::strong_count(m) > 1);
         }
@@ -553,7 +558,8 @@ const MANY: usize = 100;
 struct Marker<'a> {
     document: &'a Document,
     rules: &'a Rules,
-    entries: &'a [Option<Entry>],
+    entries: &'a Table<Entry>,
+    words: &'a Words,
     marks: &'a mut Vec<u8>,
     marked: Vec<NodeId>,
     /// See `Kept::asked`.
@@ -641,12 +647,8 @@ impl<'a> Marker<'a> {
     }
 
     fn mark_if(&mut self, id: NodeId, r: &Reach) {
-        let entry = self
-            .entries
-            .get(id.index())
-            .and_then(|e| e.as_ref())
-            .filter(|e| e.id == id);
-        if entry.is_some_and(|e| r.is_target(&e.features)) {
+        let entry = self.entries.get(id);
+        if entry.is_some_and(|e| r.is_target(self.words.get(e.features))) {
             self.mark(id);
         }
     }
@@ -717,8 +719,8 @@ impl<'a> Marker<'a> {
 
     fn mark_outer(&mut self, id: NodeId, r: &Reach) {
         self.steps += 1;
-        let entry = self.entries.get(id.index()).and_then(Option::as_ref);
-        if entry.is_some_and(|e| e.id == id && r.is_outer_target(&e.features)) {
+        let entry = self.entries.get(id);
+        if entry.is_some_and(|e| r.is_outer_target(self.words.get(e.features))) {
             self.mark(id);
         }
     }
@@ -765,7 +767,7 @@ impl<'a> Marker<'a> {
             .map(Index::sees_children)
             .collect();
         let see_inside = self.rules.see_inside();
-        for entry in entries.iter().flatten() {
+        for entry in entries.iter() {
             if self.steps > self.limit {
                 return;
             }
@@ -780,8 +782,9 @@ impl<'a> Marker<'a> {
                 self.away.push(id);
             }
             features(self.document, id, e, &mut now);
-            if *now != *entry.features {
-                self.compare_features(id, &entry.features, &now);
+            let before = self.words.get(entry.features);
+            if *now != *before {
+                self.compare_features(id, before, &now);
             }
             self.trees |= self.document.shadow(id).is_some();
             if entry.hidden && see_inside {
@@ -961,13 +964,13 @@ impl<'a> Marker<'a> {
             }
         }
         let all = std::mem::take(&mut self.everywhere);
-        for e in self.entries.iter().flatten() {
+        for e in self.entries.iter() {
             if all.is_empty() && self.outer.is_empty() {
                 break;
             }
             let outer = &self.outer;
-            if all.iter().any(|r| r.is_far_target(&e.features))
-                || outer.iter().any(|r| r.is_outer_target(&e.features))
+            let f = self.words.get(e.features);
+            if all.iter().any(|r| r.is_far_target(f)) || outer.iter().any(|r| r.is_outer_target(f))
             {
                 self.mark(e.id);
             }
@@ -1027,18 +1030,19 @@ impl<'a> Updater<'a> {
             let parent = work.frame.as_ref();
             let parent_id = parent.map(|f| f.id);
             let n = id.index();
-            let mut old = kept.entries.get_mut(n).and_then(Option::take);
+            let mut old = kept.entries.take(id);
             // Another one had this place before.
-            if let Some(o) = old.take_if(|o| o.id != id)
-                && o.has_pseudos
-            {
-                Pseudo::ALL.iter().for_each(|p| {
-                    styles.pseudos.remove(&(o.id, *p));
-                });
+            if let Some(o) = old.take_if(|o| o.id != id) {
+                kept.words.forget(o.features);
+                if o.has_pseudos {
+                    styles.forget_pseudos(o.id);
+                }
             }
             let mut has_pseudos = old.as_ref().is_some_and(|o| o.has_pseudos);
             let host = work.host.map_or(u32::MAX, |h| h.index() as u32);
-            let old = old.filter(|e| e.parent == parent_id && e.host == host);
+            if let Some(o) = old.take_if(|e| e.parent != parent_id || e.host != host) {
+                kept.words.forget(o.features);
+            }
             let old_style = styles.get(id).cloned();
             let marked = marks.get(n).is_some_and(|m| *m & MARKED != 0);
             let again = all
@@ -1063,7 +1067,7 @@ impl<'a> Updater<'a> {
             } else {
                 let Some(o) = &old else { continue };
                 matched = o.matched.clone();
-                names = names_of(&o.features);
+                names = names_of(kept.words.get(o.features));
             }
             let same_rules = old
                 .as_ref()
@@ -1178,14 +1182,8 @@ impl<'a> Updater<'a> {
                 container,
                 style: style.clone(),
             });
-            if styles.elements.len() <= n {
-                styles.elements.resize(n + 1, None);
-            }
             if changed {
-                styles.elements[n] = Some((id, style));
-            }
-            if kept.entries.len() <= n {
-                kept.entries.resize_with(n + 1, || None);
+                styles.elements.put((id, style));
             }
             // What it passes down without being its own, as through `display: contents`.
             let passes = old
@@ -1200,10 +1198,15 @@ impl<'a> Updater<'a> {
                 _ => signature(d, id),
             };
             let features = match old {
-                Some(o) if !again => o.features,
-                _ => buffer.as_slice().into(),
+                Some(o) if !again || *kept.words.get(o.features) == *buffer => o.features,
+                o => {
+                    if let Some(o) = o {
+                        kept.words.forget(o.features);
+                    }
+                    kept.words.add(&buffer)
+                }
             };
-            kept.entries[n] = Some(Entry {
+            kept.entries.put(Entry {
                 id,
                 parent: parent_id,
                 matched,
@@ -1220,12 +1223,7 @@ impl<'a> Updater<'a> {
             if hidden {
                 if self.shortcuts && changed {
                     for n in d.subtree(id).skip(1) {
-                        if let Some(e) = kept
-                            .entries
-                            .get_mut(n.index())
-                            .and_then(Option::as_mut)
-                            .filter(|e| e.id == n)
-                        {
+                        if let Some(e) = kept.entries.get_mut(n) {
                             e.seen = GONE;
                             self.gone = true;
                         }
@@ -1242,7 +1240,7 @@ impl<'a> Updater<'a> {
                     if d.element(c).is_none() {
                         continue;
                     }
-                    let entry = kept.entries.get(c.index()).and_then(Option::as_ref);
+                    let entry = kept.entries.get(c);
                     let same = entry.is_some_and(|o| {
                         o.id == c
                             && o.seen != GONE
