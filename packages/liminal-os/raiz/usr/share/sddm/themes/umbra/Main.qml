@@ -265,6 +265,7 @@ FocusScope {
             inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
             leftPadding: 16
             rightPadding: 16
+            horizontalAlignment: TextInput.AlignLeft // Set, or the caret would not follow the mirror
             verticalAlignment: TextInput.AlignVCenter
             placeholderText: root.busy ? words.checking : words.password
             placeholderTextColor: look.subtext
