@@ -577,7 +577,6 @@
   "Liminal OS is installed": "Liminal OS kuruldu",
   "Restart to start using it, and take out the USB drive when the screen turns off. You can also stay in this temporary session: nothing you do here is kept.": "Kullanmaya başlamak için yeniden başlatın ve ekran karardığında USB belleği çıkarın. Bu geçici oturumda da kalabilirsiniz: burada yaptığınız hiçbir şey saklanmaz.",
   "Restart now": "Şimdi yeniden başlat",
-  "The whole log is in %1": "Günlüğün tamamı: %1",
   "Stopping and leaving the disks closed…": "Durduruluyor ve diskler kapatılıyor…",
   "Step %1 of %2: %3": "Adım %1/%2: %3",
   "Progress": "İlerleme",

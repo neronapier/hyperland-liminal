@@ -1,6 +1,6 @@
 //! What is needed to ask for help with a failure, in one text: the interface shows it before saving it, and nobody sends it.
 //! It is for a public place, so whatever says who, where or which computer is taken out of it, also from the log.
-use super::health;
+use super::{encryption, health};
 use crate::{
     cli::{Args, Command},
     util::*,
@@ -25,7 +25,18 @@ pub const COMMANDS: &[Command] = &[
         run: save,
         ..Command::BASE
     },
+    Command {
+        name: "system report setup",
+        args: "<memoria>",
+        about: "Guarda en una memoria USB el informe con el registro del instalador; {words} por la entrada estándar: lo que también es privado",
+        options: encryption::OTHER,
+        run: save_setup,
+        ..Command::BASE
+    },
 ];
+
+/// Where `liminal-setup` writes all that it does.
+const SETUP: &str = "/var/log/liminal-setup.log";
 
 fn say<'a>(es: &'a str, en: &'a str) -> &'a str {
     if language().starts_with("es") { es } else { en }
@@ -392,6 +403,31 @@ fn save(_: Args) -> Res<i32> {
     answer(&json!({"path": file}))
 }
 
+/// When an installation or a repair fails, the log only exists until the computer is turned off.
+fn save_setup(a: Args) -> Res<i32> {
+    let asked = stdin_json().map_err(|_| "entrada no válida")?;
+    let log = fs::read(SETUP).map_err(|e| format!("{SETUP}: {e}"))?;
+    let log = tail(&String::from_utf8_lossy(&log), 6000);
+    let text = format!("{}\n## {}\n{log}\n", gather(), say("Registro del instalador", "Log of the installer"));
+    // What was typed in the installer is not of this session, which is that of the USB drive.
+    let words: Vec<&str> = items(&asked["words"]).filter_map(Value::as_str).collect();
+    let text = clean(&text, &typed(&words, private())).replace('\n', "\r\n");
+    let base = format!("{} {}", say("Informe de Liminal OS", "Liminal OS report"), now("%Y-%m-%d %H.%M"));
+    let bad = say("La memoria USB no ha guardado bien el informe", "The USB drive did not keep the report properly");
+    encryption::in_drive(&a, |at| {
+        encryption::write_new(at, &base, &text, bad)?.ok_or_else(|| "ya hay demasiados informes en esa memoria".to_owned())
+    })
+}
+
+fn typed(words: &[&str], mut all: Private) -> Private {
+    for w in words {
+        all.push(((*w).to_owned(), USER));
+        all.extend(w.split_whitespace().filter(|w| w.chars().count() > 2).map(|w| (w.to_owned(), USER)));
+    }
+    all.retain(|(w, _)| !USUAL.contains(&w.trim().to_lowercase().as_str()));
+    all
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -473,6 +509,14 @@ ghp_abcdefghijklmnopqrstuvwxyz eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9 Ñuñez
         ] {
             assert!(r.contains(good), "{good}\n{r}");
         }
+    }
+
+    #[test]
+    fn what_was_typed_in_the_installer() {
+        let log = "$ chroot useradd -c Pérez Juan -m juanp\n$ mount UUID=57D7-AAAA\nequipo-de-juanp linux /home/juanp\n";
+        let r = clean(log, &typed(&["Pérez Juan", "juanp", "equipo-de-juanp", "linux", ""], vec![]));
+        assert!(!r.contains("Juan") && !r.contains("Pérez") && !r.contains("juanp"), "{r}");
+        assert!(r.contains("useradd") && r.contains(" linux "), "{r}");
     }
 
     #[test]

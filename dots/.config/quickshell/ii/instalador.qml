@@ -19,7 +19,13 @@ ApplicationWindow {
     LayoutMirroring.enabled: Translation.rightToLeft
     LayoutMirroring.childrenInherit: true
 
-    readonly property var steps: [
+    readonly property var steps: Setup.repairing ? [
+        { name: Translation.tr("Welcome"), component: "WelcomePage" },
+        { name: Translation.tr("System"), component: "RepairPage" },
+        { name: Translation.tr("Diagnosis"), component: "DiagnosisPage" },
+        { name: Translation.tr("Repair"), component: "InstallPage" },
+        { name: Translation.tr("Finish"), component: "FinishPage" }
+    ] : [
         { name: Translation.tr("Welcome"), component: "WelcomePage" },
         { name: Translation.tr("Location"), component: "LocationPage" },
         { name: Translation.tr("Keyboard"), component: "KeyboardPage" },
@@ -32,15 +38,18 @@ ApplicationWindow {
         { name: Translation.tr("Finish"), component: "FinishPage" }
     ]
     property int step: 0
-    readonly property bool atInstall: step === 8
-    readonly property bool atEnd: step === 9
+    readonly property string at: steps[step].component
+    readonly property bool atInstall: at === "InstallPage"
+    readonly property bool atEnd: at === "FinishPage"
+    /** The last page before something is written. */
+    readonly property bool atPlan: at === "SummaryPage" || at === "DiagnosisPage"
     /** The key of the disk goes before the end, and leaves the window when it has been kept. */
     readonly property bool atKey: atEnd && Setup.finished && Setup.recovery !== ""
     readonly property var page: loader.item
     property bool leaving: false
 
     visible: Translation.ready
-    title: Translation.tr("Install Liminal OS")
+    title: Setup.repairing ? Translation.tr("Repair Liminal OS") : Translation.tr("Install Liminal OS")
     width: 1100
     height: 690
     minimumWidth: 1000
@@ -66,7 +75,7 @@ ApplicationWindow {
             keyDialog.open();
         else if (root.atInstall)
             stopDialog.open();
-        else if (root.step === 0)
+        else if (root.step === 0 || Setup.repairing) // Nothing has been answered or changed
             Qt.quit();
         else
             leaveDialog.open();
@@ -74,15 +83,26 @@ ApplicationWindow {
     function back() {
         if (!backButton.enabled || (root.page?.goBack?.() ?? false))
             return;
-        root.step = root.step === 7 && Setup.mode === "" ? 4 : root.step - 1; // The disk has to be chosen again
+        root.step = root.at === "SummaryPage" && Setup.mode === "" ? 4 : root.step - 1; // The disk has to be chosen again
+        if (root.step === 0 && Setup.repairing) {
+            Setup.repairing = false;
+            Repair.forget();
+        }
     }
     function next() {
         if (!nextButton.enabled || (root.page?.goNext?.() ?? false))
             return;
-        if (root.step === 7)
+        if (root.at === "SummaryPage")
             confirmDialog.open();
+        else if (root.at === "DiagnosisPage")
+            Repair.dangers.length > 0 ? dangerDialog.open() : root.repair();
         else
             root.step++;
+    }
+
+    function repair() {
+        Repair.start();
+        root.step++;
     }
 
     Connections {
@@ -91,7 +111,24 @@ ApplicationWindow {
             if (Setup.installing)
                 return;
             stopDialog.close();
-            root.step = 9;
+            if (Setup.finished)
+                Repair.password = "";
+            root.step = root.steps.length - 1;
+        }
+    }
+    Connections {
+        target: Repair
+        function onLooked() {
+            if (root.at === "RepairPage")
+                root.step++;
+        }
+    }
+    Connections {
+        target: root.page
+        ignoreUnknownSignals: true
+        function onRepairAsked() {
+            Setup.repairing = true;
+            root.step = 1;
         }
     }
 
@@ -150,7 +187,7 @@ ApplicationWindow {
                 id: loader
                 anchors.fill: parent
                 focus: true
-                source: `modules/instalador/${root.atKey ? "RecoveryPage" : root.steps[root.step].component}.qml`
+                source: `modules/instalador/${root.atKey ? "RecoveryPage" : root.at}.qml`
                 onLoaded: Qt.callLater(focusPage)
                 function focusPage() {
                     if (item?.focusFirst)
@@ -191,8 +228,8 @@ ApplicationWindow {
                 enabled: root.page?.canNext ?? false
                 primary: true
                 iconAtEnd: true
-                symbol: root.step === 7 ? "download" : Translation.rightToLeft ? "chevron_left" : "chevron_right"
-                buttonText: root.step === 7 ? Translation.tr("Install") : Translation.tr("Next")
+                symbol: root.atPlan ? (Setup.repairing ? "build" : "download") : Translation.rightToLeft ? "chevron_left" : "chevron_right"
+                buttonText: root.atPlan ? (Setup.repairing ? Translation.tr("Repair") : Translation.tr("Install")) : Translation.tr("Next")
                 onClicked: root.next()
             }
             ActionButton {
@@ -206,8 +243,8 @@ ApplicationWindow {
             ActionButton {
                 visible: root.atEnd && Setup.installError !== ""
                 symbol: Translation.rightToLeft ? "chevron_right" : "chevron_left"
-                buttonText: Translation.tr("Back to the summary")
-                onClicked: root.step = 7
+                buttonText: Setup.repairing ? Translation.tr("Look at it again") : Translation.tr("Back to the summary")
+                onClicked: root.step = Setup.repairing ? 1 : root.steps.findIndex(s => s.component === "SummaryPage")
             }
             ActionButton {
                 visible: root.atKey
@@ -310,17 +347,38 @@ ApplicationWindow {
     }
     SetupDialog {
         id: stopDialog
-        title: Translation.tr("Stop the installation?")
+        title: Setup.repairing ? Translation.tr("Stop the repair?") : Translation.tr("Stop the installation?")
         icon: "warning"
         danger: true
         acceptText: Translation.tr("Stop")
-        rejectText: Translation.tr("Keep installing")
+        rejectText: Setup.repairing ? Translation.tr("Keep repairing") : Translation.tr("Keep installing")
         onAccepted: Setup.cancelInstall()
         StyledText {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: Appearance.colors.colOnSurfaceVariant
-            text: Translation.tr("The system will be left half installed and will not start. What has already been erased cannot be recovered.")
+            text: Setup.repairing ? Translation.tr("The system may still not start until the repair is done again. Your files stay as they are.")
+                : Translation.tr("The system will be left half installed and will not start. What has already been erased cannot be recovered.")
+        }
+    }
+    SetupDialog {
+        id: dangerDialog
+        title: Translation.tr("Repair it anyway?")
+        icon: "warning"
+        danger: true
+        acceptText: Translation.tr("Repair")
+        rejectText: Translation.tr("Go back")
+        onAccepted: root.repair()
+        onClosed: if (Setup.installing) loader.focusPage()
+        Repeater {
+            model: Repair.dangers
+            StyledText {
+                required property var modelData
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: Appearance.colors.colOnSurfaceVariant
+                text: modelData.text
+            }
         }
     }
     SetupDialog {
@@ -333,7 +391,7 @@ ApplicationWindow {
         rejectText: Translation.tr("Go back")
         onAccepted: {
             Setup.install();
-            root.step = 8;
+            root.step++;
         }
         // Closing gives the focus back to a button that is no longer there
         onClosed: if (Setup.installing) loader.focusPage()

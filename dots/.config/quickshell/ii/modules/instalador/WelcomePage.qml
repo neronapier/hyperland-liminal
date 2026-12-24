@@ -31,6 +31,8 @@ ColumnLayout {
         return list;
     }
 
+    signal repairAsked
+
     function focusFirst() {
         language.forceActiveFocus();
     }
@@ -60,7 +62,7 @@ ColumnLayout {
     }
     Illustration {
         id: drawing
-        visible: root.notices.length + (root.secureBoot ? 2 : 0) < 4 // What it says matters more
+        visible: root.notices.length + (root.secureBoot ? 2 : 0) < 3 // What it says matters more
         Layout.alignment: Qt.AlignHCenter
         Layout.topMargin: 24
         Layout.bottomMargin: 24
@@ -166,6 +168,45 @@ ColumnLayout {
             visible: Setup.info !== null && Setup.infoError === "" && root.notices.length === 0 && !root.secureBoot
             kind: "ok"
             text: Translation.tr("This computer is ready to install Liminal OS.")
+        }
+        Rectangle { // It does not depend on whether there is a disk where to install
+            Layout.fillWidth: true
+            Layout.topMargin: 12
+            visible: Setup.info?.uefi ?? false
+            implicitHeight: 64
+            radius: Appearance.rounding.normal
+            color: Appearance.colors.colLayer1
+            RowLayout {
+                anchors { fill: parent; leftMargin: 16; rightMargin: 14 }
+                spacing: 14
+                MaterialSymbol {
+                    text: "build"
+                    iconSize: 24
+                    color: Appearance.colors.colPrimary
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 1
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: Translation.tr("Do you have a Liminal OS that does not start?")
+                        elide: Text.ElideRight
+                        color: Appearance.colors.colOnSurface
+                        font.weight: Font.DemiBold
+                    }
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: Translation.tr("It can be repaired from here without touching your files.")
+                        elide: Text.ElideRight
+                        color: Appearance.colors.colOnSurfaceVariant
+                        font.pixelSize: Appearance.font.pixelSize.smallie
+                    }
+                }
+                ActionButton {
+                    buttonText: Translation.tr("Repair a system")
+                    onClicked: root.repairAsked()
+                }
+            }
         }
     }
     Item { Layout.fillHeight: true; Layout.preferredHeight: 1 }

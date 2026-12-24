@@ -24,7 +24,8 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.topMargin: 12
         horizontalAlignment: Text.AlignHCenter
-        text: root.failed ? Translation.tr("Liminal OS was not installed") : Translation.tr("Liminal OS is installed")
+        text: Setup.repairing ? (root.failed ? Translation.tr("The system is not repaired yet") : Translation.tr("Your system is repaired"))
+            : root.failed ? Translation.tr("Liminal OS was not installed") : Translation.tr("Liminal OS is installed")
         color: Appearance.colors.colOnSurface
         wrapMode: Text.Wrap
         font {
@@ -40,7 +41,9 @@ ColumnLayout {
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.Wrap
         color: Appearance.colors.colOnSurfaceVariant
-        text: root.failed ? Setup.sentence(Setup.installError) : Translation.tr("Restart to start using it, and take out the USB drive when the screen turns off. You can also stay in this temporary session: nothing you do here is kept.")
+        text: root.failed ? Setup.sentence(Setup.installError)
+            : Setup.repairing ? Translation.tr("Restart to go back to it, and take out the USB drive when the screen turns off. Your files are as they were.")
+            : Translation.tr("Restart to start using it, and take out the USB drive when the screen turns off. You can also stay in this temporary session: nothing you do here is kept.")
     }
     ColumnLayout {
         visible: !root.failed && Setup.warnings.length > 0
@@ -50,7 +53,7 @@ ColumnLayout {
         Layout.topMargin: 24
         spacing: 8
         StyledText {
-            text: Translation.tr("Something was left undone:")
+            text: Setup.repairing ? Translation.tr("What you should know:") : Translation.tr("Something was left undone:")
             font.weight: Font.DemiBold
             color: Appearance.colors.colOnSurface
         }
@@ -81,17 +84,16 @@ ColumnLayout {
     LogView {
         visible: root.failed
         Layout.fillWidth: true
-        Layout.preferredHeight: 280
-        Layout.topMargin: 24
+        Layout.fillHeight: true
+        Layout.preferredHeight: 260
+        Layout.maximumHeight: 280
+        Layout.topMargin: 20
     }
-    StyledText {
+    SaveLog {
         visible: root.failed && Setup.logPath !== ""
         Layout.fillWidth: true
-        Layout.topMargin: 8
-        horizontalAlignment: Text.AlignHCenter
-        text: Translation.tr("The whole log is in %1").arg(Setup.logPath)
-        font.pixelSize: Appearance.font.pixelSize.smallie
-        color: Appearance.colors.colOnSurfaceVariant
+        Layout.topMargin: 10
+        disk: Setup.repairing ? (Repair.system?.disk ?? "") : Setup.diskPath
     }
     Item { Layout.fillHeight: true; Layout.preferredHeight: 1 }
 }
