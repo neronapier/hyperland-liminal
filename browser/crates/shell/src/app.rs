@@ -755,9 +755,15 @@ impl App {
         tab.title.clear();
         tab.icon = None;
         tab.hover.clear();
+        // The new page only tells what is not this.
+        tab.cursor = Cursor::Default;
+        let shown = i == self.active && self.ui.over_page;
         tab.dialog = None;
         tab.progress = 0.3;
         tab.drawn = false;
+        if shown {
+            self.effects.push(Effect::Cursor(Cursor::Default));
+        }
         if !failed {
             self.profile.visit(&url, "");
         }

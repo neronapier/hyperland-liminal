@@ -4,6 +4,7 @@ mod collate;
 pub(crate) mod dates;
 mod lists;
 mod locale;
+mod names;
 mod numbers;
 mod segment;
 
@@ -27,6 +28,7 @@ pub(crate) enum What {
     Collator(Box<collate::Options>),
     Plural(Box<lists::Plural>),
     List(Box<lists::List>),
+    Names(Box<names::Names>),
     Relative(Box<lists::Relative>),
     Locale(Box<Tag>),
     Segmenter(Box<segment::Segmenter>),
@@ -55,6 +57,7 @@ impl Cx {
         dates::init(self, intl);
         collate::init(self, intl);
         lists::init(self, intl);
+        names::init(self, intl);
         segment::init(self, intl);
     }
     fn intl_class(

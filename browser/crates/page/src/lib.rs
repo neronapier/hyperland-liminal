@@ -17,6 +17,7 @@ mod parts;
 mod pickers;
 mod popup;
 pub mod protocol;
+mod ranges;
 pub mod state;
 pub mod web;
 pub mod wire;
