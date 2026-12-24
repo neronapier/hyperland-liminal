@@ -1,7 +1,7 @@
 //! The part with permissions. `liminal-admin` checks what it is given and starts `root-work` as a service of the system:
 //! closing the window, or the whole session, does not cut a transaction halfway. The service writes what happens in
 //! `events`, a JSON object per line, and reads answers from `control`, which only the user who asked for it can write to.
-use super::{RUN, STATE, copies, copies::Disk, kernel, pacman};
+use super::{RUN, STATE, copies, copies::Disk, kernel, pacman, secure};
 use crate::{accounts, cli::Args, util::*};
 use serde_json::{Value, json};
 use std::{
@@ -94,6 +94,7 @@ pub fn refresh() -> Res<i32> {
     }
     let run = Path::new(RUN);
     fs::create_dir_all(run).map_err(|e| fail(run, e))?;
+    secure::start();
     kernel::sweep_lent();
     // Those of accounts deleted by hand.
     for f in accounts::orphans(Path::new(accounts::LOGIN), accounts::exists) {
@@ -885,6 +886,10 @@ impl Work {
         run_sync();
         if !copy.is_empty() {
             let _ = Disk::open().and_then(|d| d.menu_now()).inspect_err(|e| note(e));
+        }
+        // The last thing: also what has just been written in the menu.
+        if let Err(e) = secure::check() {
+            return failure("unsigned", e);
         }
         let reboot = reboot(list);
         if !reboot.is_empty() {

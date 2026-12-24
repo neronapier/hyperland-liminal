@@ -91,6 +91,7 @@ Rectangle {
             copy: Translation.tr("The copy to go back could not be made, so nothing has changed."),
             elsewhere: Translation.tr("Restart first: an earlier copy of the system is in use."),
             boot: Translation.tr("The new kernel cannot start. Go back to the earlier copy before turning the computer off."),
+            unsigned: Translation.tr("It has been installed, but part of the startup is not signed. Before restarting, go to Settings › Firmware › Secure Boot and press “Sign again”."),
             interrupted: Translation.tr("It was cut halfway. Finish it or go back to the earlier copy before turning the computer off.")
         })[o.code] ?? String(o.error).split("\n")[0];
     }

@@ -2,7 +2,7 @@
 //!
 //! Everything is in `/@liminal/<id>/` of the disk, outside of the system itself: `root` (the snapshot) and `info.json`.
 //! `@home`, `@log` and `@pkg` are other subvolumes, so neither making a copy nor going back to one touches them.
-use super::{RUN, STATE, kernel, menu};
+use super::{RUN, STATE, kernel, menu, secure};
 use crate::{hibernation, util::*};
 use serde_json::{Value, json};
 use std::{
@@ -140,6 +140,14 @@ pub fn turn() -> Res<fs::File> {
     Ok(turn)
 }
 
+/// The same, without waiting: None if someone has it.
+pub fn try_turn() -> Res<Option<fs::File>> {
+    let path = Path::new(RUN).join("copies.lock");
+    fs::create_dir_all(RUN).map_err(|e| fail(Path::new(RUN), e))?;
+    let turn = super::root::private_lock(&path).map_err(|e| fail(&path, e))?;
+    Ok(turn.try_lock().is_ok().then_some(turn))
+}
+
 /// The whole disk, mounted only for this process.
 pub struct Disk {
     top: PathBuf,
@@ -158,6 +166,15 @@ impl Disk {
         let disk = Disk { top, current: p.subvolume };
         fs::create_dir_all(disk.folder()).map_err(|e| fail(&disk.folder(), e))?;
         Ok(disk)
+    }
+
+    pub fn top(&self) -> &Path {
+        &self.top
+    }
+
+    /// The one that starts next time.
+    pub fn system(&self) -> PathBuf {
+        self.top.join("@")
     }
 
     fn folder(&self) -> PathBuf {
@@ -403,6 +420,8 @@ impl Disk {
             }
         }
         self.prune(limit(&self.top));
+        // If it cannot be, the menu stays as it is: the copy goes on starting by itself.
+        self.complete_restore()?;
         kernel::mend_extras();
         self.menu()?;
         self.publish()
@@ -439,6 +458,21 @@ impl Disk {
         all.into_iter().map(|c| c.id).zip(sizes).collect()
     }
 
+    /// The power went off while going back to a copy, between the change of the system and that of its kernel.
+    fn complete_restore(&self) -> Res {
+        let mark = unfinished(&self.system());
+        let Ok(boot) = fs::read_to_string(&mark) else { return Ok(()) };
+        let kept = Path::new("/boot").join(KERNELS).join(boot.trim());
+        if !boot.trim().bytes().all(|b| b.is_ascii_alphanumeric()) || boot.trim().is_empty() || !complete(&kept) {
+            return Err(format!("{}: falta el núcleo de la copia", kept.display()));
+        }
+        for f in KERNEL {
+            replace(&kept.join(f), &Path::new("/boot").join(f))?;
+        }
+        self.settle()?;
+        fs::remove_file(&mark).map_err(|e| fail(&mark, e))
+    }
+
     /// Puts a copy in the place of the system. What there was becomes another copy, so this can also be undone.
     /// Unless it was half changed: that is of no use to anyone. Returns whether it is kept.
     pub fn restore(&self, id: &str, step: &mut dyn FnMut(f64)) -> Res<bool> {
@@ -466,6 +500,8 @@ impl Disk {
                 let _ = fs::remove_dir_all(&to);
                 run("cp", &["-a", "--reflink=auto", "-T", &menu.to_string_lossy(), &to.to_string_lossy()])?;
             }
+            // The keys of the computer and what is signed are of the computer, not of each copy.
+            secure::carry(&system, &next)?;
             step(0.6);
             let mut old = self.describe(&new, "restore", &[])?;
             // `describe` has looked at what is going to be the system; the copy will hold the current one.
@@ -483,6 +519,19 @@ impl Disk {
         // Before the change: without this file, a cut would leave the previous system to be swept away.
         self.save(&old)?;
         run("sync", &["-f", &self.top.to_string_lossy()])?;
+        if has_kernel {
+            // While the kernel of `/boot` changes, it is not the one of the system, nor what is signed: this same copy starts by
+            // itself, and then `complete_restore` ends it.
+            let ready = write(&unfinished(&next), &copy.boot)
+                .and_then(|()| menu::write_all(&self.list(), Some(id), &self.grub(), &system))
+                .and_then(|()| secure::carry(&system, &next))
+                .and_then(|()| self.settle());
+            if let Err(e) = ready {
+                self.forget(&new);
+                let _ = self.menu();
+                return Err(e);
+            }
+        }
         exchange(&next, &system).map_err(|e| {
             self.forget(&new);
             format!("no se ha podido cambiar el sistema: {e}")
@@ -494,6 +543,8 @@ impl Disk {
                 replace(&from.join(f), &Path::new("/boot").join(f))?;
             }
             let _ = fs::remove_dir_all(next_kernel(&system));
+            self.settle()?;
+            let _ = fs::remove_file(unfinished(&system));
         }
         kernel::forget_slot();
         // Containers, virtual machines…: in a snapshot, a subvolume inside another is an empty folder.
@@ -514,6 +565,11 @@ impl Disk {
         self.finish()?;
         Ok(!broken)
     }
+}
+
+/// In a system that has just taken the place of another one: where the kernel that it lacks is.
+fn unfinished(system: &Path) -> PathBuf {
+    system.join(STATE.trim_start_matches('/')).join("restoring")
 }
 
 fn hibernation_turn() -> Option<fs::File> {
