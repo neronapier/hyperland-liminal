@@ -194,6 +194,8 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - Al recorrer una lista desplegable con el teclado se ve la opción en la que se está.
 - Las páginas de Personalización tienen el mismo aspecto que las del sistema y se manejan enteras con el teclado. «Interfaz» pasa a llamarse «Paneles y bloqueo», «Avanzado» reúne lo que casi nadie cambia y el buscador encuentra cada opción.
 - Activar o desactivar la ubicación para el clima se nota al momento; antes había que reiniciar la interfaz.
+- La imagen llevará, además de su suma, una firma que dice quién la hizo. La guía explica cómo comprobarla.
+- Al instalar solo Umbra sobre Arch no se descarga lo que es de Liminal OS ni los controladores de NVIDIA.
 
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 

@@ -9,7 +9,7 @@ die() { echo "Error: $*" >&2; exit 1; }
 
 main() {
   local url=${LIMINAL_RELEASE_URL:-https://github.com/neronapier/hyperland-liminal/releases/latest/download}
-  local repo=hyperland-liminal id files extra=()
+  local repo=hyperland-liminal id files=() extra=()
 
   (( EUID != 0 )) || die "no lo ejecutes como root ni con sudo"
   [[ $(uname -m) == x86_64 ]] || die "solo hay paquetes para x86_64"
@@ -27,10 +27,32 @@ main() {
   local curl=(curl -fL --retry 3 --retry-all-errors --connect-timeout 10 --speed-limit 1 --speed-time 15)
   "${curl[@]}" -sS -o lista "$url/SHA256SUMS" || die "no se pudo descargar $url/SHA256SUMS"
   # Solo nombres de paquete sin rutas: la lista también incluye el código fuente.
-  grep -E '^[0-9a-f]{64}  [A-Za-z0-9][A-Za-z0-9._+-]*\.pkg\.tar\.zst$' lista > SHA256SUMS || die "la lista de paquetes no es válida"
-  mapfile -t files < <(cut -c67- SHA256SUMS)
-  "${curl[@]}" -Z --fail-early --remote-name-all "${files[@]/#/$url/}" || die "no se pudieron descargar los paquetes; no se ha instalado nada"
-  sha256sum --quiet -c SHA256SUMS || die "los paquetes no coinciden con SHA256SUMS; no se ha instalado nada"
+  grep -E '^[0-9a-f]{64}  [A-Za-z0-9][A-Za-z0-9._+-]*\.pkg\.tar\.zst$' lista > paquetes || die "la lista de paquetes no es válida"
+  # De todos los publicados, liminal y los que pide: los de Liminal OS y los controladores de NVIDIA no hacen falta aquí.
+  local -A published=()
+  local pending=(liminal) next name file
+  while read -r _ file; do
+    name=${file%-*-*-*} # nombre-versión-revisión-arquitectura
+    [[ -z ${published[$name]:-} ]] || die "la lista tiene dos versiones de $name"
+    published[$name]=$file
+  done < paquetes
+  while (( ${#pending[@]} )); do
+    next=()
+    for name in "${pending[@]}"; do
+      [[ -n $name && -n ${published[$name]:-} ]] || continue
+      files+=("${published[$name]}"); next+=("${published[$name]}")
+      unset "published[$name]"
+    done
+    pending=()
+    (( ${#next[@]} )) || break
+    "${curl[@]}" -Z --fail-early --remote-name-all "${next[@]/#/$url/}" || die "no se pudieron descargar los paquetes; no se ha instalado nada"
+    for file in "${next[@]}"; do grep -F "  $file" paquetes; done > SHA256SUMS
+    sha256sum --quiet --strict -c SHA256SUMS || die "los paquetes no coinciden con SHA256SUMS; no se ha instalado nada"
+    for file in "${next[@]}"; do
+      mapfile -t -O "${#pending[@]}" pending < <(bsdtar -xOqf "$file" .PKGINFO | sed -n 's/^depend = \([A-Za-z0-9@._+-]*\).*/\1/p')
+    done
+  done
+  (( ${#files[@]} )) || die "la lista no incluye el paquete liminal"
 
   # Los paquetes propios forman un repositorio temporal: así pacman actualiza el sistema e instala todo en una sola
   # operación, y lo descarga entero antes de cambiar nada. Tu /etc/pacman.conf se lee, pero no se modifica.

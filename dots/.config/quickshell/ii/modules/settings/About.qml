@@ -22,13 +22,13 @@ SettingPage {
         id: head
         property string name
         property string about
-        property alias logo: logoPlace.data
+        property Component logo
         Layout.margins: 16
         spacing: 18
-        Item {
-            id: logoPlace
-            implicitWidth: 56
-            implicitHeight: 56
+        Loader {
+            Layout.preferredWidth: 56
+            Layout.preferredHeight: 56
+            sourceComponent: head.logo
         }
         ColumnLayout {
             Layout.fillWidth: true
@@ -57,7 +57,6 @@ SettingPage {
             name: "Umbra"
             about: Translation.tr("The desktop: the bar, the panels and these windows")
             logo: CustomIcon {
-                anchors.fill: parent
                 source: "umbra-symbolic"
                 colorize: true
                 color: Appearance.colors.colPrimary
@@ -88,7 +87,6 @@ SettingPage {
             name: SystemInfo.distroName
             about: Translation.tr("What is below: the kernel, the programs and their updates")
             logo: IconImage {
-                anchors.fill: parent
                 source: Quickshell.iconPath(SystemInfo.logo, true)
             }
         }

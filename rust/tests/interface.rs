@@ -232,7 +232,8 @@ fn the_search_of_the_settings_finds_every_option() {
     let entry = Regex::new(r#"\[Translation\.tr\("([^"]+)"\), "([a-z-]+)"\]"#).unwrap();
     let section = Regex::new(r#"^\s+section: "([a-z-]+)""#).unwrap();
     let option = Regex::new(r#"^ {12}title: Translation\.tr\("([^"]+)"\)$"#).unwrap();
-    let starts: Vec<_> = page.captures_iter(&index).map(|c| (c.get(0).unwrap().start(), c[1].to_owned(), c[2].to_owned())).collect();
+    let starts: Vec<_> =
+        page.captures_iter(&index).map(|c| (c.get(0).unwrap().start(), c[1].to_owned(), c[2].to_owned())).collect();
     assert!(starts.len() > 20, "no se reconocen las páginas");
     let (mut bad, mut options) = (vec![], 0);
     for (n, (start, id, file)) in starts.iter().enumerate() {
