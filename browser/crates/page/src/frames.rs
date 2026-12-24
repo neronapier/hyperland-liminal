@@ -448,7 +448,9 @@ impl World {
                 c.shown.base = Some(b.clone());
                 c.base = b;
             }
-            c.apart = apart || s.apart && base_is_ours;
+            c.apart |= apart || s.apart && base_is_ours;
+            let scripts = c.scripting;
+            let tied = tied || !c.policies.sandbox_allows("allow-top-navigation");
             (c, scripts, tied)
         };
         let w = World::inside(state, Rc::downgrade(self), n);

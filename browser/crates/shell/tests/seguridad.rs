@@ -246,3 +246,25 @@ fn a_form_of_a_frame_sends_the_tab_in_its_own_name() {
         Some(format!("http://localhost:{port}"))
     );
 }
+
+#[test]
+fn a_policy_with_sandbox_also_stops_the_scripts() {
+    let s = site(|p| {
+        let h = match p {
+            "/caja" => "Content-Security-Policy: sandbox\r\n",
+            _ => "",
+        };
+        (h.into(), "x".into())
+    });
+    let mut t = Taken::new(&s, &["web.example"]);
+    let service = t.desk.service().clone();
+    for (path, runs) in [("/", true), ("/caja", false)] {
+        let r = Request::navigate(u(&format!("http://web.example{path}")));
+        let r = service.fetcher.fetch(r, &Default::default()).unwrap();
+        t.desk.open(1, r, None, (0.0, 0.0), true);
+        match t.next() {
+            ToPage::Open { scripts, .. } => assert_eq!(scripts, runs, "{path}"),
+            _ => panic!("no abre"),
+        }
+    }
+}
