@@ -270,10 +270,10 @@ impl Process {
                 mods,
                 ..
             } = input
+                && mods.ctrl
+                && key.eq_ignore_ascii_case("v")
             {
-                if mods.ctrl && key.eq_ignore_ascii_case("v") {
-                    self.pasting = Some(Instant::now());
-                }
+                self.pasting = Some(Instant::now());
             }
         }
         self.out.put(&m);

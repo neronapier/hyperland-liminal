@@ -1,0 +1,72 @@
+# Seguridad de Liminal Browser
+
+Estado en diciembre de 2026, después de una revisión interna. Nadie de fuera lo ha revisado. **No lo uses todavía con contraseñas, bancos ni correo**; al final está lo que falta.
+
+Se parte de lo peor: la página es hostil, controla su servidor y puede llegar a ejecutar lo que quiera dentro de su proceso.
+
+## Qué protege
+
+**Entre la página y el equipo**
+
+- Cada pestaña y sitio tiene un proceso sin red, sin archivos (salvo leer las fuentes del sistema), sin poder abrir programas ni conexiones. Son tres barreras: espacios de nombres, Landlock y una lista de llamadas al sistema con sus argumentos revisados. Sin las dos últimas, la página no se abre; la primera falta en los sistemas que no dejan crearla a los usuarios.
+- Ese proceso tiene 1 GB de memoria, más 256 MB para lo que dibuja, y no puede crear memoria ejecutable. No hay compilador de JavaScript a código máquina.
+- El proceso principal no se fía de sus mensajes: la identidad del documento, sus cookies y su almacén los decide él. Lo que una página pide y no lee, lo que dibuja y lo que guarda tiene tope.
+- El portapapeles solo se entrega después de pulsar Ctrl+V en la página o de elegir Pegar. Cada toque abre como mucho una pestaña y trae diez archivos.
+
+**Entre sitios**
+
+- Mismo origen, CORS, política de contenido (CSP), `X-Frame-Options`, `Referer`, contenido mixto, cookies con `SameSite`, `Secure`, `HttpOnly`, prefijos y lista de dominios públicos. Caché y conexiones separadas por sitio.
+- Un marco de otro sitio no recibe cookies ni almacenamiento, y lo que envía o abre va en su nombre, no en el de la página.
+- Las respuestas de otro sitio que no son imagen, estilo, guion ni fuente no llegan al proceso de la página.
+
+**En la red**
+
+- Certificados comprobados con las autoridades del sistema. Un certificado que no vale no se puede saltar. HSTS.
+- Una página de internet no puede pedir nada a este equipo ni a la red de casa, tampoco con un nombre que cambie de dirección. Un enlace normal hacia ellos sí se puede seguir.
+- Cabeceras, cuerpos comprimidos y todo lo que llega a la vez tienen tope.
+
+**A la vista**
+
+- Los nombres con letras de otros alfabetos se enseñan en su forma `xn--`. Si un nombre no cabe en la barra, se ve su final, que es la parte que dice de quién es.
+- La página no puede ponerse a pantalla completa ni dibujar fuera de su sitio.
+
+## Qué no protege
+
+- **Los marcos de otro sitio comparten proceso con la página.** Los separa el motor, no el sistema. Quien se haga con el proceso desde un anuncio puede ver esa página, leer sus cookies que no sean `HttpOnly` y su almacén, y pedir en su nombre. No llega a otras pestañas ni a los archivos.
+- Un proceso tomado puede averiguar si existe un archivo con un nombre dado, aunque no leerlo.
+- Los canales laterales del procesador (tipo Spectre) no se han estudiado.
+- Certificados revocados: no se consultan. No hay lista previa de sitios con HSTS, así que la primera visita a uno escrito con `http://` puede ir sin cifrar. Lo que se escribe en la barra sin `https://` se prueba cifrado y, si el sitio no contesta así, sin cifrar; la barra lo dice.
+- No hay avisos de sitios peligrosos ni de archivos bajados que lo sean. Los archivos no quedan ejecutables. Una descarga sin fin puede llenar el disco.
+- Una página puede gastar procesador, repetir avisos y llenar el historial de su pestaña.
+- `sandbox` en un marco quita origen, guiones y salir de la página; las opciones de ventanas, formularios y avisos se ignoran.
+- `--captura` abre la página sin encierro: solo para páginas propias.
+- Lo guardado en el perfil no está cifrado. Lo protege la cuenta del usuario.
+
+## Código `unsafe`
+
+Los módulos propios lo tienen prohibido por el compilador. Estas dependencias lo usan y tratan datos de la página:
+
+| Dependencia | Dónde | Proceso |
+| --- | --- | --- |
+| `ring` | Cifrado | Principal |
+| `zlib-rs`, `brotli-decompressor`, `ruzstd` | Cuerpos comprimidos | Principal |
+| `memchr`, `idna` | Texto y nombres | Los dos |
+| `zune-jpeg`, `encoding_rs`, `simdutf8` | Imágenes y texto | Página |
+
+PNG, GIF, WebP y las fuentes se leen con bibliotecas que también lo prohíben. `cargo audit` no da avisos para las 210 dependencias (24 de diciembre de 2026).
+
+## Cómo se prueba
+
+- `crates/net/tests/seguridad.rs` y `crates/shell/tests/seguridad.rs`: un fallo corregido, una prueba.
+- `crates/shell/tests/azar.rs` y `crates/net/src/azar.rs`: páginas, programas, imágenes, fuentes y respuestas hechas al azar. Para buscar más tiempo: `SEGUNDOS=600 SEMILLA=1000000 cargo test -p lb-shell --test azar`.
+- `crates/shell/src/sandbox.rs`: qué llamadas y argumentos deja pasar el filtro.
+
+## Qué falta para usarlo con contraseñas
+
+1. Un proceso para cada sitio también dentro de una página: componer el dibujo de varios procesos y pasar por el principal los toques y `postMessage`.
+2. Descomprimir y leer lo que llega de la red fuera del proceso principal, que es el que tiene las cookies.
+3. Una carpeta raíz vacía para el proceso de página.
+4. Certificados revocados y lista previa de HSTS.
+5. Búsqueda de fallos continua, con cobertura y durante semanas, no segundos.
+6. Una forma de publicar un arreglo en horas y de que llegue a todos.
+7. Una revisión de alguien ajeno al proyecto.
