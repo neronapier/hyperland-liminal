@@ -1,6 +1,7 @@
 //! `Intl.DateTimeFormat` over the Gregorian calendar and the zones of the system.
 use super::*;
 use crate::builtins::date::{TimeZone, clip, now, parts as split};
+use crate::builtins::temporal::{Cal, Temporal as T, Zone};
 use std::rc::Rc;
 use std::sync::OnceLock;
 
@@ -28,6 +29,12 @@ pub(crate) struct Format {
     fields: Fields,
     date_style: Style,
     time_style: Style,
+    /// Nobody asked for any field: they are the usual ones.
+    usual: bool,
+    /// The ISO one or the Gregorian one, which only differ in their name.
+    cal: Cal,
+    /// The date is a long one, although its style is not here.
+    long: bool,
 }
 
 const MONTHS_EN: [&str; 12] = [
@@ -86,32 +93,83 @@ const AMERICAN: [(&str, &str, &str); 6] = [
     ("HST", "HDT", "Hawaii-Aleutian"),
 ];
 
-/// Every name of the database, and whether it is a zone and not another name of one.
-fn names() -> &'static [(String, bool)] {
-    static NAMES: OnceLock<Vec<(String, bool)>> = OnceLock::new();
+/// A name of the database.
+struct Name {
+    name: String,
+    /// It is a zone and not another name of one.
+    is_zone: bool,
+    /// The zone that it is another name of.
+    of: Option<String>,
+}
+fn names() -> &'static [Name] {
+    static NAMES: OnceLock<Vec<Name>> = OnceLock::new();
     NAMES.get_or_init(|| {
         let text = std::fs::read_to_string("/usr/share/zoneinfo/tzdata.zi").unwrap_or_default();
-        let mut v = vec![("UTC".to_string(), true)];
+        // Places with a name of their own, although they share clocks with others.
+        let places = std::fs::read_to_string("/usr/share/zoneinfo/zone.tab").unwrap_or_default();
+        let places: Vec<&str> = places
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .filter_map(|l| l.split('\t').nth(2))
+            .collect();
+        let mut v = vec![Name {
+            name: "UTC".into(),
+            is_zone: true,
+            of: None,
+        }];
         for l in text.lines() {
             let mut w = l.split(' ');
             match w.next() {
-                Some("Z") => v.extend(w.next().map(|n| (n.to_string(), !n.starts_with("Etc/")))),
-                Some("L") => v.extend(w.nth(1).map(|n| (n.to_string(), false))),
+                Some("Z") => v.extend(w.next().map(|n| Name {
+                    name: n.into(),
+                    is_zone: !n.starts_with("Etc/"),
+                    of: None,
+                })),
+                Some("L") => {
+                    if let (Some(of), Some(n)) = (w.next(), w.next()) {
+                        v.push(Name {
+                            name: n.into(),
+                            is_zone: false,
+                            of: (!places.contains(&n)).then(|| of.into()),
+                        });
+                    }
+                }
                 _ => {}
             }
         }
-        v.retain(|n| n.0 != "Factory");
+        v.retain(|n| n.name != "Factory");
         v
     })
 }
 pub(super) fn zones() -> Vec<String> {
     let mut v: Vec<String> = names()
         .iter()
-        .filter(|n| n.1)
-        .map(|n| n.0.clone())
+        .filter(|n| n.is_zone)
+        .map(|n| n.name.clone())
         .collect();
     v.dedup();
     v
+}
+/// The name of the zone that this one is another name of.
+pub(crate) fn primary(name: &str) -> &str {
+    if matches!(name, "Etc/UTC" | "Etc/GMT" | "GMT") {
+        return "UTC";
+    }
+    match names().iter().find(|n| n.name == name) {
+        Some(Name { of: Some(of), .. }) => primary(of),
+        _ => name,
+    }
+}
+impl Cx {
+    /// A zone of the database, read once.
+    pub(crate) fn zone_of_database(&mut self, name: &str) -> Option<Rc<TimeZone>> {
+        if let Some(z) = self.zones.get(name) {
+            return Some(z.clone());
+        }
+        let z = Rc::new(known(name)?);
+        self.zones.insert(name.into(), z.clone());
+        Some(z)
+    }
 }
 /// A name of the database, or a difference such as `+05:30`.
 fn zone(name: &str) -> Option<TimeZone> {
@@ -136,8 +194,15 @@ fn zone(name: &str) -> Option<TimeZone> {
             s,
         ));
     }
-    let known = names().iter().find(|n| n.0.eq_ignore_ascii_case(name));
-    TimeZone::named(known.map_or(name, |n| &n.0))
+    known(name)
+}
+/// The zone with that name, whose letters may be small or capital.
+fn known(name: &str) -> Option<TimeZone> {
+    let known = names().iter().find(|n| n.name.eq_ignore_ascii_case(name));
+    let name = known.map_or(name, |n| &n.name);
+    let mut zone = TimeZone::named(name)?;
+    zone.name = name.into();
+    Some(zone)
 }
 
 impl Fields {
@@ -495,7 +560,7 @@ impl Format {
         let date = out.len();
         let time = self.time_parts(&f, &p.v);
         if date > 0 && !time.is_empty() {
-            let at = matches!(self.date_style, Some("full" | "long")) && !self.es();
+            let at = (self.long || matches!(self.date_style, Some("full" | "long"))) && !self.es();
             out.push(("literal", if at { " at " } else { ", " }.into()));
         }
         let timed = !time.is_empty();
@@ -590,11 +655,21 @@ impl Cx {
         options: Value,
         required: &str,
         defaults: &str,
+        own: Option<Rc<TimeZone>>,
     ) -> JsResult<Format> {
         let mut loc = self.resolve_locale(locales)?;
         let o = self.options(options, true)?;
         self.matcher(o)?;
-        self.typed_option(o, "calendar")?;
+        let calendar = self.typed_option(o, "calendar")?;
+        let known = |s: Option<&str>| match s {
+            Some("iso8601") => Some(Cal::Iso),
+            Some("gregory") => Some(Cal::Gregory),
+            _ => None,
+        };
+        let calendar = calendar.map(|c| c.to_ascii_lowercase());
+        let cal = known(calendar.as_deref())
+            .or(known(loc.word("ca")))
+            .unwrap_or(Cal::Gregory);
         self.typed_option(o, "numberingSystem")?;
         let hour12 = self.option_bool(o, "hour12")?;
         let cycles = ["h11", "h12", "h23", "h24"];
@@ -609,7 +684,7 @@ impl Cx {
         let usual = if twelve { "h12" } else { "h23" };
         let kept = asked.filter(|a| hour12.is_none() && cycle.is_none_or(|c| c == *a));
         loc.keep(&[
-            ("ca", "gregory"),
+            ("ca", cal.id()),
             ("nu", "latn"),
             ("hc", kept.unwrap_or_default()),
         ]);
@@ -619,7 +694,12 @@ impl Cx {
             None => cycle.or(asked).unwrap_or(usual),
         };
         let v = self.option_value(o, "timeZone")?;
-        let zone = if v.is_undefined() {
+        let zone = if let Some(z) = own {
+            if !v.is_undefined() {
+                return Err(self.type_error("The time zone is the one of the date"));
+            }
+            z
+        } else if v.is_undefined() {
             self.zone()
         } else {
             let name = self.to_rust_string(v)?;
@@ -662,6 +742,7 @@ impl Cx {
                 ],
             )?,
         };
+        let usual = !f.has_date() && !f.has_time();
         self.choose(o, "formatMatcher", &["best fit", "basic"])?;
         let styles = ["full", "long", "medium", "short"];
         let date_style = self.choose_or_none(o, "dateStyle", &styles)?;
@@ -698,19 +779,10 @@ impl Cx {
             fields: f,
             date_style,
             time_style,
+            usual,
+            cal,
+            long: false,
         })
-    }
-    fn date_argument(&mut self, v: Value) -> JsResult<f64> {
-        let t = if v.is_undefined() {
-            now()
-        } else {
-            self.to_number(v)?
-        };
-        let t = clip(t);
-        if t.is_nan() {
-            return Err(self.range_error("Invalid time value"));
-        }
-        Ok(t)
     }
 }
 /// `toLocaleString` and its two sisters.
@@ -724,8 +796,129 @@ pub(crate) fn date_locale(cx: &mut Cx, a: &Args, date: bool, time: bool) -> JsRe
         (true, _) => ("date", "date"),
         _ => ("time", "time"),
     };
-    let f = cx.date_format(a.get(0), a.get(1), required, defaults)?;
+    let f = cx.date_format(a.get(0), a.get(1), required, defaults, None)?;
     Ok(cx.str_value(&f.format(t)))
+}
+/// The same for the objects of `Temporal`.
+pub(crate) fn temporal_locale(cx: &mut Cx, a: &Args) -> JsResult {
+    let Some(t) = cx.temporal(a.this).cloned() else {
+        return Ok(Value::UNDEFINED);
+    };
+    let (required, defaults) = match t {
+        T::Date(..) | T::YearMonth(..) | T::MonthDay(..) => ("date", "date"),
+        T::Time(_) => ("time", "time"),
+        _ => ("any", "all"),
+    };
+    let own = match &t {
+        T::Zoned(_, Zone::Named(z), _) => Some(z.clone()),
+        T::Zoned(_, z @ Zone::Fixed(m), _) => Some(Rc::new(TimeZone::fixed(z.id(), m * 60))),
+        _ => None,
+    };
+    let zoned = own.is_some();
+    let mut f = cx.date_format(a.get(0), a.get(1), required, defaults, own)?;
+    if let T::Zoned(n, _, c) = t {
+        if c != Cal::Iso && c != f.cal {
+            return Err(cx.range_error("The calendar is not the one of the format"));
+        }
+        if zoned && f.usual && f.date_style.is_none() && f.time_style.is_none() {
+            f.fields.zone = f.fields.zone.or(Some("short"));
+        }
+        return Ok(cx.str_value(&f.format(n.div_euclid(1_000_000) as f64)));
+    }
+    let (f, t) = cx.format_for(&f, &t)?;
+    Ok(cx.str_value(&f.format(t)))
+}
+/// What can be formatted: a moment, or an object of `Temporal`.
+enum Thing {
+    Time(f64),
+    Temporal(T),
+}
+impl Cx {
+    fn thing(&mut self, v: Value) -> JsResult<Thing> {
+        match self.temporal(v) {
+            Some(T::Zoned(..)) => Err(self.type_error("Use toLocaleString of ZonedDateTime")),
+            Some(T::Duration(_)) | None => Ok(Thing::Time(if v.is_undefined() {
+                now()
+            } else {
+                self.to_number(v)?
+            })),
+            Some(t) => Ok(Thing::Temporal(t.clone())),
+        }
+    }
+    /// The format with only what the thing has, and its time in milliseconds.
+    fn format_of(&mut self, f: &Format, v: Value) -> JsResult<(Format, f64)> {
+        match self.thing(v)? {
+            Thing::Time(t) => Ok((f.clone(), self.time_clip(t)?)),
+            Thing::Temporal(t) => self.format_for(f, &t),
+        }
+    }
+    fn time_clip(&mut self, t: f64) -> JsResult<f64> {
+        let t = clip(t);
+        if t.is_nan() {
+            return Err(self.range_error("Invalid time value"));
+        }
+        Ok(t)
+    }
+    fn format_for(&mut self, f: &Format, t: &T) -> JsResult<(Format, f64)> {
+        let short = matches!(t, T::YearMonth(..) | T::MonthDay(..));
+        let cal = t.cal().unwrap_or(f.cal);
+        if cal != f.cal && (short || cal != Cal::Iso) {
+            return Err(self.range_error("The calendar is not the one of the format"));
+        }
+        let mut g = f.clone();
+        if let T::Instant(n) = t {
+            if f.usual && f.date_style.is_none() && f.time_style.is_none() {
+                let x = Some("numeric");
+                let y = &mut g.fields;
+                (y.year, y.month, y.day) = (x, x, x);
+                (y.hour, y.minute, y.second) = (x, x, x);
+            }
+            return Ok((g, n.div_euclid(1_000_000) as f64));
+        }
+        let styles = f.date_style.is_some() || f.time_style.is_some();
+        let (date, time) = (
+            !matches!(t, T::Time(_)),
+            matches!(t, T::Time(_) | T::DateTime(..)),
+        );
+        let all = f.all_fields();
+        let mut x = Fields::default();
+        let numeric = Some("numeric");
+        if f.usual && !styles {
+            if date {
+                (x.year, x.month, x.day) = (numeric, numeric, numeric);
+            }
+            if time {
+                (x.hour, x.minute, x.second) = (numeric, numeric, numeric);
+            }
+            x.era = all.era.filter(|_| date);
+        } else {
+            if date {
+                (x.weekday, x.era, x.year) = (all.weekday, all.era, all.year);
+                (x.month, x.day) = (all.month, all.day);
+            }
+            if time {
+                (x.period, x.hour, x.minute) = (all.period, all.hour, all.minute);
+                (x.second, x.fraction) = (all.second, all.fraction);
+            }
+        }
+        match t {
+            T::YearMonth(..) => (x.weekday, x.day) = (None, None),
+            T::MonthDay(..) => (x.weekday, x.year, x.era) = (None, None, None),
+            _ => {}
+        }
+        if !x.has_date() && !x.has_time() {
+            return Err(self.type_error("The format has nothing of what the object says"));
+        }
+        g.zone = Rc::new(TimeZone::utc());
+        g.fields = x;
+        g.usual = false;
+        g.long = matches!(f.date_style, Some("full" | "long"));
+        (g.date_style, g.time_style) = (None, None);
+        let ms = t
+            .local()
+            .map_or(0.0, |l| l.utc().div_euclid(1_000_000) as f64);
+        Ok((g, ms))
+    }
 }
 fn this(cx: &mut Cx, a: &Args) -> JsResult<(Object, Format)> {
     let v = cx.intl_unwrap(a.this, Intr::DateTimeFormatProto)?;
@@ -745,11 +938,24 @@ fn range(cx: &mut Cx, a: &Args) -> JsResult<Vec<(&'static str, String, &'static 
     if a.get(0).is_undefined() || a.get(1).is_undefined() {
         return Err(cx.type_error("startDate or endDate cannot be undefined"));
     }
-    let x = cx.to_number(a.get(0))?;
-    let y = cx.to_number(a.get(1))?;
-    let x = cx.date_argument(Value::number(x))?;
-    let y = cx.date_argument(Value::number(y))?;
-    Ok(f.range(x, y))
+    let (x, y) = (cx.thing(a.get(0))?, cx.thing(a.get(1))?);
+    match (x, y) {
+        (Thing::Time(x), Thing::Time(y)) => {
+            let (x, y) = (cx.time_clip(x)?, cx.time_clip(y)?);
+            Ok(f.range(x, y))
+        }
+        (Thing::Temporal(x), Thing::Temporal(y))
+            if std::mem::discriminant(&x) == std::mem::discriminant(&y) =>
+        {
+            if x.cal() != y.cal() {
+                return Err(cx.range_error("The calendars are different"));
+            }
+            let (_, y) = cx.format_for(&f, &y)?;
+            let (f, x) = cx.format_for(&f, &x)?;
+            Ok(f.range(x, y))
+        }
+        _ => Err(cx.type_error("Both ends have to be of the same class")),
+    }
 }
 pub(super) fn init(cx: &mut Cx, intl: Object) {
     cx.intl_class(
@@ -758,7 +964,7 @@ pub(super) fn init(cx: &mut Cx, intl: Object) {
         0,
         |cx, a| {
             let made = cx.create(a, Intr::DateTimeFormatProto, Kind::Ordinary)?;
-            let f = cx.date_format(a.get(0), a.get(1), "any", "date")?;
+            let f = cx.date_format(a.get(0), a.get(1), "any", "date", None)?;
             cx.intl_fill(made, What::Date(Box::new(f)));
             cx.intl_legacy(a, made)
         },
@@ -771,13 +977,13 @@ pub(super) fn init(cx: &mut Cx, intl: Object) {
         |cx, a| {
             let (o, _) = this(cx, a)?;
             Ok(cx.intl_bound(o, 1, |cx, a| {
-                let t = cx.date_argument(a.get(0))?;
                 let o = cx.capture(a, 0);
-                let s = match cx.intl_data(o) {
-                    Some(What::Date(f)) => f.format(t),
-                    _ => String::new(),
+                let Some(What::Date(f)) = cx.intl_data(o) else {
+                    return Ok(Value::UNDEFINED);
                 };
-                Ok(cx.str_value(&s))
+                let f = f.clone();
+                let (f, t) = cx.format_of(&f, a.get(0))?;
+                Ok(cx.str_value(&f.format(t)))
             }))
         },
         None,
@@ -787,7 +993,7 @@ pub(super) fn init(cx: &mut Cx, intl: Object) {
         &[
             ("formatToParts", 1, |cx, a| {
                 let f = strict(cx, a)?;
-                let t = cx.date_argument(a.get(0))?;
+                let (f, t) = cx.format_of(&f, a.get(0))?;
                 let parts: Vec<_> = f.pieces(t).0.into_iter().map(|p| (p.0, p.1, "")).collect();
                 Ok(cx.parts_array(&parts, ""))
             }),
@@ -830,7 +1036,7 @@ pub(super) fn init(cx: &mut Cx, intl: Object) {
                 ];
                 let mut v = vec![
                     ("locale", cx.str_value(&f.loc.tag)),
-                    ("calendar", cx.str_value("gregory")),
+                    ("calendar", cx.str_value(f.cal.id())),
                     ("numberingSystem", cx.str_value("latn")),
                     ("timeZone", cx.str_value(&f.zone.name)),
                 ];

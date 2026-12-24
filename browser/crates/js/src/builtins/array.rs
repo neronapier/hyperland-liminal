@@ -1183,8 +1183,10 @@ fn flatten(cx: &mut Cx, r: Object, to: &mut u64, o: Object, n: u64, depth: f64) 
     for i in 0..n {
         cx.poll()?;
         let Some(v) = cx.item_if(o, i)? else { continue };
+        let top = cx.tmp.len();
         cx.root(v);
         add_flat(cx, r, to, v, depth)?;
+        cx.tmp.truncate(top);
     }
     Ok(())
 }

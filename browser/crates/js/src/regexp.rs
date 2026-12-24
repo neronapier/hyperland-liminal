@@ -32,6 +32,8 @@ type R<T> = Result<T, String>;
 const INF: u32 = u32::MAX;
 /// How deep groups may go.
 const MAX_DEPTH: u32 = 700;
+/// Ranges in the classes of one expression. One with all the letters has 650.
+const MAX_WEIGHT: usize = 4_000_000;
 const MAX_STEPS: u64 = 300_000_000;
 const MAX_BACK: usize = 6_000_000;
 const NONE: u32 = u32::MAX;
@@ -170,6 +172,8 @@ struct Parser<'a> {
     names: Vec<(Vec<u32>, u32)>,
     refs: Vec<Vec<u32>>,
     depth: u32,
+    /// The ranges of all the classes so far.
+    weight: std::cell::Cell<usize>,
     /// Inside a `v` class: more than one thing has been joined, and no other operation may come.
     union_started: bool,
 }
@@ -254,7 +258,7 @@ impl Parser<'_> {
     }
     fn alternatives(&mut self, names: &mut Vec<Vec<u32>>) -> R<Node> {
         self.depth += 1;
-        if self.depth > MAX_DEPTH {
+        if self.depth > MAX_DEPTH || self.weight.get() > MAX_WEIGHT {
             return Err("Regular expression too large".into());
         }
         let mut alts = vec![];
@@ -284,6 +288,9 @@ impl Parser<'_> {
         while let Some(c) = self.peek() {
             if c == ch('|') || c == ch(')') {
                 break;
+            }
+            if self.weight.get() > MAX_WEIGHT {
+                return Err("Regular expression too large".into());
             }
             let first = self.groups;
             let mut mine = vec![];
@@ -755,6 +762,7 @@ impl Parser<'_> {
         if neg {
             r = invert(&r);
         }
+        self.weight.set(self.weight.get() + r.len());
         let node = Node::Set(Rc::new(Set::new(r)));
         if set.strings.is_empty() {
             return node;
@@ -857,7 +865,7 @@ impl Parser<'_> {
     /// The inside of a class with the flag `v`, up to its `]`.
     fn class_v(&mut self) -> R<Content> {
         self.depth += 1;
-        if self.depth > MAX_DEPTH {
+        if self.depth > MAX_DEPTH || self.weight.get() > MAX_WEIGHT {
             return Err("Regular expression too large".into());
         }
         let bad = || "Invalid set operation in character class".to_string();
@@ -1483,6 +1491,7 @@ fn parse(pattern: &Text, flags: &Text) -> R<Parsed> {
         names: vec![],
         refs: vec![],
         depth: 0,
+        weight: Default::default(),
         union_started: false,
     };
     ps.scan();
@@ -1642,6 +1651,8 @@ struct Matcher<'a, I> {
     regs: Vec<u32>,
     back: Vec<Back>,
     steps: u64,
+    /// When to look at the limits again.
+    next_look: u64,
     poll: &'a mut dyn FnMut() -> bool,
 }
 
@@ -1831,7 +1842,8 @@ impl<I: Input> Matcher<'_, I> {
         let bottom = self.back.len();
         loop {
             self.steps += 1;
-            if self.steps & 0xFFFF == 0 {
+            if self.steps >= self.next_look {
+                self.next_look = self.steps + (1 << 16);
                 if self.steps > MAX_STEPS || self.back.len() > MAX_BACK {
                     return Err(Stop::Limit);
                 }
@@ -2073,6 +2085,7 @@ impl Program {
             regs: vec![0; self.regs as usize],
             back: self.scratch.take(),
             steps: 0,
+            next_look: 1 << 16,
             poll,
         };
         let r = m.search(at, sticky || self.anchored);

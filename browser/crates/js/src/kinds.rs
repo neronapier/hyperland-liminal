@@ -43,6 +43,7 @@ pub enum Kind {
     Disposer(Box<Disposer>),
     RawJson,
     Intl(Box<crate::builtins::intl::Data>),
+    Temporal(Box<crate::builtins::Temporal>),
     Host(Box<HostObject>),
 }
 
@@ -439,6 +440,7 @@ impl Kind {
             Kind::ForIn(f) => 96 + f.keys.capacity() * 8 + f.seen.capacity() * 10,
             Kind::Iter(_) => 48,
             Kind::Intl(_) => 256,
+            Kind::Temporal(_) => 96,
             Kind::Helper(_) => 128,
             Kind::Disposer(d) => 32 + d.stack.capacity() * 24,
             Kind::Host(h) => 24 + h.data.heap_size(),

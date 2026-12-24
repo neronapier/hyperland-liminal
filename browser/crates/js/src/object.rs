@@ -1495,6 +1495,17 @@ impl Cx {
 
     // --- [[OwnPropertyKeys]].
     pub fn own_keys(&mut self, o: Object) -> JsResult<Vec<PropKey>> {
+        // The list, and something with each key later.
+        let n = match (self.kind(o), &self.o(o).elems) {
+            (Kind::Typed(_), _) => self.typed_len(o).unwrap_or(0),
+            (Kind::Primitive(v), _) => v.as_string().map_or(0, |s| self.heap.strs[s].len as usize),
+            (_, Elems::Dense(d)) => d.len(),
+            (_, Elems::Sparse(m)) => m.len(),
+        };
+        if n > 1 << 16 {
+            self.reserve(n * 16)?;
+            self.heap.work(n);
+        }
         let mut keys: Vec<PropKey> = vec![];
         match self.kind(o) {
             Kind::Proxy(p) => {

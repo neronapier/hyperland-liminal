@@ -188,6 +188,8 @@ impl Cx {
         self.tmp.push(args.new_target);
         self.tmp.extend_from_slice(args.slice());
         let here = std::mem::replace(&mut self.realm, realm);
+        self.work(args.this);
+        self.work(args.get(0));
         let r = f(self, args);
         self.realm = here;
         self.tmp.truncate(n);
@@ -3067,12 +3069,11 @@ impl Cx {
             }
         }
         for k in self.own_keys(from)? {
+            self.poll()?;
             if skip.contains(&k) {
                 continue;
             }
-            if let Some(d) = self.get_own_property(from, k)?
-                && d.enumerable == Some(true)
-            {
+            if self.is_enumerable(from, k)? {
                 let v = self.get(from, k)?;
                 self.create_data(to, k, v)?;
             }

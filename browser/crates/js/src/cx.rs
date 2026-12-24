@@ -36,7 +36,8 @@ intrinsics! {
     TypedProto, I8Proto, U8Proto, U8CProto, I16Proto, U16Proto, I32Proto, U32Proto, F16Proto, F32Proto, F64Proto,
     I64Proto, U64Proto, DisposerProto, AsyncDisposerProto, NumberFormatProto, DateTimeFormatProto, CollatorProto,
     PluralRulesProto, ListFormatProto, RelativeTimeFormatProto, LocaleProto, SegmenterProto, SegmentsProto,
-    SegmentIteratorProto,
+    SegmentIteratorProto, InstantProto, PlainDateProto, PlainTimeProto, PlainDateTimeProto, ZonedDateTimeProto,
+    PlainYearMonthProto, PlainMonthDayProto, DurationProto,
     Object, Function, Array, Promise, RegExp, Map, Set, Buffer, SharedBuffer, Typed, Symbol, Iterator,
     I8, U8, U8C, I16, U16, I32, U32, F16, F32, F64, I64, U64,
     HasInstance, ThrowTypeError, ArrayValues, ArrayIteratorNext, MapIteratorNext, SetIteratorNext, GeneratorNext, PromiseThen,
@@ -163,7 +164,6 @@ pub struct Cx {
     pub(crate) modules: Vec<crate::module::Module>,
     pub(crate) stop: Arc<AtomicBool>,
     pub(crate) deadline: Option<Instant>,
-    pub(crate) polls: u32,
     pub(crate) memory_limit: usize,
     pub(crate) stack_limit: usize,
     pub(crate) stack_base: usize,
@@ -176,6 +176,8 @@ pub struct Cx {
     /// The last expressions compiled, by the hash of their text.
     pub(crate) regexps: FxMap<u64, (Text, Text, Rc<crate::regexp::Program>)>,
     pub(crate) sources: u32,
+    /// The time zones that have been used, by their name.
+    pub(crate) zones: FxMap<String, Rc<crate::builtins::date::TimeZone>>,
     pub(crate) gc_epoch: u32,
     pub(crate) memo: Vec<crate::object::Memo>,
     pub(crate) async_order: u64,
@@ -505,14 +507,15 @@ impl Cx {
     /// Whether the script has to stop: for native loops that may take long.
     #[inline]
     pub fn poll(&mut self) -> JsResult<()> {
-        self.polls = self.polls.wrapping_add(1);
-        if self.polls & 0x3FF == 0 {
+        self.heap.fuel = self.heap.fuel.saturating_sub(1);
+        if self.heap.fuel == 0 {
             return self.poll_slow();
         }
         Ok(())
     }
     #[cold]
     fn poll_slow(&mut self) -> JsResult<()> {
+        self.heap.fuel = 1024;
         if self.stop.load(Ordering::Relaxed) || self.deadline.is_some_and(|d| Instant::now() >= d) {
             return Err(Error::Fatal(Fatal::Interrupted));
         }
@@ -521,6 +524,32 @@ impl Cx {
             return Err(self.range_error("Out of memory"));
         }
         Ok(())
+    }
+    /// Notes that a native function is going to go through all of `v`, perhaps: time is looked at sooner.
+    #[inline]
+    pub(crate) fn work(&mut self, v: Value) {
+        let n = if let Some(s) = v.as_string() {
+            self.heap.strs[s].len as usize
+        } else if let Some(o) = v.as_object() {
+            let c = &self.heap.objs[o];
+            let inside = match &c.kind {
+                Kind::Typed(_) => 1 << 16,
+                Kind::Map(m) | Kind::Set(m) => m.entries.len(),
+                _ => 0,
+            };
+            let elems = match &c.elems {
+                Elems::Dense(d) => d.len(),
+                Elems::Sparse(m) => m.len(),
+            };
+            inside + c.slots.len() + elems
+        } else if let Some(b) = v.as_bigint() {
+            self.heap.bigs[b]
+                .as_ref()
+                .map_or(0, |b| b.bits().saturating_mul(8))
+        } else {
+            return;
+        };
+        self.heap.work(n);
     }
     /// Asks for room for a big block before creating it.
     pub(crate) fn reserve(&mut self, bytes: usize) -> JsResult<()> {

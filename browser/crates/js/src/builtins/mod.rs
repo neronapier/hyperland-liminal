@@ -13,9 +13,12 @@ pub mod promise;
 mod reflect;
 mod regexp;
 mod string;
+mod temporal;
 pub mod typed;
 mod views;
 mod zone;
+
+pub(crate) use temporal::Temporal;
 
 use crate::atoms::{atom, sym};
 use crate::cx::*;
@@ -89,6 +92,7 @@ impl Cx {
         self.init_json();
         self.init_date();
         self.init_intl();
+        self.init_temporal();
         self.mark_quick();
     }
     pub(crate) fn r_mut(&mut self) -> &mut Realm {

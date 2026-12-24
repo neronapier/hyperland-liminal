@@ -1,7 +1,7 @@
 //! `Intl` with data for two languages, English and Spanish, and their countries. For any other it answers with the
 //! default locale and `supportedLocalesOf` says so, as the standard allows: nothing here pretends to know more.
 mod collate;
-mod dates;
+pub(crate) mod dates;
 mod lists;
 mod locale;
 mod numbers;

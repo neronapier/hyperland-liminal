@@ -442,6 +442,8 @@ pub struct Heap {
     pub epoch: u32,
     pub collections: u32,
     pub longest_pause: std::time::Duration,
+    /// How much can be done before looking at the time again.
+    pub fuel: u32,
 }
 
 fn hash_text(t: &Text) -> usize {
@@ -476,6 +478,7 @@ impl Heap {
             epoch: 1,
             collections: 0,
             longest_pause: Default::default(),
+            fuel: 1024,
         };
         for t in atom::TEXTS {
             h.intern_text((*t).into());
@@ -562,7 +565,13 @@ impl Heap {
         }
     }
     /// Straight to its place: a rope that shares pieces has many more leaves than nodes.
+    /// Discounts the work of going through `n` things.
+    #[inline]
+    pub fn work(&mut self, n: usize) {
+        self.fuel = self.fuel.saturating_sub((n >> 8).min(1 << 20) as u32);
+    }
     fn flatten(&mut self, s: Str) {
+        self.work(self.strs[s].len as usize);
         let mut out = Builder::with_capacity(self.strs[s].len as usize, self.strs[s].wide);
         let mut todo = vec![s];
         while let Some(x) = todo.pop() {
