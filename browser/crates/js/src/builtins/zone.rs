@@ -50,7 +50,11 @@ pub(crate) fn civil_from_days(z: i64) -> (i64, i64, i64) {
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (yoe + era * 400 + (m <= 2) as i64, m, doy - (153 * mp + 2) / 5 + 1)
+    (
+        yoe + era * 400 + (m <= 2) as i64,
+        m,
+        doy - (153 * mp + 2) / 5 + 1,
+    )
 }
 
 impl TimeZone {
@@ -63,27 +67,48 @@ impl TimeZone {
                 return z;
             }
             if let Some(rule) = parse_rule(tz) {
-                return TimeZone { name: tz.into(), rule: Some(rule), ..Default::default() };
+                return TimeZone {
+                    name: tz.into(),
+                    rule: Some(rule),
+                    ..Default::default()
+                };
             }
             return TimeZone::utc();
         }
         let path = std::path::Path::new("/etc/localtime");
-        let name = std::fs::canonicalize(path).ok().and_then(|p| Some(p.strip_prefix(base).ok()?.to_str()?.to_string()));
+        let name = std::fs::canonicalize(path)
+            .ok()
+            .and_then(|p| Some(p.strip_prefix(base).ok()?.to_str()?.to_string()));
         let file = std::fs::read(path).ok().and_then(|b| parse(&b));
-        file.map_or_else(TimeZone::utc, |z| TimeZone { name: name.unwrap_or_else(|| "UTC".into()), ..z })
+        file.map_or_else(TimeZone::utc, |z| TimeZone {
+            name: name.unwrap_or_else(|| "UTC".into()),
+            ..z
+        })
     }
     pub fn fixed(name: String, seconds: i32) -> TimeZone {
-        TimeZone { rule: Some(Rule { std: (name.clone(), seconds), dst: None }), name, ..Default::default() }
+        TimeZone {
+            rule: Some(Rule {
+                std: (name.clone(), seconds),
+                dst: None,
+            }),
+            name,
+            ..Default::default()
+        }
     }
     pub fn utc() -> TimeZone {
-        TimeZone { name: "UTC".into(), ..Default::default() }
+        TimeZone {
+            name: "UTC".into(),
+            ..Default::default()
+        }
     }
     /// One of the database. The name may come from a page: it cannot go out of its folder.
     pub fn named(name: &str) -> Option<TimeZone> {
         let fine = !name.is_empty()
             && name.len() < 64
             && name.starts_with(|c: char| c.is_ascii_alphabetic())
-            && name.chars().all(|c| c.is_ascii_alphanumeric() || "_-+/".contains(c));
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_-+/".contains(c));
         if !fine {
             return None;
         }
@@ -91,7 +116,10 @@ impl TimeZone {
             return Some(TimeZone::utc());
         }
         let b = std::fs::read(std::path::Path::new("/usr/share/zoneinfo").join(name)).ok()?;
-        parse(&b).map(|z| TimeZone { name: name.into(), ..z })
+        parse(&b).map(|z| TimeZone {
+            name: name.into(),
+            ..z
+        })
     }
     /// Seconds to add to UTC at that moment, and how the zone is called then.
     pub fn at(&self, t: i64) -> (i32, String) {
@@ -138,7 +166,11 @@ impl Rule {
             let (y, _, _) = civil_from_days((t + self.std.1 as i64).div_euclid(DAY));
             let from = limit(y, start) - self.std.1 as i64;
             let to = limit(y, end) - *offset as i64;
-            let summer = if from < to { t >= from && t < to } else { t >= from || t < to };
+            let summer = if from < to {
+                t >= from && t < to
+            } else {
+                t >= from || t < to
+            };
             if summer {
                 return (*offset, name.clone());
             }
@@ -155,7 +187,11 @@ fn limit(y: i64, (d, time): &(Day, i64)) -> i64 {
         Day::Julian(n) => first + n - 1 + (leap && n >= 60) as i64,
         Day::Month(m, w, d) => {
             let start = days_from_civil(y, m, 1);
-            let next = if m == 12 { days_from_civil(y + 1, 1, 1) } else { days_from_civil(y, m + 1, 1) };
+            let next = if m == 12 {
+                days_from_civil(y + 1, 1, 1)
+            } else {
+                days_from_civil(y, m + 1, 1)
+            };
             let weekday = (start + 4).rem_euclid(7);
             let mut day = start + (d - weekday).rem_euclid(7) + (w - 1) * 7;
             while day >= next {
@@ -174,7 +210,9 @@ fn parse_rule(s: &str) -> Option<Rule> {
             *s = r;
             return Some(n.into());
         }
-        let n = s.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(s.len());
+        let n = s
+            .find(|c: char| !c.is_ascii_alphabetic())
+            .unwrap_or(s.len());
         let (n, r) = s.split_at(n);
         *s = r;
         (n.len() >= 3).then(|| n.into())
@@ -229,10 +267,17 @@ fn parse_rule(s: &str) -> Option<Rule> {
         return Some(Rule { std, dst: None });
     }
     let n = name(&mut s)?;
-    let offset = if s.is_empty() || s.starts_with(',') { std.1 + 3600 } else { -time(&mut s)? as i32 };
+    let offset = if s.is_empty() || s.starts_with(',') {
+        std.1 + 3600
+    } else {
+        -time(&mut s)? as i32
+    };
     let start = day(&mut s)?;
     let end = day(&mut s)?;
-    Some(Rule { std, dst: Some((n, offset, start, end)) })
+    Some(Rule {
+        std,
+        dst: Some((n, offset, start, end)),
+    })
 }
 /// A file of the database, of which only the part with 64 bits is read.
 fn parse(b: &[u8]) -> Option<TimeZone> {
@@ -253,7 +298,9 @@ fn parse(b: &[u8]) -> Option<TimeZone> {
     let mut i = second + 44;
     let mut z = TimeZone::default();
     for k in 0..times {
-        z.times.push(i64::from_be_bytes(b.get(i + k * 8..i + k * 8 + 8)?.try_into().ok()?));
+        z.times.push(i64::from_be_bytes(
+            b.get(i + k * 8..i + k * 8 + 8)?.try_into().ok()?,
+        ));
     }
     i += times * 8;
     z.which = b.get(i..i + times)?.to_vec();
@@ -261,7 +308,11 @@ fn parse(b: &[u8]) -> Option<TimeZone> {
     for k in 0..types {
         let t = b.get(i + k * 6..i + k * 6 + 6)?;
         let offset = i32::from_be_bytes(t[..4].try_into().ok()?);
-        z.kinds.push(Kind { offset: offset.clamp(-86400, 86400), dst: t[4] != 0, name: t[5] as usize });
+        z.kinds.push(Kind {
+            offset: offset.clamp(-86400, 86400),
+            dst: t[4] != 0,
+            name: t[5] as usize,
+        });
     }
     i += types * 6;
     z.names = b.get(i..i + chars)?.to_vec();
@@ -277,7 +328,10 @@ mod tests {
     use super::*;
     #[test]
     fn rules() {
-        let z = TimeZone { rule: parse_rule("CET-1CEST,M3.5.0,M10.5.0/3"), ..Default::default() };
+        let z = TimeZone {
+            rule: parse_rule("CET-1CEST,M3.5.0,M10.5.0/3"),
+            ..Default::default()
+        };
         // 2026-03-29 01:00 UTC is when it changes.
         let t = days_from_civil(2026, 3, 29) * DAY + 3600;
         assert_eq!(z.at(t - 1), (3600, "CET".into()));
@@ -288,7 +342,10 @@ mod tests {
         assert_eq!((z.offset(t - 1), z.offset(t)), (7200, 3600));
         // 02:30 happens twice: the first one.
         assert_eq!(z.to_utc(t + 5400), t - 1800);
-        let z = TimeZone { rule: parse_rule("<-05>5"), ..Default::default() };
+        let z = TimeZone {
+            rule: parse_rule("<-05>5"),
+            ..Default::default()
+        };
         assert_eq!(z.at(0), (-18000, "-05".into()));
     }
     #[test]

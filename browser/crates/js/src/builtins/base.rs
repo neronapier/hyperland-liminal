@@ -6,7 +6,12 @@ use crate::text::{Text, decode_wtf8};
 impl Cx {
     pub(crate) fn init_base(&mut self) {
         let g = self.r().global;
-        self.put_raw(g, PropKey::Str(atom::global_this), self.r().global_this.into(), WC);
+        self.put_raw(
+            g,
+            PropKey::Str(atom::global_this),
+            self.r().global_this.into(),
+            WC,
+        );
         for (n, v) in [
             (atom::undefined, Value::UNDEFINED),
             (atom::nan, Value::double(f64::NAN)),
@@ -25,7 +30,9 @@ impl Cx {
                 ("getOwnPropertyNames", 1, get_own_names),
                 ("getOwnPropertySymbols", 1, get_own_symbols),
                 ("hasOwn", 2, has_own),
-                ("is", 2, |cx, a| Ok(cx.same_value(a.get(0), a.get(1)).into())),
+                ("is", 2, |cx, a| {
+                    Ok(cx.same_value(a.get(0), a.get(1)).into())
+                }),
                 ("preventExtensions", 1, prevent_extensions),
                 ("seal", 1, |cx, a| set_integrity(cx, a.get(0), false)),
                 ("create", 2, create),
@@ -48,9 +55,15 @@ impl Cx {
                 }),
                 ("isFrozen", 1, |cx, a| test_integrity(cx, a.get(0), true)),
                 ("isSealed", 1, |cx, a| test_integrity(cx, a.get(0), false)),
-                ("keys", 1, |cx, a| own_enumerable(cx, a.get(0), IterItem::Keys)),
-                ("entries", 1, |cx, a| own_enumerable(cx, a.get(0), IterItem::Entries)),
-                ("values", 1, |cx, a| own_enumerable(cx, a.get(0), IterItem::Values)),
+                ("keys", 1, |cx, a| {
+                    own_enumerable(cx, a.get(0), IterItem::Keys)
+                }),
+                ("entries", 1, |cx, a| {
+                    own_enumerable(cx, a.get(0), IterItem::Entries)
+                }),
+                ("values", 1, |cx, a| {
+                    own_enumerable(cx, a.get(0), IterItem::Values)
+                }),
                 ("fromEntries", 1, from_entries),
                 ("groupBy", 2, group_by),
             ],
@@ -72,7 +85,10 @@ impl Cx {
                 ("propertyIsEnumerable", 1, |cx, a| {
                     let k = cx.to_key(a.get(0))?;
                     let o = cx.to_object(a.this)?;
-                    Ok(cx.get_own_property(o, k)?.is_some_and(|d| d.enumerable == Some(true)).into())
+                    Ok(cx
+                        .get_own_property(o, k)?
+                        .is_some_and(|d| d.enumerable == Some(true))
+                        .into())
                 }),
             ],
         );
@@ -82,7 +98,9 @@ impl Cx {
             p,
             &[
                 ("valueOf", 0, |cx, a| cx.to_object(a.this).map(Into::into)),
-                ("toLocaleString", 0, |cx, a| cx.invoke(a.this, PropKey::Str(atom::to_string), &[])),
+                ("toLocaleString", 0, |cx, a| {
+                    cx.invoke(a.this, PropKey::Str(atom::to_string), &[])
+                }),
             ],
         );
         self.accessor(p, "__proto__", get_proto, Some(set_proto));
@@ -97,7 +115,11 @@ impl Cx {
                 ("apply", 2, |cx, a| {
                     cx.need_function(a.this)?;
                     let v = a.get(1);
-                    let args = if v.is_nullish() { vec![] } else { cx.list_from(v)? };
+                    let args = if v.is_nullish() {
+                        vec![]
+                    } else {
+                        cx.list_from(v)?
+                    };
                     cx.call(a.this, a.get(0), &args)
                 }),
                 ("bind", 1, bind),
@@ -117,7 +139,12 @@ impl Cx {
             }
         }
         let name = self.str_const("[Symbol.hasInstance]");
-        let f = self.native(name, 1, |cx, a| Ok(cx.has_instance(a.this, a.get(0))?.into()), 0);
+        let f = self.native(
+            name,
+            1,
+            |cx, a| Ok(cx.has_instance(a.this, a.get(0))?.into()),
+            0,
+        );
         self.put_raw(p, PropKey::Sym(sym::has_instance), f.into(), 0);
         self.set_intr(Intr::HasInstance, f);
         let t = self.native(atom::empty.into(), 0, |cx, a| {
@@ -127,7 +154,7 @@ impl Cx {
                 && !c.func.func().strict
                 && !c.func.func().is_async
                 && !c.func.func().generator
-                && a.len() == 0
+                && a.is_empty()
             {
                 return Ok(Value::UNDEFINED);
             }
@@ -144,9 +171,24 @@ impl Cx {
             self.put_accessor(p, k, t.into(), t.into(), C);
         }
         for (name, i, own, prefix) in [
-            ("GeneratorFunction", Intr::GeneratorFunctionProto, Some(Intr::GeneratorProto), generator_function as NativeFn),
-            ("AsyncGeneratorFunction", Intr::AsyncGeneratorFunctionProto, Some(Intr::AsyncGeneratorProto), async_generator_function),
-            ("AsyncFunction", Intr::AsyncFunctionProto, None, async_function),
+            (
+                "GeneratorFunction",
+                Intr::GeneratorFunctionProto,
+                Some(Intr::GeneratorProto),
+                generator_function as NativeFn,
+            ),
+            (
+                "AsyncGeneratorFunction",
+                Intr::AsyncGeneratorFunctionProto,
+                Some(Intr::AsyncGeneratorProto),
+                async_generator_function,
+            ),
+            (
+                "AsyncFunction",
+                Intr::AsyncFunctionProto,
+                None,
+                async_function,
+            ),
         ] {
             let proto = self.new_object_with_proto(Some(p));
             self.set_intr(i, proto);
@@ -165,7 +207,9 @@ impl Cx {
         let c = self.constructor("Symbol", 0, symbol, Intr::SymbolProto);
         self.set_intr(Intr::Symbol, c);
         for (i, t) in sym::TEXTS.iter().enumerate() {
-            let Some(name) = t.strip_prefix("Symbol.") else { continue };
+            let Some(name) = t.strip_prefix("Symbol.") else {
+                continue;
+            };
             let k = self.key(name);
             self.put_raw(c, k, Symbol::from_index(i as u32 + 1).into(), 0);
         }
@@ -184,10 +228,13 @@ impl Cx {
                 ("valueOf", 0, |cx, a| this_symbol(cx, a).map(Into::into)),
             ],
         );
-        self.getters(p, &[("description", |cx, a| {
-            let s = this_symbol(cx, a)?;
-            Ok(cx.heap.syms[s].desc.into())
-        })]);
+        self.getters(
+            p,
+            &[("description", |cx, a| {
+                let s = this_symbol(cx, a)?;
+                Ok(cx.heap.syms[s].desc.into())
+            })],
+        );
         let name = self.str_const("[Symbol.toPrimitive]");
         let f = self.native(name, 1, |cx, a| this_symbol(cx, a).map(Into::into), 0);
         self.put_raw(p, PropKey::Sym(sym::to_primitive), f.into(), C);
@@ -196,18 +243,29 @@ impl Cx {
         // Boolean.
         let p = self.intr(Intr::BooleanProto);
         self.om(p).kind = Kind::Primitive(Value::FALSE);
-        self.constructor("Boolean", 1, |cx, a| {
-            let b = Value::bool(cx.truthy(a.get(0)));
-            if !a.is_construct() {
-                return Ok(b);
-            }
-            cx.create(a, Intr::BooleanProto, Kind::Primitive(b)).map(Into::into)
-        }, Intr::BooleanProto);
+        self.constructor(
+            "Boolean",
+            1,
+            |cx, a| {
+                let b = Value::bool(cx.truthy(a.get(0)));
+                if !a.is_construct() {
+                    return Ok(b);
+                }
+                cx.create(a, Intr::BooleanProto, Kind::Primitive(b))
+                    .map(Into::into)
+            },
+            Intr::BooleanProto,
+        );
         self.methods(
             p,
             &[
                 ("toString", 0, |cx, a| {
-                    Ok(if this_bool(cx, a)? { atom::true_ } else { atom::false_ }.into())
+                    Ok(if this_bool(cx, a)? {
+                        atom::true_
+                    } else {
+                        atom::false_
+                    }
+                    .into())
                 }),
                 ("valueOf", 0, |cx, a| this_bool(cx, a).map(Into::into)),
             ],
@@ -221,7 +279,9 @@ impl Cx {
             &[
                 ("decodeURI", 1, |cx, a| decode(cx, a, b";/?:@&=+$,#")),
                 ("decodeURIComponent", 1, |cx, a| decode(cx, a, b"")),
-                ("encodeURI", 1, |cx, a| encode(cx, a, b";/?:@&=+$,#-_.!~*'()")),
+                ("encodeURI", 1, |cx, a| {
+                    encode(cx, a, b";/?:@&=+$,#-_.!~*'()")
+                }),
                 ("encodeURIComponent", 1, |cx, a| encode(cx, a, b"-_.!~*'()")),
                 ("escape", 1, escape),
                 ("unescape", 1, unescape),
@@ -236,7 +296,9 @@ impl Cx {
 
 fn object(cx: &mut Cx, a: &Args) -> JsResult {
     if a.is_construct() && a.new_target != a.callee.into() {
-        return cx.create(a, Intr::ObjectProto, Kind::Ordinary).map(Into::into);
+        return cx
+            .create(a, Intr::ObjectProto, Kind::Ordinary)
+            .map(Into::into);
     }
     if a.get(0).is_nullish() {
         return Ok(cx.new_object().into());
@@ -253,7 +315,10 @@ fn assign(cx: &mut Cx, a: &Args) -> JsResult {
         let from = cx.to_object(v)?;
         cx.root(from);
         for k in cx.own_keys(from)? {
-            if cx.get_own_property(from, k)?.is_some_and(|d| d.enumerable == Some(true)) {
+            if cx
+                .get_own_property(from, k)?
+                .is_some_and(|d| d.enumerable == Some(true))
+            {
                 let n = cx.tmp.len();
                 let v = cx.get(from, k)?;
                 cx.set(to, k, v)?;
@@ -317,9 +382,14 @@ fn set_integrity(cx: &mut Cx, v: Value, frozen: bool) -> JsResult {
         return Err(cx.type_error("Cannot prevent extensions"));
     }
     for k in cx.own_keys(o)? {
-        let mut d = PropDesc { configurable: Some(false), ..Default::default() };
+        let mut d = PropDesc {
+            configurable: Some(false),
+            ..Default::default()
+        };
         if frozen {
-            let Some(own) = cx.get_own_property(o, k)? else { continue };
+            let Some(own) = cx.get_own_property(o, k)? else {
+                continue;
+            };
             if !own.is_accessor() {
                 d.writable = Some(false);
             }
@@ -329,7 +399,9 @@ fn set_integrity(cx: &mut Cx, v: Value, frozen: bool) -> JsResult {
     Ok(v)
 }
 fn test_integrity(cx: &mut Cx, v: Value, frozen: bool) -> JsResult {
-    let Some(o) = v.as_object() else { return Ok(Value::TRUE) };
+    let Some(o) = v.as_object() else {
+        return Ok(Value::TRUE);
+    };
     if cx.is_extensible(o)? {
         return Ok(Value::FALSE);
     }
@@ -346,7 +418,9 @@ fn create(cx: &mut Cx, a: &Args) -> JsResult {
     let p = a.get(0);
     if !p.is_object() && !p.is_null() {
         let d = cx.describe(p);
-        return Err(cx.type_error(format!("Object prototype may only be an Object or null: {d}")));
+        return Err(cx.type_error(format!(
+            "Object prototype may only be an Object or null: {d}"
+        )));
     }
     let o = cx.new_object_with_proto(p.as_object());
     if a.get(1).is_undefined() {
@@ -359,7 +433,10 @@ fn define_all(cx: &mut Cx, o: Object, props: Value) -> JsResult {
     cx.root(p);
     let mut all = vec![];
     for k in cx.own_keys(p)? {
-        if cx.get_own_property(p, k)?.is_some_and(|d| d.enumerable == Some(true)) {
+        if cx
+            .get_own_property(p, k)?
+            .is_some_and(|d| d.enumerable == Some(true))
+        {
             let v = cx.get(p, k)?;
             all.push((k, cx.to_descriptor(v)?));
         }
@@ -385,12 +462,16 @@ fn set_prototype_of(cx: &mut Cx, a: &Args) -> JsResult {
     }
     if !p.is_object() && !p.is_null() {
         let d = cx.describe(p);
-        return Err(cx.type_error(format!("Object prototype may only be an Object or null: {d}")));
+        return Err(cx.type_error(format!(
+            "Object prototype may only be an Object or null: {d}"
+        )));
     }
     if let Some(o) = v.as_object()
         && !cx.set_prototype_of(o, p.as_object())?
     {
-        return Err(cx.type_error("Cannot set the prototype: the object is not extensible or it would make a cycle"));
+        return Err(cx.type_error(
+            "Cannot set the prototype: the object is not extensible or it would make a cycle",
+        ));
     }
     Ok(v)
 }
@@ -403,7 +484,8 @@ fn own_enumerable(cx: &mut Cx, v: Value, item: IterItem) -> JsResult {
             continue;
         }
         let on = if cx.has_flag(o, EXOTIC) {
-            cx.get_own_property(o, k)?.is_some_and(|d| d.enumerable == Some(true))
+            cx.get_own_property(o, k)?
+                .is_some_and(|d| d.enumerable == Some(true))
         } else {
             cx.find(o, k).is_some_and(|(_, a)| a & E != 0)
         };
@@ -497,8 +579,16 @@ fn group_by(cx: &mut Cx, a: &Args) -> JsResult {
 fn define_legacy(cx: &mut Cx, a: &Args, set: bool) -> JsResult {
     let o = cx.to_object(a.this)?;
     cx.need_function(a.get(1))?;
-    let mut d = PropDesc { enumerable: Some(true), configurable: Some(true), ..Default::default() };
-    if set { d.set = Some(a.get(1)) } else { d.get = Some(a.get(1)) }
+    let mut d = PropDesc {
+        enumerable: Some(true),
+        configurable: Some(true),
+        ..Default::default()
+    };
+    if set {
+        d.set = Some(a.get(1))
+    } else {
+        d.get = Some(a.get(1))
+    }
     let k = cx.to_key(a.get(0))?;
     cx.define_or_throw(o, k, d)?;
     Ok(Value::UNDEFINED)
@@ -518,7 +608,9 @@ fn lookup_legacy(cx: &mut Cx, a: &Args, set: bool) -> JsResult {
     }
 }
 fn is_prototype_of(cx: &mut Cx, a: &Args) -> JsResult {
-    let Some(mut v) = a.get(0).as_object() else { return Ok(Value::FALSE) };
+    let Some(mut v) = a.get(0).as_object() else {
+        return Ok(Value::FALSE);
+    };
     let o = cx.to_object(a.this)?;
     while let Some(p) = cx.get_prototype_of(v)? {
         if p == o {
@@ -563,13 +655,19 @@ fn object_to_string(cx: &mut Cx, a: &Args) -> JsResult {
 }
 /// IsArray: sees through proxies.
 pub(crate) fn is_array(cx: &mut Cx, v: Value) -> JsResult<bool> {
-    let Some(mut o) = v.as_object() else { return Ok(false) };
+    let Some(mut o) = v.as_object() else {
+        return Ok(false);
+    };
     loop {
         match cx.kind(o) {
             Kind::Array(_) => return Ok(true),
             Kind::Proxy(p) => match p.inner {
                 Some((t, _)) => o = t,
-                None => return Err(cx.type_error("Cannot perform 'IsArray' on a proxy that has been revoked")),
+                None => {
+                    return Err(
+                        cx.type_error("Cannot perform 'IsArray' on a proxy that has been revoked")
+                    );
+                }
             },
             _ => return Ok(false),
         }
@@ -588,7 +686,9 @@ fn set_proto(cx: &mut Cx, a: &Args) -> JsResult {
         && (p.is_object() || p.is_null())
         && !cx.set_prototype_of(o, p.as_object())?
     {
-        return Err(cx.type_error("Cannot set the prototype: the object is not extensible or it would make a cycle"));
+        return Err(cx.type_error(
+            "Cannot set the prototype: the object is not extensible or it would make a cycle",
+        ));
     }
     Ok(Value::UNDEFINED)
 }
@@ -607,22 +707,39 @@ fn async_function(cx: &mut Cx, a: &Args) -> JsResult {
 }
 fn bind(cx: &mut Cx, a: &Args) -> JsResult {
     cx.need_function(a.this)?;
-    let Some(target) = a.this.as_object() else { return Ok(Value::UNDEFINED) };
+    let Some(target) = a.this.as_object() else {
+        return Ok(Value::UNDEFINED);
+    };
     let args = a.rest(1).to_vec();
     let n = args.len() as f64;
     let proto = cx.get_prototype_of(target)?;
-    let flags = CALLABLE | if cx.has_flag(target, CONSTRUCTOR) { CONSTRUCTOR } else { 0 };
-    let b = Bound { target, this: a.get(0), args };
+    let flags = CALLABLE
+        | if cx.has_flag(target, CONSTRUCTOR) {
+            CONSTRUCTOR
+        } else {
+            0
+        };
+    let b = Bound {
+        target,
+        this: a.get(0),
+        args,
+    };
     let f = cx.new_kind(proto, Kind::Bound(Box::new(b)), flags);
     let mut len = 0.0;
-    if cx.get_own_property(target, PropKey::Str(atom::length))?.is_some() {
+    if cx
+        .get_own_property(target, PropKey::Str(atom::length))?
+        .is_some()
+    {
         let l = cx.get(target, PropKey::Str(atom::length))?;
         if l.is_number() {
             len = (cx.to_integer(l)? - n).max(0.0);
         }
     }
     cx.add_prop(f, PropKey::Str(atom::length), Value::number(len), C);
-    let name = cx.get(target, PropKey::Str(atom::name))?.as_string().unwrap_or(atom::empty);
+    let name = cx
+        .get(target, PropKey::Str(atom::name))?
+        .as_string()
+        .unwrap_or(atom::empty);
     let p = cx.string("bound ");
     let name = cx.concat(p, name)?;
     cx.add_prop(f, PropKey::Str(atom::name), name.into(), C);
@@ -636,17 +753,30 @@ fn function_to_string(cx: &mut Cx, a: &Args) -> JsResult {
         let f = c.func.func();
         let text = &c.func.ast.source.text;
         if f.kind != FuncKind::Top {
-            let t = wtf8_text(text.get(f.start as usize..f.end as usize).unwrap_or_default());
+            let t = wtf8_text(
+                text.get(f.start as usize..f.end as usize)
+                    .unwrap_or_default(),
+            );
             return Ok(cx.text_value(t));
         }
     }
     let n = match cx.find(o, PropKey::Str(atom::name)) {
-        Some((l, 0..=7)) => cx.load(o, l).as_string().map(|s| cx.text(s).to_string()).unwrap_or_default(),
+        Some((l, 0..=7)) => cx
+            .load(o, l)
+            .as_string()
+            .map(|s| cx.text(s).to_string())
+            .unwrap_or_default(),
         _ => String::new(),
     };
     // It has to look like a method or an accessor of the language.
-    let word = n.strip_prefix("get ").or(n.strip_prefix("set ")).unwrap_or(&n);
-    let fine = word.starts_with("[Symbol.") || word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$');
+    let word = n
+        .strip_prefix("get ")
+        .or(n.strip_prefix("set "))
+        .unwrap_or(&n);
+    let fine = word.starts_with("[Symbol.")
+        || word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$');
     let n = if fine { n } else { String::new() };
     Ok(cx.str_value(&format!("function {n}() {{ [native code] }}")))
 }
@@ -668,8 +798,19 @@ fn symbol(cx: &mut Cx, a: &Args) -> JsResult {
     if a.is_construct() {
         return Err(cx.type_error("Symbol is not a constructor"));
     }
-    let desc = if a.get(0).is_undefined() { None } else { Some(cx.to_string(a.get(0))?) };
-    Ok(cx.heap.syms.alloc(SymCell { desc, kind: SymKind::Normal }).into())
+    let desc = if a.get(0).is_undefined() {
+        None
+    } else {
+        Some(cx.to_string(a.get(0))?)
+    };
+    Ok(cx
+        .heap
+        .syms
+        .alloc(SymCell {
+            desc,
+            kind: SymKind::Normal,
+        })
+        .into())
 }
 fn this_symbol(cx: &mut Cx, a: &Args) -> JsResult<Symbol> {
     if let Some(s) = a.this.as_symbol() {
@@ -688,7 +829,10 @@ fn symbol_for(cx: &mut Cx, a: &Args) -> JsResult {
     if let Some(&v) = cx.heap.registry.get(&s) {
         return Ok(v.into());
     }
-    let v = cx.heap.syms.alloc(SymCell { desc: Some(s), kind: SymKind::Registered });
+    let v = cx.heap.syms.alloc(SymCell {
+        desc: Some(s),
+        kind: SymKind::Registered,
+    });
     cx.heap.registry.insert(s, v);
     Ok(v.into())
 }
@@ -698,7 +842,11 @@ fn symbol_key_for(cx: &mut Cx, a: &Args) -> JsResult {
         return Err(cx.type_error(format!("{d} is not a symbol")));
     };
     let c = &cx.heap.syms[s];
-    Ok(if c.kind == SymKind::Registered { c.desc.into() } else { Value::UNDEFINED })
+    Ok(if c.kind == SymKind::Registered {
+        c.desc.into()
+    } else {
+        Value::UNDEFINED
+    })
 }
 fn this_bool(cx: &mut Cx, a: &Args) -> JsResult<bool> {
     if let Some(b) = a.this.as_bool() {
@@ -723,7 +871,9 @@ fn encode(cx: &mut Cx, a: &Args, keep: &[u8]) -> JsResult {
             out.push(c as u8);
             continue;
         }
-        let Some(c) = char::from_u32(c) else { return Err(cx.error(Intr::UriErrorProto, "URI malformed")) };
+        let Some(c) = char::from_u32(c) else {
+            return Err(cx.error(Intr::UriErrorProto, "URI malformed"));
+        };
         for b in c.encode_utf8(&mut [0; 4]).bytes() {
             out.extend([b'%', hex(b >> 4), hex(b & 15)]);
         }
@@ -744,7 +894,11 @@ fn decode(cx: &mut Cx, a: &Args, keep: &[u8]) -> JsResult {
     let t = cx.to_text(a.get(0))?;
     let mut out: Vec<u16> = Vec::with_capacity(t.len());
     let bad = |cx: &mut Cx| Err(cx.error(Intr::UriErrorProto, "URI malformed"));
-    let byte = |i: usize| (t.get(i) == Some(b'%' as u16)).then(|| hex_at(&t, i + 1, 2)).flatten();
+    let byte = |i: usize| {
+        (t.get(i) == Some(b'%' as u16))
+            .then(|| hex_at(&t, i + 1, 2))
+            .flatten()
+    };
     let mut i = 0;
     while i < t.len() {
         if t.at(i) != b'%' as u16 {
@@ -787,7 +941,9 @@ fn escape(cx: &mut Cx, a: &Args) -> JsResult {
     let mut out = Vec::with_capacity(t.len());
     for c in t.units() {
         match c {
-            0..=127 if (c as u8).is_ascii_alphanumeric() || b"@*_+-./".contains(&(c as u8)) => out.push(c as u8),
+            0..=127 if (c as u8).is_ascii_alphanumeric() || b"@*_+-./".contains(&(c as u8)) => {
+                out.push(c as u8)
+            }
             0..=255 => out.extend([b'%', hex(c as u8 >> 4), hex(c as u8 & 15)]),
             _ => out.extend(format!("%u{c:04X}").bytes()),
         }

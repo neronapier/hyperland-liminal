@@ -46,7 +46,11 @@ impl Cx {
                 let t = self.heap.text(s);
                 let c = t.get(0)?;
                 // Only what begins like a number can be the text of one.
-                if !(c == b'-' as u16 || c == b'I' as u16 || c == b'N' as u16 || (48..58).contains(&c)) {
+                if !(c == b'-' as u16
+                    || c == b'I' as u16
+                    || c == b'N' as u16
+                    || (48..58).contains(&c))
+                {
                     return None;
                 }
                 let t = t.to_string();
@@ -62,7 +66,9 @@ impl Cx {
         }
     }
     pub(crate) fn typed_get(&mut self, o: Object, i: usize) -> Option<Value> {
-        let Kind::Typed(t) = self.kind(o) else { return None };
+        let Kind::Typed(t) = self.kind(o) else {
+            return None;
+        };
         let t = **t;
         self.typed_read_big(&t, i)
     }
@@ -74,7 +80,9 @@ impl Cx {
         if at + n > self.view_len(t)? {
             return None;
         }
-        let Kind::Buffer(b) = self.kind(t.buffer) else { return None };
+        let Kind::Buffer(b) = self.kind(t.buffer) else {
+            return None;
+        };
         decode(t.ty, b.bytes.get(t.offset + at..t.offset + at + n)?)
     }
     pub(crate) fn typed_read_big(&mut self, t: &View, i: usize) -> Option<Value> {
@@ -85,8 +93,15 @@ impl Cx {
         if at + 8 > self.view_len(t)? {
             return None;
         }
-        let Kind::Buffer(b) = self.kind(t.buffer) else { return None };
-        let raw = b.bytes.get(t.offset + at..t.offset + at + 8)?.try_into().map(u64::from_le_bytes).ok()?;
+        let Kind::Buffer(b) = self.kind(t.buffer) else {
+            return None;
+        };
+        let raw = b
+            .bytes
+            .get(t.offset + at..t.offset + at + 8)?
+            .try_into()
+            .map(u64::from_le_bytes)
+            .ok()?;
         Some(self.raw_value(t.ty, raw))
     }
     /// The value of some little-endian bytes.
@@ -99,7 +114,9 @@ impl Cx {
     }
     pub(crate) fn typed_mutable(&self, o: Object) -> bool {
         match self.kind(o) {
-            Kind::Typed(t) | Kind::DataView(t) => !matches!(self.kind(t.buffer), Kind::Buffer(b) if b.immutable),
+            Kind::Typed(t) | Kind::DataView(t) => {
+                !matches!(self.kind(t.buffer), Kind::Buffer(b) if b.immutable)
+            }
             _ => true,
         }
     }
@@ -111,7 +128,12 @@ impl Cx {
         }
         if let Some(i) = v.as_int() {
             match ty {
-                ElemType::I8 | ElemType::U8 | ElemType::I16 | ElemType::U16 | ElemType::I32 | ElemType::U32 => {
+                ElemType::I8
+                | ElemType::U8
+                | ElemType::I16
+                | ElemType::U16
+                | ElemType::I32
+                | ElemType::U32 => {
                     return Ok(i as u32 as u64);
                 }
                 ElemType::U8C => return Ok(i.clamp(0, 255) as u64),
@@ -147,7 +169,9 @@ impl Cx {
         }
     }
     pub(crate) fn typed_set(&mut self, o: Object, i: usize, v: Value) -> JsResult<()> {
-        let Kind::Typed(t) = self.kind(o) else { return Ok(()) };
+        let Kind::Typed(t) = self.kind(o) else {
+            return Ok(());
+        };
         let t = **t;
         let raw = self.typed_encode(t.ty, v)?;
         self.typed_write(&t, i, raw);
@@ -155,7 +179,9 @@ impl Cx {
     }
     /// Only the conversion, which may throw.
     pub(crate) fn typed_convert(&mut self, o: Object, v: Value) -> JsResult<()> {
-        let Kind::Typed(t) = self.kind(o) else { return Ok(()) };
+        let Kind::Typed(t) = self.kind(o) else {
+            return Ok(());
+        };
         let ty = t.ty;
         self.typed_encode(ty, v).map(|_| ())
     }
@@ -193,7 +219,9 @@ fn decode(ty: ElemType, b: &[u8]) -> Option<Value> {
         (ElemType::I32, &[a, b, c, d]) => Value::int(i32::from_le_bytes([a, b, c, d])),
         (ElemType::U32, &[a, b, c, d]) => Value::from(u32::from_le_bytes([a, b, c, d])),
         (ElemType::F32, &[a, b, c, d]) => Value::number(f32::from_le_bytes([a, b, c, d]) as f64),
-        (ElemType::F64, &[a, b, c, d, e, f, g, h]) => Value::number(f64::from_le_bytes([a, b, c, d, e, f, g, h])),
+        (ElemType::F64, &[a, b, c, d, e, f, g, h]) => {
+            Value::number(f64::from_le_bytes([a, b, c, d, e, f, g, h]))
+        }
         _ => return None,
     })
 }

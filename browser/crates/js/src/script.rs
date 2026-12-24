@@ -4,7 +4,6 @@ use crate::ast::*;
 use crate::atoms::atom;
 use crate::bytecode::FuncProto;
 use crate::cx::*;
-use crate::heap::*;
 use crate::kinds::*;
 use crate::lexer::SynErr;
 use crate::object::Loc;
@@ -15,8 +14,15 @@ use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
 impl Cx {
-    pub(crate) fn parse(&mut self, src: &Rc<Source>, goal: Goal, outer: &Outer) -> JsResult<Rc<FuncProto>> {
-        let ast = Parser::new(self, src.clone(), goal, outer).parse().and_then(|a| analyze(self, a, outer));
+    pub(crate) fn parse(
+        &mut self,
+        src: &Rc<Source>,
+        goal: Goal,
+        outer: &Outer,
+    ) -> JsResult<Rc<FuncProto>> {
+        let ast = Parser::new(self, src.clone(), goal, outer)
+            .parse()
+            .and_then(|a| analyze(self, a, outer));
         self.top_function(ast, src, None)
     }
     pub(crate) fn top_function(
@@ -71,7 +77,10 @@ impl Cx {
             }
             if v.kind.is_lexical() {
                 let key = self.key_of_str(v.name);
-                if self.get_own_property(g, key)?.is_some_and(|d| d.configurable == Some(false)) {
+                if self
+                    .get_own_property(g, key)?
+                    .is_some_and(|d| d.configurable == Some(false))
+                {
                     return clash(self, v.name);
                 }
             }
@@ -129,14 +138,21 @@ impl Cx {
         let d = if fresh {
             PropDesc::data(Value::UNDEFINED, true, true, deletable)
         } else {
-            PropDesc { value: Some(Value::UNDEFINED), ..Default::default() }
+            PropDesc {
+                value: Some(Value::UNDEFINED),
+                ..Default::default()
+            }
         };
         self.define_or_throw(g, key, d)
     }
     fn create_global_var(&mut self, g: Object, n: Str, deletable: bool) -> JsResult<()> {
         let key = self.key_of_str(n);
         if self.get_own_property(g, key)?.is_none() {
-            self.define_or_throw(g, key, PropDesc::data(Value::UNDEFINED, true, true, deletable))?;
+            self.define_or_throw(
+                g,
+                key,
+                PropDesc::data(Value::UNDEFINED, true, true, deletable),
+            )?;
         }
         Ok(())
     }
@@ -149,10 +165,18 @@ impl Cx {
     fn eval_source(&mut self, v: Value) -> JsResult<Rc<Source>> {
         let text = self.to_text(v)?;
         if !self.hooks.clone().allow_eval(self, &text.to_string()) {
-            return Err(self.error(Intr::EvalErrorProto, "Code generation from strings disallowed for this context"));
+            return Err(self.error(
+                Intr::EvalErrorProto,
+                "Code generation from strings disallowed for this context",
+            ));
         }
         self.sources += 1;
-        Ok(Rc::new(Source { name: format!("eval{}", self.sources), text: text.to_wtf8(), first_line: 1, base: self.eval_base() }))
+        Ok(Rc::new(Source {
+            name: format!("eval{}", self.sources),
+            text: text.to_wtf8(),
+            first_line: 1,
+            base: self.eval_base(),
+        }))
     }
     pub(crate) fn indirect_eval(&mut self, v: Value) -> JsResult {
         if !v.is_string() {
@@ -170,7 +194,10 @@ impl Cx {
         }
         let src = self.eval_source(v)?;
         let env = self.frames.last().and_then(|f| f.env);
-        let mut outer = Outer { strict, ..Default::default() };
+        let mut outer = Outer {
+            strict,
+            ..Default::default()
+        };
         let mut e = env;
         let mut inner = true;
         while let Some(x) = e {
@@ -226,7 +253,10 @@ impl Cx {
                 let function = info.function;
                 for &(n, _) in &names {
                     let hit = info.names.iter().any(|&(m, k)| {
-                        m == n && (k.is_lexical() || k == VarKind::Function && !function || info.params)
+                        m == n
+                            && (k.is_lexical()
+                                || k == VarKind::Function && !function
+                                || info.params)
                     });
                     if hit {
                         return clash(self, n);
@@ -283,7 +313,12 @@ impl Cx {
     }
 
     /// `new Function(...)` and its relatives. `prefix`: `function`, `async function*`...
-    pub(crate) fn dynamic_function(&mut self, args: &Args, prefix: &str, default: Intr) -> JsResult {
+    pub(crate) fn dynamic_function(
+        &mut self,
+        args: &Args,
+        prefix: &str,
+        default: Intr,
+    ) -> JsResult {
         let mut params = vec![];
         let n = args.len();
         for i in 0..n.saturating_sub(1) {
@@ -293,7 +328,11 @@ impl Cx {
             }
             params.extend(t.to_wtf8());
         }
-        let body = if n > 0 { self.to_text(args.get(n - 1))?.to_wtf8() } else { vec![] };
+        let body = if n > 0 {
+            self.to_text(args.get(n - 1))?.to_wtf8()
+        } else {
+            vec![]
+        };
         let mut text = format!("{prefix} anonymous(").into_bytes();
         text.extend(params);
         text.push(b'\n');
@@ -305,10 +344,18 @@ impl Cx {
         text.extend(b"\n}");
         let shown = String::from_utf8_lossy(&text).into_owned();
         if !self.hooks.clone().allow_eval(self, &shown) {
-            return Err(self.error(Intr::EvalErrorProto, "Code generation from strings disallowed for this context"));
+            return Err(self.error(
+                Intr::EvalErrorProto,
+                "Code generation from strings disallowed for this context",
+            ));
         }
         self.sources += 1;
-        let src = Rc::new(Source { name: format!("eval{}", self.sources), text, first_line: 1, base: self.eval_base() });
+        let src = Rc::new(Source {
+            name: format!("eval{}", self.sources),
+            text,
+            first_line: 1,
+            base: self.eval_base(),
+        });
         let outer = Outer::default();
         let ast = Parser::new(self, src.clone(), Goal::Function, &outer)
             .parse_function(params_end, body_start)

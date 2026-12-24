@@ -31,15 +31,51 @@ pub(crate) struct Format {
 }
 
 const MONTHS_EN: [&str; 12] = [
-    "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
     "December",
 ];
 const MONTHS_ES: [&str; 12] = [
-    "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre",
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
     "diciembre",
 ];
-const DAYS_EN: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const DAYS_ES: [&str; 7] = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+const DAYS_EN: [&str; 7] = [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+];
+const DAYS_ES: [&str; 7] = [
+    "domingo",
+    "lunes",
+    "martes",
+    "miércoles",
+    "jueves",
+    "viernes",
+    "sábado",
+];
 /// The zones of the United States: abbreviation of winter and summer, and name.
 const AMERICAN: [(&str, &str, &str); 6] = [
     ("EST", "EDT", "Eastern"),
@@ -69,7 +105,11 @@ fn names() -> &'static [(String, bool)] {
     })
 }
 pub(super) fn zones() -> Vec<String> {
-    let mut v: Vec<String> = names().iter().filter(|n| n.1).map(|n| n.0.clone()).collect();
+    let mut v: Vec<String> = names()
+        .iter()
+        .filter(|n| n.1)
+        .map(|n| n.0.clone())
+        .collect();
     v.dedup();
     v
 }
@@ -77,15 +117,24 @@ pub(super) fn zones() -> Vec<String> {
 fn zone(name: &str) -> Option<TimeZone> {
     if let Some(rest) = name.strip_prefix(['+', '-']) {
         let d: String = rest.chars().filter(char::is_ascii_digit).collect();
-        let fine = matches!((rest.len(), d.len(), rest.find(':')), (2, 2, None) | (4, 4, None) | (5, 4, Some(2)));
+        let fine = matches!(
+            (rest.len(), d.len(), rest.find(':')),
+            (2, 2, None) | (4, 4, None) | (5, 4, Some(2))
+        );
         let h: i32 = d.get(..2)?.parse().ok()?;
-        let m: i32 = d.get(2..).filter(|m| !m.is_empty()).map_or(Some(0), |m| m.parse().ok())?;
+        let m: i32 = d
+            .get(2..)
+            .filter(|m| !m.is_empty())
+            .map_or(Some(0), |m| m.parse().ok())?;
         if !fine || h > 23 || m > 59 {
             return None;
         }
         let neg = name.starts_with('-') && h * 60 + m > 0;
         let s = (h * 60 + m) * if neg { -60 } else { 60 };
-        return Some(TimeZone::fixed(format!("{}{h:02}:{m:02}", if neg { '-' } else { '+' }), s));
+        return Some(TimeZone::fixed(
+            format!("{}{h:02}:{m:02}", if neg { '-' } else { '+' }),
+            s,
+        ));
     }
     let known = names().iter().find(|n| n.0.eq_ignore_ascii_case(name));
     TimeZone::named(known.map_or(name, |n| &n.0))
@@ -96,14 +145,23 @@ impl Fields {
         self.weekday.is_some() || self.year.is_some() || self.month.is_some() || self.day.is_some()
     }
     fn has_time(&self) -> bool {
-        self.period.is_some() || self.hour.is_some() || self.minute.is_some() || self.second.is_some() || self.fraction > 0
+        self.period.is_some()
+            || self.hour.is_some()
+            || self.minute.is_some()
+            || self.second.is_some()
+            || self.fraction > 0
     }
     fn of_styles(date: Style, time: Style, loc: &Loc) -> Fields {
         let mut f = Fields::default();
         if let Some(s) = date {
-            let short_year = loc.lang == Lang::Es || matches!(loc.region.as_str(), "" | "US" | "AU" | "IN" | "NZ");
+            let short_year = loc.lang == Lang::Es
+                || matches!(loc.region.as_str(), "" | "US" | "AU" | "IN" | "NZ");
             f.weekday = (s == "full").then_some("long");
-            f.year = Some(if s == "short" && short_year { "2-digit" } else { "numeric" });
+            f.year = Some(if s == "short" && short_year {
+                "2-digit"
+            } else {
+                "numeric"
+            });
             f.month = Some(match s {
                 "full" | "long" => "long",
                 "medium" => "short",
@@ -125,7 +183,11 @@ impl Fields {
     }
 }
 fn number(n: i64, style: Style, pad: bool) -> String {
-    if pad || style == Some("2-digit") { format!("{:02}", n % 100) } else { n.to_string() }
+    if pad || style == Some("2-digit") {
+        format!("{:02}", n % 100)
+    } else {
+        n.to_string()
+    }
 }
 impl Format {
     fn all_fields(&self) -> Fields {
@@ -142,7 +204,10 @@ impl Format {
         match style {
             Some("long") => long.into(),
             Some("narrow") => long[..1].to_ascii_uppercase(),
-            _ if m == 8 && (self.es() && self.loc.region != "MX" || matches!(self.loc.region.as_str(), "GB" | "IE" | "AU")) => {
+            _ if m == 8
+                && (self.es() && self.loc.region != "MX"
+                    || matches!(self.loc.region.as_str(), "GB" | "IE" | "AU")) =>
+            {
                 long[..4].into()
             }
             _ => long[..3].into(),
@@ -179,10 +244,16 @@ impl Format {
         let y = v[0] as i64;
         let shown_year = if f.era.is_some() && y <= 0 { 1 - y } else { y };
         let year = f.year.map(|s| {
-            let n = if s == "2-digit" { format!("{:02}", shown_year.rem_euclid(100)) } else { shown_year.to_string() };
+            let n = if s == "2-digit" {
+                format!("{:02}", shown_year.rem_euclid(100))
+            } else {
+                shown_year.to_string()
+            };
             ("year", n)
         });
-        let name = f.weekday.map(|s| ("weekday", self.weekday(weekday, Some(s))));
+        let name = f
+            .weekday
+            .map(|s| ("weekday", self.weekday(weekday, Some(s))));
         let worded = matches!(f.month, Some("long" | "short" | "narrow"));
         let order = match (self.loc.lang, region) {
             (Lang::En, "" | "US") => "mdy",
@@ -196,10 +267,26 @@ impl Format {
             && f.month.is_some()
             && f.day.is_some()
             && (order == "ymd" || british && matches!(region, "GB" | "AU" | "NZ"));
-        let day = f.day.map(|s| ("day", number(v[2] as i64, Some(s), pad && !(region == "NZ" && f.day == Some("numeric")))));
+        let day = f.day.map(|s| {
+            (
+                "day",
+                number(
+                    v[2] as i64,
+                    Some(s),
+                    pad && !(region == "NZ" && f.day == Some("numeric")),
+                ),
+            )
+        });
         let month = f.month.map(|s| {
             let m = v[1] as usize;
-            ("month", if worded { self.month(m, Some(s)) } else { number(m as i64 + 1, Some(s), pad) })
+            (
+                "month",
+                if worded {
+                    self.month(m, Some(s))
+                } else {
+                    number(m as i64 + 1, Some(s), pad)
+                },
+            )
         });
         let (sep, before_year) = match () {
             _ if !worded => match order {
@@ -214,7 +301,8 @@ impl Format {
             let more = day.is_some() || month.is_some() || year.is_some();
             out.push(n);
             if more {
-                let bare = month.is_none() && year.is_none() || british && f.weekday == Some("long") && worded;
+                let bare = month.is_none() && year.is_none()
+                    || british && f.weekday == Some("long") && worded;
                 out.push(("literal", if bare { " " } else { ", " }.into()));
             }
         }
@@ -226,7 +314,10 @@ impl Format {
         let mut first = true;
         for p in list.into_iter().flatten() {
             if !first {
-                out.push(("literal", if p.0 == "year" { before_year } else { sep }.into()));
+                out.push((
+                    "literal",
+                    if p.0 == "year" { before_year } else { sep }.into(),
+                ));
             }
             first = false;
             out.push(p);
@@ -273,22 +364,37 @@ impl Format {
             };
             out.push(("hour", number(n, Some(s), !twelve && !self.es())));
         }
-        let mut join = |out: &mut Parts, sep: &str, p: (&'static str, String)| {
+        let join = |out: &mut Parts, sep: &str, p: (&'static str, String)| {
             if !out.is_empty() {
                 out.push(("literal", sep.into()));
             }
             out.push(p);
         };
         if let Some(s) = f.minute {
-            join(&mut out, ":", ("minute", number(v[4] as i64, Some(s), f.hour.is_some() || f.second.is_some())));
+            join(
+                &mut out,
+                ":",
+                (
+                    "minute",
+                    number(v[4] as i64, Some(s), f.hour.is_some() || f.second.is_some()),
+                ),
+            );
         }
         if let Some(s) = f.second {
-            join(&mut out, ":", ("second", number(v[5] as i64, Some(s), f.minute.is_some())));
+            join(
+                &mut out,
+                ":",
+                ("second", number(v[5] as i64, Some(s), f.minute.is_some())),
+            );
         }
         if f.fraction > 0 {
             let ms = format!("{:03}", v[6] as i64);
             let sep = if self.es() { "," } else { "." };
-            join(&mut out, sep, ("fractionalSecond", ms[..f.fraction as usize].into()));
+            join(
+                &mut out,
+                sep,
+                ("fractionalSecond", ms[..f.fraction as usize].into()),
+            );
         }
         if f.period.is_some() && (twelve || f.hour.is_none()) {
             join(&mut out, " ", ("dayPeriod", self.day_period(h, f.period)));
@@ -296,8 +402,12 @@ impl Format {
             let (sep, t) = match (self.es(), h < 12) {
                 (true, true) => ("\u{a0}", "a.\u{a0}m."),
                 (true, false) => ("\u{a0}", "p.\u{a0}m."),
-                (false, am) if matches!(self.loc.region.as_str(), "" | "US") => ("\u{202f}", if am { "AM" } else { "PM" }),
-                (false, am) if self.loc.region == "CA" => ("\u{202f}", if am { "a.m." } else { "p.m." }),
+                (false, am) if matches!(self.loc.region.as_str(), "" | "US") => {
+                    ("\u{202f}", if am { "AM" } else { "PM" })
+                }
+                (false, am) if self.loc.region == "CA" => {
+                    ("\u{202f}", if am { "a.m." } else { "p.m." })
+                }
                 (false, am) => ("\u{202f}", if am { "am" } else { "pm" }),
             };
             join(&mut out, sep, ("dayPeriod", t.into()));
@@ -320,7 +430,17 @@ impl Format {
         if style.ends_with("Offset") {
             return gmt(long);
         }
-        if matches!(self.zone.name.as_str(), "UTC" | "Etc/UTC" | "Etc/UCT" | "UCT" | "Zulu" | "Etc/Zulu" | "Universal" | "Etc/Universal") {
+        if matches!(
+            self.zone.name.as_str(),
+            "UTC"
+                | "Etc/UTC"
+                | "Etc/UCT"
+                | "UCT"
+                | "Zulu"
+                | "Etc/Zulu"
+                | "Universal"
+                | "Etc/Universal"
+        ) {
             return match (long, self.es()) {
                 (false, _) => "UTC",
                 (_, true) => "tiempo universal coordinado",
@@ -330,14 +450,33 @@ impl Format {
         }
         let here = matches!(self.loc.region.as_str(), "" | "US") && !self.es();
         let american = AMERICAN.iter().find(|z| z.0 == short || z.1 == short);
-        let ours = ["America/", "US/", "Pacific/Honolulu", "EST", "CST", "MST", "PST"];
+        let ours = [
+            "America/",
+            "US/",
+            "Pacific/Honolulu",
+            "EST",
+            "CST",
+            "MST",
+            "PST",
+        ];
         match american {
-            Some((winter, _, name)) if here && ours.iter().any(|p| self.zone.name.starts_with(p)) => match style {
-                "short" => short,
-                "shortGeneric" => winter.replace("ST", "T"),
-                "longGeneric" => format!("{name} Time"),
-                _ => format!("{name} {} Time", if short == *winter { "Standard" } else { "Daylight" }),
-            },
+            Some((winter, _, name))
+                if here && ours.iter().any(|p| self.zone.name.starts_with(p)) =>
+            {
+                match style {
+                    "short" => short,
+                    "shortGeneric" => winter.replace("ST", "T"),
+                    "longGeneric" => format!("{name} Time"),
+                    _ => format!(
+                        "{name} {} Time",
+                        if short == *winter {
+                            "Standard"
+                        } else {
+                            "Daylight"
+                        }
+                    ),
+                }
+            }
             _ => gmt(long),
         }
     }
@@ -348,7 +487,11 @@ impl Format {
     fn pieces(&self, t: f64) -> (Parts, usize) {
         let f = self.all_fields();
         let p = split(self.local(t));
-        let mut out = if f.has_date() || f.era.is_some() { self.date_parts(&f, &p.v, p.weekday) } else { vec![] };
+        let mut out = if f.has_date() || f.era.is_some() {
+            self.date_parts(&f, &p.v, p.weekday)
+        } else {
+            vec![]
+        };
         let date = out.len();
         let time = self.time_parts(&f, &p.v);
         if date > 0 && !time.is_empty() {
@@ -361,7 +504,13 @@ impl Format {
             let name = self.zone_name(s, t);
             let brackets = self.es() && self.time_style == Some("full");
             if !out.is_empty() {
-                let sep = if brackets { " (" } else if timed { " " } else { ", " };
+                let sep = if brackets {
+                    " ("
+                } else if timed {
+                    " "
+                } else {
+                    ", "
+                };
                 out.push(("literal", sep.into()));
             }
             out.push(("timeZoneName", name));
@@ -398,7 +547,12 @@ impl Format {
                 tail = a.len() - i + (i > 0) as usize;
             }
         } else if worded && p.v[0] == q.v[0] {
-            let same = a.iter().rev().zip(b.iter().rev()).take_while(|(a, b)| a == b && a.0 != "day").count();
+            let same = a
+                .iter()
+                .rev()
+                .zip(b.iter().rev())
+                .take_while(|(a, b)| a == b && a.0 != "day")
+                .count();
             tail = same;
             if p.v[1] == q.v[1] && a[0].0 == "month" {
                 head = 2;
@@ -412,8 +566,16 @@ impl Format {
         b.drain(..head.min(b.len()));
         let mut out: Vec<_> = mark(a, "shared").collect();
         out.extend(mark(middle, "startRange"));
-        let dash = if self.es() { "–" } else { "\u{2009}–\u{2009}" };
-        let dash = if self.es() && (worded || date < 5) { " – " } else { dash };
+        let dash = if self.es() {
+            "–"
+        } else {
+            "\u{2009}–\u{2009}"
+        };
+        let dash = if self.es() && (worded || date < 5) {
+            " – "
+        } else {
+            dash
+        };
         out.push(("literal", dash.into(), "shared"));
         out.extend(mark(b, "endRange"));
         out.extend(mark(end, "shared"));
@@ -422,7 +584,13 @@ impl Format {
 }
 impl Cx {
     /// `required` and `defaults`: `date`, `time` or `any` and `all`.
-    fn date_format(&mut self, locales: Value, options: Value, required: &str, defaults: &str) -> JsResult<Format> {
+    fn date_format(
+        &mut self,
+        locales: Value,
+        options: Value,
+        required: &str,
+        defaults: &str,
+    ) -> JsResult<Format> {
         let mut loc = self.resolve_locale(locales)?;
         let o = self.options(options, true)?;
         self.matcher(o)?;
@@ -431,14 +599,20 @@ impl Cx {
         let hour12 = self.option_bool(o, "hour12")?;
         let cycles = ["h11", "h12", "h23", "h24"];
         let cycle = self.choose_or_none(o, "hourCycle", &cycles)?;
-        let asked = loc.word("hc").and_then(|w| cycles.into_iter().find(|c| *c == w));
+        let asked = loc
+            .word("hc")
+            .and_then(|w| cycles.into_iter().find(|c| *c == w));
         let twelve = match loc.lang {
             Lang::En => !matches!(loc.region.as_str(), "GB" | "IE" | "ZA"),
             Lang::Es => matches!(loc.region.as_str(), "CO" | "DO" | "PA" | "PR" | "US" | "VE"),
         };
         let usual = if twelve { "h12" } else { "h23" };
         let kept = asked.filter(|a| hour12.is_none() && cycle.is_none_or(|c| c == *a));
-        loc.keep(&[("ca", "gregory"), ("nu", "latn"), ("hc", kept.unwrap_or_default())]);
+        loc.keep(&[
+            ("ca", "gregory"),
+            ("nu", "latn"),
+            ("hc", kept.unwrap_or_default()),
+        ]);
         let cycle = match hour12 {
             Some(true) => "h12",
             Some(false) => "h23",
@@ -451,7 +625,9 @@ impl Cx {
             let name = self.to_rust_string(v)?;
             match zone(&name) {
                 Some(z) => Rc::new(z),
-                None => return Err(self.range_error(format!("Invalid time zone specified: {name}"))),
+                None => {
+                    return Err(self.range_error(format!("Invalid time zone specified: {name}")));
+                }
             }
         };
         let words = ["narrow", "short", "long"];
@@ -460,16 +636,31 @@ impl Cx {
             weekday: self.choose_or_none(o, "weekday", &words)?,
             era: self.choose_or_none(o, "era", &words)?,
             year: self.choose_or_none(o, "year", &digits)?,
-            month: self.choose_or_none(o, "month", &["2-digit", "numeric", "narrow", "short", "long"])?,
+            month: self.choose_or_none(
+                o,
+                "month",
+                &["2-digit", "numeric", "narrow", "short", "long"],
+            )?,
             day: self.choose_or_none(o, "day", &digits)?,
             period: self.choose_or_none(o, "dayPeriod", &words)?,
             hour: self.choose_or_none(o, "hour", &digits)?,
             minute: self.choose_or_none(o, "minute", &digits)?,
             second: self.choose_or_none(o, "second", &digits)?,
-            fraction: self.option_int(o, "fractionalSecondDigits", 1, 3)?.unwrap_or(0),
-            zone: self.choose_or_none(o, "timeZoneName", &[
-                "short", "long", "shortOffset", "longOffset", "shortGeneric", "longGeneric",
-            ])?,
+            fraction: self
+                .option_int(o, "fractionalSecondDigits", 1, 3)?
+                .unwrap_or(0),
+            zone: self.choose_or_none(
+                o,
+                "timeZoneName",
+                &[
+                    "short",
+                    "long",
+                    "shortOffset",
+                    "longOffset",
+                    "shortGeneric",
+                    "longGeneric",
+                ],
+            )?,
         };
         self.choose(o, "formatMatcher", &["best fit", "basic"])?;
         let styles = ["full", "long", "medium", "short"];
@@ -477,9 +668,13 @@ impl Cx {
         let time_style = self.choose_or_none(o, "timeStyle", &styles)?;
         if date_style.is_some() || time_style.is_some() {
             if f != Fields::default() {
-                return Err(self.type_error("Can't set explicit date-time components when dateStyle or timeStyle is used"));
+                return Err(self.type_error(
+                    "Can't set explicit date-time components when dateStyle or timeStyle is used",
+                ));
             }
-            if required == "date" && time_style.is_some() || required == "time" && date_style.is_some() {
+            if required == "date" && time_style.is_some()
+                || required == "time" && date_style.is_some()
+            {
                 return Err(self.type_error("Invalid option : timeStyle or dateStyle"));
             }
         } else {
@@ -496,10 +691,21 @@ impl Cx {
                 (f.hour, f.minute, f.second) = (numeric, numeric, numeric);
             }
         }
-        Ok(Format { loc, zone, cycle, fields: f, date_style, time_style })
+        Ok(Format {
+            loc,
+            zone,
+            cycle,
+            fields: f,
+            date_style,
+            time_style,
+        })
     }
     fn date_argument(&mut self, v: Value) -> JsResult<f64> {
-        let t = if v.is_undefined() { now() } else { self.to_number(v)? };
+        let t = if v.is_undefined() {
+            now()
+        } else {
+            self.to_number(v)?
+        };
         let t = clip(t);
         if t.is_nan() {
             return Err(self.range_error("Invalid time value"));
@@ -546,80 +752,102 @@ fn range(cx: &mut Cx, a: &Args) -> JsResult<Vec<(&'static str, String, &'static 
     Ok(f.range(x, y))
 }
 pub(super) fn init(cx: &mut Cx, intl: Object) {
-    cx.intl_class(intl, "DateTimeFormat", 0, |cx, a| {
-        let made = cx.create(a, Intr::DateTimeFormatProto, Kind::Ordinary)?;
-        let f = cx.date_format(a.get(0), a.get(1), "any", "date")?;
-        cx.intl_fill(made, What::Date(Box::new(f)));
-        cx.intl_legacy(a, made)
-    }, Intr::DateTimeFormatProto);
+    cx.intl_class(
+        intl,
+        "DateTimeFormat",
+        0,
+        |cx, a| {
+            let made = cx.create(a, Intr::DateTimeFormatProto, Kind::Ordinary)?;
+            let f = cx.date_format(a.get(0), a.get(1), "any", "date")?;
+            cx.intl_fill(made, What::Date(Box::new(f)));
+            cx.intl_legacy(a, made)
+        },
+        Intr::DateTimeFormatProto,
+    );
     let p = cx.intr(Intr::DateTimeFormatProto);
-    cx.accessor(p, "format", |cx, a| {
-        let (o, _) = this(cx, a)?;
-        Ok(cx.intl_bound(o, 1, |cx, a| {
-            let t = cx.date_argument(a.get(0))?;
-            let o = cx.capture(a, 0);
-            let s = match cx.intl_data(o) {
-                Some(What::Date(f)) => f.format(t),
-                _ => String::new(),
-            };
-            Ok(cx.str_value(&s))
-        }))
-    }, None);
-    cx.methods(p, &[
-        ("formatToParts", 1, |cx, a| {
-            let f = strict(cx, a)?;
-            let t = cx.date_argument(a.get(0))?;
-            let parts: Vec<_> = f.pieces(t).0.into_iter().map(|p| (p.0, p.1, "")).collect();
-            Ok(cx.parts_array(&parts, ""))
-        }),
-        ("formatRange", 2, |cx, a| {
-            let s: String = range(cx, a)?.into_iter().map(|p| p.1).collect();
-            Ok(cx.str_value(&s))
-        }),
-        ("formatRangeToParts", 2, |cx, a| {
-            let parts = range(cx, a)?;
-            Ok(cx.parts_array(&parts, "source"))
-        }),
-        ("resolvedOptions", 0, |cx, a| {
-            let (_, f) = this(cx, a)?;
-            let x = &f.fields;
-            let hours = f.all_fields().hour.is_some();
-            let two = |s: Style| s.map(|_| if x.hour.is_some() || x.minute.is_some() { "2-digit" } else { "numeric" });
-            let list: [(&str, Style); 14] = [
-                ("hourCycle", hours.then_some(f.cycle)),
-                ("weekday", x.weekday),
-                ("era", x.era),
-                ("year", x.year),
-                ("month", x.month),
-                ("day", x.day),
-                ("dayPeriod", x.period),
-                ("hour", x.hour),
-                ("minute", two(x.minute)),
-                ("second", two(x.second)),
-                ("fractionalSecondDigits", None),
-                ("timeZoneName", x.zone),
-                ("dateStyle", f.date_style),
-                ("timeStyle", f.time_style),
-            ];
-            let mut v = vec![
-                ("locale", cx.str_value(&f.loc.tag)),
-                ("calendar", cx.str_value("gregory")),
-                ("numberingSystem", cx.str_value("latn")),
-                ("timeZone", cx.str_value(&f.zone.name)),
-            ];
-            for (name, s) in list {
-                match s {
-                    Some(s) => v.push((name, cx.str_value(s))),
-                    None if name == "fractionalSecondDigits" && x.fraction > 0 => {
-                        v.push((name, Value::int(x.fraction as i32)));
+    cx.accessor(
+        p,
+        "format",
+        |cx, a| {
+            let (o, _) = this(cx, a)?;
+            Ok(cx.intl_bound(o, 1, |cx, a| {
+                let t = cx.date_argument(a.get(0))?;
+                let o = cx.capture(a, 0);
+                let s = match cx.intl_data(o) {
+                    Some(What::Date(f)) => f.format(t),
+                    _ => String::new(),
+                };
+                Ok(cx.str_value(&s))
+            }))
+        },
+        None,
+    );
+    cx.methods(
+        p,
+        &[
+            ("formatToParts", 1, |cx, a| {
+                let f = strict(cx, a)?;
+                let t = cx.date_argument(a.get(0))?;
+                let parts: Vec<_> = f.pieces(t).0.into_iter().map(|p| (p.0, p.1, "")).collect();
+                Ok(cx.parts_array(&parts, ""))
+            }),
+            ("formatRange", 2, |cx, a| {
+                let s: String = range(cx, a)?.into_iter().map(|p| p.1).collect();
+                Ok(cx.str_value(&s))
+            }),
+            ("formatRangeToParts", 2, |cx, a| {
+                let parts = range(cx, a)?;
+                Ok(cx.parts_array(&parts, "source"))
+            }),
+            ("resolvedOptions", 0, |cx, a| {
+                let (_, f) = this(cx, a)?;
+                let x = &f.fields;
+                let hours = f.all_fields().hour.is_some();
+                let two = |s: Style| {
+                    s.map(|_| {
+                        if x.hour.is_some() || x.minute.is_some() {
+                            "2-digit"
+                        } else {
+                            "numeric"
+                        }
+                    })
+                };
+                let list: [(&str, Style); 14] = [
+                    ("hourCycle", hours.then_some(f.cycle)),
+                    ("weekday", x.weekday),
+                    ("era", x.era),
+                    ("year", x.year),
+                    ("month", x.month),
+                    ("day", x.day),
+                    ("dayPeriod", x.period),
+                    ("hour", x.hour),
+                    ("minute", two(x.minute)),
+                    ("second", two(x.second)),
+                    ("fractionalSecondDigits", None),
+                    ("timeZoneName", x.zone),
+                    ("dateStyle", f.date_style),
+                    ("timeStyle", f.time_style),
+                ];
+                let mut v = vec![
+                    ("locale", cx.str_value(&f.loc.tag)),
+                    ("calendar", cx.str_value("gregory")),
+                    ("numberingSystem", cx.str_value("latn")),
+                    ("timeZone", cx.str_value(&f.zone.name)),
+                ];
+                for (name, s) in list {
+                    match s {
+                        Some(s) => v.push((name, cx.str_value(s))),
+                        None if name == "fractionalSecondDigits" && x.fraction > 0 => {
+                            v.push((name, Value::int(x.fraction as i32)));
+                        }
+                        None => {}
                     }
-                    None => {}
+                    if name == "hourCycle" && hours {
+                        v.push(("hour12", matches!(f.cycle, "h11" | "h12").into()));
+                    }
                 }
-                if name == "hourCycle" && hours {
-                    v.push(("hour12", matches!(f.cycle, "h11" | "h12").into()));
-                }
-            }
-            Ok(cx.intl_object(&v))
-        }),
-    ]);
+                Ok(cx.intl_object(&v))
+            }),
+        ],
+    );
 }

@@ -7,7 +7,10 @@ const MEMORY: usize = 64 << 20;
 
 /// What came out: the name of the exception, `ok` or why the host stopped it.
 fn run(script: &str) -> String {
-    let mut engine = Engine::new(Config { memory_limit: MEMORY, ..Config::default() });
+    let mut engine = Engine::new(Config {
+        memory_limit: MEMORY,
+        ..Config::default()
+    });
     let realm = engine.new_realm();
     engine.set_time_limit(Some(Duration::from_secs(3)));
     let start = Instant::now();
@@ -23,24 +26,41 @@ fn run(script: &str) -> String {
             Err(Error::Fatal(f)) => format!("{f:?}"),
         }
     });
-    assert!(start.elapsed() < Duration::from_secs(20), "{:?}: {}", start.elapsed(), &script[..script.len().min(80)]);
+    assert!(
+        start.elapsed() < Duration::from_secs(20),
+        "{:?}: {}",
+        start.elapsed(),
+        &script[..script.len().min(80)]
+    );
     let used = engine.memory_usage().bytes;
-    assert!(used < MEMORY * 2, "{used} bytes: {}", &script[..script.len().min(80)]);
+    assert!(
+        used < MEMORY * 2,
+        "{used} bytes: {}",
+        &script[..script.len().min(80)]
+    );
     engine.set_time_limit(None);
     // What a page keeps in its globals stays there; if it has filled everything, there may be no room for more.
     if used < MEMORY / 2 {
-        engine.enter(realm, |cx| assert!(cx.eval("[1, 2].map(x => x * 2).join()").is_ok()));
+        engine.enter(realm, |cx| {
+            assert!(cx.eval("[1, 2].map(x => x * 2).join()").is_ok())
+        });
     }
     out
 }
 /// A thread with room for the stack that scripts may use, in builds without optimisations too.
 fn all(cases: Vec<(String, &'static [&'static str])>) {
-    let t = std::thread::Builder::new().stack_size(64 << 20).spawn(move || {
-        for (script, wanted) in cases {
-            let got = run(&script);
-            assert!(wanted.contains(&got.as_str()), "{got} instead of {wanted:?}: {}", &script[..script.len().min(120)]);
-        }
-    });
+    let t = std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            for (script, wanted) in cases {
+                let got = run(&script);
+                assert!(
+                    wanted.contains(&got.as_str()),
+                    "{got} instead of {wanted:?}: {}",
+                    &script[..script.len().min(120)]
+                );
+            }
+        });
     assert!(t.is_ok_and(|t| t.join().is_ok()));
 }
 const ANY: &[&str] = &["SyntaxError", "RangeError"];
@@ -76,16 +96,25 @@ fn nested_source() {
         ("try{", "", "}finally{}"),
         ("switch(1){case ", "1", ":}"),
     ] {
-        v.push(([open.repeat(n), middle.into(), close.repeat(n)].concat(), ANY));
+        v.push((
+            [open.repeat(n), middle.into(), close.repeat(n)].concat(),
+            ANY,
+        ));
         v.push((open.repeat(n), ANY));
     }
     // The JavaScript is short; what is deep is the regular expression.
     for s in ["(", "(?:", "(?=", "[", "(?<=", "(a|"] {
         v.push((format!("new RegExp('{s}'.repeat(1e5))"), ANY));
     }
-    v.push(("new RegExp('('.repeat(1e5) + ')'.repeat(1e5)).exec('a')".into(), &["SyntaxError", "RangeError", "ok"]));
+    v.push((
+        "new RegExp('('.repeat(1e5) + ')'.repeat(1e5)).exec('a')".into(),
+        &["SyntaxError", "RangeError", "ok"],
+    ));
     v.push(("JSON.parse('['.repeat(1e6))".into(), ANY));
-    v.push(("JSON.parse('['.repeat(1e6) + ']'.repeat(1e6))".into(), &["RangeError", "SyntaxError", "ok"]));
+    v.push((
+        "JSON.parse('['.repeat(1e6) + ']'.repeat(1e6))".into(),
+        &["RangeError", "SyntaxError", "ok"],
+    ));
     all(v);
 }
 #[test]
@@ -95,15 +124,33 @@ fn long_source() {
     let fine: &[&str] = &["ok", "RangeError", "SyntaxError"];
     all(vec![
         (format!("1{}", "+1".repeat(n)), fine),
-        (format!("var a={{}}; a{}", ".a".repeat(n)), &["TypeError", "RangeError", "SyntaxError"]),
+        (
+            format!("var a={{}}; a{}", ".a".repeat(n)),
+            &["TypeError", "RangeError", "SyntaxError"],
+        ),
         (format!("var a=1; {}", "a;".repeat(n)), fine),
         (format!("1{}", ",1".repeat(n)), fine),
         (format!("1{}", "&&1".repeat(n)), fine),
         (format!("[{}]", "1,".repeat(n)), fine),
-        (format!("({{{}}})", (0..n).map(|i| format!("a{i}:{i},")).collect::<String>()), fine),
+        (
+            format!(
+                "({{{}}})",
+                (0..n).map(|i| format!("a{i}:{i},")).collect::<String>()
+            ),
+            fine,
+        ),
         ((0..n).map(|i| format!("let v{i}={i};")).collect(), fine),
-        (format!("(function(){{{}}})()", (0..n).map(|i| format!("let v{i}={i};")).collect::<String>()), fine),
-        (format!("f(){}", "()".repeat(n)), &["ReferenceError", "RangeError", "SyntaxError"]),
+        (
+            format!(
+                "(function(){{{}}})()",
+                (0..n).map(|i| format!("let v{i}={i};")).collect::<String>()
+            ),
+            fine,
+        ),
+        (
+            format!("f(){}", "()".repeat(n)),
+            &["ReferenceError", "RangeError", "SyntaxError"],
+        ),
         (format!("if(0);{}", "else if(0);".repeat(n)), fine),
     ]);
 }
@@ -130,7 +177,10 @@ fn recursion() {
         "var o = { [Symbol.toPrimitive](){ return +this } }; +o",
         "var o = {}; o.then = function(r){ r(o) }; (async () => { await o })(); throw RangeError()",
     ];
-    all(v.iter().map(|s| (s.to_string(), &["RangeError", "InternalError"][..])).collect());
+    all(v
+        .iter()
+        .map(|s| (s.to_string(), &["RangeError", "InternalError"][..]))
+        .collect());
 }
 #[test]
 fn memory() {

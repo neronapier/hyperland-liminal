@@ -28,15 +28,24 @@ impl Cx {
         self.methods(
             c,
             &[
-                ("isFinite", 1, |_, a| Ok(a.get(0).as_number().is_some_and(f64::is_finite).into())),
+                ("isFinite", 1, |_, a| {
+                    Ok(a.get(0).as_number().is_some_and(f64::is_finite).into())
+                }),
                 ("isInteger", 1, |_, a| Ok(whole(a.get(0)).is_some().into())),
-                ("isNaN", 1, |_, a| Ok(a.get(0).as_number().is_some_and(f64::is_nan).into())),
+                ("isNaN", 1, |_, a| {
+                    Ok(a.get(0).as_number().is_some_and(f64::is_nan).into())
+                }),
                 ("isSafeInteger", 1, |_, a| {
-                    Ok(whole(a.get(0)).is_some_and(|f| f.abs() <= 9007199254740991.0).into())
+                    Ok(whole(a.get(0))
+                        .is_some_and(|f| f.abs() <= 9007199254740991.0)
+                        .into())
                 }),
             ],
         );
-        for (name, n, f) in [("parseFloat", 1, parse_float as NativeFn), ("parseInt", 2, parse_int)] {
+        for (name, n, f) in [
+            ("parseFloat", 1, parse_float as NativeFn),
+            ("parseInt", 2, parse_int),
+        ] {
             let f = self.method(g, name, n, f);
             let k = self.key(name);
             self.put_raw(c, k, f.into(), WC);
@@ -44,8 +53,12 @@ impl Cx {
         self.methods(
             g,
             &[
-                ("isFinite", 1, |cx, a| Ok(cx.to_number(a.get(0))?.is_finite().into())),
-                ("isNaN", 1, |cx, a| Ok(cx.to_number(a.get(0))?.is_nan().into())),
+                ("isFinite", 1, |cx, a| {
+                    Ok(cx.to_number(a.get(0))?.is_finite().into())
+                }),
+                ("isNaN", 1, |cx, a| {
+                    Ok(cx.to_number(a.get(0))?.is_nan().into())
+                }),
             ],
         );
         self.methods(
@@ -53,7 +66,11 @@ impl Cx {
             &[
                 ("toString", 1, |cx, a| {
                     let f = this_number(cx, a)?;
-                    let r = if a.get(0).is_undefined() { 10.0 } else { cx.to_integer(a.get(0))? };
+                    let r = if a.get(0).is_undefined() {
+                        10.0
+                    } else {
+                        cx.to_integer(a.get(0))?
+                    };
                     if !(2.0..=36.0).contains(&r) {
                         return Err(cx.range_error("toString() radix must be between 2 and 36"));
                     }
@@ -71,7 +88,9 @@ impl Cx {
                     let f = this_number(cx, a)?;
                     let n = cx.to_integer(a.get(0))?;
                     if !(0.0..=100.0).contains(&n) {
-                        return Err(cx.range_error("toFixed() digits argument must be between 0 and 100"));
+                        return Err(
+                            cx.range_error("toFixed() digits argument must be between 0 and 100")
+                        );
                     }
                     if !f.is_finite() || f.abs() >= 1e21 {
                         return Ok(cx.number_str(f).into());
@@ -126,13 +145,19 @@ impl Cx {
                     Some(_) => Ok(a.get(0)),
                     None => Ok(Value::number(cx.to_number(a.get(0))?.floor())),
                 }),
-                ("trunc", 1, |cx, a| Ok(Value::number(cx.to_number(a.get(0))?.trunc()))),
+                ("trunc", 1, |cx, a| {
+                    Ok(Value::number(cx.to_number(a.get(0))?.trunc()))
+                }),
                 ("round", 1, |cx, a| {
                     let f = cx.to_number(a.get(0))?;
                     // `floor(x + 0.5)` is wrong just below one half.
                     let r = f.floor();
                     let r = if f - r >= 0.5 { r + 1.0 } else { r };
-                    Ok(Value::number(if r == 0.0 && f.is_sign_negative() { -0.0 } else { r }))
+                    Ok(Value::number(if r == 0.0 && f.is_sign_negative() {
+                        -0.0
+                    } else {
+                        r
+                    }))
                 }),
                 ("atan2", 2, |cx, a| {
                     let y = cx.to_number(a.get(0))?;
@@ -147,7 +172,9 @@ impl Cx {
                     let x = cx.to_int32(a.get(0))?;
                     Ok(Value::int(x.wrapping_mul(cx.to_int32(a.get(1))?)))
                 }),
-                ("clz32", 1, |cx, a| Ok(Value::from(cx.to_uint32(a.get(0))?.leading_zeros()))),
+                ("clz32", 1, |cx, a| {
+                    Ok(Value::from(cx.to_uint32(a.get(0))?.leading_zeros()))
+                }),
                 ("max", 2, |cx, a| extreme(cx, a, true)),
                 ("min", 2, |cx, a| extreme(cx, a, false)),
                 ("hypot", 2, hypot),
@@ -174,14 +201,24 @@ impl Cx {
             let b = cx.to_bigint(v)?;
             Ok(cx.new_big((*b).clone()))
         }, Intr::BigIntProto);
-        self.methods(c, &[("asIntN", 2, |cx, a| wrap(cx, a, true)), ("asUintN", 2, |cx, a| wrap(cx, a, false))]);
+        self.methods(
+            c,
+            &[
+                ("asIntN", 2, |cx, a| wrap(cx, a, true)),
+                ("asUintN", 2, |cx, a| wrap(cx, a, false)),
+            ],
+        );
         let p = self.intr(Intr::BigIntProto);
         self.methods(
             p,
             &[
                 ("toString", 0, |cx, a| {
                     let v = this_bigint(cx, a)?;
-                    let r = if a.get(0).is_undefined() { 10.0 } else { cx.to_integer(a.get(0))? };
+                    let r = if a.get(0).is_undefined() {
+                        10.0
+                    } else {
+                        cx.to_integer(a.get(0))?
+                    };
                     if !(2.0..=36.0).contains(&r) {
                         return Err(cx.range_error("toString() radix must be between 2 and 36"));
                     }
@@ -211,7 +248,8 @@ fn number(cx: &mut Cx, a: &Args) -> JsResult {
     if !a.is_construct() {
         return Ok(v);
     }
-    cx.create(a, Intr::NumberProto, Kind::Primitive(v)).map(Into::into)
+    cx.create(a, Intr::NumberProto, Kind::Primitive(v))
+        .map(Into::into)
 }
 pub(crate) fn this_number(cx: &mut Cx, a: &Args) -> JsResult<f64> {
     if let Some(f) = a.this.as_number() {
@@ -256,7 +294,11 @@ fn parse_float(cx: &mut Cx, a: &Args) -> JsResult {
         i += 1;
     }
     if "Infinity".bytes().enumerate().all(|(k, x)| c(i + k) == x) {
-        return Ok(Value::double(if neg { f64::NEG_INFINITY } else { f64::INFINITY }));
+        return Ok(Value::double(if neg {
+            f64::NEG_INFINITY
+        } else {
+            f64::INFINITY
+        }));
     }
     let start = i;
     while c(i).is_ascii_digit() {
@@ -282,7 +324,9 @@ fn parse_float(cx: &mut Cx, a: &Args) -> JsResult {
             }
         }
     }
-    Ok(Value::number(t.slice(from, i).to_string().parse().unwrap_or(f64::NAN)))
+    Ok(Value::number(
+        t.slice(from, i).to_string().parse().unwrap_or(f64::NAN),
+    ))
 }
 fn parse_int(cx: &mut Cx, a: &Args) -> JsResult {
     if a.get(0).is_int() && a.get(1).is_undefined() {
@@ -310,7 +354,7 @@ fn parse_int(cx: &mut Cx, a: &Args) -> JsResult {
         radix = 16;
     }
     let start = i;
-    while (c(i) as char).to_digit(radix as u32).is_some() {
+    while (c(i) as char).is_digit(radix as u32) {
         i += 1;
     }
     if i == start {
@@ -330,8 +374,14 @@ fn scaled(f: f64, n: i32) -> String {
     // m * 2^e * 10^n = num / den.
     let mut num = BigInt::from_u64(m);
     let mut den = BigInt::from_u64(1);
-    let ten = BigInt::from_u64(10).pow(&BigInt::from_u64(n.unsigned_abs() as u64)).unwrap_or_default();
-    let two = |k: i32| BigInt::from_u64(1).shift(&BigInt::from_u64(k as u64), true).unwrap_or_default();
+    let ten = BigInt::from_u64(10)
+        .pow(&BigInt::from_u64(n.unsigned_abs() as u64))
+        .unwrap_or_default();
+    let two = |k: i32| {
+        BigInt::from_u64(1)
+            .shift(&BigInt::from_u64(k as u64), true)
+            .unwrap_or_default()
+    };
     if n >= 0 {
         num = num.mul(&ten).unwrap_or_default();
     } else {
@@ -343,7 +393,11 @@ fn scaled(f: f64, n: i32) -> String {
         den = den.mul(&two(-e)).unwrap_or_default();
     }
     let twice = num.add(&num).add(&den);
-    twice.divrem(&den.add(&den)).unwrap_or_default().0.to_radix(10)
+    twice
+        .divrem(&den.add(&den))
+        .unwrap_or_default()
+        .0
+        .to_radix(10)
 }
 pub(crate) fn to_fixed(f: f64, n: usize) -> String {
     let mut s = scaled(f, n as i32);
@@ -437,13 +491,21 @@ fn to_precision(cx: &mut Cx, a: &Args) -> JsResult {
     Ok(cx.str_value(&s))
 }
 fn asinh(x: f64) -> f64 {
-    if x == 0.0 || !x.is_finite() { x } else { x.asinh() }
+    if x == 0.0 || !x.is_finite() {
+        x
+    } else {
+        x.asinh()
+    }
 }
 fn extreme(cx: &mut Cx, a: &Args, max: bool) -> JsResult {
     if let (2, Some(x), Some(y)) = (a.len(), a.get(0).as_int(), a.get(1).as_int()) {
         return Ok(Value::int(if max { x.max(y) } else { x.min(y) }));
     }
-    let mut r = if max { f64::NEG_INFINITY } else { f64::INFINITY };
+    let mut r = if max {
+        f64::NEG_INFINITY
+    } else {
+        f64::INFINITY
+    };
     for &v in a.slice() {
         let f = cx.to_number(v)?;
         if f.is_nan() || r.is_nan() {
@@ -466,7 +528,13 @@ fn hypot(cx: &mut Cx, a: &Args) -> JsResult {
     if all.iter().any(|f| f.is_infinite()) {
         return Ok(Value::double(f64::INFINITY));
     }
-    let max = all.iter().copied().fold(0.0, |a: f64, b| if b.is_nan() || a.is_nan() { f64::NAN } else { a.max(b) });
+    let max = all.iter().copied().fold(0.0, |a: f64, b| {
+        if b.is_nan() || a.is_nan() {
+            f64::NAN
+        } else {
+            a.max(b)
+        }
+    });
     if max == 0.0 || max.is_nan() {
         return Ok(Value::number(max));
     }
@@ -485,14 +553,19 @@ fn random(cx: &mut Cx, _: &Args) -> JsResult {
     if r.math_seed == 0 {
         // The hasher of the standard library brings its own randomness.
         use std::hash::{BuildHasher, Hasher};
-        r.math_seed = std::collections::hash_map::RandomState::new().build_hasher().finish() | 1;
+        r.math_seed = std::collections::hash_map::RandomState::new()
+            .build_hasher()
+            .finish()
+            | 1;
     }
     let mut x = r.math_seed;
     x ^= x >> 12;
     x ^= x << 25;
     x ^= x >> 27;
     r.math_seed = x;
-    Ok(Value::number((x.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 11) as f64 / (1u64 << 53) as f64))
+    Ok(Value::number(
+        (x.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 11) as f64 / (1u64 << 53) as f64,
+    ))
 }
 /// The exact sum, in fixed point: 2^-1074 is the unit.
 fn sum_precise(cx: &mut Cx, a: &Args) -> JsResult {
@@ -530,7 +603,11 @@ fn sum_precise(cx: &mut Cx, a: &Args) -> JsResult {
         return Ok(Value::double(-0.0));
     }
     let unit = BigInt::from_u64(1074);
-    total = total.add(&BigInt::from_i64(small).shift(&unit, true).unwrap_or_default());
+    total = total.add(
+        &BigInt::from_i64(small)
+            .shift(&unit, true)
+            .unwrap_or_default(),
+    );
     // Down to 2^k in two steps: `to_f64` rounds once, and the scale is exact unless it is subnormal.
     let bits = total.bits() as i64;
     if bits <= 1000 {
@@ -539,8 +616,12 @@ fn sum_precise(cx: &mut Cx, a: &Args) -> JsResult {
         return Ok(Value::number(f * 2f64.powi(-537) * 2f64.powi(-537)));
     }
     let drop = bits - 70;
-    let mut top = total.shift(&BigInt::from_u64(drop as u64), false).unwrap_or_default();
-    let back = top.shift(&BigInt::from_u64(drop as u64), true).unwrap_or_default();
+    let mut top = total
+        .shift(&BigInt::from_u64(drop as u64), false)
+        .unwrap_or_default();
+    let back = top
+        .shift(&BigInt::from_u64(drop as u64), true)
+        .unwrap_or_default();
     if back != total && top.low_u64() & 1 == 0 {
         top = top.add(&BigInt::from_u64(1));
     }
@@ -552,6 +633,8 @@ fn fixed(f: f64) -> BigInt {
     let bits = f.abs().to_bits();
     let e = bits >> 52;
     let m = bits & ((1 << 52) - 1) | if e > 0 { 1 << 52 } else { 0 };
-    let b = BigInt::from_u64(m).shift(&BigInt::from_u64(e.max(1) - 1), true).unwrap_or_default();
+    let b = BigInt::from_u64(m)
+        .shift(&BigInt::from_u64(e.max(1) - 1), true)
+        .unwrap_or_default();
     if f < 0.0 { b.neg() } else { b }
 }

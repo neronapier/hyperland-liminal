@@ -1,7 +1,9 @@
 //! Regular expressions: our own parser and a matcher that goes back when it fails, with limits of steps and
 //! memory. It knows nothing of objects.
 use crate::text::Text;
-use crate::unicode::{self, Ranges, contains, fold, invert, is_id_continue, is_id_start, normalize};
+use crate::unicode::{
+    self, Ranges, contains, fold, invert, is_id_continue, is_id_start, normalize,
+};
 use std::cell::OnceCell;
 use std::rc::Rc;
 
@@ -49,14 +51,27 @@ enum Node {
     Seq(Vec<Node>),
     Alt(Vec<Node>),
     Group(Box<Node>, u32),
-    Look { behind: bool, neg: bool, node: Box<Node> },
+    Look {
+        behind: bool,
+        neg: bool,
+        node: Box<Node>,
+    },
     Back(u32, Mode),
     Named(Vec<u32>, Mode),
     Start(Mode),
     End(Mode),
-    Word { neg: bool, mode: Mode },
+    Word {
+        neg: bool,
+        mode: Mode,
+    },
     /// `groups`: the range of captures inside, forgotten in each turn.
-    Repeat { node: Box<Node>, min: u32, max: u32, greedy: bool, groups: (u32, u32) },
+    Repeat {
+        node: Box<Node>,
+        min: u32,
+        max: u32,
+        greedy: bool,
+        groups: (u32, u32),
+    },
 }
 pub struct Set {
     low: [u64; 4],
@@ -74,7 +89,11 @@ impl Set {
     }
     #[inline]
     fn has(&self, c: u32) -> bool {
-        if c < 256 { self.low[c as usize >> 6] >> (c & 63) & 1 != 0 } else { contains(&self.ranges, c) }
+        if c < 256 {
+            self.low[c as usize >> 6] >> (c & 63) & 1 != 0
+        } else {
+            contains(&self.ranges, c)
+        }
     }
 }
 
@@ -93,7 +112,9 @@ fn canon(c: u32, unicode: bool) -> u32 {
     if unicode {
         return fold(c);
     }
-    let Some(ch) = char::from_u32(c) else { return c };
+    let Some(ch) = char::from_u32(c) else {
+        return c;
+    };
     let mut up = ch.to_uppercase();
     match (up.next(), up.next()) {
         (Some(u), None) if u as u32 >= 128 && (u as u32) < 0x10000 => u as u32,
@@ -198,7 +219,10 @@ impl Parser<'_> {
     }
     fn eat(&mut self, s: &str) -> bool {
         let n = s.chars().count();
-        if s.chars().enumerate().all(|(k, c)| self.at(k) == Some(c as u32)) {
+        if s.chars()
+            .enumerate()
+            .all(|(k, c)| self.at(k) == Some(c as u32))
+        {
             self.i += n;
             return true;
         }
@@ -249,7 +273,11 @@ impl Parser<'_> {
             }
         }
         self.depth -= 1;
-        Ok(if alts.len() == 1 { alts.remove(0) } else { Node::Alt(alts) })
+        Ok(if alts.len() == 1 {
+            alts.remove(0)
+        } else {
+            Node::Alt(alts)
+        })
     }
     fn sequence(&mut self, names: &mut Vec<Vec<u32>>) -> R<Node> {
         let mut out = vec![];
@@ -274,7 +302,13 @@ impl Parser<'_> {
                 }
                 Some((min, max, greedy)) => {
                     let groups = (first + 1, self.groups + 1);
-                    out.push(Node::Repeat { node: Box::new(node), min, max, greedy, groups });
+                    out.push(Node::Repeat {
+                        node: Box::new(node),
+                        min,
+                        max,
+                        greedy,
+                        groups,
+                    });
                 }
                 None => out.push(node),
             }
@@ -302,7 +336,11 @@ impl Parser<'_> {
                 return None;
             }
             let min = self.number()?;
-            let max = if self.eat(",") { if self.is('}') { INF } else { self.number()? } } else { min };
+            let max = if self.eat(",") {
+                if self.is('}') { INF } else { self.number()? }
+            } else {
+                min
+            };
             self.eat("}").then_some((min, max))
         })();
         if r.is_none() {
@@ -334,7 +372,9 @@ impl Parser<'_> {
     /// A term, and whether it may be repeated.
     fn term(&mut self, names: &mut Vec<Vec<u32>>) -> R<(Node, bool)> {
         let mode = self.mode;
-        let Some(c) = self.peek() else { return Ok((Node::Empty, false)) };
+        let Some(c) = self.peek() else {
+            return Ok((Node::Empty, false));
+        };
         self.i += 1;
         let c8 = char::from_u32(c).unwrap_or('\0');
         Ok(match c8 {
@@ -343,15 +383,47 @@ impl Parser<'_> {
             '.' => (Node::Any(mode), true),
             '[' => (self.class()?, true),
             '(' => return self.group(names),
-            '\\' if self.u && self.eat("A") => (Node::Start(Mode { multiline: false, ..mode }), false),
-            '\\' if self.u && self.eat("z") => (Node::End(Mode { multiline: false, ..mode }), false),
+            '\\' if self.u && self.eat("A") => (
+                Node::Start(Mode {
+                    multiline: false,
+                    ..mode
+                }),
+                false,
+            ),
+            '\\' if self.u && self.eat("z") => (
+                Node::End(Mode {
+                    multiline: false,
+                    ..mode
+                }),
+                false,
+            ),
             '\\' if self.u && self.eat("Z") => {
                 // The end, or before the line terminator that ends the text.
                 let line = |c: char| Node::Char(c as u32, mode);
                 let pair = Node::Seq(vec![line('\r'), line('\n')]);
-                let ends = vec![pair, line('\n'), line('\r'), line('\u{2028}'), line('\u{2029}'), Node::Empty];
-                let node = Box::new(Node::Seq(vec![Node::Alt(ends), Node::End(Mode { multiline: false, ..mode })]));
-                (Node::Look { behind: false, neg: false, node }, false)
+                let ends = vec![
+                    pair,
+                    line('\n'),
+                    line('\r'),
+                    line('\u{2028}'),
+                    line('\u{2029}'),
+                    Node::Empty,
+                ];
+                let node = Box::new(Node::Seq(vec![
+                    Node::Alt(ends),
+                    Node::End(Mode {
+                        multiline: false,
+                        ..mode
+                    }),
+                ]));
+                (
+                    Node::Look {
+                        behind: false,
+                        neg: false,
+                        node,
+                    },
+                    false,
+                )
             }
             '\\' => return self.escape(),
             '*' | '+' | '?' => return Err("Nothing to repeat".into()),
@@ -399,7 +471,9 @@ impl Parser<'_> {
         let mut on = true;
         let mut dash = false;
         while !self.eat(":") {
-            let Some(c) = self.peek() else { return Err("Invalid group".into()) };
+            let Some(c) = self.peek() else {
+                return Err("Invalid group".into());
+            };
             self.i += 1;
             if c == ch('-') && !dash {
                 (on, dash) = (false, true);
@@ -465,8 +539,16 @@ impl Parser<'_> {
                 self.i += 1;
                 c = 0x10000 + ((c - 0xD800) << 10) + (d - 0xDC00);
             }
-            let fine = if out.is_empty() { is_id_start(c) } else { is_id_continue(c) };
-            if !fine && c != ch('$') && !(c == ch('_')) && !(!out.is_empty() && (c == 0x200C || c == 0x200D)) {
+            let fine = if out.is_empty() {
+                is_id_start(c)
+            } else {
+                is_id_continue(c)
+            };
+            if !fine
+                && c != ch('$')
+                && !(c == ch('_'))
+                && !(!out.is_empty() && (c == 0x200C || c == 0x200D))
+            {
                 return Err(bad());
             }
             out.push(c);
@@ -499,10 +581,11 @@ impl Parser<'_> {
         let a = self.hex(4)?;
         if u && (0xD800..0xDC00).contains(&a) {
             let from = self.i;
-            if self.eat("\\u") && !self.is('{') {
-                if let Some(b) = self.hex(4).filter(|b| (0xDC00..0xE000).contains(b)) {
-                    return Some(0x10000 + ((a - 0xD800) << 10) + (b - 0xDC00));
-                }
+            if self.eat("\\u")
+                && !self.is('{')
+                && let Some(b) = self.hex(4).filter(|b| (0xDC00..0xE000).contains(b))
+            {
+                return Some(0x10000 + ((a - 0xD800) << 10) + (b - 0xDC00));
             }
             self.i = from;
         }
@@ -527,7 +610,10 @@ impl Parser<'_> {
                 while self.peek().ok_or_else(bad)? != ch('}') {
                     self.i += 1;
                 }
-                let text: String = self.p[from..self.i].iter().filter_map(|&c| char::from_u32(c)).collect();
+                let text: String = self.p[from..self.i]
+                    .iter()
+                    .filter_map(|&c| char::from_u32(c))
+                    .collect();
                 self.i += 1;
                 let r = match text.split_once('=') {
                     Some((n, v)) => unicode::property(n, Some(v)),
@@ -541,7 +627,10 @@ impl Parser<'_> {
             }
             _ => return Ok(None),
         };
-        Ok(Some(Content { ranges, strings: vec![] }))
+        Ok(Some(Content {
+            ranges,
+            strings: vec![],
+        }))
     }
     /// The character of an escape, with the letter not read yet.
     fn char_escape(&mut self, in_class: bool) -> R<u32> {
@@ -576,7 +665,9 @@ impl Parser<'_> {
             '0'..='7' if !self.u => {
                 let mut v = c - 48;
                 for _ in 0..2 {
-                    let Some(d) = self.peek().filter(|d| (48..56).contains(d)) else { break };
+                    let Some(d) = self.peek().filter(|d| (48..56).contains(d)) else {
+                        break;
+                    };
                     if v * 8 + d - 48 > 255 {
                         break;
                     }
@@ -608,11 +699,19 @@ impl Parser<'_> {
     }
     fn escape(&mut self) -> R<(Node, bool)> {
         let mode = self.mode;
-        let Some(c) = self.peek() else { return Err("\\ at end of pattern".into()) };
+        let Some(c) = self.peek() else {
+            return Err("\\ at end of pattern".into());
+        };
         match char::from_u32(c).unwrap_or('\0') {
             'b' | 'B' => {
                 self.i += 1;
-                return Ok((Node::Word { neg: c == ch('B'), mode }, false));
+                return Ok((
+                    Node::Word {
+                        neg: c == ch('B'),
+                        mode,
+                    },
+                    false,
+                ));
             }
             '1'..='9' => {
                 let from = self.i;
@@ -692,7 +791,9 @@ impl Parser<'_> {
         }
         let mut out = Content::default();
         loop {
-            let Some(c) = self.peek() else { return Err("Unterminated character class".into()) };
+            let Some(c) = self.peek() else {
+                return Err("Unterminated character class".into());
+            };
             if c == ch(']') {
                 self.i += 1;
                 return Ok(self.set_node(out, neg));
@@ -725,12 +826,16 @@ impl Parser<'_> {
     }
     /// A character, or a whole set.
     fn class_atom(&mut self) -> R<Result<u32, Content>> {
-        let Some(c) = self.peek() else { return Err("Unterminated character class".into()) };
+        let Some(c) = self.peek() else {
+            return Err("Unterminated character class".into());
+        };
         self.i += 1;
         if c != ch('\\') {
             return Ok(Ok(c));
         }
-        let Some(c) = self.peek() else { return Err("\\ at end of pattern".into()) };
+        let Some(c) = self.peek() else {
+            return Err("\\ at end of pattern".into());
+        };
         if c == ch('b') {
             self.i += 1;
             return Ok(Ok(8));
@@ -777,7 +882,12 @@ impl Parser<'_> {
                 } else {
                     1
                 };
-                if op > 1 && op != next || op == 1 && next > 1 && out.ranges.len() + out.strings.len() != 0 && self.union_started {
+                if op > 1 && op != next
+                    || op == 1
+                        && next > 1
+                        && out.ranges.len() + out.strings.len() != 0
+                        && self.union_started
+                {
                     return Err(bad());
                 }
                 op = next;
@@ -788,7 +898,9 @@ impl Parser<'_> {
                 && self.at(1) != Some(ch('-'))
             {
                 self.i += 1;
-                let (_, Some(b)) = self.operand_v()? else { return Err("Invalid character class".into()) };
+                let (_, Some(b)) = self.operand_v()? else {
+                    return Err("Invalid character class".into());
+                };
                 if b < a {
                     return Err("Range out of order in character class".into());
                 }
@@ -804,7 +916,11 @@ impl Parser<'_> {
                         (a, b) = (close(a, true), close(b, true));
                     }
                     let key = |s: &Vec<u32>| -> Vec<u32> {
-                        if self.mode.icase { s.iter().map(|&c| canon(c, true)).collect() } else { s.clone() }
+                        if self.mode.icase {
+                            s.iter().map(|&c| canon(c, true)).collect()
+                        } else {
+                            s.clone()
+                        }
                     };
                     let there: Vec<Vec<u32>> = x.strings.iter().map(key).collect();
                     out.strings.retain(|s| there.contains(&key(s)) == (op == 3));
@@ -829,7 +945,15 @@ impl Parser<'_> {
         Ok(out)
     }
     fn operand_v(&mut self) -> R<(Content, Option<u32>)> {
-        let one = |c: u32| (Content { ranges: vec![(c, c)], strings: vec![] }, Some(c));
+        let one = |c: u32| {
+            (
+                Content {
+                    ranges: vec![(c, c)],
+                    strings: vec![],
+                },
+                Some(c),
+            )
+        };
         if self.eat("[") {
             let neg = self.eat("^");
             let before = self.union_started;
@@ -848,7 +972,9 @@ impl Parser<'_> {
             return Ok((s, None));
         }
         if self.eat("\\") {
-            let Some(c) = self.peek() else { return Err("\\ at end of pattern".into()) };
+            let Some(c) = self.peek() else {
+                return Err("\\ at end of pattern".into());
+            };
             self.i += 1;
             if c == ch('b') {
                 return Ok(one(8));
@@ -862,8 +988,11 @@ impl Parser<'_> {
             self.i -= 1;
             return Ok(one(self.char_v(c)?));
         }
-        let Some(c) = self.peek() else { return Err("Unterminated character class".into()) };
-        let double = self.at(1) == Some(c) && char::from_u32(c).is_some_and(|c| "&!#$%*+,.:;<=>?@^`~".contains(c));
+        let Some(c) = self.peek() else {
+            return Err("Unterminated character class".into());
+        };
+        let double = self.at(1) == Some(c)
+            && char::from_u32(c).is_some_and(|c| "&!#$%*+,.:;<=>?@^`~".contains(c));
         if double || char::from_u32(c).is_some_and(|c| "()[]{}/-|".contains(c)) {
             return Err("Invalid character in character class".into());
         }
@@ -885,7 +1014,9 @@ impl Parser<'_> {
         let mut out = Content::default();
         let mut cur = vec![];
         loop {
-            let Some(c) = self.peek() else { return Err("Invalid escape".into()) };
+            let Some(c) = self.peek() else {
+                return Err("Invalid escape".into());
+            };
             if c == ch('}') || c == ch('|') {
                 self.i += 1;
                 match cur.len() {
@@ -898,7 +1029,9 @@ impl Parser<'_> {
                 }
                 continue;
             }
-            let (_, Some(c)) = self.operand_v()? else { return Err("Invalid escape".into()) };
+            let (_, Some(c)) = self.operand_v()? else {
+                return Err("Invalid escape".into());
+            };
             cur.push(c);
         }
     }
@@ -924,20 +1057,44 @@ enum Op {
     Save(u32),
     Clear(u32, u32),
     /// Repeats the next instruction, which reads one character. Continues after it.
-    Run { min: u32, max: u32, greedy: bool },
+    Run {
+        min: u32,
+        max: u32,
+        greedy: bool,
+    },
     SetReg(u32),
     /// `reg` has the number of turns and `reg + 1` where the last one began.
-    Loop { reg: u32, at: u32 },
-    Turn { reg: u32, at: u32 },
-    Look { neg: bool, end: u32 },
+    Loop {
+        reg: u32,
+        at: u32,
+    },
+    Turn {
+        reg: u32,
+        at: u32,
+    },
+    Look {
+        neg: bool,
+        end: u32,
+    },
     LookEnd,
-    Ref { group: u32, icase: bool, back: bool },
-    RefAny { list: u32, icase: bool, back: bool },
+    Ref {
+        group: u32,
+        icase: bool,
+        back: bool,
+    },
+    RefAny {
+        list: u32,
+        icase: bool,
+        back: bool,
+    },
     Start,
     StartLine,
     End,
     EndLine,
-    Word { neg: bool, icase: bool },
+    Word {
+        neg: bool,
+        icase: bool,
+    },
     Match,
 }
 struct LoopInfo {
@@ -990,12 +1147,22 @@ impl Compiler {
             Node::Char(c, m) => {
                 let k = canon(*c, self.u);
                 let same = m.icase.then(|| {
-                    let ascii = *c < 128 && !(self.u && matches!(k, 0x6B | 0x73)) && self.u | !matches!(k, 0);
+                    let ascii = *c < 128
+                        && !(self.u && matches!(k, 0x6B | 0x73))
+                        && self.u | !matches!(k, 0);
                     if ascii {
                         let c8 = *c as u8;
-                        return if c8.is_ascii_alphabetic() { vec![(c8 | 32) as u32, (c8 & !32) as u32] } else { vec![*c] };
+                        return if c8.is_ascii_alphabetic() {
+                            vec![(c8 | 32) as u32, (c8 & !32) as u32]
+                        } else {
+                            vec![*c]
+                        };
                     }
-                    case_groups(self.u).iter().find(|g| g[0] == k).cloned().unwrap_or_else(|| vec![*c])
+                    case_groups(self.u)
+                        .iter()
+                        .find(|g| g[0] == k)
+                        .cloned()
+                        .unwrap_or_else(|| vec![*c])
                 });
                 match same.as_deref() {
                     None | Some([_]) if back => Op::BackChar(*c),
@@ -1057,25 +1224,49 @@ impl Compiler {
                 let s = self.emit(Op::Look { neg: *neg, end: 0 });
                 self.node(node, *behind)?;
                 self.emit(Op::LookEnd);
-                self.ops[s] = Op::Look { neg: *neg, end: self.here() };
+                self.ops[s] = Op::Look {
+                    neg: *neg,
+                    end: self.here(),
+                };
             }
             Node::Back(g, m) => {
-                self.emit(Op::Ref { group: *g, icase: m.icase, back });
+                self.emit(Op::Ref {
+                    group: *g,
+                    icase: m.icase,
+                    back,
+                });
             }
             Node::Named(r, m) => {
                 self.lists.push(self.refs[r[0] as usize].clone());
-                self.emit(Op::RefAny { list: self.lists.len() as u32 - 1, icase: m.icase, back });
+                self.emit(Op::RefAny {
+                    list: self.lists.len() as u32 - 1,
+                    icase: m.icase,
+                    back,
+                });
             }
             Node::Start(m) => {
-                self.emit(if m.multiline { Op::StartLine } else { Op::Start });
+                self.emit(if m.multiline {
+                    Op::StartLine
+                } else {
+                    Op::Start
+                });
             }
             Node::End(m) => {
                 self.emit(if m.multiline { Op::EndLine } else { Op::End });
             }
             Node::Word { neg, mode } => {
-                self.emit(Op::Word { neg: *neg, icase: mode.icase && self.u });
+                self.emit(Op::Word {
+                    neg: *neg,
+                    icase: mode.icase && self.u,
+                });
             }
-            Node::Repeat { node, min, max, greedy, groups } => {
+            Node::Repeat {
+                node,
+                min,
+                max,
+                greedy,
+                groups,
+            } => {
                 let (min, max, greedy) = (*min, *max, *greedy);
                 if max == 0 {
                     return Ok(());
@@ -1090,7 +1281,12 @@ impl Compiler {
                 let reg = self.regs;
                 self.regs += 2;
                 let at = self.loops.len() as u32;
-                self.loops.push(LoopInfo { min, max, greedy, exit: 0 });
+                self.loops.push(LoopInfo {
+                    min,
+                    max,
+                    greedy,
+                    exit: 0,
+                });
                 self.emit(Op::SetReg(reg));
                 let top = self.emit(Op::Loop { reg, at });
                 if groups.0 < groups.1 {
@@ -1172,7 +1368,11 @@ struct Parsed {
 fn parse(pattern: &Text, flags: &Text) -> R<Parsed> {
     let flags = parse_flags(flags).ok_or("Invalid flags")?;
     let u = flags & (UNICODE | SETS) != 0;
-    let p: Vec<u32> = if u { pattern.code_points().collect() } else { pattern.units().map(u32::from).collect() };
+    let p: Vec<u32> = if u {
+        pattern.code_points().collect()
+    } else {
+        pattern.units().map(u32::from).collect()
+    };
     let mode = Mode {
         icase: flags & IGNORE_CASE != 0,
         multiline: flags & MULTILINE != 0,
@@ -1206,24 +1406,41 @@ fn parse(pattern: &Text, flags: &Text) -> R<Parsed> {
     }
     let mut refs = vec![];
     for r in &ps.refs {
-        let Some(x) = names.iter().find(|x| x.0 == *r) else { return Err("Invalid named capture referenced".into()) };
+        let Some(x) = names.iter().find(|x| x.0 == *r) else {
+            return Err("Invalid named capture referenced".into());
+        };
         refs.push(x.1.clone());
     }
     let names = names
         .into_iter()
         .map(|(n, g)| {
             let mut t = vec![];
-            n.into_iter().for_each(|c| crate::text::push_code_point(&mut t, c));
+            n.into_iter()
+                .for_each(|c| crate::text::push_code_point(&mut t, c));
             (Text::from_units(&t), g)
         })
         .collect();
-    Ok(Parsed { node, flags, groups: ps.groups + 1, refs, names })
+    Ok(Parsed {
+        node,
+        flags,
+        groups: ps.groups + 1,
+        refs,
+        names,
+    })
 }
 
 pub fn compile(pattern: &Text, flags: &Text) -> R<Program> {
     let p = parse(pattern, flags)?;
     let u = p.flags & (UNICODE | SETS) != 0;
-    let mut c = Compiler { ops: vec![], sets: vec![], loops: vec![], lists: vec![], refs: p.refs, regs: 0, u };
+    let mut c = Compiler {
+        ops: vec![],
+        sets: vec![],
+        loops: vec![],
+        lists: vec![],
+        refs: p.refs,
+        regs: 0,
+        u,
+    };
     c.node(&p.node, false)?;
     c.emit(Op::Match);
     let mut starts = vec![];
@@ -1231,7 +1448,12 @@ pub fn compile(pattern: &Text, flags: &Text) -> R<Program> {
         Some(false) => Some(Set::new(normalize(starts))),
         _ => None,
     };
-    let words = Set::new(word(u && c.ops.iter().any(|o| matches!(o, Op::Word { icase: true, .. }))));
+    let words = Set::new(word(
+        u && c
+            .ops
+            .iter()
+            .any(|o| matches!(o, Op::Word { icase: true, .. })),
+    ));
     Ok(Program {
         ops: c.ops,
         sets: c.sets,
@@ -1272,15 +1494,36 @@ impl Input for &[u16] {
 /// What to undo, or where to go on, after a failure.
 #[derive(Clone, Copy)]
 enum Back {
-    Branch { pc: u32, pos: u32 },
-    Cap { i: u32, old: u32 },
-    Reg { i: u32, old: u32 },
+    Branch {
+        pc: u32,
+        pos: u32,
+    },
+    Cap {
+        i: u32,
+        old: u32,
+    },
+    Reg {
+        i: u32,
+        old: u32,
+    },
     /// One more turn of a lazy loop.
-    Turn { reg: u32, pc: u32, pos: u32 },
+    Turn {
+        reg: u32,
+        pc: u32,
+        pos: u32,
+    },
     /// A run of characters that can give one back.
-    Less { pc: u32, min: u32, pos: u32 },
+    Less {
+        pc: u32,
+        min: u32,
+        pos: u32,
+    },
     /// Or take another one, up to `left` more.
-    More { pc: u32, pos: u32, left: u32 },
+    More {
+        pc: u32,
+        pos: u32,
+        left: u32,
+    },
 }
 pub enum Stop {
     /// Too many steps or too much to remember.
@@ -1370,7 +1613,10 @@ impl<I: Input> Matcher<'_, I> {
         }
     }
     fn reference(&self, group: u32, icase: bool, back: bool, pos: usize) -> Option<usize> {
-        let (a, b) = (self.caps[group as usize * 2], self.caps[group as usize * 2 + 1]);
+        let (a, b) = (
+            self.caps[group as usize * 2],
+            self.caps[group as usize * 2 + 1],
+        );
         if a == NONE || b == NONE {
             return Some(pos);
         }
@@ -1388,7 +1634,8 @@ impl<I: Input> Matcher<'_, I> {
                 && edge < self.s.len()
                 && (0xDC00..0xE000).contains(&self.s.unit(edge))
                 && (0xD800..0xDC00).contains(&self.s.unit(edge - 1));
-            return (!split && (0..n).all(|k| self.s.unit(a + k) == self.s.unit(from + k))).then_some(edge);
+            return (!split && (0..n).all(|k| self.s.unit(a + k) == self.s.unit(from + k)))
+                .then_some(edge);
         }
         let (mut i, mut j) = (a, from);
         while i < b {
@@ -1434,7 +1681,11 @@ impl<I: Input> Matcher<'_, I> {
                     if let Some(n) = self.one(self.p.ops[pc as usize - 1], pos as usize) {
                         if left > 1 {
                             let left = if left == INF { INF } else { left - 1 };
-                            self.back[top] = Back::More { pc, pos: n as u32, left };
+                            self.back[top] = Back::More {
+                                pc,
+                                pos: n as u32,
+                                left,
+                            };
                         } else {
                             self.back.pop();
                         }
@@ -1461,15 +1712,8 @@ impl<I: Input> Matcher<'_, I> {
             let op = self.p.ops[pc];
             pc += 1;
             let ok = match op {
-                Op::Char(_) | Op::Char2(..) | Op::Set(_) | Op::Any | Op::AnyLine => match self.one(op, pos) {
-                    Some(n) => {
-                        pos = n;
-                        true
-                    }
-                    None => false,
-                },
-                Op::BackChar(_) | Op::BackChar2(..) | Op::BackSet(_) | Op::BackAny | Op::BackAnyLine => {
-                    match self.one_back(op, pos) {
+                Op::Char(_) | Op::Char2(..) | Op::Set(_) | Op::Any | Op::AnyLine => {
+                    match self.one(op, pos) {
                         Some(n) => {
                             pos = n;
                             true
@@ -1477,8 +1721,22 @@ impl<I: Input> Matcher<'_, I> {
                         None => false,
                     }
                 }
+                Op::BackChar(_)
+                | Op::BackChar2(..)
+                | Op::BackSet(_)
+                | Op::BackAny
+                | Op::BackAnyLine => match self.one_back(op, pos) {
+                    Some(n) => {
+                        pos = n;
+                        true
+                    }
+                    None => false,
+                },
                 Op::Split(a, b) => {
-                    self.back.push(Back::Branch { pc: b, pos: pos as u32 });
+                    self.back.push(Back::Branch {
+                        pc: b,
+                        pos: pos as u32,
+                    });
                     pc = a as usize;
                     true
                 }
@@ -1513,10 +1771,18 @@ impl<I: Input> Matcher<'_, I> {
                         false
                     } else {
                         if greedy && pos > least {
-                            self.back.push(Back::Less { pc: pc as u32, min: least as u32, pos: pos as u32 });
+                            self.back.push(Back::Less {
+                                pc: pc as u32,
+                                min: least as u32,
+                                pos: pos as u32,
+                            });
                         } else if !greedy && max > min {
                             let left = if max == INF { INF } else { max - min };
-                            self.back.push(Back::More { pc: pc as u32, pos: pos as u32, left });
+                            self.back.push(Back::More {
+                                pc: pc as u32,
+                                pos: pos as u32,
+                                left,
+                            });
                         }
                         true
                     }
@@ -1533,11 +1799,18 @@ impl<I: Input> Matcher<'_, I> {
                     } else {
                         if n >= l.min {
                             if !l.greedy {
-                                self.back.push(Back::Turn { reg, pc: pc as u32, pos: pos as u32 });
+                                self.back.push(Back::Turn {
+                                    reg,
+                                    pc: pc as u32,
+                                    pos: pos as u32,
+                                });
                                 pc = l.exit as usize;
                                 continue;
                             }
-                            self.back.push(Back::Branch { pc: l.exit, pos: pos as u32 });
+                            self.back.push(Back::Branch {
+                                pc: l.exit,
+                                pos: pos as u32,
+                            });
                         }
                         self.set_reg(reg + 1, pos as u32);
                     }
@@ -1545,7 +1818,9 @@ impl<I: Input> Matcher<'_, I> {
                 }
                 Op::Turn { reg, at } => {
                     let n = self.regs[reg as usize];
-                    if n >= self.p.loops[at as usize].min && self.regs[reg as usize + 1] == pos as u32 {
+                    if n >= self.p.loops[at as usize].min
+                        && self.regs[reg as usize + 1] == pos as u32
+                    {
                         false
                     } else {
                         self.set_reg(reg, n.saturating_add(1).min(INF - 1));
@@ -1585,7 +1860,10 @@ impl<I: Input> Matcher<'_, I> {
                     None => false,
                 },
                 Op::RefAny { list, icase, back } => {
-                    let set = |g: &&u32| self.caps[**g as usize * 2 + 1] != NONE && self.caps[**g as usize * 2] != NONE;
+                    let set = |g: &&u32| {
+                        self.caps[**g as usize * 2 + 1] != NONE
+                            && self.caps[**g as usize * 2] != NONE
+                    };
                     match self.p.lists[list as usize].iter().find(set) {
                         None => true,
                         Some(&g) => match self.reference(g, icase, back, pos) {
@@ -1601,7 +1879,9 @@ impl<I: Input> Matcher<'_, I> {
                 Op::StartLine => pos == 0 || is_line(self.s.unit(pos - 1)),
                 Op::End => pos == self.s.len(),
                 Op::EndLine => pos == self.s.len() || is_line(self.s.unit(pos)),
-                Op::Word { neg, .. } => (self.word_at(pos.checked_sub(1)) != self.word_at(Some(pos))) != neg,
+                Op::Word { neg, .. } => {
+                    (self.word_at(pos.checked_sub(1)) != self.word_at(Some(pos))) != neg
+                }
                 Op::Match | Op::LookEnd => return Ok(Some(pos)),
             };
             if !ok {
@@ -1616,13 +1896,25 @@ impl<I: Input> Matcher<'_, I> {
 
 impl Program {
     /// Looks for a match from `at` on, or only there if `sticky`. Gives the limits of each group.
-    pub fn exec(&self, t: &Text, at: usize, sticky: bool, poll: &mut dyn FnMut() -> bool) -> Result<Option<Captures>, Stop> {
+    pub fn exec(
+        &self,
+        t: &Text,
+        at: usize,
+        sticky: bool,
+        poll: &mut dyn FnMut() -> bool,
+    ) -> Result<Option<Captures>, Stop> {
         match t {
             Text::L(s) => self.search(&s[..], at, sticky, poll),
             Text::U(s) => self.search(&s[..], at, sticky, poll),
         }
     }
-    fn search<I: Input>(&self, s: I, at: usize, sticky: bool, poll: &mut dyn FnMut() -> bool) -> Result<Option<Captures>, Stop> {
+    fn search<I: Input>(
+        &self,
+        s: I,
+        at: usize,
+        sticky: bool,
+        poll: &mut dyn FnMut() -> bool,
+    ) -> Result<Option<Captures>, Stop> {
         let mut m = Matcher {
             p: self,
             s,
@@ -1640,7 +1932,9 @@ impl Program {
         loop {
             if let Some(f) = &self.first {
                 loop {
-                    let Some((c, n)) = m.next(i) else { return Ok(None) };
+                    let Some((c, n)) = m.next(i) else {
+                        return Ok(None);
+                    };
                     if f.has(c) {
                         break;
                     }
@@ -1654,7 +1948,10 @@ impl Program {
                 m.caps[0] = i as u32;
                 m.caps[1] = end as u32;
                 return Ok(Some(
-                    m.caps.chunks(2).map(|c| (c[0] != NONE && c[1] != NONE).then_some((c[0], c[1]))).collect(),
+                    m.caps
+                        .chunks(2)
+                        .map(|c| (c[0] != NONE && c[1] != NONE).then_some((c[0], c[1])))
+                        .collect(),
                 ));
             }
             if sticky {

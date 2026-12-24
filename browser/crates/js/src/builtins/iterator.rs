@@ -5,21 +5,39 @@ use crate::coroutine::Step;
 impl Cx {
     pub(crate) fn init_iterator(&mut self) {
         let p = self.intr(Intr::IteratorProto);
-        let c = self.constructor("Iterator", 0, |cx, a| {
-            if !a.is_construct() || a.new_target == a.callee.into() {
-                return Err(cx.type_error("Abstract class Iterator not directly constructable"));
-            }
-            cx.create(a, Intr::IteratorProto, Kind::Ordinary).map(Into::into)
-        }, Intr::IteratorProto);
+        let c = self.constructor(
+            "Iterator",
+            0,
+            |cx, a| {
+                if !a.is_construct() || a.new_target == a.callee.into() {
+                    return Err(cx.type_error("Abstract class Iterator not directly constructable"));
+                }
+                cx.create(a, Intr::IteratorProto, Kind::Ordinary)
+                    .map(Into::into)
+            },
+            Intr::IteratorProto,
+        );
         self.set_intr(Intr::Iterator, c);
-        self.methods(c, &[("from", 1, from), ("concat", 0, concat), ("zip", 1, zip), ("zipKeyed", 1, zip_keyed)]);
+        self.methods(
+            c,
+            &[
+                ("from", 1, from),
+                ("concat", 0, concat),
+                ("zip", 1, zip),
+                ("zipKeyed", 1, zip_keyed),
+            ],
+        );
         self.methods(
             p,
             &[
                 ("@@iterator", 0, this_value),
                 ("map", 1, |cx, a| with_function(cx, a, HelperKind::Map)),
-                ("filter", 1, |cx, a| with_function(cx, a, HelperKind::Filter)),
-                ("flatMap", 1, |cx, a| with_function(cx, a, HelperKind::FlatMap)),
+                ("filter", 1, |cx, a| {
+                    with_function(cx, a, HelperKind::Filter)
+                }),
+                ("flatMap", 1, |cx, a| {
+                    with_function(cx, a, HelperKind::FlatMap)
+                }),
                 ("take", 1, |cx, a| with_limit(cx, a, HelperKind::Take)),
                 ("drop", 1, |cx, a| with_limit(cx, a, HelperKind::Drop)),
                 ("chunks", 1, |cx, a| with_size(cx, a, HelperKind::Chunks)),
@@ -42,11 +60,15 @@ impl Cx {
                     Ok(Value::UNDEFINED)
                 }),
                 ("some", 1, |cx, a| {
-                    let r = walk(cx, a, &mut |cx, _, r| Ok(cx.truthy(r).then_some(Value::TRUE)))?;
+                    let r = walk(cx, a, &mut |cx, _, r| {
+                        Ok(cx.truthy(r).then_some(Value::TRUE))
+                    })?;
                     Ok(r.unwrap_or(Value::FALSE))
                 }),
                 ("every", 1, |cx, a| {
-                    let r = walk(cx, a, &mut |cx, _, r| Ok((!cx.truthy(r)).then_some(Value::FALSE)))?;
+                    let r = walk(cx, a, &mut |cx, _, r| {
+                        Ok((!cx.truthy(r)).then_some(Value::FALSE))
+                    })?;
                     Ok(r.unwrap_or(Value::TRUE))
                 }),
                 ("find", 1, |cx, a| {
@@ -62,22 +84,54 @@ impl Cx {
             ],
         );
         // Not plain data, so that a subclass may assign to them.
-        self.accessor(p, "@@toStringTag", |cx, _| Ok(cx.str_value("Iterator")), Some(|cx, a| {
-            weird_set(cx, a, PropKey::Sym(sym::to_string_tag))
-        }));
-        self.accessor(p, "constructor", |cx, _| Ok(cx.intr(Intr::Iterator).into()), Some(|cx, a| {
-            weird_set(cx, a, PropKey::Str(atom::constructor))
-        }));
+        self.accessor(
+            p,
+            "@@toStringTag",
+            |cx, _| Ok(cx.str_value("Iterator")),
+            Some(|cx, a| weird_set(cx, a, PropKey::Sym(sym::to_string_tag))),
+        );
+        self.accessor(
+            p,
+            "constructor",
+            |cx, _| Ok(cx.intr(Intr::Iterator).into()),
+            Some(|cx, a| weird_set(cx, a, PropKey::Str(atom::constructor))),
+        );
 
         let ap = self.intr(Intr::AsyncIteratorProto);
-        self.methods(ap, &[("@@asyncIterator", 0, this_value), ("@@asyncDispose", 0, async_dispose)]);
+        self.methods(
+            ap,
+            &[
+                ("@@asyncIterator", 0, this_value),
+                ("@@asyncDispose", 0, async_dispose),
+            ],
+        );
 
         for (i, next, class) in [
-            (Intr::ArrayIteratorProto, Some(Intr::ArrayIteratorNext), "Array Iterator"),
-            (Intr::MapIteratorProto, Some(Intr::MapIteratorNext), "Map Iterator"),
-            (Intr::SetIteratorProto, Some(Intr::SetIteratorNext), "Set Iterator"),
-            (Intr::StringIteratorProto, Some(Intr::StringIteratorNext), "String Iterator"),
-            (Intr::RegExpStringIteratorProto, None, "RegExp String Iterator"),
+            (
+                Intr::ArrayIteratorProto,
+                Some(Intr::ArrayIteratorNext),
+                "Array Iterator",
+            ),
+            (
+                Intr::MapIteratorProto,
+                Some(Intr::MapIteratorNext),
+                "Map Iterator",
+            ),
+            (
+                Intr::SetIteratorProto,
+                Some(Intr::SetIteratorNext),
+                "Set Iterator",
+            ),
+            (
+                Intr::StringIteratorProto,
+                Some(Intr::StringIteratorNext),
+                "String Iterator",
+            ),
+            (
+                Intr::RegExpStringIteratorProto,
+                None,
+                "RegExp String Iterator",
+            ),
         ] {
             let q = self.new_object_with_proto(Some(p));
             self.set_intr(i, q);
@@ -130,9 +184,15 @@ impl Cx {
         self.methods(
             g,
             &[
-                ("next", 1, |cx, a| cx.async_gen_request(a.this, Resume::Next, a.get(0))),
-                ("return", 1, |cx, a| cx.async_gen_request(a.this, Resume::Return, a.get(0))),
-                ("throw", 1, |cx, a| cx.async_gen_request(a.this, Resume::Throw, a.get(0))),
+                ("next", 1, |cx, a| {
+                    cx.async_gen_request(a.this, Resume::Next, a.get(0))
+                }),
+                ("return", 1, |cx, a| {
+                    cx.async_gen_request(a.this, Resume::Return, a.get(0))
+                }),
+                ("throw", 1, |cx, a| {
+                    cx.async_gen_request(a.this, Resume::Throw, a.get(0))
+                }),
             ],
         );
         self.tag(g, "AsyncGenerator");
@@ -147,7 +207,9 @@ impl Cx {
 
 /// SetterThatIgnoresPrototypeProperties.
 fn weird_set(cx: &mut Cx, a: &Args, key: PropKey) -> JsResult {
-    let Some(o) = a.this.as_object() else { return Err(cx.type_error("The receiver is not an object")) };
+    let Some(o) = a.this.as_object() else {
+        return Err(cx.type_error("The receiver is not an object"));
+    };
     if o == cx.intr(Intr::IteratorProto) {
         return Err(cx.type_error("Cannot assign to this property of Iterator.prototype"));
     }
@@ -161,7 +223,9 @@ fn weird_set(cx: &mut Cx, a: &Args, key: PropKey) -> JsResult {
 fn async_dispose(cx: &mut Cx, a: &Args) -> JsResult {
     let p = cx.new_promise();
     let r = (|| {
-        let Some(m) = cx.get_method(a.this, PropKey::Str(atom::return_))? else { return Ok(None) };
+        let Some(m) = cx.get_method(a.this, PropKey::Str(atom::return_))? else {
+            return Ok(None);
+        };
         let r = cx.call(m, a.this, &[])?;
         cx.promise_resolve_value(r).map(Some)
     })();
@@ -169,8 +233,19 @@ fn async_dispose(cx: &mut Cx, a: &Args) -> JsResult {
         Ok(None) => cx.resolve_promise(p, Value::UNDEFINED),
         Ok(Some(q)) => {
             let done = cx.new_function("", 1, nothing);
-            let cap = Capability { promise: p.into(), resolve: Value::UNDEFINED, reject: Value::UNDEFINED };
-            cx.perform_then(q, Reaction { cap: Some(cap), ok: Handler::Call(done.into()), err: Handler::Default });
+            let cap = Capability {
+                promise: p.into(),
+                resolve: Value::UNDEFINED,
+                reject: Value::UNDEFINED,
+            };
+            cx.perform_then(
+                q,
+                Reaction {
+                    cap: Some(cap),
+                    ok: Handler::Call(done.into()),
+                    err: Handler::Default,
+                },
+            );
         }
         Err(e @ Error::Fatal(_)) => return Err(e),
         Err(e) => cx.reject_with(p, e),
@@ -200,7 +275,11 @@ fn generator(cx: &mut Cx, a: &Args, how: Resume) -> JsResult {
 // --- Helpers.
 const MAX_SAFE: f64 = 9007199254740991.0;
 fn this_iter(cx: &mut Cx, a: &Args) -> JsResult {
-    if a.this.is_object() { Ok(a.this) } else { Err(cx.wrong_this(a, "Iterator")) }
+    if a.this.is_object() {
+        Ok(a.this)
+    } else {
+        Err(cx.wrong_this(a, "Iterator"))
+    }
 }
 /// Bad arguments close the iterator that would have been used.
 fn close_and_fail<T>(cx: &mut Cx, it: Value, e: Error) -> JsResult<T> {
@@ -240,9 +319,8 @@ fn with_size(cx: &mut Cx, a: &Args, kind: HelperKind) -> JsResult {
     let it = this_iter(cx, a)?;
     let n = a.get(0).as_number();
     let wrong = match n {
-        Some(n) if n.is_finite() && n.fract() == 0.0 => {
-            (!(1.0..=4294967295.0).contains(&n)).then(|| cx.range_error("The size must be between 1 and 4294967295"))
-        }
+        Some(n) if n.is_finite() && n.fract() == 0.0 => (!(1.0..=4294967295.0).contains(&n))
+            .then(|| cx.range_error("The size must be between 1 and 4294967295")),
         _ => Some(cx.type_error("The size must be an integer")),
     };
     if let Some(e) = wrong {
@@ -250,7 +328,11 @@ fn with_size(cx: &mut Cx, a: &Args, kind: HelperKind) -> JsResult {
     }
     let mut partial = kind == HelperKind::Chunks;
     if kind == HelperKind::Windows && !a.get(1).is_undefined() {
-        let t = if a.get(1).is_string() { cx.to_rust_string(a.get(1))? } else { String::new() };
+        let t = if a.get(1).is_string() {
+            cx.to_rust_string(a.get(1))?
+        } else {
+            String::new()
+        };
         partial = t == "allow-partial";
         if !partial && t != "only-full" {
             let e = cx.type_error("The second argument must be 'only-full' or 'allow-partial'");
@@ -270,9 +352,19 @@ fn with_size(cx: &mut Cx, a: &Args, kind: HelperKind) -> JsResult {
 fn group_step(cx: &mut Cx, o: Object) -> JsResult<Option<Value>> {
     loop {
         cx.poll()?;
-        let Some(h) = cx.helper(o) else { return Ok(None) };
-        let (it, next, size, partial, windows) = (h.iter, h.next, h.limit, h.count == 1.0, h.kind == HelperKind::Windows);
-        let Some(items) = h.func.as_object() else { return Ok(None) };
+        let Some(h) = cx.helper(o) else {
+            return Ok(None);
+        };
+        let (it, next, size, partial, windows) = (
+            h.iter,
+            h.next,
+            h.limit,
+            h.count == 1.0,
+            h.kind == HelperKind::Windows,
+        );
+        let Some(items) = h.func.as_object() else {
+            return Ok(None);
+        };
         let Some(v) = cx.iter_next(it, next)? else {
             let n = cx.length_of(items)? as f64;
             if let Some(h) = cx.helper(o) {
@@ -298,7 +390,11 @@ fn group_step(cx: &mut Cx, o: Object) -> JsResult<Option<Value>> {
         } else {
             items
         };
-        let kept = if full && !windows { cx.new_array(vec![]) } else { items };
+        let kept = if full && !windows {
+            cx.new_array(vec![])
+        } else {
+            items
+        };
         if let Some(h) = cx.helper(o) {
             h.func = kept.into();
         }
@@ -309,7 +405,11 @@ fn group_step(cx: &mut Cx, o: Object) -> JsResult<Option<Value>> {
 }
 fn includes(cx: &mut Cx, a: &Args) -> JsResult {
     let it = this_iter(cx, a)?;
-    let skip = if a.get(1).is_undefined() { Some(0.0) } else { a.get(1).as_number() };
+    let skip = if a.get(1).is_undefined() {
+        Some(0.0)
+    } else {
+        a.get(1).as_number()
+    };
     let skip = match skip {
         Some(n) if n.is_infinite() || n.fract() == 0.0 => n,
         _ => {
@@ -396,7 +496,11 @@ fn reduce(cx: &mut Cx, a: &Args) -> JsResult {
     let mut empty = a.len() < 2;
     cx.iterate_direct(it, next, &mut |cx, v| {
         let acc = cx.item(keep, 0)?;
-        let r = if empty { v } else { cx.call(a.get(0), Value::UNDEFINED, &[acc, v, Value::number(i)])? };
+        let r = if empty {
+            v
+        } else {
+            cx.call(a.get(0), Value::UNDEFINED, &[acc, v, Value::number(i)])?
+        };
         empty = false;
         cx.put_raw(keep, PropKey::Index(0), r, WEC);
         i += 1.0;
@@ -429,7 +533,9 @@ fn from(cx: &mut Cx, a: &Args) -> JsResult {
     if cx.has_instance(c, it)? {
         return Ok(it);
     }
-    Ok(cx.new_helper(HelperKind::Wrap, it, next, Intr::WrapForIteratorProto).into())
+    Ok(cx
+        .new_helper(HelperKind::Wrap, it, next, Intr::WrapForIteratorProto)
+        .into())
 }
 fn concat(cx: &mut Cx, a: &Args) -> JsResult {
     let mut list = vec![];
@@ -445,7 +551,12 @@ fn concat(cx: &mut Cx, a: &Args) -> JsResult {
         cx.root(m);
         list.extend([v, m]);
     }
-    let h = cx.new_helper(HelperKind::Concat, Value::UNDEFINED, Value::UNDEFINED, Intr::IteratorHelperProto);
+    let h = cx.new_helper(
+        HelperKind::Concat,
+        Value::UNDEFINED,
+        Value::UNDEFINED,
+        Intr::IteratorHelperProto,
+    );
     if let Some(x) = cx.helper(h) {
         x.list = list;
     }
@@ -469,11 +580,19 @@ fn zip_options(cx: &mut Cx, a: &Args) -> JsResult<(f64, Value)> {
     if !o.is_object() && !o.is_undefined() {
         return Err(cx.type_error("The options must be an object"));
     }
-    let mode = if o.is_undefined() { o } else { cx.get_v(o, PropKey::Str(atom::mode))? };
+    let mode = if o.is_undefined() {
+        o
+    } else {
+        cx.get_v(o, PropKey::Str(atom::mode))?
+    };
     let mode = if mode.is_undefined() {
         0.0
     } else {
-        let t = if mode.is_string() { cx.to_rust_string(mode)? } else { String::new() };
+        let t = if mode.is_string() {
+            cx.to_rust_string(mode)?
+        } else {
+            String::new()
+        };
         match t.as_str() {
             "shortest" => 0.0,
             "longest" => 1.0,
@@ -493,7 +612,12 @@ fn zip_options(cx: &mut Cx, a: &Args) -> JsResult<(f64, Value)> {
 }
 /// The state of `zip`: `list` has for each iterator itself, its `next` and its filling; `func`, the keys.
 fn make_zip(cx: &mut Cx, mode: f64, list: Vec<Value>, keys: Value) -> JsResult {
-    let h = cx.new_helper(HelperKind::Zip, Value::UNDEFINED, Value::UNDEFINED, Intr::IteratorHelperProto);
+    let h = cx.new_helper(
+        HelperKind::Zip,
+        Value::UNDEFINED,
+        Value::UNDEFINED,
+        Intr::IteratorHelperProto,
+    );
     if let Some(x) = cx.helper(h) {
         x.list = list;
         x.limit = mode;
@@ -502,7 +626,11 @@ fn make_zip(cx: &mut Cx, mode: f64, list: Vec<Value>, keys: Value) -> JsResult {
     Ok(h.into())
 }
 fn iters(list: &[Value]) -> Vec<Value> {
-    list.iter().step_by(3).copied().filter(|v| !v.is_undefined()).collect()
+    list.iter()
+        .step_by(3)
+        .copied()
+        .filter(|v| !v.is_undefined())
+        .collect()
 }
 fn zip(cx: &mut Cx, a: &Args) -> JsResult {
     if !a.get(0).is_object() {
@@ -571,7 +699,10 @@ fn zip_keyed(cx: &mut Cx, a: &Args) -> JsResult {
     let mut keys = vec![];
     for k in cx.own_keys(o)? {
         let r = (|| {
-            if cx.get_own_property(o, k)?.is_none_or(|d| d.enumerable != Some(true)) {
+            if cx
+                .get_own_property(o, k)?
+                .is_none_or(|d| d.enumerable != Some(true))
+            {
                 return Ok(None);
             }
             let v = cx.get(o, k)?;
@@ -617,9 +748,7 @@ fn zip_keyed(cx: &mut Cx, a: &Args) -> JsResult {
 
 fn helper_this(cx: &mut Cx, a: &Args) -> JsResult<Object> {
     match a.this.as_object() {
-        Some(o)
-            if matches!(cx.kind(o), Kind::Helper(h) if !matches!(h.kind, HelperKind::Wrap | HelperKind::AsyncFromSync)) =>
-        {
+        Some(o) if matches!(cx.kind(o), Kind::Helper(h) if !matches!(h.kind, HelperKind::Wrap | HelperKind::AsyncFromSync)) => {
             Ok(o)
         }
         _ => Err(cx.wrong_this(a, "Iterator Helper")),
@@ -627,7 +756,9 @@ fn helper_this(cx: &mut Cx, a: &Args) -> JsResult<Object> {
 }
 fn helper_next(cx: &mut Cx, a: &Args) -> JsResult {
     let o = helper_this(cx, a)?;
-    let Some(h) = cx.helper(o) else { return Ok(Value::UNDEFINED) };
+    let Some(h) = cx.helper(o) else {
+        return Ok(Value::UNDEFINED);
+    };
     if h.running {
         return Err(cx.type_error("Generator is already running"));
     }
@@ -651,7 +782,9 @@ fn helper_next(cx: &mut Cx, a: &Args) -> JsResult {
 fn helper_step(cx: &mut Cx, o: Object) -> JsResult<Option<Value>> {
     loop {
         cx.poll()?;
-        let Some(h) = cx.helper(o) else { return Ok(None) };
+        let Some(h) = cx.helper(o) else {
+            return Ok(None);
+        };
         let (kind, it, next, f, inner, count, limit) =
             (h.kind, h.iter, h.next, h.func, h.inner, h.count, h.limit);
         match kind {
@@ -660,7 +793,9 @@ fn helper_step(cx: &mut Cx, o: Object) -> JsResult<Option<Value>> {
             HelperKind::Concat => {
                 let Some((it, next)) = inner else {
                     let at = count as usize * 2;
-                    let Some((&v, &m)) = h.list.get(at).zip(h.list.get(at + 1)) else { return Ok(None) };
+                    let Some((&v, &m)) = h.list.get(at).zip(h.list.get(at + 1)) else {
+                        return Ok(None);
+                    };
                     h.count += 1.0;
                     let it = cx.call(m, v, &[])?;
                     if !it.is_object() {
@@ -720,7 +855,9 @@ fn helper_step(cx: &mut Cx, o: Object) -> JsResult<Option<Value>> {
             }
             _ => {}
         }
-        let Some(v) = cx.iter_next(it, next)? else { return Ok(None) };
+        let Some(v) = cx.iter_next(it, next)? else {
+            return Ok(None);
+        };
         cx.root(v);
         if let Some(h) = cx.helper(o) {
             h.count += 1.0;
@@ -748,14 +885,18 @@ fn helper_step(cx: &mut Cx, o: Object) -> JsResult<Option<Value>> {
     }
 }
 fn zip_step(cx: &mut Cx, o: Object) -> JsResult<Option<Value>> {
-    let Some(h) = cx.helper(o) else { return Ok(None) };
+    let Some(h) = cx.helper(o) else {
+        return Ok(None);
+    };
     let (n, mode, keys) = (h.list.len() / 3, h.limit, h.func);
     if n == 0 {
         return Ok(None);
     }
     let mut out = vec![];
     for i in 0..n {
-        let Some(h) = cx.helper(o) else { return Ok(None) };
+        let Some(h) = cx.helper(o) else {
+            return Ok(None);
+        };
         let (it, next, fill) = (h.list[i * 3], h.list[i * 3 + 1], h.list[i * 3 + 2]);
         if it.is_undefined() {
             out.push(fill);
@@ -793,7 +934,9 @@ fn zip_step(cx: &mut Cx, o: Object) -> JsResult<Option<Value>> {
                 let mut wrong = i != 0;
                 if !wrong {
                     for k in 1..n {
-                        let Some(h) = cx.helper(o) else { return Ok(None) };
+                        let Some(h) = cx.helper(o) else {
+                            return Ok(None);
+                        };
                         let (it, next) = (h.list[k * 3], h.list[k * 3 + 1]);
                         let r = cx.iter_next(it, next);
                         if !matches!(r, Ok(Some(_)))
@@ -835,7 +978,9 @@ fn zip_step(cx: &mut Cx, o: Object) -> JsResult<Option<Value>> {
 }
 fn helper_return(cx: &mut Cx, a: &Args) -> JsResult {
     let o = helper_this(cx, a)?;
-    let Some(h) = cx.helper(o) else { return Ok(Value::UNDEFINED) };
+    let Some(h) = cx.helper(o) else {
+        return Ok(Value::UNDEFINED);
+    };
     if h.running {
         return Err(cx.type_error("Generator is already running"));
     }
@@ -847,7 +992,9 @@ fn helper_return(cx: &mut Cx, a: &Args) -> JsResult {
         let list = std::mem::take(&mut h.list);
         let r = match kind {
             HelperKind::Zip => close_all(cx, &iters(&list), None),
-            HelperKind::Concat => inner.filter(|_| started).map_or(Ok(()), |i| cx.close_iterator(i.0)),
+            HelperKind::Concat => inner
+                .filter(|_| started)
+                .map_or(Ok(()), |i| cx.close_iterator(i.0)),
             _ => match inner.map(|i| cx.close_iterator(i.0)) {
                 Some(Err(e)) => Err(cx.close_with(it, e)),
                 _ => cx.close_iterator(it),
@@ -885,7 +1032,11 @@ fn from_sync(cx: &mut Cx, a: &Args, how: Resume) -> JsResult {
         _ => return Ok(p.into()),
     };
     let r = (|| {
-        let args = if a.is_empty() { &[][..] } else { &a.slice()[..1] };
+        let args = if a.is_empty() {
+            &[][..]
+        } else {
+            &a.slice()[..1]
+        };
         let r = match how {
             Resume::Next => cx.call(next, it, args)?,
             Resume::Return => match cx.get_method(it, PropKey::Str(atom::return_))? {
@@ -917,21 +1068,42 @@ fn from_sync(cx: &mut Cx, a: &Args, how: Resume) -> JsResult {
             Err(e) if closes => return Err(cx.close_with(it, e)),
             Err(e) => return Err(e),
         };
-        let ok = cx.new_function_with("", 1, |cx, a| {
-            let done = cx.capture(a, 0) == Value::TRUE;
-            Ok(cx.iter_result(a.get(0), done))
-        }, vec![done.into()]);
+        let ok = cx.new_function_with(
+            "",
+            1,
+            |cx, a| {
+                let done = cx.capture(a, 0) == Value::TRUE;
+                Ok(cx.iter_result(a.get(0), done))
+            },
+            vec![done.into()],
+        );
         let err = if closes {
-            let f = cx.new_function_with("", 1, |cx, a| {
-                let it = cx.capture(a, 0);
-                Err(cx.close_with(it, Error::Throw(a.get(0))))
-            }, vec![it]);
+            let f = cx.new_function_with(
+                "",
+                1,
+                |cx, a| {
+                    let it = cx.capture(a, 0);
+                    Err(cx.close_with(it, Error::Throw(a.get(0))))
+                },
+                vec![it],
+            );
             Handler::Call(f.into())
         } else {
             Handler::Default
         };
-        let cap = Capability { promise: p.into(), resolve: Value::UNDEFINED, reject: Value::UNDEFINED };
-        cx.perform_then(q, Reaction { cap: Some(cap), ok: Handler::Call(ok.into()), err });
+        let cap = Capability {
+            promise: p.into(),
+            resolve: Value::UNDEFINED,
+            reject: Value::UNDEFINED,
+        };
+        cx.perform_then(
+            q,
+            Reaction {
+                cap: Some(cap),
+                ok: Handler::Call(ok.into()),
+                err,
+            },
+        );
         Ok(())
     })();
     match r {

@@ -51,11 +51,30 @@ enum Exit {
 /// What there is to leave between here and the target of a jump.
 enum Ctl {
     Env,
-    Target { labels: Vec<Str>, brk: Label, cont: Option<Label>, plain: bool },
-    Iter { it: R, gaps: Vec<(u32, u32)> },
-    AsyncIter { it: R, gaps: Vec<(u32, u32)> },
-    Try { gaps: Vec<(u32, u32)> },
-    Finally { kind: R, val: R, start: Label, exits: Vec<Exit>, gaps: Vec<(u32, u32)> },
+    Target {
+        labels: Vec<Str>,
+        brk: Label,
+        cont: Option<Label>,
+        plain: bool,
+    },
+    Iter {
+        it: R,
+        gaps: Vec<(u32, u32)>,
+    },
+    AsyncIter {
+        it: R,
+        gaps: Vec<(u32, u32)>,
+    },
+    Try {
+        gaps: Vec<(u32, u32)>,
+    },
+    Finally {
+        kind: R,
+        val: R,
+        start: Label,
+        exits: Vec<Exit>,
+        gaps: Vec<(u32, u32)>,
+    },
 }
 
 struct Compiler<'a> {
@@ -131,8 +150,10 @@ pub fn compile(cx: &mut Cx, f: &Rc<FuncProto>) -> P<Rc<Code>> {
             return err(f.func().start, "Function is too large");
         }
         let func = f.func();
-        let params = func.params.iter().filter(|&&p| !matches!(f.ast.nodes[p as usize], Node::Rest(_))).count();
-        let keeps_args = c.ops.iter().any(|o| matches!(o, Op::Arguments { .. } | Op::Rest { .. }));
+        let keeps_args = c
+            .ops
+            .iter()
+            .any(|o| matches!(o, Op::Arguments { .. } | Op::Rest { .. }));
         return Ok(Rc::new(Code {
             func: f.clone(),
             ops: c.ops,
@@ -144,7 +165,6 @@ pub fn compile(cx: &mut Cx, f: &Rc<FuncProto>) -> P<Rc<Code>> {
             lines: c.lines,
             regs: c.max as u16 + 1,
             vars,
-            params: params as u16,
             made: Default::default(),
             keeps_args,
             templates: c.templates,
@@ -169,7 +189,11 @@ impl Compiler<'_> {
         if self.cx.stack_ok() {
             return Ok(());
         }
-        Err(Box::new(SynErr { msg: "Maximum call stack size exceeded".into(), pos: self.pos, range: true }))
+        Err(Box::new(SynErr {
+            msg: "Maximum call stack size exceeded".into(),
+            pos: self.pos,
+            range: true,
+        }))
     }
     fn emit(&mut self, op: Op) {
         if self.lines.last().is_none_or(|l| l.1 != self.pos) {
@@ -220,7 +244,14 @@ impl Compiler<'_> {
         if !matches!(key, PropKey::Str(_)) || self.ics.len() >= u16::MAX as usize {
             return None;
         }
-        self.ics.push(Cell::new(Ic { key, shape: None, holder: None, next: None, slot: 0, epoch: 0 }));
+        self.ics.push(Cell::new(Ic {
+            key,
+            shape: None,
+            holder: None,
+            next: None,
+            slot: 0,
+            epoch: 0,
+        }));
         Some(self.ics.len() as u16 - 1)
     }
 
@@ -305,9 +336,14 @@ impl Compiler<'_> {
             if let Some(v) = s.find(name) {
                 let var = &s.vars[v as usize];
                 let gone = s.kind == ScopeKind::Global
-                    || s.kind == ScopeKind::Eval && matches!(var.kind, VarKind::Var | VarKind::Function);
+                    || s.kind == ScopeKind::Eval
+                        && matches!(var.kind, VarKind::Var | VarKind::Function);
                 let place = if gone {
-                    if dynamic || s.kind == ScopeKind::Eval { Place::Dynamic } else { Place::Global }
+                    if dynamic || s.kind == ScopeKind::Eval {
+                        Place::Dynamic
+                    } else {
+                        Place::Global
+                    }
                 } else if dynamic {
                     Place::Dynamic
                 } else if let VarKind::Import(i) = var.kind {
@@ -317,23 +353,45 @@ impl Compiler<'_> {
                 } else {
                     Place::Reg(self.regs.get(&(i, v)).copied().unwrap_or(0))
                 };
-                return Found { place, kind: var.kind, tdz: var.tdz, assigned: var.assigned };
+                return Found {
+                    place,
+                    kind: var.kind,
+                    tdz: var.tdz,
+                    assigned: var.assigned,
+                };
             }
             up += s.needs_env() as u16;
             dynamic |= s.kind == ScopeKind::With || s.var_object;
             at = s.parent;
         }
-        let place = if dynamic || self.ast.goal == Goal::Eval { Place::Dynamic } else { Place::Global };
-        Found { place, kind: VarKind::Var, tdz: true, assigned: true }
+        let place = if dynamic || self.ast.goal == Goal::Eval {
+            Place::Dynamic
+        } else {
+            Place::Global
+        };
+        Found {
+            place,
+            kind: VarKind::Var,
+            tdz: true,
+            assigned: true,
+        }
     }
     fn info(&mut self, s: u32) -> u32 {
         let params = self.func.scope == s && self.func.body_scope != s;
         let s = &self.ast.scopes[s as usize];
         let mut names = vec![(atom::empty, VarKind::Pseudo); s.slots as usize];
-        for v in s.vars.iter().filter(|v| v.captured && !matches!(v.kind, VarKind::Import(_))) {
+        for v in s
+            .vars
+            .iter()
+            .filter(|v| v.captured && !matches!(v.kind, VarKind::Import(_)))
+        {
             names[v.slot as usize] = (v.name, v.kind);
         }
-        self.infos.push(Rc::new(ScopeInfo { names, function: s.var_object, params }));
+        self.infos.push(Rc::new(ScopeInfo {
+            names,
+            function: s.var_object,
+            params,
+        }));
         self.infos.len() as u32 - 1
     }
     /// Enters a scope of a block. Returns what `leave` needs.
@@ -353,7 +411,10 @@ impl Compiler<'_> {
     fn place_vars(&mut self, s: u32) {
         let ast = self.ast.clone();
         for (i, v) in ast.scopes[s as usize].vars.iter().enumerate() {
-            if v.captured || matches!(v.kind, VarKind::Import(_)) || self.regs.contains_key(&(s, i as u32)) {
+            if v.captured
+                || matches!(v.kind, VarKind::Import(_))
+                || self.regs.contains_key(&(s, i as u32))
+            {
                 continue;
             }
             let r = self.temp();
@@ -434,7 +495,10 @@ impl Compiler<'_> {
         match f.place {
             Place::Env(up, at) => {
                 self.emit(Op::GetEnv { to, up, at });
-                if f.kind.is_lexical() && f.tdz || name == atom::p_this || matches!(f.kind, VarKind::Param | VarKind::Catch) && f.tdz {
+                if f.kind.is_lexical() && f.tdz
+                    || name == atom::p_this
+                    || matches!(f.kind, VarKind::Param | VarKind::Catch) && f.tdz
+                {
                     let k = self.ks(name);
                     self.emit(Op::CheckInit { a: to, k });
                 }
@@ -485,8 +549,7 @@ impl Compiler<'_> {
         if f.place != Place::Global {
             if f.kind == VarKind::FuncName {
                 if self.func.strict {
-                    let k = self.ks(name);
-                    self.emit(Op::ConstAssign { k });
+                    self.emit(Op::ConstAssign);
                 }
                 return;
             }
@@ -503,8 +566,7 @@ impl Compiler<'_> {
                 self.emit(Op::CheckInit { a, k });
             }
             if matches!(f.kind, VarKind::Const | VarKind::Import(_)) {
-                let k = self.ks(name);
-                self.emit(Op::ConstAssign { k });
+                self.emit(Op::ConstAssign);
                 return;
             }
         }
@@ -547,8 +609,12 @@ impl Compiler<'_> {
             if v.name == atom::p_this {
                 self.regs.insert((f.scope, i as u32), this);
             } else if simple && v.kind == VarKind::Param {
-                let at = f.params.iter().rposition(|&p| matches!(ast.nodes[p as usize], Node::Ident(s) if s == v.name));
-                self.regs.insert((f.scope, i as u32), at.unwrap_or(0) as R + 1);
+                let at = f
+                    .params
+                    .iter()
+                    .rposition(|&p| matches!(ast.nodes[p as usize], Node::Ident(s) if s == v.name));
+                self.regs
+                    .insert((f.scope, i as u32), at.unwrap_or(0) as R + 1);
             }
         }
         // The other variables come next, so that the call can clear them at once.
@@ -568,11 +634,19 @@ impl Compiler<'_> {
         }
         for (i, v) in scope.vars.iter().enumerate() {
             let late = v.kind.is_lexical() || f.param_exprs && v.kind == VarKind::Param;
-            if v.tdz && late && let Some(&r) = self.regs.get(&(f.scope, i as u32)) {
+            if v.tdz
+                && late
+                && let Some(&r) = self.regs.get(&(f.scope, i as u32))
+            {
                 self.emit(Op::Hole { to: r });
             }
         }
-        let has = |n: Str| scope.find(n).filter(|&i| scope.vars[i as usize].kind == VarKind::Pseudo).is_some();
+        let has = |n: Str| {
+            scope
+                .find(n)
+                .filter(|&i| scope.vars[i as usize].kind == VarKind::Pseudo)
+                .is_some()
+        };
         if has(atom::p_this) && f.kind != FuncKind::Top {
             if f.kind == FuncKind::DerivedCtor {
                 self.emit(Op::Hole { to: this });
@@ -606,7 +680,9 @@ impl Compiler<'_> {
         }
         if let Some(n) = f.name
             && f.is_expr
-            && scope.find(n).is_some_and(|i| scope.vars[i as usize].kind == VarKind::FuncName)
+            && scope
+                .find(n)
+                .is_some_and(|i| scope.vars[i as usize].kind == VarKind::FuncName)
         {
             let to = self.temp();
             self.emit(Op::Callee { to });
@@ -616,7 +692,10 @@ impl Compiler<'_> {
         if simple {
             for (i, &p) in f.params.iter().enumerate() {
                 if let Node::Ident(s) = ast.nodes[p as usize] {
-                    let last = f.params.iter().rposition(|&q| matches!(ast.nodes[q as usize], Node::Ident(t) if t == s));
+                    let last = f
+                        .params
+                        .iter()
+                        .rposition(|&q| matches!(ast.nodes[q as usize], Node::Ident(t) if t == s));
                     if last == Some(i) && !matches!(self.find(s).place, Place::Reg(_)) {
                         self.init_name(s, i as R + 1);
                     }
@@ -648,9 +727,15 @@ impl Compiler<'_> {
         if f.body_scope != f.scope {
             self.enter(f.body_scope);
             let body = &ast.scopes[f.body_scope as usize];
-            for v in body.vars.iter().filter(|v| matches!(v.kind, VarKind::Var | VarKind::Function)) {
+            for v in body
+                .vars
+                .iter()
+                .filter(|v| matches!(v.kind, VarKind::Var | VarKind::Function))
+            {
                 let m = self.top;
-                let r = if scope.find(v.name).is_some_and(|i| scope.vars[i as usize].kind == VarKind::Param || v.name == atom::arguments) {
+                let r = if scope.find(v.name).is_some_and(|i| {
+                    scope.vars[i as usize].kind == VarKind::Param || v.name == atom::arguments
+                }) {
                     self.scope = f.scope;
                     let to = self.temp();
                     let r = self.get_outer(v.name, to, body.needs_env());
@@ -720,7 +805,11 @@ impl Compiler<'_> {
     fn get_outer(&mut self, name: Str, to: R, pushed: bool) -> R {
         match self.find(name).place {
             Place::Env(up, at) => {
-                self.emit(Op::GetEnv { to, up: up + pushed as u16, at });
+                self.emit(Op::GetEnv {
+                    to,
+                    up: up + pushed as u16,
+                    at,
+                });
                 to
             }
             Place::Reg(r) => r,
@@ -732,7 +821,9 @@ impl Compiler<'_> {
     }
     /// `this` in a derived constructor, checked; `raw` if nobody mentions it.
     fn get_name_or(&mut self, name: Str, raw: R) -> R {
-        let known = self.ast.scopes[self.func.scope as usize].find(name).is_some();
+        let known = self.ast.scopes[self.func.scope as usize]
+            .find(name)
+            .is_some();
         if known {
             return self.get_name(name, None);
         }
@@ -789,7 +880,11 @@ impl Compiler<'_> {
         self.temp();
         let env = self.temp();
         self.emit(Op::SaveEnv { to: env });
-        self.emit(Op::GetIter { to: it, a: v, is_async: false });
+        self.emit(Op::GetIter {
+            to: it,
+            a: v,
+            is_async: false,
+        });
         let start = self.ops.len() as u32;
         self.ctl.push(Ctl::Iter { it, gaps: vec![] });
         for &x in items {
@@ -831,7 +926,9 @@ impl Compiler<'_> {
             }
             self.top = m;
         }
-        let Some(Ctl::Iter { gaps, .. }) = self.ctl.pop() else { return Ok(()) };
+        let Some(Ctl::Iter { gaps, .. }) = self.ctl.pop() else {
+            return Ok(());
+        };
         let end = self.ops.len() as u32;
         self.emit(Op::CloseIter { it, quiet: false });
         let over = self.label();
@@ -855,12 +952,22 @@ impl Compiler<'_> {
         let mut from = start;
         for &(a, b) in gaps {
             if a > from {
-                self.handlers.push(Handler { start: from, end: a, target, to });
+                self.handlers.push(Handler {
+                    start: from,
+                    end: a,
+                    target,
+                    to,
+                });
             }
             from = b;
         }
         if end > from {
-            self.handlers.push(Handler { start: from, end, target, to });
+            self.handlers.push(Handler {
+                start: from,
+                end,
+                target,
+                to,
+            });
         }
     }
     fn object_pattern(&mut self, items: &[N], v: R, init: bool) -> P<()> {
@@ -868,7 +975,10 @@ impl Compiler<'_> {
         let has_rest = items.iter().any(|&x| matches!(self.node(x), Node::Rest(_)));
         let not = has_rest.then(|| self.temp());
         if let Some(to) = not {
-            self.emit(Op::NewArray { to, cap: items.len() as u32 });
+            self.emit(Op::NewArray {
+                to,
+                cap: items.len() as u32,
+            });
         }
         for &x in items {
             let m = self.top;
@@ -878,13 +988,22 @@ impl Compiler<'_> {
                     let target = if init { None } else { Some(self.make_ref(t)?) };
                     let r = self.temp();
                     self.emit(Op::NewObject { to: r });
-                    self.emit(Op::CopyProps { to: r, from: v, not: not.unwrap_or(0) });
+                    self.emit(Op::CopyProps {
+                        to: r,
+                        from: v,
+                        not: not.unwrap_or(0),
+                    });
                     match target {
                         Some(t) => self.set_ref(&t, r),
                         None => self.pattern(t, r, init)?,
                     }
                 }
-                Node::Prop { computed, key, value, .. } => {
+                Node::Prop {
+                    computed,
+                    key,
+                    value,
+                    ..
+                } => {
                     let (t, d) = match *self.node(value) {
                         Node::Default(t, d) => (t, Some(d)),
                         _ => (value, None),
@@ -912,7 +1031,11 @@ impl Compiler<'_> {
                     let r = self.temp();
                     match name {
                         Some(s) => self.get_prop(r, v, s),
-                        None => self.emit(Op::GetElem { to: r, obj: v, key: k }),
+                        None => self.emit(Op::GetElem {
+                            to: r,
+                            obj: v,
+                            key: k,
+                        }),
                     }
                     if let Some(d) = d {
                         self.default(t, d, r)?;
@@ -996,7 +1119,7 @@ impl Compiler<'_> {
                 let m = self.top;
                 self.expr(n, None)?;
                 self.top = m;
-                self.emit(Op::ThrowError { type_: 1, k: 0 });
+                self.emit(Op::ThrowError { type_: 1 });
                 Ref::Call
             }
         })
@@ -1112,7 +1235,9 @@ impl Compiler<'_> {
                 let f = self.temp();
                 self.temp();
                 self.callee(*tag, f)?;
-                let Node::Template(parts, exprs) = ast.nodes[*quasi as usize].clone() else { return Ok(to) };
+                let Node::Template(parts, exprs) = ast.nodes[*quasi as usize].clone() else {
+                    return Ok(to);
+                };
                 let t = self.temp();
                 let k = self.templates.len() as u32;
                 let (cooked, raw) = parts.into_iter().unzip();
@@ -1123,7 +1248,11 @@ impl Compiler<'_> {
                     self.expr(e, Some(r))?;
                 }
                 self.at(n);
-                self.emit(Op::Call { f, n: exprs.len() as u16 + 1, to });
+                self.emit(Op::Call {
+                    f,
+                    n: exprs.len() as u16 + 1,
+                    to,
+                });
             }
             Node::Array(items) => {
                 let arr = if dst.is_some() { self.temp() } else { to };
@@ -1223,13 +1352,21 @@ impl Compiler<'_> {
                     None => self.emit(Op::Undef { to: a }),
                 }
                 self.at(n);
-                if *star { self.yield_star(a, to)? } else { self.yield_(a, to)? }
+                if *star {
+                    self.yield_star(a, to)?
+                } else {
+                    self.yield_(a, to)?
+                }
             }
             Node::NewTarget => {
                 self.get_name(atom::p_new_target, Some(to));
             }
             Node::ImportMeta => self.emit(Op::ImportMeta { to }),
-            Node::ImportCall { spec, options, phase } => {
+            Node::ImportCall {
+                spec,
+                options,
+                phase,
+            } => {
                 let a = self.temp();
                 self.expr(*spec, Some(a))?;
                 let o = self.temp();
@@ -1252,7 +1389,9 @@ impl Compiler<'_> {
     }
     /// An expression that takes the name of what it is assigned to, if it has none.
     fn named(&mut self, n: N, name: Option<Str>, dst: Option<R>) -> P<R> {
-        let Some(name) = name else { return self.expr(n, dst) };
+        let Some(name) = name else {
+            return self.expr(n, dst);
+        };
         let ast = self.ast.clone();
         match &ast.nodes[n as usize] {
             Node::Function(i) if ast.funcs[*i as usize].name.is_none() => {
@@ -1283,7 +1422,12 @@ impl Compiler<'_> {
     /// Whether evaluating `n` can change a local variable: no, when it is this simple.
     fn harmless(&self, n: N) -> bool {
         match self.node(n) {
-            Node::Num(_) | Node::Str(_) | Node::Ident(_) | Node::This | Node::Null | Node::Bool(_) => true,
+            Node::Num(_)
+            | Node::Str(_)
+            | Node::Ident(_)
+            | Node::This
+            | Node::Null
+            | Node::Bool(_) => true,
             Node::Member { obj, .. } => matches!(self.node(*obj), Node::Ident(_) | Node::This),
             _ => false,
         }
@@ -1389,7 +1533,12 @@ impl Compiler<'_> {
                 return Ok(());
             }
             Node::Binary(
-                op @ (BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::StrictEq | BinOp::StrictNe),
+                op @ (BinOp::Lt
+                | BinOp::Le
+                | BinOp::Gt
+                | BinOp::Ge
+                | BinOp::StrictEq
+                | BinOp::StrictNe),
                 a,
                 b,
             ) if !self.wide => {
@@ -1408,14 +1557,23 @@ impl Compiler<'_> {
                         (BinOp::Le, false) => Op::JumpNotLe { a, b, to },
                         (BinOp::Gt, false) => Op::JumpNotGt { a, b, to },
                         (BinOp::Ge, false) => Op::JumpNotGe { a, b, to },
-                        (BinOp::StrictEq, true) | (BinOp::StrictNe, false) => Op::JumpSame { a, b, to },
+                        (BinOp::StrictEq, true) | (BinOp::StrictNe, false) => {
+                            Op::JumpSame { a, b, to }
+                        }
                         _ => Op::JumpNotSame { a, b, to },
                     },
                 );
             }
             _ => {
                 let a = self.expr(n, None)?;
-                self.jump(l, if want { Op::JumpTrue { a, to: 0 } } else { Op::JumpFalse { a, to: 0 } });
+                self.jump(
+                    l,
+                    if want {
+                        Op::JumpTrue { a, to: 0 }
+                    } else {
+                        Op::JumpFalse { a, to: 0 }
+                    },
+                );
             }
         }
         self.top = m;
@@ -1431,12 +1589,20 @@ impl Compiler<'_> {
             let s = self.temp();
             self.at(e);
             self.emit(Op::ToStr { to: s, a });
-            self.emit(Op::Add { to: acc, a: acc, b: s });
+            self.emit(Op::Add {
+                to: acc,
+                a: acc,
+                b: s,
+            });
             if let Some((Some(t), _)) = parts.get(i + 1)
                 && *t != atom::empty
             {
                 self.load((*t).into(), s);
-                self.emit(Op::Add { to: acc, a: acc, b: s });
+                self.emit(Op::Add {
+                    to: acc,
+                    a: acc,
+                    b: s,
+                });
             }
             self.top = m;
         }
@@ -1444,7 +1610,10 @@ impl Compiler<'_> {
         Ok(())
     }
     fn array(&mut self, items: &[N], arr: R) -> P<()> {
-        self.emit(Op::NewArray { to: arr, cap: items.len() as u32 });
+        self.emit(Op::NewArray {
+            to: arr,
+            cap: items.len() as u32,
+        });
         for &x in items {
             let m = self.top;
             match *self.node(x) {
@@ -1465,7 +1634,11 @@ impl Compiler<'_> {
     }
     /// The arguments in consecutive registers from here, or in one array if there is some spread.
     fn args(&mut self, args: &[N]) -> P<Option<u16>> {
-        if args.len() > 5000 || args.iter().any(|&a| matches!(self.node(a), Node::Spread(_))) {
+        if args.len() > 5000
+            || args
+                .iter()
+                .any(|&a| matches!(self.node(a), Node::Spread(_)))
+        {
             let arr = self.temp();
             self.array(args, arr)?;
             return Ok(None);
@@ -1515,7 +1688,11 @@ impl Compiler<'_> {
         self.deep()?;
         let m = self.top;
         match self.node(n).clone() {
-            Node::Member { obj, prop, optional } => {
+            Node::Member {
+                obj,
+                prop,
+                optional,
+            } => {
                 if let Node::Super = self.node(obj) {
                     let r = self.make_ref(n)?;
                     if let (Ref::Super(b, _), Some(t)) = (&r, this) {
@@ -1531,7 +1708,11 @@ impl Compiler<'_> {
                     self.get_prop(to, o, prop);
                 }
             }
-            Node::Index { obj, index, optional } => {
+            Node::Index {
+                obj,
+                index,
+                optional,
+            } => {
                 if let Node::Super = self.node(obj) {
                     let r = self.make_ref(n)?;
                     if let (Ref::Super(b, _), Some(t)) = (&r, this) {
@@ -1543,7 +1724,10 @@ impl Compiler<'_> {
                     if optional {
                         self.jump(short, Op::JumpNullish { a: o, to: 0 });
                     }
-                    if this.is_none() && !self.harmless(index) && matches!(self.node(obj), Node::Ident(s) if self.find(*s).assigned) {
+                    if this.is_none()
+                        && !self.harmless(index)
+                        && matches!(self.node(obj), Node::Ident(s) if self.find(*s).assigned)
+                    {
                         let c = self.temp();
                         self.mov(c, o);
                         o = c;
@@ -1553,7 +1737,11 @@ impl Compiler<'_> {
                     self.emit(Op::GetElem { to, obj: o, key });
                 }
             }
-            Node::Private { obj, name, optional } => {
+            Node::Private {
+                obj,
+                name,
+                optional,
+            } => {
                 let o = self.link_object(obj, this, short)?;
                 if optional {
                     self.jump(short, Op::JumpNullish { a: o, to: 0 });
@@ -1562,7 +1750,11 @@ impl Compiler<'_> {
                 self.at(n);
                 self.emit(Op::GetPrivate { to, obj: o, name });
             }
-            Node::Call { callee, args, optional } => {
+            Node::Call {
+                callee,
+                args,
+                optional,
+            } => {
                 if let Node::Super = self.node(callee) {
                     self.super_call(n, &args, to)?;
                     self.top = m;
@@ -1725,10 +1917,12 @@ impl Compiler<'_> {
                 self.load(Value::TRUE, to);
                 self.bind(end);
             }
-            Node::Member { obj, .. } | Node::Index { obj, .. } if matches!(self.node(obj), Node::Super) => {
+            Node::Member { obj, .. } | Node::Index { obj, .. }
+                if matches!(self.node(obj), Node::Super) =>
+            {
                 self.make_ref(x)?;
                 self.pos = pos;
-                self.emit(Op::ThrowError { type_: 2, k: 0 });
+                self.emit(Op::ThrowError { type_: 2 });
             }
             Node::Member { .. } | Node::Index { .. } => {
                 let l = self.label();
@@ -1744,8 +1938,16 @@ impl Compiler<'_> {
     }
     fn delete_link(&mut self, n: N, to: R, short: Label) -> P<()> {
         let (obj, key, optional) = match *self.node(n) {
-            Node::Member { obj, prop, optional } => (obj, Err(prop), optional),
-            Node::Index { obj, index, optional } => (obj, Ok(index), optional),
+            Node::Member {
+                obj,
+                prop,
+                optional,
+            } => (obj, Err(prop), optional),
+            Node::Index {
+                obj,
+                index,
+                optional,
+            } => (obj, Ok(index), optional),
             _ => {
                 self.link(n, to, None, short)?;
                 self.load(Value::TRUE, to);
@@ -1773,7 +1975,13 @@ impl Compiler<'_> {
         while let Node::Paren(y) = *self.node(x) {
             x = y;
         }
-        let step = |to: R, a: R| if inc { Op::Inc { to, a } } else { Op::Dec { to, a } };
+        let step = |to: R, a: R| {
+            if inc {
+                Op::Inc { to, a }
+            } else {
+                Op::Dec { to, a }
+            }
+        };
         // `i++` on a local variable whose value nobody takes, or `++i`.
         if let Node::Ident(s) = *self.node(x)
             && let f = self.find(s)
@@ -1836,7 +2044,11 @@ impl Compiler<'_> {
             t = y;
         }
         let m = self.top;
-        let name = if t == target { self.target_name(t) } else { None };
+        let name = if t == target {
+            self.target_name(t)
+        } else {
+            None
+        };
         // To a local variable.
         if let Node::Ident(s) = *self.node(t)
             && let f = self.find(s)
@@ -1941,9 +2153,18 @@ impl Compiler<'_> {
             match *self.node(p) {
                 Node::Spread(x) => {
                     let from = self.expr(x, None)?;
-                    self.emit(Op::CopyProps { to: obj, from, not: 0 });
+                    self.emit(Op::CopyProps {
+                        to: obj,
+                        from,
+                        not: 0,
+                    });
                 }
-                Node::Prop { kind, computed, key, value } => {
+                Node::Prop {
+                    kind,
+                    computed,
+                    key,
+                    value,
+                } => {
                     let name = match *self.node(key) {
                         Node::Str(s) if !computed => Some(s),
                         _ => None,
@@ -1975,7 +2196,11 @@ impl Compiler<'_> {
                         let v = self.temp();
                         self.expr(value, Some(v))?;
                         if self.is_anonymous(value) {
-                            self.emit(Op::SetName { f: v, key: k, prefix: 0 });
+                            self.emit(Op::SetName {
+                                f: v,
+                                key: k,
+                                prefix: 0,
+                            });
                         }
                         self.emit(Op::InitElem { obj, key: k, v });
                     } else {
@@ -1990,7 +2215,12 @@ impl Compiler<'_> {
                         self.emit(Op::SetHome { f, home: obj });
                         match prefix {
                             0 => self.emit(Op::InitElem { obj, key: k, v: f }),
-                            _ => self.emit(Op::InitAccessor { obj, key: k, f, flags: (prefix - 1) | 2 }),
+                            _ => self.emit(Op::InitAccessor {
+                                obj,
+                                key: k,
+                                f,
+                                flags: (prefix - 1) | 2,
+                            }),
                         }
                     }
                 }
@@ -2016,7 +2246,11 @@ impl Compiler<'_> {
                 scope = s;
             }
         }
-        for v in ast.scopes[scope as usize].vars.iter().filter(|v| v.kind == VarKind::Private) {
+        for v in ast.scopes[scope as usize]
+            .vars
+            .iter()
+            .filter(|v| v.kind == VarKind::Private)
+        {
             let m = self.top;
             let r = self.temp();
             let k = self.ks(v.name);
@@ -2038,11 +2272,17 @@ impl Compiler<'_> {
         self.pos = c.start;
         self.emit(Op::Class { to: ctor, f });
         let has_fields = c.members.iter().any(|m| {
-            !m.is_static && (m.kind == MemberKind::Field || matches!(self.node(m.key), Node::PrivateName(_)) && m.kind != MemberKind::StaticBlock)
+            !m.is_static
+                && (m.kind == MemberKind::Field
+                    || matches!(self.node(m.key), Node::PrivateName(_))
+                        && m.kind != MemberKind::StaticBlock)
         });
         let fields = self.temp();
         if has_fields {
-            self.emit(Op::NewArray { to: fields, cap: c.members.len() as u32 * 3 });
+            self.emit(Op::NewArray {
+                to: fields,
+                cap: c.members.len() as u32 * 3,
+            });
         }
         // Static fields and blocks wait until all the methods exist; their computed keys do not.
         let mut later = vec![];
@@ -2111,22 +2351,36 @@ impl Compiler<'_> {
             self.emit(Op::SetName { f, key: k, prefix });
             self.emit(Op::SetHome { f, home: obj });
             match private {
-                Some(_) if mem.is_static => {
-                    self.emit(Op::InitPrivate { obj, name: k, v: f, kind: prefix + 1 })
-                }
+                Some(_) if mem.is_static => self.emit(Op::InitPrivate {
+                    obj,
+                    name: k,
+                    v: f,
+                    kind: prefix + 1,
+                }),
                 Some(_) => {
                     self.emit(Op::Push { arr: fields, v: k });
                     self.emit(Op::Push { arr: fields, v: f });
-                    self.emit(Op::Int { to: f, i: 4 << prefix });
+                    self.emit(Op::Int {
+                        to: f,
+                        i: 4 << prefix,
+                    });
                     self.emit(Op::Push { arr: fields, v: f });
                 }
                 None if prefix == 0 => self.emit(Op::InitMethod { obj, key: k, v: f }),
-                None => self.emit(Op::InitAccessor { obj, key: k, f, flags: prefix - 1 }),
+                None => self.emit(Op::InitAccessor {
+                    obj,
+                    key: k,
+                    f,
+                    flags: prefix - 1,
+                }),
             }
             self.top = m;
         }
         if has_fields {
-            self.emit(Op::SetFields { class: ctor, f: fields });
+            self.emit(Op::SetFields {
+                class: ctor,
+                f: fields,
+            });
         }
         if let Some(s) = c.name {
             self.init_name(s, ctor);
@@ -2145,7 +2399,11 @@ impl Compiler<'_> {
                     if mem.kind == MemberKind::Field {
                         let body = self.field_body(v);
                         if self.is_anonymous(body) {
-                            self.emit(Op::SetName { f, key: k, prefix: 0 });
+                            self.emit(Op::SetName {
+                                f,
+                                key: k,
+                                prefix: 0,
+                            });
                         }
                     }
                 }
@@ -2153,8 +2411,17 @@ impl Compiler<'_> {
             }
             if mem.kind == MemberKind::Field {
                 match *self.node(mem.key) {
-                    Node::PrivateName(_) => self.emit(Op::InitPrivate { obj: ctor, name: k, v: f, kind: 0 }),
-                    _ => self.emit(Op::InitElem { obj: ctor, key: k, v: f }),
+                    Node::PrivateName(_) => self.emit(Op::InitPrivate {
+                        obj: ctor,
+                        name: k,
+                        v: f,
+                        kind: 0,
+                    }),
+                    _ => self.emit(Op::InitElem {
+                        obj: ctor,
+                        key: k,
+                        v: f,
+                    }),
                 }
             }
             self.top = m;
@@ -2192,7 +2459,14 @@ impl Compiler<'_> {
         let v = self.temp();
         self.emit(Op::Yield { to: v, a, mode });
         let on = self.label();
-        self.near(on, Op::JumpIf { a: mode, i: 0, to: 0 });
+        self.near(
+            on,
+            Op::JumpIf {
+                a: mode,
+                i: 0,
+                to: 0,
+            },
+        );
         if is_async {
             self.emit(Op::Await { to: v, a: v });
         }
@@ -2208,14 +2482,37 @@ impl Compiler<'_> {
         let (got, mode, res) = (self.temp(), self.temp(), self.temp());
         let f = self.temp();
         let (this, arg) = (self.temp(), self.temp());
-        self.emit(Op::GetIter { to: it, a, is_async });
+        self.emit(Op::GetIter {
+            to: it,
+            a,
+            is_async,
+        });
         self.emit(Op::Undef { to: got });
         self.emit(Op::Int { to: mode, i: 0 });
         let again = self.here();
-        let (throws, returns, check, end) = (self.label(), self.label(), self.label(), self.label());
-        self.near(throws, Op::JumpIf { a: mode, i: 1, to: 0 });
-        self.near(returns, Op::JumpIf { a: mode, i: 2, to: 0 });
-        self.emit(Op::NextRaw { to: res, it, v: got });
+        let (throws, returns, check, end) =
+            (self.label(), self.label(), self.label(), self.label());
+        self.near(
+            throws,
+            Op::JumpIf {
+                a: mode,
+                i: 1,
+                to: 0,
+            },
+        );
+        self.near(
+            returns,
+            Op::JumpIf {
+                a: mode,
+                i: 2,
+                to: 0,
+            },
+        );
+        self.emit(Op::NextRaw {
+            to: res,
+            it,
+            v: got,
+        });
         if is_async {
             self.emit(Op::Await { to: res, a: res });
         }
@@ -2226,7 +2523,11 @@ impl Compiler<'_> {
         if is_async {
             self.get_prop(res, res, atom::value);
         }
-        self.emit(Op::YieldStar { to: got, a: res, mode });
+        self.emit(Op::YieldStar {
+            to: got,
+            a: res,
+            mode,
+        });
         self.go(again);
 
         self.bind(throws);
@@ -2247,7 +2548,7 @@ impl Compiler<'_> {
         } else {
             self.emit(Op::CloseIter { it, quiet: false });
         }
-        self.emit(Op::ThrowError { type_: 3, k: 0 });
+        self.emit(Op::ThrowError { type_: 3 });
 
         self.bind(returns);
         if is_async {
@@ -2277,7 +2578,11 @@ impl Compiler<'_> {
         if is_async {
             self.get_prop(res, res, atom::value);
         }
-        self.emit(Op::YieldStar { to: got, a: res, mode });
+        self.emit(Op::YieldStar {
+            to: got,
+            a: res,
+            mode,
+        });
         self.go(again);
         self.bind(on);
         self.get_prop(got, res, atom::value);
@@ -2339,10 +2644,24 @@ impl Compiler<'_> {
                     self.async_close(it, true);
                 }
                 Ctl::Try { .. } => left.push((i, here)),
-                Ctl::Finally { kind, val, start, exits, .. } => {
+                Ctl::Finally {
+                    kind,
+                    val,
+                    start,
+                    exits,
+                    ..
+                } => {
                     let (kind, val, start) = (*kind, *val, *start);
-                    let carried = if let Exit::Return(r) = e { Some(r) } else { None };
-                    let e = if carried.is_some() { Exit::Return(val) } else { e };
+                    let carried = if let Exit::Return(r) = e {
+                        Some(r)
+                    } else {
+                        None
+                    };
+                    let e = if carried.is_some() {
+                        Exit::Return(val)
+                    } else {
+                        e
+                    };
                     let k = exits.iter().position(|x| *x == e).unwrap_or_else(|| {
                         exits.push(e);
                         exits.len() - 1
@@ -2350,7 +2669,10 @@ impl Compiler<'_> {
                     if let Some(r) = carried {
                         self.mov(val, r);
                     }
-                    self.emit(Op::Int { to: kind, i: k as i32 + 1 });
+                    self.emit(Op::Int {
+                        to: kind,
+                        i: k as i32 + 1,
+                    });
                     self.go(start);
                     self.close_gaps(left);
                     return;
@@ -2365,7 +2687,11 @@ impl Compiler<'_> {
                     let m = self.top;
                     let t = self.temp();
                     match known.place {
-                        Place::Env(up, at) => self.emit(Op::GetEnv { to: t, up: up - self.env_depth(), at }),
+                        Place::Env(up, at) => self.emit(Op::GetEnv {
+                            to: t,
+                            up: up - self.env_depth(),
+                            at,
+                        }),
                         _ => self.mov(t, 0),
                     }
                     self.emit(Op::CtorReturn { a: r, this: t });
@@ -2384,8 +2710,10 @@ impl Compiler<'_> {
     fn close_gaps(&mut self, left: Vec<(usize, u32)>) {
         let here = self.ops.len() as u32;
         for (i, from) in left {
-            if let Ctl::Iter { gaps, .. } | Ctl::AsyncIter { gaps, .. } | Ctl::Try { gaps } | Ctl::Finally { gaps, .. } =
-                &mut self.ctl[i]
+            if let Ctl::Iter { gaps, .. }
+            | Ctl::AsyncIter { gaps, .. }
+            | Ctl::Try { gaps }
+            | Ctl::Finally { gaps, .. } = &mut self.ctl[i]
             {
                 gaps.push((from, here));
             }
@@ -2393,7 +2721,15 @@ impl Compiler<'_> {
     }
     fn target(&self, label: Option<Str>, is_continue: bool) -> Option<Exit> {
         self.ctl.iter().rev().find_map(|c| {
-            let Ctl::Target { labels, brk, cont, plain } = c else { return None };
+            let Ctl::Target {
+                labels,
+                brk,
+                cont,
+                plain,
+            } = c
+            else {
+                return None;
+            };
             let hit = match label {
                 Some(l) => labels.contains(&l),
                 None => *plain && (!is_continue || cont.is_some()),
@@ -2402,7 +2738,11 @@ impl Compiler<'_> {
             if !hit || !is_continue && *brk == usize::MAX {
                 return None;
             }
-            if is_continue { cont.map(Exit::Continue) } else { Some(Exit::Break(*brk)) }
+            if is_continue {
+                cont.map(Exit::Continue)
+            } else {
+                Some(Exit::Break(*brk))
+            }
         })
     }
     /// `body`, and then `fin` however it ends. `fin` receives the registers with what happened: 0 nothing, -1 an
@@ -2416,12 +2756,20 @@ impl Compiler<'_> {
         self.emit(Op::SaveEnv { to: env });
         self.emit(Op::Undef { to: val });
         let start = self.label();
-        self.ctl.push(Ctl::Finally { kind, val, start, exits: vec![], gaps: vec![] });
+        self.ctl.push(Ctl::Finally {
+            kind,
+            val,
+            start,
+            exits: vec![],
+            gaps: vec![],
+        });
         let from = self.ops.len() as u32;
         body(self)?;
         self.emit(Op::Int { to: kind, i: 0 });
         let end = self.ops.len() as u32;
-        let Some(Ctl::Finally { exits, gaps, .. }) = self.ctl.pop() else { return Ok(()) };
+        let Some(Ctl::Finally { exits, gaps, .. }) = self.ctl.pop() else {
+            return Ok(());
+        };
         self.go(start);
         self.protect(from, end, &gaps, val);
         self.emit(Op::Int { to: kind, i: -1 });
@@ -2438,11 +2786,25 @@ impl Compiler<'_> {
             self.mov(r, k);
         }
         let over = self.label();
-        self.near(over, Op::JumpIf { a: kind, i: 0, to: 0 });
+        self.near(
+            over,
+            Op::JumpIf {
+                a: kind,
+                i: 0,
+                to: 0,
+            },
+        );
         for (i, e) in exits.into_iter().enumerate() {
             let next = self.label();
             let hit = self.label();
-            self.near(hit, Op::JumpIf { a: kind, i: i as i16 + 1, to: 0 });
+            self.near(
+                hit,
+                Op::JumpIf {
+                    a: kind,
+                    i: i as i16 + 1,
+                    to: 0,
+                },
+            );
             self.go(next);
             self.bind(hit);
             self.exit(e);
@@ -2455,7 +2817,9 @@ impl Compiler<'_> {
     /// Runs `body`, and the disposals if the scope declares something with `using`.
     fn with_using(&mut self, scope: u32, body: impl FnOnce(&mut Self) -> P<()>) -> P<()> {
         let ast = self.ast.clone();
-        let Some(i) = ast.scopes[scope as usize].find(atom::p_stack) else { return body(self) };
+        let Some(i) = ast.scopes[scope as usize].find(atom::p_stack) else {
+            return body(self);
+        };
         let list = self.regs.get(&(scope, i)).copied().unwrap_or(0);
         let is_async = self.func.is_async;
         self.emit(Op::Undef { to: list });
@@ -2464,7 +2828,14 @@ impl Compiler<'_> {
             c.emit(Op::SaveEnv { to: env });
             let (again, end) = (c.here(), c.label());
             let from = c.ops.len() as u32;
-            c.near(end, Op::DisposeNext { list, to: r, jump: 0 });
+            c.near(
+                end,
+                Op::DisposeNext {
+                    list,
+                    to: r,
+                    jump: 0,
+                },
+            );
             if is_async {
                 let on = c.label();
                 c.jump(on, Op::JumpUndef { a: r, to: 0 });
@@ -2555,13 +2926,23 @@ impl Compiler<'_> {
                 all.push(*s);
                 if matches!(
                     ast.nodes[*x as usize],
-                    Node::For { .. } | Node::ForIn { .. } | Node::ForOf { .. } | Node::While(..) | Node::DoWhile(..) | Node::Labeled(..)
+                    Node::For { .. }
+                        | Node::ForIn { .. }
+                        | Node::ForOf { .. }
+                        | Node::While(..)
+                        | Node::DoWhile(..)
+                        | Node::Labeled(..)
                 ) {
                     self.pending_labels = all;
                     self.stmt(*x)?;
                 } else {
                     let end = self.label();
-                    self.ctl.push(Ctl::Target { labels: all, brk: end, cont: None, plain: false });
+                    self.ctl.push(Ctl::Target {
+                        labels: all,
+                        brk: end,
+                        cont: None,
+                        plain: false,
+                    });
                     self.stmt(*x)?;
                     self.ctl.pop();
                     self.bind(end);
@@ -2572,7 +2953,12 @@ impl Compiler<'_> {
                 let (cont, end, top) = (self.label(), self.label(), self.label());
                 self.cond(*c, false, end)?;
                 self.bind(top);
-                self.ctl.push(Ctl::Target { labels, brk: end, cont: Some(cont), plain: true });
+                self.ctl.push(Ctl::Target {
+                    labels,
+                    brk: end,
+                    cont: Some(cont),
+                    plain: true,
+                });
                 self.stmt(*body)?;
                 self.ctl.pop();
                 self.bind(cont);
@@ -2583,18 +2969,37 @@ impl Compiler<'_> {
                 self.clear_completion();
                 let (cont, end) = (self.label(), self.label());
                 let top = self.here();
-                self.ctl.push(Ctl::Target { labels, brk: end, cont: Some(cont), plain: true });
+                self.ctl.push(Ctl::Target {
+                    labels,
+                    brk: end,
+                    cont: Some(cont),
+                    plain: true,
+                });
                 self.stmt(*body)?;
                 self.ctl.pop();
                 self.bind(cont);
                 self.cond(*c, true, top)?;
                 self.bind(end);
             }
-            Node::For { init, test, update, body } => {
+            Node::For {
+                init,
+                test,
+                update,
+                body,
+            } => {
                 self.clear_completion();
                 let scope = ast.scope_of.get(&n).copied();
                 let entered = scope.map(|s| self.enter(s));
-                let run = |c: &mut Self| c.for_loop(labels, *init, *test, *update, *body, entered.is_some_and(|e| e.1));
+                let run = |c: &mut Self| {
+                    c.for_loop(
+                        labels,
+                        *init,
+                        *test,
+                        *update,
+                        *body,
+                        entered.is_some_and(|e| e.1),
+                    )
+                };
                 match scope {
                     Some(s) => self.with_using(s, run)?,
                     None => run(self)?,
@@ -2607,7 +3012,12 @@ impl Compiler<'_> {
                 self.clear_completion();
                 self.for_in(n, labels, *left, *right, *body)?;
             }
-            Node::ForOf { left, right, body, is_await } => {
+            Node::ForOf {
+                left,
+                right,
+                body,
+                is_await,
+            } => {
                 self.clear_completion();
                 self.for_of(n, labels, *left, *right, *body, *is_await)?;
             }
@@ -2640,7 +3050,12 @@ impl Compiler<'_> {
                 self.at(n);
                 self.emit(Op::Throw { a });
             }
-            Node::Try { block, param, handler, finalizer } => {
+            Node::Try {
+                block,
+                param,
+                handler,
+                finalizer,
+            } => {
                 self.clear_completion();
                 match finalizer {
                     None => self.try_catch(*block, *param, *handler)?,
@@ -2679,7 +3094,12 @@ impl Compiler<'_> {
                     self.top = m;
                 }
                 self.go(default);
-                self.ctl.push(Ctl::Target { labels, brk: end, cont: None, plain: true });
+                self.ctl.push(Ctl::Target {
+                    labels,
+                    brk: end,
+                    cont: None,
+                    plain: true,
+                });
                 for (i, (_, body)) in cases.iter().enumerate() {
                     self.bind(at[i]);
                     body.iter().try_for_each(|&s| self.stmt(s))?;
@@ -2708,7 +3128,12 @@ impl Compiler<'_> {
     }
     /// An expression whose value nobody wants.
     fn effect(&mut self, n: N) -> P<()> {
-        if let Node::Update { inc, arg, prefix: false } = *self.node(n) {
+        if let Node::Update {
+            inc,
+            arg,
+            prefix: false,
+        } = *self.node(n)
+        {
             let to = self.temp();
             return self.update(inc, true, arg, to);
         }
@@ -2735,7 +3160,9 @@ impl Compiler<'_> {
         let mut up = 0;
         while let Some(p) = self.ast.scopes[self.scope as usize].parent {
             let s = &self.ast.scopes[self.scope as usize];
-            let here = s.find(name).is_some_and(|i| s.vars[i as usize].kind == VarKind::Function);
+            let here = s
+                .find(name)
+                .is_some_and(|i| s.vars[i as usize].kind == VarKind::Function);
             up += s.needs_env() as u16;
             self.scope = p;
             if here {
@@ -2745,13 +3172,26 @@ impl Compiler<'_> {
         // Past the parameter of a `catch` with the same name.
         loop {
             let s = &self.ast.scopes[self.scope as usize];
-            let var = matches!(s.kind, ScopeKind::Function | ScopeKind::Body | ScopeKind::Global | ScopeKind::Eval | ScopeKind::Module);
-            let Some(p) = s.parent.filter(|_| !var) else { break };
+            let var = matches!(
+                s.kind,
+                ScopeKind::Function
+                    | ScopeKind::Body
+                    | ScopeKind::Global
+                    | ScopeKind::Eval
+                    | ScopeKind::Module
+            );
+            let Some(p) = s.parent.filter(|_| !var) else {
+                break;
+            };
             up += s.needs_env() as u16;
             self.scope = p;
         }
         match self.find(name).place {
-            Place::Env(u, at) => self.emit(Op::SetEnv { v: r, up: up + u, at }),
+            Place::Env(u, at) => self.emit(Op::SetEnv {
+                v: r,
+                up: up + u,
+                at,
+            }),
             Place::Reg(v) => self.mov(v, r),
             Place::Global => self.set_name(name, r),
             _ => {
@@ -2809,9 +3249,17 @@ impl Compiler<'_> {
                     self.at(t);
                     if let DeclKind::Using | DeclKind::AwaitUsing = kind {
                         let list = self.get_name(atom::p_stack, None);
-                        self.emit(Op::Using { list, v, is_async: kind == DeclKind::AwaitUsing });
+                        self.emit(Op::Using {
+                            list,
+                            v,
+                            is_async: kind == DeclKind::AwaitUsing,
+                        });
                     }
-                    if kind == DeclKind::Var { self.set_name(s, v) } else { self.init_name(s, v) }
+                    if kind == DeclKind::Var {
+                        self.set_name(s, v)
+                    } else {
+                        self.init_name(s, v)
+                    }
                 }
             } else {
                 let v = self.expr(i, None)?;
@@ -2846,7 +3294,12 @@ impl Compiler<'_> {
             self.cond(t, false, end)?;
         }
         self.bind(top);
-        self.ctl.push(Ctl::Target { labels, brk: end, cont: Some(cont), plain: true });
+        self.ctl.push(Ctl::Target {
+            labels,
+            brk: end,
+            cont: Some(cont),
+            plain: true,
+        });
         self.stmt(body)?;
         self.ctl.pop();
         self.bind(cont);
@@ -2892,7 +3345,11 @@ impl Compiler<'_> {
                 Node::Var(k, list) => {
                     if let DeclKind::Using | DeclKind::AwaitUsing = k {
                         let list = c.get_name(atom::p_stack, None);
-                        c.emit(Op::Using { list, v, is_async: *k == DeclKind::AwaitUsing });
+                        c.emit(Op::Using {
+                            list,
+                            v,
+                            is_async: *k == DeclKind::AwaitUsing,
+                        });
                     }
                     if *k == DeclKind::Var {
                         c.assign_to(list[0].0, v)?
@@ -2937,14 +3394,27 @@ impl Compiler<'_> {
         let v = self.temp();
         let (cont, end) = (self.here(), self.label());
         self.near(end, Op::ForInNext { to: v, it, jump: 0 });
-        self.ctl.push(Ctl::Target { labels, brk: end, cont: Some(cont), plain: true });
+        self.ctl.push(Ctl::Target {
+            labels,
+            brk: end,
+            cont: Some(cont),
+            plain: true,
+        });
         self.for_turn(n, left, v, body)?;
         self.ctl.pop();
         self.go(cont);
         self.bind(end);
         Ok(())
     }
-    fn for_of(&mut self, n: N, labels: Vec<Str>, left: N, right: N, body: N, is_await: bool) -> P<()> {
+    fn for_of(
+        &mut self,
+        n: N,
+        labels: Vec<Str>,
+        left: N,
+        right: N,
+        body: N,
+        is_await: bool,
+    ) -> P<()> {
         let it = self.temp();
         self.temp();
         let env = self.temp();
@@ -2953,7 +3423,11 @@ impl Compiler<'_> {
         let m = self.top;
         let r = self.for_right(n, right)?;
         self.at(right);
-        self.emit(Op::GetIter { to: it, a: r, is_async: is_await });
+        self.emit(Op::GetIter {
+            to: it,
+            a: r,
+            is_async: is_await,
+        });
         self.top = m;
         let (cont, end) = (self.here(), self.label());
         if is_await {
@@ -2972,12 +3446,28 @@ impl Compiler<'_> {
             self.near(end, Op::Next { to: v, it, jump: 0 });
         }
         let start = self.ops.len() as u32;
-        self.ctl.push(Ctl::Target { labels, brk: end, cont: None, plain: true });
-        self.ctl.push(if is_await { Ctl::AsyncIter { it, gaps: vec![] } } else { Ctl::Iter { it, gaps: vec![] } });
+        self.ctl.push(Ctl::Target {
+            labels,
+            brk: end,
+            cont: None,
+            plain: true,
+        });
+        self.ctl.push(if is_await {
+            Ctl::AsyncIter { it, gaps: vec![] }
+        } else {
+            Ctl::Iter { it, gaps: vec![] }
+        });
         // `continue` stays inside the iterator, `break` leaves it.
-        let Some(Ctl::Target { labels, .. }) = self.ctl.get(self.ctl.len() - 2) else { return Ok(()) };
+        let Some(Ctl::Target { labels, .. }) = self.ctl.get(self.ctl.len() - 2) else {
+            return Ok(());
+        };
         let labels = labels.clone();
-        self.ctl.push(Ctl::Target { labels, brk: usize::MAX, cont: Some(cont), plain: true });
+        self.ctl.push(Ctl::Target {
+            labels,
+            brk: usize::MAX,
+            cont: Some(cont),
+            plain: true,
+        });
         self.for_turn(n, left, v, body)?;
         self.ctl.pop();
         let c = self.ctl.pop();
@@ -3010,7 +3500,9 @@ impl Compiler<'_> {
         self.ctl.push(Ctl::Try { gaps: vec![] });
         self.stmt(block)?;
         let to = self.ops.len() as u32;
-        let Some(Ctl::Try { gaps }) = self.ctl.pop() else { return Ok(()) };
+        let Some(Ctl::Try { gaps }) = self.ctl.pop() else {
+            return Ok(());
+        };
         let end = self.label();
         self.go(end);
         let e = self.temp();

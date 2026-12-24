@@ -115,7 +115,6 @@ impl MapData {
 }
 pub struct Finalizer {
     pub callback: Value,
-    pub realm: RealmId,
     /// Target, held value, token.
     pub entries: Vec<(Value, Value, Value)>,
     pub dead: Vec<Value>,

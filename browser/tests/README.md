@@ -1,6 +1,76 @@
 # Pruebas públicas
 
-`externas/` no está en el repositorio: cada colección se descarga aparte.
+No se guardan en el repositorio: se descargan en `browser/tests/externas/`, que git ignora. Si no están, las pruebas que las usan lo dicen y se saltan; las propias (`crates/*/tests/casos` y las de cada módulo) funcionan siempre.
+
+## HTML: html5lib-tests y web-platform-tests
+
+| Repositorio | Revisión | Qué se usa |
+|:--|:--|:--|
+| `html5lib/html5lib-tests` | `c5495c539ca8a79c3c5107f5f14010bcff9a35d5` | `tokenizer/`, `encoding/` |
+| `web-platform-tests/wpt` | `c8ec912ca5816233b6c5c548ce5090d91518f02c` | `html/syntax/parsing/resources/*.dat` |
+
+Las de construcción del árbol se mudaron de html5lib-tests a web-platform-tests en junio de 2026; son las mismas, puestas al día.
+
+```bash
+mkdir -p browser/tests/externas && cd browser/tests/externas
+git clone https://github.com/html5lib/html5lib-tests
+git -C html5lib-tests checkout c5495c539ca8a79c3c5107f5f14010bcff9a35d5
+git clone --filter=blob:none --no-checkout https://github.com/web-platform-tests/wpt
+git -C wpt sparse-checkout set html/syntax/parsing
+git -C wpt checkout c8ec912ca5816233b6c5c548ce5090d91518f02c
+curl -o html-spec.html https://html.spec.whatwg.org/   # Para medir la velocidad
+
+cd ../..
+cargo test -p lb-html -- --nocapture   # Escribe cada porcentaje y cada fallo
+cargo run --release -p lb-html --example velocidad -- tests/externas/html-spec.html
+```
+
+Resultado del 23 de diciembre de 2026:
+
+| Prueba | Pasan | Fuera, y por qué |
+|:--|:--|:--|
+| Tokenizador: lo que sale | 7042 de 7042 (100 %) | 4 con medio par de UTF-16, que un texto de Rust no puede tener; 4 de `xmlViolation`, que son para convertir a XML |
+| Tokenizador: errores, con línea y columna | 7026 de 7042 (99,77 %) | – |
+| Árbol | 1967 de 1967 (100 %) | 6 de `scripted_*`, que necesitan JavaScript; no se comparan los `#errors` del árbol, que no se anotan |
+| Codificación | 82 de 82 (100 %) | 1 de `scripted/`, que necesita JavaScript |
+
+Los 16 errores que no coinciden son de `test3.test`, de `<?a a` a `<?Z Z?`: piden que el final del texto esté en la columna 4, donde no está. En el resto del archivo, el final se cuenta donde acaba el texto, y así se hace aquí.
+
+Cada caso se analiza entero y byte a byte, con scripts y sin ellos si no dice otra cosa.
+
+## CSS: web-platform-tests
+
+Aquí no hay JavaScript que ejecute las pruebas, así que se leen sus tablas de casos (`test_valid_value("color", "red")` y parecidas) y se comprueba cada uno en Rust. La revisión es otra que la de HTML; por eso va en su propia carpeta. `LIMINAL_WPT` dice otra, y `LIMINAL_WPT_FAILS`, dónde escribir la lista de fallos.
+
+```bash
+cd browser/tests/externas
+git clone --filter=blob:none --no-checkout https://github.com/web-platform-tests/wpt wpt-css
+git -C wpt-css sparse-checkout set css/{css-align,css-animations,css-backgrounds,css-box,css-cascade,css-color,css-conditional,css-content,css-display,css-easing,css-flexbox,css-fonts,css-grid,css-images,css-lists,css-logical,css-masking,css-nesting,css-overflow,css-position,css-properties-values-api,css-pseudo,css-sizing,css-syntax,css-text,css-transforms,css-transitions,css-ui,css-values,css-variables,cssom,filter-effects,mediaqueries,selectors,support}
+git -C wpt-css checkout b9c850702a053dab89273929bccb65037bc7d3ba
+
+cd ../..
+cargo test --release -p lb-css --test wpt -- --nocapture   # Escribe el porcentaje de cada zona
+cargo run --release -p lb-css --example rapidez            # 10 000 elementos y 5000 reglas
+LIMINAL_SEEDS=4000 cargo test --release -p lb-css --test pages little   # Actualizar por partes da lo mismo que de cero
+```
+
+Resultado del 23 de diciembre de 2026: **11443 de 14677 (77,97 %)**. `css-align` 83,93 %, `css-animations` 52,54 %, `css-backgrounds` 82,74 %, `css-box` 91,09 %, `css-cascade` 97,12 %, `css-color` 95,24 %, `css-conditional` 95,86 %, `css-content` 79,31 %, `css-display` 70,11 %, `css-easing` 71,79 %, `css-flexbox` 85,11 %, `css-fonts` 69,74 %, `css-grid` 74,62 %, `css-images` 69,01 %, `css-lists` 87,35 %, `css-logical` 93,89 %, `css-masking` 69,53 %, `css-overflow` 61,65 %, `css-position` 87,50 %, `css-properties-values-api` 72,73 %, `css-pseudo` 87,80 %, `css-sizing` 69,97 %, `css-syntax` 100,00 %, `css-text` 66,84 %, `css-transforms` 67,48 %, `css-transitions` 93,85 %, `css-ui` 84,92 %, `css-values` 58,29 %, `css-variables` 58,33 %, `filter-effects` 83,96 %, `selectors` 82,90 %.
+
+Fuera quedan: 317 llamadas cuyos valores calcula JavaScript al momento; los casos escritos con código suelto (`test(() => …)`); los que se comparan por imagen; y los de `@keyframes` y `@counter-style` por capas, que se ven en lo pintado y tienen aquí su propia prueba. Lo que no se admite todavía cuenta como fallo: unos 1350 de los que faltan son de propuestas recientes (`random()`, `calc-size()`, `animation-range`, `grid-lanes`, `text-autospace`…).
+
+## Composición y dibujo: reftests de web-platform-tests
+
+Cada prueba son dos páginas que, dibujadas por este motor, tienen que quedar iguales punto por punto (con el margen que declare la propia prueba). Revisión `b9c850702a053dab89273929bccb65037bc7d3ba`, con las carpetas `css/…` que se quieran probar, `css/support`, `css/reference`, `fonts`, `images`, `support` y `svg`.
+
+```bash
+cd browser
+cargo run --release -p lb-layout --example reftests -- tests/externas/wpt --fallos carpeta css/css-flexbox css/CSS2/floats
+cargo test -p lb-layout --test reftests   # Las propias, en crates/layout/tests/pages: van siempre
+```
+
+Resultado del 23 de diciembre de 2026: **11056 de 15010 (73,7 %)**; CSS2, 5407 de 5929. `css-flexbox` 92,0 %, `CSS2` 91,2 %, `css-transforms` 86,9 %, `css-backgrounds` 84,5 %, `css-grid` 78,4 %, `css-position` 68,7 %, `css-tables` 68,1 %, `svg` 66,2 %, `css-ui` 65,8 %, `css-sizing` 63,3 %, `css-masking` 63,1 %, `css-images` 62,9 %, `css-text` 61,9 %, `css-text-decor` 61,4 %, `compositing` 59,6 %, `css-multicol` 58,6 %, `css-display` 58,5 %, `css-lists` 57,3 %, `css-pseudo` 53,5 %, `css-align` 47,0 %, `filter-effects` 45,2 %, `css-content` 43,1 %, `css-borders` 35,1 %, `css-overflow` 28,4 %, `css-inline` 16,9 %, `css-box` 5,1 %, `css-gaps` 4,7 %.
+
+Fuera, sin contar: 2999 con JavaScript, 1045 grid-lanes, 619 escritura vertical, 58 impresión, 32 flex-wrap: balance, 32 sin referencia o ilegible, 1 MathML. Lo que no se admite todavía cuenta como fallo, y en algunas carpetas es casi todo: `line-clamp` nuevo en `css-overflow`, `margin-trim` en `css-box`, `text-box-trim` e `initial-letter` en `css-inline`, líneas entre huecos en `css-gaps`.
 
 ## test262 (motor de JavaScript)
 

@@ -3,12 +3,19 @@ use super::*;
 
 impl Cx {
     pub(crate) fn init_error(&mut self) {
-        let base = self.constructor("Error", 1, |cx, a| error(cx, a, Intr::ErrorProto, 0), Intr::ErrorProto);
+        let base = self.constructor(
+            "Error",
+            1,
+            |cx, a| error(cx, a, Intr::ErrorProto, 0),
+            Intr::ErrorProto,
+        );
         self.methods(
             base,
             &[
                 ("captureStackTrace", 2, capture_stack),
-                ("isError", 1, |cx, a| Ok(matches!(cx.kind_of(a.get(0)), Kind::Error(_)).into())),
+                ("isError", 1, |cx, a| {
+                    Ok(matches!(cx.kind_of(a.get(0)), Kind::Error(_)).into())
+                }),
             ],
         );
         self.put(base, "stackTraceLimit", 10);
@@ -17,14 +24,33 @@ impl Cx {
         self.methods(p, &[("toString", 0, to_string)]);
         self.accessor(p, "stack", get_stack, Some(set_stack));
         for (name, i, len, f) in [
-            ("TypeError", Intr::TypeErrorProto, 1, (|cx, a| error(cx, a, Intr::TypeErrorProto, 0)) as NativeFn),
-            ("RangeError", Intr::RangeErrorProto, 1, |cx, a| error(cx, a, Intr::RangeErrorProto, 0)),
-            ("SyntaxError", Intr::SyntaxErrorProto, 1, |cx, a| error(cx, a, Intr::SyntaxErrorProto, 0)),
-            ("ReferenceError", Intr::ReferenceErrorProto, 1, |cx, a| error(cx, a, Intr::ReferenceErrorProto, 0)),
-            ("EvalError", Intr::EvalErrorProto, 1, |cx, a| error(cx, a, Intr::EvalErrorProto, 0)),
-            ("URIError", Intr::UriErrorProto, 1, |cx, a| error(cx, a, Intr::UriErrorProto, 0)),
-            ("AggregateError", Intr::AggregateErrorProto, 2, |cx, a| error(cx, a, Intr::AggregateErrorProto, 1)),
-            ("SuppressedError", Intr::SuppressedErrorProto, 3, |cx, a| error(cx, a, Intr::SuppressedErrorProto, 2)),
+            (
+                "TypeError",
+                Intr::TypeErrorProto,
+                1,
+                (|cx, a| error(cx, a, Intr::TypeErrorProto, 0)) as NativeFn,
+            ),
+            ("RangeError", Intr::RangeErrorProto, 1, |cx, a| {
+                error(cx, a, Intr::RangeErrorProto, 0)
+            }),
+            ("SyntaxError", Intr::SyntaxErrorProto, 1, |cx, a| {
+                error(cx, a, Intr::SyntaxErrorProto, 0)
+            }),
+            ("ReferenceError", Intr::ReferenceErrorProto, 1, |cx, a| {
+                error(cx, a, Intr::ReferenceErrorProto, 0)
+            }),
+            ("EvalError", Intr::EvalErrorProto, 1, |cx, a| {
+                error(cx, a, Intr::EvalErrorProto, 0)
+            }),
+            ("URIError", Intr::UriErrorProto, 1, |cx, a| {
+                error(cx, a, Intr::UriErrorProto, 0)
+            }),
+            ("AggregateError", Intr::AggregateErrorProto, 2, |cx, a| {
+                error(cx, a, Intr::AggregateErrorProto, 1)
+            }),
+            ("SuppressedError", Intr::SuppressedErrorProto, 3, |cx, a| {
+                error(cx, a, Intr::SuppressedErrorProto, 2)
+            }),
         ] {
             let q = self.new_object_with_proto(Some(p));
             self.set_intr(i, q);
@@ -48,7 +74,11 @@ impl Cx {
         };
         for f in info.stack.iter().take(10) {
             let at = format!("{}:{}:{}", f.file, f.line, f.column);
-            s += &if f.function.is_empty() { format!("\n    at {at}") } else { format!("\n    at {} ({at})", f.function) };
+            s += &if f.function.is_empty() {
+                format!("\n    at {at}")
+            } else {
+                format!("\n    at {} ({at})", f.function)
+            };
         }
         s
     }
@@ -80,12 +110,22 @@ fn error(cx: &mut Cx, a: &Args, proto: Intr, at: usize) -> JsResult {
     Ok(o.into())
 }
 fn to_string(cx: &mut Cx, a: &Args) -> JsResult {
-    let Some(o) = a.this.as_object() else { return Err(cx.wrong_this(a, "Error")) };
+    let Some(o) = a.this.as_object() else {
+        return Err(cx.wrong_this(a, "Error"));
+    };
     let name = cx.get(o, PropKey::Str(atom::name))?;
-    let name = if name.is_undefined() { cx.string("Error") } else { cx.to_string(name)? };
+    let name = if name.is_undefined() {
+        cx.string("Error")
+    } else {
+        cx.to_string(name)?
+    };
     cx.root(name);
     let msg = cx.get(o, PropKey::Str(atom::message))?;
-    let msg = if msg.is_undefined() { atom::empty } else { cx.to_string(msg)? };
+    let msg = if msg.is_undefined() {
+        atom::empty
+    } else {
+        cx.to_string(msg)?
+    };
     if cx.heap.strs[name].len == 0 {
         return Ok(msg.into());
     }
@@ -97,7 +137,9 @@ fn to_string(cx: &mut Cx, a: &Args) -> JsResult {
     Ok(cx.concat(s, msg)?.into())
 }
 fn get_stack(cx: &mut Cx, a: &Args) -> JsResult {
-    let Some(o) = a.this.as_object() else { return Err(cx.wrong_this(a, "Error")) };
+    let Some(o) = a.this.as_object() else {
+        return Err(cx.wrong_this(a, "Error"));
+    };
     if !matches!(cx.kind(o), Kind::Error(_)) {
         return Ok(Value::UNDEFINED);
     }
@@ -105,7 +147,9 @@ fn get_stack(cx: &mut Cx, a: &Args) -> JsResult {
     Ok(cx.str_value(&s))
 }
 fn set_stack(cx: &mut Cx, a: &Args) -> JsResult {
-    let Some(o) = a.this.as_object() else { return Err(cx.wrong_this(a, "Error")) };
+    let Some(o) = a.this.as_object() else {
+        return Err(cx.wrong_this(a, "Error"));
+    };
     if !a.get(0).is_string() {
         return Err(cx.type_error("The stack must be a string"));
     }
@@ -120,11 +164,21 @@ fn set_stack(cx: &mut Cx, a: &Args) -> JsResult {
     Ok(Value::UNDEFINED)
 }
 fn capture_stack(cx: &mut Cx, a: &Args) -> JsResult {
-    let Some(o) = a.get(0).as_object() else { return Err(cx.type_error("Invalid object passed to captureStackTrace")) };
+    let Some(o) = a.get(0).as_object() else {
+        return Err(cx.type_error("Invalid object passed to captureStackTrace"));
+    };
     let e = cx.new_error(Intr::ErrorProto, "");
     let s = cx.stack_text(e);
-    let first = if matches!(cx.kind(o), Kind::Error(_)) { cx.stack_text(o) } else { "Error".into() };
-    let head = first.split("\n    at ").next().unwrap_or_default().to_string();
+    let first = if matches!(cx.kind(o), Kind::Error(_)) {
+        cx.stack_text(o)
+    } else {
+        "Error".into()
+    };
+    let head = first
+        .split("\n    at ")
+        .next()
+        .unwrap_or_default()
+        .to_string();
     let rest = s.find("\n    at ").map_or("", |i| &s[i..]);
     let v = cx.str_value(&(head + rest));
     cx.define_or_throw(o, PropKey::Str(atom::stack), PropDesc::attrs(v, WC))?;

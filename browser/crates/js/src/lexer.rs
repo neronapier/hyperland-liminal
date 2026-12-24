@@ -15,7 +15,11 @@ pub struct SynErr {
 }
 pub type P<T> = Result<T, Box<SynErr>>;
 pub fn err<T>(pos: u32, msg: impl Into<String>) -> P<T> {
-    Err(Box::new(SynErr { msg: msg.into(), pos, range: false }))
+    Err(Box::new(SynErr {
+        msg: msg.into(),
+        pos,
+        range: false,
+    }))
 }
 
 macro_rules! words {
@@ -140,8 +144,13 @@ impl Lexer {
                         self.at += n;
                     }
                 }
-                b'<' if !self.module && self.src.text[self.at..].starts_with(b"<!--") => self.skip_line(),
-                b'-' if !self.module && self.newline && self.src.text[self.at..].starts_with(b"-->") => {
+                b'<' if !self.module && self.src.text[self.at..].starts_with(b"<!--") => {
+                    self.skip_line()
+                }
+                b'-' if !self.module
+                    && self.newline
+                    && self.src.text[self.at..].starts_with(b"-->") =>
+                {
                     self.skip_line()
                 }
                 c if c >= 128 => {
@@ -233,7 +242,9 @@ impl Lexer {
         let mut v = 0u32;
         let mut n = 0;
         while n < max {
-            let Some(d) = (self.peek(0) as char).to_digit(16) else { break };
+            let Some(d) = (self.peek(0) as char).to_digit(16) else {
+                break;
+            };
             v = v.checked_mul(16)?.checked_add(d)?;
             self.at += 1;
             n += 1;
@@ -268,10 +279,20 @@ impl Lexer {
                     Some(c) if ok => c,
                     _ => return err(from as u32, "Invalid Unicode escape sequence"),
                 };
-                if !(if t.is_empty() { is_id_start(c) } else { is_id_continue(c) }) {
+                if !(if t.is_empty() {
+                    is_id_start(c)
+                } else {
+                    is_id_continue(c)
+                }) {
                     return err(from as u32, "Invalid Unicode escape sequence");
                 }
-            } else if n == 0 || !(if t.is_empty() { is_id_start(c) } else { is_id_continue(c) }) {
+            } else if n == 0
+                || !(if t.is_empty() {
+                    is_id_start(c)
+                } else {
+                    is_id_continue(c)
+                })
+            {
                 self.at = from;
                 break;
             }
@@ -340,7 +361,9 @@ impl Lexer {
             }
             if self.peek(0) == b'n' {
                 self.at += 1;
-                let big = crate::bigint::BigInt::parse(&d, radix).unwrap_or_default().to_radix(10);
+                let big = crate::bigint::BigInt::parse(&d, radix)
+                    .unwrap_or_default()
+                    .to_radix(10);
                 tok = Tok::BigInt(cx.intern(&big));
             } else {
                 tok = Tok::Num(parse_radix(&d, radix).unwrap_or(f64::NAN));
@@ -351,7 +374,10 @@ impl Lexer {
                 self.at += 1;
             }
             if self.peek(0) == b'_' {
-                return err(self.at as u32, "Numeric separator can not be used after leading 0");
+                return err(
+                    self.at as u32,
+                    "Numeric separator can not be used after leading 0",
+                );
             }
             if d.iter().all(|c| *c < b'8') {
                 self.legacy = Some("Octal literals are not allowed in strict mode.");
@@ -411,7 +437,10 @@ impl Lexer {
             self.at += 1;
             return Ok(Tok::Str(cx.heap.intern_text(t)));
         }
-        let mut out: Vec<u16> = self.src.text[from..self.at].iter().map(|&c| c as u16).collect();
+        let mut out: Vec<u16> = self.src.text[from..self.at]
+            .iter()
+            .map(|&c| c as u16)
+            .collect();
         loop {
             if self.at >= self.src.text.len() {
                 return err(self.start, "Invalid or unexpected token");
@@ -641,7 +670,10 @@ impl Lexer {
 }
 
 fn decimal(d: &[u8]) -> f64 {
-    std::str::from_utf8(d).ok().and_then(parse_decimal).unwrap_or(f64::NAN)
+    std::str::from_utf8(d)
+        .ok()
+        .and_then(parse_decimal)
+        .unwrap_or(f64::NAN)
 }
 /// The interned string of some WTF-8.
 pub fn intern(cx: &mut Cx, s: &[u8]) -> Str {

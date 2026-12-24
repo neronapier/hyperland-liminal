@@ -892,7 +892,11 @@ impl Cx {
                 let mut cur = Some(o);
                 while let Some(x) = cur {
                     if let Some((l, _)) = self.find(x, PropKey::Str(atom::constructor)) {
-                        if let Some(f) = self.load(x, l).as_object().filter(|&f| self.is_callable(f.into())) {
+                        if let Some(f) = self
+                            .load(x, l)
+                            .as_object()
+                            .filter(|&f| self.is_callable(f.into()))
+                        {
                             name = self.function_name(f);
                         }
                         break;
@@ -923,7 +927,15 @@ impl Cx {
             && *v == error
         {
             // First where the text is wrong, and then who asked for it to be compiled.
-            stack.insert(0, StackFrame { function: String::new(), file: file.clone(), line: *line, column: *column });
+            stack.insert(
+                0,
+                StackFrame {
+                    function: String::new(),
+                    file: file.clone(),
+                    line: *line,
+                    column: *column,
+                },
+            );
         }
         ExceptionInfo {
             name,

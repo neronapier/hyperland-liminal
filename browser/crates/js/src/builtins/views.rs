@@ -8,7 +8,12 @@ impl Cx {
     pub(crate) fn init_typed(&mut self) {
         let p = self.intr(Intr::TypedProto);
         let name = self.heap.intern("TypedArray").into();
-        let c = self.native(name, 0, |cx, _| Err(cx.type_error("Abstract class TypedArray not directly constructable")), CONSTRUCTOR);
+        let c = self.native(
+            name,
+            0,
+            |cx, _| Err(cx.type_error("Abstract class TypedArray not directly constructable")),
+            CONSTRUCTOR,
+        );
         self.put_raw(c, PropKey::Str(atom::prototype), p.into(), 0);
         self.put_raw(p, PropKey::Str(atom::constructor), c.into(), WC);
         self.set_intr(Intr::Typed, c);
@@ -21,7 +26,12 @@ impl Cx {
                     let (o, n) = valid(cx, a.this, false)?;
                     let i = cx.to_integer(a.get(0))?;
                     let i = if i < 0.0 { i + n as f64 } else { i };
-                    Ok(if i < 0.0 || i >= n as f64 { None } else { cx.typed_get(o, i as usize) }.unwrap_or_default())
+                    Ok(if i < 0.0 || i >= n as f64 {
+                        None
+                    } else {
+                        cx.typed_get(o, i as usize)
+                    }
+                    .unwrap_or_default())
                 }),
                 ("copyWithin", 2, copy_within),
                 ("entries", 0, |cx, a| iterator(cx, a, IterItem::Entries)),
@@ -30,19 +40,35 @@ impl Cx {
                 ("some", 1, |cx, a| over(cx, a, array::some)),
                 ("fill", 1, fill),
                 ("filter", 1, filter),
-                ("find", 1, |cx, a| over(cx, a, |cx, a| array::find(cx, a, false, false))),
-                ("findIndex", 1, |cx, a| over(cx, a, |cx, a| array::find(cx, a, false, true))),
-                ("findLast", 1, |cx, a| over(cx, a, |cx, a| array::find(cx, a, true, false))),
-                ("findLastIndex", 1, |cx, a| over(cx, a, |cx, a| array::find(cx, a, true, true))),
+                ("find", 1, |cx, a| {
+                    over(cx, a, |cx, a| array::find(cx, a, false, false))
+                }),
+                ("findIndex", 1, |cx, a| {
+                    over(cx, a, |cx, a| array::find(cx, a, false, true))
+                }),
+                ("findLast", 1, |cx, a| {
+                    over(cx, a, |cx, a| array::find(cx, a, true, false))
+                }),
+                ("findLastIndex", 1, |cx, a| {
+                    over(cx, a, |cx, a| array::find(cx, a, true, true))
+                }),
                 ("forEach", 1, |cx, a| over(cx, a, array::for_each)),
                 ("includes", 1, |cx, a| over(cx, a, array::includes)),
                 ("indexOf", 1, |cx, a| over(cx, a, array::index_of)),
                 ("lastIndexOf", 1, |cx, a| over(cx, a, array::last_index_of)),
-                ("reduce", 1, |cx, a| over(cx, a, |cx, a| array::reduce(cx, a, false))),
-                ("reduceRight", 1, |cx, a| over(cx, a, |cx, a| array::reduce(cx, a, true))),
+                ("reduce", 1, |cx, a| {
+                    over(cx, a, |cx, a| array::reduce(cx, a, false))
+                }),
+                ("reduceRight", 1, |cx, a| {
+                    over(cx, a, |cx, a| array::reduce(cx, a, true))
+                }),
                 ("join", 1, |cx, a| {
                     let (o, n) = valid(cx, a.this, false)?;
-                    let sep = if a.get(0).is_undefined() { ",".into() } else { cx.to_text(a.get(0))? };
+                    let sep = if a.get(0).is_undefined() {
+                        ",".into()
+                    } else {
+                        cx.to_text(a.get(0))?
+                    };
                     array::join(cx, o, n as u64, sep, None)
                 }),
                 ("toLocaleString", 0, |cx, a| {
@@ -229,7 +255,8 @@ impl Cx {
                     let table: &[u8; 64] = if url { URL } else { STANDARD };
                     let mut out = Vec::with_capacity(b.len().div_ceil(3) * 4);
                     for c in b.chunks(3) {
-                        let n = c.iter().fold(0u32, |n, &b| n << 8 | b as u32) << (8 * (3 - c.len()));
+                        let n =
+                            c.iter().fold(0u32, |n, &b| n << 8 | b as u32) << (8 * (3 - c.len()));
                         for i in 0..4 {
                             if i <= c.len() {
                                 out.push(table[(n >> (18 - 6 * i) & 63) as usize]);
@@ -246,7 +273,10 @@ impl Cx {
                     let b = cx.bytes(o).unwrap_or_default().to_vec();
                     cx.reserve(b.len() * 2)?;
                     let hex = b"0123456789abcdef";
-                    let out: Vec<u8> = b.iter().flat_map(|&b| [hex[b as usize >> 4], hex[b as usize & 15]]).collect();
+                    let out: Vec<u8> = b
+                        .iter()
+                        .flat_map(|&b| [hex[b as usize >> 4], hex[b as usize & 15]])
+                        .collect();
                     Ok(cx.text_value(crate::text::Text::L(out.into())))
                 }),
             ],
@@ -268,7 +298,10 @@ fn this(cx: &mut Cx, a: &Args) -> JsResult<(Object, View)> {
 }
 /// ValidateTypedArray, with the length.
 fn valid(cx: &mut Cx, v: Value, write: bool) -> JsResult<(Object, usize)> {
-    let Some(o) = v.as_object().filter(|&o| matches!(cx.kind(o), Kind::Typed(_))) else {
+    let Some(o) = v
+        .as_object()
+        .filter(|&o| matches!(cx.kind(o), Kind::Typed(_)))
+    else {
         let d = cx.describe(v);
         return Err(cx.type_error(format!("{d} is not a typed array")));
     };
@@ -283,13 +316,21 @@ fn valid(cx: &mut Cx, v: Value, write: bool) -> JsResult<(Object, usize)> {
 /// Uses the method of arrays, with the length of this one.
 fn over(cx: &mut Cx, a: &Args, f: NativeFn) -> JsResult {
     valid(cx, a.this, false)?;
-    let a = Args { typed: true, ..a.clone() };
+    let a = Args {
+        typed: true,
+        ..a.clone()
+    };
     f(cx, &a)
 }
 fn view(cx: &Cx, o: Object) -> View {
     match cx.kind(o) {
         Kind::Typed(v) => **v,
-        _ => View { ty: ElemType::U8, buffer: o, offset: 0, len: Some(0) },
+        _ => View {
+            ty: ElemType::U8,
+            buffer: o,
+            offset: 0,
+            len: Some(0),
+        },
     }
 }
 fn raw(cx: &Cx, v: &View, i: usize) -> u64 {
@@ -335,7 +376,12 @@ fn construct(cx: &mut Cx, a: &Args, ty: ElemType) -> JsResult {
     let new = |cx: &mut Cx, o: Object, n: u64| -> JsResult<View> {
         let b = bytes_for(cx, ty, n)?;
         let buffer = cx.new_array_buffer(b);
-        let v = View { ty, buffer, offset: 0, len: Some(n as usize) };
+        let v = View {
+            ty,
+            buffer,
+            offset: 0,
+            len: Some(n as usize),
+        };
         finish(cx, o, v);
         Ok(v)
     };
@@ -360,9 +406,16 @@ fn construct(cx: &mut Cx, a: &Args, ty: ElemType) -> JsResult {
             let size = ty.size() as u64;
             let offset = cx.to_index(a.get(1))?;
             if offset % size != 0 {
-                return Err(cx.range_error(format!("start offset of {} should be a multiple of {size}", ty.name())));
+                return Err(cx.range_error(format!(
+                    "start offset of {} should be a multiple of {size}",
+                    ty.name()
+                )));
             }
-            let len = if a.get(2).is_undefined() { None } else { Some(cx.to_index(a.get(2))?) };
+            let len = if a.get(2).is_undefined() {
+                None
+            } else {
+                Some(cx.to_index(a.get(2))?)
+            };
             let b = buf(cx, src);
             let (total, detached, resizable) = (b.bytes.len() as u64, b.detached, b.max.is_some());
             if detached {
@@ -371,17 +424,24 @@ fn construct(cx: &mut Cx, a: &Args, ty: ElemType) -> JsResult {
             let len = match len {
                 None if resizable => {
                     if offset > total {
-                        return Err(cx.range_error("Start offset is outside the bounds of the buffer"));
+                        return Err(
+                            cx.range_error("Start offset is outside the bounds of the buffer")
+                        );
                     }
                     None
                 }
                 None => {
                     if total % size != 0 {
-                        let e = format!("byte length of {} should be a multiple of {size}", ty.name());
+                        let e = format!(
+                            "byte length of {} should be a multiple of {size}",
+                            ty.name()
+                        );
                         return Err(cx.range_error(e));
                     }
                     if offset > total {
-                        return Err(cx.range_error("Start offset is outside the bounds of the buffer"));
+                        return Err(
+                            cx.range_error("Start offset is outside the bounds of the buffer")
+                        );
                     }
                     Some((total - offset) / size)
                 }
@@ -392,7 +452,16 @@ fn construct(cx: &mut Cx, a: &Args, ty: ElemType) -> JsResult {
                     Some(n)
                 }
             };
-            finish(cx, o, View { ty, buffer: src, offset: offset as usize, len: len.map(|n| n as usize) });
+            finish(
+                cx,
+                o,
+                View {
+                    ty,
+                    buffer: src,
+                    offset: offset as usize,
+                    len: len.map(|n| n as usize),
+                },
+            );
         }
         _ => {
             let (list, n) = match cx.get_method(first, PropKey::Sym(sym::iterator))? {
@@ -427,10 +496,14 @@ fn list_of(cx: &mut Cx, v: Value, method: Value) -> JsResult<Object> {
 }
 /// Copies `n` elements, from the first one, to the position `at`.
 fn copy(cx: &mut Cx, from: &View, to: &View, at: usize, n: usize) -> JsResult<()> {
-    let same = from.ty == to.ty || from.ty.size() == 1 && to.ty.size() == 1 && to.ty != ElemType::U8C;
+    let same =
+        from.ty == to.ty || from.ty.size() == 1 && to.ty.size() == 1 && to.ty != ElemType::U8C;
     if same {
         let size = from.ty.size();
-        let bytes = buf(cx, from.buffer).bytes.get(from.offset..from.offset + n * size).map(<[u8]>::to_vec);
+        let bytes = buf(cx, from.buffer)
+            .bytes
+            .get(from.offset..from.offset + n * size)
+            .map(<[u8]>::to_vec);
         let start = to.offset + at * size;
         if let (Some(b), Kind::Buffer(t)) = (bytes, &mut cx.om(to.buffer).kind)
             && let Some(to) = t.bytes.get_mut(start..start + b.len())
@@ -540,7 +613,8 @@ fn copy_within(cx: &mut Cx, a: &Args) -> JsResult {
         let count = count.min(now.saturating_sub(from.max(to)));
         if let Kind::Buffer(b) = &mut cx.om(v.buffer).kind {
             let from = v.offset + from * size;
-            b.bytes.copy_within(from..from + count * size, v.offset + to * size);
+            b.bytes
+                .copy_within(from..from + count * size, v.offset + to * size);
         }
     }
     Ok(o.into())
@@ -561,7 +635,8 @@ fn fill(cx: &mut Cx, a: &Args) -> JsResult {
         if size == 1 {
             part.fill(raw as u8);
         } else {
-            part.chunks_exact_mut(size).for_each(|c| c.copy_from_slice(&raw.to_le_bytes()[..size]));
+            part.chunks_exact_mut(size)
+                .for_each(|c| c.copy_from_slice(&raw.to_le_bytes()[..size]));
         }
     }
     Ok(o.into())
@@ -570,7 +645,10 @@ fn filter(cx: &mut Cx, a: &Args) -> JsResult {
     let (o, n) = valid(cx, a.this, false)?;
     cx.need_function(a.get(0))?;
     let keep = cx.new_array(vec![]);
-    let b = Args { typed: true, ..a.clone() };
+    let b = Args {
+        typed: true,
+        ..a.clone()
+    };
     array::each(cx, &b, o, n as u64, &mut |cx, _, v, r| {
         if cx.truthy(r) {
             cx.push_raw(keep, v);
@@ -589,7 +667,10 @@ fn map(cx: &mut Cx, a: &Args) -> JsResult {
     let (o, n) = valid(cx, a.this, false)?;
     cx.need_function(a.get(0))?;
     let r = like(cx, o, &[Value::from(n)], true)?;
-    let b = Args { typed: true, ..a.clone() };
+    let b = Args {
+        typed: true,
+        ..a.clone()
+    };
     array::each(cx, &b, o, n as u64, &mut |cx, i, _, v| {
         put(cx, r, i, v)?;
         Ok(true)
@@ -664,7 +745,8 @@ fn slice(cx: &mut Cx, a: &Args) -> JsResult {
             }
         }
     } else if from < to {
-        let part = buf(cx, src.buffer).bytes[src.offset + from * size..src.offset + to * size].to_vec();
+        let part =
+            buf(cx, src.buffer).bytes[src.offset + from * size..src.offset + to * size].to_vec();
         let n = part.len().min(limit);
         if let Kind::Buffer(b) = &mut cx.om(dst.buffer).kind {
             b.bytes[dst.offset..dst.offset + n].copy_from_slice(&part[..n]);
@@ -681,19 +763,34 @@ fn subarray(cx: &mut Cx, a: &Args) -> JsResult {
         like(cx, o, &[v.buffer.into(), start], false)?
     } else {
         let to = cx.to_relative(a.get(1), n, n)?;
-        like(cx, o, &[v.buffer.into(), start, Value::number(to.saturating_sub(from) as f64)], false)?
+        like(
+            cx,
+            o,
+            &[
+                v.buffer.into(),
+                start,
+                Value::number(to.saturating_sub(from) as f64),
+            ],
+            false,
+        )?
     };
     Ok(r.into())
 }
 fn compare_fn(cx: &mut Cx, f: Value) -> JsResult<()> {
-    if f.is_undefined() { Ok(()) } else { cx.need_function(f) }
+    if f.is_undefined() {
+        Ok(())
+    } else {
+        cx.need_function(f)
+    }
 }
 /// The bytes of the elements in order.
 fn sorted(cx: &mut Cx, o: Object, n: usize, f: Value) -> JsResult<Vec<u64>> {
     let v = view(cx, o);
     cx.reserve(n * 16)?;
     if !f.is_undefined() {
-        let mut all: Vec<Value> = (0..n).map(|i| cx.typed_get(o, i).unwrap_or_default()).collect();
+        let mut all: Vec<Value> = (0..n)
+            .map(|i| cx.typed_get(o, i).unwrap_or_default())
+            .collect();
         let keep = all.clone();
         cx.new_array(keep);
         cx.sort_by_function(&mut all, f)?;
@@ -744,7 +841,11 @@ fn need_string(cx: &mut Cx, v: Value) -> JsResult<crate::text::Text> {
     }
 }
 fn options(cx: &mut Cx, v: Value) -> JsResult {
-    if v.is_undefined() || v.is_object() { Ok(v) } else { Err(cx.type_error("The options must be an object")) }
+    if v.is_undefined() || v.is_object() {
+        Ok(v)
+    } else {
+        Err(cx.type_error("The options must be an object"))
+    }
 }
 fn choice(cx: &mut Cx, opts: Value, name: &str, from: &[&str]) -> JsResult<usize> {
     if opts.is_undefined() {
@@ -755,7 +856,11 @@ fn choice(cx: &mut Cx, opts: Value, name: &str, from: &[&str]) -> JsResult<usize
     if v.is_undefined() {
         return Ok(0);
     }
-    let t = if v.is_string() { cx.to_rust_string(v)? } else { String::new() };
+    let t = if v.is_string() {
+        cx.to_rust_string(v)?
+    } else {
+        String::new()
+    };
     match from.iter().position(|x| *x == t) {
         Some(i) => Ok(i),
         None => Err(cx.type_error(format!("Invalid value for the option {name}"))),
@@ -767,7 +872,12 @@ fn alphabet(cx: &mut Cx, opts: Value) -> JsResult<bool> {
 fn decode_options(cx: &mut Cx, v: Value) -> JsResult<(bool, Last)> {
     let opts = options(cx, v)?;
     let url = alphabet(cx, opts)?;
-    let last = choice(cx, opts, "lastChunkHandling", &["loose", "strict", "stop-before-partial"])?;
+    let last = choice(
+        cx,
+        opts,
+        "lastChunkHandling",
+        &["loose", "strict", "stop-before-partial"],
+    )?;
     Ok((url, [Last::Loose, Last::Strict, Last::Stop][last]))
 }
 fn this_u8(cx: &mut Cx, a: &Args, write: bool) -> JsResult<Object> {
@@ -835,7 +945,12 @@ fn from_base64(cx: &mut Cx, t: &crate::text::Text, url: bool, last: Last, max: u
                 }
             }
             if i < t.len() {
-                return bad(cx, read, out, "Unexpected characters after the padding of base64");
+                return bad(
+                    cx,
+                    read,
+                    out,
+                    "Unexpected characters after the padding of base64",
+                );
             }
             let extra = if len == 2 { chunk & 15 } else { chunk & 3 };
             if last == Last::Strict && extra != 0 {
@@ -872,14 +987,22 @@ fn partial(out: &mut Vec<u8>, chunk: u32, len: i32) {
 }
 fn from_hex(cx: &mut Cx, t: &crate::text::Text, max: usize) -> Decoded {
     let mut out = vec![];
-    if t.len() % 2 != 0 {
-        return (0, out, Some(cx.syntax_error("The length of the text in hexadecimal must be even")));
+    if !t.len().is_multiple_of(2) {
+        return (
+            0,
+            out,
+            Some(cx.syntax_error("The length of the text in hexadecimal must be even")),
+        );
     }
     let digit = |i: usize| char::from_u32(t.at(i) as u32).and_then(|c| c.to_digit(16));
     let mut i = 0;
     while i < t.len() && out.len() < max {
         let (Some(a), Some(b)) = (digit(i), digit(i + 1)) else {
-            return (i, out, Some(cx.syntax_error("Invalid character in hexadecimal")));
+            return (
+                i,
+                out,
+                Some(cx.syntax_error("Invalid character in hexadecimal")),
+            );
         };
         out.push((a * 16 + b) as u8);
         i += 2;

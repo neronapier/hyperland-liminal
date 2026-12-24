@@ -10,3 +10,5 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+png = "0.18"
+skrifa = "0.50"

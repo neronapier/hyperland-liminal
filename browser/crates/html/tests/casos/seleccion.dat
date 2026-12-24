@@ -1,0 +1,18 @@
+#data
+<select><button><selectedcontent></button><option disabled>a<option>b<option>c</select>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <select>
+|       <button>
+|         <selectedcontent>
+|           "b"
+|       <option>
+|         disabled=""
+|         "a"
+|       <option>
+|         "b"
+|       <option>
+|         "c"

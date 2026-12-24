@@ -11,3 +11,6 @@ workspace = true
 
 [dependencies]
 lb-dom.workspace = true
+
+[dev-dependencies]
+lb-html.workspace = true

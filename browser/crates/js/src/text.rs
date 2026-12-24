@@ -129,9 +129,15 @@ pub(crate) struct Builder {
 impl Builder {
     pub fn with_capacity(n: usize, wide: bool) -> Builder {
         if wide {
-            Builder { bytes: vec![], units: Some(Vec::with_capacity(n)) }
+            Builder {
+                bytes: vec![],
+                units: Some(Vec::with_capacity(n)),
+            }
         } else {
-            Builder { bytes: Vec::with_capacity(n), units: None }
+            Builder {
+                bytes: Vec::with_capacity(n),
+                units: None,
+            }
         }
     }
     pub fn ascii(&mut self, s: &[u8]) {

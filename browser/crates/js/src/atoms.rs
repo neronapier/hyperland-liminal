@@ -4,7 +4,7 @@ use std::num::NonZeroU32;
 
 macro_rules! table {
     ($ty:ident, $list:ident; $($name:ident = $text:expr),* $(,)?) => {
-        #[allow(non_camel_case_types, clippy::upper_case_acronyms)]
+        #[allow(dead_code, non_camel_case_types, clippy::upper_case_acronyms)]
         #[repr(u32)]
         enum Ids { $($name),* }
         $(#[allow(non_upper_case_globals)]
@@ -30,20 +30,20 @@ pub mod atom {
         sticky = "sticky", has_indices = "hasIndices", source = "source", async_ = "async", await_ = "await",
         yield_ = "yield", let_ = "let", static_ = "static", of = "of", as_ = "as", from = "from", target = "target",
         meta = "meta", accessor = "accessor", using = "using", defer = "defer", proto = "__proto__",
-        use_strict = "use strict", anonymous = "anonymous", nan = "NaN", infinity = "Infinity",
-        neg_infinity = "-Infinity", global_this = "globalThis", has = "has", add = "add", delete = "delete",
+        anonymous = "anonymous", nan = "NaN", infinity = "Infinity",
+        global_this = "globalThis", has = "has", add = "add",
         keys = "keys", size = "size", apply = "apply", construct = "construct", define_property = "defineProperty",
         delete_property = "deleteProperty", get_own_property_descriptor = "getOwnPropertyDescriptor",
         get_prototype_of = "getPrototypeOf", is_extensible = "isExtensible", own_keys = "ownKeys",
         prevent_extensions = "preventExtensions", set_prototype_of = "setPrototypeOf", join = "join", with = "with",
         proxy = "proxy", revoke = "revoke", promise = "promise", reject = "reject", status = "status",
-        reason = "reason", fulfilled = "fulfilled", rejected = "rejected", concat = "concat", raw_json = "rawJSON",
+        reason = "reason", fulfilled = "fulfilled", rejected = "rejected", raw_json = "rawJSON",
         private_constructor = "#constructor", implements = "implements", interface = "interface",
         package = "package", private = "private", protected = "protected", public = "public", mode = "mode",
-        max_byte_length = "maxByteLength", type_ = "type", dispose = "dispose",
+        max_byte_length = "maxByteLength",
         // Bindings that the compiler makes and no script can name.
         p_this = "%this", p_new_target = "%new.target", p_callee = "%callee", p_home = "%home",
-        p_default = "*default*", p_fields = "%fields", p_brand = "%brand", p_class = "%class", p_stack = "%dispose",
+        p_default = "*default*", p_stack = "%dispose",
     }
 }
 

@@ -5,7 +5,7 @@ t('decimal', () => ['en-US', 'es-ES', 'es-PE', 'es-AR'].map(l => n(l, 1234567.89
 t('least group', () => [n('es-ES', 1234.5), n('es-ES', 12345.5), n('es-AR', 1234.5)], ['1234,5', '12.345,5', '1.234,5']);
 t('money', () => [n('en-US', -5.5, { style: 'currency', currency: 'USD' }), n('es-ES', 5, { style: 'currency', currency: 'EUR' }), n('es-PE', 5, { style: 'currency', currency: 'PEN' }), n('es-MX', 5, { style: 'currency', currency: 'MXN' }), n('en', 5, { style: 'currency', currency: 'JPY' })], ['-$5.50', '5,00 €', 'S/ 5.00', '$5.00', '¥5']);
 t('compact', () => [n('en', 1234, { notation: 'compact' }), n('es', 2.5e6, { notation: 'compact', compactDisplay: 'long' }), n('en', 999999, { notation: 'compact' })], ['1.2K', '2,5 millones', '1M']);
-t('rounds what is written', () => [n('en', 1.005, { maximumFractionDigits: 2 }), n('en', 2.5, { maximumFractionDigits: 0, roundingMode: 'halfEven' }), n('en', '12345678901234567890.5')], ['1.01', '2', '12,345,678,901,234,567,890.5']);
+t('rounds what is written', () => [n('en', 1.005, { maximumFractionDigits: 2 }), n('en', 2.5, { maximumFractionDigits: 0, roundingMode: 'halfEven' }), new Intl.NumberFormat('en').format('12345678901234567890.5')], ['1.01', '2', '12,345,678,901,234,567,890.5']);
 t('increment', () => n('en', 1.13, { minimumFractionDigits: 2, maximumFractionDigits: 2, roundingIncrement: 5 }), '1.15');
 t('big', () => (12345678901234567890n).toLocaleString('en'), '12,345,678,901,234,567,890');
 t('units', () => [n('en', 16, { style: 'unit', unit: 'mile-per-hour' }), n('es', 1, { style: 'unit', unit: 'liter', unitDisplay: 'long' })], ['16 mph', '1 litro']);

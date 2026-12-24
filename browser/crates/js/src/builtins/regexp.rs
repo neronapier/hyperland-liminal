@@ -1,6 +1,6 @@
 //! `RegExp` over the engine of `regexp.rs`.
 use super::*;
-use crate::regexp::{self, Captures, FLAGS, GLOBAL, HAS_INDICES, Program, SETS, STICKY, Stop, UNICODE};
+use crate::regexp::{self, Captures, GLOBAL, HAS_INDICES, Program, SETS, STICKY, Stop, UNICODE};
 use crate::text::{Builder, Text};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
@@ -99,7 +99,10 @@ impl Cx {
             Ok(cx.text_value(t.unwrap_or_else(|| "".into())))
         }
         fn group(c: &Captures, i: usize) -> Option<(usize, usize)> {
-            c.get(i).copied().flatten().map(|(a, b)| (a as usize, b as usize))
+            c.get(i)
+                .copied()
+                .flatten()
+                .map(|(a, b)| (a as usize, b as usize))
         }
         macro_rules! legacy {
             ($($name:literal = $f:expr),* $(,)?) => {
@@ -149,10 +152,13 @@ impl Cx {
                     self.regexps.clear();
                 }
                 let p = Rc::new(p);
-                self.regexps.insert(h, (source.clone(), flags.clone(), p.clone()));
+                self.regexps
+                    .insert(h, (source.clone(), flags.clone(), p.clone()));
                 Ok(p)
             }
-            Err(m) => Err(self.syntax_error(format!("Invalid regular expression: /{source}/{flags}: {m}"))),
+            Err(m) => Err(self.syntax_error(format!(
+                "Invalid regular expression: /{source}/{flags}: {m}"
+            ))),
         }
     }
     /// A literal, or what a method needs.
@@ -161,15 +167,35 @@ impl Cx {
         self.make_regexp(source, flags, Some(proto), true)
     }
     fn regexp_data(&mut self, source: Value, flags: Value, legacy: bool) -> JsResult<RegExpData> {
-        let s = if source.is_undefined() { atom::empty } else { self.to_string(source)? };
+        let s = if source.is_undefined() {
+            atom::empty
+        } else {
+            self.to_string(source)?
+        };
         self.root(s);
-        let f = if flags.is_undefined() { atom::empty } else { self.to_string(flags)? };
+        let f = if flags.is_undefined() {
+            atom::empty
+        } else {
+            self.to_string(flags)?
+        };
         self.root(f);
         let (st, ft) = (self.text(s), self.text(f));
         let program = self.program(&st, &ft)?;
-        Ok(RegExpData { source: s, flags: f, program, realm: self.realm, legacy })
+        Ok(RegExpData {
+            source: s,
+            flags: f,
+            program,
+            realm: self.realm,
+            legacy,
+        })
     }
-    fn make_regexp(&mut self, source: Value, flags: Value, proto: Option<Object>, legacy: bool) -> JsResult<Object> {
+    fn make_regexp(
+        &mut self,
+        source: Value,
+        flags: Value,
+        proto: Option<Object>,
+        legacy: bool,
+    ) -> JsResult<Object> {
         let data = self.regexp_data(source, flags, legacy)?;
         let o = self.new_kind(proto, Kind::RegExp(Box::new(data)), 0);
         self.add_prop(o, LAST_INDEX, Value::int(0), W);
@@ -198,7 +224,9 @@ impl Cx {
             Kind::Iter(i) => (i.target, i.text, i.global, i.unicode),
             _ => return Ok(Value::UNDEFINED),
         };
-        let Some(rx) = rx.as_object() else { return Ok(self.iter_result(Value::UNDEFINED, true)) };
+        let Some(rx) = rx.as_object() else {
+            return Ok(self.iter_result(Value::UNDEFINED, true));
+        };
         let end = |cx: &mut Cx| {
             if let Kind::Iter(i) = &mut cx.om(o).kind {
                 i.target = Value::HOLE;
@@ -258,7 +286,9 @@ fn flag(cx: &mut Cx, a: &Args, bit: u8) -> JsResult {
 }
 /// IsRegExp.
 pub(crate) fn is_regexp(cx: &mut Cx, v: Value) -> JsResult<bool> {
-    let Some(o) = v.as_object() else { return Ok(false) };
+    let Some(o) = v.as_object() else {
+        return Ok(false);
+    };
     let m = cx.get(o, PropKey::Sym(sym::match_))?;
     if !m.is_undefined() {
         return Ok(cx.truthy(m));
@@ -312,11 +342,25 @@ fn construct(cx: &mut Cx, a: &Args) -> JsResult {
         }
     }
     let (p, f) = if let Kind::RegExp(r) = cx.kind_of(pattern) {
-        (r.source.into(), if flags.is_undefined() { r.flags.into() } else { flags })
+        (
+            r.source.into(),
+            if flags.is_undefined() {
+                r.flags.into()
+            } else {
+                flags
+            },
+        )
     } else if is {
         let p = cx.get_v(pattern, PropKey::Str(atom::source))?;
         cx.root(p);
-        (p, if flags.is_undefined() { cx.get_v(pattern, PropKey::Str(atom::flags))? } else { flags })
+        (
+            p,
+            if flags.is_undefined() {
+                cx.get_v(pattern, PropKey::Str(atom::flags))?
+            } else {
+                flags
+            },
+        )
     } else {
         (pattern, flags)
     };
@@ -331,13 +375,17 @@ fn compile(cx: &mut Cx, a: &Args) -> JsResult {
     let (o, _) = this_regexp(cx, a)?;
     let mine = matches!(cx.kind(o), Kind::RegExp(r) if r.legacy && r.realm == cx.realm);
     if !mine {
-        return Err(cx.type_error("RegExp.prototype.compile called on a subclass or on another realm"));
+        return Err(
+            cx.type_error("RegExp.prototype.compile called on a subclass or on another realm")
+        );
     }
     let (mut p, mut f) = (a.get(0), a.get(1));
     if let Kind::RegExp(r) = cx.kind_of(p) {
         let (s, g) = (r.source, r.flags);
         if !f.is_undefined() {
-            return Err(cx.type_error("Cannot supply flags when constructing one RegExp from another"));
+            return Err(
+                cx.type_error("Cannot supply flags when constructing one RegExp from another")
+            );
         }
         (p, f) = (s.into(), g.into());
     }
@@ -360,11 +408,13 @@ fn escape(cx: &mut Cx, a: &Args) -> JsResult {
                 out.ascii(&[b'\\', b"tnvfr"[c as usize - 9]]);
                 continue;
             }
-            '^' | '$' | '\\' | '.' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|' | '/' => {
+            '^' | '$' | '\\' | '.' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|'
+            | '/' => {
                 out.ascii(&[b'\\', c as u8]);
                 continue;
             }
-            ',' | '-' | '=' | '<' | '>' | '#' | '&' | '!' | '%' | ':' | ';' | '@' | '~' | '\'' | '`' | '"' => true,
+            ',' | '-' | '=' | '<' | '>' | '#' | '&' | '!' | '%' | ':' | ';' | '@' | '~' | '\''
+            | '`' | '"' => true,
             _ => crate::convert::is_space(c) || (0xD800..0xE000).contains(&c),
         };
         if !hex {
@@ -389,7 +439,9 @@ fn find(cx: &mut Cx, p: &Program, t: &Text, at: usize, sticky: bool) -> JsResult
             }
             Err(cx.range_error("Out of memory"))
         }
-        Err(Stop::Limit) => Err(cx.range_error("The regular expression takes too long for this text")),
+        Err(Stop::Limit) => {
+            Err(cx.range_error("The regular expression takes too long for this text"))
+        }
     }
 }
 fn set_last(cx: &mut Cx, o: Object, n: usize) -> JsResult<()> {
@@ -405,7 +457,11 @@ fn run(cx: &mut Cx, o: Object, t: &Text) -> JsResult<Option<Captures>> {
     };
     let moves = p.flags & (GLOBAL | STICKY) != 0;
     let at = if moves { last } else { 0 };
-    let r = if at > t.len() as u64 { None } else { find(cx, &p, t, at as usize, p.flags & STICKY != 0)? };
+    let r = if at > t.len() as u64 {
+        None
+    } else {
+        find(cx, &p, t, at as usize, p.flags & STICKY != 0)?
+    };
     match &r {
         None if moves => set_last(cx, o, 0)?,
         Some(c) => {
@@ -424,10 +480,18 @@ fn remember(cx: &mut Cx, realm: RealmId, legacy: bool, t: &Text, c: &Captures) {
     }
 }
 fn exec_native(cx: &mut Cx, o: Object, t: &Text, input: Value) -> JsResult {
-    let Some(c) = run(cx, o, t)? else { return Ok(Value::NULL) };
-    let Kind::RegExp(r) = cx.kind(o) else { return Ok(Value::NULL) };
+    let Some(c) = run(cx, o, t)? else {
+        return Ok(Value::NULL);
+    };
+    let Kind::RegExp(r) = cx.kind(o) else {
+        return Ok(Value::NULL);
+    };
     let p = r.program.clone();
-    let input = if input.is_string() { input } else { cx.text_value(t.clone()) };
+    let input = if input.is_string() {
+        input
+    } else {
+        cx.text_value(t.clone())
+    };
     cx.root(input);
     result(cx, &p, t, input, &c)
 }
@@ -470,7 +534,12 @@ fn result(cx: &mut Cx, p: &Program, t: &Text, input: Value, c: &Captures) -> JsR
     Ok(r.into())
 }
 /// An object with the named groups. Of those with the same name, the one that took part.
-fn named(cx: &mut Cx, p: &Program, c: &Captures, get: impl Fn(&mut Cx, usize) -> JsResult) -> JsResult {
+fn named(
+    cx: &mut Cx,
+    p: &Program,
+    c: &Captures,
+    get: impl Fn(&mut Cx, usize) -> JsResult,
+) -> JsResult {
     let o = cx.new_object_with_proto(None);
     for (n, groups) in &p.names {
         let v = match groups.iter().find(|&&g| c[g as usize].is_some()) {
@@ -506,7 +575,11 @@ pub(crate) fn regexp_exec(cx: &mut Cx, o: Object, s: Value) -> JsResult {
 }
 /// AdvanceStringIndex.
 fn step(t: &Text, i: u64, unicode: bool) -> u64 {
-    if unicode && i < t.len() as u64 { i + t.code_point(i as usize).1 as u64 } else { i + 1 }
+    if unicode && i < t.len() as u64 {
+        i + t.code_point(i as usize).1 as u64
+    } else {
+        i + 1
+    }
 }
 /// After an empty match.
 fn advance(cx: &mut Cx, rx: Object, t: &Text, unicode: bool) -> JsResult<()> {
@@ -522,7 +595,12 @@ fn has(f: &Text, c: u8) -> bool {
     f.units().any(|x| x == c as u16)
 }
 /// All the matches of an untouched expression with `g`, or the only one without it.
-fn all(cx: &mut Cx, o: Object, t: &Text, f: &mut dyn FnMut(&mut Cx, &Captures) -> JsResult<()>) -> JsResult<()> {
+fn all(
+    cx: &mut Cx,
+    o: Object,
+    t: &Text,
+    f: &mut dyn FnMut(&mut Cx, &Captures) -> JsResult<()>,
+) -> JsResult<()> {
     let (p, realm, legacy) = match cx.kind(o) {
         Kind::RegExp(r) => (r.program.clone(), r.realm, r.legacy),
         _ => return Ok(()),
@@ -540,7 +618,9 @@ fn all(cx: &mut Cx, o: Object, t: &Text, f: &mut dyn FnMut(&mut Cx, &Captures) -
     set_last(cx, o, 0)?;
     while at <= t.len() {
         cx.poll()?;
-        let Some(c) = find(cx, &p, t, at, sticky)? else { break };
+        let Some(c) = find(cx, &p, t, at, sticky)? else {
+            break;
+        };
         let (a, b) = c[0].unwrap_or_default();
         at = b as usize;
         if a == b {
@@ -584,7 +664,9 @@ fn match_(cx: &mut Cx, a: &Args) -> JsResult {
         cx.poll()?;
         let n = cx.tmp.len();
         let m = regexp_exec(cx, o, s.into())?;
-        let Some(m) = m.as_object() else { return Ok(if any { r.into() } else { Value::NULL }) };
+        let Some(m) = m.as_object() else {
+            return Ok(if any { r.into() } else { Value::NULL });
+        };
         any = true;
         let v = cx.item(m, 0)?;
         let v = cx.to_string(v)?;
@@ -606,7 +688,9 @@ fn match_all(cx: &mut Cx, a: &Args) -> JsResult {
     let m = cx.construct(c, &[o.into(), f.into()])?;
     let last = cx.get(o, LAST_INDEX)?;
     let last = cx.to_length(last)?;
-    let Some(rx) = m.as_object() else { return Ok(Value::UNDEFINED) };
+    let Some(rx) = m.as_object() else {
+        return Ok(Value::UNDEFINED);
+    };
     cx.set(rx, LAST_INDEX, Value::number(last as f64))?;
     let ft = cx.text(f);
     let it = cx.new_iter(IterKind::RegExp, IterItem::Values, m);
@@ -630,7 +714,11 @@ fn search(cx: &mut Cx, a: &Args) -> JsResult {
     if !cx.same_value(before, now) {
         cx.set(o, LAST_INDEX, before)?;
     }
-    if r.is_null() { Ok(Value::int(-1)) } else { cx.get_v(r, PropKey::Str(atom::index)) }
+    if r.is_null() {
+        Ok(Value::int(-1))
+    } else {
+        cx.get_v(r, PropKey::Str(atom::index))
+    }
 }
 fn split(cx: &mut Cx, a: &Args) -> JsResult {
     let o = this_object(cx, a)?;
@@ -638,7 +726,11 @@ fn split(cx: &mut Cx, a: &Args) -> JsResult {
     cx.root(s);
     let t = cx.text(s);
     let limit = |cx: &mut Cx| -> JsResult<u32> {
-        if a.get(1).is_undefined() { Ok(u32::MAX) } else { cx.to_uint32(a.get(1)) }
+        if a.get(1).is_undefined() {
+            Ok(u32::MAX)
+        } else {
+            cx.to_uint32(a.get(1))
+        }
     };
     let c = cx.species(o, Intr::RegExp)?;
     let out = cx.new_array(vec![]);
@@ -650,7 +742,9 @@ fn split(cx: &mut Cx, a: &Args) -> JsResult {
         }
     };
     if cx.pristine(o) && c == cx.intr(Intr::RegExp).into() && !a.get(1).is_object() {
-        let Kind::RegExp(r) = cx.kind(o) else { return Ok(out.into()) };
+        let Kind::RegExp(r) = cx.kind(o) else {
+            return Ok(out.into());
+        };
         let p = r.program.clone();
         let limit = limit(cx)?;
         if limit == 0 {
@@ -666,7 +760,9 @@ fn split(cx: &mut Cx, a: &Args) -> JsResult {
         let (mut from, mut at) = (0, 0);
         while at < t.len() {
             cx.poll()?;
-            let Some(c) = find(cx, &p, &t, at, false)? else { break };
+            let Some(c) = find(cx, &p, &t, at, false)? else {
+                break;
+            };
             let (a, b) = c[0].map_or((0, 0), |c| (c.0 as usize, c.1 as usize));
             if a >= t.len() {
                 break;
@@ -692,7 +788,11 @@ fn split(cx: &mut Cx, a: &Args) -> JsResult {
             }
             cx.tmp.truncate(n);
             from = b;
-            at = if a == b { step(&t, b as u64, unicode) as usize } else { b };
+            at = if a == b {
+                step(&t, b as u64, unicode) as usize
+            } else {
+                b
+            };
         }
         let v = cx.text_value(t.slice(from, t.len()));
         push(cx, v);
@@ -711,7 +811,9 @@ fn split(cx: &mut Cx, a: &Args) -> JsResult {
     if limit == 0 {
         return Ok(out.into());
     }
-    let Some(rx) = rx.as_object() else { return Ok(out.into()) };
+    let Some(rx) = rx.as_object() else {
+        return Ok(out.into());
+    };
     if t.is_empty() {
         if regexp_exec(cx, rx, s.into())?.is_null() {
             push(cx, s.into());
@@ -837,7 +939,9 @@ fn replace(cx: &mut Cx, a: &Args) -> JsResult {
     let mut out = Builder::default();
     let mut next = 0;
     if cx.pristine(o) {
-        let Kind::RegExp(r) = cx.kind(o) else { return Ok(s.into()) };
+        let Kind::RegExp(r) = cx.kind(o) else {
+            return Ok(s.into());
+        };
         let p = r.program.clone();
         let plain = !call && !has(&wt, b'$');
         all(cx, o, &t, &mut |cx, c| {
@@ -882,7 +986,18 @@ fn replace(cx: &mut Cx, a: &Args) -> JsResult {
                 } else {
                     let groups: Vec<_> = c[1..].iter().map(get).collect();
                     let named = named(cx)?;
-                    substitute(cx, &mut out, &Match { text: &t, from: a, to: b, groups: &groups, named }, &wt)?;
+                    substitute(
+                        cx,
+                        &mut out,
+                        &Match {
+                            text: &t,
+                            from: a,
+                            to: b,
+                            groups: &groups,
+                            named,
+                        },
+                        &wt,
+                    )?;
                 }
                 cx.tmp.truncate(n);
             }
@@ -954,10 +1069,20 @@ fn replace(cx: &mut Cx, a: &Args) -> JsResult {
             let r = cx.to_text(r)?;
             new.text(&r);
         } else {
-            let named = if named.is_undefined() { named } else { cx.to_object(named)?.into() };
+            let named = if named.is_undefined() {
+                named
+            } else {
+                cx.to_object(named)?.into()
+            };
             let to = (pos + mt.len()).min(t.len());
             // `$&` is what `exec` said, which may not be what is there.
-            let there = Match { text: &t, from: pos, to, groups: &groups, named };
+            let there = Match {
+                text: &t,
+                from: pos,
+                to,
+                groups: &groups,
+                named,
+            };
             if t.slice(pos, to) == mt {
                 substitute(cx, &mut new, &there, &wt)?;
             } else {
@@ -966,7 +1091,16 @@ fn replace(cx: &mut Cx, a: &Args) -> JsResult {
                 full.text(&mt);
                 full.part(&t, to, t.len());
                 let full = full.finish();
-                substitute(cx, &mut new, &Match { text: &full, to: pos + mt.len(), ..there }, &wt)?;
+                substitute(
+                    cx,
+                    &mut new,
+                    &Match {
+                        text: &full,
+                        to: pos + mt.len(),
+                        ..there
+                    },
+                    &wt,
+                )?;
             }
         }
         if pos >= next {

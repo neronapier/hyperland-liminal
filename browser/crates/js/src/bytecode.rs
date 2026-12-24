@@ -448,9 +448,7 @@ pub enum Op {
         a: R,
         k: u32,
     },
-    ConstAssign {
-        k: u32,
-    },
+    ConstAssign,
     GetImport {
         to: R,
         i: u32,
@@ -614,10 +612,6 @@ pub enum Op {
     },
     ThrowError {
         type_: u8,
-        k: u32,
-    },
-    CheckObject {
-        a: R,
     },
     /// Throws when a value cannot be destructured.
     CheckDestruct {
@@ -760,7 +754,6 @@ pub struct Code {
     pub regs: u16,
     /// Registers that hold variables: they start undefined.
     pub vars: u16,
-    pub params: u16,
     /// It reads the arguments beyond its parameters.
     pub keeps_args: bool,
     pub templates: Vec<(Vec<Option<Str>>, Vec<Str>, Cell<Option<Object>>)>,

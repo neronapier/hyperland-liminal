@@ -85,7 +85,10 @@ impl Cx {
         });
         self.set_intr(Intr::MapEntries, f);
         self.put_raw(p, PropKey::Sym(sym::iterator), f.into(), WC);
-        self.getters(p, &[("size", |cx, a| Ok(Value::from(this_map(cx, a)?.live())))]);
+        self.getters(
+            p,
+            &[("size", |cx, a| Ok(Value::from(this_map(cx, a)?.live())))],
+        );
         self.tag(p, "Map");
 
         // Set.
@@ -119,7 +122,9 @@ impl Cx {
                 ("union", 1, |cx, a| combine(cx, a, Mix::Union)),
                 ("intersection", 1, |cx, a| combine(cx, a, Mix::Intersection)),
                 ("difference", 1, |cx, a| combine(cx, a, Mix::Difference)),
-                ("symmetricDifference", 1, |cx, a| combine(cx, a, Mix::Symmetric)),
+                ("symmetricDifference", 1, |cx, a| {
+                    combine(cx, a, Mix::Symmetric)
+                }),
                 ("isSubsetOf", 1, is_subset),
                 ("isSupersetOf", 1, is_superset),
                 ("isDisjointFrom", 1, is_disjoint),
@@ -139,25 +144,42 @@ impl Cx {
         self.set_intr(Intr::SetValues, f);
         self.put_raw(p, PropKey::Str(atom::keys), f.into(), WC);
         self.put_raw(p, PropKey::Sym(sym::iterator), f.into(), WC);
-        self.getters(p, &[("size", |cx, a| Ok(Value::from(this_set(cx, a)?.live())))]);
+        self.getters(
+            p,
+            &[("size", |cx, a| Ok(Value::from(this_set(cx, a)?.live())))],
+        );
         self.tag(p, "Set");
 
         self.init_weak();
         self.init_disposers();
     }
     fn init_weak(&mut self) {
-        self.constructor("WeakMap", 0, |cx, a| {
-            cx.need_new(a, "WeakMap")?;
-            let o = cx.create(a, Intr::WeakMapProto, Kind::WeakMap(Box::default()))?;
-            fill_entries(cx, o, a.get(0))
-        }, Intr::WeakMapProto);
+        self.constructor(
+            "WeakMap",
+            0,
+            |cx, a| {
+                cx.need_new(a, "WeakMap")?;
+                let o = cx.create(a, Intr::WeakMapProto, Kind::WeakMap(Box::default()))?;
+                fill_entries(cx, o, a.get(0))
+            },
+            Intr::WeakMapProto,
+        );
         let p = self.intr(Intr::WeakMapProto);
         self.methods(
             p,
             &[
-                ("get", 1, |cx, a| Ok(this_weak(cx, a, true)?.get(&a.get(0)).copied().unwrap_or_default())),
-                ("has", 1, |cx, a| Ok(this_weak(cx, a, true)?.contains_key(&a.get(0)).into())),
-                ("delete", 1, |cx, a| Ok(this_weak(cx, a, true)?.remove(&a.get(0)).is_some().into())),
+                ("get", 1, |cx, a| {
+                    Ok(this_weak(cx, a, true)?
+                        .get(&a.get(0))
+                        .copied()
+                        .unwrap_or_default())
+                }),
+                ("has", 1, |cx, a| {
+                    Ok(this_weak(cx, a, true)?.contains_key(&a.get(0)).into())
+                }),
+                ("delete", 1, |cx, a| {
+                    Ok(this_weak(cx, a, true)?.remove(&a.get(0)).is_some().into())
+                }),
                 ("set", 2, |cx, a| {
                     this_weak(cx, a, true)?;
                     need_weak(cx, a.get(0))?;
@@ -184,11 +206,16 @@ impl Cx {
             ],
         );
         self.tag(p, "WeakMap");
-        self.constructor("WeakSet", 0, |cx, a| {
-            cx.need_new(a, "WeakSet")?;
-            let o = cx.create(a, Intr::WeakSetProto, Kind::WeakSet(Box::default()))?;
-            fill_items(cx, o, a.get(0))
-        }, Intr::WeakSetProto);
+        self.constructor(
+            "WeakSet",
+            0,
+            |cx, a| {
+                cx.need_new(a, "WeakSet")?;
+                let o = cx.create(a, Intr::WeakSetProto, Kind::WeakSet(Box::default()))?;
+                fill_items(cx, o, a.get(0))
+            },
+            Intr::WeakSetProto,
+        );
         let p = self.intr(Intr::WeakSetProto);
         self.methods(
             p,
@@ -200,34 +227,59 @@ impl Cx {
                     this_weak(cx, a, false)?.insert(a.get(0), Value::TRUE);
                     Ok(a.this)
                 }),
-                ("has", 1, |cx, a| Ok(this_weak(cx, a, false)?.contains_key(&a.get(0)).into())),
-                ("delete", 1, |cx, a| Ok(this_weak(cx, a, false)?.remove(&a.get(0)).is_some().into())),
+                ("has", 1, |cx, a| {
+                    Ok(this_weak(cx, a, false)?.contains_key(&a.get(0)).into())
+                }),
+                ("delete", 1, |cx, a| {
+                    Ok(this_weak(cx, a, false)?.remove(&a.get(0)).is_some().into())
+                }),
             ],
         );
         self.tag(p, "WeakSet");
-        self.constructor("WeakRef", 1, |cx, a| {
-            cx.need_new(a, "WeakRef")?;
-            need_weak(cx, a.get(0))?;
-            // It stays alive until the end of this turn.
-            cx.kept.push(a.get(0));
-            cx.create(a, Intr::WeakRefProto, Kind::WeakRef(a.get(0))).map(Into::into)
-        }, Intr::WeakRefProto);
+        self.constructor(
+            "WeakRef",
+            1,
+            |cx, a| {
+                cx.need_new(a, "WeakRef")?;
+                need_weak(cx, a.get(0))?;
+                // It stays alive until the end of this turn.
+                cx.kept.push(a.get(0));
+                cx.create(a, Intr::WeakRefProto, Kind::WeakRef(a.get(0)))
+                    .map(Into::into)
+            },
+            Intr::WeakRefProto,
+        );
         let p = self.intr(Intr::WeakRefProto);
-        self.methods(p, &[("deref", 0, |cx, a| {
-            let Kind::WeakRef(v) = cx.kind_of(a.this) else { return Err(cx.wrong_this(a, "WeakRef")) };
-            let v = *v;
-            if v.is_cell() && cx.kept.last() != Some(&v) {
-                cx.kept.push(v);
-            }
-            Ok(v)
-        })]);
+        self.methods(
+            p,
+            &[("deref", 0, |cx, a| {
+                let Kind::WeakRef(v) = cx.kind_of(a.this) else {
+                    return Err(cx.wrong_this(a, "WeakRef"));
+                };
+                let v = *v;
+                if v.is_cell() && cx.kept.last() != Some(&v) {
+                    cx.kept.push(v);
+                }
+                Ok(v)
+            })],
+        );
         self.tag(p, "WeakRef");
-        self.constructor("FinalizationRegistry", 1, |cx, a| {
-            cx.need_new(a, "FinalizationRegistry")?;
-            cx.need_function(a.get(0))?;
-            let f = Finalizer { callback: a.get(0), realm: cx.realm, entries: vec![], dead: vec![] };
-            cx.create(a, Intr::FinalizerProto, Kind::Finalizer(Box::new(f))).map(Into::into)
-        }, Intr::FinalizerProto);
+        self.constructor(
+            "FinalizationRegistry",
+            1,
+            |cx, a| {
+                cx.need_new(a, "FinalizationRegistry")?;
+                cx.need_function(a.get(0))?;
+                let f = Finalizer {
+                    callback: a.get(0),
+                    entries: vec![],
+                    dead: vec![],
+                };
+                cx.create(a, Intr::FinalizerProto, Kind::Finalizer(Box::new(f)))
+                    .map(Into::into)
+            },
+            Intr::FinalizerProto,
+        );
         let p = self.intr(Intr::FinalizerProto);
         self.methods(
             p,
@@ -236,12 +288,16 @@ impl Cx {
                     this_finalizer(cx, a)?;
                     need_weak(cx, a.get(0))?;
                     if cx.same_value(a.get(0), a.get(1)) {
-                        return Err(cx.type_error("The target and the held value must not be the same"));
+                        return Err(
+                            cx.type_error("The target and the held value must not be the same")
+                        );
                     }
                     if !a.get(2).is_undefined() {
                         need_weak(cx, a.get(2))?;
                     }
-                    this_finalizer(cx, a)?.entries.push((a.get(0), a.get(1), a.get(2)));
+                    this_finalizer(cx, a)?
+                        .entries
+                        .push((a.get(0), a.get(1), a.get(2)));
                     Ok(Value::UNDEFINED)
                 }),
                 ("unregister", 1, |cx, a| {
@@ -266,10 +322,16 @@ impl Cx {
 
     // --- `DisposableStack` and `AsyncDisposableStack`.
     fn init_disposers(&mut self) {
-        self.constructor("DisposableStack", 0, |cx, a| {
-            cx.need_new(a, "DisposableStack")?;
-            cx.create(a, Intr::DisposerProto, Kind::Disposer(Box::default())).map(Into::into)
-        }, Intr::DisposerProto);
+        self.constructor(
+            "DisposableStack",
+            0,
+            |cx, a| {
+                cx.need_new(a, "DisposableStack")?;
+                cx.create(a, Intr::DisposerProto, Kind::Disposer(Box::default()))
+                    .map(Into::into)
+            },
+            Intr::DisposerProto,
+        );
         let p = self.intr(Intr::DisposerProto);
         self.methods(
             p,
@@ -302,14 +364,28 @@ impl Cx {
             err.map_or(Ok(Value::UNDEFINED), |e| Err(Error::Throw(e)))
         });
         self.put_raw(p, PropKey::Sym(sym::dispose), f.into(), WC);
-        self.getters(p, &[("disposed", |cx, a| Ok(this_disposer(cx, a, false)?.disposed.into()))]);
+        self.getters(
+            p,
+            &[("disposed", |cx, a| {
+                Ok(this_disposer(cx, a, false)?.disposed.into())
+            })],
+        );
         self.tag(p, "DisposableStack");
 
-        self.constructor("AsyncDisposableStack", 0, |cx, a| {
-            cx.need_new(a, "AsyncDisposableStack")?;
-            let d = Disposer { is_async: true, ..Default::default() };
-            cx.create(a, Intr::AsyncDisposerProto, Kind::Disposer(Box::new(d))).map(Into::into)
-        }, Intr::AsyncDisposerProto);
+        self.constructor(
+            "AsyncDisposableStack",
+            0,
+            |cx, a| {
+                cx.need_new(a, "AsyncDisposableStack")?;
+                let d = Disposer {
+                    is_async: true,
+                    ..Default::default()
+                };
+                cx.create(a, Intr::AsyncDisposerProto, Kind::Disposer(Box::new(d)))
+                    .map(Into::into)
+            },
+            Intr::AsyncDisposerProto,
+        );
         let p = self.intr(Intr::AsyncDisposerProto);
         self.methods(
             p,
@@ -322,13 +398,22 @@ impl Cx {
         );
         let f = self.method(p, "disposeAsync", 0, dispose_async);
         self.put_raw(p, PropKey::Sym(sym::async_dispose), f.into(), WC);
-        self.getters(p, &[("disposed", |cx, a| Ok(this_disposer(cx, a, true)?.disposed.into()))]);
+        self.getters(
+            p,
+            &[("disposed", |cx, a| {
+                Ok(this_disposer(cx, a, true)?.disposed.into())
+            })],
+        );
         self.tag(p, "AsyncDisposableStack");
     }
 }
 
 fn plain_zero(v: Value) -> Value {
-    if v.as_number() == Some(0.0) { Value::int(0) } else { v }
+    if v.as_number() == Some(0.0) {
+        Value::int(0)
+    } else {
+        v
+    }
 }
 fn this_map<'a>(cx: &'a mut Cx, a: &Args) -> JsResult<&'a mut MapData> {
     if !matches!(cx.kind_of(a.this), Kind::Map(_)) {
@@ -361,8 +446,12 @@ fn for_each(cx: &mut Cx, a: &Args) -> JsResult {
     loop {
         cx.poll()?;
         let n = cx.tmp.len();
-        let Some(e) = cx.iter_step(it)? else { return Ok(Value::UNDEFINED) };
-        let Some(e) = e.as_object() else { return Ok(Value::UNDEFINED) };
+        let Some(e) = cx.iter_step(it)? else {
+            return Ok(Value::UNDEFINED);
+        };
+        let Some(e) = e.as_object() else {
+            return Ok(Value::UNDEFINED);
+        };
         let (k, v) = (cx.item(e, 0)?, cx.item(e, 1)?);
         cx.call(a.get(0), a.get(1), &[v, k, a.this])?;
         cx.tmp.truncate(n);
@@ -464,13 +553,21 @@ impl SetLike {
         }
         cx.direct_iterator(it)
     }
-    fn each(&self, cx: &mut Cx, f: &mut dyn FnMut(&mut Cx, Value) -> JsResult<bool>) -> JsResult<()> {
+    fn each(
+        &self,
+        cx: &mut Cx,
+        f: &mut dyn FnMut(&mut Cx, Value) -> JsResult<bool>,
+    ) -> JsResult<()> {
         let (it, next) = self.open(cx)?;
         cx.iterate_direct(it, next, f)
     }
 }
 /// Goes over the items of `this`, which may change meanwhile.
-fn own_items(cx: &mut Cx, a: &Args, f: &mut dyn FnMut(&mut Cx, Value) -> JsResult<bool>) -> JsResult<()> {
+fn own_items(
+    cx: &mut Cx,
+    a: &Args,
+    f: &mut dyn FnMut(&mut Cx, Value) -> JsResult<bool>,
+) -> JsResult<()> {
     let it = cx.new_iter(IterKind::Set, IterItem::Values, a.this);
     while let Some(v) = cx.iter_step(it)? {
         cx.poll()?;
@@ -498,10 +595,19 @@ fn combine(cx: &mut Cx, a: &Args, mix: Mix) -> JsResult {
         }
     };
     // Asking for the iterator may change this set: the copy comes after.
-    let iter = if matches!(mix, Mix::Union | Mix::Symmetric) { Some(other.open(cx)?) } else { None };
+    let iter = if matches!(mix, Mix::Union | Mix::Symmetric) {
+        Some(other.open(cx)?)
+    } else {
+        None
+    };
     let mut copy: Vec<Value> = vec![];
     if mix != Mix::Intersection {
-        copy = this_set(cx, a)?.entries.iter().filter(|e| !e.0.is_hole()).map(|e| e.0).collect();
+        copy = this_set(cx, a)?
+            .entries
+            .iter()
+            .filter(|e| !e.0.is_hole())
+            .map(|e| e.0)
+            .collect();
         for &v in &copy {
             put(cx, v);
         }
@@ -610,7 +716,9 @@ fn is_disjoint(cx: &mut Cx, a: &Args) -> JsResult {
 
 // --- Weak ones.
 fn need_weak(cx: &mut Cx, v: Value) -> JsResult<()> {
-    let fine = v.is_object() || v.as_symbol().is_some_and(|s| cx.heap.syms[s].kind == SymKind::Normal);
+    let fine = v.is_object()
+        || v.as_symbol()
+            .is_some_and(|s| cx.heap.syms[s].kind == SymKind::Normal);
     if fine {
         return Ok(());
     }
@@ -644,11 +752,20 @@ fn this_finalizer<'a>(cx: &'a mut Cx, a: &Args) -> JsResult<&'a mut Finalizer> {
 // --- Stacks of resources.
 fn this_disposer<'a>(cx: &'a mut Cx, a: &Args, is_async: bool) -> JsResult<&'a mut Disposer> {
     match a.this.as_object() {
-        Some(o) if matches!(cx.kind(o), Kind::Disposer(d) if d.is_async == is_async) => match &mut cx.om(o).kind {
-            Kind::Disposer(d) => Ok(d),
-            _ => Err(Error::Fatal(Fatal::Interrupted)),
-        },
-        _ => Err(cx.wrong_this(a, if is_async { "AsyncDisposableStack" } else { "DisposableStack" })),
+        Some(o) if matches!(cx.kind(o), Kind::Disposer(d) if d.is_async == is_async) => {
+            match &mut cx.om(o).kind {
+                Kind::Disposer(d) => Ok(d),
+                _ => Err(Error::Fatal(Fatal::Interrupted)),
+            }
+        }
+        _ => Err(cx.wrong_this(
+            a,
+            if is_async {
+                "AsyncDisposableStack"
+            } else {
+                "DisposableStack"
+            },
+        )),
     }
 }
 fn open_disposer<'a>(cx: &'a mut Cx, a: &Args, is_async: bool) -> JsResult<&'a mut Disposer> {
@@ -659,7 +776,10 @@ fn open_disposer<'a>(cx: &'a mut Cx, a: &Args, is_async: bool) -> JsResult<&'a m
 }
 /// Marks it as disposed. False if it already was.
 fn take_open(cx: &mut Cx, a: &Args, is_async: bool) -> JsResult<bool> {
-    Ok(!std::mem::replace(&mut this_disposer(cx, a, is_async)?.disposed, true))
+    Ok(!std::mem::replace(
+        &mut this_disposer(cx, a, is_async)?.disposed,
+        true,
+    ))
 }
 fn use_resource(cx: &mut Cx, a: &Args, is_async: bool) -> JsResult {
     open_disposer(cx, a, is_async)?;
@@ -678,20 +798,32 @@ fn adopt(cx: &mut Cx, a: &Args, is_async: bool) -> JsResult {
         },
         vec![a.get(1), a.get(0)],
     );
-    open_disposer(cx, a, is_async)?.stack.push((Value::UNDEFINED, f.into(), is_async));
+    open_disposer(cx, a, is_async)?
+        .stack
+        .push((Value::UNDEFINED, f.into(), is_async));
     Ok(a.get(0))
 }
 fn defer(cx: &mut Cx, a: &Args, is_async: bool) -> JsResult {
     open_disposer(cx, a, is_async)?;
     cx.need_function(a.get(0))?;
-    open_disposer(cx, a, is_async)?.stack.push((Value::UNDEFINED, a.get(0), is_async));
+    open_disposer(cx, a, is_async)?
+        .stack
+        .push((Value::UNDEFINED, a.get(0), is_async));
     Ok(Value::UNDEFINED)
 }
 fn move_stack(cx: &mut Cx, a: &Args, is_async: bool) -> JsResult {
     let d = open_disposer(cx, a, is_async)?;
-    let new = Disposer { stack: std::mem::take(&mut d.stack), disposed: false, is_async };
+    let new = Disposer {
+        stack: std::mem::take(&mut d.stack),
+        disposed: false,
+        is_async,
+    };
     d.disposed = true;
-    let proto = if is_async { Intr::AsyncDisposerProto } else { Intr::DisposerProto };
+    let proto = if is_async {
+        Intr::AsyncDisposerProto
+    } else {
+        Intr::DisposerProto
+    };
     Ok(cx.new_intr(proto, Kind::Disposer(Box::new(new))).into())
 }
 fn dispose_async(cx: &mut Cx, a: &Args) -> JsResult {
@@ -701,7 +833,12 @@ fn dispose_async(cx: &mut Cx, a: &Args) -> JsResult {
         Ok(false) => cx.resolve_promise(p, Value::UNDEFINED),
         Ok(true) => {
             // The error on its way, the promise and the stack travel from one step to the next.
-            let step = cx.new_function_with("", 1, dispose_step, vec![Value::HOLE, p.into(), a.this, Value::FALSE]);
+            let step = cx.new_function_with(
+                "",
+                1,
+                dispose_step,
+                vec![Value::HOLE, p.into(), a.this, Value::FALSE],
+            );
             cx.set_step(step);
             cx.call(step.into(), Value::UNDEFINED, &[])?;
         }
@@ -728,18 +865,28 @@ impl Cx {
 fn dispose_step(cx: &mut Cx, a: &Args) -> JsResult {
     let join = |cx: &mut Cx, e: Value| {
         let before = cx.capture(a, 0);
-        let e = if before.is_hole() { e } else { cx.suppressed_error(e, before) };
+        let e = if before.is_hole() {
+            e
+        } else {
+            cx.suppressed_error(e, before)
+        };
         cx.set_capture(a, 0, e);
     };
     if a.this == Value::TRUE {
         join(cx, a.get(0));
     }
-    let Some(p) = cx.capture(a, 1).as_object() else { return Ok(Value::UNDEFINED) };
+    let Some(p) = cx.capture(a, 1).as_object() else {
+        return Ok(Value::UNDEFINED);
+    };
     loop {
         let r = match cx.dispose_next(cx.capture(a, 2)) {
             Ok(None) => {
                 let e = cx.capture(a, 0);
-                if e.is_hole() { cx.resolve_promise(p, Value::UNDEFINED) } else { cx.reject_promise(p, e) }
+                if e.is_hole() {
+                    cx.resolve_promise(p, Value::UNDEFINED)
+                } else {
+                    cx.reject_promise(p, e)
+                }
                 return Ok(Value::UNDEFINED);
             }
             Ok(Some(v)) => cx.promise_resolve_value(if v.is_null() { Value::UNDEFINED } else { v }),
@@ -749,7 +896,14 @@ fn dispose_step(cx: &mut Cx, a: &Args) -> JsResult {
             Ok(q) => {
                 let failed = cx.capture(a, 4);
                 let ok = Handler::Call(a.callee.into());
-                cx.perform_then(q, Reaction { cap: None, ok, err: Handler::Call(failed) });
+                cx.perform_then(
+                    q,
+                    Reaction {
+                        cap: None,
+                        ok,
+                        err: Handler::Call(failed),
+                    },
+                );
                 return Ok(Value::UNDEFINED);
             }
             Err(Error::Throw(e)) => join(cx, e),
