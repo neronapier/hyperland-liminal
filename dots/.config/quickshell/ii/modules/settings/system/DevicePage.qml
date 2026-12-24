@@ -14,6 +14,7 @@ SettingPage {
     errorSource: status
     readonly property var info: status.result ?? ({})
     property bool copied: false
+    property string savedReport
 
     SystemCommand {
         id: status
@@ -73,10 +74,87 @@ SettingPage {
     }
 
     SettingGroup {
+        id: kernelGroup
+        section: "kernel"
+        readonly property var kernel: kernelStatus.result ?? null
+        visible: kernel?.supported ?? false
+        title: Translation.tr("System kernel")
+        SettingRow {
+            icon: "shield_with_heart"
+            title: Translation.tr("Long-term support kernel (LTS)")
+            subtitle: {
+                const k = kernelGroup.kernel;
+                if (!k?.lts) return Translation.tr("An older and calmer Linux, for when something of this computer stops working with the usual one. It is added to the boot menu, and the usual one goes on starting by itself.");
+                return k.using ? Translation.tr("Version %1, in use now. To remove it, restart first with the usual one.").arg(k.version)
+                    : Translation.tr("Version %1. To use it, restart and choose “%2” in the boot menu.").arg(k.version).arg(Translation.tr("Liminal OS (LTS kernel)"));
+            }
+            SettingButton {
+                visible: kernelGroup.kernel?.lts ?? false
+                enabled: !kernelGroup.kernel?.using && !kernelJob.busy
+                danger: true
+                buttonText: Translation.tr("Remove")
+                onClicked: removingKernel.open()
+            }
+            SettingButton {
+                visible: !(kernelGroup.kernel?.lts ?? true)
+                enabled: !kernelJob.busy
+                buttonText: Translation.tr("Install")
+                onClicked: kernelJob.install(kernelGroup.kernel.add, false)
+            }
+        }
+        PackageProgress { job: kernelJob }
+    }
+    PackageJob {
+        id: kernelJob
+        onExited: kernelStatus.ask(["liminal", "system", "kernel"])
+    }
+    SystemCommand {
+        id: kernelStatus
+        Component.onCompleted: ask(["liminal", "system", "kernel"])
+    }
+    SettingDialog {
+        id: removingKernel
+        title: Translation.tr("Remove the LTS kernel?")
+        description: Translation.tr("It will no longer be in the boot menu. The usual one stays, and you can install it again whenever you want.")
+        acceptText: Translation.tr("Remove")
+        danger: true
+        onAccepted: {
+            kernelJob.remove(kernelGroup.kernel.remove);
+            removingKernel.close();
+        }
+    }
+
+    SettingGroup {
+        section: "report"
+        title: Translation.tr("Ask for help")
+        SettingRow {
+            icon: "bug_report"
+            title: Translation.tr("Error report")
+            subtitle: Translation.tr("Failed services, programs that crashed and recent warnings. You see it before saving it, and it is not sent anywhere")
+            SettingButton {
+                buttonText: Translation.tr("Create…")
+                onClicked: errors.start()
+            }
+        }
+        SettingNotice {
+            Layout.margins: 8
+            icon: "check_circle"
+            text: root.savedReport.length > 0 ? Translation.tr("Saved in %1").arg(root.savedReport) : ""
+            SettingButton {
+                buttonText: Translation.tr("Show in folder")
+                onClicked: Quickshell.execDetached(["liminal", "files", "open", "--select", "--", root.savedReport])
+            }
+            SettingButton {
+                symbol: "close"
+                tip: Translation.tr("Close")
+                colText: Appearance.colors.colOnSecondaryContainer
+                onClicked: root.savedReport = ""
+            }
+        }
         SettingRow {
             icon: "content_paste"
-            title: Translation.tr("Copy the report")
-            subtitle: Translation.tr("To ask for help. It does not carry your name, that of the computer, or addresses")
+            title: Translation.tr("Copy the summary")
+            subtitle: Translation.tr("Only the computer and its versions. It does not carry your name, that of the computer, or addresses")
             SettingButton {
                 symbol: root.copied ? "check" : "content_copy"
                 buttonText: root.copied ? Translation.tr("Copied") : Translation.tr("Copy")
@@ -88,6 +166,10 @@ SettingPage {
         }
     }
 
+    ErrorReportDialog {
+        id: errors
+        onSaved: path => root.savedReport = path
+    }
     SettingDialog {
         id: rename
         title: Translation.tr("Computer name")

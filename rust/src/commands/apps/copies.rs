@@ -236,7 +236,7 @@ impl Disk {
 
     fn menu(&self) -> Res {
         let cut = self.cut();
-        menu::write_all(&self.list(), cut.as_ref().and_then(|c| c["copy"].as_str()), &self.grub())
+        menu::write_all(&self.list(), cut.as_ref().and_then(|c| c["copy"].as_str()), &self.grub(), &self.top.join("@"))
     }
 
     /// Where GRUB reads its menu when it starts, which is not always in the system in use.
@@ -403,6 +403,7 @@ impl Disk {
             }
         }
         self.prune(limit(&self.top));
+        kernel::mend_extras();
         self.menu()?;
         self.publish()
     }

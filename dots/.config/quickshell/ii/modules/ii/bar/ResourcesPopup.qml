@@ -8,6 +8,8 @@ import QtQuick.Layouts
 StyledPopup {
     id: root
 
+    readonly property GpuReading reading: GpuReading { active: root.active }
+
     // Helper function to format KB to GB
     function formatKB(kb) {
         return StringUtils.decimal(kb / (1024 * 1024)) + " GB";

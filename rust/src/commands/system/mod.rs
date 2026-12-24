@@ -14,19 +14,27 @@ mod bluetooth;
 mod calendar;
 mod displays;
 mod encryption;
+mod fingerprint;
 mod firewall;
 pub mod firmware;
 mod games;
+mod health;
+mod hotspot;
 pub use games::steam_language;
 mod input;
+mod kernel;
 mod locale;
 mod network;
 pub mod power;
 mod printers;
+mod report;
 mod scanner;
 mod storage;
 mod time;
 mod users;
+
+/// Also for the file manager, which finds servers in the same way.
+pub use printers::unescape as avahi_text;
 
 pub use apps::default_command;
 
@@ -35,14 +43,17 @@ pub const TABLES: &[&[cli::Command]] = &[
     alarm::COMMANDS,
     calendar::COMMANDS,
     network::COMMANDS,
+    hotspot::COMMANDS,
     bluetooth::COMMANDS,
     displays::COMMANDS,
     input::COMMANDS,
     power::COMMANDS,
     users::COMMANDS,
+    fingerprint::COMMANDS,
     locale::COMMANDS,
     apps::COMMANDS,
     storage::COMMANDS,
+    health::COMMANDS,
     encryption::COMMANDS,
     firewall::COMMANDS,
     firmware::COMMANDS,
@@ -51,6 +62,8 @@ pub const TABLES: &[&[cli::Command]] = &[
     scanner::COMMANDS,
     games::COMMANDS,
     about::COMMANDS,
+    kernel::COMMANDS,
+    report::COMMANDS,
 ];
 
 /// The few changes that no service of the system offers. polkit asks for permission for each one,

@@ -54,6 +54,10 @@ fn is_safe(can: &Path) -> bool {
 
 /// The can for `p`, created if needed, and the folder its addresses are relative to.
 fn can_for(p: &Path) -> io::Result<(PathBuf, Option<PathBuf>)> {
+    if super::remote::is_remote(p) {
+        let place = if super::remote::is_phone(p) { "los móviles" } else { "los servidores" };
+        return Err(io::Error::other(format!("{place} no tienen papelera")));
+    }
     let dev = fs::symlink_metadata(p.parent().unwrap_or(p))?.dev();
     let home = home_can();
     let ready = |can: &Path| disk::private_dir(&can.join("files")).and_then(|()| disk::private_dir(&can.join("info")));

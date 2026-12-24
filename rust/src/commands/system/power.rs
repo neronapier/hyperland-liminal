@@ -40,6 +40,13 @@ pub const COMMANDS: &[Command] = &[
         ..Command::BASE
     },
     Command {
+        name: "system power limit",
+        args: "<on|off>",
+        about: "Deja de cargar la batería antes de llenarla, para que dure más años",
+        run: |a| limit(on_off(&a.rest[0])?),
+        ..Command::BASE
+    },
+    Command {
         name: "system power hibernation",
         args: "<on|off>",
         about: "Reserva en el disco el sitio para hibernar, o lo devuelve",
@@ -159,8 +166,48 @@ fn status() -> Res<i32> {
     } else {
         Value::Null
     };
+    out["limit"] = limits(&bus).unwrap_or_default();
     out["hibernation"] = space(&logind);
     answer(&out)
+}
+
+const BATTERY: &str = "org.freedesktop.UPower.Device";
+
+/// The batteries of the computer that can stop charging before being full. UPower does it, and does it again each time that
+/// the computer starts.
+fn limited(bus: &Bus) -> Vec<Object<'_>> {
+    let all: Res<(Vec<dbus::Path<'static>>,)> =
+        bus.object("org.freedesktop.UPower", "/org/freedesktop/UPower").call("org.freedesktop.UPower", "EnumerateDevices", ());
+    let own = |d: &Object| {
+        // 2 is a battery. That of a mouse is not of the computer.
+        d.get::<u32>(BATTERY, "Type") == Some(2)
+            && d.get::<bool>(BATTERY, "PowerSupply") == Some(true)
+            && d.get::<bool>(BATTERY, "ChargeThresholdSupported") == Some(true)
+    };
+    let all = all.map(|a| a.0).unwrap_or_default();
+    all.into_iter().map(|p| bus.object("org.freedesktop.UPower", p)).filter(own).collect()
+}
+
+/// None if this computer does not have it.
+fn limits(bus: &Bus) -> Option<Value> {
+    let all = limited(bus);
+    let end = all.first()?.get::<u32>(BATTERY, "ChargeEndThreshold").filter(|e| (1..100).contains(e));
+    let on = all.iter().all(|d| d.get::<bool>(BATTERY, "ChargeThresholdEnabled") == Some(true));
+    // Without a number, the computer decides it.
+    Some(json!({ "on": on, "end": end }))
+}
+
+fn limit(on: bool) -> Res<i32> {
+    let bus = Bus::system()?;
+    let all = limited(&bus);
+    if all.is_empty() {
+        return Err("la batería de este equipo no admite un límite de carga".into());
+    }
+    for d in all {
+        d.call::<_, ()>(BATTERY, "EnableChargeThreshold", (on,))
+            .map_err(|e| if e == DENIED { e } else { "la batería no ha aceptado el cambio".into() })?;
+    }
+    Ok(0)
 }
 
 /// `why`: a word that says why it can't be turned on, or why it can't be used now although it is.
@@ -188,7 +235,7 @@ fn unsafe_now() -> Option<&'static str> {
         return Some("copy");
     }
     if !hibernation::same_kernel() {
-        return Some("restart");
+        return Some(if crate::commands::apps::other_kernel() { "other" } else { "restart" });
     }
     (!hibernation::zram_leaves_room()).then_some("pending")
 }
@@ -202,6 +249,7 @@ pub fn go(safe: bool, check: bool) -> Res<i32> {
     let why = match unsafe_now() {
         Some("copy") => "esta es una copia del sistema, o acabas de volver a una: reinicia antes de hibernar",
         Some("pending") => "falta reiniciar el equipo para terminar de activar la hibernación",
+        Some("other") => "has arrancado con otro núcleo: para hibernar, reinicia con el de siempre",
         Some(_) => "el núcleo del sistema se ha actualizado: reinicia antes de hibernar",
         None if safe => return Ok(0),
         None if can(&Bus::system()?.object("org.freedesktop.login1", "/org/freedesktop/login1")) => "",

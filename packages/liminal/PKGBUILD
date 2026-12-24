@@ -27,6 +27,8 @@ depends=(
   cliphist grim slurp swappy tesseract wf-recorder wl-clipboard wtype ydotool
   # Ventana de Programas: catálogo con iconos y capturas, y copias del sistema
   archlinux-appstream-data btrfs-progs
+  # Archivos: carpetas de red (Windows, NAS y SFTP) y móviles por USB
+  avahi gvfs gvfs-mtp gvfs-smb openssh smbclient
   # Claves del disco cifrado
   cryptsetup
   # Ajustes del sistema: cuentas, permisos, países, distribuciones de teclado y sonido de las alarmas
