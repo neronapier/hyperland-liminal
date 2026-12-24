@@ -30,10 +30,13 @@ fn no_engine_or_library_of_others() {
         let name = l.split('"').next().unwrap_or_default();
         assert!(name.starts_with("ring_core"), "se enlaza {name}");
     }
+    // That of Wayland only compiles C with this option.
+    let own = run(&["tree", "--offline", "-p", "lb-shell", "--prefix", "none", "-i", "wayland-backend", "--depth", "0", "-f", "{f}"]);
+    assert!(!own.trim().split(',').any(|f| f == "log"), "{own}");
     let who = run(&["tree", "--offline", "-p", "lb-shell", "-e", "normal,build", "--prefix", "none", "-i", "cc", "--depth", "1"]);
     for l in who.lines().skip(1) {
         let name = l.split(' ').next().unwrap_or_default();
-        assert!(ALLOWED.contains(&name), "{name} compila C");
+        assert!(ALLOWED.contains(&name) || name == "wayland-backend", "{name} compila C");
     }
 }
 
