@@ -184,10 +184,18 @@ Item { // Bar content region
             }
 
             Bar.SysTray {
+                id: sysTray
                 vertical: true
                 Layout.fillWidth: true
                 Layout.fillHeight: false
                 invertSide: Config?.options.bar.bottom
+            }
+
+            Bar.PrivacyIndicator {
+                vertical: true
+                room: (root.height - middleSection.height) / 2 - rightSidebarButton.height - Appearance.rounding.screenRounding - sysTray.height - bottomSectionColumnLayout.spacing * 3
+                Layout.alignment: Qt.AlignHCenter
+                Layout.fillHeight: false
             }
 
             RippleButton { // Right sidebar button

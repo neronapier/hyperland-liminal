@@ -70,6 +70,8 @@ Rectangle {
             sourceComponent: WidgetsButton {}
         }
         Tray {}
+        RecordingButton {}
+        PrivacyButton {}
         UpdatesButton {}
         SystemButton {}
         TimeButton {}

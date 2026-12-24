@@ -10,6 +10,8 @@ ColumnLayout {
     property string description
     /** Name for the search, which scrolls up to here. */
     property string section
+    /** Sections that are found here while they are hidden: the group has what brings them out. */
+    property var leadsTo: []
     property alias actions: actionRow.data
     default property alias rows: rowColumn.data
 
