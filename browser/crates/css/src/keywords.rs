@@ -2,7 +2,7 @@
 macro_rules! keywords {
     ($($(#[$m:meta])* $name:ident { $($(#[$vm:meta])* $v:ident = $k:literal $(| $alias:literal)*),+ $(,)? })+) => {$(
         $(#[$m])*
-        #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
         pub enum $name { $($(#[$vm])* $v),+ }
 
         impl $name {

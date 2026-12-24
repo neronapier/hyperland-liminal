@@ -486,10 +486,15 @@ fn anonymous_layer() -> Atom {
 /// `a.b.c`, without spaces.
 fn layer_name(p: &mut Parser) -> Option<String> {
     let mut name = p.custom_ident(&[])?.to_string();
+    let mut parts = 1;
     while p.peek_raw() == Some(&Token::Delim('.')) {
         p.raw();
         match p.raw()? {
             Token::Ident(i) => {
+                parts += 1;
+                if parts > 32 {
+                    return None;
+                }
                 name.push('.');
                 name.push_str(i);
             }

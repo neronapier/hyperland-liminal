@@ -332,7 +332,7 @@ fn value_of<'i>(p: &mut Parser<'i>, braces: bool) -> Option<(Parser<'i>, bool)> 
     }
     let mut value = Parser { at: start, end: p.at, ..*p };
     p.raw();
-    let mut trim = |value: &mut Parser| {
+    let trim = |value: &mut Parser| {
         while value.end > value.at && value.tokens[value.end - 1].token == Token::Space {
             value.end -= 1;
         }

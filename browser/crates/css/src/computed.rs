@@ -3,7 +3,7 @@ use crate::css::Writer;
 use crate::declaration::{Property, join, lookup};
 use crate::images::write_matrix;
 use crate::properties::Id;
-use crate::style::ComputedStyle;
+use crate::style::{ComputedStyle, LineHeight};
 
 impl ComputedStyle {
     /// The value of a property or of a shorthand, with its colors resolved. Percentages stay as such: what a script
@@ -23,7 +23,15 @@ impl ComputedStyle {
             };
         }
         let s = shorthand?;
-        let texts: Vec<String> = s.parts.iter().map(|p| self.longhand(p, size)).collect();
+        let mut texts: Vec<String> = s.parts.iter().map(|p| self.longhand(p, size)).collect();
+        // The color of a line is not worth saying if it is the one of the text.
+        if s.name == "text-decoration" && self.content.decoration.color.is_current() {
+            for (p, t) in s.parts.iter().zip(&mut texts) {
+                if p.any_id() == Id::TextDecorationColor {
+                    *t = "currentcolor".into();
+                }
+            }
+        }
         Some(join(s, &texts).unwrap_or_default())
     }
 
@@ -48,6 +56,7 @@ impl ComputedStyle {
                 });
                 write_matrix(&m, &mut w);
             }
+            Id::LineHeight if let LineHeight::Number(n) = self.font.line_height => w.px(n * self.font.size),
             id => id.write(self, &mut w),
         }
         w.out

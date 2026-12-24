@@ -1,0 +1,1300 @@
+//! Bringing the styles up to date: what has changed, what that can affect, and computing it again.
+use crate::cascade::{Block, Level, Place, Shared, Uses, as_visited, compute, line_height, visited_colors};
+use crate::context::{Context, Root};
+use crate::declaration::Declarations;
+use crate::engine::{Changes, Damage, Engine, Pseudo, State};
+use crate::hints;
+use crate::matching::Matcher;
+use crate::media::{Container, ContainerQuery};
+use crate::rules::{
+    ANY_ATTRIBUTE_STATE, Bloom, CHILDREN, EMPTINESS, HAS, Index, Names, Reach, Rule, Traits, attribute_key,
+    state_key,
+};
+use crate::selectors::{List, PseudoClass, hash};
+use crate::sheet::{Limit, Origin, Stylesheet, Within};
+use crate::style::{ComputedStyle, Content, ContainerType, Display, WritingMode};
+use crate::variables::Budget;
+use lb_dom::{Document, Element, NodeData, NodeId, QuirksMode};
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::sync::{Arc, OnceLock};
+
+/// A rule, and the sheets it is from: 0 is the document, and the others each shadow tree.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct RuleRef {
+    scope: u32,
+    rule: u32,
+}
+
+/// All that reaches an element. Those that match the same rules share it.
+#[derive(Default)]
+struct Matched {
+    /// From the weakest to the strongest.
+    own: Box<[RuleRef]>,
+    pseudos: Box<[(Pseudo, Box<[RuleRef]>)]>,
+    inline: Option<Arc<Read>>,
+    hints: Option<Arc<Read>>,
+}
+
+/// The declarations of an attribute.
+struct Read {
+    declarations: Declarations,
+    traits: Traits,
+}
+
+type MatchedKey = (Box<[RuleRef]>, Box<[(Pseudo, Box<[RuleRef]>)]>, usize, usize);
+
+/// What is known of an element from the last time.
+struct Entry {
+    id: NodeId,
+    parent: Option<NodeId>,
+    matched: Arc<Matched>,
+    /// Its names and attributes: `[tag, id, classes, class…, attribute, value…]`.
+    features: Box<[u32]>,
+    children: u64,
+    uses: Uses,
+    has_pseudos: bool,
+    /// In which update it was last seen.
+    seen: u32,
+}
+
+fn names_of(f: &[u32]) -> Names {
+    let count = f[2] as usize;
+    Names {
+        tag: f[0],
+        id: f[1],
+        classes: f[3..3 + count].to_vec(),
+        attributes: f[3 + count..].iter().step_by(2).copied().collect(),
+    }
+}
+
+fn features(e: &Element, out: &mut Vec<u32>) {
+    out.clear();
+    out.extend([hash(&e.name), e.attribute("id").map_or(0, hash), 0]);
+    out.extend(e.classes().map(hash));
+    out[2] = out.len() as u32 - 3;
+    for a in &e.attributes {
+        let mut h: u32 = 0x811c_9dc5;
+        for b in a.value.bytes() {
+            h = (h ^ u32::from(b)).wrapping_mul(0x0100_0193);
+        }
+        out.extend([hash(&a.name), h]);
+    }
+}
+
+#[derive(Default)]
+struct Rules {
+    indexes: Vec<Index>,
+    /// Which one is for what is inside of the shadow tree of each host.
+    scopes: HashMap<NodeId, u32>,
+}
+
+/// What is kept from one update to the next.
+#[derive(Default)]
+pub(crate) struct Kept {
+    rules: Option<Arc<Rules>>,
+    entries: Vec<Option<Entry>>,
+    /// The document it was, the last time.
+    version: Option<u64>,
+    root: Option<NodeId>,
+    root_font: Option<Root>,
+    state: State,
+    round: u32,
+    containers_changed: bool,
+    matched: HashMap<MatchedKey, Arc<Matched>>,
+    inline: HashMap<Box<str>, Arc<Read>>,
+    hints: HashMap<Box<str>, Arc<Read>>,
+}
+
+impl Kept {
+    pub fn forget_rules(&mut self) {
+        self.rules = None;
+        self.matched.clear();
+    }
+    /// Whether some rule or some value looks at them.
+    pub fn containers_changed(&mut self) -> bool {
+        let rules = self.rules.as_ref().is_some_and(|r| r.indexes.iter().any(|i| i.has_containers));
+        self.containers_changed = rules || self.entries.iter().flatten().any(|e| e.uses.container);
+        self.containers_changed
+    }
+    pub fn index(&self) -> Option<&Index> {
+        self.rules.as_ref()?.indexes.first()
+    }
+}
+
+/// The ones of the browser itself.
+fn browser_sheets(quirks: bool) -> Vec<Arc<Stylesheet>> {
+    static ALL: OnceLock<[Arc<Stylesheet>; 3]> = OnceLock::new();
+    let all = ALL.get_or_init(|| {
+        [include_str!("browser.css"), include_str!("drawings.css"), include_str!("quirks.css")]
+            .map(|t| Arc::new(Stylesheet::parse(t, Origin::Browser)))
+    });
+    all[..if quirks { 3 } else { 2 }].to_vec()
+}
+
+/// An element that has already been styled, for those below.
+struct Frame {
+    id: NodeId,
+    style: Arc<ComputedStyle>,
+    /// What it has, and its ancestors.
+    bloom: Bloom,
+    /// Its children are boxes of a flex or grid container.
+    blockify: bool,
+    /// Inside of a visited link.
+    visited: bool,
+    /// Those below have to be computed again even if they match the same.
+    inherit_again: bool,
+    changed: bool,
+    match_again: bool,
+    container: Option<Rc<Nearest>>,
+}
+
+/// An element with `container-type` or `container-name`, and the one it is in.
+struct Nearest {
+    id: NodeId,
+    style: Arc<ComputedStyle>,
+    parent: Option<Rc<Nearest>>,
+}
+
+/// A style that can be good for another element.
+struct Reusable {
+    style: Arc<ComputedStyle>,
+    uses: Uses,
+    parent: Option<Arc<ComputedStyle>>,
+    container: Option<NodeId>,
+    _matched: Arc<Matched>,
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct ReuseKey {
+    matched: usize,
+    groups: [usize; 5],
+    pseudo: Option<Pseudo>,
+    blockify: bool,
+    visited: bool,
+    header: bool,
+}
+
+/// Steps that the selectors of one rule, and of all of them, can take in an update: more is somebody looking for
+/// trouble. After that, the rule does not count.
+const RULE_STEPS: u64 = 4_000_000;
+const ALL_STEPS: u64 = 400_000_000;
+
+struct Updater<'a> {
+    document: &'a Document,
+    state: &'a State,
+    containers: &'a HashMap<NodeId, (f32, f32)>,
+    rules: &'a Rules,
+    shared: Shared<'a>,
+    /// For each group of rules, with its host.
+    matchers: Vec<Matcher<'a>>,
+    spent: RefCell<HashMap<RuleRef, u64>>,
+    total: Cell<u64>,
+    reusable: HashMap<ReuseKey, Reusable>,
+    root: Option<Root>,
+    round: u32,
+    quirks: bool,
+    slots: HashMap<NodeId, NodeId>,
+}
+
+const MARKED: u8 = 1;
+
+impl Engine {
+    /// Brings the styles up to date with the document, the sheets and the state. It finds out by itself what has
+    /// changed since the last time, and computes only what that can affect.
+    pub fn update(&mut self, document: &Document, state: &State) -> Changes {
+        let same_place = self.kept.root == Some(document.root()) && self.kept.version.is_some();
+        let same_document = same_place && self.kept.version == Some(document.version());
+        let everything = self.kept.rules.is_none() || !same_place;
+        if same_document && !everything && !self.kept.containers_changed && self.kept.state == *state {
+            return Changes::default();
+        }
+        let quirks = document.quirks == QuirksMode::Quirks;
+        let rules = match &self.kept.rules {
+            Some(r) if same_place => r.clone(),
+            _ => {
+                let r = Arc::new(self.make_rules(quirks));
+                self.kept.matched.clear();
+                self.kept.rules = Some(r.clone());
+                r
+            }
+        };
+        self.kept.round = self.kept.round.wrapping_add(1);
+        let mut marks = vec![0; self.kept.entries.len()];
+        let mut all = everything || self.kept.containers_changed;
+        if !all {
+            let mut m = Marker {
+                document,
+                rules: &rules,
+                entries: &self.kept.entries,
+                marks: &mut marks,
+                steps: 0,
+                limit: 4 * self.kept.entries.len() + 10_000,
+                everywhere: vec![],
+            };
+            if !same_document {
+                m.compare_document();
+            }
+            m.compare_state(&self.kept.state, state);
+            m.finish();
+            all = m.steps > m.limit;
+        }
+        let mut updater = Updater {
+            document,
+            state,
+            containers: &self.containers,
+            rules: &rules,
+            shared: Shared {
+                environment: &self.environment,
+                registered: &rules.indexes[0].registered,
+                budget: Budget(Cell::new(Budget::FULL)),
+                parsed: Default::default(),
+            },
+            matchers: matchers(document, state, &rules, false),
+            spent: Default::default(),
+            total: Cell::new(0),
+            reusable: HashMap::new(),
+            root: None,
+            round: self.kept.round,
+            quirks,
+            slots: HashMap::new(),
+        };
+        let mut changes = Changes::default();
+        updater.walk(&mut self.styles, &mut self.kept, &marks, all, &mut changes);
+        // What is no longer there, or is not shown.
+        let round = self.kept.round;
+        for (n, slot) in self.kept.entries.iter_mut().enumerate() {
+            if let Some(e) = slot.take_if(|e| e.seen != round) {
+                if e.has_pseudos {
+                    Pseudo::ALL.iter().for_each(|p| {
+                        self.styles.pseudos.remove(&(e.id, *p));
+                    });
+                }
+                if self.styles.elements[n].as_ref().is_some_and(|s| s.0 == e.id) {
+                    self.styles.elements[n] = None;
+                }
+            }
+        }
+        let boxes = changes.elements.iter().any(|c| c.1 == Damage::Boxes);
+        if !same_document || everything || boxes {
+            crate::generate::generate(document, &mut self.styles, &rules.indexes[0].counters, &mut changes);
+        }
+        self.kept.clean();
+        self.kept.version = Some(document.version());
+        self.kept.root = Some(document.root());
+        self.kept.state = state.clone();
+        self.kept.containers_changed = false;
+        changes
+    }
+
+    fn make_rules(&self, quirks: bool) -> Rules {
+        let browser = browser_sheets(quirks);
+        let with = |own: &[Arc<Stylesheet>]| {
+            let all: Vec<&Arc<Stylesheet>> = browser.iter().chain(own).collect();
+            Index::new(&all, &self.environment)
+        };
+        let mut rules = Rules { indexes: vec![with(&self.sheets)], scopes: HashMap::new() };
+        // Many hosts are the same component.
+        let mut known: HashMap<Vec<usize>, u32> = HashMap::new();
+        for (host, sheets) in &self.shadow_sheets {
+            let key = sheets.iter().map(|s| Arc::as_ptr(s) as usize).collect();
+            let n = *known.entry(key).or_insert_with(|| {
+                rules.indexes.push(with(sheets));
+                rules.indexes.len() as u32 - 1
+            });
+            rules.scopes.insert(*host, n);
+        }
+        // Trees without sheets of their own only have those of the browser.
+        rules.indexes.push(with(&[]));
+        rules
+    }
+}
+
+impl Kept {
+    /// Lets go of what nobody uses.
+    fn clean(&mut self) {
+        let used = self.entries.iter().flatten().count();
+        if self.matched.len() > 1000 + used {
+            self.matched.retain(|_, m| Arc::strong_count(m) > 1);
+        }
+        for m in [&mut self.inline, &mut self.hints] {
+            if m.len() > 1000 {
+                m.retain(|_, r| Arc::strong_count(r) > 1);
+            }
+        }
+    }
+}
+
+fn matchers<'a>(d: &'a Document, state: &'a State, rules: &Rules, reveal: bool) -> Vec<Matcher<'a>> {
+    rules
+        .indexes
+        .iter()
+        .map(|_| {
+            let mut m = Matcher::new(d, Some(state));
+            m.reveal_visited = reveal;
+            m
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------------------------- what has changed
+
+struct Marker<'a> {
+    document: &'a Document,
+    rules: &'a Rules,
+    entries: &'a [Option<Entry>],
+    marks: &'a mut Vec<u8>,
+    /// Looking for what is affected can cost more than doing it all.
+    steps: usize,
+    limit: usize,
+    everywhere: Vec<&'a Reach>,
+}
+
+/// Its element children, and whether it is empty.
+fn signature(d: &Document, id: NodeId) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut empty = true;
+    for c in d.children(id) {
+        match &d.node(c).data {
+            NodeData::Element(_) => {
+                h = (h ^ c.index() as u64).wrapping_mul(0x0100_0000_01b3).rotate_left(17);
+                empty = false;
+            }
+            NodeData::Text(t) => empty &= t.is_empty(),
+            _ => {}
+        }
+    }
+    h << 1 | u64::from(empty)
+}
+
+impl<'a> Marker<'a> {
+    fn mark(&mut self, id: NodeId) {
+        if let Some(m) = self.marks.get_mut(id.index()) {
+            *m |= MARKED;
+        }
+    }
+
+    fn mark_if(&mut self, id: NodeId, r: &Reach) {
+        let entry = self.entries.get(id.index()).and_then(|e| e.as_ref()).filter(|e| e.id == id);
+        if entry.is_some_and(|e| r.is_target(&names_of(&e.features))) {
+            self.mark(id);
+        }
+    }
+
+    /// All that hangs from it, shadow trees included.
+    fn below(&mut self, id: NodeId, r: &Reach) {
+        let mut roots = vec![id];
+        while let Some(root) = roots.pop() {
+            roots.extend(self.document.shadow(root).map(|s| s.root));
+            for n in self.document.subtree(root).skip(1) {
+                self.steps += 1;
+                if self.steps > self.limit {
+                    return;
+                }
+                self.mark_if(n, r);
+                roots.extend(self.document.shadow(n).map(|s| s.root));
+            }
+        }
+    }
+
+    fn apply(&mut self, key: u32, id: NodeId) {
+        let rules = self.rules;
+        for index in &rules.indexes {
+            let Some(r) = index.reach_named(key) else { continue };
+            if r.itself {
+                self.mark(id);
+            }
+            if r.everywhere && !self.everywhere.iter().any(|e| std::ptr::eq(*e, r)) {
+                self.everywhere.push(r);
+            }
+            if r.descendants {
+                self.below(id, r);
+            }
+            if r.siblings || r.siblings_descendants {
+                let mut at = self.document.next_sibling(id);
+                while let Some(n) = at {
+                    self.steps += 1;
+                    if self.steps > self.limit {
+                        return;
+                    }
+                    if r.siblings {
+                        self.mark_if(n, r);
+                    }
+                    if r.siblings_descendants {
+                        self.below(n, r);
+                    }
+                    at = self.document.next_sibling(n);
+                }
+            }
+        }
+    }
+
+    fn compare_document(&mut self) {
+        let mut now = vec![];
+        let entries = self.entries;
+        let sees_children: Vec<bool> = self.rules.indexes.iter().map(Index::sees_children).collect();
+        for entry in entries.iter().flatten() {
+            if self.steps > self.limit {
+                return;
+            }
+            let id = entry.id;
+            if !self.document.is_alive(id) {
+                continue;
+            }
+            let Some(e) = self.document.element(id) else { continue };
+            features(e, &mut now);
+            if *now != *entry.features {
+                self.compare_features(id, &entry.features, &now);
+            }
+            // What depends on the text inside is few, and it is quicker to look at it again than to know.
+            if e.name == "bdi" || e.name == "textarea" || e.attribute("dir").is_some_and(|d| d.eq_ignore_ascii_case("auto")) {
+                self.mark(id);
+                self.apply(ANY_ATTRIBUTE_STATE, id);
+            }
+            let children = signature(self.document, id);
+            if children != entry.children {
+                self.apply(HAS, id);
+                if children & 1 != entry.children & 1 {
+                    self.apply(EMPTINESS, id);
+                }
+                if sees_children.iter().any(|s| *s) {
+                    self.compare_children(id);
+                }
+            }
+        }
+    }
+
+    fn compare_children(&mut self, id: NodeId) {
+        let reaches = |f: fn(&Reach) -> bool| {
+            self.rules.indexes.iter().any(|i| {
+                i.reaches.iter().any(|(k, r)| r.siblings_descendants || (*k == CHILDREN && f(r)))
+            })
+        };
+        let deep = reaches(|r| r.descendants);
+        let shadow = self.document.shadow(id).map(|s| s.root);
+        for parent in [Some(id), shadow].into_iter().flatten() {
+            for c in self.document.children(parent) {
+                self.steps += 1;
+                self.mark(c);
+                if deep {
+                    for n in self.document.subtree(c) {
+                        self.steps += 1;
+                        self.mark(n);
+                    }
+                }
+            }
+        }
+        let everywhere = self.rules.indexes.iter().filter_map(|i| i.reach_named(CHILDREN)).filter(|r| r.everywhere);
+        self.everywhere.extend(everywhere);
+    }
+
+    fn compare_features(&mut self, id: NodeId, before: &[u32], now: &[u32]) {
+        self.mark(id);
+        let (a, b) = (names_of(before), names_of(now));
+        let mut keys: Vec<u32> = vec![];
+        if a.id != b.id {
+            keys.extend([a.id, b.id]);
+        }
+        keys.extend(a.classes.iter().filter(|c| !b.classes.contains(c)));
+        keys.extend(b.classes.iter().filter(|c| !a.classes.contains(c)));
+        let pairs = |f: &[u32]| -> Vec<(u32, u32)> {
+            f[3 + f[2] as usize..].chunks_exact(2).map(|p| (p[0], p[1])).collect()
+        };
+        let (x, y) = (pairs(before), pairs(now));
+        let changed: HashSet<u32> =
+            x.iter().filter(|p| !y.contains(p)).chain(y.iter().filter(|p| !x.contains(p))).map(|p| p.0).collect();
+        keys.extend(changed.iter().map(|h| h ^ attribute_key("") ^ hash("")));
+        let plain = [hash("class"), hash("id"), hash("style")];
+        if changed.iter().any(|h| !plain.contains(h)) {
+            keys.push(ANY_ATTRIBUTE_STATE);
+            // What a table says of its cells, or `slot`.
+            if a.tag == hash("table") {
+                self.below(id, &Reach::anything());
+            }
+        }
+        keys.into_iter().for_each(|k| self.apply(k, id));
+    }
+
+    fn compare_state(&mut self, a: &State, b: &State) {
+        use PseudoClass::*;
+        if a == b {
+            return;
+        }
+        let d = self.document;
+        let chain = |n: Option<NodeId>| -> Vec<NodeId> {
+            n.filter(|n| d.is_alive(*n)).map_or(vec![], |n| std::iter::once(n).chain(d.ancestors(n)).collect())
+        };
+        let mut flips: Vec<(NodeId, PseudoClass)> = vec![];
+        for (x, y, s) in [
+            (a.hover, b.hover, Hover),
+            (a.active, b.active, Active),
+            (a.focus, b.focus, FocusWithin),
+            (a.target, b.target, TargetWithin),
+        ] {
+            if x != y {
+                let (x, y) = (chain(x), chain(y));
+                let (sx, sy): (HashSet<_>, HashSet<_>) = (x.iter().collect(), y.iter().collect());
+                flips.extend(sx.symmetric_difference(&sy).map(|n| (**n, s)));
+            }
+        }
+        if a.focus != b.focus || a.focus_visible != b.focus_visible {
+            flips.extend(a.focus.iter().chain(&b.focus).flat_map(|n| [(*n, Focus), (*n, FocusVisible)]));
+        }
+        if a.target != b.target {
+            flips.extend(a.target.iter().chain(&b.target).map(|n| (*n, Target)));
+        }
+        let sets: [(&HashSet<NodeId>, &HashSet<NodeId>, &[PseudoClass]); 7] = [
+            (&a.indeterminate, &b.indeterminate, &[Indeterminate]),
+            (&a.invalid, &b.invalid, &[Valid, Invalid, UserValid, UserInvalid]),
+            (&a.user_touched, &b.user_touched, &[UserValid, UserInvalid]),
+            (&a.fullscreen, &b.fullscreen, &[Fullscreen]),
+            (&a.modal, &b.modal, &[Modal]),
+            (&a.popover_open, &b.popover_open, &[PopoverOpen]),
+            (&a.undefined, &b.undefined, &[Defined]),
+        ];
+        for (x, y, names) in sets {
+            flips.extend(x.symmetric_difference(y).flat_map(|n| names.iter().map(|s| (*n, *s))));
+        }
+        for (x, y, s) in [(&a.checked, &b.checked, Checked), (&a.empty_field, &b.empty_field, PlaceholderShown)] {
+            let differs = |n: &&NodeId| x.get(*n) != y.get(*n);
+            flips.extend(x.keys().chain(y.keys()).filter(differs).map(|n| (*n, s)));
+        }
+        for (id, s) in flips {
+            if d.is_alive(id) {
+                self.apply(state_key(s), id);
+            }
+        }
+        let links: Vec<NodeId> = a.visited.symmetric_difference(&b.visited).copied().collect();
+        for id in links.into_iter().filter(|n| d.is_alive(*n)) {
+            self.mark(id);
+            self.below(id, &Reach::anything());
+        }
+    }
+
+    fn finish(&mut self) {
+        let all = std::mem::take(&mut self.everywhere);
+        if all.is_empty() {
+            return;
+        }
+        for e in self.entries.iter().flatten() {
+            let names = names_of(&e.features);
+            if all.iter().any(|r| r.is_target(&names)) {
+                self.mark(e.id);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- styling
+
+struct Work {
+    id: NodeId,
+    frame: Option<Rc<Frame>>,
+    /// Which sheets it sees, and the host of the shadow tree it is in.
+    scope: u32,
+    host: Option<NodeId>,
+}
+
+impl<'a> Updater<'a> {
+    fn walk(
+        &mut self,
+        styles: &mut crate::Styles,
+        kept: &mut Kept,
+        marks: &[u8],
+        all: bool,
+        changes: &mut Changes,
+    ) {
+        let d = self.document;
+        let root = d.children(d.root()).find(|n| d.element(*n).is_some());
+        let mut stack: Vec<Work> =
+            root.into_iter().map(|id| Work { id, frame: None, scope: 0, host: None }).collect();
+        let mut buffer = vec![];
+        let mut root_changed = false;
+        while let Some(work) = stack.pop() {
+            let id = work.id;
+            let Some(e) = d.element(id) else { continue };
+            let parent = work.frame.as_ref();
+            let parent_id = parent.map(|f| f.id);
+            let n = id.index();
+            let mut old = kept.entries.get_mut(n).and_then(Option::take);
+            // Another one had this place before.
+            if let Some(o) = old.take_if(|o| o.id != id)
+                && o.has_pseudos
+            {
+                Pseudo::ALL.iter().for_each(|p| {
+                    styles.pseudos.remove(&(o.id, *p));
+                });
+            }
+            let mut has_pseudos = old.as_ref().is_some_and(|o| o.has_pseudos);
+            let old = old.filter(|e| e.parent == parent_id);
+            let old_style = styles.get(id).cloned();
+            let marked = marks.get(n).is_some_and(|m| *m & MARKED != 0);
+            let again = all || marked || old.is_none() || old_style.is_none() || parent.is_some_and(|p| p.match_again);
+            let inherit = root_changed
+                || parent.is_some_and(|p| {
+                    p.inherit_again || (p.changed && old.as_ref().is_some_and(|o| o.uses.parent || o.uses.container))
+                });
+            let names;
+            let matched;
+            if again {
+                features(e, &mut buffer);
+                names = names_of(&buffer);
+                matched = self.find(&work, e, &names, kept);
+            } else {
+                let Some(o) = &old else { continue };
+                matched = o.matched.clone();
+                names = names_of(&o.features);
+            }
+            let same_rules = old.as_ref().is_some_and(|o| Arc::ptr_eq(&o.matched, &matched));
+            let compute = all || inherit || !same_rules || old_style.is_none();
+            let visited = parent.is_some_and(|p| p.visited) && !is_link(e) || self.state.visited.contains(&id);
+            let mut style;
+            let mut uses = old.as_ref().map_or(Uses::default(), |o| o.uses);
+            let mut damage = None;
+            if compute || (marked && self.state.visited.contains(&id) != old_style.as_ref().is_some_and(|s| s.visited.is_some())) {
+                changes.computed += 1;
+                (style, uses) = self.style(&work, e, &matched, None, visited, kept, &names);
+                match &old_style {
+                    Some(o) if Arc::ptr_eq(o, &style) => {}
+                    Some(o) if **o == *style => style = o.clone(),
+                    Some(o) => damage = Some(damage_between(o, &style)),
+                    None => damage = Some(Damage::Boxes),
+                }
+                let before = has_pseudos;
+                has_pseudos = false;
+                let new = self.pseudos(&work, e, &matched, &style, visited, kept, &names);
+                if before || !new.is_empty() {
+                    for p in Pseudo::ALL {
+                        let now = new.iter().find(|x| x.0 == *p).map(|x| &x.1);
+                        let was = styles.pseudos.get(&(id, *p));
+                        let change = match (was, now) {
+                            (None, None) => None,
+                            (Some(a), Some(b)) if a == b => None,
+                            (Some(a), Some(b)) => Some(damage_between(a, b)),
+                            _ => Some(Damage::Boxes),
+                        };
+                        damage = damage.max(change);
+                        match now {
+                            Some(s) if change.is_some() => {
+                                styles.pseudos.insert((id, *p), s.clone());
+                            }
+                            None if was.is_some() => {
+                                styles.pseudos.remove(&(id, *p));
+                            }
+                            _ => {}
+                        }
+                        has_pseudos |= now.is_some();
+                    }
+                }
+            } else {
+                match old_style.clone() {
+                    Some(s) => style = s,
+                    None => continue,
+                }
+            }
+            if let Some(damage) = damage {
+                changes.elements.push((id, damage));
+            }
+            // What those below need to know.
+            let changed = old_style.as_ref().is_none_or(|o| !Arc::ptr_eq(o, &style));
+            let inherit_again = changed && old_style.as_ref().is_none_or(|o| inherits_differently(o, &style));
+            if parent.is_none() {
+                let font = &style.font;
+                let now = Root {
+                    size: font.size,
+                    line_height: line_height(font, self.shared.environment),
+                    measures: self.shared.environment.metrics.measure(font),
+                };
+                root_changed = kept.root_font != Some(now);
+                kept.root_font = Some(now);
+                self.root = Some(now);
+            }
+            let mut bloom = parent.map_or(Bloom::default(), |p| p.bloom);
+            bloom.add(names.tag);
+            if names.id != 0 {
+                bloom.add(names.id);
+            }
+            names.classes.iter().for_each(|c| bloom.add(*c));
+            let display = style.layout.display;
+            let mut container = parent.and_then(|p| p.container.clone());
+            if style.layout.container_type != ContainerType::Normal || !style.layout.container_name.is_empty() {
+                container = Some(Rc::new(Nearest { id, style: style.clone(), parent: container }));
+            }
+            // Without a name to look for, any element is a container for `style()`.
+            let frame = Rc::new(Frame {
+                id,
+                bloom,
+                blockify: match display {
+                    Display::Contents => parent.is_some_and(|p| p.blockify),
+                    d => d.is_flex_or_grid(),
+                },
+                visited,
+                inherit_again: inherit_again || (inherit && display == Display::Contents && changed),
+                changed,
+                match_again: false,
+                container,
+                style: style.clone(),
+            });
+            if styles.elements.len() <= n {
+                styles.elements.resize(n + 1, None);
+            }
+            if changed {
+                styles.elements[n] = Some((id, style));
+            }
+            if kept.entries.len() <= n {
+                kept.entries.resize_with(n + 1, || None);
+            }
+            let children = signature(d, id);
+            let features = match old {
+                Some(o) if !again => o.features,
+                _ => buffer.as_slice().into(),
+            };
+            kept.entries[n] = Some(Entry {
+                id,
+                parent: parent_id,
+                matched,
+                features,
+                children,
+                uses,
+                has_pseudos,
+                seen: self.round,
+            });
+            if display == Display::None {
+                continue;
+            }
+            self.push_children(&work, e, &frame, &mut stack);
+        }
+    }
+
+    fn push_children(&mut self, work: &Work, e: &Element, frame: &Rc<Frame>, stack: &mut Vec<Work>) {
+        let d = self.document;
+        let id = work.id;
+        let start = stack.len();
+        let mut add = |id: NodeId, scope: u32, host: Option<NodeId>| {
+            if d.element(id).is_some() {
+                stack.push(Work { id, frame: Some(frame.clone()), scope, host });
+            }
+        };
+        if let Some(s) = d.shadow(id) {
+            let bare = self.rules.indexes.len() as u32 - 1;
+            let scope = self.rules.scopes.get(&id).copied().unwrap_or(bare);
+            d.children(s.root).for_each(|c| add(c, scope, Some(id)));
+        } else if let (Some(host), "slot") = (work.host, &*e.name) {
+            let assigned = crate::flat::assigned_nodes(d, id);
+            if assigned.is_empty() {
+                d.children(id).for_each(|c| add(c, work.scope, work.host));
+            } else {
+                // They are of the tree of the host.
+                let (scope, outer) = self.scope_of(host);
+                for c in assigned {
+                    self.slots.insert(c, id);
+                    add(c, scope, outer);
+                }
+            }
+        } else {
+            d.children(id).for_each(|c| add(c, work.scope, work.host));
+        }
+        stack[start..].reverse();
+    }
+
+    /// Which sheets an element sees, and the host of the tree it is in.
+    fn scope_of(&self, id: NodeId) -> (u32, Option<NodeId>) {
+        match self.document.host(self.document.tree_root(id)) {
+            Some(h) => (self.rules.scopes.get(&h).copied().unwrap_or(self.rules.indexes.len() as u32 - 1), Some(h)),
+            None => (0, None),
+        }
+    }
+
+    fn try_rule(&self, m: &Matcher, at: RuleRef, rule: &Rule, id: NodeId, work: &Work) -> Option<u32> {
+        let steps = self.spent.borrow().get(&at).copied().unwrap_or(0);
+        if steps > RULE_STEPS || (self.total.get() > ALL_STEPS && steps > 1000) {
+            return None;
+        }
+        let mut proximity = u32::MAX;
+        let fits = match &rule.limits {
+            Some(l) => {
+                proximity = self.within(m, l, rule, id, work)?;
+                true
+            }
+            None => m.matches(rule.selector(), id) == Ok(true),
+        };
+        let used = u64::from(m.spent());
+        self.total.set(self.total.get() + used);
+        if used > 64 {
+            *self.spent.borrow_mut().entry(at).or_default() += used;
+        }
+        fits.then_some(proximity)
+    }
+
+    /// With `@scope` and `@container` around. How far the root of the scope is, or a very large number.
+    fn within(&self, m: &Matcher, limits: &Within, rule: &Rule, id: NodeId, work: &Work) -> Option<u32> {
+        let mut scopes: Vec<(&Option<List>, &Option<List>)> = vec![];
+        for l in limits.limits() {
+            match l {
+                Limit::Scope(from, until) => scopes.push((from, until)),
+                Limit::Container(q) => {
+                    if !self.in_container(q, work) {
+                        return None;
+                    }
+                }
+                Limit::Media(_) => {}
+            }
+        }
+        if scopes.is_empty() {
+            return (m.matches(rule.selector(), id) == Ok(true)).then_some(u32::MAX);
+        }
+        let d = self.document;
+        let line: Vec<NodeId> =
+            std::iter::once(id).chain(d.ancestors(id).filter(|n| d.element(*n).is_some())).collect();
+        let top = line.len().checked_sub(1)?;
+        let before = m.scope.get();
+        // The innermost says how far it is; the others only have to be there.
+        let find = |from: &Option<List>, until: &Option<List>, last: bool, start: usize| -> Option<usize> {
+            (start..line.len()).find(|&n| {
+                let is_root = match from {
+                    Some(l) => m.matches_any(l, line[n]),
+                    None => n == top,
+                };
+                if !is_root {
+                    return false;
+                }
+                m.scope.set(Some(line[n]));
+                let cut = until.as_ref().is_some_and(|l| line[..=n].iter().any(|x| m.matches_any(l, *x)));
+                !cut && (!last || m.matches(rule.selector(), id) == Ok(true))
+            })
+        };
+        let found = find(scopes[0].0, scopes[0].1, true, 0);
+        let mut ok = found;
+        for (from, until) in &scopes[1..] {
+            ok = ok.and_then(|n| find(from, until, false, n));
+        }
+        m.scope.set(before);
+        ok.and(found).map(|n| n as u32)
+    }
+
+    fn in_container(&self, q: &ContainerQuery, work: &Work) -> bool {
+        let mut at = work.frame.as_ref().and_then(|f| f.container.clone());
+        let mut plain = None;
+        if q.needs == (false, false) && q.name.is_none() {
+            // `style()` alone asks the parent.
+            plain = work.frame.as_ref().map(|f| (f.id, f.style.clone()));
+        }
+        while plain.is_none() {
+            let Some(c) = at.take() else { return false };
+            let l = &c.style.layout;
+            let named = q.name.as_ref().is_none_or(|n| l.container_name.contains(n));
+            let vertical = c.style.text.writing_mode != WritingMode::HorizontalTb;
+            let has = match l.container_type {
+                ContainerType::Size => (true, true),
+                ContainerType::InlineSize => (!vertical, vertical),
+                ContainerType::Normal => (false, false),
+            };
+            if named && (!q.needs.0 || has.0) && (!q.needs.1 || has.1) {
+                plain = Some((c.id, c.style.clone()));
+            } else {
+                at = c.parent.clone();
+            }
+        }
+        let Some((id, style)) = plain else { return false };
+        let mut context = Context::without_element(self.shared.environment, &style.font);
+        context.root = self.root;
+        context.vertical = style.text.writing_mode != WritingMode::HorizontalTb;
+        q.matches(&Container { size: self.containers.get(&id).copied(), context, custom: &style.custom })
+    }
+
+    fn collect(&self, m: &Matcher, work: &Work, names: &Names, out: &mut Vec<(Level, RuleRef, u32, Option<Pseudo>)>) {
+        let index = &self.rules.indexes[work.scope as usize];
+        let bloom = work.frame.as_ref().map_or(Bloom::default(), |f| f.bloom);
+        let mut test = |n: u32| {
+            let rule = &index.rules[n as usize];
+            if !rule.may_match(&bloom) {
+                return;
+            }
+            let at = RuleRef { scope: work.scope, rule: n };
+            if let Some(p) = self.try_rule(m, at, rule, work.id, work) {
+                out.push((Level::of(rule.origin), at, p, rule.selector().pseudo));
+            }
+        };
+        index.own.candidates(names, &mut test);
+        index.pseudos.candidates(names, &mut test);
+    }
+
+    /// The rules that a shadow tree has for its host, or for what is put in its slots.
+    fn collect_shadow(&self, reveal: bool, work: &Work, out: &mut Vec<(Level, RuleRef, u32, Option<Pseudo>)>) {
+        let mut tries = vec![];
+        if let Some(scope) = self.rules.scopes.get(&work.id) {
+            tries.push((*scope, work.id, None));
+        }
+        if let Some(slot) = self.slots.get(&work.id) {
+            let (scope, host) = self.scope_of(*slot);
+            tries.extend(host.map(|h| (scope, h, Some(*slot))));
+        }
+        for (scope, host, slot) in tries {
+            let index = &self.rules.indexes[scope as usize];
+            let mut m = Matcher::new(self.document, Some(self.state));
+            m.reveal_visited = reveal;
+            m.host = Some(host);
+            for n in if slot.is_some() { &index.slotted } else { &index.host } {
+                let rule = &index.rules[*n as usize];
+                let at = RuleRef { scope, rule: *n };
+                let fits = match (slot, &rule.selector().slotted) {
+                    (Some(slot), Some(l)) => {
+                        let outside = &self.matchers[0];
+                        self.try_rule(&m, at, rule, slot, work).filter(|_| outside.matches_any(l, work.id))
+                    }
+                    (None, None) => self.try_rule(&m, at, rule, work.id, work),
+                    _ => None,
+                };
+                if let Some(p) = fits {
+                    out.push((Level::Shadow, at, p, rule.selector().pseudo));
+                }
+            }
+        }
+    }
+
+    fn find(&mut self, work: &Work, e: &Element, names: &Names, kept: &mut Kept) -> Arc<Matched> {
+        let (own, pseudos) = self.match_rules(work, e, names, false);
+        let read = |map: &mut HashMap<Box<str>, Arc<Read>>, text: &str, f: &dyn Fn(&str) -> Declarations| {
+            if let Some(r) = map.get(text) {
+                return Some(r.clone());
+            }
+            let declarations = f(text);
+            let r = Arc::new(Read { traits: Traits::of(&declarations), declarations });
+            map.insert(text.into(), r.clone());
+            Some(r)
+        };
+        let quirks = self.quirks;
+        let inline = e
+            .attribute("style")
+            .filter(|t| !t.trim().is_empty())
+            .and_then(|t| read(&mut kept.inline, t, &|t| Declarations::parse_with(t, quirks)));
+        let hints = hints::text(self.document, work.id, e);
+        let hints =
+            if hints.is_empty() { None } else { read(&mut kept.hints, &hints, &|t| hints::read(t, quirks)) };
+        let at = |r: &Option<Arc<Read>>| r.as_ref().map_or(0, |r| Arc::as_ptr(r) as usize);
+        let key = (own, pseudos, at(&inline), at(&hints));
+        if let Some(m) = kept.matched.get(&key) {
+            return m.clone();
+        }
+        let m = Arc::new(Matched { own: key.0.clone(), pseudos: key.1.clone(), inline, hints });
+        kept.matched.insert(key, m.clone());
+        m
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn match_rules(
+        &self,
+        work: &Work,
+        e: &Element,
+        names: &Names,
+        reveal: bool,
+    ) -> (Box<[RuleRef]>, Box<[(Pseudo, Box<[RuleRef]>)]>) {
+        let mut found = vec![];
+        let special;
+        // The one of the document remembers what it has counted.
+        let m = if reveal || work.host.is_some() {
+            let mut m = Matcher::new(self.document, Some(self.state));
+            m.reveal_visited = reveal;
+            m.host = work.host;
+            special = m;
+            &special
+        } else {
+            &self.matchers[0]
+        };
+        self.collect(m, work, names, &mut found);
+        if !self.rules.scopes.is_empty() {
+            self.collect_shadow(reveal, work, &mut found);
+        }
+        found.retain(|f| f.3.is_none_or(|p| fits(p, e)));
+        let strength = |r: &RuleRef| {
+            let rule = &self.rules.indexes[r.scope as usize].rules[r.rule as usize];
+            (rule.layer, rule.specificity)
+        };
+        if found.iter().any(|f| f.2 != u32::MAX) {
+            // The nearest scope wins, before the order.
+            found.sort_by_key(|f| (f.3, f.0, strength(&f.1), std::cmp::Reverse(f.2), f.1.rule));
+        } else {
+            found.sort_by_key(|f| (f.3, f.0, f.1.rule));
+        }
+        found.dedup_by_key(|f| (f.1, f.3));
+        let own = found.iter().filter(|f| f.3.is_none()).map(|f| f.1).collect();
+        let mut pseudos: Vec<(Pseudo, Box<[RuleRef]>)> = vec![];
+        for group in found.chunk_by(|a, b| a.3 == b.3) {
+            if let Some(p) = group[0].3 {
+                pseudos.push((p, group.iter().map(|f| f.1).collect()));
+            }
+        }
+        (own, pseudos.into())
+    }
+
+    fn blocks<'m>(&self, rules: &[RuleRef], matched: Option<&'m Matched>) -> Vec<Block<'m>>
+    where
+        'a: 'm,
+    {
+        let mut out: Vec<Block<'m>> = Vec::with_capacity(rules.len() + 2);
+        let all: &'a Rules = self.rules;
+        let attribute = |r: &'m Arc<Read>, level| Block {
+            declarations: &r.declarations,
+            traits: r.traits,
+            level,
+            layer: u32::MAX,
+        };
+        let hints = matched.and_then(|m| m.hints.as_ref()).map(|r| attribute(r, Level::Hints));
+        let mut hints = hints.into_iter();
+        for r in rules {
+            let rule = &all.indexes[r.scope as usize].rules[r.rule as usize];
+            let mut level = Level::of(rule.origin);
+            if rule.selector().slotted.is_some() || is_host(rule) {
+                level = Level::Shadow;
+            }
+            if level > Level::Hints {
+                out.extend(hints.by_ref());
+            }
+            out.push(Block { declarations: &rule.block, traits: rule.traits, level, layer: rule.layer });
+        }
+        out.extend(hints);
+        out.extend(matched.and_then(|m| m.inline.as_ref()).map(|r| attribute(r, Level::Inline)));
+        out
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn style(
+        &mut self,
+        work: &Work,
+        e: &Element,
+        matched: &Arc<Matched>,
+        pseudo: Option<(Pseudo, &Arc<ComputedStyle>)>,
+        visited: bool,
+        kept: &mut Kept,
+        names: &Names,
+    ) -> (Arc<ComputedStyle>, Uses) {
+        let frame = work.frame.as_ref();
+        let parent = pseudo.map(|p| p.1).or_else(|| frame.map(|f| &f.style));
+        let header = pseudo.is_none() && e.name == "th";
+        let blockify = match pseudo {
+            Some((_, s)) => s.layout.display.is_flex_or_grid(),
+            None => frame.is_some_and(|f| f.blockify),
+        };
+        let container = frame.and_then(|f| f.container.as_ref());
+        let container_id = container.map(|c| c.id);
+        let key = parent.map(|p| ReuseKey {
+            matched: Arc::as_ptr(matched) as usize,
+            groups: [
+                Arc::as_ptr(&p.font) as usize,
+                Arc::as_ptr(&p.text) as usize,
+                Arc::as_ptr(&p.svg) as usize,
+                Arc::as_ptr(&p.custom) as usize,
+                p.visited.as_ref().map_or(0, |v| Arc::as_ptr(v) as usize),
+            ],
+            pseudo: pseudo.map(|p| p.0),
+            blockify,
+            visited,
+            header,
+        });
+        if let Some(r) = key.as_ref().and_then(|k| self.reusable.get(k)) {
+            let same_parent = r.parent.as_ref().zip(parent).is_some_and(|(a, b)| Arc::ptr_eq(a, b));
+            if (!r.uses.parent || same_parent) && (!r.uses.container || r.container == container_id) {
+                return (r.style.clone(), r.uses);
+            }
+        }
+        let rules: &[RuleRef] = match pseudo {
+            Some((p, _)) => matched.pseudos.iter().find(|x| x.0 == p).map_or(&[], |x| &x.1),
+            None => &matched.own,
+        };
+        let mut place = Place {
+            parent: parent.map(|p| &**p),
+            root: self.root,
+            container: self.container_sizes(container),
+            blockify,
+            is_header_cell: header,
+        };
+        let from = if pseudo.is_none() { Some(&**matched) } else { None };
+        let blocks = self.blocks(rules, from);
+        let (mut style, mut uses) = compute(&blocks, &place, &self.shared);
+        drop(blocks);
+        let parent_visited = parent.is_some_and(|p| p.visited.is_some());
+        if visited && (parent_visited || self.rules.indexes.iter().any(|i| i.sees_visited)) {
+            // As if everybody could see that the link is visited; only the colors are kept.
+            let revealed = parent.map(|p| as_visited(p));
+            place.parent = revealed.as_ref();
+            let (own, pseudos) = self.match_rules(work, e, names, true);
+            let rules: &[RuleRef] = match pseudo {
+                Some((p, _)) => pseudos.iter().find(|x| x.0 == p).map_or(&[], |x| &x.1),
+                None => &own,
+            };
+            let (seen, _) = compute(&self.blocks(rules, from), &place, &self.shared);
+            style.visited = Some(Arc::new(visited_colors(&seen)));
+            uses.parent = true;
+        }
+        let _ = kept;
+        let style = Arc::new(style);
+        if let Some(key) = key {
+            let r = Reusable {
+                style: style.clone(),
+                uses,
+                parent: parent.cloned(),
+                container: container_id,
+                _matched: matched.clone(),
+            };
+            self.reusable.insert(key, r);
+        }
+        (style, uses)
+    }
+
+    /// For `cqw` and `cqh`: in each axis, the nearest one that has a size in it.
+    fn container_sizes(&self, nearest: Option<&Rc<Nearest>>) -> (Option<f32>, Option<f32>) {
+        let mut out = (None, None);
+        let mut at = nearest.cloned();
+        while let Some(c) = at {
+            let vertical = c.style.text.writing_mode != WritingMode::HorizontalTb;
+            let has = match c.style.layout.container_type {
+                ContainerType::Size => (true, true),
+                ContainerType::InlineSize => (!vertical, vertical),
+                ContainerType::Normal => (false, false),
+            };
+            if let Some((w, h)) = self.containers.get(&c.id) {
+                if has.0 {
+                    out.0 = out.0.or(Some(*w));
+                }
+                if has.1 {
+                    out.1 = out.1.or(Some(*h));
+                }
+            }
+            if out.0.is_some() && out.1.is_some() {
+                break;
+            }
+            at = c.parent.clone();
+        }
+        out
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn pseudos(
+        &mut self,
+        work: &Work,
+        e: &Element,
+        matched: &Arc<Matched>,
+        style: &Arc<ComputedStyle>,
+        visited: bool,
+        kept: &mut Kept,
+        names: &Names,
+    ) -> Vec<(Pseudo, Arc<ComputedStyle>)> {
+        let mut out = vec![];
+        if style.layout.display == Display::None {
+            return out;
+        }
+        for (p, _) in &matched.pseudos {
+            if *p == Pseudo::Marker && !style.layout.display.is_list_item() {
+                continue;
+            }
+            let (s, _) = self.style(work, e, matched, Some((*p, style)), visited, kept, names);
+            let shown = match p {
+                Pseudo::Before | Pseudo::After => {
+                    matches!(s.content.content, Content::Items(..)) && s.layout.display != Display::None
+                }
+                _ => true,
+            };
+            if shown {
+                out.push((*p, s));
+            }
+        }
+        out
+    }
+}
+
+fn is_host(rule: &Rule) -> bool {
+    let first = rule.selector().parts.first();
+    first.is_some_and(|p| p.simples.iter().any(|s| matches!(s, crate::selectors::Simple::Host(_))))
+}
+
+fn is_link(e: &Element) -> bool {
+    matches!(&*e.name, "a" | "area") && (e.attribute("href").is_some() || e.attribute("xlink:href").is_some())
+}
+
+/// Only some elements have these.
+fn fits(p: Pseudo, e: &Element) -> bool {
+    match p {
+        Pseudo::Placeholder => matches!(&*e.name, "input" | "textarea"),
+        Pseudo::FileSelectorButton => {
+            e.name == "input" && e.attribute("type").is_some_and(|t| t.eq_ignore_ascii_case("file"))
+        }
+        Pseudo::Backdrop => e.name == "dialog" || e.attribute("popover").is_some(),
+        Pseudo::Before | Pseudo::After => !matches!(&*e.name, "br" | "img" | "input" | "textarea" | "select" | "iframe" | "video" | "canvas" | "embed"),
+        _ => true,
+    }
+}
+
+/// If those below would get something else.
+fn inherits_differently(a: &ComputedStyle, b: &ComputedStyle) -> bool {
+    a.font != b.font
+        || a.text != b.text
+        || a.svg != b.svg
+        || a.custom != b.custom
+        || a.visited != b.visited
+        || a.layout.display != b.layout.display
+}
+
+fn damage_between(a: &ComputedStyle, b: &ComputedStyle) -> Damage {
+    let (x, y) = (&*a.layout, &*b.layout);
+    let boxes = x.display != y.display
+        || x.position != y.position
+        || x.float != y.float
+        || x.inline_before != y.inline_before
+        || x.content_visibility != y.content_visibility
+        || x.contain != y.contain
+        || x.columns != y.columns
+        || x.appearance != y.appearance
+        || a.content.content != b.content.content
+        || a.content.counter_increment != b.content.counter_increment
+        || a.content.counter_reset != b.content.counter_reset
+        || a.content.counter_set != b.content.counter_set;
+    if boxes || a.is_transformed() != b.is_transformed() {
+        return Damage::Boxes;
+    }
+    if a.text != b.text {
+        let (x, y) = (&*a.text, &*b.text);
+        let boxes = x.list_type != y.list_type
+            || x.list_position != y.list_position
+            || x.list_image != y.list_image
+            || x.quotes != y.quotes
+            || x.direction != y.direction
+            || x.writing_mode != y.writing_mode
+            || x.white_space != y.white_space
+            || x.transform != y.transform;
+        if boxes {
+            return Damage::Boxes;
+        }
+        // Whatever only changes what is painted.
+        let mut z = x.clone();
+        z.color = y.color.clone();
+        z.dark = y.dark;
+        z.color_scheme = y.color_scheme.clone();
+        z.shadow = y.shadow.clone();
+        z.emphasis_color = y.emphasis_color.clone();
+        z.fill_color = y.fill_color.clone();
+        z.stroke_color = y.stroke_color.clone();
+        z.pointer_events = y.pointer_events;
+        z.cursor = y.cursor.clone();
+        z.caret_color = y.caret_color.clone();
+        z.accent_color = y.accent_color.clone();
+        z.scrollbar_color = y.scrollbar_color.clone();
+        z.underline_offset = y.underline_offset.clone();
+        z.underline_position = y.underline_position;
+        z.skip_ink = y.skip_ink;
+        z.image_rendering = y.image_rendering;
+        if x.visibility != crate::style::Visibility::Collapse && y.visibility != crate::style::Visibility::Collapse {
+            z.visibility = y.visibility;
+        }
+        if z != *y {
+            return Damage::Layout;
+        }
+    }
+    let layout = a.font != b.font
+        || a.layout != b.layout
+        || a.flex != b.flex
+        || a.grid != b.grid
+        || a.shape != b.shape
+        || a.border.width != b.border.width;
+    if layout { Damage::Layout } else { Damage::Paint }
+}

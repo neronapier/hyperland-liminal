@@ -70,10 +70,16 @@ fn from_hex(hex: &str) -> Option<Color> {
     })
 }
 
+/// In lower case.
+pub(crate) fn named(name: &str) -> Option<[u8; 3]> {
+    let n = NAMED.binary_search_by_key(&name, |c| c.0).ok()?;
+    let [_, r, g, b] = NAMED[n].1.to_be_bytes();
+    Some([r, g, b])
+}
+
 fn from_name(name: &str) -> Option<Color> {
     let name = name.to_ascii_lowercase();
-    if let Ok(n) = NAMED.binary_search_by_key(&&*name, |c| c.0) {
-        let [_, r, g, b] = NAMED[n].1.to_be_bytes();
+    if let Some([r, g, b]) = named(&name) {
         return Some(Color::rgb8(r, g, b));
     }
     match &*name {
