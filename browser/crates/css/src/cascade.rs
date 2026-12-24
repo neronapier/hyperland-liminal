@@ -577,6 +577,46 @@ pub(crate) fn compute(blocks: &[Block], place: &Place, shared: &Shared) -> (Comp
     (s, a.uses)
 }
 
+/// A style with the declarations of a frame of an animation on top, and which properties they are.
+pub(crate) fn frame(
+    base: &ComputedStyle,
+    parent: Option<&ComputedStyle>,
+    declarations: &Declarations,
+    root: Option<Root>,
+    shared: &Shared,
+) -> (ComputedStyle, Vec<Id>) {
+    let e = shared.environment;
+    let parent = parent.unwrap_or(ComputedStyle::initial());
+    let block = Block { declarations, traits: Traits::of(declarations), level: Level::Author, layer: u32::MAX };
+    let winners = Winners::find(&[block], base.text.writing_mode, base.text.direction);
+    let mut a = Applying { shared, parent, uses: Uses::default() };
+    let mut s = base.clone();
+    let mut ids = vec![];
+    // First the font, that the rest depends on.
+    for own in [false, true] {
+        let font = if own { s.font.clone() } else { parent.font.clone() };
+        let cx = Context {
+            root,
+            line_height: line_height(&font, e),
+            vertical: s.text.writing_mode != WritingMode::HorizontalTb,
+            dark: s.text.dark,
+            color: s.text.color.absolute(&crate::color::Absolute::BLACK, s.text.dark),
+            parent_font: &parent.font,
+            ..Context::without_element(e, &font)
+        };
+        for id in Id::ALL {
+            let is_font = (Id::FontFamily as usize..Id::LineHeight as usize).contains(&(*id as usize));
+            if is_font != own
+                && let Some(d) = winners.get(*id)
+            {
+                a.apply(*id, d, &cx, &mut s);
+                ids.push(*id);
+            }
+        }
+    }
+    (s, ids)
+}
+
 struct ContextParts {
     line: f32,
     vertical: bool,

@@ -444,3 +444,173 @@ fn initial_values() {
         assert_eq!(s.property(name).as_deref(), Some(value), "{name}");
     }
 }
+
+#[test]
+fn parts_of_shadow_trees() {
+    let mut p = Page::new("<!DOCTYPE html><style>x-a::part(b) { color: lime !important; width: 3px } .n::part(b) { height: 4px }</style>\
+        <x-a></x-a><p part='a b' style='width: 2px'>x</p>");
+    let host = p.find("x-a");
+    let inside = p.find("p");
+    let root = p.document.attach_shadow(host, lb_dom::ShadowMode::Open).expect("a tree").root;
+    p.document.append(root, inside);
+    let sheet = "p { color: red; width: 1px } p { min-height: 1px !important }";
+    p.engine.set_shadow_sheets(host, vec![Arc::new(Stylesheet::parse_from(sheet, Origin::Author, None, false))]);
+    let value = |p: &mut Page, name: &str| {
+        p.update();
+        p.engine.styles().get(inside).and_then(|s| s.property(name)).unwrap_or_default()
+    };
+    assert_eq!(value(&mut p, "color"), "rgb(0, 255, 0)");
+    assert_eq!(value(&mut p, "width"), "3px");
+    assert_eq!(value(&mut p, "height"), "auto");
+    let NodeData::Element(e) = p.document.data_mut(host) else { unreachable!() };
+    e.attributes.push(lb_dom::Attribute { name: "class".into(), value: "n".into() });
+    assert_eq!(value(&mut p, "height"), "4px");
+}
+
+#[test]
+fn names_obey_the_layers() {
+    let p = Page::new("<!DOCTYPE html><style>@layer a, b; @layer b { @property --x { syntax: '<length>'; inherits: false; initial-value: 2px }
+        @counter-style k { system: cyclic; symbols: 'B' } } @layer a { @property --x { syntax: '<length>'; inherits: false; initial-value: 1px }
+        @counter-style k { system: cyclic; symbols: 'A' } } p { width: var(--x) } li { list-style: k }</style><p>x</p><li>y</li>");
+    p.is("p", "width", "2px");
+    let pieces = p.engine.styles().generated(p.find("li"), Pseudo::Marker);
+    assert!(matches!(&pieces[0], lb_css::Piece::Text(t) if t.starts_with('B')));
+}
+
+#[test]
+fn small_things_that_pages_use() {
+    let p = Page::new("<!DOCTYPE html><style>.hidden { position: absolute; clip: rect(0 0 0 0) } #f { flex: 1; outline: auto }
+        #g { grid: none / 1px 2px } :heading(2, 3) { color: red } #c { color: contrast-color(navy); animation: a, b 1s }
+        </style><p class=hidden>x<p id=f>x<p id=g>x<h2>x</h2><h1>x</h1><p id=c>");
+    p.is(".hidden", "clip", "rect(0px, 0px, 0px, 0px)");
+    p.is("#f", "flex", "1 1 0%");
+    p.is("#f", "outline-style", "auto");
+    p.is("#g", "grid-template-columns", "1px 2px");
+    p.is("h2", "color", "rgb(255, 0, 0)");
+    p.is("h1", "color", "rgb(0, 0, 0)");
+    p.is("#c", "color", "rgb(255, 255, 255)");
+    p.is("#c", "animation", "a, 1s b");
+}
+
+#[test]
+fn easings() {
+    use lb_css::style::{Easing, StepPosition};
+    let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-3, "{a} is not {b}");
+    for x in [0.0, 0.3, 1.0] {
+        near(Easing::Cubic([0.3, 0.3, 0.7, 0.7]).at(x), x);
+    }
+    near(Easing::EASE.at(0.5), 0.8024);
+    near(Easing::Steps(4, StepPosition::JumpEnd).at(0.3), 0.25);
+    near(Easing::Steps(4, StepPosition::JumpStart).at(0.3), 0.5);
+    near(Easing::Steps(4, StepPosition::JumpNone).at(1.0), 1.0);
+    near(Easing::Steps(4, StepPosition::JumpBoth).at(0.0), 0.2);
+    near(Easing::Linear([(0.0, 0.0), (0.5, 0.8), (1.0, 1.0)].into()).at(0.25), 0.4);
+    near(Easing::Linear([(0.0, 0.0), (1.0, 1.0)].into()).at(1.0), 1.0);
+}
+
+#[test]
+fn animations_and_transitions() {
+    let mut p = Page::new("<!DOCTYPE html><style>
+        @keyframes k { 50% { left: 100px; color: rgb(0 0 200); animation-timing-function: steps(1) } to { left: 2em; font-size: 20px } }
+        #a { left: 0; font-size: 10px; color: black; animation: k 10s linear 1s 2 alternate both }
+        #t { width: 10px; color: red; transition: width 2s ease-in 1s, height 1s, opacity 0s } #t.b { width: 20px; opacity: 0; color: blue }
+        #m { transition: all 1s; transform: rotate(0deg) } #m.b { transform: rotate(90deg); display: flex; visibility: hidden }
+        </style><p id=a>x<p id=t>x<p id=m>x");
+    p.update();
+    let a = p.find("#a");
+    let at = |p: &Page, time: f32, name: &str| {
+        let s = p.engine.animated(a, None, None, &|_| Some(time)).expect("an animation");
+        s.property(name).unwrap_or_default()
+    };
+    assert_eq!(at(&p, 0.0, "left"), "0px");
+    assert_eq!(at(&p, 3.5, "left"), "50px");
+    assert_eq!(at(&p, 3.5, "color"), "rgb(0, 0, 100)");
+    assert_eq!(at(&p, 8.0, "left"), "100px");
+    // In this frame `em` is the one of its own `font-size`.
+    assert_eq!(at(&p, 11.0, "left"), "40px");
+    assert_eq!(at(&p, 17.0, "left"), "80px");
+    assert_eq!(at(&p, 99.0, "left"), "0px");
+    assert!(p.engine.animated(a, None, None, &|_| None).is_none());
+
+    let before = [p.style("#t").clone(), p.style("#m").clone()];
+    for s in ["#t", "#m"] {
+        let id = p.find(s);
+        let NodeData::Element(e) = p.document.data_mut(id) else { unreachable!() };
+        e.attributes.push(lb_dom::Attribute { name: "class".into(), value: "b".into() });
+    }
+    p.update();
+    let after = [p.style("#t").clone(), p.style("#m").clone()];
+    let t = before[0].transitions_to(&after[0]);
+    assert_eq!(t.len(), 1);
+    assert_eq!((t[0].property, t[0].duration, t[0].delay), ("width", 2.0, 1.0));
+    let mut names: Vec<_> = before[1].transitions_to(&after[1]).iter().map(|t| t.property).collect();
+    names.sort();
+    assert_eq!(names, ["transform", "visibility"]);
+    let mut s = ComputedStyle::clone(&after[1]);
+    s.put_between("transform", &before[1], &after[1], 0.5);
+    s.put_between("visibility", &before[1], &after[1], 0.5);
+    assert_eq!(s.property("visibility").as_deref(), Some("visible"));
+    let m = s.effects.transform[0].matrix(0.0, 0.0);
+    assert!((m[0] - 0.5_f32.sqrt()).abs() < 1e-5);
+}
+
+/// None of this can break it, nor take long.
+#[test]
+fn hostile_pages() {
+    let start = std::time::Instant::now();
+    let many = |s: &str, n: usize| s.repeat(n);
+    let bomb: String = (1..60).map(|n| format!("--v{n}: var(--v{0}) var(--v{0});", n - 1)).collect();
+    let cycle: String = (0..5000).map(|n| format!("--c{n}: var(--c{});", (n + 1) % 5000)).collect();
+    let chain: String = (0..5000).map(|n| format!("--d{n}: var(--d{});", n + 1)).collect();
+    let layers = many("@layer a { ", 5000);
+    let sheets = [
+        many("a { ", 100_000),
+        many("}", 100_000),
+        many("(", 100_000),
+        many("[{(", 100_000) + &many(")}]", 100_000),
+        format!("p {{ width: {}1px{} }}", many("calc(", 50_000), many(")", 50_000)),
+        format!("p {{ width: calc({}1px) }}", many("1px + ", 100_000)),
+        format!("p {{ color: {}red }}", many("color-mix(in srgb, ", 10_000)),
+        format!("{} {{ color: red }}", many(":is(", 50_000)),
+        format!("{} {{ color: red }}", many(":not(:is(", 50_000)),
+        format!("{}p {{ color: red }}", many("* ", 100_000)),
+        format!("{}p {{ color: red }}", many("p ~ ", 400)),
+        format!("p:has({}b) {{ color: red }}", many("* ", 400)),
+        format!("p {{ {bomb} width: var(--v59) }}"),
+        format!("p {{ {cycle} {chain} width: var(--c0); height: var(--d0) }}"),
+        format!("p {{ grid-template-columns: repeat(1000000000, {}) }}", many("1px ", 1000)),
+        format!("@media {} {{ p {{ color: red }} }}", many("(", 50_000)),
+        format!("@supports {} {{ p {{ color: red }} }}", many("not (", 50_000)),
+        layers,
+        many("p:nth-child(2n+1 of :nth-child(2n+1 of ", 10_000),
+        "@counter-style a { system: extends b } @counter-style b { system: extends a } li { list-style: a }".into(),
+        "@counter-style a { system: additive; additive-symbols: 1 'x' } li { list-style: a; counter-increment: list-item 2147483647 }".into(),
+        "\\".into(),
+        "p { width: 1e999999px; height: calc(1px / 0); margin: calc(NaN * 1px) } \u{0}/*".into(),
+    ];
+    let deep = many("<div><p>x<b>y</b></p>", 300) + &many("<p>x<li>y", 300);
+    for (n, sheet) in sheets.iter().enumerate() {
+        let one = std::time::Instant::now();
+        let mut p = Page::new(&format!("<!DOCTYPE html><style>{sheet}</style>{deep}"));
+        p.update();
+        assert!(one.elapsed().as_secs() < 20, "the sheet {n} took {:?}", one.elapsed());
+    }
+    // One element inside of another, a hundred thousand times.
+    let mut d = lb_html::parse_str("<!DOCTYPE html><style>p p p { color: red } div:has(b) i { top: 0 }</style>", &Default::default());
+    let mut at = Selector::parse("body").and_then(|s| s.query(&d, &State::default(), d.root())).expect("a body");
+    for _ in 0..100_000 {
+        let new = d.create(NodeData::Element(lb_dom::Element {
+            namespace: lb_dom::Namespace::Html,
+            name: "p".into(),
+            attributes: vec![],
+            template: None,
+        }));
+        d.append(at, new);
+        at = new;
+    }
+    let mut e = Engine::new(Environment::default());
+    let css = "p p p { color: red } div:has(b) i { top: 0 } p:nth-child(2) ~ p { left: 0 }";
+    e.set_sheets(vec![Arc::new(Stylesheet::parse_from(css, Origin::Author, None, false))]);
+    e.update(&d, &State::default());
+    assert!(start.elapsed().as_secs() < 120, "{:?}", start.elapsed());
+}

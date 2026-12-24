@@ -11,7 +11,7 @@ use crate::rules::{
     state_key,
 };
 use crate::selectors::{List, PseudoClass, hash};
-use crate::sheet::{Limit, Origin, Stylesheet, Within};
+use crate::sheet::{Keyframes, Limit, Origin, Stylesheet, Within};
 use crate::style::{ComputedStyle, Content, ContainerType, Display, WritingMode};
 use crate::variables::Budget;
 use lb_dom::{Document, Element, NodeData, NodeId, QuirksMode};
@@ -131,8 +131,12 @@ impl Kept {
         self.containers_changed = rules || self.entries.iter().flatten().any(|e| e.uses.container);
         self.containers_changed
     }
-    pub fn index(&self) -> Option<&Index> {
-        self.rules.as_ref()?.indexes.first()
+    /// Those of the document go before those of any shadow tree.
+    pub fn keyframes(&self, name: &str) -> Option<&Arc<Keyframes>> {
+        self.rules.as_ref()?.indexes.iter().find_map(|i| i.keyframes.get(name))
+    }
+    pub fn root_font(&self) -> Option<Root> {
+        self.root_font
     }
 }
 

@@ -1321,7 +1321,10 @@ pub(crate) fn easing(p: &mut Parser) -> Option<Easing> {
                         return p.number(f32::MIN);
                     }
                     // What is calculated is brought to the range, and what is written out of it is wrong.
-                    p.number(0.0).filter(|x| *x <= 1.0).or_else(|| p.calc_number(crate::calc::Kind::Number)).map(|x| x.clamp(0.0, 1.0))
+                    if matches!(p.peek(), Some(crate::tokens::Token::Function(_))) {
+                        return p.calc_number(crate::calc::Kind::Number).map(|x| x.clamp(0.0, 1.0));
+                    }
+                    p.number(0.0).filter(|x| *x <= 1.0)
                 })?;
                 Easing::Cubic(v.try_into().ok()?)
             }

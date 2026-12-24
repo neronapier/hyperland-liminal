@@ -664,10 +664,10 @@ impl Absolute {
         let mut gray = self.clone();
         let c = gray.c;
         let gray_already = match self.space {
-            Space::Hsl => c[1] <= 0.0011,
-            Space::Hwb => c[1] + c[2] >= 99.998,
+            Space::Hsl => c[1] <= 0.001_05,
+            Space::Hwb => c[1] + c[2] >= 99.998_5,
             Space::Lch => c[1] <= 0.001_501,
-            Space::Oklch => c[1] <= 0.000_004_11,
+            Space::Oklch => c[1] <= 0.000_004_05,
             _ => false,
         };
         match self.space {

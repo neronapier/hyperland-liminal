@@ -32,6 +32,7 @@ mod keywords;
 mod kinds;
 mod matching;
 mod media;
+mod motion;
 mod parser;
 mod properties;
 mod rules;
@@ -51,6 +52,7 @@ pub use engine::{
     Changes, Damage, Engine, Environment, FontMetrics, GuessedMetrics, Measures, Piece, Pseudo, State, Styles,
 };
 pub use flat::{assigned_nodes, flat_children};
+pub use motion::{Phase, Transition};
 pub use media::{MediaList, source_size, supports_condition, supports_property};
 pub use selectors::Selector;
 pub use sheet::{

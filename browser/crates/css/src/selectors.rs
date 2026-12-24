@@ -625,9 +625,10 @@ impl Reader {
                         (c.parts.len() == 1 && inner.at_end()).then(|| Simple::Host(Some(Arc::new(List(vec![c])))))?
                     }
                     "heading" => {
-                        let levels = inner.list(|p| match p.raw()? {
-                            Token::Number(v, true) => Some(*v as i32),
-                            _ => None,
+                        let levels = inner.list(|p| {
+                            p.skip_spaces();
+                            let Token::Number(v, true) = p.raw()? else { return None };
+                            Some(*v as i32)
                         })?;
                         inner.at_end().then(|| Simple::Heading(levels.into()))?
                     }
