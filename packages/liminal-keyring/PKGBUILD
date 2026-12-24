@@ -16,4 +16,6 @@ sha256sums=(SKIP SKIP SKIP SKIP)
 package() {
   install -Dm644 -t "$pkgdir/usr/share/pacman/keyrings" liminal.gpg liminal-trusted liminal-revoked
   install -Dm644 -t "$pkgdir/etc/pacman.d" liminal-mirrorlist
+  # La última lista que se bajó. Sin ella, con el servidor caído «pacman -Syu» acaba con error y tampoco actualiza Arch.
+  echo 'Server = file:///var/lib/pacman/sync' >> "$pkgdir/etc/pacman.d/liminal-mirrorlist"
 }

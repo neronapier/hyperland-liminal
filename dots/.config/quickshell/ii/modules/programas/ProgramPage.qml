@@ -192,6 +192,30 @@ StyledFlickable {
             color: Appearance.colors.colOnSurfaceVariant
         }
 
+        SettingGroup {
+            visible: NvidiaCard.available && root.installed && root.entry !== null
+            title: Translation.tr("Graphics card")
+            SettingSwitch {
+                icon: "memory"
+                title: Translation.tr("Always use the NVIDIA card")
+                subtitle: NvidiaCard.error || Translation.tr("Better for games and 3D. It uses more battery.")
+                checked: NvidiaCard.always(root.entry?.id ?? "")
+                busy: NvidiaCard.busy
+                onChanged: on => NvidiaCard.set(root.entry.id, on)
+            }
+            SettingRow {
+                visible: !NvidiaCard.always(root.entry?.id ?? "")
+                icon: "open_in_new"
+                title: Translation.tr("Open with the NVIDIA card")
+                subtitle: Translation.tr("Only this time")
+                SettingButton {
+                    buttonText: Translation.tr("Open")
+                    Accessible.name: Translation.tr("Open with the NVIDIA card")
+                    onClicked: NvidiaCard.open(root.entry.id)
+                }
+            }
+        }
+
         // The facts that decide whether to install it
         Rectangle {
             Layout.fillWidth: true

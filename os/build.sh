@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Construye la ISO de Liminal OS. En Arch, como root y con archiso (mejor en una máquina virtual).
 # Uso: os/build.sh <carpeta con los paquetes propios> <carpeta de salida>
+# Aquí no se firma: esta máquina no debe tener la clave. Copia la imagen y su .sha256 al equipo que la tiene y usa
+# «packages/build.sh --iso».
 set -euo pipefail
 (( EUID == 0 )) || { echo "ejecútalo como root" >&2; exit 1; }
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

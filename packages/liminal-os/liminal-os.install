@@ -6,4 +6,8 @@ _splash() {
   printf '[Daemon]\nTheme=liminal\nUseSimpledrm=1\n' > "$conf"
 }
 post_install() { _splash; }
-post_upgrade() { _splash; }
+post_upgrade() {
+  _splash
+  # Los equipos instalados antes de que el instalador lo escribiera.
+  grep -qs '^WIRELESS_REGDOM=' etc/conf.d/wireless-regdom || systemctl start --no-block liminal-wifi-country.service 2>/dev/null || :
+}

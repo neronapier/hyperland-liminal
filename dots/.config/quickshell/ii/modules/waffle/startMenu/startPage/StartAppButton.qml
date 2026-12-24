@@ -56,7 +56,19 @@ WButton {
     WMenu {
         id: appMenu
         downDirection: true
-        
+
+        WMenuItem {
+            visible: NvidiaCard.available && !NvidiaCard.always(root.desktopEntry?.id ?? "")
+            icon.name: "flash-on"
+            text: Translation.tr("Open with the NVIDIA card")
+            onTriggered: NvidiaCard.open(root.desktopEntry.id)
+        }
+        WMenuItem {
+            visible: NvidiaCard.available
+            icon.name: NvidiaCard.always(root.desktopEntry?.id ?? "") ? "flash-off" : "flash-on"
+            text: NvidiaCard.always(root.desktopEntry?.id ?? "") ? Translation.tr("Stop always using the NVIDIA card") : Translation.tr("Always use the NVIDIA card")
+            onTriggered: NvidiaCard.set(root.desktopEntry.id, !NvidiaCard.always(root.desktopEntry.id))
+        }
         WMenuItem {
             visible: root.pinnedStart
             icon.name: "arrow-up-left"

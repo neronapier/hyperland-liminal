@@ -1,6 +1,6 @@
 # Liminal OS
 
-A free operating system for PCs, based on Arch Linux. It has its own installer, a desktop called **Umbra** and system snapshots you can go back to when a change goes wrong. It is made in Spanish first; the interface is also in English.
+A free operating system for PCs, based on Arch Linux. It has its own installer, a desktop called **Umbra** and system snapshots you can go back to when a change goes wrong. It is made in Spanish first. The interface is also in English and, machine-translated and not yet reviewed, in twelve more languages.
 
 - **Try it without installing.** The USB opens the full desktop. Nothing you do there is kept.
 - **Snapshots.** One is saved before each software change, with Btrfs. You can go back from the Programs window or from the boot menu.
@@ -26,7 +26,7 @@ Run it as your normal user, without `sudo`:
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/neronapier/hyperland-liminal/main/install.sh)"
 ```
 
-The command works in bash, zsh and fish. It downloads the packages from the [latest release](https://github.com/neronapier/hyperland-liminal/releases/latest), checks their SHA-256, updates the system with `pacman -Syu`, installs them and runs `liminal install`, which copies the configuration. It does not use the AUR or `yay`. To pass options to `liminal install`, append them after `--`, for example `-- --core`. Once installed, `liminal install --help` lists them (in Spanish).
+The command works in bash, zsh and fish. It downloads what Umbra needs from the [latest release](https://github.com/neronapier/hyperland-liminal/releases/latest), checks their SHA-256, updates the system with `pacman -Syu`, installs them and runs `liminal install`, which copies the configuration. It does not use the AUR or `yay`. To pass options to `liminal install`, append them after `--`, for example `-- --core`. Once installed, `liminal install --help` lists them (in Spanish).
 
 The installation replaces whole directories in `~/.config`, including `~/.config/quickshell`. It shows a summary and asks first, and backs up what it replaces to `~/ii-original-dots-backup`. When it finishes, log out and choose the **Hyprland** session, **not the UWSM one**.
 

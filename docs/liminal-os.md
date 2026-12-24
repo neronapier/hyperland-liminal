@@ -9,15 +9,26 @@ Todavía no hay una imagen publicada. Cuando la haya estará en la [web](https:/
 - Un equipo de 64 bits que arranque en **UEFI**. En modo BIOS el USB arranca, pero no se puede instalar.
 - 4 GiB de memoria y un disco con al menos 20 GiB libres; mejor 40 o más.
 - Una memoria USB de 4 GiB. Se borra entera.
-- **Secure Boot desactivado o en «Setup Mode»** para arrancar el USB, porque la imagen no está firmada. En «Setup Mode», el instalador lo deja [preparado](#arranque-seguro); si no, se puede activar después.
+- **Secure Boot desactivado o en «Setup Mode»** para arrancar el USB, porque la imagen no lleva la firma que pide la placa. En «Setup Mode», el instalador lo deja [preparado](#arranque-seguro); si no, se puede activar después.
 
 ## Preparar el USB
 
-1. Comprueba la descarga: `sha256sum -c liminal-os-*.iso.sha256` debe decir que coincide.
+1. Comprueba la descarga: `sha256sum -c liminal-os-*.iso.sha256` debe decir que coincide. Eso dice que el archivo llegó entero; quién lo hizo lo dice la [firma](#comprobar-la-firma).
 2. Escribe la imagen con [Fedora Media Writer](https://github.com/FedoraQt/MediaWriter), [Rufus](https://rufus.ie) (en modo «DD») o [Ventoy](https://www.ventoy.net).
 3. Reinicia y elige el USB en el menú de arranque de la placa (suele ser F8, F11 o F12).
 
 Puedes probar el sistema sin instalar nada: lo que hagas en el USB no se guarda. Si la pantalla sale mal, elige «gráficos básicos» en su menú.
+
+### Comprobar la firma
+
+Junto al `.iso` se publican su firma, `.iso.sig`, y la clave pública, `liminal.gpg`. Con los tres en la misma carpeta, en cualquier Linux:
+
+```bash
+gpg --show-keys --with-fingerprint liminal.gpg     # la huella debe ser la que enseña la web
+gpgv --keyring ./liminal.gpg liminal-os-*.iso.sig liminal-os-*.iso
+```
+
+La segunda orden debe decir «Firma correcta» («Good signature»). Compara la huella con la de la [web](https://liminal.mi-aula.com/guia.html#descargar), que está en otro servidor: así, quien cambiara la descarga tendría que cambiar también la web. Desde un Liminal OS ya instalado no hace falta comparar nada: la clave está en `/usr/share/pacman/keyrings/liminal.gpg`.
 
 ## Instalar
 
@@ -135,7 +146,7 @@ La otra vía es `shim`, un cargador firmado por Microsoft que acepta después cl
 
 ## Publicar una versión en la web
 
-La descarga se configura en un solo archivo, [`web/assets/descarga.js`](../web/assets/descarga.js): versión, dirección, tamaño en bytes y suma SHA-256. Mientras falte alguno, la portada y la guía dicen que todavía no hay imagen. Todos los pasos, en orden, están en [Publicar una versión](publicar.md).
+La descarga se configura en un solo archivo, [`web/assets/descarga.js`](../web/assets/descarga.js): versión, dirección, tamaño en bytes, suma SHA-256 y huella de la clave. Mientras falte alguno, la portada y la guía dicen que todavía no hay imagen. Todos los pasos, en orden, están en [Publicar una versión](publicar.md).
 
 ## Construir la imagen
 
@@ -143,11 +154,11 @@ En Arch, con `archiso` y `grub`, mejor en una máquina virtual:
 
 ```bash
 packages/build.sh                       # los paquetes propios, en packages/dist
-sudo os/build.sh packages/dist salida   # la ISO y su suma, en salida/
+sudo os/build.sh packages/dist salida   # la ISO y su suma, en salida/; la firma se hace después, en otro equipo
 ```
 
 `os/setup` es el motor del instalador; su contrato con la ventana está en [su README](../os/setup/README.md).
 
 ## Licencias y código fuente
 
-Lo nuestro es GPL-3.0. La imagen lleva además programas de Arch Linux sin modificar, cada uno con su licencia en `/usr/share/licenses`; su código está en [gitlab.archlinux.org](https://gitlab.archlinux.org/archlinux/packaging/packages) y las versiones antiguas, en el [archivo de Arch](https://archive.archlinux.org). Liminal OS no forma parte del proyecto Arch Linux ni cuenta con su respaldo.
+Lo nuestro es GPL-3.0. La imagen lleva además programas de Arch Linux sin modificar, cada uno con su licencia en `/usr/share/licenses`; sus recetas, que dicen de dónde sale el código de cada uno, están en [gitlab.archlinux.org](https://gitlab.archlinux.org/archlinux/packaging/packages), y las versiones antiguas, en el [archivo de Arch](https://archive.archlinux.org). La lista exacta de paquetes y versiones va dentro de la imagen, en `liminal/pkglist.x86_64.txt`. De terceros llevamos además los de [esta lista](../licenses/README.md#paquetes-que-redistribuimos), con sus cambios y su código. Liminal OS no forma parte del proyecto Arch Linux ni cuenta con su respaldo.

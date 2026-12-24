@@ -55,7 +55,15 @@
 <div class="cmd"><code>Get-FileHash liminal-os-*.iso</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15"/></svg><span>Copiar</span></button></div>
 <p>En Linux:</p>
 <div class="cmd"><code>sha256sum liminal-os-*.iso</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15"/></svg><span>Copiar</span></button></div>
-<p>El resultado debe ser idéntico al publicado; da igual que las letras salgan en mayúsculas. Si cambia algo más, borra el archivo y descárgalo otra vez.</p></section>
+<p>El resultado debe ser idéntico al publicado; da igual que las letras salgan en mayúsculas. Si cambia algo más, borra el archivo y descárgalo otra vez.</p>
+<div data-descarga="lista" hidden><h3>Comprobar quién la hizo</h3>
+<p>La suma no dice quién hizo la imagen; la firma, sí. Es un paso opcional, y necesita un Linux. Descarga también <a data-iso="firma" href="/#descarga">la firma</a> y <a data-iso="publica" href="/#descarga">la clave pública</a>, y deja los tres archivos en la misma carpeta. Primero, mira la huella de la clave:</p>
+<div class="cmd"><code>gpg --show-keys --with-fingerprint liminal.gpg</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15"/></svg><span>Copiar</span></button></div>
+<p>Debe ser esta:</p>
+<div class="cmd"><code data-iso="clave"></code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15"/></svg><span>Copiar huella</span></button></div>
+<p>Después, comprueba la imagen:</p>
+<div class="cmd"><code>gpgv --keyring ./liminal.gpg liminal-os-*.iso.sig liminal-os-*.iso</code><button class="btn" type="button" data-copy hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15"/></svg><span>Copiar</span></button></div>
+<p>Si dice «Firma correcta» o «Good signature», es la original. Con cualquier otra respuesta, no la uses.</p></div></section>
 <section id="usb"><h2>Preparar el USB</h2>
 <p>No basta con copiar el archivo a la memoria: hay que escribirlo con un programa. Cualquiera de estos sirve:</p>
 <ul><li><a href="https://rufus.ie">Rufus</a>, en Windows. Elige el USB, elige la imagen y pulsa «Empezar». Cuando pregunte cómo escribirla, elige el modo «DD».</li>
@@ -164,7 +172,7 @@
 <h3>Al encender se abre Windows directamente</h3>
 <p>En la configuración de la placa, pon Liminal OS primero en el orden de arranque.</p>
 <h3>La barra ha desaparecido</h3>
-<p>Si la interfaz se cierra por un fallo, vuelve sola en un momento y tus ventanas siguen abiertas. Puede quedar una ventana en inglés que dice «Quickshell has crashed»: ciérrala. Si falla varias veces seguidas, deja de intentarlo y te avisa.</p>
+<p>Si la interfaz se cierra por un fallo, vuelve sola en un momento y tus ventanas siguen abiertas. Si falla varias veces seguidas, deja de intentarlo y te avisa.</p>
 <p>Para reiniciarla a mano, pulsa <span class="kb"><kbd>Ctrl</kbd> + <kbd>Super</kbd> + <kbd>R</kbd></span>. Si solo falta la barra, puede estar oculta: <span class="kb"><kbd>Super</kbd> + <kbd>J</kbd></span> la muestra y la oculta.</p>
 <h3>He olvidado la contraseña del disco</h3>
 <p>Al encender, escribe la clave de recuperación en su lugar. Después abre la configuración, entra en «Almacenamiento» y, en «Cifrado del disco», pulsa «Cambiar». Ahí mismo, «Crear otra» hace una clave nueva y anula la anterior.</p>
