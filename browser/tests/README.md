@@ -57,3 +57,17 @@ LIMINAL_SEEDS=4000 cargo test --release -p lb-css --test pages little   # Actual
 Resultado del 23 de diciembre de 2026: **11443 de 14677 (77,97 %)**. `css-align` 83,93 %, `css-animations` 52,54 %, `css-backgrounds` 82,74 %, `css-box` 91,09 %, `css-cascade` 97,12 %, `css-color` 95,24 %, `css-conditional` 95,86 %, `css-content` 79,31 %, `css-display` 70,11 %, `css-easing` 71,79 %, `css-flexbox` 85,11 %, `css-fonts` 69,74 %, `css-grid` 74,62 %, `css-images` 69,01 %, `css-lists` 87,35 %, `css-logical` 93,89 %, `css-masking` 69,53 %, `css-overflow` 61,65 %, `css-position` 87,50 %, `css-properties-values-api` 72,73 %, `css-pseudo` 87,80 %, `css-sizing` 69,97 %, `css-syntax` 100,00 %, `css-text` 66,84 %, `css-transforms` 67,48 %, `css-transitions` 93,85 %, `css-ui` 84,92 %, `css-values` 58,29 %, `css-variables` 58,33 %, `filter-effects` 83,96 %, `selectors` 82,90 %.
 
 Fuera quedan: 317 llamadas cuyos valores calcula JavaScript al momento; los casos escritos con código suelto (`test(() => …)`); los que se comparan por imagen; y los de `@keyframes` y `@counter-style` por capas, que se ven en lo pintado y tienen aquí su propia prueba. Lo que no se admite todavía cuenta como fallo: unos 1350 de los que faltan son de propuestas recientes (`random()`, `calc-size()`, `animation-range`, `grid-lanes`, `text-autospace`…).
+
+## Composición y dibujo: reftests de web-platform-tests
+
+Cada prueba son dos páginas que, dibujadas por este motor, tienen que quedar iguales punto por punto (con el margen que declare la propia prueba). Revisión `b9c850702a053dab89273929bccb65037bc7d3ba`, con las carpetas `css/…` que se quieran probar, `css/support`, `css/reference`, `fonts`, `images`, `support` y `svg`.
+
+```bash
+cd browser
+cargo run --release -p lb-layout --example reftests -- tests/externas/wpt --fallos carpeta css/css-flexbox css/CSS2/floats
+cargo test -p lb-layout --test reftests   # Las propias, en crates/layout/tests/pages: van siempre
+```
+
+Resultado del 23 de diciembre de 2026: **11056 de 15010 (73,7 %)**; CSS2, 5407 de 5929. `css-flexbox` 92,0 %, `CSS2` 91,2 %, `css-transforms` 86,9 %, `css-backgrounds` 84,5 %, `css-grid` 78,4 %, `css-position` 68,7 %, `css-tables` 68,1 %, `svg` 66,2 %, `css-ui` 65,8 %, `css-sizing` 63,3 %, `css-masking` 63,1 %, `css-images` 62,9 %, `css-text` 61,9 %, `css-text-decor` 61,4 %, `compositing` 59,6 %, `css-multicol` 58,6 %, `css-display` 58,5 %, `css-lists` 57,3 %, `css-pseudo` 53,5 %, `css-align` 47,0 %, `filter-effects` 45,2 %, `css-content` 43,1 %, `css-borders` 35,1 %, `css-overflow` 28,4 %, `css-inline` 16,9 %, `css-box` 5,1 %, `css-gaps` 4,7 %.
+
+Fuera, sin contar: 2999 con JavaScript, 1045 grid-lanes, 619 escritura vertical, 58 impresión, 32 flex-wrap: balance, 32 sin referencia o ilegible, 1 MathML. Lo que no se admite todavía cuenta como fallo, y en algunas carpetas es casi todo: `line-clamp` nuevo en `css-overflow`, `margin-trim` en `css-box`, `text-box-trim` e `initial-letter` en `css-inline`, líneas entre huecos en `css-gaps`.
