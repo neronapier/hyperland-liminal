@@ -728,6 +728,8 @@
   "Repairing your system": "Reparando tu sistema",
   "It takes a couple of minutes. Do not turn off the computer or take out the USB drive.": "Tarda un par de minutos. No apagues el equipo ni retires la memoria USB.",
   "To ask for help with this log, connect a USB drive and save it there. It is lost when the computer is turned off.": "Para pedir ayuda con este registro, conecta una memoria USB y guárdalo en ella. Se pierde al apagar el equipo.",
+  "The log is in %1, as «%2»": "El registro está en %1, como «%2»",
+  "The log is in %1, as «%2». You can take the drive out.": "El registro está en %1, como «%2». Ya puedes sacar la memoria.",
   "The log is saved without your name, passwords or addresses": "El registro se guarda sin tu nombre, contraseñas ni direcciones",
   "Save to a USB drive": "Guardar en un USB",
   "The repair stopped before finishing.": "La reparación se detuvo antes de terminar.",

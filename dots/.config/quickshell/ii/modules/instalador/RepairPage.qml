@@ -18,6 +18,8 @@ ColumnLayout {
         return true; // It goes on when there is an answer
     }
     function focusFirst() {
+        if (Repair.finding)
+            return;
         if (secret.visible)
             secret.forceActiveFocus(Qt.TabFocusReason);
         else
@@ -63,9 +65,10 @@ ColumnLayout {
             id: again
             Layout.alignment: Qt.AlignTop
             symbol: "refresh"
-            enabled: !Repair.finding && !Repair.looking
+            enabled: !Repair.looking // Turned off while it looks, it would lose the focus ring
             buttonText: Translation.tr("Look again")
-            onClicked: Repair.find()
+            onClicked: if (!Repair.finding)
+                Repair.find()
         }
     }
 
@@ -246,6 +249,7 @@ ColumnLayout {
 
     ColumnLayout { // Nothing to choose, for now or at all
         Layout.fillWidth: true
+        Layout.maximumWidth: Infinity // Or that of its widest text would be taken, and it would not be in the middle
         Layout.fillHeight: true
         visible: list.count === 0
         spacing: 10

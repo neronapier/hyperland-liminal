@@ -60,7 +60,7 @@ ColumnLayout {
         }
         StyledText {
             Layout.fillWidth: true
-            text: root.savedIn ? (root.out ? Translation.tr("Saved in %1 as «%2». You can take it out.") : Translation.tr("Saved in %1 as «%2»")).arg(root.savedIn).arg(root.savedAs)
+            text: root.savedIn ? (root.out ? Translation.tr("The log is in %1, as «%2». You can take the drive out.") : Translation.tr("The log is in %1, as «%2»")).arg(root.savedIn).arg(root.savedAs)
                 : Translation.tr("To ask for help with this log, connect a USB drive and save it there. It is lost when the computer is turned off.")
             textFormat: Text.PlainText
             wrapMode: Text.Wrap

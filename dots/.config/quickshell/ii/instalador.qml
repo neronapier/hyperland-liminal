@@ -190,10 +190,10 @@ ApplicationWindow {
                 source: `modules/instalador/${root.atKey ? "RecoveryPage" : root.at}.qml`
                 onLoaded: Qt.callLater(focusPage)
                 function focusPage() {
-                    if (item?.focusFirst)
-                        item.focusFirst();
-                    else if (nextButton.visible)
-                        nextButton.forceActiveFocus(Qt.TabFocusReason);
+                    if (item?.focusFirst && item.focusFirst() !== false)
+                        return;
+                    if (nextButton.visible)
+                        (nextButton.enabled ? nextButton : backButton).forceActiveFocus(Qt.TabFocusReason);
                     else if (doneButton.visible)
                         doneButton.forceActiveFocus(Qt.TabFocusReason);
                 }

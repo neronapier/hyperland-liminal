@@ -17,8 +17,10 @@ ColumnLayout {
     readonly property var copies: root.report?.copies ?? []
 
     function focusFirst() {
-        if (choice.visible)
-            choice.forceActiveFocus(Qt.TabFocusReason);
+        if (!choice.visible)
+            return false; // What comes next is the button
+        choice.forceActiveFocus(Qt.TabFocusReason);
+        return true;
     }
 
     spacing: 0
@@ -44,6 +46,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.preferredWidth: 1
+        implicitHeight: inner.implicitHeight + 36
         radius: Appearance.rounding.normal
         color: Appearance.colors.colLayer1
         border.width: flick.activeFocus ? 2 : 0
@@ -77,10 +80,12 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
+        Layout.maximumHeight: Math.max(wrong.implicitHeight, todo.visible ? todo.implicitHeight : 0, 120)
         Layout.topMargin: 20
         spacing: 12
 
         Panel {
+            id: wrong
             title: [root.report?.computer, root.report?.loader].filter(t => t).join(" · ")
             Repeater {
                 model: root.report?.problems ?? []
@@ -108,6 +113,7 @@ ColumnLayout {
             }
         }
         Panel {
+            id: todo
             visible: root.canNext
             title: Translation.tr("What will be done")
             Repeater {
@@ -175,5 +181,9 @@ ColumnLayout {
             value: Repair.copy
             onChosen: key => Repair.copy = key
         }
+    }
+    Item { // The panels are as tall as what they say, and shrink before pushing the rest out
+        Layout.fillHeight: true
+        Layout.preferredHeight: 0
     }
 }
