@@ -503,10 +503,12 @@ impl Menu {
         let (luks, rest): (Vec<_>, Vec<_>) = self.options.split(' ').partition(|o| o.starts_with("rd.luks."));
         let own = |o: &&&str| !["root=", "rootflags="].iter().any(|p| o.starts_with(p)) && **o != "rw";
         let rest: Vec<&str> = rest.iter().filter(own).copied().collect();
+        // systemd waits for the password without a limit only if the root is the opened volume: by UUID, it gives up in 90 seconds.
+        let by_name = if luks.is_empty() { "" } else { "GRUB_DISABLE_LINUX_UUID=true\nGRUB_DISABLE_LINUX_PARTUUID=true\n" };
         put(
             "etc/default/grub",
             &format!(
-                "# Tras cambiar algo: grub-mkconfig -o /boot/grub/grub.cfg\nGRUB_DEFAULT=0\nGRUB_TIMEOUT={}\nGRUB_TIMEOUT_STYLE=menu\nGRUB_DISTRIBUTOR=\"{NAME}\"\nGRUB_CMDLINE_LINUX_DEFAULT=\"{}\"\nGRUB_CMDLINE_LINUX=\"{}\"\nGRUB_PRELOAD_MODULES=\"part_gpt part_msdos\"\nGRUB_TERMINAL_INPUT=console\nGRUB_TERMINAL_OUTPUT=gfxterm\nGRUB_GFXMODE=auto\nGRUB_GFXPAYLOAD_LINUX=keep\nGRUB_DISABLE_RECOVERY=true\nGRUB_DISABLE_BOOTNEXT=true\nGRUB_DISABLE_OS_PROBER=true\nGRUB_TOP_LEVEL=/boot/vmlinuz-linux\n{theme}",
+                "# Tras cambiar algo: grub-mkconfig -o /boot/grub/grub.cfg\nGRUB_DEFAULT=0\nGRUB_TIMEOUT={}\nGRUB_TIMEOUT_STYLE=menu\nGRUB_DISTRIBUTOR=\"{NAME}\"\nGRUB_CMDLINE_LINUX_DEFAULT=\"{}\"\nGRUB_CMDLINE_LINUX=\"{}\"\nGRUB_PRELOAD_MODULES=\"part_gpt part_msdos\"\nGRUB_TERMINAL_INPUT=console\nGRUB_TERMINAL_OUTPUT=gfxterm\nGRUB_GFXMODE=auto\nGRUB_GFXPAYLOAD_LINUX=keep\nGRUB_DISABLE_RECOVERY=true\nGRUB_DISABLE_BOOTNEXT=true\nGRUB_DISABLE_OS_PROBER=true\nGRUB_TOP_LEVEL=/boot/vmlinuz-linux\n{by_name}{theme}",
                 self.timeout,
                 rest.join(" "),
                 luks.join(" ")

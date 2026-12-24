@@ -28,7 +28,6 @@ The next time it starts, Windows will check its disk. This is normal. = בהפע
 Only the system is encrypted. Not encrypted: %1. = רק המערכת מוצפנת. לא מוצפן: %1.
 At the end you will see a recovery key for the disk. Without it or the password, your files cannot be recovered. = בסיום יוצג מפתח שחזור של הכונן. בלעדיו או בלי הסיסמה אי אפשר לשחזר את הקבצים שלך.
 With %1 no copies of the system are kept: if an update goes wrong, there is no going back. With Btrfs, there is. = עם %1 לא נשמרים עותקים של המערכת: אם עדכון ישתבש, אין דרך חזרה. עם Btrfs יש.
-This computer has Secure Boot turned on, which only lets signed systems start, and Liminal OS is not signed. Turn it off in the UEFI settings of the computer before starting the installed system. If you have a Windows with BitLocker, save its recovery key first, because it may ask for it. = במחשב הזה Secure Boot מופעל. הוא מאפשר הפעלה רק של מערכות חתומות, ו-Liminal OS אינה חתומה. כבה אותו בהגדרות ה-UEFI של המחשב לפני הפעלת המערכת המותקנת. אם יש לך Windows עם BitLocker, שמור תחילה את מפתח השחזור שלה, כי ייתכן שהוא יידרש.
 There is no internet connection: the additional programs will not be installed. = אין חיבור לאינטרנט: התוכניות הנוספות לא יותקנו.
 The computer is running on battery: plug it in. = המחשב פועל על סוללה: חבר אותו לחשמל.
 it is read-only = הוא לקריאה בלבד

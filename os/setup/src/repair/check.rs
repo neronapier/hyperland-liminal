@@ -6,7 +6,7 @@ use crate::{
     disks::MIB,
     hibernation,
     partition::ROOT,
-    probe,
+    probe, signing,
     sys::ask,
     ui::t,
 };
@@ -136,7 +136,7 @@ impl Report {
             &format!("Poner otra vez el gestor de arranque, {loader}"),
             &format!("Install the boot loader, {loader}, again"),
         ));
-        if o.signed() {
+        if signing::signed() {
             s.push(t("Firmarlo todo con las claves de tu equipo", "Sign everything with the keys of your computer"));
         }
         s.push(t("Poner Liminal OS el primero en el arranque del equipo", "Put Liminal OS first in the startup of the computer"));
@@ -161,7 +161,7 @@ impl Report {
         json!({
             "computer": short(&text("etc/hostname")),
             "loader": name(&self.loader),
-            "signed": o.signed(),
+            "signed": signing::signed(),
             "problems": problems,
             "steps": self.steps(o),
             "copies": copies.iter().map(shown).collect::<Vec<_>>(),
@@ -279,7 +279,7 @@ fn app(loader: &str, alone: bool) -> &'static str {
 /// from others, that are looked at first.
 pub fn options(o: &Open, loader: &str) -> Option<String> {
     let folder = o.esp.as_ref().map_or("boot", |(_, at)| at.trim_start_matches('/')).to_owned();
-    let signed = o.signed();
+    let signed = signing::signed();
     let menu = match loader {
         "limine" => {
             let own = if alone(loader, &folder) { "limine.conf" } else { "EFI/liminal/limine.conf" };
@@ -518,10 +518,10 @@ fn boot_loader(o: &Open, r: &mut Report) {
         "grub" => "",
         _ => "usr/lib/systemd/boot/efi/systemd-bootx64.efi",
     };
-    let modules = r.loader != "grub" || o.signed() || at("boot/grub/x86_64-efi/normal.mod").is_file();
+    let modules = r.loader != "grub" || signing::signed() || at("boot/grub/x86_64-efi/normal.mod").is_file();
     // systemd-boot is updated apart, and an older one is also good.
     let own = |p: &Path| fs::read(p).ok();
-    let same = r.loader != "limine" || o.signed() || own(&file) == own(&at(source));
+    let same = r.loader != "limine" || signing::signed() || own(&file) == own(&at(source));
     let bad = if size == 0 {
         Some("falta")
     } else if size < 32 * 1024 || !modules || !same {
@@ -543,7 +543,7 @@ fn boot_loader(o: &Open, r: &mut Report) {
             ),
         );
     }
-    if bad.is_none() && r.menu_good && o.signed() && !sealed(app) {
+    if bad.is_none() && r.menu_good && signing::signed() && !sealed(app) {
         r.add(
             "signature",
             Level::Fault,
@@ -724,7 +724,7 @@ pub fn look(o: &Open) -> Report {
             ),
         );
     }
-    if data::secure_boot() && !o.signed() {
+    if data::firmware() == data::Firmware::On && !signing::signed() {
         r.add(
             "secure",
             Level::Note,

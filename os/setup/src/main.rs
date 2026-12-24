@@ -35,6 +35,7 @@ mod luks;
 mod partition;
 mod probe;
 mod repair;
+mod signing;
 mod sys;
 mod ui;
 

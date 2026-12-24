@@ -28,7 +28,6 @@ The next time it starts, Windows will check its disk. This is normal. = Saat men
 Only the system is encrypted. Not encrypted: %1. = Hanya sistem yang dienkripsi. Tidak dienkripsi: %1.
 At the end you will see a recovery key for the disk. Without it or the password, your files cannot be recovered. = Di akhir Anda akan melihat kunci pemulihan disk. Tanpa kunci itu atau kata sandinya, file Anda tidak dapat dipulihkan.
 With %1 no copies of the system are kept: if an update goes wrong, there is no going back. With Btrfs, there is. = Dengan %1, salinan sistem tidak disimpan: jika pembaruan gagal, tidak ada jalan kembali. Dengan Btrfs, ada.
-This computer has Secure Boot turned on, which only lets signed systems start, and Liminal OS is not signed. Turn it off in the UEFI settings of the computer before starting the installed system. If you have a Windows with BitLocker, save its recovery key first, because it may ask for it. = Secure Boot aktif di komputer ini. Fitur ini hanya mengizinkan sistem yang ditandatangani, sedangkan Liminal OS tidak ditandatangani. Matikan di pengaturan UEFI komputer sebelum menyalakan sistem yang terpasang. Jika Anda memiliki Windows dengan BitLocker, simpan dulu kunci pemulihannya, karena mungkin diminta.
 There is no internet connection: the additional programs will not be installed. = Tidak ada koneksi Internet: program tambahan tidak akan dipasang.
 The computer is running on battery: plug it in. = Komputer berjalan dengan baterai: hubungkan ke listrik.
 it is read-only = hanya baca

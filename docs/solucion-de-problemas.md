@@ -144,7 +144,9 @@ Otros casos:
 - **No hay imagen al encender** después de guardar las claves: restablece los ajustes de la placa, con su opción de fábrica o quitándole la pila, y deja Secure Boot desactivado.
 - **La placa no guarda las claves**: tiene que estar en modo de configuración («Setup Mode»). Algunas piden además una contraseña de administrador o elegir «Custom» en lugar de «Standard».
 - **Actualizar la placa borra las claves** en algunos modelos: desactiva Secure Boot, repite los pasos de la página y actívalo.
-- **El USB de instalación no arranca**: no está firmado. Desactiva Secure Boot mientras lo usas.
+- **El USB de instalación no arranca**: no está firmado. Desactiva Secure Boot mientras lo usas, o pon la placa en «Setup Mode» si vas a instalar con arranque seguro.
+- **El instalador no ofrece el arranque seguro**: la placa no está esperando claves. Elige en ella «Setup Mode» y vuelve a arrancar el USB. Borrar solo una parte de las claves no basta: tiene que quitarse la «Platform Key» (PK).
+- **«La placa no ha guardado las claves»** al instalar: Liminal OS está instalado y firmado. Deja Secure Boot desactivado, arranca y repite «Guardar las claves» en **Configuración › Firmware**. Si vuelve a fallar, restablece los ajustes de la placa o actualiza su firmware.
 
 Desde una terminal:
 

@@ -10,7 +10,7 @@ ColumnLayout {
 
     readonly property bool usable: Setup.info !== null && Setup.info.uefi && Setup.disks.some(d => !d.blocked)
     readonly property bool canNext: root.usable
-    readonly property bool secureBoot: Setup.info?.secureBoot ?? false
+    readonly property bool secureBoot: Setup.info?.secureBoot === "on"
     readonly property var notices: {
         const i = Setup.info;
         if (!i)
@@ -111,14 +111,14 @@ ColumnLayout {
                     spacing: 3
                     StyledText {
                         Layout.fillWidth: true
-                        text: Translation.tr("Turn off Secure Boot before starting Liminal OS")
+                        text: Translation.tr("Secure Boot is on, with the keys of others")
                         color: Appearance.colors.colOnTertiaryContainer
                         font.weight: Font.Medium
                         wrapMode: Text.Wrap
                     }
                     StyledText {
                         Layout.fillWidth: true
-                        text: Translation.tr("With it on, this computer only starts signed systems, and Liminal OS is not signed. Restart, enter the settings of the board (usually with Del or F2), look for «Secure Boot» and turn it off. If Windows uses BitLocker, save its recovery key first.")
+                        text: Translation.tr("Liminal OS will not start like that. In the settings of the board (usually Del or F2 when turning on), turn Secure Boot off, or put it in «Setup Mode» and start the USB again: the installer will save the keys of this computer. If Windows uses BitLocker, save its recovery key first.")
                         color: Appearance.colors.colOnTertiaryContainer
                         font.pixelSize: Appearance.font.pixelSize.smallie
                         lineHeight: 1.1

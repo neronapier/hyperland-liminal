@@ -589,6 +589,18 @@ impl Layout {
     }
 
     /// `all` are the disks of the computer: what is erased here can be what starts a system that is in another.
+    /// The systems of any disk that go on being there.
+    pub fn others(&self, all: &[Disk]) -> Vec<String> {
+        let gone = |p: &&Part| {
+            self.deleted.iter().any(|d| d.path == p.path) || self.slots.iter().any(|s| s.path == p.path && s.formats())
+        };
+        let left = all.iter().filter(|d| !(self.fresh && d.path == self.disk.path)).flat_map(|d| &d.parts);
+        let mut names: Vec<String> = left.filter(|p| !p.found.os.is_empty() && !gone(p)).map(|p| p.found.os.clone()).collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+
     pub fn warnings(&self, all: &[Disk]) -> Vec<String> {
         let mut v = vec![];
         let lost: Vec<&Part> =

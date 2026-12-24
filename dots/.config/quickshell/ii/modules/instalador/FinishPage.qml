@@ -45,6 +45,15 @@ ColumnLayout {
             : Setup.repairing ? Translation.tr("Restart to go back to it, and take out the USB drive when the screen turns off. Your files are as they were.")
             : Translation.tr("Restart to start using it, and take out the USB drive when the screen turns off. You can also stay in this temporary session: nothing you do here is kept.")
     }
+    Hint {
+        Layout.alignment: Qt.AlignHCenter
+        Layout.preferredWidth: 640
+        Layout.fillWidth: false
+        Layout.topMargin: 20
+        visible: !root.failed && Setup.signed
+        kind: "ok"
+        text: Translation.tr("The board has kept the keys of this computer. Most boards turn on Secure Boot by themselves when restarting. If yours does not, turn it on in its settings. Settings › Firmware says how it is.")
+    }
     ColumnLayout {
         visible: !root.failed && Setup.warnings.length > 0
         Layout.alignment: Qt.AlignHCenter

@@ -11,7 +11,7 @@ use crate::{
     disks::{self, Disk, ESP_TYPE, MIB, Part, ROOTS},
     install, luks,
     partition::{self, ROOT, Volume, WORK, uuid},
-    probe,
+    probe, signing,
     sys::{self, Job, LOG, ask, cmd, firm, log, replace},
     ui::{phase, progress, say, set_language, t, warn, warnings},
 };
@@ -196,10 +196,6 @@ impl Open {
 
     fn luks(&self) -> bool {
         self.device != self.part.path
-    }
-
-    fn signed(&self) -> bool {
-        at(SIGNED).join("info.json").is_file()
     }
 
     /// The identifier of a partition, as the firmware writes it.
@@ -631,26 +627,15 @@ fn steps(r: &Request) -> Res {
     mend_packages(&before)?;
 
     step(45.0 * whole);
-    // The signed ones are looked at before anything changes, or nothing of what is made here would be trusted.
-    let signed = o.signed();
+    let signed = signing::signed();
     let menu = menu(&o, &before, windows)?;
-    if signed {
-        menu.mend(&before.loader, before.menu_good, Some(SIGNED))?;
-        if let Err(e) = seal(&[]) {
-            log(&e);
-        }
-    }
     kernels(&o)?;
 
     step(20.0 * whole);
     let app = menu.mend(&before.loader, before.menu_good, signed.then_some(SIGNED))?;
     if signed {
         progress(0.5);
-        let made: Vec<String> = check::kernels()
-            .iter()
-            .flat_map(|k| [format!("/boot/vmlinuz-{}", k.package), format!("/boot/initramfs-{}.img", k.package)])
-            .collect();
-        seal(&made)?;
+        signing::again()?;
         // What the firmware of another board does not know.
         let state: Value = serde_json::from_str(&text("run/liminal/arranque.json")).unwrap_or_default();
         if state["enrolled"] != true {
@@ -703,12 +688,6 @@ fn enter(o: &Open) -> Res {
 fn within<'a>(program: &str, args: &[&str]) -> Job<'a> {
     let all: Vec<&str> = [&[ROOT, program], args].concat();
     Job::new("chroot", &all)
-}
-
-/// Signs what starts the computer, with the keys that it has. `made`: what has just been made here.
-fn seal(made: &[String]) -> Res {
-    let args: Vec<&str> = ["root-secure", "seal"].into_iter().chain(made.iter().map(String::as_str)).collect();
-    within("liminal", &args).firm().run().map(drop)
 }
 
 /// The system itself knows how to do it, without a moment with neither one nor the other. What there is becomes another copy.
@@ -855,7 +834,7 @@ fn kernels(o: &Open) -> Res {
     let size = |p: PathBuf| fs::metadata(p).map_or(0, |m| m.len());
     let mut need = 32 * MIB;
     for k in &all {
-        need += size(at(&format!("boot/initramfs-{}.img", k.package))).max(IMAGE) * if o.signed() { 2 } else { 1 };
+        need += size(at(&format!("boot/initramfs-{}.img", k.package))).max(IMAGE) * if signing::signed() { 2 } else { 1 };
         if size(at(&format!("boot/vmlinuz-{}", k.package))) != size(k.file()) {
             need += size(k.file());
         }
