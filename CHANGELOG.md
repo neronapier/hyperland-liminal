@@ -138,6 +138,7 @@ Incluye los arreglos de la [0.2.1](#021-seguridad-23-de-diciembre-de-2026), y ad
 Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más velocidad con el mismo resultado.
 
 - Con poca memoria caben más programas abiertos: la que no se usa se guarda comprimida.
+- La interfaz ya no ocupa más memoria cada hora de uso: devuelve la que se libera al cerrar los paneles.
 - El escritorio lanza muchos menos programas auxiliares y gasta menos procesador al cambiar de ventana y de espacio.
 - El registro del sistema no pasa de 500 MB.
 
