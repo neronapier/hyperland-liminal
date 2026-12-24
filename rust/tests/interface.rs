@@ -271,7 +271,10 @@ fn the_login_screen_never_says_the_password() {
     let theme = Path::new(env!("CARGO_MANIFEST_DIR")).join("../packages/liminal-os/raiz/usr/share/sddm/themes/umbra");
     let main = fs::read_to_string(theme.join("Main.qml")).unwrap();
     let uses: Vec<_> = main.lines().map(str::trim).filter(|l| l.contains("password.text")).collect();
-    assert_eq!(uses, ["sddm.login(users[user].login, password.text, session);", "password.text = \"\";", "password.text = \"\";"]);
+    assert_eq!(
+        uses,
+        ["sddm.login(users[user].login, password.text, session);", "password.text = \"\";", "password.text = \"\";"]
+    );
     // Neither from inside of the field, where it is only `text`, or a key
     let said = Regex::new(r"(?:\bsay\(|\bnews\s*=)(.*)").unwrap();
     let inner = Regex::new(r"(?:^|[^.\w])text\b|event").unwrap();

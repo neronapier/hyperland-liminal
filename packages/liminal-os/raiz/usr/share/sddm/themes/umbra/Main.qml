@@ -162,6 +162,7 @@ FocusScope {
     Connections {
         target: sddm
         function onLoginFailed() {
+            if (!root.busy) return; // SDDM says it twice
             root.news = words.wrong;
             root.failed = true;
             root.busy = false;

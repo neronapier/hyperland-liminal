@@ -13,7 +13,7 @@ Button {
     Layout.fillHeight: true
     implicitWidth: text.length > 0 ? row.implicitWidth + 24 : 40
     // What the screen reader says of it
-    readonly property string spoken: text.length > 0 ? `${tip}: ${label || text}` : tip
+    readonly property string spoken: label ? `${tip}: ${label}` : tip
     property string label
     Accessible.name: spoken
     Keys.onReturnPressed: clicked()
