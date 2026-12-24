@@ -40,11 +40,14 @@ struct Sum {
 }
 
 impl Level {
-    fn add(&mut self, by: i32) {
+    /// `then_set`: the element gives it a number too, and only that one is counted.
+    fn add(&mut self, by: i32, then_set: bool) {
         self.value = self.value.saturating_add(by);
         if let Some(s) = self.sum.as_mut().filter(|s| !s.closed && by != 0) {
             s.last = by.saturating_neg();
-            s.all = s.all.saturating_add(s.last);
+            if !then_set {
+                s.all = s.all.saturating_add(s.last);
+            }
         }
     }
     fn set(&mut self, to: i32) {
@@ -117,12 +120,13 @@ impl Counters {
         }
         let implicit = s.layout.display.is_list_item()
             && !c.counter_increment.iter().any(|i| *i.0 == *LIST_ITEM);
+        let sets = |name: &str| c.counter_set.iter().any(|s| *s.0 == *name);
         if implicit {
             let l = self.current(&LIST_ITEM.into(), depth);
-            l.add(if l.reversed { -1 } else { 1 });
+            l.add(if l.reversed { -1 } else { 1 }, sets(LIST_ITEM));
         }
         for (name, by) in &c.counter_increment {
-            self.current(name, depth).add(*by);
+            self.current(name, depth).add(*by, sets(name));
         }
         for (name, to) in &c.counter_set {
             self.current(name, depth).set(*to);

@@ -66,6 +66,8 @@ pub struct Space {
     pub height_is_definite: bool,
     /// As tall as its content, whatever its style says.
     pub free_height: bool,
+    /// Which tracks a subgrid is given, or 0.
+    pub lent: u64,
 }
 
 impl Space {
@@ -79,6 +81,7 @@ impl Space {
             height: None,
             height_is_definite: true,
             free_height: false,
+            lent: 0,
         }
     }
     pub fn shrink(mut self) -> Self {
@@ -97,11 +100,12 @@ impl Space {
             self.shrink,
             self.height_is_definite,
             self.free_height,
+            self.lent,
         )
     }
 }
 
-pub type SpaceKey = ([u32; 2], [Option<u32>; 3], bool, bool, bool);
+pub type SpaceKey = ([u32; 2], [Option<u32>; 3], bool, bool, bool, u64);
 
 /// Something out of flow that waits for the box that places it.
 #[derive(Clone, Copy, Debug)]
@@ -200,6 +204,7 @@ pub struct Flow<'a> {
     pub(crate) tables: RefCell<HashMap<BoxId, std::rc::Rc<crate::table::Grid>>>,
     /// What `position: absolute` refers to in a grid, for its own children.
     pub(crate) areas: RefCell<HashMap<BoxId, lb_gfx::Rect>>,
+    pub(crate) lent: RefCell<HashMap<BoxId, std::rc::Rc<crate::grid::Lent>>>,
 }
 
 impl<'a> Flow<'a> {
@@ -220,6 +225,7 @@ impl<'a> Flow<'a> {
             users,
             base: Cell::new(0),
             areas: RefCell::default(),
+            lent: RefCell::default(),
             tables: RefCell::default(),
         }
     }
