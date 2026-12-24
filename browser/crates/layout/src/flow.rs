@@ -386,10 +386,17 @@ impl<'a> Flow<'a> {
             _ => None,
         };
         let fill = !space.shrink && b.kind != Kind::Table;
+        let not_cut = !scrolls(b);
         let needs = |s: &style::Size| match s {
-            style::Size::Auto => !fill && by_ratio.is_none(),
+            style::Size::Auto => !fill || (by_ratio.is_some() && not_cut),
             style::Size::Length(_) | style::Size::Stretch => false,
             _ => true,
+        };
+        // What the limits of its height say of its width.
+        let (least, limit) = if l.width == style::Size::Auto {
+            self.through_ratio(id, space, f)
+        } else {
+            (0.0, f32::INFINITY)
         };
         let needs_max = matches!(
             l.max_width,
@@ -416,12 +423,17 @@ impl<'a> Flow<'a> {
         let mut w = one(&l.width)
             .or(by_ratio)
             .unwrap_or(if fill { free } else { sizes.fit(free) });
+        w = w.min(limit).max(least);
+        if by_ratio.is_some() && l.min_width == style::Size::Auto && not_cut {
+            w = w.max(sizes.min);
+        }
         let most = match &l.max_width {
             MaxSize::None => f32::INFINITY,
             MaxSize::Length(v) => to_border(v.resolve(space.base)),
             MaxSize::MinContent => sizes.min,
             MaxSize::MaxContent => sizes.max,
-            MaxSize::FitContent(_) => sizes.fit(free),
+            MaxSize::FitContent(None) => sizes.fit(free),
+            MaxSize::FitContent(Some(v)) => sizes.fit(to_border(v.resolve(space.base))),
             MaxSize::Stretch => free,
         };
         w = w.min(most);
@@ -445,13 +457,43 @@ impl<'a> Flow<'a> {
         if matches!(b.kind, Kind::Table | Kind::Inline) {
             return None;
         }
-        b.style.layout.aspect_ratio.ratio.map(|(w, h)| w / h)
+        let r = b.style.layout.aspect_ratio.ratio.map(|(w, h)| w / h);
+        r.filter(|r| r.is_finite() && *r > 0.0)
+    }
+
+    /// `min-height` and `max-height` taken to the width, for a box with proportion.
+    pub fn through_ratio(&self, id: BoxId, space: Space, f: Frame) -> (f32, f32) {
+        let s = self.style(id);
+        let (Some(r), false) = (self.ratio(id), space.height.is_some()) else {
+            return (0.0, f32::INFINITY);
+        };
+        let of = |v: &Length| {
+            if v.has_percent() && space.base_height.is_none() {
+                return None;
+            }
+            let h = v.resolve(space.base_height.unwrap_or(0.0));
+            Some(self.width_from(id, self.to_border(s, h, down(&f.inner())), r, f))
+        };
+        let least = match &s.layout.min_height {
+            style::Size::Length(v) if !v.is_zero() => of(v),
+            _ => None,
+        };
+        let most = match &s.layout.max_height {
+            MaxSize::Length(v) => of(v),
+            _ => None,
+        };
+        (least.unwrap_or(0.0), most.unwrap_or(f32::INFINITY))
+    }
+
+    fn ratio_of_border(&self, id: BoxId) -> bool {
+        let l = &self.style(id).layout;
+        l.box_sizing == BoxSizing::BorderBox && !l.aspect_ratio.auto
     }
 
     /// The proportion is that of the box that `box-sizing` says.
     pub fn width_from(&self, id: BoxId, height: f32, ratio: f32, f: Frame) -> f32 {
         let i = f.inner();
-        if self.style(id).layout.box_sizing == BoxSizing::BorderBox {
+        if self.ratio_of_border(id) {
             height * ratio
         } else {
             (height - down(&i)).max(0.0) * ratio + across(&i)
@@ -459,7 +501,7 @@ impl<'a> Flow<'a> {
     }
     pub fn height_from(&self, id: BoxId, width: f32, ratio: f32, f: Frame) -> f32 {
         let i = f.inner();
-        if self.style(id).layout.box_sizing == BoxSizing::BorderBox {
+        if self.ratio_of_border(id) {
             width / ratio
         } else {
             (width - across(&i)).max(0.0) / ratio + down(&i)

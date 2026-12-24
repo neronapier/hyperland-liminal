@@ -205,8 +205,9 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
     if id == BoxId::ROOT {
         inner_height = space.base_height;
     }
-    // In quirks mode, the percentages go through the boxes with automatic height.
-    if inner_height.is_none() && e.tree.quirks && it.is_in_flow() && it.kind == Kind::Block {
+    // The percentages go through the boxes that nobody wrote, and in quirks mode through all with automatic height.
+    let through = e.tree.quirks || (it.node.is_none() && it.pseudo.is_none());
+    if inner_height.is_none() && through && it.is_in_flow() && it.kind == Kind::Block {
         inner_height = space.base_height;
     }
     let mut children: Vec<(FragId, Point)> = vec![];
@@ -430,7 +431,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
             // It only counts if the minimum height does not leave it inside.
             y += strut.sum().max(0.0);
         }
-    } else {
+    } else if root || i[BOTTOM] != 0.0 || e.ratio(id).is_none() {
         y += strut.sum();
     }
     let mut content = y.max(i[TOP]);

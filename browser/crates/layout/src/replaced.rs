@@ -133,10 +133,17 @@ pub fn size(e: &Flow, id: BoxId, space: Space, f: Frame, ask: Ask) -> Size {
     let i = f.inner();
     let (iw, ih) = (across(&i), down(&i));
     let (nw, nh, nr) = natural(e, id);
-    let ratio = match l.aspect_ratio.ratio {
-        Some((w, h)) if !(l.aspect_ratio.auto && nr.is_some()) => Some(w / h),
-        _ => nr,
+    let (ratio, own) = match l.aspect_ratio.ratio {
+        Some((w, h)) if w > 0.0 && h > 0.0 && !(l.aspect_ratio.auto && nr.is_some()) => {
+            (Some(w / h), true)
+        }
+        _ => (nr, false),
     };
+    // The one of the style is of the box that `box-sizing` says.
+    let border = own && !l.aspect_ratio.auto && l.box_sizing == BoxSizing::BorderBox;
+    let (bw, bh) = if border { (iw, ih) } else { (0.0, 0.0) };
+    let to_h = |w: f32, r: f32| ((w + bw) / r - bh).max(0.0);
+    let to_w = |h: f32, r: f32| ((h + bh) * r - bw).max(0.0);
     let base = (!measuring).then_some(space.base);
     let content = |v: &Length, base: Option<f32>, inner: f32| -> Option<f32> {
         if v.has_percent() && base.is_none() {
@@ -151,6 +158,7 @@ pub fn size(e: &Flow, id: BoxId, space: Space, f: Frame, ask: Ask) -> Size {
     };
     let of = |v: &style::Size, base: Option<f32>, inner: f32, own: Option<f32>, fill: f32| match v {
         style::Size::Length(v) => content(v, base, inner),
+        // The same as nothing, but as a limit.
         style::Size::MinContent | style::Size::MaxContent | style::Size::FitContent(_) => own,
         style::Size::Stretch => base.map(|_| (fill - inner).max(0.0)),
         _ => None,
@@ -164,9 +172,9 @@ pub fn size(e: &Flow, id: BoxId, space: Space, f: Frame, ask: Ask) -> Size {
     let w = space
         .width
         .map(|w| (w - iw).max(0.0))
-        .or_else(|| of(&l.width, base, iw, nw, fill_w).filter(|_| ask != Ask::FreeWidth));
+        .or_else(|| of(&l.width, base, iw, None, fill_w).filter(|_| ask != Ask::FreeWidth));
     let h = space.height.map(|h| (h - ih).max(0.0)).or_else(|| {
-        let h = of(&l.height, space.base_height, ih, nh, fill_h);
+        let h = of(&l.height, space.base_height, ih, None, fill_h);
         h.filter(|_| ask != Ask::FreeHeight)
     });
     let (mut min_w, mut max_w) = (
@@ -189,22 +197,22 @@ pub fn size(e: &Flow, id: BoxId, space: Space, f: Frame, ask: Ask) -> Size {
         (Some(w), Some(h)) => (cw(w), ch(h)),
         (Some(w), None) => {
             let w = cw(w);
-            (w, ch(ratio.map_or(nh.unwrap_or(150.0), |r| w / r)))
+            (w, ch(ratio.map_or(nh.unwrap_or(150.0), |r| to_h(w, r))))
         }
         (None, Some(h)) => {
             let h = ch(h);
-            (cw(ratio.map_or(nw.unwrap_or(300.0), |r| h * r)), h)
+            (cw(ratio.map_or(nw.unwrap_or(300.0), |r| to_w(h, r))), h)
         }
         (None, None) => {
             let w = match (nw, nh, ratio) {
                 (Some(w), ..) => w,
-                (None, Some(h), Some(r)) => h * r,
+                (None, Some(h), Some(r)) => to_w(h, r),
                 (None, None, Some(_)) if !measuring => (fill_w - iw).max(0.0),
                 _ => 300.0,
             };
             let h = match (nh, ratio) {
-                (Some(h), _) if nw.is_some() || ratio.is_none() => h,
-                (_, Some(r)) => w / r,
+                (Some(h), _) if (nw.is_some() && !own) || ratio.is_none() => h,
+                (_, Some(r)) => to_h(w, r),
                 _ => 150.0,
             };
             constrain(

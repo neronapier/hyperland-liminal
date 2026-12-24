@@ -561,9 +561,20 @@ impl<'a> TreeBuilder<'a> {
                 _ => {}
             }
         }
+        // Without its image, and without a place kept for it, its text is all there is.
+        let alt = match e.name.as_str() {
+            "img" if e.attribute("width").is_none() && e.attribute("height").is_none() => {
+                e.attribute("alt").unwrap_or_default().trim()
+            }
+            _ => "",
+        };
         let inside = match style.layout.display {
             Display::None => return None,
-            _ => replaced_kind(self.document, node),
+            _ => match e.name.as_str() {
+                "object" if self.resources.picture(node).is_some() => Some(Replaced::Image),
+                "img" if !alt.is_empty() && self.resources.picture(node).is_none() => None,
+                _ => replaced_kind(self.document, node),
+            },
         };
         let has_children = inside.is_none();
         self.open_box(node, None, style, inside);
@@ -572,6 +583,7 @@ impl<'a> TreeBuilder<'a> {
             let label = match e.name.as_str() {
                 "optgroup" => e.attribute("label").unwrap_or_default(),
                 "option" => e.attribute("label").unwrap_or_default(),
+                "img" => alt,
                 _ => "",
             };
             if !label.is_empty() {
@@ -848,11 +860,7 @@ fn replaced_kind(document: &Document, node: NodeId) -> Option<Replaced> {
         return None;
     }
     Some(match e.name.as_str() {
-        "img" => {
-            // Without anything to load, its alternative text is all there is.
-            Replaced::Image
-        }
-        "video" | "canvas" => Replaced::Image,
+        "img" | "video" | "canvas" => Replaced::Image,
         "iframe" | "embed" => Replaced::Frame,
         "textarea" => Replaced::TextArea,
         // With several rows its options are boxes.

@@ -137,7 +137,20 @@ pub async fn border_box<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, base: f32)
                 .filter(|_| l.width == style::Size::Auto && !b.is_replaced())
                 .and_then(|r| Some((r, e.height(id, space, f, None)?)));
             match by_ratio {
-                Some((r, h)) => MinMax::both(e.width_from(id, h, r, f)),
+                Some((r, h)) => {
+                    let mut w = e.width_from(id, h, r, f);
+                    if l.min_width == style::Size::Auto && !crate::flow::scrolls(b) {
+                        w = w.max(all.min);
+                    }
+                    MinMax::both(w)
+                }
+                None if l.width == style::Size::Auto && !b.is_replaced() => {
+                    let (least, most) = e.through_ratio(id, space, f);
+                    MinMax {
+                        min: all.min.min(most).max(least),
+                        max: all.max.min(most).max(least),
+                    }
+                }
                 None => of(&l.width, all).unwrap_or(all),
             }
         }
