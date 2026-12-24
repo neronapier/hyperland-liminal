@@ -313,4 +313,7 @@ impl Run {
     pub fn font(&self) -> Arc<FontFace> {
         self.face.gfx.clone()
     }
+    pub fn metrics(&self) -> Metrics {
+        self.face.metrics(self.size)
+    }
 }

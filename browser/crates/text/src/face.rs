@@ -112,6 +112,11 @@ impl Face {
         Some(f)
     }
 
+    /// The one of its `FontFace`.
+    pub fn gfx_id(&self) -> u64 {
+        self.gfx.id
+    }
+
     pub(crate) fn has(&self, c: char) -> bool {
         self.font
             .charmap()

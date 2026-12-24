@@ -13,8 +13,33 @@ use lb_gfx::{Color, DisplayList, Image, Point, Rect};
 use lb_text::Fonts;
 use std::{collections::HashMap, sync::Arc};
 
+mod background;
+mod block;
+mod columns;
+mod flex;
+mod floats;
+mod flow;
+mod font;
+mod forms;
+mod fragment;
+mod grid;
+mod inline;
+mod lines;
+mod paint;
+mod place;
+mod position;
+mod query;
+mod replaced;
+mod sizes;
 mod svg;
+mod table;
+mod task;
+mod tree;
 pub use svg::svg_picture;
+
+use paint::{Decoration, Painter};
+use place::Scene;
+use tree::{BoxId, Kind, Tree, TreeBuilder};
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Size {
@@ -130,91 +155,140 @@ pub enum Move {
     LineEnd,
 }
 
+/// The usual blue behind selected text.
+pub(crate) const SELECTION: Color = Color {
+    r: 0.6,
+    g: 0.78,
+    b: 1.0,
+    a: 1.0,
+};
+
 /// The boxes of a page. It keeps nothing of `Input`, and can be sent to another thread.
 #[derive(Default)]
-pub struct Layout {}
+pub struct Layout {
+    pub(crate) tree: Tree,
+    pub(crate) scene: Scene,
+    pub(crate) viewport: Size,
+    pub(crate) pictures: HashMap<BoxId, Picture>,
+    urls: HashMap<Url, Picture>,
+    pub(crate) fields: HashMap<BoxId, forms::Field>,
+    /// The lines that each box puts to its text: its own and those of the boxes around it.
+    pub(crate) decorations: HashMap<BoxId, Vec<Arc<Decoration>>>,
+    /// The box that gives its background to the whole page.
+    pub(crate) canvas: Option<BoxId>,
+    /// Lines between columns, from the corner of their box.
+    pub(crate) rules: HashMap<BoxId, Vec<Rect>>,
+}
 
 impl Layout {
     pub fn new(input: &Input) -> Self {
-        let _ = input;
-        Self::default()
+        let tree = TreeBuilder::build(input.document, input.styles);
+        let mut out = Self {
+            viewport: input.viewport,
+            ..Self::default()
+        };
+        {
+            let flow = flow::Flow::new(input, &tree);
+            let space = flow::Space::new(input.viewport.width, Some(input.viewport.height));
+            let root = task::run(|c| {
+                let flow = &flow;
+                async move { flow.layout(c, BoxId::ROOT, space).await }
+            });
+            if let Some(root) = root {
+                out.scene = Scene::new(&flow, root.frag);
+            }
+            out.collect(&flow);
+            out.rules = flow.rules.take();
+        }
+        out.tree = tree;
+        out
+    }
+
+    /// What painting needs and is not in the boxes.
+    fn collect(&mut self, e: &flow::Flow) {
+        for (n, b) in e.tree.boxes.iter().enumerate() {
+            let id = BoxId(n as u32);
+            if let Kind::Replaced(kind) = b.kind {
+                if let Some(p) = replaced::picture(e, id) {
+                    self.pictures.insert(id, p);
+                }
+                if let Some(f) = forms::field(e, id, kind) {
+                    self.fields.insert(id, f);
+                }
+            }
+            let images = b.style.background.images.iter();
+            for i in images.chain([&b.style.border.image.source]) {
+                if let lb_css::style::Image::Url(u) = i
+                    && !self.urls.contains_key(u)
+                    && let Some(p) = e.resources.picture_at(u)
+                {
+                    self.urls.insert(u.clone(), p);
+                }
+            }
+            let line = b.style.content.decoration.line;
+            // Not into what is placed apart, nor into something that is a single piece.
+            let goes_in = b.is_in_flow()
+                && !(b.style.layout.display.is_inline() && b.kind != Kind::Inline)
+                && b.pseudo != Some(lb_css::Pseudo::Marker);
+            let mut all = b
+                .parent
+                .filter(|_| goes_in)
+                .and_then(|p| self.decorations.get(&p).cloned())
+                .unwrap_or_default();
+            if (b.node.is_some() || b.pseudo.is_some())
+                && (line.underline || line.overline || line.line_through)
+            {
+                let font = e.font(&b.style);
+                all.push(Arc::new(Decoration::new(id, &b.style, font.metrics())));
+            }
+            if !all.is_empty() {
+                self.decorations.insert(id, all);
+            }
+        }
+        // The background of `<html>`, or that of `<body>` if it has none.
+        let has = |b: &BoxId| {
+            let s = &e.get(*b).style;
+            s.background_color().a > 0.0 || s.background.layers().next().is_some()
+        };
+        let html = e.get(BoxId::ROOT).children.first().copied();
+        self.canvas = html.filter(has).or_else(|| {
+            let body = e.get(html?).children.iter().find(|b| {
+                e.get(**b)
+                    .node
+                    .and_then(|n| e.document.element(n))
+                    .is_some_and(|e| e.name == "body")
+            });
+            body.copied().filter(has)
+        });
+    }
+
+    pub(crate) fn find(&self, i: &lb_css::style::Image) -> Option<Picture> {
+        match i {
+            lb_css::style::Image::Url(u) => self.urls.get(u).cloned(),
+            _ => None,
+        }
     }
 
     /// What the window shows, in *view* coordinates. It does not paint what is outside of it.
     pub fn display_list(&self, scroll: &Scroll) -> DisplayList {
-        let _ = scroll;
-        DisplayList::default()
+        let mut p = Painter::new(self, scroll, None);
+        p.run();
+        DisplayList { items: p.out }
     }
 
     /// The same, with the selection behind its text and the caret.
     pub fn display_list_with(&self, scroll: &Scroll, marks: &Marks) -> DisplayList {
-        let _ = marks;
-        self.display_list(scroll)
-    }
-
-    /// At a *view* point (`elementFromPoint`).
-    pub fn hit(&self, scroll: &Scroll, at: Point) -> Option<Hit> {
-        let _ = (scroll, at);
-        None
-    }
-
-    /// `getClientRects`, in *view* coordinates: one for each line in what is inline.
-    pub fn rects(&self, scroll: &Scroll, node: NodeId) -> Vec<Rect> {
-        let _ = (scroll, node);
-        vec![]
-    }
-
-    /// `getBoundingClientRect`. `None` if it has no box.
-    pub fn bounding_rect(&self, scroll: &Scroll, node: NodeId) -> Option<Rect> {
-        let _ = (scroll, node);
-        None
+        let mut p = Painter::new(self, scroll, Some(marks));
+        p.run();
+        if let Some(at) = marks.caret {
+            p.caret(at);
+        }
+        DisplayList { items: p.out }
     }
 
     /// Of the whole page: never less than the window.
     pub fn page_size(&self) -> Size {
-        Size::default()
-    }
-
-    /// Sizes for `offsetWidth`, `clientWidth`, `scrollWidth`… without transformations.
-    pub fn metrics(&self, node: NodeId) -> Option<Metrics> {
-        let _ = node;
-        None
-    }
-
-    /// The closest one to a *view* point that can be scrolled in that direction, from the inside out. `None`: the page.
-    pub fn scrollable_at(&self, scroll: &Scroll, at: Point, dx: f32, dy: f32) -> Option<NodeId> {
-        let _ = (scroll, at, dx, dy);
-        None
-    }
-
-    /// Where the caret goes when pressing at a *view* point: the closest place with text.
-    pub fn position_at(&self, scroll: &Scroll, at: Point) -> Option<TextPosition> {
-        let _ = (scroll, at);
-        None
-    }
-
-    /// The caret, in *view* coordinates, with a width of 1.
-    pub fn caret(&self, scroll: &Scroll, at: TextPosition) -> Option<Rect> {
-        let _ = (scroll, at);
-        None
-    }
-
-    /// What to highlight between two positions, in any order, in *view* coordinates.
-    pub fn selection(&self, scroll: &Scroll, a: TextPosition, b: TextPosition) -> Vec<Rect> {
-        let _ = (scroll, a, b);
-        vec![]
-    }
-
-    /// The text between two positions as it is copied: with its line breaks and without collapsed spaces.
-    pub fn selected_text(&self, a: TextPosition, b: TextPosition) -> String {
-        let _ = (a, b);
-        String::new()
-    }
-
-    /// Where the caret goes with the arrows and with Home and End. Left and right do not depend on lines.
-    pub fn move_caret(&self, from: TextPosition, to: Move) -> Option<TextPosition> {
-        let _ = (from, to);
-        None
+        self.scene.page
     }
 }
 
