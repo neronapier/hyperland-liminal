@@ -248,10 +248,7 @@ fn matrix3d(s: &ComputedStyle, r: Rect) -> Matrix {
         r.y + e.transform_origin.1.resolve(r.height),
     );
     let oz = e.transform_origin.2.resolve(0.0);
-    mul(
-        &mul(&translate(ox, oy, oz), &m),
-        &translate(-ox, -oy, -oz),
-    )
+    mul(&mul(&translate(ox, oy, oz), &m), &translate(-ox, -oy, -oz))
 }
 
 fn clips(tree: &Tree, id: BoxId) -> bool {

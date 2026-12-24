@@ -791,9 +791,7 @@ impl<'a> Drawer<'a> {
             (s.shape.x.resolve(c.view.0), s.shape.y.resolve(c.view.1))
         };
         let of = |given: Option<f32>, name, base| {
-            given
-                .or_else(|| self.number(n, name, base))
-                .unwrap_or(base)
+            given.or_else(|| self.number(n, name, base)).unwrap_or(base)
         };
         let w = of(size.0, "width", c.view.0);
         let h = of(size.1, "height", c.view.1);
@@ -1634,7 +1632,8 @@ impl<'a> Drawer<'a> {
                 let last = points.len() - 1;
                 let leaves = points.get(first).and_then(|p| p.2);
                 // If it was already there, closing adds no direction.
-                let arrives = arrives.or_else(|| points.get(last.wrapping_sub(1)).and_then(|p| p.1));
+                let arrives =
+                    arrives.or_else(|| points.get(last.wrapping_sub(1)).and_then(|p| p.1));
                 points[last].1 = arrives;
                 points[last].2 = leaves;
                 if let Some(p) = points.get_mut(first) {

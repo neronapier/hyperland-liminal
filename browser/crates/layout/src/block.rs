@@ -35,6 +35,7 @@ pub async fn layout_root<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Sp
             floats,
             at: Point::default(),
             root: true,
+            part: None,
         },
     ))
     .await
@@ -49,6 +50,8 @@ pub struct Block {
     /// Its corner in the coordinates of the floats.
     pub at: Point,
     pub root: bool,
+    /// Only these children, as the content of a column: without its edges, and with what is out of flow still waiting.
+    pub part: Option<std::ops::Range<usize>>,
 }
 
 /// The moved position of something with `position: relative`.
@@ -184,10 +187,15 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
         floats,
         at,
         root,
+        part,
     } = b;
     let it = e.get(id);
     let style = &*it.style;
-    let f = e.frame(id, space.base);
+    let f = if part.is_some() {
+        Frame::default()
+    } else {
+        e.frame(id, space.base)
+    };
     let i = f.inner();
     let inner = (width - across(&i)).max(0.0);
     let auto = e.height_is_auto(id, space);
@@ -202,7 +210,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
     if space.height.is_some() && !space.height_is_definite {
         inner_height = None;
     }
-    if id == BoxId::ROOT {
+    if id == BoxId::ROOT || part.is_some() {
         inner_height = space.base_height;
     }
     // The percentages go through the boxes that nobody wrote, and in quirks mode through all with automatic height.
@@ -218,7 +226,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
     let mut first = !root && i[TOP] == 0.0;
     let x = i[LEFT];
     let (left, right) = (at.x + x, at.x + x + inner);
-    if it.inline.is_some() {
+    if it.inline.is_some() && part.as_ref().is_none_or(|p| p.start == 0) {
         let out = c
             .call(lines::layout(
                 e,
@@ -253,7 +261,11 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
         y += out.height;
         first = false;
     }
-    for &child in &it.children {
+    let list = match &part {
+        Some(p) => &it.children[p.clone()],
+        None => &it.children,
+    };
+    for &child in list {
         let k = e.get(child);
         let s = &*k.style;
         let l = &s.layout;
@@ -391,6 +403,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
                     y: at.y + top,
                 },
                 root: false,
+                part: None,
             };
             (c.call(layout(e, c.clone(), block)).await, dx)
         };
@@ -437,6 +450,22 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
     let mut content = y.max(i[TOP]);
     if root && !floats.borrow().is_empty() {
         content = content.max(floats.borrow().bottom() - at.y);
+    }
+    if part.is_some() {
+        let size = Size {
+            width,
+            height: content,
+        };
+        let mut all = crate::fragment::Fragment::new(id, crate::fragment::Body::Box, size);
+        all.children = children;
+        return Out {
+            frag: e.add(all),
+            size,
+            first_baseline: baselines.0,
+            last_baseline: baselines.1,
+            end: Strut::default(),
+            pending,
+        };
     }
     if let Some(m) = it.marker {
         let marker = c

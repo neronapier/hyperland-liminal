@@ -739,7 +739,7 @@ pub fn gradient(g: &Gradient, r: Rect, s: &ComputedStyle) -> Paint {
                 center: c,
                 radius: (radius.0 * k, radius.1 * k),
                 from: None,
-            stops,
+                stops,
                 repeat: g.repeating,
             }
         }

@@ -1266,7 +1266,8 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
             let x0 = cs.0.map_or(-before, |n| start(&xs, &columns, n));
             let x1 = cs.1.map_or(inner + after, |n| end(&xs, &columns, n));
             let y0 = rs.0.map_or(-f.padding[TOP], |n| start(&ys, &rows, n));
-            let y1 = rs.1.map_or(inner_h + f.padding[BOTTOM], |n| end(&ys, &rows, n));
+            let y1 =
+                rs.1.map_or(inner_h + f.padding[BOTTOM], |n| end(&ys, &rows, n));
             let w = (x1 - x0).max(0.0);
             let x = if rtl { inner - x0 - w } else { x0 };
             let r = Rect::new(i[LEFT] + x, i[TOP] + y0, w, (y1 - y0).max(0.0));
