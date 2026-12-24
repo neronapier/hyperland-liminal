@@ -28,6 +28,9 @@ mod storage;
 mod time;
 mod users;
 
+/// Also for the file manager, which finds servers in the same way.
+pub use printers::unescape as avahi_text;
+
 pub use apps::default_command;
 
 pub const TABLES: &[&[cli::Command]] = &[

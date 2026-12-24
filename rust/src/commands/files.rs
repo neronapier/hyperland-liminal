@@ -4,6 +4,7 @@
 //! - [`uri`], [`disk`], [`trash`], [`mime`]: names, system calls and standards.
 //! - [`ops`]: copying, moving and deleting without losing anything. [`archive`]: compressing.
 //! - [`list`], [`views`]: contents of folders, kept up to date. [`info`]: details of a file.
+//! - [`remote`]: what is not in this computer and may stop answering. [`gvfs`], [`network`], [`phone`]: servers and phones.
 //! - [`apps`], [`clip`], [`drives`], [`service`], [`window`]: the rest of the desktop.
 //! - [`engine`]: attends to the window.
 use crate::{
@@ -23,10 +24,14 @@ mod clip;
 mod disk;
 pub mod drives;
 mod engine;
+mod gvfs;
 mod info;
 mod list;
 mod mime;
+mod network;
 mod ops;
+mod phone;
+mod remote;
 mod service;
 mod trash;
 pub mod uri;
@@ -72,7 +77,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "files serve",
         about: "Motor de Archivos: lee peticiones en JSON por la entrada estándar",
-        needs: &[archive::TOOL, "ffprobe"],
+        needs: &[archive::TOOL, "ffprobe", "gio", "smbclient", "ssh-keyscan", "secret-tool"],
         run: |_| engine::run(),
         ..Command::BASE
     },

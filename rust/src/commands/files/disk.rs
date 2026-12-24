@@ -33,7 +33,7 @@ pub fn why(e: &io::Error) -> String {
 }
 
 pub fn about(p: &Path, e: &io::Error) -> String {
-    format!("«{}»: {}", super::uri::name(p), why(e))
+    format!("«{}»: {}", super::uri::name(p), super::remote::why(p, e))
 }
 
 pub fn c(p: &Path) -> io::Result<CString> {
@@ -61,6 +61,11 @@ pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
         return Err(io::Error::from_raw_os_error(libc::EEXIST));
     }
     fs::rename(from, to)
+}
+
+/// Which disk it is in. All servers and phones share one, so the name of the mount tells them apart.
+pub fn volume(p: &Path) -> io::Result<(u64, Option<OsString>)> {
+    Ok((fs::symlink_metadata(p)?.dev(), super::remote::mount_name(p)))
 }
 
 pub fn is_cross_device(e: &io::Error) -> bool {

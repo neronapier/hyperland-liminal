@@ -1,5 +1,5 @@
 //! Contents of folders: what is known of each file, their order and the search.
-use super::{disk, mime, trash, uri};
+use super::{disk, mime, remote, trash, uri};
 use crate::util::*;
 use serde_json::{Map, Value, json};
 use std::{
@@ -110,6 +110,10 @@ impl Entry {
 /// With `~` instead of the home folder.
 pub fn short(p: &Path) -> String {
     let show = |p: &Path| p.components().map(|c| uri::shown(c.as_os_str())).collect::<Vec<_>>().join("/");
+    if let Some(mount) = remote::mount_name(p) {
+        let rest = p.strip_prefix(remote::base().join(&mount)).map(show).unwrap_or_default();
+        return format!("{}/{rest}", remote::shown(&mount.to_string_lossy())).trim_end_matches('/').to_owned();
+    }
     match p.strip_prefix(home()) {
         Ok(r) if r.as_os_str().is_empty() => "~".into(),
         Ok(r) => format!("~/{}", show(r)),
@@ -247,8 +251,13 @@ pub fn read(dir: &Path, mut each: impl FnMut(Entry) -> bool) -> io::Result<()> {
         if disk::is_busy_temporary(&name) {
             continue;
         }
-        // It may have disappeared in the meantime.
-        let Ok(entry) = Entry::read(dir.join(&name), &name) else { continue };
+        let entry = match Entry::read(dir.join(&name), &name) {
+            Ok(entry) => entry,
+            // Half of a folder of a server that went away is not that folder.
+            Err(e) if remote::is_lost(dir) => return Err(e),
+            // It may have disappeared in the meantime.
+            Err(_) => continue,
+        };
         if !each(entry) {
             break;
         }
@@ -355,16 +364,22 @@ pub fn remember(path: &Path, mime: &str) -> Res {
 
 /// Information of the folder for the window's header.
 pub fn header(dir: &Path) -> Value {
+    let mut v = place(dir);
+    let space = disk::space(dir).unwrap_or_default();
+    v["writable"] = disk::writable(dir).into();
+    (v["free"], v["total"]) = (space.free.into(), space.total.into());
+    v["trashed"] = trash::holds(dir).into();
+    v
+}
+
+/// What is known of it without looking at the disk.
+pub fn place(dir: &Path) -> Value {
     let mut crumbs = vec![];
     for a in dir.ancestors() {
         crumbs.push(json!({ "n": uri::name(a), "u": uri::of(a) }));
     }
     crumbs.reverse();
-    let space = disk::space(dir).unwrap_or_default();
-    json!({
-        "path": short(dir), "name": uri::name(dir), "crumbs": crumbs, "home": dir == home(),
-        "writable": disk::writable(dir), "free": space.free, "total": space.total, "trashed": trash::holds(dir),
-    })
+    json!({ "path": short(dir), "name": uri::name(dir), "crumbs": crumbs, "home": dir == home() })
 }
 
 #[cfg(test)]

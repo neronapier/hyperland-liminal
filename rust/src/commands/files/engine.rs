@@ -1,8 +1,8 @@
 //! Attends to the window: each request in its own thread, so that none waits for another.
 use super::{
-    Out, apps, archive, clip, disk, drives, info, list, mime,
+    Out, apps, archive, clip, disk, drives, gvfs, info, list, mime, network,
     ops::{Answer, Choice, Control, Job, Progress, Question, R, Step, Stop},
-    trash, uri,
+    phone, remote, trash, uri,
     views::{Source, Views},
 };
 use crate::{commands::thumbnails, util::*};
@@ -27,6 +27,7 @@ fn held<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 struct Running {
     ctl: Arc<Control>,
+    flight: Option<Arc<remote::Flight>>,
     answers: Sender<(u64, Answer)>,
 }
 
@@ -50,9 +51,15 @@ struct Engine {
     /// Folders whose size is being added up. What is no longer here stops.
     measuring: Mutex<HashSet<u64>>,
     drives: Mutex<Value>,
+    /// Servers, phones and what has been found in the network.
+    net: Mutex<Value>,
+    found: Mutex<Value>,
     /// Nobody is left to answer questions.
     alone: AtomicBool,
 }
+
+/// The biggest file that is brought from a server or a phone only to see its thumbnail.
+const FAR_LOOK: u64 = 12 << 20;
 
 /// How many things can be undone.
 const PAST: usize = 50;
@@ -83,6 +90,8 @@ pub fn run() -> Res<i32> {
         bus: OnceLock::new(),
         measuring: Default::default(),
         drives: Default::default(),
+        net: Default::default(),
+        found: Default::default(),
         alone: AtomicBool::new(false),
     });
     let other = me.clone();
@@ -98,12 +107,14 @@ pub fn run() -> Res<i32> {
         other.wait(Duration::from_secs(5));
         std::process::exit(0);
     });
-    for _ in 0..2 {
+    // What is far has a thread of its own, or it would leave what is here without thumbnails.
+    for far in [false, false, true] {
         let me = me.clone();
-        std::thread::spawn(move || me.look_loop());
+        std::thread::spawn(move || me.look_loop(far));
     }
     let other = me.clone();
     std::thread::spawn(move || other.watch_drives());
+    me.watch_net();
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
         match serde_json::from_str::<Value>(&line) {
@@ -140,6 +151,13 @@ fn paths(v: &Value) -> Vec<PathBuf> {
 
 fn path(v: &Value, k: &str) -> Res<PathBuf> {
     uri::path(text(v, k)).ok_or_else(|| "esa dirección no es de este equipo".into())
+}
+
+/// Everything a request mentions, to know if it depends on a server.
+fn far(v: &Value) -> Vec<PathBuf> {
+    let one = ["uri", "to", "base", "like"].into_iter().filter_map(|k| uri::path(text(v, k)));
+    let pairs = items(&v["pairs"]).filter_map(|p| uri::path(text(p, "u")));
+    paths(v).into_iter().chain(one).chain(pairs).filter(|p| remote::is_remote(p)).collect()
 }
 
 fn prefs_file() -> PathBuf {
@@ -202,11 +220,13 @@ impl Engine {
             "pause" => {
                 if let Some(j) = held(&self.jobs).get(&number(&v, "job")) {
                     j.ctl.pause(on(&v, "on"));
+                    j.flight.iter().for_each(|f| f.rest(on(&v, "on")));
                 }
             }
             "cancel" => {
                 if let Some(j) = held(&self.jobs).get(&number(&v, "job")) {
                     j.ctl.cancel();
+                    j.flight.iter().for_each(|f| f.unwanted());
                     let _ = j.answers.send((0, cancel()));
                 }
             }
@@ -224,6 +244,7 @@ impl Engine {
 
     /// Questions with one answer, which carries the same `id`.
     fn answer(&self, v: &Value) {
+        let _flight = remote::enter(&far(v));
         let r = self.ask(v);
         let mut o = match r {
             Ok(Value::Null) => json!({}),
@@ -295,6 +316,31 @@ impl Engine {
                     json!({ "uris": list.iter().map(|p| uri::of(p)).collect::<Vec<_>>(), "cut": cut, "picture": picture, "templates": templates() }),
                 );
             }
+            // While somebody looks at the list of the network
+            "discover" => {
+                let found = Value::from(network::discover());
+                *held(&self.found) = found.clone();
+                return Ok(json!({ "found": found }));
+            }
+            "connect" => {
+                let r = network::connect(v);
+                self.send_net();
+                return r;
+            }
+            "disconnect" => return self.disconnect(v),
+            "forget-server" => {
+                let r = network::forget(text(v, "server"));
+                self.send_net();
+                r?;
+            }
+            "phone" => {
+                let r = phone::open(text(v, "phone"));
+                self.send_net();
+                return Ok(match r? {
+                    phone::Opened::At(p) => json!({ "uri": uri::of(&p) }),
+                    phone::Opened::Locked => json!({ "locked": true }),
+                });
+            }
             "drives" => {
                 let c = self.bus().ok_or("no se puede hablar con el servicio de discos")?;
                 let at = drives::act(c, text(v, "what"), text(v, "drive"), text(v, "password"))?;
@@ -311,8 +357,29 @@ impl Engine {
             info::user_dirs().into_iter().map(|(k, p)| json!({ "key": k, "uri": uri::of(&p), "name": uri::name(&p) })).collect();
         json!({
             "home": uri::of(&home()), "dirs": dirs, "prefs": read_json(&prefs_file()), "formats": archive::FORMATS,
-            "trash": !trash::list().is_empty(), "drives": held(&self.drives).clone(),
+            "trash": !trash::list().is_empty(), "drives": held(&self.drives).clone(), "net": held(&self.net).clone(),
         })
+    }
+
+    /// Servers and phones. `busy` has the programs that are using it.
+    fn disconnect(&self, v: &Value) -> Res<Value> {
+        let force = on(v, "force");
+        let r = match text(v, "phone") {
+            "" => network::disconnect(text(v, "server"), force),
+            id => phone::eject(id, force),
+        };
+        self.send_net();
+        match r {
+            Ok(()) => Ok(Value::Null),
+            Err(gvfs::Trouble::Busy(pids)) => {
+                let mut who: Vec<String> = processes().into_iter().filter(|p| pids.contains(&p.0)).map(|p| p.1).collect();
+                who.sort();
+                who.dedup();
+                Ok(json!({ "busy": who }))
+            }
+            Err(gvfs::Trouble::Other(e)) => Err(e),
+            Err(_) => Err("no se ha podido desconectar".into()),
+        }
     }
 
     fn open(&self, v: &Value) -> Res<Value> {
@@ -341,19 +408,58 @@ impl Engine {
         Ok(Value::Null)
     }
 
-    fn look_loop(&self) {
+    /// Tells the window if something has changed.
+    fn send_net(&self) {
+        let mounts = gvfs::session().map(|c| gvfs::mounts(&c)).unwrap_or_default();
+        let new = json!({ "servers": network::list(&mounts), "phones": phone::list(&mounts) });
+        let mut old = held(&self.net);
+        if *old != new {
+            *old = new.clone();
+            self.out.send(json!({ "ev": "net", "net": new }));
+        }
+    }
+
+    fn watch_net(self: &Arc<Self>) {
+        let me = self.clone();
+        std::thread::spawn(move || {
+            me.send_net();
+            if let Err(e) = gvfs::watch(|| me.send_net()) {
+                eprintln!("liminal: servidores: {e}");
+            }
+        });
+        let me = self.clone();
+        std::thread::spawn(move || {
+            if let Err(e) = phone::watch(|| me.send_net()) {
+                eprintln!("liminal: móviles: {e}");
+            }
+        });
+        let me = self.clone();
+        std::thread::spawn(move || {
+            remote::watch(|mount| {
+                me.out.send(json!({ "ev": "lost", "host": remote::host_of(&mount.to_string_lossy()) }));
+                me.send_net();
+            });
+        });
+    }
+
+    fn look_loop(&self, far: bool) {
         let mut failed: HashSet<(PathBuf, i64)> = HashSet::new();
         loop {
             let mut list = held(&self.looks);
             let (_, path, size) = loop {
-                match list.pop() {
-                    Some(x) => break x,
+                match list.iter().rposition(|l| remote::is_remote(&l.1) == far) {
+                    Some(i) => break list.remove(i),
                     None => list = self.look.wait(list).unwrap_or_else(|e| e.into_inner()),
                 }
             };
             drop(list);
+            let _flight = remote::enter([&path]);
             let Ok(m) = fs::metadata(&path) else { continue };
             let mut o = json!({ "ev": "look", "u": uri::of(&path) });
+            if far && (m.is_dir() || m.len() > FAR_LOOK) {
+                // Going to fetch it would take longer than it is worth.
+                continue;
+            }
             if m.is_dir() {
                 o["count"] = self.views.count(&path).into();
                 self.out.send(o);
@@ -405,10 +511,13 @@ impl Engine {
         let job = number(&v, "job");
         let (tx, rx) = mpsc::channel();
         let ctl = Arc::new(Control::default());
-        held(&self.jobs).insert(job, Running { ctl: ctl.clone(), answers: tx });
+        held(&self.jobs).insert(job, Running { ctl: ctl.clone(), flight: None, answers: tx });
         let me = self.clone();
         // Folders inside folders are walked with recursion.
         let thread = std::thread::Builder::new().stack_size(32 << 20).spawn(move || {
+            let all = if text(&v, "kind") == "paste" { clip::files().map(|f| f.paths).unwrap_or_default() } else { vec![] };
+            let flight = Arc::new(remote::enter(far(&v).iter().chain(&all)));
+            held(&me.jobs).entry(job).and_modify(|j| j.flight = Some(flight.clone()));
             let mut q = 0;
             let mut ask = |question: Question| {
                 if me.alone.load(Relaxed) {
@@ -418,16 +527,20 @@ impl Engine {
                 let mut o = describe(&question);
                 (o["ev"], o["job"], o["q"]) = ("ask".into(), job.into(), q.into());
                 me.out.send(o);
-                loop {
+                flight.rest(true);
+                let answer = loop {
                     match rx.recv() {
-                        Ok((n, a)) if n == q || n == 0 => return a,
+                        Ok((n, a)) if n == q || n == 0 => break a,
                         Ok(_) => {}
-                        Err(_) => return cancel(),
+                        Err(_) => break cancel(),
                     }
-                }
+                };
+                flight.rest(false);
+                answer
             };
             let mut speed = Speed::default();
             let mut report = |p: &Progress| {
+                flight.alive();
                 let mut o = json!({
                     "ev": "progress", "job": job, "phase": p.phase, "bytes": p.bytes, "total": p.total,
                     "files": p.files, "nfiles": p.nfiles, "name": p.name,
@@ -466,8 +579,9 @@ impl Engine {
             // As in other systems: within the same disk things are moved, and to another they are copied.
             "drop" => {
                 use std::os::unix::fs::MetadataExt;
-                let (to, dev) = (to()?, |p: &Path| fs::symlink_metadata(p).ok().map(|m| m.dev()));
-                let here = fs::metadata(&to).ok().map(|m| m.dev());
+                // Servers all look like the same disk.
+                let (to, dev) = (to()?, |p: &Path| fs::symlink_metadata(p).ok().map(|m| (m.dev(), remote::mount_name(p))));
+                let here = fs::metadata(&to).ok().map(|m| (m.dev(), remote::mount_name(&to)));
                 j.transfer(&list, &to, list.iter().all(|p| dev(p) == here))
             }
             "paste" => self.paste(j, &to()?),
@@ -523,6 +637,14 @@ impl Engine {
             return Err(Stop::Failed("no hay archivos en el portapapeles".into()));
         };
         let failed = |e| Stop::Failed(disk::about(to, &e));
+        if remote::is_phone(to) {
+            let near = runtime_file(&format!("liminal-pegado-{}.png", std::process::id()));
+            let done = fs::write(&near, data).map_err(failed);
+            let at = disk::free_name(&to.join(format!("Imagen {}.png", now("%Y-%m-%d %H.%M.%S"))), false, "");
+            let done = done.and_then(|()| j.send_to_phone(&near, at));
+            let _ = fs::remove_file(near);
+            return done;
+        }
         super::ops::with_temporary(to, |temp| {
             fs::write(temp, data).map_err(failed)?;
             j.publish(temp, to.join(format!("Imagen {}.png", now("%Y-%m-%d %H.%M.%S"))), false)
@@ -592,7 +714,9 @@ fn templates() -> Vec<Value> {
 }
 
 fn places(v: &Value) -> Value {
-    let one = |p: PathBuf| json!({ "uri": uri::of(&p), "name": uri::name(&p), "exists": p.is_dir(), "path": list::short(&p) });
+    // A favorite of a server that does not answer must not hold up the others.
+    let exists = |p: &Path| if remote::is_remote(p) { !remote::is_lost(p) } else { p.is_dir() };
+    let one = |p: PathBuf| json!({ "uri": uri::of(&p), "name": uri::name(&p), "exists": exists(&p), "path": list::short(&p) });
     json!({ "places": paths(v).into_iter().map(one).collect::<Vec<_>>() })
 }
 
