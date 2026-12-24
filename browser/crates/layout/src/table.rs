@@ -924,6 +924,21 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
             let h = ys[last] + heights[last] - ys[n];
             let w = cell_width(k);
             let cs = e.style(k.id);
+            // What is as high as its cell only knows it now.
+            let known = known || cs.layout.height != style::Size::Auto;
+            let again = if known && asks_height(e, k.id) {
+                let mut sp = Space::new(w, None).with_width(w);
+                sp.height = Some(h);
+                let mut o = c.call(e.layout(c.clone(), k.id, sp)).await;
+                // As high as what it has, not as the cell.
+                let f = e.frag(o.frag);
+                let ends = f.children.iter().map(|(g, p)| p.y + e.frag(*g).size.height);
+                o.size.height = ends.fold(0.0, f32::max) + f.border[BOTTOM] + f.padding[BOTTOM];
+                Some(o)
+            } else {
+                None
+            };
+            let o = again.as_ref().unwrap_or(o);
             let by = match vertical(&cs.layout.vertical_align) {
                 VerticalAlign::Top => 0.0,
                 VerticalAlign::Middle => ((h - o.size.height) / 2.0).round(),
@@ -936,45 +951,24 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
             } else {
                 crate::flex::content_shift(cs.flex.align_content, h - o.size.height, true)
             };
-            // What is as high as its cell only knows it now.
-            let known = known || cs.layout.height != style::Size::Auto;
-            let whole = known && asks_height(e, k.id);
-            let (frag, more) = if whole {
-                let mut sp = Space::new(w, None).with_width(w);
-                sp.height = Some(h);
-                let o = c.call(e.layout(c.clone(), k.id, sp)).await;
-                (o.frag, o.pending)
-            } else {
-                let new = {
-                    let old = e.frag(o.frag);
-                    let mut new = Fragment::new(
-                        k.id,
-                        Body::Box,
-                        Size {
-                            width: w,
-                            height: h,
-                        },
-                    );
-                    (new.border, new.padding) = (old.border, old.padding);
-                    new.children = old
-                        .children
-                        .iter()
-                        .map(|(g, p)| {
-                            (
-                                *g,
-                                Point {
-                                    x: p.x,
-                                    y: p.y + by,
-                                },
-                            )
-                        })
-                        .collect();
-                    new
+            let new = {
+                let old = e.frag(o.frag);
+                let size = Size {
+                    width: w,
+                    height: h,
                 };
-                let up = Point { x: 0.0, y: by };
-                let more = o.pending.iter().map(|p| moved(*p, up)).collect();
-                (e.add(new), more)
+                let mut new = Fragment::new(k.id, Body::Box, size);
+                (new.border, new.padding) = (old.border, old.padding);
+                let down = |p: &Point| Point {
+                    x: p.x,
+                    y: p.y + by,
+                };
+                new.children = old.children.iter().map(|(g, p)| (*g, down(p))).collect();
+                new
             };
+            let up = Point { x: 0.0, y: by };
+            let more: Vec<_> = o.pending.iter().map(|p| moved(*p, up)).collect();
+            let frag = e.add(new);
             let rel = relative(e, k.id, w, None);
             let p = Point {
                 x: flip(left_of(k.col), w) - row_x + rel.x,
