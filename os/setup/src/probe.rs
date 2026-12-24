@@ -40,26 +40,34 @@ pub struct Found {
     pub piece: bool,
 }
 
+/// Options to look at a file system without changing anything in it, not even replaying its journal.
+pub fn untouched(fs: &str) -> Option<&'static str> {
+    Some(match fs {
+        "fat32" | "ntfs" => "ro",
+        "ext2" | "ext3" | "ext4" => "ro,noload",
+        "btrfs" => "ro,rescue=nologreplay",
+        "xfs" => "ro,norecovery,nouuid",
+        "f2fs" => "ro,norecovery",
+        _ => return None,
+    })
+}
+
+fn kind(fs: &str) -> &str {
+    match fs {
+        "fat32" => "vfat",
+        "ntfs" => "ntfs3",
+        "ext2" | "ext3" => "ext4",
+        f => f,
+    }
+}
+
 /// A mounted partition, until it goes out of scope.
-struct Mounted(PathBuf);
+pub struct Mounted(pub PathBuf);
 
 impl Mounted {
-    fn new(device: &str, fs: &str) -> Res<Mounted> {
-        let options = match fs {
-            "fat32" => "ro",
-            "ntfs" => "ro",
-            "ext2" | "ext3" | "ext4" => "ro,noload",
-            "btrfs" => "ro,rescue=nologreplay",
-            "xfs" => "ro,norecovery,nouuid",
-            "f2fs" => "ro,norecovery",
-            _ => return Err(String::new()),
-        };
-        let kind = match fs {
-            "fat32" => "vfat",
-            "ntfs" => "ntfs3",
-            "ext2" | "ext3" => "ext4",
-            f => f,
-        };
+    pub fn new(device: &str, fs: &str) -> Res<Mounted> {
+        let options = untouched(fs).ok_or("")?;
+        let kind = kind(fs);
         let at = PathBuf::from("/run/liminal-setup/probe").join(device.trim_start_matches('/').replace('/', "-"));
         fs::create_dir_all(&at).map_err(|e| e.to_string())?;
         ask("mount", &["-t", kind, "-o", &format!("{options},nosuid,nodev,noexec"), device, &at.to_string_lossy()])?;
@@ -174,7 +182,7 @@ fn unfinished(boot: &Path) -> bool {
     notice || fs::read_dir(boot).is_ok_and(|mut d| d.next().is_none())
 }
 
-fn free_space(at: &Path) -> u64 {
+pub fn free_space(at: &Path) -> u64 {
     let ask = ask("stat", &["-f", "-c", "%a %S", &at.to_string_lossy()]).unwrap_or_default();
     let mut n = ask.split_whitespace().filter_map(|n| n.parse::<u64>().ok());
     n.next().unwrap_or(0).saturating_mul(n.next().unwrap_or(0))
@@ -235,7 +243,7 @@ fn linux(device: &str, fs: &str, min: impl Fn(&Path) -> Res<u64>) -> Found {
     }
 }
 
-fn os_name(root: &Path) -> String {
+pub fn os_name(root: &Path) -> String {
     // The subvolumes where distributions put the system.
     for sub in ["", "@", "root", "@rootfs"] {
         if root.join(sub).join(boot::UNFINISHED).is_file() {
@@ -251,7 +259,7 @@ fn os_name(root: &Path) -> String {
 }
 
 /// The disk may be anyone's: a pipe would wait for ever and a huge file would fill the memory.
-fn small_text(path: &Path) -> Option<String> {
+pub fn small_text(path: &Path) -> Option<String> {
     if !fs::metadata(path).ok()?.is_file() {
         return None;
     }

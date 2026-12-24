@@ -372,8 +372,8 @@ pub fn crypttab(volumes: &[Volume], uuid: impl Fn(&str) -> Res<String>) -> Res<S
     others.map(|v| Ok(format!("{} UUID={} none luks,discard,tries=0\n", v.mapper, uuid(&v.partition)?))).collect()
 }
 
-/// Leaves nothing mounted or open, whatever has happened before.
-pub fn close() -> Res {
+/// Leaves nothing mounted, whatever has happened before. What was opened with a password goes on open.
+pub fn leave() -> Res {
     // Services that some package left running inside.
     for p in fs::read_dir("/proc").into_iter().flatten().flatten() {
         let inside = fs::read_link(p.path().join("root")).is_ok_and(|r| r.starts_with(ROOT));
@@ -394,6 +394,12 @@ pub fn close() -> Res {
             }
         }
     }
+    result
+}
+
+/// Leaves nothing mounted or open, whatever has happened before.
+pub fn close() -> Res {
+    let mut result = leave();
     for m in fs::read_dir("/dev/mapper").into_iter().flatten().flatten() {
         let name = m.file_name().to_string_lossy().into_owned();
         if name.starts_with("liminal-") {

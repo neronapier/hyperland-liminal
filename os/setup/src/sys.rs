@@ -61,6 +61,10 @@ pub fn catch_signals() {
     }
 }
 
+pub fn cancelled() -> bool {
+    CANCELLED.load(Relaxed)
+}
+
 /// The error of an installation that has been asked to stop.
 pub fn check_cancel() -> Res {
     if CANCELLED.load(Relaxed) { Err(t("Instalación cancelada.", "Installation cancelled.")) } else { Ok(()) }
@@ -241,6 +245,10 @@ pub fn firm<S: AsRef<str>>(program: &str, args: &[S]) -> Res<String> {
 }
 
 pub fn write(path: &Path, text: &str) -> Res {
+    // On a full disk, writing even the same again would leave it empty.
+    if fs::read(path).is_ok_and(|old| old == text.as_bytes()) {
+        return Ok(());
+    }
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
