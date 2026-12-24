@@ -56,6 +56,28 @@ Se parte de lo peor: la página es hostil, controla su servidor y puede llegar a
 - Las pestañas abiertas se guardan en el perfil (`sesion.json`) con sus direcciones, títulos, posición y `history.state`, sin nombres ni claves de la dirección. Borrar los datos deja solo lo que se ve en cada una.
 - Lo guardado en el perfil no está cifrado. Lo protege la cuenta del usuario.
 
+## Los marcos de otro sitio: diseño
+
+Hoy los marcos comparten proceso con la página que los tiene. Esto es lo que lo cambia, por etapas y detrás de un interruptor (`--marcos-aparte`) hasta que todo salga igual con él que sin él.
+
+**Quién va dónde.** Cada pestaña tiene su proceso y, además, uno por cada sitio distinto que aparezca en sus marcos. Dos anuncios del mismo sitio en la misma pestaña comparten el suyo; el mismo sitio en dos pestañas, no. Lo decide el proceso principal al llegar la respuesta, por la dirección final, después de las redirecciones: ni la página ni el marco lo eligen. `srcdoc`, `about:blank`, `data:` y los marcos del mismo sitio siguen con quien los escribió. Hasta 12 procesos de marcos por pestaña; los sitios que no quepan comparten el último entre ellos, nunca con la página.
+
+**Lo que nunca llega a la página:** el cuerpo ni las cabeceras de la respuesta. Se le dice «lo que pediste vive en otra parte, con este número».
+
+**Lo que se dicen**, siempre a través del principal, que comprueba que quien habla es quien tiene ese marco:
+
+| De | A | Qué |
+| --- | --- | --- |
+| Página | Marco | tamaño, si se ve y si tiene el foco; ratón, teclado y edición; «ya he pintado tu dibujo»; «ya no estás» |
+| Marco | Página | su dibujo (los píxeles que han cambiado, uno cada vez), «he terminado de cargar», «esta rueda no la uso» |
+| Los dos | Los dos | `postMessage`, con el origen que pone el principal y solo si el destino tiene el pedido; llevar al otro a una dirección |
+
+- El dibujo entra en el de la página como una imagen, así recortes, transparencias y lo que haya encima salen bien. La página ve los píxeles del marco. No es más de lo que ya podría hacer: el marco se pide sin cookies, luego su contenido es público, y una página tomada podría pintar un marco falso igual. **Si algún día los marcos reciben cookies, habrá que componer en el principal antes.**
+- El ratón y el teclado llegan al marco a través de la página, por lo mismo. Pero que la persona ha tocado algo solo vale si el principal acaba de mandar ese toque a la pestaña: una página tomada no puede fingir toques para que un marco abra ventanas, y un marco no gasta más ventanas ni diálogos que los de la pestaña.
+- Escala, tema y zoom los pone el principal, no la página. El tamaño tiene tope (24 millones de píxeles).
+- Si un marco cambia de dirección, la pide el principal en nombre del documento que lo pidió, y vuelve a decidir dónde va. Título, historial, diálogos, menú y descargas de un marco se ignoran, como siempre.
+- Si el proceso de unos marcos se cae, en su sitio se dice que no se pueden mostrar, y la página sigue. Si se cae el de la página, se van todos.
+
 ## Código `unsafe`
 
 Los módulos propios lo tienen prohibido por el compilador, menos una función de `crates/shell/src/trim.rs`: llama a `malloc_trim`, de la biblioteca de C, para devolver al sistema la memoria que la página ha soltado. No recibe datos de la página. Estas dependencias lo usan y tratan datos de la página:
