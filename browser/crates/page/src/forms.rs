@@ -5,6 +5,7 @@ use crate::{
     state::{Field, State, attribute, has_attribute, tag},
     web::{
         change,
+        event::Copied,
         net::{Entry, lines, multipart},
     },
     wire::Blob,
@@ -1033,12 +1034,20 @@ impl Run<'_> {
                 let copied = match &mut self.cx {
                     Some(cx) => crate::web::event::copying(&self.w, cx, name),
                     None => {
-                        let text = self.w.state.borrow_mut().selected_text();
-                        (!text.is_empty()).then_some((text, false))
+                        let mut s = self.w.state.borrow_mut();
+                        let text = s.selected_text();
+                        (!text.is_empty()).then(|| Copied {
+                            text,
+                            html: s.selected_html().unwrap_or_default(),
+                            own: false,
+                        })
                     }
                 };
-                let Some((text, own)) = copied else { return };
-                self.w.state.borrow().host.send(ToShell::Clipboard { text });
+                let Some(Copied { text, html, own }) = copied else {
+                    return;
+                };
+                let all = ToShell::Clipboard { text, html };
+                self.w.state.borrow().host.send(all);
                 if e == Edit::Cut && !own {
                     if self.w.state.borrow().rich().is_some() {
                         self.rich_delete(true, false, Some("deleteByCut"), true);

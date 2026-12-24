@@ -1,11 +1,11 @@
 //! Pieces of the document, and what the person has selected.
 use super::{
     change,
-    core::{Call, Data, Obj, Table, class, make, members, node_of},
+    core::{Call, Data, Obj, Table, class, make, members},
     measure::rect_object,
     node::wrap,
 };
-use crate::world::World;
+use crate::{ranges::Ends, world::World};
 use lb_dom::{NodeData, NodeId, Position};
 use lb_html::{Options, parse_fragment};
 use lb_js::{Cx, JsResult, Object, Value};
@@ -14,42 +14,30 @@ use std::rc::Rc;
 
 /// `getSelection()` is one that follows what is selected in the page.
 pub fn new(c: &mut Call, build: bool) -> JsResult<Object> {
-    let n = c.s().doc.root();
-    let w = c.w.clone();
-    let root = wrap(c.cx, &w, n)?;
-    let o = if build {
-        c.build("Range", Data::Plain)?
-    } else {
-        make(c.cx, &w, "Range", Data::Plain)?
+    let ends = {
+        let mut s = c.s();
+        let start = Position {
+            node: s.doc.root(),
+            offset: 0,
+        };
+        s.editing.ranges.add((start, start))
     };
-    if let Some(d) = c.cx.host_mut::<Obj>(o) {
-        d.fields = vec![
-            ("startContainer", root.into()),
-            ("startOffset", Value::ZERO),
-            ("endContainer", root.into()),
-            ("endOffset", Value::ZERO),
-        ];
+    let w = c.w.clone();
+    if build {
+        c.build("Range", Data::Range(ends))
+    } else {
+        make(c.cx, &w, "Range", Data::Range(ends))
     }
-    Ok(o)
 }
 
 /// One that says what an order is going to change.
 pub fn of_span(cx: &mut Cx, w: &Rc<World>, (a, b): crate::edit::Span) -> JsResult<Object> {
-    let (a, b) = {
-        let s = w.state.borrow();
-        (s.to_dom(a), s.to_dom(b))
+    let ends = {
+        let mut s = w.state.borrow_mut();
+        let ends = (s.to_dom(a), s.to_dom(b));
+        s.editing.ranges.add(ends)
     };
-    let (x, y) = (wrap(cx, w, a.node)?, wrap(cx, w, b.node)?);
-    let o = make(cx, w, "Range", Data::Plain)?;
-    if let Some(d) = cx.host_mut::<Obj>(o) {
-        d.fields = vec![
-            ("startContainer", x.into()),
-            ("startOffset", Value::number(a.offset as f64)),
-            ("endContainer", y.into()),
-            ("endOffset", Value::number(b.offset as f64)),
-        ];
-    }
-    Ok(o)
+    make(cx, w, "Range", Data::Range(ends))
 }
 
 pub fn selection(c: &mut Call) -> JsResult<Object> {
@@ -57,45 +45,52 @@ pub fn selection(c: &mut Call) -> JsResult<Object> {
 }
 
 impl Call<'_> {
+    fn ends(&mut self) -> JsResult<Ends> {
+        let me = self.me;
+        match self.cx.host::<Obj>(me).map(|o| &o.data) {
+            Some(Data::Range(r)) => Ok(r.clone()),
+            _ => Err(self.cx.type_error("Illegal invocation")),
+        }
+    }
+
     fn end_of(&mut self, end: bool) -> JsResult<Position> {
-        let (n, o) = if end {
-            ("endContainer", "endOffset")
-        } else {
-            ("startContainer", "startOffset")
-        };
-        let (n, o) = (self.field(n)?, self.field(o)?);
-        let Some(node) = node_of(self.cx, n) else {
-            return Err(self.cx.type_error("Illegal invocation"));
-        };
-        let offset = self.cx.to_uint32(o)? as usize;
-        // The document may have changed since.
-        let length = self.s().doc.length(node);
+        let (a, b) = self.ends()?.get();
+        let p = if end { b } else { a };
+        let s = self.s();
+        // It may have gone to a node that nobody had.
+        if !s.doc.is_alive(p.node) {
+            return Ok(Position {
+                node: s.doc.root(),
+                offset: 0,
+            });
+        }
         Ok(Position {
-            node,
-            offset: offset.min(length),
+            offset: p.offset.min(s.doc.length(p.node)),
+            ..p
         })
     }
 
     fn set_place(&mut self, end: bool, p: Position) -> JsResult<()> {
-        let w = self.w.clone();
-        let v = wrap(self.cx, &w, p.node)?;
-        let (n, o) = if end {
-            ("endContainer", "endOffset")
-        } else {
-            ("startContainer", "startOffset")
-        };
-        self.set_field(n, v)?;
-        self.set_field(o, p.offset)?;
+        let ends = self.ends()?;
+        let was = ends.get();
+        let other = self.end_of(!end)?;
+        let (a, b) = if end { (other, p) } else { (p, other) };
         // The end is never before the start.
-        let (a, b) = (self.end_of(false)?, self.end_of(true)?);
-        if (a.node, a.offset) != (b.node, b.offset) && !self.before(a, b) {
-            let (n, o) = if end {
-                ("startContainer", "startOffset")
-            } else {
-                ("endContainer", "endOffset")
-            };
-            self.set_field(n, v)?;
-            self.set_field(o, p.offset)?;
+        ends.set(if a == b || self.before(a, b) {
+            (a, b)
+        } else {
+            (p, p)
+        });
+        // What is selected with it goes with it.
+        let selects = {
+            let s = self.s();
+            let same = |(a, b): (TextPosition, TextPosition)| (s.to_dom(a), s.to_dom(b)) == was;
+            std::ptr::eq(s.editing.ranges.chosen.as_ptr(), Rc::as_ptr(&ends))
+                && s.sorted_selection().is_some_and(same)
+        };
+        if selects {
+            let (a, b) = ends.get();
+            self.select(a, b);
         }
         Ok(())
     }
@@ -234,17 +229,36 @@ impl Call<'_> {
     }
 
     fn insert_here(&mut self, n: NodeId) -> JsResult<()> {
-        let p = self.end_of(false)?;
+        let (p, end) = (self.end_of(false)?, self.end_of(true)?);
+        let many = match &self.s().doc.node(n).data {
+            NodeData::Fragment => self.s().doc.length(n),
+            _ => 1,
+        };
         let (parent, before) = {
             let mut s = self.s();
             if matches!(s.doc.node(p.node).data, NodeData::Text(_)) {
-                (s.doc.parent(p.node), s.doc.split_text(p.node, p.offset))
+                (s.doc.parent(p.node), s.split_text(p.node, p.offset))
             } else {
                 (Some(p.node), s.doc.children(p.node).nth(p.offset))
             }
         };
         match parent {
-            Some(p) => change::insert(self.cx, &self.w, p, n, before),
+            Some(up) => {
+                change::insert(self.cx, &self.w, up, n, before)?;
+                if p != end {
+                    return Ok(());
+                }
+                // One without anything has now what is put in it.
+                let offset = {
+                    let s = self.s();
+                    let all = s.doc.children(up);
+                    before.map_or(s.doc.length(up), |b| all.take_while(|x| *x != b).count())
+                };
+                if many > 0 {
+                    self.set_place(true, Position { node: up, offset })?;
+                }
+                Ok(())
+            }
             None => self.fail("HierarchyRequestError", "The range has no parent"),
         }
     }
@@ -288,7 +302,10 @@ pub fn classes(t: &mut Table) {
     class!(t, "Range", "", |c| {
         new 0 { new(c, true)? }
         num "START_TO_START" = 0, "START_TO_END" = 1, "END_TO_END" = 2, "END_TO_START" = 3;
-        field "startContainer", "startOffset", "endContainer", "endOffset";
+        get "startContainer" { c.end_of(false)?.node }
+        get "startOffset" { c.end_of(false)?.offset }
+        get "endContainer" { c.end_of(true)?.node }
+        get "endOffset" { c.end_of(true)?.offset }
         get "collapsed" { let (a, b) = (c.end_of(false)?, c.end_of(true)?); a == b }
         get "commonAncestorContainer" {
             let (a, b) = (c.end_of(false)?.node, c.end_of(true)?.node);
@@ -312,10 +329,9 @@ pub fn classes(t: &mut Table) {
         }
         fun "collapse" 0 { let to = c.yes(0); let p = c.end_of(!to)?; c.set_place(to, p)?; }
         fun "cloneRange" 0 {
-            let old = c.obj()?.fields.clone();
-            let o = c.make("Range", Data::Plain)?;
-            if let Some(d) = c.cx.host_mut::<Obj>(o) { d.fields = old; }
-            o
+            let ends = (c.end_of(false)?, c.end_of(true)?);
+            let new = c.s().editing.ranges.add(ends);
+            c.make("Range", Data::Range(new))?
         }
         fun "toString" 0 { c.range_text()? }
         fun "deleteContents" 0 { c.contents(true, false)?; }
@@ -327,6 +343,11 @@ pub fn classes(t: &mut Table) {
             let f = c.contents(true, true)?;
             c.insert_here(n)?;
             if let Some(f) = f { change::insert(c.cx, &c.w, n, f, None)?; }
+            let at = { let s = c.s(); s.doc.parent(n).and_then(|p| Some((p, s.doc.children(p).position(|x| x == n)?))) };
+            if let Some((node, offset)) = at {
+                c.set_place(false, Position { node, offset })?;
+                c.set_place(true, Position { node, offset: offset + 1 })?;
+            }
         }
         fun "createContextualFragment" 1 {
             let html = c.str(0)?;
@@ -382,6 +403,8 @@ pub fn classes(t: &mut Table) {
             c.set_place(true, b)?;
             c.set_place(false, a)?;
             c.set_place(true, b)?;
+            let ends = c.ends()?;
+            c.s().editing.ranges.chosen = Rc::downgrade(&ends);
             c.me = me;
             r
         }
@@ -390,9 +413,12 @@ pub fn classes(t: &mut Table) {
         fun "addRange" 1 {
             let Some(r) = c.arg(0).as_object() else { return Ok(Value::UNDEFINED) };
             let me = std::mem::replace(&mut c.me, r);
-            let (a, b) = (c.end_of(false)?, c.end_of(true)?);
+            let (a, b, ends) = (c.end_of(false)?, c.end_of(true)?, c.ends()?);
             c.me = me;
-            if c.selected().is_none() { c.select(a, b); }
+            if c.selected().is_none() {
+                c.select(a, b);
+                c.s().editing.ranges.chosen = Rc::downgrade(&ends);
+            }
             Value::UNDEFINED
         }
         fun "removeRange" 1 { let mut s = c.s(); s.selection = None; s.stale_paint = true; }

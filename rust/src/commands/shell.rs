@@ -33,6 +33,16 @@ pub const COMMANDS: &[Command] = &[
         run: |_| Ok(i32::from(!locked())),
         ..Command::BASE
     },
+    Command {
+        name: "lock back",
+        about: "Al desbloquear, vuelve al espacio de trabajo que se veía, con las ventanas que se hayan abierto entretanto",
+        needs: &["hyprctl"],
+        run: |_| {
+            back();
+            Ok(0)
+        },
+        ..Command::BASE
+    },
 ];
 
 /// More often than this, it does not open because of something that opening it again does not fix.
@@ -101,10 +111,7 @@ fn watch_over() -> Res<i32> {
     if locked() && detach("hyprlock", &[]) {
         // Not before it covers the screen.
         std::thread::sleep(Duration::from_millis(1500));
-        let back = go_back(&monitors());
-        if !back.is_empty() {
-            quiet("hyprctl", &["--batch", &back.join("; ")]);
-        }
+        back();
     }
     let text = tr("The interface closes as soon as it opens. Ctrl+Super+R tries again");
     quiet("hyprctl", &["notify", "3", "15000", "0", &text]);
@@ -201,12 +208,36 @@ fn locked() -> bool {
     hyprland("locked")["locked"] == true && !running(&["hyprlock"])
 }
 
+fn back() {
+    let batch = |orders: Vec<String>| orders.is_empty() || quiet("hyprctl", &["--batch", &orders.join("; ")]);
+    batch(go_back(&monitors()));
+    // Asked for afterwards: from here on, nothing opens there.
+    batch(bring_back(items(&hyprland("clients"))));
+}
+
 /// While it is locked, the interface leaves each screen in a workspace with nothing (`Lock.qml`): the last one less the one there was.
 fn go_back(monitors: &[Value]) -> Vec<String> {
-    let hidden = |m: &Value| m["activeWorkspace"]["id"].as_i64().filter(|id| *id > LAST / 2).map(|id| LAST - id);
-    let all = monitors.iter().filter_map(|m| Some((m["name"].as_str()?, hidden(m)?)));
-    all.map(|(name, id)| {
-        format!("dispatch hl.dsp.focus({{monitor={}}}); dispatch hl.dsp.focus({{workspace={id}}})", Value::from(name))
+    let mut all: Vec<_> =
+        monitors.iter().filter_map(|m| Some((m["name"].as_str()?, real(&m["activeWorkspace"])?, m["focused"] == true))).collect();
+    // The last one keeps the keyboard.
+    all.sort_by_key(|m| m.2);
+    all.into_iter()
+        .map(|(name, id, _)| {
+            format!("dispatch hl.dsp.focus({{monitor={}}}); dispatch hl.dsp.focus({{workspace={id}}})", Value::from(name))
+        })
+        .collect()
+}
+
+/// The workspace that one with nothing stands for.
+fn real(workspace: &Value) -> Option<i64> {
+    workspace["id"].as_i64().filter(|id| *id > LAST / 2).map(|id| LAST - id)
+}
+
+/// What a timer or another program opens while it is locked stays in the workspace with nothing, where nobody would find it.
+fn bring_back<'a>(windows: impl Iterator<Item = &'a Value>) -> Vec<String> {
+    let all = windows.filter_map(|w| Some((w["address"].as_str()?, real(&w["workspace"])?)));
+    all.map(|(at, id)| {
+        format!("dispatch hl.dsp.window.move({{workspace={id}, follow=false, window={}}})", Value::from(format!("address:{at}")))
     })
     .collect()
 }
@@ -233,6 +264,27 @@ mod tests {
         assert_eq!(
             go_back(&[m("DP-1", 3), m("DP-2", LAST - 4)]),
             ["dispatch hl.dsp.focus({monitor=\"DP-2\"}); dispatch hl.dsp.focus({workspace=4})"]
+        );
+    }
+
+    #[test]
+    fn the_screen_in_use_is_still_the_one_in_use() {
+        let m = |name, id, focused| serde_json::json!({ "name": name, "focused": focused, "activeWorkspace": { "id": id } });
+        let orders = go_back(&[m("DP-1", LAST - 3, true), m("DP-2", LAST - 4, false)]);
+        assert!(orders[0].contains("DP-2") && orders[1].contains("DP-1"));
+    }
+
+    #[test]
+    fn what_opens_while_locked_is_not_lost() {
+        let w = |at, id| serde_json::json!({ "address": at, "workspace": { "id": id } });
+        // One of before, one of a special workspace, and two opened with the screen locked.
+        let windows = [w("0x1", 3), w("0x2", -98), w("0x3", LAST - 3), w("0x4", LAST - 11)];
+        assert_eq!(
+            bring_back(windows.iter()),
+            [
+                "dispatch hl.dsp.window.move({workspace=3, follow=false, window=\"address:0x3\"})",
+                "dispatch hl.dsp.window.move({workspace=11, follow=false, window=\"address:0x4\"})"
+            ]
         );
     }
 

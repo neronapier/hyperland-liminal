@@ -145,6 +145,39 @@ fn wheel_keys_and_links_move_the_page() {
     w.photo("sin-pagina");
 }
 
+/// The shape of the mouse goes by what it has under it, although it is the page that moves.
+#[test]
+fn the_cursor_follows_the_page() {
+    use lb_page::protocol::Cursor;
+    let last = |w: &Window| {
+        let mut cursors = w.effects.iter().filter_map(|e| match e {
+            Effect::Cursor(c) => Some(*c),
+            _ => None,
+        });
+        cursors.next_back()
+    };
+    let mut w = Window::new("cursor", false, (1000.0, 640.0));
+    w.app.open_text(&page("cursor.html"), true);
+    w.loaded();
+    w.app.pointer_move(300.0, 300.0, NONE);
+    w.until("la mano", |a| a.tab().unwrap().cursor == Cursor::Pointer);
+    w.until("quitar el enlace", |a| {
+        a.tab().unwrap().cursor == Cursor::Default
+    });
+    assert!(w.app.tab().unwrap().hover.is_empty());
+    w.until("ponerlo otra vez", |a| {
+        let t = a.tab().unwrap();
+        t.cursor == Cursor::Pointer && t.hover.ends_with("basica.html")
+    });
+    w.press(300.0, 300.0, 0);
+    w.until("ir a otra página", |a| {
+        a.tab().unwrap().title == "Página básica"
+    });
+    w.loaded();
+    w.pump(std::time::Duration::from_millis(300));
+    assert_ne!(last(&w), Some(Cursor::Pointer));
+}
+
 /// A name that nobody knows, or that nobody wants to answer for, ends in a page that says so. Meanwhile the window works.
 #[test]
 fn a_server_that_is_not_found_does_not_block() {

@@ -389,8 +389,13 @@ impl Call<'_> {
             utf16_to_byte(&t, at),
             utf16_to_byte(&t, at.saturating_add(count)),
         );
+        let swap = crate::ranges::Swap {
+            at,
+            count: t[a..b].encode_utf16().count(),
+            added: with.encode_utf16().count(),
+        };
         t.replace_range(a..b, with);
-        change::set_data(self.cx, &self.w, n, &t);
+        change::swap_data(self.cx, &self.w, n, &t, swap);
         Ok(())
     }
 
@@ -638,7 +643,7 @@ pub fn classes(t: &mut Table) {
             c.arg(1)
         }
         fun "cloneNode" 0 { let (n, deep) = (c.node()?, c.yes(0)); clone(c, n, deep)? }
-        fun "normalize" 0 { let n = c.node()?; c.s().doc.normalize(n); }
+        fun "normalize" 0 { let n = c.node()?; c.s().normalize(n); }
         fun "lookupNamespaceURI" 1 { None::<String> }
     });
     class!(t, "CharacterData", "Node", |c| {
@@ -649,14 +654,14 @@ pub fn classes(t: &mut Table) {
             let (a, b) = (utf16_to_byte(&t, a), utf16_to_byte(&t, a.saturating_add(k)));
             t[a..b].to_string()
         }
-        fun "appendData" 1 { let (n, mut t) = (c.node()?, c.data_text()?); t += &c.str(0)?; change::set_data(c.cx, &c.w, n, &t); }
+        fun "appendData" 1 { let (at, t) = (c.data_text()?.encode_utf16().count(), c.str(0)?); c.splice(at, 0, &t)?; }
         fun "insertData" 2 { let (a, t) = (c.index(0)?, c.str(1)?); c.splice(a, 0, &t)?; }
         fun "deleteData" 2 { let (a, k) = (c.index(0)?, c.index(1)?); c.splice(a, k, "")?; }
         fun "replaceData" 3 { let (a, k, t) = (c.index(0)?, c.index(1)?, c.str(2)?); c.splice(a, k, &t)?; }
     } + child_node);
     class!(t, "Text", "CharacterData", |c| {
         new 0 { let t = c.opt_str(0)?.unwrap_or_default(); let n = c.s().doc.create_text(&t); constructed(c, "Text", n)? }
-        fun "splitText" 1 { let (n, a) = (c.node()?, c.index(0)?); c.s().doc.split_text(n, a) }
+        fun "splitText" 1 { let (n, a) = (c.node()?, c.index(0)?); c.s().split_text(n, a) }
         get "wholeText" { c.data_text()? }
         get "assignedSlot" { let n = c.node()?; open_slot(&c.s().doc, n) }
     });

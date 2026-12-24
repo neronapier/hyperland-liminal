@@ -1,0 +1,370 @@
+# Languages (code, English, Spanish, itself) and regions (code, English, Spanish), from CLDR of Unicode.
+l|af|Afrikaans|afrikáans|Afrikaans
+l|am|Amharic|amárico|አማርኛ
+l|ar|Arabic|árabe|العربية
+l|as|Assamese|asamés|
+l|ast|Asturian|asturiano|
+l|ay|Aymara|aimara|
+l|az|Azerbaijani|azerbaiyano|azərbaycan
+l|be|Belarusian|bielorruso|
+l|bg|Bulgarian|búlgaro|български
+l|bn|Bangla|bengalí|বাংলা
+l|br|Breton|bretón|
+l|bs|Bosnian|bosnio|bosanski
+l|ca|Catalan|catalán|català
+l|cs|Czech|checo|čeština
+l|cy|Welsh|galés|
+l|da|Danish|danés|dansk
+l|de|German|alemán|Deutsch
+l|el|Greek|griego|Ελληνικά
+l|en|English|inglés|English
+l|eo|Esperanto|esperanto|
+l|es|Spanish|español|español
+l|et|Estonian|estonio|eesti
+l|eu|Basque|euskera|
+l|fa|Persian|persa|فارسی
+l|fi|Finnish|finés|suomi
+l|fil|Filipino|filipino|Filipino
+l|fr|French|francés|français
+l|ga|Irish|irlandés|
+l|gd|Scottish Gaelic|gaélico escocés|
+l|gl|Galician|gallego|
+l|gn|Guarani|guaraní|
+l|gu|Gujarati|guyaratí|ગુજરાતી
+l|ha|Hausa|hausa|
+l|he|Hebrew|hebreo|עברית
+l|hi|Hindi|hindi|हिन्दी
+l|hr|Croatian|croata|hrvatski
+l|ht|Haitian Creole|criollo haitiano|
+l|hu|Hungarian|húngaro|magyar
+l|hy|Armenian|armenio|
+l|id|Indonesian|indonesio|Indonesia
+l|ig|Igbo|igbo|
+l|is|Icelandic|islandés|
+l|it|Italian|italiano|italiano
+l|ja|Japanese|japonés|日本語
+l|jv|Javanese|javanés|
+l|ka|Georgian|georgiano|
+l|kk|Kazakh|kazajo|қазақ тілі
+l|km|Khmer|jemer|
+l|kn|Kannada|canarés|ಕನ್ನಡ
+l|ko|Korean|coreano|한국어
+l|ku|Kurdish|kurdo|
+l|ky|Kyrgyz|kirguís|
+l|la|Latin|latín|
+l|lb|Luxembourgish|luxemburgués|
+l|lo|Lao|lao|
+l|lt|Lithuanian|lituano|lietuvių
+l|lv|Latvian|letón|latviešu
+l|mg|Malagasy|malgache|
+l|mi|Māori|maorí|
+l|mk|Macedonian|macedonio|
+l|ml|Malayalam|malayálam|മലയാളം
+l|mn|Mongolian|mongol|
+l|mr|Marathi|maratí|मराठी
+l|ms|Malay|malayo|Melayu
+l|mt|Maltese|maltés|
+l|my|Burmese|birmano|
+l|nb|Norwegian Bokmål|noruego bokmal|norsk bokmål
+l|ne|Nepali|nepalí|
+l|nl|Dutch|neerlandés|Nederlands
+l|nn|Norwegian Nynorsk|noruego nynorsk|
+l|no|Norwegian|noruego|norsk
+l|ny|Nyanja|nyanja|
+l|oc|Occitan|occitano|
+l|or|Odia|oriya|
+l|pa|Punjabi|punyabí|ਪੰਜਾਬੀ
+l|pl|Polish|polaco|polski
+l|ps|Pashto|pastún|
+l|pt|Portuguese|portugués|português
+l|qu|Quechua|quechua|
+l|ro|Romanian|rumano|română
+l|ru|Russian|ruso|русский
+l|rw|Kinyarwanda|kinyarwanda|
+l|sd|Sindhi|sindi|سنڌي
+l|si|Sinhala|cingalés|
+l|sk|Slovak|eslovaco|slovenčina
+l|sl|Slovenian|esloveno|slovenščina
+l|sm|Samoan|samoano|
+l|sn|Shona|shona|
+l|so|Somali|somalí|
+l|sq|Albanian|albanés|
+l|sr|Serbian|serbio|српски
+l|st|Southern Sotho|sotho meridional|
+l|su|Sundanese|sundanés|
+l|sv|Swedish|sueco|svenska
+l|sw|Swahili|suajili|Kiswahili
+l|ta|Tamil|tamil|தமிழ்
+l|te|Telugu|telugu|తెలుగు
+l|tg|Tajik|tayiko|
+l|th|Thai|tailandés|ไทย
+l|tk|Turkmen|turcomano|
+l|tl|Filipino|filipino|
+l|tr|Turkish|turco|Türkçe
+l|tt|Tatar|tártaro|
+l|ug|Uyghur|uigur|
+l|uk|Ukrainian|ucraniano|українська
+l|ur|Urdu|urdu|اردو
+l|uz|Uzbek|uzbeko|o‘zbek
+l|vi|Vietnamese|vietnamita|Tiếng Việt
+l|xh|Xhosa|xhosa|
+l|yi|Yiddish|yidis|
+l|yo|Yoruba|yoruba|
+l|yue|Cantonese|cantonés|
+l|zh|Chinese|chino|中文
+l|zu|Zulu|zulú|
+r|001|undefined|undefined
+r|150|undefined|undefined
+r|419|Latin America|Latinoamérica
+r|AD|Andorra|Andorra
+r|AE|United Arab Emirates|Emiratos Árabes Unidos
+r|AF|Afghanistan|Afganistán
+r|AG|Antigua & Barbuda|Antigua y Barbuda
+r|AI|Anguilla|Anguila
+r|AL|Albania|Albania
+r|AM|Armenia|Armenia
+r|AO|Angola|Angola
+r|AQ|Antarctica|Antártida
+r|AR|Argentina|Argentina
+r|AS|American Samoa|Samoa Americana
+r|AT|Austria|Austria
+r|AU|Australia|Australia
+r|AW|Aruba|Aruba
+r|AX|Åland Islands|Islas Aland
+r|AZ|Azerbaijan|Azerbaiyán
+r|BA|Bosnia & Herzegovina|Bosnia y Herzegovina
+r|BB|Barbados|Barbados
+r|BD|Bangladesh|Bangladés
+r|BE|Belgium|Bélgica
+r|BF|Burkina Faso|Burkina Faso
+r|BG|Bulgaria|Bulgaria
+r|BH|Bahrain|Baréin
+r|BI|Burundi|Burundi
+r|BJ|Benin|Benín
+r|BL|St. Barthélemy|San Bartolomé
+r|BM|Bermuda|Bermudas
+r|BN|Brunei|Brunéi
+r|BO|Bolivia|Bolivia
+r|BQ|Caribbean Netherlands|Caribe neerlandés
+r|BR|Brazil|Brasil
+r|BS|Bahamas|Bahamas
+r|BT|Bhutan|Bután
+r|BV|Bouvet Island|Isla Bouvet
+r|BW|Botswana|Botsuana
+r|BY|Belarus|Bielorrusia
+r|BZ|Belize|Belice
+r|CA|Canada|Canadá
+r|CC|Cocos (Keeling) Islands|Islas Cocos
+r|CD|Congo - Kinshasa|República Democrática del Congo
+r|CF|Central African Republic|República Centroafricana
+r|CG|Congo - Brazzaville|Congo
+r|CH|Switzerland|Suiza
+r|CI|Côte d’Ivoire|Côte d’Ivoire
+r|CK|Cook Islands|Islas Cook
+r|CL|Chile|Chile
+r|CM|Cameroon|Camerún
+r|CN|China|China
+r|CO|Colombia|Colombia
+r|CR|Costa Rica|Costa Rica
+r|CU|Cuba|Cuba
+r|CV|Cape Verde|Cabo Verde
+r|CW|Curaçao|Curazao
+r|CX|Christmas Island|Isla de Navidad
+r|CY|Cyprus|Chipre
+r|CZ|Czechia|Chequia
+r|DE|Germany|Alemania
+r|DJ|Djibouti|Yibuti
+r|DK|Denmark|Dinamarca
+r|DM|Dominica|Dominica
+r|DO|Dominican Republic|República Dominicana
+r|DZ|Algeria|Argelia
+r|EC|Ecuador|Ecuador
+r|EE|Estonia|Estonia
+r|EG|Egypt|Egipto
+r|EH|Western Sahara|Sáhara Occidental
+r|ER|Eritrea|Eritrea
+r|ES|Spain|España
+r|ET|Ethiopia|Etiopía
+r|EU|European Union|Unión Europea
+r|FI|Finland|Finlandia
+r|FJ|Fiji|Fiyi
+r|FK|Falkland Islands (Islas Malvinas)|Islas Malvinas (Islas Falkland)
+r|FM|Micronesia|Micronesia
+r|FO|Faroe Islands|Islas Feroe
+r|FR|France|Francia
+r|GA|Gabon|Gabón
+r|GB|United Kingdom|Reino Unido
+r|GD|Grenada|Granada
+r|GE|Georgia|Georgia
+r|GF|French Guiana|Guayana Francesa
+r|GG|Guernsey|Guernesey
+r|GH|Ghana|Ghana
+r|GI|Gibraltar|Gibraltar
+r|GL|Greenland|Groenlandia
+r|GM|Gambia|Gambia
+r|GN|Guinea|Guinea
+r|GP|Guadeloupe|Guadalupe
+r|GQ|Equatorial Guinea|Guinea Ecuatorial
+r|GR|Greece|Grecia
+r|GS|South Georgia & South Sandwich Islands|Islas Georgia del Sur y Sandwich del Sur
+r|GT|Guatemala|Guatemala
+r|GU|Guam|Guam
+r|GW|Guinea-Bissau|Guinea-Bisáu
+r|GY|Guyana|Guyana
+r|HK|Hong Kong|Hong Kong
+r|HM|Heard & McDonald Islands|Islas Heard y McDonald
+r|HN|Honduras|Honduras
+r|HR|Croatia|Croacia
+r|HT|Haiti|Haití
+r|HU|Hungary|Hungría
+r|ID|Indonesia|Indonesia
+r|IE|Ireland|Irlanda
+r|IL|Israel|Israel
+r|IM|Isle of Man|Isla de Man
+r|IN|India|India
+r|IO|British Indian Ocean Territory|Territorio Británico del Océano Índico
+r|IQ|Iraq|Irak
+r|IR|Iran|Irán
+r|IS|Iceland|Islandia
+r|IT|Italy|Italia
+r|JE|Jersey|Jersey
+r|JM|Jamaica|Jamaica
+r|JO|Jordan|Jordania
+r|JP|Japan|Japón
+r|KE|Kenya|Kenia
+r|KG|Kyrgyzstan|Kirguistán
+r|KH|Cambodia|Camboya
+r|KI|Kiribati|Kiribati
+r|KM|Comoros|Comoras
+r|KN|St. Kitts & Nevis|San Cristóbal y Nieves
+r|KP|North Korea|Corea del Norte
+r|KR|South Korea|Corea del Sur
+r|KW|Kuwait|Kuwait
+r|KY|Cayman Islands|Islas Caimán
+r|KZ|Kazakhstan|Kazajistán
+r|LA|Laos|Laos
+r|LB|Lebanon|Líbano
+r|LC|St. Lucia|Santa Lucía
+r|LI|Liechtenstein|Liechtenstein
+r|LK|Sri Lanka|Sri Lanka
+r|LR|Liberia|Liberia
+r|LS|Lesotho|Lesoto
+r|LT|Lithuania|Lituania
+r|LU|Luxembourg|Luxemburgo
+r|LV|Latvia|Letonia
+r|LY|Libya|Libia
+r|MA|Morocco|Marruecos
+r|MC|Monaco|Mónaco
+r|MD|Moldova|Moldavia
+r|ME|Montenegro|Montenegro
+r|MF|St. Martin|San Martín
+r|MG|Madagascar|Madagascar
+r|MH|Marshall Islands|Islas Marshall
+r|MK|North Macedonia|Macedonia del Norte
+r|ML|Mali|Mali
+r|MM|Myanmar (Burma)|Myanmar (Birmania)
+r|MN|Mongolia|Mongolia
+r|MO|Macao|Macao
+r|MP|Northern Mariana Islands|Islas Marianas del Norte
+r|MQ|Martinique|Martinica
+r|MR|Mauritania|Mauritania
+r|MS|Montserrat|Montserrat
+r|MT|Malta|Malta
+r|MU|Mauritius|Mauricio
+r|MV|Maldives|Maldivas
+r|MW|Malawi|Malaui
+r|MX|Mexico|México
+r|MY|Malaysia|Malasia
+r|MZ|Mozambique|Mozambique
+r|NA|Namibia|Namibia
+r|NC|New Caledonia|Nueva Caledonia
+r|NE|Niger|Níger
+r|NF|Norfolk Island|Isla Norfolk
+r|NG|Nigeria|Nigeria
+r|NI|Nicaragua|Nicaragua
+r|NL|Netherlands|Países Bajos
+r|NO|Norway|Noruega
+r|NP|Nepal|Nepal
+r|NR|Nauru|Nauru
+r|NU|Niue|Niue
+r|NZ|New Zealand|Nueva Zelanda
+r|OM|Oman|Omán
+r|PA|Panama|Panamá
+r|PE|Peru|Perú
+r|PF|French Polynesia|Polinesia Francesa
+r|PG|Papua New Guinea|Papúa Nueva Guinea
+r|PH|Philippines|Filipinas
+r|PK|Pakistan|Pakistán
+r|PL|Poland|Polonia
+r|PM|St. Pierre & Miquelon|San Pedro y Miquelón
+r|PN|Pitcairn Islands|Islas Pitcairn
+r|PR|Puerto Rico|Puerto Rico
+r|PS|Palestine|Palestina
+r|PT|Portugal|Portugal
+r|PW|Palau|Palaos
+r|PY|Paraguay|Paraguay
+r|QA|Qatar|Catar
+r|RE|Réunion|Reunión
+r|RO|Romania|Rumanía
+r|RS|Serbia|Serbia
+r|RU|Russia|Rusia
+r|RW|Rwanda|Ruanda
+r|SA|Saudi Arabia|Arabia Saudí
+r|SB|Solomon Islands|Islas Salomón
+r|SC|Seychelles|Seychelles
+r|SD|Sudan|Sudán
+r|SE|Sweden|Suecia
+r|SG|Singapore|Singapur
+r|SH|St. Helena|Santa Elena
+r|SI|Slovenia|Eslovenia
+r|SJ|Svalbard & Jan Mayen|Svalbard y Jan Mayen
+r|SK|Slovakia|Eslovaquia
+r|SL|Sierra Leone|Sierra Leona
+r|SM|San Marino|San Marino
+r|SN|Senegal|Senegal
+r|SO|Somalia|Somalia
+r|SR|Suriname|Surinam
+r|SS|South Sudan|Sudán del Sur
+r|ST|São Tomé & Príncipe|Santo Tomé y Príncipe
+r|SV|El Salvador|El Salvador
+r|SX|Sint Maarten|Sint Maarten
+r|SY|Syria|Siria
+r|SZ|Eswatini|Esuatini
+r|TC|Turks & Caicos Islands|Islas Turcas y Caicos
+r|TD|Chad|Chad
+r|TF|French Southern Territories|Territorios Australes Franceses
+r|TG|Togo|Togo
+r|TH|Thailand|Tailandia
+r|TJ|Tajikistan|Tayikistán
+r|TK|Tokelau|Tokelau
+r|TL|Timor-Leste|Timor-Leste
+r|TM|Turkmenistan|Turkmenistán
+r|TN|Tunisia|Túnez
+r|TO|Tonga|Tonga
+r|TR|Türkiye|Turquía
+r|TT|Trinidad & Tobago|Trinidad y Tobago
+r|TV|Tuvalu|Tuvalu
+r|TW|Taiwan|Taiwán
+r|TZ|Tanzania|Tanzania
+r|UA|Ukraine|Ucrania
+r|UG|Uganda|Uganda
+r|UM|U.S. Outlying Islands|Islas menores alejadas de EE. UU.
+r|UN|United Nations|Naciones Unidas
+r|US|United States|Estados Unidos
+r|UY|Uruguay|Uruguay
+r|UZ|Uzbekistan|Uzbekistán
+r|VA|Vatican City|Ciudad del Vaticano
+r|VC|St. Vincent & Grenadines|San Vicente y las Granadinas
+r|VE|Venezuela|Venezuela
+r|VG|British Virgin Islands|Islas Vírgenes Británicas
+r|VI|U.S. Virgin Islands|Islas Vírgenes de EE. UU.
+r|VN|Vietnam|Vietnam
+r|VU|Vanuatu|Vanuatu
+r|WF|Wallis & Futuna|Wallis y Futuna
+r|WS|Samoa|Samoa
+r|XK|Kosovo|Kosovo
+r|YE|Yemen|Yemen
+r|YT|Mayotte|Mayotte
+r|ZA|South Africa|Sudáfrica
+r|ZM|Zambia|Zambia
+r|ZW|Zimbabwe|Zimbabue

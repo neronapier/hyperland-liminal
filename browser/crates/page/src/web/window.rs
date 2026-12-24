@@ -91,10 +91,14 @@ pub fn decoded(c: &mut Call) -> JsResult<Object> {
 
 pub fn copy_selection(c: &mut Call) -> bool {
     let w = c.w.clone();
-    let Some((text, _)) = super::event::copying(&w, c.cx, "copy") else {
+    let Some(all) = super::event::copying(&w, c.cx, "copy") else {
         return false;
     };
-    w.state.borrow().host.send(ToShell::Clipboard { text });
+    let (text, html) = (all.text, all.html);
+    w.state
+        .borrow()
+        .host
+        .send(ToShell::Clipboard { text, html });
     true
 }
 
@@ -857,7 +861,7 @@ pub fn classes(t: &mut Table) {
         fun "writeText" 1 {
             let text = c.str(0)?;
             if !c.w.user_active() { return Ok(refused(c, "NotAllowedError", "Write permission denied.")?.into()); }
-            c.s().host.send(ToShell::Clipboard { text });
+            c.s().host.send(ToShell::Clipboard { text, html: String::new() });
             let p = c.cx.new_promise();
             c.cx.resolve_promise(p, Value::UNDEFINED);
             Value::from(p)
