@@ -35,7 +35,9 @@ pub struct Parser {
     /// As they came from the network.
     raw: Vec<u8>,
     raw_at: usize,
+    /// `None` before the encoding is chosen, and after the last byte.
     decoder: Option<Decoder>,
+    started: bool,
     encoding: &'static Encoding,
     certain: bool,
     /// Every byte read so far means the same in all encodings: it is still possible to change without starting again.
@@ -107,6 +109,7 @@ impl Parser {
             raw: vec![],
             raw_at: 0,
             decoder: known.map(Encoding::new_decoder),
+            started: known.is_some(),
             encoding: known.unwrap_or(UTF_8),
             certain: known.is_some(),
             ascii: true,
@@ -189,6 +192,7 @@ impl Parser {
                 }
             } else if !self.decode() {
                 if !self.ended {
+                    self.tree.freeze(doc);
                     return Step::NeedInput;
                 }
                 self.finished = true;
@@ -225,6 +229,7 @@ impl Parser {
                 return Step::Script(script);
             }
         }
+        self.tree.freeze(doc);
         Step::NeedInput
     }
 
@@ -251,7 +256,7 @@ impl Parser {
     }
 
     fn start(&mut self, now: bool) {
-        if self.decoder.is_some() {
+        if self.started {
             return;
         }
         let enough = now || self.ended || self.raw.len() >= PRESCAN;
@@ -265,6 +270,7 @@ impl Parser {
             (supposed.unwrap_or_else(|| self.suppose()), false)
         });
         self.decoder = Some(self.encoding.new_decoder());
+        self.started = true;
     }
 
     fn suppose(&self) -> &'static Encoding {
@@ -311,7 +317,6 @@ impl Parser {
             if last {
                 // The decoder has said its last word and cannot be asked again.
                 self.decoder = None;
-                self.certain = true;
                 break;
             }
         }
@@ -325,18 +330,21 @@ impl Parser {
             Source::Written(after) => (&mut self.written, after),
         };
         let piece = &text.text[text.at..text.text.len() - after];
-        text.at += self.tokenizer.feed(
+        let read = self.tokenizer.feed(
             piece,
             &mut Builder {
                 doc,
                 tree: &mut self.tree,
             },
         );
+        text.at += read;
+        self.tree.earn(read);
         self.written.tidy();
         if let Some(e) = self.tree.take_encoding() {
             self.declared(e);
         }
         let script = self.tree.take_script()?;
+        self.tree.freeze(doc);
         self.points.push(self.written.rest());
         Some(script)
     }
@@ -344,7 +352,7 @@ impl Parser {
     /// The page has a `<meta>` with its encoding.
     fn declared(&mut self, e: &'static Encoding) {
         let e = encoding::from_page(e);
-        if self.certain || self.better.is_some() || self.decoder.is_none() {
+        if self.certain || self.better.is_some() {
             return;
         }
         if self.encoding == encoding_rs::UTF_16LE
@@ -354,7 +362,9 @@ impl Parser {
             self.certain = true;
         } else if self.ascii && e.is_ascii_compatible() {
             self.encoding = e;
-            self.decoder = Some(e.new_decoder_without_bom_handling());
+            if self.decoder.is_some() {
+                self.decoder = Some(e.new_decoder_without_bom_handling());
+            }
             self.certain = true;
         } else {
             self.better = Some(e);
@@ -384,6 +394,7 @@ pub fn parse_fragment(
         doc,
         tree: &mut tree,
     };
+    builder.tree.earn(clean.len());
     let mut at = 0;
     while at < clean.len() {
         at += tokenizer.feed(&clean[at..], &mut builder);
@@ -391,6 +402,5 @@ pub fn parse_fragment(
         builder.tree.take_encoding();
     }
     tokenizer.finish(&mut builder);
-    tree.close_fragment(doc);
     fragment
 }

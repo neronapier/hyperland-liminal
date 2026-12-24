@@ -196,3 +196,31 @@ fn xml_declaration(b: &[u8]) -> Option<&'static Encoding> {
     }
     Some(from_page(Encoding::for_label(label)?))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn found(page: &[u8]) -> &'static str {
+        sniff(page).map_or("", |(e, _)| e.name())
+    }
+
+    #[test]
+    fn looks_at_the_first_bytes() {
+        let meta = br#"<!DOCTYPE HTML><script>f('<meta charset="iso8859-2">')</script>"#;
+        assert_eq!(found(meta), "ISO-8859-2");
+        let page = crate::parse(meta, None, &crate::Options::default());
+        assert_eq!(page.encoding, "ISO-8859-2");
+        assert_eq!(found(b"<p a=<meta charset=big5>"), "");
+        assert_eq!(found(b"<!-- <meta charset=big5> --><meta charset=utf-16>"), "UTF-8");
+        assert_eq!(found(b"<meta charset=big5"), "");
+        assert_eq!(found(b"<meta content='a;charset = \"big5\"'>"), "");
+        assert_eq!(
+            found(b"<META content='a;charset = \"big5\"' http-equiv=Content-Type>"),
+            "Big5"
+        );
+        assert_eq!(found(b"<?xml encoding = 'koi8-r' ?>"), "KOI8-R");
+        assert_eq!(found(b"\xFF\xFEh\0"), "UTF-16LE");
+        assert_eq!(found(b"<\0?\0x\0"), "UTF-16LE");
+    }
+}

@@ -20,8 +20,11 @@
 //! while let Step::Script(_) = parser.run(&mut doc) {}
 //! ```
 mod encoding;
+mod entities;
+mod names;
 mod parser;
 mod serialize;
+mod stack;
 mod tokenizer;
 mod tree;
 
