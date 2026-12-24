@@ -1,6 +1,7 @@
 //! Blocks one below the other, with margins that collapse and floats.
 use crate::{
     Size,
+    flex::{align_of, content_shift, own_side},
     floats::SharedFloats,
     flow::{
         BOTTOM, Finished, Flow, Frame, LEFT, Out, Pending, RIGHT, Space, Strut, TOP, across,
@@ -352,18 +353,36 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
         let l = &s.layout;
         if k.is_out_of_flow() {
             let rtl = is_rtl(style);
+            let start = f32::from(u8::from(rtl));
+            let top = y + strut.sum();
+            let justify = align_of(s.flex.justify_self, style.flex.justify_items).at;
+            let side = own_side(justify, rtl, is_rtl(s));
+            let (at_x, anchor) = if let (None, true) = (side, l.inline_before) {
+                // Where a line would have it, between the floats.
+                let (a, b) = floats.borrow().free(at.y + top, 0.0, left, right);
+                let side = match style.text.align {
+                    TextAlign::Center | TextAlign::LegacyCenter => 0.5,
+                    TextAlign::Left | TextAlign::LegacyLeft => 0.0,
+                    TextAlign::Right | TextAlign::LegacyRight => 1.0,
+                    TextAlign::End => 1.0 - start,
+                    _ => start,
+                };
+                (a - at.x + (b - a) * side, start)
+            } else {
+                let side = side.unwrap_or(start);
+                (x + inner * side, side)
+            };
+            let align = align_of(s.flex.align_self, style.flex.align_items).at;
             pending.push(Pending {
                 id: child,
-                at: Point {
-                    x: if rtl { x + inner } else { x },
-                    y: y + strut.sum(),
-                },
-                anchor: (f32::from(u8::from(rtl)), 0.0),
+                at: Point { x: at_x, y: top },
+                anchor: (anchor, own_side(align, false, false).unwrap_or(0.0)),
             });
             continue;
         }
         let cf = e.frame(child, inner);
-        let cspace = Space::new(inner, inner_height);
+        let mut cspace = Space::new(inner, inner_height);
+        cspace.shrink = own_side(s.flex.justify_self.at, false, false).is_some();
         if k.is_float() {
             let out = c.call(e.layout(c.clone(), child, cspace.shrink())).await;
             let size = (
@@ -621,12 +640,16 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
                 .is_some_and(|e| e.name == "button" && e.namespace == lb_dom::Namespace::Html)
         })
     {
-        center(
-            &mut children,
-            &mut pending,
-            &mut baselines,
-            (height - i[BOTTOM] - content) / 2.0,
-        );
+        let by = (height - i[BOTTOM] - content) / 2.0;
+        shift(&mut children, &mut pending, &mut baselines, by.max(0.0));
+    }
+    if style.flex.align_content.at != style::Align::Normal
+        && (it.kind != Kind::Cell || space.height.is_some())
+        && part.is_none()
+    {
+        let free = height - i[BOTTOM] - content;
+        let by = content_shift(style.flex.align_content, free, crate::flow::scrolls(it));
+        shift(&mut children, &mut pending, &mut baselines, by);
     }
     if it.kind == Kind::Cell && space.height.is_none() {
         // What it says is only the least.
@@ -655,16 +678,13 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, b: Block) -> Out {
     }
 }
 
-/// The content of a button goes in the middle.
-fn center(
+/// Takes all the content down.
+fn shift(
     children: &mut [(FragId, Point)],
     pending: &mut [Pending],
     baselines: &mut (Option<f32>, Option<f32>),
     by: f32,
 ) {
-    if by <= 0.0 {
-        return;
-    }
     children.iter_mut().for_each(|c| c.1.y += by);
     pending.iter_mut().for_each(|p| p.at.y += by);
     for b in [&mut baselines.0, &mut baselines.1].into_iter().flatten() {
@@ -705,6 +725,16 @@ fn align(e: &Flow, container: BoxId, id: BoxId, space: f32, width: f32, f: Frame
         if ra {
             return start;
         }
+    }
+    let justify = e.style(id).flex.justify_self;
+    if let Some(side) = own_side(justify.at, is_rtl(s), is_rtl(e.style(id)))
+        && !la
+        && !ra
+        && (free > 0.0 || justify.overflow == style::AlignOverflow::Unsafe)
+    {
+        return start + free * side;
+    }
+    if free > 0.0 {
         match s.text.align {
             TextAlign::LegacyCenter => return start + free / 2.0,
             TextAlign::LegacyRight => return start + free,

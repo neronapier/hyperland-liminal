@@ -39,6 +39,32 @@ SettingPage {
     function size(bytes: real): string {
         return StringUtils.size(bytes);
     }
+    readonly property var health: health.result ?? []
+    readonly property var healthNames: ({ good: Translation.tr("Good"), worn: Translation.tr("Worn"), failing: Translation.tr("Failing") })
+    readonly property var healthIcons: ({ good: "check_circle", worn: "info", failing: "error" })
+    /** What it says of itself, in one line. */
+    function healthDetails(disk: var): string {
+        const parts = [disk.system ? Translation.tr("System disk") : disk.removable ? Translation.tr("External disk") : "", root.size(disk.size)];
+        if (disk.temperature !== null) parts.push(`${disk.temperature} °C`);
+        if (disk.hours !== null) parts.push(Translation.tr("%1 hours of use").arg(disk.hours.toLocaleString(Qt.locale(), "f", 0)));
+        if (disk.used !== null) parts.push(Translation.tr("%1% worn").arg(disk.used));
+        return parts.filter(p => p.length > 0).join(" · ");
+    }
+    /** Why it is not well and what to do; empty if there is nothing to say. */
+    function healthAdvice(disk: var): string {
+        const why = {
+            readonly: Translation.tr("It no longer lets anything be written."),
+            spare: Translation.tr("It has almost no spare cells left to replace the damaged ones."),
+            power: Translation.tr("It no longer protects what it is writing if the power goes out."),
+            sectors: disk.state === "failing" ? Translation.tr("It has %1 damaged sectors.").arg(disk.errors) : Translation.tr("Damaged sectors: %1. It goes on working, but it is best to keep a copy of your files.").arg(disk.errors),
+            errors: Translation.tr("Reading errors: %1. It goes on working, but it is best to keep a copy of your files.").arg(disk.errors),
+            used: Translation.tr("It has reached the end of the life its manufacturer expected. It may go on for a long time, but it is best to keep a copy of your files."),
+            self: Translation.tr("The disk itself warns that it is failing.")
+        }[disk.why] ?? "";
+        if (disk.state === "failing") return `${why} ${Translation.tr("Copy your files to another disk as soon as you can and replace it.")}`;
+        if (disk.hot) return [why, Translation.tr("It is too hot. Check that the air can flow and that the fans turn.")].join(" ").trim();
+        return why;
+    }
     function refresh() {
         status.ask(["liminal", "system", "storage"]);
         usage.ask(["liminal", "system", "storage", "usage"]);
@@ -46,6 +72,7 @@ SettingPage {
     Component.onCompleted: {
         refresh();
         encryption.ask(["liminal", "system", "encryption"]);
+        health.ask(["liminal", "system", "storage", "health"]);
     }
     property string encryptionNotice
     function encryptionError(error: string): string {
@@ -55,6 +82,14 @@ SettingPage {
     }
     SystemCommand { id: encryption }
     SystemCommand { id: status }
+    SystemCommand { id: health }
+    // The temperature changes while it is being looked at
+    Timer {
+        interval: 30000
+        repeat: true
+        running: root.health.length > 0
+        onTriggered: if (!health.busy) health.ask(["liminal", "system", "storage", "health"])
+    }
     SystemCommand { id: usage }
     SystemCommand {
         id: change
@@ -92,6 +127,50 @@ SettingPage {
                         Layout.fillWidth: true
                         text: Translation.tr("There is little space left")
                         color: Appearance.colors.colError
+                    }
+                ]
+            }
+        }
+    }
+
+    SettingGroup {
+        section: "health"
+        visible: root.health.length > 0
+        title: Translation.tr("Disk health")
+        Repeater {
+            model: ScriptModel { values: root.health; objectProp: "id" }
+            SettingRow {
+                id: healthRow
+                required property var modelData
+                readonly property bool failing: modelData.state === "failing"
+                readonly property string advice: root.healthAdvice(modelData)
+                readonly property color stateColor: failing ? Appearance.colors.colError : modelData.state === "good" ? Appearance.colors.colPrimary : Appearance.colors.colOnLayer2
+                icon: "hard_drive"
+                title: modelData.name || Translation.tr("Disk")
+                subtitle: root.healthDetails(modelData)
+                MaterialSymbol {
+                    text: root.healthIcons[healthRow.modelData.state]
+                    iconSize: 20
+                    fill: 1
+                    color: healthRow.stateColor
+                }
+                StyledText {
+                    Layout.rightMargin: 4
+                    text: root.healthNames[healthRow.modelData.state]
+                    font.weight: Font.Medium
+                    color: healthRow.stateColor
+                }
+                below: [
+                    SettingNotice {
+                        error: healthRow.failing
+                        icon: healthRow.failing ? "error" : healthRow.modelData.hot ? "device_thermostat" : "info"
+                        text: healthRow.advice
+                        SettingButton {
+                            visible: healthRow.modelData.state !== "good"
+                            primary: true
+                            buttonText: Translation.tr("Make a backup")
+                            onClicked: Quickshell.execDetached(["liminal", "settings", "backup"])
+                        }
                     }
                 ]
             }

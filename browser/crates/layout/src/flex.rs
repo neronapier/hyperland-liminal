@@ -113,6 +113,38 @@ fn held(mut a: Alignment, free: f32, reversed: bool) -> Alignment {
     a
 }
 
+/// Which side something goes to by itself in a space: 0 is the left or the top, and 1 the other one. `None` if it does
+/// not say.
+pub fn own_side(a: Align, rtl: bool, own_rtl: bool) -> Option<f32> {
+    let turn = |v: f32, rtl: bool| if rtl { 1.0 - v } else { v };
+    Some(match a {
+        Align::Center | Align::AnchorCenter => 0.5,
+        Align::Left => 0.0,
+        Align::Right => 1.0,
+        Align::Start | Align::FlexStart | Align::Baseline => turn(0.0, rtl),
+        Align::End | Align::FlexEnd | Align::LastBaseline => turn(1.0, rtl),
+        Align::SelfStart => turn(0.0, own_rtl),
+        Align::SelfEnd => turn(1.0, own_rtl),
+        _ => return None,
+    })
+}
+
+/// `align-content` of something that is not flexible: how far its content goes down.
+pub fn content_shift(a: Alignment, free: f32, scrolls: bool) -> f32 {
+    let (side, safe) = match a.at {
+        Align::Center => (0.5, false),
+        Align::SpaceAround | Align::SpaceEvenly => (0.5, true),
+        Align::End | Align::FlexEnd => (1.0, false),
+        Align::LastBaseline => (1.0, true),
+        _ => return 0.0,
+    };
+    let safe = match a.overflow {
+        AlignOverflow::Default => safe || scrolls,
+        o => o == AlignOverflow::Safe,
+    };
+    if safe && free < 0.0 { 0.0 } else { free * side }
+}
+
 /// The alignment of a child: its own or the one that the container gives.
 pub fn align_of(own: Alignment, all: Alignment) -> Alignment {
     if own.at == Align::Auto { all } else { own }
@@ -1032,12 +1064,8 @@ async fn space_of<'a>(
             s.height = Some(e.height(k.id, limits, k.frame, Some(h)).unwrap_or(h));
         }
     } else {
-        let own = Space {
-            height: None,
-            ..space
-        };
         s.height = Some(k.main);
-        s.height_is_definite = main_definite || !e.height_is_auto(k.id, own);
+        s.height_is_definite = main_definite;
         if stretch && let Some(t) = thick {
             let width = stretch_width(e, c.clone(), k.id, space, k.frame, t - across(m));
             s.width = Some(c.call(width).await);

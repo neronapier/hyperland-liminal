@@ -66,6 +66,8 @@ pub struct Space {
     pub height_is_definite: bool,
     /// As tall as its content, whatever its style says.
     pub free_height: bool,
+    /// Which tracks a subgrid is given, or 0.
+    pub lent: u64,
 }
 
 impl Space {
@@ -79,6 +81,7 @@ impl Space {
             height: None,
             height_is_definite: true,
             free_height: false,
+            lent: 0,
         }
     }
     pub fn shrink(mut self) -> Self {
@@ -97,11 +100,12 @@ impl Space {
             self.shrink,
             self.height_is_definite,
             self.free_height,
+            self.lent,
         )
     }
 }
 
-pub type SpaceKey = ([u32; 2], [Option<u32>; 3], bool, bool, bool);
+pub type SpaceKey = ([u32; 2], [Option<u32>; 3], bool, bool, bool, u64);
 
 /// Something out of flow that waits for the box that places it.
 #[derive(Clone, Copy, Debug)]
@@ -200,6 +204,7 @@ pub struct Flow<'a> {
     pub(crate) tables: RefCell<HashMap<BoxId, std::rc::Rc<crate::table::Grid>>>,
     /// What `position: absolute` refers to in a grid, for its own children.
     pub(crate) areas: RefCell<HashMap<BoxId, lb_gfx::Rect>>,
+    pub(crate) lent: RefCell<HashMap<BoxId, std::rc::Rc<crate::grid::Lent>>>,
 }
 
 impl<'a> Flow<'a> {
@@ -220,6 +225,7 @@ impl<'a> Flow<'a> {
             users,
             base: Cell::new(0),
             areas: RefCell::default(),
+            lent: RefCell::default(),
             tables: RefCell::default(),
         }
     }
@@ -339,6 +345,7 @@ impl<'a> Flow<'a> {
             || l.contain.paint
             || l.contain.size
             || clamp_of(&b.style).is_some()
+            || b.style.flex.align_content.at != style::Align::Normal
             || l.columns.count.is_some()
             || l.columns.width.is_some()
             || l.container_type != style::ContainerType::Normal
@@ -406,30 +413,28 @@ impl<'a> Flow<'a> {
         let l = &b.style.layout;
         let inner = across(&f.inner());
         let free = space.available - across(&f.margin);
-        let by_ratio = match (&l.width, self.ratio(id)) {
-            (style::Size::Auto, Some(r)) => self
-                .height(id, space, f, None)
-                .map(|h| self.width_from(id, h, r, f)),
-            _ => None,
-        };
+        // It is what its keywords mean too.
+        let by_ratio = self.ratio(id).and_then(|r| {
+            let h = self.height(id, space, f, None)?;
+            Some(self.width_from(id, h, r, f))
+        });
+        let follows =
+            by_ratio.is_some() && !matches!(l.width, style::Size::Length(_) | style::Size::Stretch);
         let fill = !space.shrink && b.kind != Kind::Table;
         let not_cut = !scrolls(b);
         let needs = |s: &style::Size| match s {
-            style::Size::Auto => !fill || (by_ratio.is_some() && not_cut),
+            style::Size::Auto => !fill,
             style::Size::Length(_) | style::Size::Stretch => false,
-            _ => true,
+            _ => by_ratio.is_none(),
         };
         // What the limits of its height say of its width.
-        let (least, limit) = if l.width == style::Size::Auto {
-            self.through_ratio(id, space, f)
-        } else {
-            (0.0, f32::INFINITY)
-        };
+        let (least, limit) = self.through_ratio(id, space, f);
+        let floor = follows && l.min_width == style::Size::Auto && not_cut;
         let needs_max = matches!(
             l.max_width,
             MaxSize::MinContent | MaxSize::MaxContent | MaxSize::FitContent(_)
         );
-        let sizes = if needs(&l.width) || needs(&l.min_width) || needs_max {
+        let sizes = if floor || needs(&l.width) || needs(&l.min_width) || needs_max {
             let tall = self.inner_height(id, space, f);
             c.call(crate::sizes::content(self, c.clone(), id, tall))
                 .await
@@ -437,6 +442,14 @@ impl<'a> Flow<'a> {
             MinMax::default()
         }
         .plus(inner);
+        let own = sizes.min;
+        let sizes = match by_ratio {
+            Some(w) => MinMax::both(w),
+            None => MinMax {
+                min: sizes.min.min(limit).max(least),
+                max: sizes.max.min(limit).max(least),
+            },
+        };
         let to_border = |v: f32| self.to_border(&b.style, v, inner);
         let one = |s: &style::Size| -> Option<f32> {
             Some(match s {
@@ -445,16 +458,20 @@ impl<'a> Flow<'a> {
                 style::Size::MinContent => sizes.min,
                 style::Size::MaxContent => sizes.max,
                 style::Size::FitContent(None) => sizes.fit(free),
-                style::Size::FitContent(Some(v)) => sizes.fit(to_border(v.resolve(space.base))),
+                style::Size::FitContent(Some(v)) => {
+                    sizes.fit(v.resolve(space.base) - across(&f.margin))
+                }
                 style::Size::Stretch => free,
             })
         };
         let mut w = one(&l.width)
             .or(by_ratio)
             .unwrap_or(if fill { free } else { sizes.fit(free) });
-        w = w.min(limit).max(least);
-        if by_ratio.is_some() && l.min_width == style::Size::Auto && not_cut {
-            w = w.max(sizes.min);
+        if l.width == style::Size::Auto {
+            w = w.min(limit).max(least);
+        }
+        if floor {
+            w = w.max(own);
         }
         let most = match &l.max_width {
             MaxSize::None => f32::INFINITY,
@@ -462,7 +479,7 @@ impl<'a> Flow<'a> {
             MaxSize::MinContent => sizes.min,
             MaxSize::MaxContent => sizes.max,
             MaxSize::FitContent(None) => sizes.fit(free),
-            MaxSize::FitContent(Some(v)) => sizes.fit(to_border(v.resolve(space.base))),
+            MaxSize::FitContent(Some(v)) => sizes.fit(v.resolve(space.base) - across(&f.margin)),
             MaxSize::Stretch => free,
         };
         w = w.min(most);
@@ -572,12 +589,17 @@ impl<'a> Flow<'a> {
         let of = |v: &style::Size| match v {
             style::Size::Length(v) => length(v),
             style::Size::Stretch => space.base_height.map(|h| h - down(&f.margin)),
-            _ => None,
+            style::Size::Auto | style::Size::Content => None,
+            _ => auto,
         };
         let mut h = of(&l.height).or(auto)?;
-        if let MaxSize::Length(v) = &l.max_height
-            && let Some(m) = length(v)
-        {
+        let most = match &l.max_height {
+            MaxSize::Length(v) => length(v),
+            MaxSize::None => None,
+            MaxSize::Stretch => space.base_height.map(|h| h - down(&f.margin)),
+            _ => auto,
+        };
+        if let Some(m) = most {
             h = h.min(m);
         }
         if let Some(m) = of(&l.min_height) {

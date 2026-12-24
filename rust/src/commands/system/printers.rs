@@ -316,7 +316,7 @@ fn service(line: &str) -> Option<Service> {
 }
 
 /// avahi writes what is not a plain letter as `\032`, its number in decimal, byte by byte.
-fn unescape(text: &str) -> String {
+pub fn unescape(text: &str) -> String {
     let (b, mut out, mut i) = (text.as_bytes(), vec![], 0);
     while i < b.len() {
         let code = b.get(i + 1..i + 4).and_then(|d| std::str::from_utf8(d).ok()?.parse::<u8>().ok());

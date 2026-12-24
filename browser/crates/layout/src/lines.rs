@@ -74,6 +74,9 @@ struct Line {
 /// The size with margins of each thing that is not text.
 type Sizes = HashMap<BoxId, (Out, [f32; 4])>;
 
+/// `text-wrap: balance` is for titles: with more lines than these, nothing is done.
+const MOST_BALANCED: usize = 10;
+
 struct Breaker<'a> {
     e: &'a Flow<'a>,
     inline: &'a Inline,
@@ -83,6 +86,8 @@ struct Breaker<'a> {
     /// Only to know how narrow it can be.
     narrowest: bool,
     first: Option<&'a FirstLine>,
+    /// The one of the block: its tabs are the same in all of it.
+    block: &'a ComputedStyle,
 }
 
 fn hyphen_of(s: &ComputedStyle) -> &str {
@@ -268,7 +273,7 @@ impl<'a> Breaker<'a> {
                         last_at = from;
                     }
                     if *tab {
-                        let w = self.tab(self.style(t), used);
+                        let w = self.tab(&self.style(t).text.tab_size, used);
                         if used + w > room + 0.01
                             && !hangs(&t.style)
                             && let Some(l) = last
@@ -389,6 +394,43 @@ impl<'a> Breaker<'a> {
         line
     }
 
+    /// The narrowest room in which a paragraph takes as many lines as in all of it: they end up alike.
+    fn balanced(&self, from: Cursor, room: f32, indent: impl Fn(bool) -> f32) -> (usize, f32) {
+        let list = &self.units.list;
+        // How many lines, if nothing sticks out more than that.
+        let count = |room: f32, most: f32| {
+            let (mut at, mut n, mut wide) = (from, 0, 0.0f32);
+            while at.unit < list.len() && n <= MOST_BALANCED {
+                let indent = indent(n == 0);
+                let l = self.next(at, room, indent, &mut |_, _| room);
+                wide = wide.max(l.width + indent);
+                if l.end <= at || wide > room.max(most) + 0.01 {
+                    return None;
+                }
+                n += 1;
+                at = l.end;
+                if l.forced {
+                    break;
+                }
+            }
+            Some((n, wide))
+        };
+        let Some((lines @ 2..=MOST_BALANCED, wide)) = count(room, f32::INFINITY) else {
+            return (1, room);
+        };
+        let most = if wide > room + 0.01 { wide } else { 0.0 };
+        let (mut low, mut high) = (0.0, room);
+        while high - low > 0.5 {
+            let half = (low + high) / 2.0;
+            if count(half, most).is_some_and(|c| c.0 == lines) {
+                high = half;
+            } else {
+                low = half;
+            }
+        }
+        (lines, high)
+    }
+
     fn cut(&self, mut line: Line, (pieces, end, width): (usize, Cursor, f32), indent: f32) -> Line {
         line.pieces.truncate(pieces);
         // It can be in the middle of the last one.
@@ -444,10 +486,10 @@ impl<'a> Breaker<'a> {
         mine.find(|b| !b.hyphen || fits(b.at)).map(|b| b.at)
     }
 
-    fn tab(&self, s: &ComputedStyle, used: f32) -> f32 {
-        let f = self.e.font(s);
+    fn tab(&self, size: &TabSize, used: f32) -> f32 {
+        let f = self.e.font(self.block);
         let space = f.metrics().space + f.query().letter_spacing + f.query().word_spacing;
-        let size = match &s.text.tab_size {
+        let size = match size {
             TabSize::Number(n) => n * space,
             TabSize::Length(l) => l.resolve(0.0),
         };
@@ -604,6 +646,7 @@ pub async fn sizes<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, tall: Option<f3
             base: 0.0,
             narrowest,
             first: None,
+            block: e.style(id),
         };
         let room = if narrowest { 0.0 } else { f32::INFINITY };
         let mut at = Cursor { unit: 0, byte: 0 };
@@ -669,17 +712,22 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, l: Lines) -> LinesOut {
         base: l.width,
         narrowest: false,
         first: None,
+        block: style,
     };
     let (up, below) = e.line_box(style);
     let usual = up + below;
     let (left, right) = (l.at.x, l.at.x + l.width);
-    let indent = style.text.indent.length.resolve(l.width);
+    let all_indent = style.text.indent.length.resolve(l.width);
     let mut at = Cursor { unit: 0, byte: 0 };
     let mut y = 0.0f32;
     let mut placed: HashSet<BoxId> = HashSet::new();
     let mut new_line = true;
     let mut count = 0;
     let clamp = l.clamp.as_deref();
+    let balance = style.text.wrap_style == lb_css::style::TextWrapStyle::Balance
+        && wraps(style)
+        && !(inline.items.iter()).any(|i| matches!(i, Item::Moved { float: true, .. }));
+    let mut narrow = f32::INFINITY;
     let first = inline.first.as_deref();
     let first_units = first.map(|_| inline.first_units(e));
     while at.unit < units.list.len() {
@@ -687,7 +735,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, l: Lines) -> LinesOut {
         let indent = if (new_line && (at.unit == 0 && at.byte == 0 || style.text.indent.each_line))
             != style.text.indent.hanging
         {
-            indent
+            all_indent
         } else {
             0.0
         };
@@ -703,43 +751,65 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, l: Lines) -> LinesOut {
             let (a, b) = e.line_box(&f.style);
             a + b
         });
+        if balance && new_line {
+            narrow = f32::INFINITY;
+            let tall = usual * MOST_BALANCED as f32;
+            let free = l.floats.borrow().free(l.at.y + y, tall, left, right);
+            let hanging = style.text.indent.hanging;
+            let rest = if hanging { all_indent } else { 0.0 };
+            if free == (left, right) {
+                let of = |first| if first { indent } else { rest };
+                let (n, room) = breaker.balanced(at, l.width, of);
+                let left = clamp.map_or(usize::MAX, |c| {
+                    c.most.saturating_sub(c.lines.get()) as usize
+                });
+                if n <= left {
+                    narrow = room;
+                }
+            }
+        }
         let mut height = usual;
         let mut tries = 0;
         let (line, bounds) = loop {
             let bounds = l.floats.borrow().free(l.at.y + y, height, left, right);
             let mut later: Vec<BoxId> = vec![];
             let mut now = bounds;
-            let line = breaker.next(at, bounds.1 - bounds.0, indent, &mut |id, used| {
-                if placed.contains(&id) || later.contains(&id) {
-                    return now.1 - now.0;
-                }
-                let k = e.get(id);
-                let Some((o, m)) = sizes.get(&id) else {
-                    return now.1 - now.0;
-                };
-                let size = (o.size.width + across(m), o.size.height + down(m));
-                let clear = l
-                    .floats
-                    .borrow()
-                    .clear(k.style.layout.clear, inline.rtl, l.at.y + y);
-                let blocked = clear.is_some();
-                if !later.is_empty()
-                    || blocked
-                    || (used > indent && used + size.0 > now.1 - now.0 + 0.01)
-                {
-                    later.push(id);
-                    return now.1 - now.0;
-                }
-                placed.insert(id);
-                let to_left = wants_left(e, id, l.id);
-                let p = l
-                    .floats
-                    .borrow_mut()
-                    .place(size, l.at.y + y, left, right, to_left);
-                add_float(e, &l, id, o, m, p, &mut out);
-                now = l.floats.borrow().free(l.at.y + y, height, left, right);
-                now.1 - now.0
-            });
+            let line = breaker.next(
+                at,
+                (bounds.1 - bounds.0).min(narrow),
+                indent,
+                &mut |id, used| {
+                    if placed.contains(&id) || later.contains(&id) {
+                        return now.1 - now.0;
+                    }
+                    let k = e.get(id);
+                    let Some((o, m)) = sizes.get(&id) else {
+                        return now.1 - now.0;
+                    };
+                    let size = (o.size.width + across(m), o.size.height + down(m));
+                    let clear =
+                        l.floats
+                            .borrow()
+                            .clear(k.style.layout.clear, inline.rtl, l.at.y + y);
+                    let blocked = clear.is_some();
+                    if !later.is_empty()
+                        || blocked
+                        || (used > indent && used + size.0 > now.1 - now.0 + 0.01)
+                    {
+                        later.push(id);
+                        return now.1 - now.0;
+                    }
+                    placed.insert(id);
+                    let to_left = wants_left(e, id, l.id);
+                    let p = l
+                        .floats
+                        .borrow_mut()
+                        .place(size, l.at.y + y, left, right, to_left);
+                    add_float(e, &l, id, o, m, p, &mut out);
+                    now = l.floats.borrow().free(l.at.y + y, height, left, right);
+                    now.1 - now.0
+                },
+            );
             let bounds = if now == bounds { bounds } else { now };
             // Not even a word fits beside the floats: further down there will be more room.
             let room = bounds.1 - bounds.0;
@@ -1101,15 +1171,16 @@ impl Maker<'_, '_> {
         } else {
             self.alignment(style, last, rtl)
         };
+        let gaps = self.gaps(&line);
         let mut stretch = 0.0;
         if align == Side::Justify && free > 0.0 {
-            let gaps: usize = line.pieces.iter().map(|p| self.gaps(p)).sum();
+            let gaps: usize = gaps.iter().sum();
             if gaps > 0 {
                 stretch = free / gaps as f32;
             }
         }
-        for p in &mut line.pieces {
-            p.width += stretch * self.gaps(p) as f32;
+        for (p, n) in line.pieces.iter_mut().zip(&gaps) {
+            p.width += stretch * *n as f32;
         }
         let mut x = match align {
             Side::Left => 0.0,
@@ -1275,7 +1346,7 @@ impl Maker<'_, '_> {
                         base: range.start,
                         range: r.clone(),
                         rtl: level % 2 == 1,
-                        stretch,
+                        stretch: if gaps[d.piece] > 0 { stretch } else { 0.0 },
                         tail: hyphen.then(|| font.shape(hyphen_of(&t.style), false)),
                         baseline: m.ascent,
                     };
@@ -1536,12 +1607,30 @@ impl Maker<'_, '_> {
         (shift, group)
     }
 
-    /// Spaces that `justify` can make wider.
-    fn gaps(&self, p: &Piece) -> usize {
-        match &p.kind {
-            PieceKind::Text { range, .. } => spaces(&self.inline.text[range.clone()]),
-            _ => 0,
+    /// Spaces that `justify` can make wider in each piece: not those that hang at the end, nor what goes before a
+    /// tab, that would no longer be in its place.
+    fn gaps(&self, line: &Line) -> Vec<usize> {
+        let mut out = vec![0; line.pieces.len()];
+        let mut end = true;
+        for (p, n) in line.pieces.iter().zip(&mut out).rev() {
+            match (&p.kind, &self.units.list[p.unit]) {
+                (PieceKind::Text { range, .. }, Unit::Text { item, .. }) => {
+                    let mut text = &self.inline.text[range.clone()];
+                    let hangs = (self.inline.text_item(*item)).is_some_and(|t| hangs(&t.style));
+                    if end && hangs {
+                        text = &text[..trimmed(text)];
+                    }
+                    end &= text.is_empty();
+                    *n = spaces(text);
+                }
+                (PieceKind::Tab, _) => break,
+                (_, Unit::Item(i, _)) => {
+                    end &= !matches!(self.inline.items[*i], Item::Atomic { .. });
+                }
+                _ => {}
+            }
         }
+        out
     }
 
     fn alignment(&self, style: &ComputedStyle, last: bool, rtl: bool) -> Side {

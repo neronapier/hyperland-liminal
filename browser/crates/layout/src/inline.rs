@@ -622,6 +622,7 @@ impl Inline {
                 wraps(&t.style)
                     && rules(&t.style) == BreakRules::Normal
                     && t.language.is_none()
+                    && t.style.text.white_space != WhiteSpaceCollapse::BreakSpaces
                     && t.style.text.hyphens != Hyphens::None
             }
             _ => true,
@@ -647,6 +648,16 @@ impl Inline {
                 }));
                 all.extend(edge.filter(|b| !b.forced));
             }
+            if t.style.text.white_space == WhiteSpaceCollapse::BreakSpaces && wraps(&t.style) {
+                // They take up room, and the line can end after any of them.
+                let text = self.text[t.range.clone()].char_indices();
+                let ends = text.filter(|(_, c)| matches!(c, ' ' | '\t' | '\u{3000}'));
+                all.extend(ends.map(|(i, c)| Break {
+                    at: t.range.start + i + c.len_utf8(),
+                    forced: false,
+                    hyphen: false,
+                }));
+            }
             if t.style.text.hyphens == Hyphens::None {
                 all.retain(|b| b.forced || !b.hyphen || !inside(b));
             }
@@ -666,6 +677,7 @@ impl Inline {
         }
         all.sort_by_key(|b| (b.at, !b.forced, b.hyphen));
         all.dedup_by_key(|b| b.at);
+        all.retain(|b| b.at < self.text.len() || b.forced);
         all
     }
 

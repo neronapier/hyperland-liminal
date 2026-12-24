@@ -9,7 +9,7 @@ use crate::{
     },
     fragment::FragId,
     task::Calls,
-    tree::BoxId,
+    tree::{BoxId, Kind},
 };
 use lb_css::{
     ComputedStyle, Length,
@@ -19,7 +19,12 @@ use lb_css::{
     },
 };
 use lb_gfx::{Point, Rect};
-use std::{collections::HashMap, rc::Rc, sync::Arc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    hash::{DefaultHasher, Hash, Hasher},
+    rc::Rc,
+    sync::Arc,
+};
 
 type Atom = Arc<str>;
 
@@ -90,9 +95,248 @@ impl Track {
 /// The tracks that the style writes, with the names of their lines.
 struct Explicit {
     tracks: Vec<TrackSize>,
-    names: HashMap<Atom, Vec<i32>>,
+    names: BTreeMap<Atom, Vec<i32>>,
+    /// The ones that are written, without those that the areas give.
+    written: BTreeMap<Atom, Vec<i32>>,
+    areas: Vec<(Atom, i32, i32)>,
+    /// Its tracks are those of the grid that contains it, and there are no more.
+    lent: bool,
     /// Those of `auto-fit`.
     fit: std::ops::Range<usize>,
+}
+
+/// What a grid lends to a subgrid in one axis.
+#[derive(Hash, Default)]
+struct Axis {
+    count: i32,
+    written: BTreeMap<Atom, Vec<i32>>,
+    areas: Vec<(Atom, i32, i32)>,
+    /// In bits, as all of this is part of a key.
+    gap: u32,
+    /// Start, from its content, and size of each one. Nothing while they are not known.
+    tracks: Vec<(u32, u32)>,
+}
+
+impl Axis {
+    fn gap(&self) -> f32 {
+        f32::from_bits(self.gap)
+    }
+    fn starts(&self) -> Vec<f32> {
+        let mut out: Vec<f32> = (self.tracks.iter()).map(|t| f32::from_bits(t.0)).collect();
+        let last = self.tracks.last();
+        out.push(last.map_or(0.0, |t| f32::from_bits(t.0) + f32::from_bits(t.1)));
+        out
+    }
+    fn size(&self, tracks: &mut [Track]) {
+        for (t, l) in tracks.iter_mut().zip(&self.tracks) {
+            t.base = f32::from_bits(l.1);
+        }
+    }
+}
+
+#[derive(Hash, Default)]
+pub struct Lent {
+    columns: Option<Axis>,
+    rows: Option<Axis>,
+}
+
+impl Lent {
+    fn key(&self) -> u64 {
+        if self.columns.is_none() && self.rows.is_none() {
+            return 0;
+        }
+        let mut h = DefaultHasher::new();
+        self.hash(&mut h);
+        h.finish() | 1
+    }
+}
+
+/// In which axes an item of a grid takes the tracks of that grid.
+fn subgrid(e: &Flow, id: BoxId) -> (bool, bool) {
+    let b = e.get(id);
+    let s = &b.style;
+    let c = &s.layout.contain;
+    if b.kind != Kind::Grid || c.layout || c.paint || c.size {
+        return (false, false);
+    }
+    let is = |t: &GridTemplate| matches!(t, GridTemplate::Subgrid(_));
+    (is(&s.grid.columns), is(&s.grid.rows))
+}
+
+/// How many tracks something takes that does not say it: a subgrid, those between the lines it names.
+fn usual_span(e: &Flow, id: BoxId, column: bool) -> i32 {
+    let is = subgrid(e, id);
+    let g = &e.style(id).grid;
+    let (is, t) = if column {
+        (is.0, &g.columns)
+    } else {
+        (is.1, &g.rows)
+    };
+    let GridTemplate::Subgrid(names) = t else {
+        return 1;
+    };
+    let lines: usize = (names.iter())
+        .map(|t| match t {
+            Written::AutoRepeat { tracks, .. } => tracks.len(),
+            _ => 1,
+        })
+        .sum();
+    if is {
+        (lines as i32 - 1).clamp(1, MOST)
+    } else {
+        1
+    }
+}
+
+/// Where the tracks of a grid are, once it is known.
+#[derive(Clone, Copy)]
+struct Placed<'t> {
+    at: &'t [f32],
+    tracks: &'t [Track],
+}
+
+/// Margin, border and padding of a subgrid before and after its content, and how much wider than those outside its
+/// gaps are. `room` is what its area measures.
+fn around(
+    e: &Flow,
+    parent: &ComputedStyle,
+    i: &Item,
+    column: bool,
+    width: f32,
+    room: Option<f32>,
+    gap: f32,
+) -> (f32, f32, f32) {
+    let f = e.frame(i.id, width);
+    let inner = f.inner();
+    let side = |n: usize| f.margin[n] + inner[n];
+    let (a, b) = match (column, is_rtl(parent)) {
+        (true, false) => (side(LEFT), side(RIGHT)),
+        (true, true) => (side(RIGHT), side(LEFT)),
+        _ => (side(TOP), side(BOTTOM)),
+    };
+    let s = e.style(i.id);
+    let own = if column {
+        &s.flex.column_gap
+    } else {
+        &s.flex.row_gap
+    };
+    let own = own.as_ref().map_or(gap, |g| {
+        g.resolve(room.map_or(0.0, |r| (r - a - b).max(0.0)))
+            .max(0.0)
+    });
+    (a, b, own - gap)
+}
+
+/// What the grid with that plan lends to one of its items in one axis.
+fn lend(
+    e: &Flow,
+    parent: &ComputedStyle,
+    p: &Plan,
+    i: &Item,
+    column: bool,
+    width: f32,
+    gap: f32,
+    placed: Option<Placed>,
+) -> Axis {
+    let (x, from, n, before) = if column {
+        (&p.explicit_columns, i.col, i.cols, p.before.0)
+    } else {
+        (&p.explicit_rows, i.row, i.rows, p.before.1)
+    };
+    let turned = column && is_rtl(parent) != is_rtl(e.style(i.id));
+    let line = |v: i32| {
+        let v = v + before - from;
+        if turned { n - v } else { v }
+    };
+    let mut out = Axis {
+        count: n,
+        ..Axis::default()
+    };
+    for (name, at) in &x.written {
+        let mut at: Vec<i32> = at
+            .iter()
+            .map(|v| line(*v))
+            .filter(|v| (0..=n).contains(v))
+            .collect();
+        if !at.is_empty() {
+            at.sort_unstable();
+            out.written.insert(name.clone(), at);
+        }
+    }
+    for (name, a, b) in &x.areas {
+        let (a, b) = (line(*a), line(*b));
+        let (a, b) = (a.min(b).max(0), a.max(b).min(n));
+        if a < b {
+            out.areas.push((name.clone(), a, b));
+        }
+    }
+    let room = placed.map(|t| {
+        let last = (from + n - 1) as usize;
+        t.at[last] + t.tracks[last].base - t.at[from as usize]
+    });
+    let (start, end, more) = around(e, parent, i, column, width, room, gap);
+    out.gap = (gap + more).to_bits();
+    if let (Some(t), Some(room)) = (placed, room) {
+        let content = (room - start - end).max(0.0);
+        for k in 0..n {
+            let j = (from + k) as usize;
+            let a = t.at[j] - t.at[from as usize];
+            let b = a + t.tracks[j].base;
+            let a = if k == 0 { 0.0 } else { a - start + more / 2.0 };
+            let b = if k == n - 1 {
+                content
+            } else {
+                b - start - more / 2.0
+            };
+            let size = (b - a).max(0.0);
+            let a = if turned { content - a - size } else { a };
+            out.tracks.push((a.to_bits(), size.to_bits()));
+        }
+        if turned {
+            out.tracks.reverse();
+        }
+    }
+    out
+}
+
+/// What the items of a subgrid ask of the tracks of the grid outside.
+fn lift(
+    inner: Vec<Wish>,
+    from: i32,
+    n: i32,
+    (start, end, more): (f32, f32, f32),
+    turned: bool,
+    out: &mut Vec<Wish>,
+) {
+    let (from, n) = (from as usize, n as usize);
+    // Without anything at its edges, its own border still needs its place.
+    let edge = |at: usize, v: f32| Wish {
+        from: at,
+        to: at + 1,
+        least: v,
+        min: v,
+        max: v,
+    };
+    if n == 1 {
+        out.push(edge(from, start + end));
+    } else {
+        out.push(edge(from, start));
+        out.push(edge(from + n - 1, end));
+    }
+    for mut w in inner {
+        if turned {
+            (w.from, w.to) = (n - w.to, n - w.from);
+        }
+        let plus =
+            if w.from == 0 { start } else { more / 2.0 } + if w.to == n { end } else { more / 2.0 };
+        out.push(Wish {
+            from: w.from + from,
+            to: w.to + from,
+            least: w.least + plus,
+            min: w.min + plus,
+            max: w.max + plus,
+        });
+    }
 }
 
 fn explicit(
@@ -101,12 +345,49 @@ fn explicit(
     column: bool,
     room: Option<f32>,
     gap: f32,
+    lent: Option<&Axis>,
 ) -> Explicit {
     let mut out = Explicit {
         tracks: vec![],
-        names: HashMap::new(),
+        names: BTreeMap::new(),
+        written: BTreeMap::new(),
+        areas: vec![],
+        lent: lent.is_some(),
         fit: 0..0,
     };
+    if let (Some(l), GridTemplate::Subgrid(names)) = (lent, t) {
+        out.tracks = vec![TrackSize::Breadth(TrackBreadth::Auto); l.count as usize];
+        out.written = l.written.clone();
+        out.areas = l.areas.clone();
+        let fixed = names
+            .iter()
+            .filter(|t| matches!(t, Written::Names(_)))
+            .count();
+        let mut at = 0;
+        let mut name = |t: &Written| {
+            if let (Written::Names(n), true) = (t, at <= l.count) {
+                for n in n {
+                    out.written.entry(n.clone()).or_default().push(at);
+                }
+            }
+            at = at.saturating_add(1);
+        };
+        for t in names.iter() {
+            match t {
+                Written::AutoRepeat { tracks, .. } => {
+                    let left = (l.count as usize + 1).saturating_sub(fixed);
+                    for _ in 0..left / tracks.len().max(1) {
+                        tracks.iter().for_each(&mut name);
+                    }
+                }
+                t => name(t),
+            }
+        }
+        for v in out.written.values_mut() {
+            v.sort_unstable();
+            v.dedup();
+        }
+    }
     let list: &[Written] = match t {
         GridTemplate::Tracks(l) => l,
         _ => &[],
@@ -133,7 +414,7 @@ fn explicit(
         Written::Names(n) => {
             for n in n {
                 let at = out.tracks.len() as i32;
-                let v = out.names.entry(n.clone()).or_default();
+                let v = out.written.entry(n.clone()).or_default();
                 if v.last() != Some(&at) {
                     v.push(at);
                 }
@@ -179,18 +460,26 @@ fn explicit(
         };
         for a in &a.areas {
             let (s, e) = if column { a.columns } else { a.rows };
-            for (end, at) in [("start", s), ("end", e)] {
-                let v = out
-                    .names
-                    .entry(format!("{}-{end}", a.name).as_str().into())
-                    .or_default();
-                v.push(at as i32);
-                v.sort_unstable();
+            let end = if out.lent { out.end() } else { MOST };
+            if (s as i32) < end {
+                out.areas
+                    .push((a.name.clone(), s as i32, (e as i32).min(end)));
             }
         }
-        while out.tracks.len() < n {
+        while out.tracks.len() < n && !out.lent {
             // Those of the areas that have no size are implicit ones, but count from the start.
             out.tracks.push(TrackSize::Breadth(TrackBreadth::Auto));
+        }
+    }
+    out.names = out.written.clone();
+    for (name, a, b) in &out.areas {
+        for (end, at) in [("start", *a), ("end", *b)] {
+            let v = (out.names)
+                .entry(format!("{name}-{end}").as_str().into())
+                .or_default();
+            v.push(at);
+            v.sort_unstable();
+            v.dedup();
         }
     }
     out
@@ -262,7 +551,29 @@ impl Explicit {
         }
     }
 
-    fn place(&self, start: &GridLine, end: &GridLine) -> Place {
+    /// In a subgrid nothing goes out of its lines.
+    fn held(&self, p: Place) -> Place {
+        if !self.lent {
+            return p;
+        }
+        let n = self.end().max(1);
+        match p.at {
+            Some(at) => {
+                let from = at.clamp(0, n - 1);
+                Place {
+                    at: Some(from),
+                    span: at.saturating_add(p.span).clamp(from + 1, n) - from,
+                }
+            }
+            None => Place {
+                at: None,
+                span: p.span.min(n),
+            },
+        }
+    }
+
+    /// `usual`: how many it takes when nothing is said.
+    fn place(&self, start: &GridLine, end: &GridLine, usual: i32) -> Place {
         let of = |l: &GridLine, is_start: bool| match l {
             GridLine::Line(n, name) => Some(self.line(*n, name.as_ref())),
             GridLine::Name(n) => Some(self.named(n, is_start)),
@@ -303,16 +614,16 @@ impl Explicit {
             (Some(a), Some(b)) => (a.min(b), a.max(b)),
             (Some(a), None) => (
                 a,
-                towards(end, a, true).unwrap_or(a + span(end).unwrap_or(1)),
+                towards(end, a, true).unwrap_or(a + span(end).unwrap_or(usual)),
             ),
             (None, Some(b)) => (
-                towards(start, b, false).unwrap_or(b - span(start).unwrap_or(1)),
+                towards(start, b, false).unwrap_or(b - span(start).unwrap_or(usual)),
                 b,
             ),
             (None, None) => {
                 return Place {
                     at: None,
-                    span: span(start).or(span(end)).unwrap_or(1),
+                    span: span(start).or(span(end)).unwrap_or(usual),
                 };
             }
         };
@@ -370,12 +681,20 @@ fn plan(
     room: Option<f32>,
     room_height: Option<f32>,
     gaps: (f32, f32),
+    lent: &Lent,
 ) -> Plan {
     let s = e.style(id);
     let g = &s.grid;
     let areas = g.areas.as_deref();
-    let cols = explicit(&g.columns, areas, true, room, gaps.0);
-    let rows = explicit(&g.rows, areas, false, room_height, gaps.1);
+    let cols = explicit(&g.columns, areas, true, room, gaps.0, lent.columns.as_ref());
+    let rows = explicit(
+        &g.rows,
+        areas,
+        false,
+        room_height,
+        gaps.1,
+        lent.rows.as_ref(),
+    );
     let mut kids: Vec<BoxId> = e
         .get(id)
         .children
@@ -390,8 +709,8 @@ fn plan(
         .iter()
         .map(|k| {
             let i = &e.style(*k).grid;
-            let c = cols.place(&i.column_start, &i.column_end);
-            let r = rows.place(&i.row_start, &i.row_end);
+            let c = cols.held(cols.place(&i.column_start, &i.column_end, usual_span(e, *k, true)));
+            let r = rows.held(rows.place(&i.row_start, &i.row_end, usual_span(e, *k, false)));
             if flow.column { (*k, c, r) } else { (*k, r, c) }
         })
         .collect();
@@ -471,7 +790,7 @@ fn plan(
         .zip(&done)
         .map(|((id, r, c), at)| {
             let (row, col) = at.unwrap_or((0, 0));
-            let i = Item {
+            let mut i = Item {
                 id: *id,
                 col,
                 row,
@@ -479,16 +798,16 @@ fn plan(
                 rows: r.span,
             };
             if flow.column {
-                Item {
-                    col: i.row,
-                    row: i.col,
-                    cols: i.rows,
-                    rows: i.cols,
-                    ..i
-                }
-            } else {
-                i
+                (i.col, i.row, i.cols, i.rows) = (i.row, i.col, i.rows, i.cols);
             }
+            // Without more room in a subgrid, what is left goes on top of the last one.
+            if cols.lent {
+                i.col = i.col.min(cols.end() - i.cols).max(0);
+            }
+            if rows.lent {
+                i.row = i.row.min(rows.end() - i.rows).max(0);
+            }
+            i
         })
         .collect();
     let first = |f: &dyn Fn(&Item) -> i32| items.iter().map(f).min().unwrap_or(0).min(0);
@@ -860,9 +1179,38 @@ fn gap(g: &Option<Length>, base: f32) -> f32 {
     g.as_ref().map_or(0.0, |g| g.resolve(base)).max(0.0)
 }
 
-async fn column_wishes<'a>(e: &'a Flow<'a>, c: Calls<'a>, plan: Rc<Plan>) -> Vec<Wish> {
+async fn column_wishes<'a>(
+    e: &'a Flow<'a>,
+    c: Calls<'a>,
+    id: BoxId,
+    plan: Rc<Plan>,
+    gx: f32,
+) -> Vec<Wish> {
     let mut out = vec![];
+    let parent = e.style(id);
     for i in &plan.items {
+        let is = subgrid(e, i.id);
+        if is.0 {
+            let lent = Lent {
+                columns: Some(lend(e, parent, &plan, i, true, 0.0, gx, None)),
+                rows: is
+                    .1
+                    .then(|| lend(e, parent, &plan, i, false, 0.0, 0.0, None)),
+            };
+            let own = lent.columns.as_ref().map_or(0.0, Axis::gap);
+            let p = Rc::new(self::plan(e, i.id, None, None, (own, 0.0), &lent));
+            let all = c.call(column_wishes(e, c.clone(), i.id, p, own)).await;
+            let turned = is_rtl(parent) != is_rtl(e.style(i.id));
+            lift(
+                all,
+                i.col,
+                i.cols,
+                around(e, parent, i, true, 0.0, None, gx),
+                turned,
+                &mut out,
+            );
+            continue;
+        }
         let s = c
             .call(crate::sizes::outer(e, c.clone(), i.id, 0.0, None))
             .await;
@@ -908,8 +1256,8 @@ async fn column_wishes<'a>(e: &'a Flow<'a>, c: Calls<'a>, plan: Rc<Plan>) -> Vec
 
 pub async fn sizes<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId) -> MinMax {
     let g = gap(&e.style(id).flex.column_gap, 0.0);
-    let p = Rc::new(plan(e, id, None, None, (g, 0.0)));
-    let mut wishes = c.call(column_wishes(e, c.clone(), p.clone())).await;
+    let p = Rc::new(plan(e, id, None, None, (g, 0.0), &Lent::default()));
+    let mut wishes = c.call(column_wishes(e, c.clone(), id, p.clone(), g)).await;
     let mut one = |room: Room| {
         let mut t = p.columns.clone();
         size(&mut t, &mut wishes, room, g, false);
@@ -978,10 +1326,13 @@ fn in_area(e: &Flow, parent: &ComputedStyle, id: BoxId, width: f32, height: Opti
     let f = e.frame(id, width);
     let justify = align_of(s.flex.justify_self, parent.flex.justify_items);
     let align = align_of(s.flex.align_self, parent.flex.align_items);
-    let own = b.is_replaced() || e.ratio(id).is_some();
-    let stretches =
-        |a: Align| a == Align::Stretch || (matches!(a, Align::Normal | Align::Auto) && !own);
-    let mut sp = Space::new(width, height).shrink();
+    let ratio = e.ratio(id).is_some();
+    let own = b.is_replaced() || ratio;
+    let usual = |a: Align| matches!(a, Align::Normal | Align::Auto);
+    let stretches = |a: Align| a == Align::Stretch || (usual(a) && !own);
+    let mut sp = Space::new(width, height);
+    // With a proportion, as wide as a block would be.
+    sp.shrink = !(ratio && !b.is_replaced() && usual(justify.at));
     if l.width == style::Size::Auto
         && stretches(justify.at)
         && !l.margin.left.is_auto()
@@ -1000,11 +1351,19 @@ fn in_area(e: &Flow, parent: &ComputedStyle, id: BoxId, width: f32, height: Opti
         && stretches(align.at)
         && !l.margin.top.is_auto()
         && !l.margin.bottom.is_auto()
-        && !(e.ratio(id).is_some() && sp.width.is_none())
+        && !(ratio && sp.width.is_none() && usual(align.at))
     {
         let h = (h - down(&f.margin)).max(0.0);
         let limits = Space { height: None, ..sp };
         sp.height = Some(e.height(id, limits, f, Some(h)).unwrap_or(h));
+    }
+    // A subgrid is as large as its tracks, whatever it says.
+    let is = subgrid(e, id);
+    if is.0 {
+        sp.width = Some((width - across(&f.margin)).max(0.0));
+    }
+    if let (true, Some(h)) = (is.1, height) {
+        sp.height = Some((h - down(&f.margin)).max(0.0));
     }
     Laid {
         space: sp,
@@ -1013,55 +1372,120 @@ fn in_area(e: &Flow, parent: &ComputedStyle, id: BoxId, width: f32, height: Opti
     }
 }
 
-pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) -> Out {
-    let b = e.get(id);
-    let s = &*b.style;
-    let f = e.frame(id, space.base);
-    let i = f.inner();
-    let width = c.call(e.width(c.clone(), id, space, f)).await;
-    let inner = (width - across(&i)).max(0.0);
-    let mut known = e.height(id, space, f, None);
-    if known.is_none()
-        && let Some(r) = e.ratio(id)
-    {
-        known = e.height(id, space, f, Some(e.height_from(id, width, r, f)));
-    }
-    let known = known.map(|h| (h - down(&i)).max(0.0));
-    let (gx, mut gy) = (
-        gap(&s.flex.column_gap, inner),
-        gap(&s.flex.row_gap, known.unwrap_or(0.0)),
-    );
-    let rtl = is_rtl(s);
-    let p = Rc::new(plan(e, id, Some(inner), known, (gx, gy)));
-    let mut columns = p.columns.clone();
-    let mut wishes = c.call(column_wishes(e, c.clone(), p.clone())).await;
-    let stretch = is_stretch(s.flex.justify_content.at);
-    size(&mut columns, &mut wishes, Room::Is(inner), gx, stretch);
-    let xs = starts(&columns, s.flex.justify_content, inner, gx);
-    let area = |at: &[f32], t: &[Track], from: i32, n: i32| {
-        let last = (from + n - 1) as usize;
-        (
-            at[from as usize],
-            (at[last] + t[last].base - at[from as usize]).max(0.0),
-        )
-    };
+/// A grid with its columns in their place.
+struct Ready {
+    plan: Rc<Plan>,
+    columns: Vec<Track>,
+    xs: Vec<f32>,
+    gx: f32,
+    gy: f32,
+}
 
-    let mut rows = tracks(
-        &p.explicit_rows,
-        &s.grid.auto_rows,
-        p.before.1,
-        p.rows,
-        known,
-        &|t| p.items.iter().any(|i| i.row <= t && i.row + i.rows > t),
-    );
+impl Ready {
+    /// The start and the width of the area of an item, from the side where its text starts.
+    fn across(&self, i: &Item) -> (f32, f32) {
+        span_of(&self.xs, &self.columns, i.col, i.cols)
+    }
+}
+
+fn span_of(at: &[f32], t: &[Track], from: i32, n: i32) -> (f32, f32) {
+    let last = (from + n - 1) as usize;
+    let start = at[from as usize];
+    (start, (at[last] + t[last].base - start).max(0.0))
+}
+
+async fn ready<'a>(
+    e: &'a Flow<'a>,
+    c: Calls<'a>,
+    id: BoxId,
+    inner: f32,
+    known: Option<f32>,
+    lent: Rc<Lent>,
+) -> Rc<Ready> {
+    let s = e.style(id);
+    let of = |a: &Option<Axis>, g: &Option<Length>, base: f32| {
+        a.as_ref().map_or_else(|| gap(g, base), Axis::gap)
+    };
+    let gx = of(&lent.columns, &s.flex.column_gap, inner);
+    let gy = of(&lent.rows, &s.flex.row_gap, known.unwrap_or(0.0));
+    let p = Rc::new(plan(e, id, Some(inner), known, (gx, gy), &lent));
+    let mut columns = p.columns.clone();
+    let xs = match &lent.columns {
+        Some(l) => {
+            l.size(&mut columns);
+            l.starts()
+        }
+        None => {
+            let mut wishes = c.call(column_wishes(e, c.clone(), id, p.clone(), gx)).await;
+            let stretch = is_stretch(s.flex.justify_content.at);
+            size(&mut columns, &mut wishes, Room::Is(inner), gx, stretch);
+            starts(&columns, s.flex.justify_content, inner, gx)
+        }
+    };
+    Rc::new(Ready {
+        plan: p,
+        columns,
+        xs,
+        gx,
+        gy,
+    })
+}
+
+/// What the items ask of the rows, and the highest above the baseline of each row, for those that align with it.
+/// `deep`: also those of the subgrids.
+async fn row_wishes<'a>(
+    e: &'a Flow<'a>,
+    c: Calls<'a>,
+    id: BoxId,
+    g: Rc<Ready>,
+    rows: Rc<Vec<Track>>,
+    deep: bool,
+) -> (Vec<Wish>, HashMap<i32, f32>) {
+    let s = e.style(id);
+    let p = &g.plan;
     let mut asks = vec![];
-    // The highest above the baseline of each row, for those that align with it.
     let mut above: HashMap<i32, f32> = HashMap::new();
-    let mut natural: Vec<Out> = vec![];
+    let mut natural: Vec<Option<Out>> = vec![];
     for k in &p.items {
-        let w = area(&xs, &columns, k.col, k.cols).1;
-        // With fixed rows, its percentages are already known.
+        let w = g.across(k).1;
         let span = &rows[k.row as usize..(k.row + k.rows) as usize];
+        let is = subgrid(e, k.id);
+        let columns = is.0.then(|| {
+            let placed = Placed {
+                at: &g.xs,
+                tracks: &g.columns,
+            };
+            lend(e, s, p, k, true, w, g.gx, Some(placed))
+        });
+        if is.1 {
+            natural.push(None);
+            if !deep {
+                continue;
+            }
+            let f = e.frame(k.id, w);
+            let space = in_area(e, s, k.id, w, None).space;
+            let width = c.call(e.width(c.clone(), k.id, space, f)).await;
+            let inner = (width - across(&f.inner())).max(0.0);
+            let lent = Rc::new(Lent {
+                columns,
+                rows: Some(lend(e, s, p, k, false, w, g.gy, None)),
+            });
+            let inside = c.call(ready(e, c.clone(), k.id, inner, None, lent)).await;
+            let rows = Rc::new(span.to_vec());
+            let all = c
+                .call(row_wishes(e, c.clone(), k.id, inside, rows, true))
+                .await;
+            lift(
+                all.0,
+                k.row,
+                k.rows,
+                around(e, s, k, false, w, None, g.gy),
+                false,
+                &mut asks,
+            );
+            continue;
+        }
+        // With fixed rows, its percentages are already known.
         let fixed: Option<f32> = span
             .iter()
             .map(|t| match (t.min, t.max) {
@@ -1070,7 +1494,14 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
             })
             .sum();
         let mut l = in_area(e, s, k.id, w, None);
-        l.space.base_height = fixed.map(|h| h + gy * (k.rows - 1) as f32);
+        l.space.base_height = fixed.map(|h| h + g.gy * (k.rows - 1) as f32);
+        l.space.lent = e.lend(
+            k.id,
+            Lent {
+                columns,
+                rows: None,
+            },
+        );
         let o = c.call(e.layout(c.clone(), k.id, l.space)).await;
         if l.align.at == Align::Baseline {
             let m = e.frame(k.id, w).margin;
@@ -1078,10 +1509,11 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
             let v = above.entry(k.row).or_default();
             *v = v.max(up);
         }
-        natural.push(o);
+        natural.push(Some(o));
     }
     for (k, o) in p.items.iter().zip(&natural) {
-        let w = area(&xs, &columns, k.col, k.cols).1;
+        let Some(o) = o else { continue };
+        let w = g.across(k).1;
         let m = e.frame(k.id, w).margin;
         let mut h = o.size.height + down(&m);
         if in_area(e, s, k.id, w, None).align.at == Align::Baseline {
@@ -1102,15 +1534,69 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
             max: h,
         });
     }
+    (asks, above)
+}
+
+pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) -> Out {
+    let b = e.get(id);
+    let s = &*b.style;
+    let f = e.frame(id, space.base);
+    let i = f.inner();
+    let width = c.call(e.width(c.clone(), id, space, f)).await;
+    let inner = (width - across(&i)).max(0.0);
+    let mut known = e.height(id, space, f, None);
+    let mut grows = false;
+    if known.is_none()
+        && let Some(r) = e.ratio(id)
+    {
+        grows = s.layout.min_height == style::Size::Auto && !scrolls(b);
+        known = e.height(id, space, f, Some(e.height_from(id, width, r, f)));
+    }
+    let mut known = known.map(|h| (h - down(&i)).max(0.0));
+    let rtl = is_rtl(s);
+    let lent = e.lent_to(id, space.lent);
+    let g = c
+        .call(ready(e, c.clone(), id, inner, known, lent.clone()))
+        .await;
+    let mut gy = g.gy;
+    let (p, columns, xs) = (&g.plan, &g.columns, &g.xs);
+    let mut rows = tracks(
+        &p.explicit_rows,
+        &s.grid.auto_rows,
+        p.before.1,
+        p.rows,
+        known,
+        &|t| p.items.iter().any(|i| i.row <= t && i.row + i.rows > t),
+    );
+    let (mut asks, above) = c
+        .call(row_wishes(
+            e,
+            c.clone(),
+            id,
+            g.clone(),
+            Rc::new(rows.clone()),
+            lent.rows.is_none(),
+        ))
+        .await;
     let stretch = is_stretch(s.flex.align_content.at);
     let mut again = asks.clone();
+    let whole = |t: &[Track], gy: f32| {
+        let h = t.iter().map(|t| t.base).sum::<f32>() + gaps_in(t, 0, t.len(), gy);
+        let held = e.height(id, space, f, Some(h + down(&i)));
+        (h, held.map_or(h, |v| v - down(&i)))
+    };
+    if grows {
+        // The proportion does not leave the content outside.
+        let mut t = rows.clone();
+        size(&mut t, &mut asks.clone(), Room::Most, gy, false);
+        known = known.map(|k| k.max(whole(&t, gy).1));
+    }
     let mut inner_h = known;
-    if inner_h.is_none() {
+    if let Some(l) = &lent.rows {
+        l.size(&mut rows);
+    } else if inner_h.is_none() {
         size(&mut rows, &mut asks, Room::Most, gy, false);
-        let h = rows.iter().map(|t| t.base).sum::<f32>() + gaps_in(&rows, 0, rows.len(), gy);
-        let held = e
-            .height(id, space, f, Some(h + down(&i)))
-            .map_or(h, |v| v - down(&i));
+        let (h, held) = whole(&rows, gy);
         if held > h + 0.01 {
             // A minimum height gives room to share out.
             inner_h = Some(held);
@@ -1134,7 +1620,10 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
             TrackSize::MinMax(a, b) => percent(a) || percent(b),
             TrackSize::FitContent(l) => l.has_percent(),
         });
-    if known.is_none() && (in_rows || s.flex.row_gap.as_ref().is_some_and(Length::has_percent)) {
+    if known.is_none()
+        && lent.rows.is_none()
+        && (in_rows || s.flex.row_gap.as_ref().is_some_and(Length::has_percent))
+    {
         gy = gap(&s.flex.row_gap, inner_h);
         rows = tracks(
             &p.explicit_rows,
@@ -1146,16 +1635,30 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
         );
         size(&mut rows, &mut again, Room::Is(inner_h), gy, stretch);
     }
-    let ys = starts(&rows, s.flex.align_content, inner_h, gy);
+    let ys = match &lent.rows {
+        Some(l) => l.starts(),
+        None => starts(&rows, s.flex.align_content, inner_h, gy),
+    };
 
     let mut children: Vec<(FragId, Point)> = vec![];
     let mut pending: Vec<Pending> = vec![];
     let mut baseline: Option<(i32, i32, f32)> = None;
     for k in &p.items {
-        let (ax, w) = area(&xs, &columns, k.col, k.cols);
-        let (ay, h) = area(&ys, &rows, k.row, k.rows);
+        let (ax, w) = g.across(k);
+        let (ay, h) = span_of(&ys, &rows, k.row, k.rows);
         let ax = if rtl { inner - ax - w } else { ax };
-        let l = in_area(e, s, k.id, w, Some(h));
+        let mut l = in_area(e, s, k.id, w, Some(h));
+        let is = subgrid(e, k.id);
+        let lend = |column: bool, gap: f32, at: &[f32], tracks: &[Track]| {
+            lend(e, s, p, k, column, w, gap, Some(Placed { at, tracks }))
+        };
+        l.space.lent = e.lend(
+            k.id,
+            Lent {
+                columns: is.0.then(|| lend(true, g.gx, xs, columns)),
+                rows: is.1.then(|| lend(false, gy, &ys, &rows)),
+            },
+        );
         let o = c.call(e.layout(c.clone(), k.id, l.space)).await;
         let m = e.frame(k.id, w).margin;
         let ks = &e.style(k.id).layout;
@@ -1224,7 +1727,7 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
         let jy = side(align_of(ks.flex.align_self, s.flex.align_items).at, false);
         let mut from = Rect::new(i[LEFT], i[TOP], inner, inner_h);
         if e.get(*k).absolute_in == id {
-            let g = &ks.grid;
+            let kg = &ks.grid;
             let edges = |x: &Explicit, a, b, before: i32, count: usize| {
                 let (a, b) = x.edges(a, b);
                 let there = |v: Option<i32>| {
@@ -1236,15 +1739,15 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
             };
             let cs = edges(
                 &p.explicit_columns,
-                &g.column_start,
-                &g.column_end,
+                &kg.column_start,
+                &kg.column_end,
                 p.before.0,
                 columns.len(),
             );
             let rs = edges(
                 &p.explicit_rows,
-                &g.row_start,
-                &g.row_end,
+                &kg.row_start,
+                &kg.row_end,
                 p.before.1,
                 rows.len(),
             );
@@ -1265,8 +1768,8 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
             };
             let (pl, pr) = (f.padding[LEFT], f.padding[RIGHT]);
             let (before, after) = if rtl { (pr, pl) } else { (pl, pr) };
-            let x0 = cs.0.map_or(-before, |n| start(&xs, &columns, n));
-            let x1 = cs.1.map_or(inner + after, |n| end(&xs, &columns, n));
+            let x0 = cs.0.map_or(-before, |n| start(xs, columns, n));
+            let x1 = cs.1.map_or(inner + after, |n| end(xs, columns, n));
             let y0 = rs.0.map_or(-f.padding[TOP], |n| start(&ys, &rows, n));
             let y1 =
                 rs.1.map_or(inner_h + f.padding[BOTTOM], |n| end(&ys, &rows, n));
@@ -1315,5 +1818,20 @@ pub async fn layout<'a>(e: &'a Flow<'a>, c: Calls<'a>, id: BoxId, space: Space) 
         last_baseline: baseline,
         end: Strut::default(),
         pending,
+    }
+}
+
+impl Flow<'_> {
+    /// Leaves there what a subgrid will take, and gives what tells it apart from any other.
+    fn lend(&self, id: BoxId, lent: Lent) -> u64 {
+        let key = lent.key();
+        if key != 0 {
+            self.lent.borrow_mut().insert(id, Rc::new(lent));
+        }
+        key
+    }
+    fn lent_to(&self, id: BoxId, key: u64) -> Rc<Lent> {
+        let found = (key != 0).then(|| self.lent.borrow().get(&id).cloned());
+        found.flatten().unwrap_or_default()
     }
 }

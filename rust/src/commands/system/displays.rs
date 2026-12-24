@@ -33,6 +33,12 @@ pub const COMMANDS: &[Command] = &[
         ..Command::BASE
     },
     Command {
+        name: "system displays follow",
+        about: "Gira la pantalla del equipo según cómo se sujeta, mientras siga en marcha",
+        run: |_| rotation::follow(),
+        ..Command::BASE
+    },
+    Command {
         name: "system displays keep",
         about: "Conserva la disposición que se está probando, también al reiniciar",
         run: |_| {
@@ -67,6 +73,9 @@ pub const COMMANDS: &[Command] = &[
     },
 ];
 
+#[path = "rotation.rs"]
+mod rotation;
+
 const PATIENCE: Duration = Duration::from_secs(15);
 
 fn file() -> PathBuf {
@@ -84,6 +93,7 @@ fn current() -> Value {
         json!({
             "name": m["name"], "on": m["disabled"] != true, "mode": mode, "x": m["x"], "y": m["y"],
             "scale": m["scale"], "transform": m["transform"], "vrr": m["vrr"] == true,
+            "hdr": m["colorManagementPreset"].as_str().is_some_and(|p| p.starts_with("hdr")),
         })
     };
     Value::Array(all().iter().map(one).collect())
@@ -137,12 +147,15 @@ fn status() -> Res<i32> {
             c["height"] = m["height"].clone();
             c["rate"] = m["refreshRate"].clone();
             c["sizes"] = json!(sizes);
+            // Without its wide range of colors, what the screen calls HDR only looks washed out.
+            c["hdrCapable"] = json!(m["hardwareDetails"]["hdr"] == true && m["hardwareDetails"]["bt2020"] == true);
+            c["builtin"] = json!(built_in(m["name"].as_str().unwrap_or_default()));
             c["vrrCapable"] = json!(m["hardwareDetails"]["vrrCapable"] == true);
             c
         })
         .collect();
     let trial = runtime_file("displays.json").exists();
-    answer(&json!({"displays": now, "trying": trial}))
+    answer(&json!({"displays": now, "trying": trial, "sensor": rotation::sensor(), "follower": rotation::installed()}))
 }
 
 /// The name that is written on it, or its connector.
@@ -169,11 +182,15 @@ fn brand(make: &str) -> &str {
     end.and_then(|w| make.split_once(&format!(" {w}"))).map_or(make, |(name, _)| name)
 }
 
+fn built_in(name: &str) -> bool {
+    ["eDP", "LVDS", "DSI"].iter().any(|p| name.starts_with(p))
+}
+
 fn title(m: &Value) -> String {
     let text = |k: &str| m[k].as_str().unwrap_or_default().trim().to_owned();
     let (name, make, model) = (text("name"), text("make"), text("model"));
     match () {
-        () if name.starts_with("eDP") || name.starts_with("LVDS") || name.starts_with("DSI") => tr("Built-in screen"),
+        () if built_in(&name) => tr("Built-in screen"),
         () if model.is_empty() || model.starts_with("0x") => name,
         () if make.is_empty() || model.starts_with(&make) => model,
         () => format!("{} {model}", brand(&make)),
@@ -195,6 +212,7 @@ struct Screen {
     scale: f64,
     transform: i64,
     vrr: bool,
+    hdr: bool,
 }
 
 /// Reads and checks a whole arrangement: nothing is applied if a part is wrong.
@@ -220,6 +238,7 @@ fn read_all(v: &Value) -> Res<Vec<Screen>> {
             scale,
             transform: (number("transform")? as i64).rem_euclid(8),
             vrr: d["vrr"] == true,
+            hdr: d["hdr"] == true,
             name,
         });
     }
@@ -247,12 +266,14 @@ impl Screen {
         }
         let (w, h, rate) = self.mode;
         format!(
-            "hl.monitor({{ output = {name}, mode = \"{w}x{h}@{rate:.2}\", position = \"{}x{}\", scale = {:.6}, transform = {}, vrr = {} }})",
+            "hl.monitor({{ output = {name}, mode = \"{w}x{h}@{rate:.2}\", position = \"{}x{}\", scale = {:.6}, transform = {}, vrr = {}{} }})",
             self.x,
             self.y,
             self.scale,
             self.transform,
-            u8::from(self.vrr)
+            u8::from(self.vrr),
+            // What is not HDR would look too dark with the 80 nits of the standard.
+            if self.hdr { ", bitdepth = 10, cm = \"hdr\", sdr_max_luminance = 200" } else { "" }
         )
     }
 }
@@ -348,8 +369,11 @@ mod tests {
             scale: 1.25,
             transform: 1,
             vrr: false,
+            hdr: false,
         };
         let line = "hl.monitor({ output = \"A\\\"b\", mode = \"1920x1080@60.00\", position = \"10x0\", scale = 1.250000, transform = 1, vrr = 0 })";
         assert_eq!(s.lua(), line);
+        let hdr = Screen { hdr: true, ..s }.lua();
+        assert!(hdr.ends_with("vrr = 0, bitdepth = 10, cm = \"hdr\", sdr_max_luminance = 200 })"), "{hdr}");
     }
 }

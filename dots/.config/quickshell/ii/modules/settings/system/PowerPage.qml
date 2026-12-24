@@ -43,6 +43,7 @@ SettingPage {
         case "filesystem": return Translation.tr("The disk of the system uses a format in which the memory can't be saved");
         case "copy": return Translation.tr("You have gone back to a copy of the system: restart first");
         case "restart": return Translation.tr("The system has been updated: restart before hibernating");
+        case "other": return Translation.tr("You have started with another kernel. To hibernate, restart with the usual one.");
         case "pending": return Translation.tr("Restart the computer to finish turning it on");
         case "space": return Translation.tr("It needs %1 of the disk, with some space to spare, and there is %2 free").arg(root.size(h.size)).arg(root.size(h.free));
         case "memory": return Translation.tr("There is too much open for now. Close some program to hibernate.");
@@ -94,6 +95,21 @@ SettingPage {
             icon: "ecg_heart"
             title: Translation.tr("Health")
             subtitle: Translation.tr("It keeps %1 % of its original capacity").arg(Math.round(root.battery.healthPercentage))
+        }
+    }
+
+    SettingGroup {
+        section: "limit"
+        visible: !!root.info.limit
+        title: Translation.tr("Care of the battery")
+        SettingSwitch {
+            icon: "battery_profile"
+            title: Translation.tr("Limit the charge")
+            subtitle: root.info.limit?.end ? Translation.tr("It stops charging at %1 %, so that the battery lasts more years. Best if it is almost always plugged in.").arg(root.info.limit.end)
+                : Translation.tr("It stops charging before it is full, so that the battery lasts more years. Best if it is almost always plugged in.")
+            checked: root.info.limit?.on ?? false
+            busy: change.busy
+            onChanged: on => change.ask(["liminal", "system", "power", "limit", on ? "on" : "off"])
         }
     }
 

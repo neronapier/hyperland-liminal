@@ -107,8 +107,17 @@ RippleButton {
         GlobalStates.overviewOpen = false
         root.itemExecute()
     }
+    /** Opens the folder where the file is. */
+    function showInFolder() {
+        const action = root.entry.actions?.find(a => a.name === Translation.tr("Show in folder"));
+        action?.execute();
+        return action !== undefined;
+    }
+
     Keys.onPressed: (event) => {
-        if (event.key === Qt.Key_Delete && event.modifiers === Qt.ShiftModifier) {
+        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && event.modifiers & Qt.ControlModifier && root.showInFolder()) {
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Delete && event.modifiers === Qt.ShiftModifier) {
             const deleteAction = root.entry.actions.find(action => action.name == Translation.tr("Delete"));
 
             if (deleteAction) {
@@ -283,7 +292,7 @@ RippleButton {
                     onClicked: modelData.execute()
 
                     StyledToolTip {
-                        text: modelData.name
+                        text: modelData.name + (modelData.name === Translation.tr("Show in folder") ? "  Ctrl+" + Translation.tr("Enter") : "")
                     }
                 }
             }
