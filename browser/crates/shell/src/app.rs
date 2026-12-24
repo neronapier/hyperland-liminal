@@ -5,7 +5,7 @@ use crate::{
     downloads::{self, Download, Progress, Status},
     line::Line,
     pages,
-    process::{FromPage, Process},
+    process::{FromPage, Process, zones},
     profile::Profile,
     service::{Service, own_page},
     texts::{T, t, with},
@@ -29,6 +29,8 @@ const ZOOMS: [f32; 15] = [
     0.3, 0.5, 0.67, 0.8, 0.9, 1.0, 1.1, 1.2, 1.33, 1.5, 1.7, 2.0, 2.4, 3.0, 5.0,
 ];
 const MAX_ENTRIES: usize = 100;
+/// Bytes of what a page keeps in one of them.
+const MAX_STATE: usize = 2 << 20;
 /// Changes are written to the disk after this long without more.
 const SAVE: Duration = Duration::from_secs(3);
 
@@ -891,6 +893,9 @@ impl App {
                 // A page can only change its address inside its own origin.
                 let Some(now) = tab.url() else { return };
                 let same = url.origin() == now.origin() || url.equals_without_fragment(now);
+                if state.as_ref().is_some_and(|s| s.len() > MAX_STATE) {
+                    return;
+                }
                 if !same || tab.load.is_some() && tab.entries.is_empty() {
                     return;
                 }
@@ -996,6 +1001,7 @@ impl App {
             // What it says of its own memory is not true.
             self.gone(i);
             return;
+        let damage = &*zones(size, damage);
         }
         let first = !std::mem::replace(&mut tab.drawn, true);
         tab.waiting_shown = true;
@@ -1016,6 +1022,9 @@ impl App {
     }
 
     /// What was drawn is on the screen: the page can make another frame.
+            if self.page_damage.len() > 4096 {
+                self.damage_page();
+            }
     pub fn shown(&mut self) {
         if let Some(t) = self.tabs.get_mut(self.active)
             && std::mem::take(&mut t.waiting_shown)
@@ -1143,7 +1152,7 @@ impl App {
             Question::Alert { text } => (text, None, DialogFor::Alert),
             Question::Confirm { text } => (text, None, DialogFor::Confirm),
             Question::Prompt { text, value } => {
-                let mut l = Line::new(&value);
+                let mut l = Line::new(&cut(value));
                 l.select_all();
                 (text, Some(l), DialogFor::Prompt)
             }
