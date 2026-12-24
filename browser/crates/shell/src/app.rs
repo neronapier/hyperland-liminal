@@ -916,6 +916,7 @@ impl App {
                 self.address_changed();
             }
             ToShell::Navigate {
+                document,
                 url,
                 method,
                 body,
@@ -924,7 +925,7 @@ impl App {
                 new_tab,
                 ..
             } => {
-                self.page_navigates(i, url, (method, body.0, kind), replace, new_tab);
+                self.page_navigates(i, document, url, (method, body.0, kind), replace, new_tab);
             }
             ToShell::Reload => {
                 let at = tab.at;
@@ -1035,6 +1036,7 @@ impl App {
     fn page_navigates(
         &mut self,
         i: usize,
+        document: u64,
         url: Url,
         (method, body, kind): (String, Arc<Vec<u8>>, String),
         replace: bool,
@@ -1043,7 +1045,10 @@ impl App {
         let tab = &self.tabs[i];
         let Some(p) = &tab.process else { return };
         let (own, active) = (tab.site == "liminal:", p.is_active());
-        let client = p.desk.client().cloned();
+        // A frame does not speak for the page it is in.
+        let Some(client) = p.desk.client_of(document) else {
+            return;
+        };
         let from_file = tab.site.starts_with("file:");
         match url.scheme() {
             "http" | "https" => {}
@@ -1062,7 +1067,7 @@ impl App {
             r.headers.set("content-type", kind);
         }
         // From one of ours it is as if the person had written it.
-        r.client = client.filter(|_| !own).map(Arc::new);
+        r.client = (!own).then(|| Arc::new(client));
         if new_tab {
             // Without having touched the page, it is an advertisement.
             if active {

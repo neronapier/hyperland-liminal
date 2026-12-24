@@ -198,6 +198,10 @@ impl Desk {
         }
     }
 
+    pub fn service(&self) -> &Arc<Service> {
+        &self.service
+    }
+
     pub fn origin(&self) -> Option<&Origin> {
         self.document.as_ref().map(|d| &d.1.origin)
     }
@@ -249,7 +253,7 @@ impl Desk {
                 let answer = move |result| reply(ToPage::Reply { id, result });
                 match self.who(document) {
                     Some(d) if fetch.destination == Destination::Frame => {
-                        self.fetch_frame(id, fetch, d, answer)
+                        self.fetch_frame(id, document, fetch, d, answer)
                     }
                     Some(d) => self.fetch(Some(id), request(fetch, &d), answer),
                     None => answer(Err(Error::Cancelled)),
@@ -337,6 +341,11 @@ impl Desk {
     }
 
     /// The document that says it is `id`, if this process has it.
+    /// Who a document of this process is, also if it is that of a frame.
+    pub fn client_of(&self, document: u64) -> Option<Client> {
+        self.who(document).map(|d| d.client)
+    }
+
     fn who(&self, id: u64) -> Option<Inner> {
         match &self.document {
             Some((n, c)) if *n == id => Some(Inner {
@@ -364,14 +373,37 @@ impl Desk {
         &self,
         id: u64,
         f: Fetch,
+        document: u64,
         of: Inner,
         answer: impl FnOnce(Result<(Head, Blob), Error>) + Send + 'static,
     ) {
         let parent = of.client.clone();
         let apart = of.stranger;
-        let mut r = request(f, &of);
+        let credentials = f.credentials;
+        let by = match f.by.filter(|n| *n != document).map(|n| self.who(n)) {
+            Some(None) => return answer(Err(Error::Cancelled)),
+            Some(Some(by)) => Some(by),
+            None => None,
+        };
+        let mut r = request(f, by.as_ref().unwrap_or(&of));
         r.mode = Mode::Navigate;
         let foreign = move |u: &Url| apart || !lb_net::site::is_same_site(u, &parent.top);
+        if let Some(c) = by.map(|b| b.client) {
+            // Whoever sends it is who asks, with the cookies that go from one site to another; but the rules about what
+            // can be inside are those of the page around.
+            if !allowed(&of.client, &r.url, false) {
+                return answer(Err(Error::Blocked(Blocked::Csp)));
+            }
+            r.client = Some(Arc::new(Client {
+                policies: Arc::default(),
+                ..c
+            }));
+            r.credentials = if apart {
+                Credentials::Omit
+            } else {
+                credentials
+            };
+        }
         if foreign(&r.url) {
             r.credentials = Credentials::Omit;
         }
@@ -406,6 +438,9 @@ impl Desk {
                 }
                 let stranger = foreign(&out.head.url) || out.head.url.origin().is_opaque();
                 let client = fetcher.client_of(&out.head, Some(&parent));
+                if !allowed(&parent, &out.head.url, true) {
+                    return Err(Error::Blocked(Blocked::Csp));
+                }
                 if !allows_framing(&out.head, &client, &parents) {
                     return Err(Error::Blocked(Blocked::Framing));
                 }
@@ -515,6 +550,12 @@ impl Drop for Desk {
 }
 
 fn request(f: Fetch, who: &Inner) -> Request {
+/// Whether the page `of` lets something of `url` be inside of it.
+fn allowed(of: &Client, url: &Url, redirected: bool) -> bool {
+    of.policies
+        .allows_request(Destination::Frame, url, &of.url, "", redirected)
+}
+
     // Only the window navigates: this would bring back what a page may not read.
     let mode = if f.mode == Mode::Navigate {
         Mode::NoCors

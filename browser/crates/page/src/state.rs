@@ -455,6 +455,7 @@ impl State {
             cache: CacheMode::Default,
             referrer: get("referrerpolicy").and_then(lb_net::ReferrerPolicy::parse),
             nonce: get("nonce").unwrap_or_default().into(),
+            by: None,
         }
     }
 

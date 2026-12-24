@@ -79,6 +79,7 @@ impl Host for Inside {
                 ..
             } => self.up.send(message),
             ToShell::Navigate {
+                document,
                 url,
                 method,
                 body,
@@ -97,6 +98,7 @@ impl Host for Inside {
                     method,
                     body,
                     headers,
+                    by: Some(document),
                     ..p.state.borrow().request(url, Destination::Frame, None)
                 };
                 p.frames.wanted.borrow_mut().push((self.node, f));
@@ -175,6 +177,7 @@ impl World {
         }
         let go = |w: &World| {
             w.state.borrow().host.send(ToShell::Navigate {
+                document: self.state.borrow().id,
                 url: url.clone(),
                 method: method.into(),
                 body: body.clone(),

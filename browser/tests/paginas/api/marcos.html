@@ -40,4 +40,11 @@ prueba('cambia de sitio y de tamaño', async () => {
   igual((await responde(m, 1)).eco, 1); const ancho = new Promise(r => addEventListener('message', e => e.data.ancho && r(e.data.ancho))); m.style.width = '123px'; igual(await ancho, 123);
 });
 prueba('dentro de sí misma', async () => { const m = document.createElement('iframe'); m.src = location.href; document.body.append(m); await espera(80); igual(m.contentWindow, null); m.remove(); });
+prueba('un marco que se va lo hace en su nombre', async () => {
+  const va = (url, datos) => new Promise(r => {
+    const m = document.createElement('iframe'); m.src = alli + 'salta.html?' + encodeURIComponent(JSON.stringify({url, datos}));
+    addEventListener('message', function f(e) { if (e.source === m.contentWindow) { removeEventListener('message', f); m.remove(); r(e.data); } }); document.body.append(m);
+  });
+  igual(await va(aqui + 'eco.html'), 'eco ', 'dirección'); igual(await va(aqui + 'eco.html', true), 'eco ', 'formulario');
+});
 </script></html>
