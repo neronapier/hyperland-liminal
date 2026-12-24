@@ -212,7 +212,10 @@ mod tests {
         let page = crate::parse(meta, None, &crate::Options::default());
         assert_eq!(page.encoding, "ISO-8859-2");
         assert_eq!(found(b"<p a=<meta charset=big5>"), "");
-        assert_eq!(found(b"<!-- <meta charset=big5> --><meta charset=utf-16>"), "UTF-8");
+        assert_eq!(
+            found(b"<!-- <meta charset=big5> --><meta charset=utf-16>"),
+            "UTF-8"
+        );
         assert_eq!(found(b"<meta charset=big5"), "");
         assert_eq!(found(b"<meta content='a;charset = \"big5\"'>"), "");
         assert_eq!(

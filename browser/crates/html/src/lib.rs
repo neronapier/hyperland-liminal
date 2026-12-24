@@ -68,7 +68,7 @@ impl Default for Options {
 pub struct ParseError {
     /// As the standard calls it: `unexpected-null-character`.
     pub code: &'static str,
-    /// In characters from the start of the text, with every line break counted as one.
+    /// In UTF-16 units from the start of the text, with every line break counted as one.
     pub offset: usize,
 }
 
