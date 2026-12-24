@@ -136,7 +136,8 @@ Item {
             Layout.fillWidth: true
             Layout.leftMargin: 16
             Layout.rightMargin: 16
-            Layout.bottomMargin: children.length > 0 ? 14 : 0
+            // What it has may be hidden
+            Layout.bottomMargin: implicitHeight > 0 ? 14 : 0
             spacing: 8
         }
     }

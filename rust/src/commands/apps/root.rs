@@ -50,7 +50,7 @@ const VITAL: [&str; 17] = [
 const SPARE: u64 = 512 << 20;
 
 pub fn vital(name: &str) -> bool {
-    VITAL.contains(&name)
+    VITAL.contains(&name) || kernel::running().is_some_and(|k| k == name)
 }
 
 pub fn events_file() -> PathBuf {
@@ -718,7 +718,7 @@ impl Work {
                     let _ = Disk::open().and_then(|d| d.remove(&copy));
                 }
                 // Our hook is the one that has stopped it: something else than the kernel makes its image again.
-                if let Some(more) = kernel::lacking().filter(|_| ran.errors.contains("hook")) {
+                if let Some(more) = kernel::lacking(0).filter(|_| ran.errors.contains("hook")) {
                     return failure("boot-space", format!("/boot: {more}"));
                 }
                 return Err(ran.failure());
@@ -791,8 +791,14 @@ impl Work {
             return failure("space", format!("{need} {free}"));
         }
         // The one of the kernel, that nobody else checks.
-        if names.iter().any(|n| ["linux", "mkinitcpio", "systemd"].contains(&n.as_str()))
-            && let Some(more) = kernel::lacking()
+        let known: Vec<String> = kernel::extras(Path::new("/")).into_iter().map(|e| e.package).collect();
+        let other = |n: &&String| {
+            let kinds = ["linux-lts", "linux-zen", "linux-hardened", "linux-rt", "linux-rt-lts"];
+            kinds.contains(&n.as_str()) && !known.contains(n)
+        };
+        let added = names.iter().filter(other).count() as u64;
+        if (added > 0 || names.iter().any(|n| ["linux", "mkinitcpio", "systemd"].contains(&n.as_str())))
+            && let Some(more) = kernel::lacking(added)
         {
             return failure("boot-space", format!("/boot: {more}"));
         }
@@ -998,7 +1004,9 @@ pub fn removal(packages: &[String]) -> Res<Vec<String>> {
 pub fn reboot(packages: &[String]) -> Vec<&'static str> {
     let any = |f: &dyn Fn(&str) -> bool| packages.iter().any(|p| f(p));
     let mut v = vec![];
-    if any(&|p| ["linux", "linux-lts", "linux-zen", "linux-hardened"].contains(&p)) {
+    // Another one that has just been added is not in use.
+    let running = kernel::running();
+    if any(&|p| p == "linux" || running.as_deref() == Some(p)) {
         v.push("kernel");
     }
     if any(&|p| (p.starts_with("nvidia") && !p.contains("settings")) || p == "mesa") {

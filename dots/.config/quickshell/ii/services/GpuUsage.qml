@@ -10,11 +10,20 @@ import Quickshell.Io
 /**
  * NVIDIA GPU usage via a single long-running process (one line of CSV per reading, or `asleep`).
  * A card that sleeps is not woken up to be shown: meanwhile it is as if there were none.
+ * It only runs while a meter is in view (see `GpuReading`), and once at the start to know whether there is a card.
  */
 Singleton {
     id: root
 
     property bool available: false
+    property int readers: 0
+    property bool known: false
+    property bool absent: false
+    readonly property bool wanted: !root.absent && (root.readers > 0 || !root.known)
+    onWantedChanged: {
+        restartTimer.stop();
+        smiProc.running = root.wanted;
+    }
     property string name: "GPU"
     property real utilization: 0      // 0..1
     property real memoryUsed: 0       // MiB
@@ -46,7 +55,10 @@ Singleton {
         command: ["liminal", "gpu", "usage", String(root.updateInterval)]
         stdout: SplitParser {
             onRead: line => {
-                if (line === "asleep") root.available = false;
+                if (line === "asleep") {
+                    root.available = false;
+                    root.known = true;
+                }
                 const f = line.split(",").map(s => s.trim());
                 if (f.length < 10) return;
                 root.name = f[0].replace(/^NVIDIA\s+/, "");
@@ -60,12 +72,15 @@ Singleton {
                 root.clockMemory = root.num(f[8]);
                 root.fanSpeed = root.num(f[9]);
                 root.available = true;
+                root.known = true;
             }
         }
         onExited: (code, status) => {
+            // Stopped because nobody looks: the last figures stay for when someone does.
+            if (!root.wanted) return;
             root.available = false;
-            if (code !== 0) // 0: this computer has none
-                restartTimer.start();
+            if (status === 0 && code === 0) root.absent = true;
+            else restartTimer.start();
         }
     }
 
@@ -73,6 +88,6 @@ Singleton {
     Timer {
         id: restartTimer
         interval: 10000
-        onTriggered: smiProc.running = true
+        onTriggered: smiProc.running = root.wanted
     }
 }

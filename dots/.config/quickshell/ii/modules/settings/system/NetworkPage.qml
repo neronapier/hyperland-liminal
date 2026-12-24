@@ -145,7 +145,7 @@ SettingPage {
             visible: (root.info.wifi.on && root.info.wifi.present && root.networks.length === 0) ?? false
             Layout.fillWidth: true
             Layout.margins: 16
-            text: root.scanned && !wifi.busy ? Translation.tr("No networks nearby. Move closer to the router and search again.") : Translation.tr("Searching for networks…")
+            text: root.info.hotspot?.on ? Translation.tr("While the internet is shared, the Wi-Fi card does not look for other networks") : root.scanned && !wifi.busy ? Translation.tr("No networks nearby. Move closer to the router and search again.") : Translation.tr("Searching for networks…")
             wrapMode: Text.Wrap
             color: Appearance.colors.colOnSurfaceVariant
         }
@@ -207,6 +207,12 @@ SettingPage {
                 }
             }
         }
+    }
+
+    HotspotGroup {
+        info: root.info.hotspot ?? null
+        online: root.info.online !== "no"
+        onChanged: root.refresh()
     }
 
     SettingGroup {

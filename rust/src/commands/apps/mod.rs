@@ -569,6 +569,16 @@ fn change(command: &'static str, a: &crate::cli::Args) -> Res<i32> {
     }
 }
 
+/// Whether the kernel that is running is one that the user has added, such as the one with long support.
+pub fn other_kernel() -> bool {
+    kernel::running().is_some_and(|k| k != "linux")
+}
+
+/// Those that the user has added, with their version.
+pub fn other_kernels() -> Vec<(String, String)> {
+    kernel::extras(Path::new("/")).into_iter().map(|e| (e.package, e.version)).collect()
+}
+
 /// `system`: how the update of the system ended, if it has gone before. It is told together with this.
 fn flathub(kind: &str, ids: &[String], system: Option<Value>) -> Res<i32> {
     if !flatpak::there() {

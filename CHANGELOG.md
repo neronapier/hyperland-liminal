@@ -163,6 +163,23 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - Almacenamiento cuenta los programas de Flathub como aplicaciones y no como archivos tuyos. Las copias de seguridad los dejan fuera, pero guardan sus datos.
 - Las NVIDIA GTX 750, 900 y 1000 podrán usar la serie 580 del controlador cuando se publique el repositorio de Liminal OS. Si su módulo no se puede preparar para el núcleo, el equipo arranca con el controlador libre.
 
+#### Equipo
+- Almacenamiento enseña la salud de cada disco, su temperatura, sus horas y su desgaste, y el sistema avisa una vez si alguno empieza a fallar.
+- «Informe de errores», en Acerca de este equipo: reúne lo necesario para pedir ayuda, sin nombres, redes, direcciones, números de serie ni contraseñas. Se lee antes de guardarlo y no se envía a ninguna parte.
+- El núcleo LTS se instala y se quita desde Configuración, y aparece en el menú de arranque. El que está en uso no se puede quitar.
+- Huella dactilar, si hay lector: se registra, se prueba y se borra en Usuarios, y sirve para desbloquear y para dar permiso.
+- Compartir internet por Wi-Fi, con nombre, contraseña y código QR. El cortafuegos no abre nada más del equipo.
+- Límite de carga de la batería, en Energía, si el equipo lo admite. Se conserva al reiniciar.
+- HDR en Pantallas, si la pantalla lo admite, con la misma confirmación de 15 segundos.
+- La pantalla gira sola en los equipos con sensor.
+- El menú de arranque espera 3 segundos en vez de 5 cuando hay otro sistema.
+- El medidor de la tarjeta NVIDIA solo la consulta mientras está a la vista, y no despierta la que duerme.
+- Carpetas de red en Archivos: Windows, NAS (SMB) y SFTP, con los equipos de la red a la vista. La contraseña se puede guardar en el depósito de claves.
+- Un servidor que deja de responder no congela la ventana: avisa, y se puede volver a conectar y seguir con la copia.
+- SFTP enseña la huella del servidor la primera vez y no se conecta si cambia.
+- Móviles por USB en Archivos: ver, copiar en los dos sentidos y expulsar.
+- El lanzador encuentra archivos por su nombre, sin distinguir tildes ni mayúsculas. Ctrl+Intro abre su carpeta. Se desactiva en Configuración, Servicios.
+
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 
 Actualiza cuanto antes: la 0.2.0 y las anteriores tienen estos fallos. Algunos venían del proyecto original.
