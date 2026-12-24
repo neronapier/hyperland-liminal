@@ -323,8 +323,8 @@ mod tests {
 
     #[test]
     fn nobody_there() {
-        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        assert!(reach("127.0.0.1", port, CONNECT).unwrap_err().contains("no comparte"));
+        // Only root can listen on this one: a port that has just been released can be taken by another test.
+        assert!(reach("127.0.0.1", 1, CONNECT).unwrap_err().contains("no comparte"));
         let open = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         assert!(reach("127.0.0.1", open.local_addr().unwrap().port(), CONNECT).is_ok());
     }
