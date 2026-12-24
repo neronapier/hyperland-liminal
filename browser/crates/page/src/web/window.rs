@@ -486,16 +486,11 @@ fn peer(cx: &mut Cx, w: &Rc<World>, of: Option<Rc<World>>) -> JsResult<Value> {
     Ok(v)
 }
 
-fn outermost(w: &Rc<World>) -> Rc<World> {
-    let mut top = w.clone();
-    while let Some(x) = top.outer() {
-        top = x;
-    }
-    top
-}
-
 /// `contentWindow` of an `<iframe>`.
 pub fn window_of(c: &mut Call, n: lb_dom::NodeId) -> JsResult<Value> {
+    if let Some(f) = (c.w.away(n)).filter(|_| super::change::is_connected(&c.w, n)) {
+        return far::frame(c, f);
+    }
     let to =
         c.w.frame(n)
             .filter(|_| super::change::is_connected(&c.w, n));
@@ -678,8 +673,8 @@ pub fn classes(t: &mut Table) {
         get "window" { c.me }
         get "self" { c.me }
         get "frames" { c.me }
-        get "parent" { if far::is_closed(c).is_some() { return Ok(c.me.into()); } let to = c.peer()?.and_then(|w| w.outer()); peer(c.cx, &c.w.clone(), to)? }
-        get "top" { if far::is_closed(c).is_some() { return Ok(c.me.into()); } let to = c.peer()?.map(|w| outermost(&w)); peer(c.cx, &c.w.clone(), to)? }
+        get "parent" { if far::is_closed(c).is_some() { return Ok(c.me.into()); } let x = c.peer()?; if x.as_ref().is_some_and(|w| w.within.borrow().is_some()) { return far::frame(c, crate::protocol::PARENT); } let to = x.and_then(|w| w.outer()); peer(c.cx, &c.w.clone(), to)? }
+        get "top" { if far::is_closed(c).is_some() { return Ok(c.me.into()); } if let Some(v) = far::around(c, true)? { return Ok(v); } let to = c.peer()?.map(|w| w.outermost()); peer(c.cx, &c.w.clone(), to)? }
         rw "location" { far::place(c)? } { far::go(c)?; }
         get "length" { c.peer()?.map_or(0, |w| w.frame_count()) }
         fun "postMessage" 1 { if !far::post(c)? && let Some(w) = c.peer()? { send_message(c, w)?; } }
@@ -691,8 +686,8 @@ pub fn classes(t: &mut Table) {
         get "window" { c.cx.global() }
         get "self" { c.cx.global() }
         get "frames" { c.cx.global() }
-        get "parent" { let to = c.w.outer().unwrap_or_else(|| c.w.clone()); peer(c.cx, &c.w.clone(), Some(to))? }
-        get "top" { let to = outermost(&c.w); peer(c.cx, &c.w.clone(), Some(to))? }
+        get "parent" { if let Some(v) = far::around(c, false)? { return Ok(v); } let to = c.w.outer().unwrap_or_else(|| c.w.clone()); peer(c.cx, &c.w.clone(), Some(to))? }
+        get "top" { if let Some(v) = far::around(c, true)? { return Ok(v); } let to = c.w.outermost(); peer(c.cx, &c.w.clone(), Some(to))? }
         rw "opener" { far::opener(c)? } { let v = c.arg(0); far::set_opener(c, v)?; }
         get "frameElement" { None::<bool> }
         get "length" { c.w.frame_count() }

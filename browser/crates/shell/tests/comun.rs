@@ -1,8 +1,9 @@
 //! The window without Wayland: the tests press and write in it as a person would.
-use lb_page::protocol::Mods;
+use lb_page::protocol::{Mods, ToShell};
 use lb_shell::{
     app::{App, Effect, Event, Setup},
     capture,
+    process::FromPage,
     service::Service,
     theme::Theme,
     ui::Key,
@@ -31,6 +32,8 @@ pub struct Window {
     events: Receiver<Event>,
     pub effects: Vec<Effect>,
     pub folder: PathBuf,
+    /// What pages and their frames write in the console.
+    pub said: Vec<String>,
 }
 
 impl Window {
@@ -43,6 +46,12 @@ impl Window {
     /// With the profile that another one left.
     #[allow(dead_code)]
     pub fn again(folder: PathBuf, dark: bool, size: (f32, f32)) -> Self {
+        let apart = std::env::var_os("MARCOS_APARTE").is_some();
+        Self::with(folder, dark, size, apart)
+    }
+
+    /// Saying whether the frames of other sites have a process of their own.
+    pub fn with(folder: PathBuf, dark: bool, size: (f32, f32), apart: bool) -> Self {
         let (tx, events) = channel();
         let tx = std::sync::Mutex::new(tx);
         let config = lb_net::Config {
@@ -56,6 +65,7 @@ impl Window {
             program: env!("CARGO_BIN_EXE_liminal-browser").into(),
             theme: Theme::plain(dark),
             tells: false,
+            apart,
             post: Arc::new(move |e| {
                 let _ = tx.lock().unwrap().send(e);
             }),
@@ -67,15 +77,23 @@ impl Window {
             events,
             effects: vec![],
             folder,
+            said: vec![],
         }
     }
 
     pub fn pump(&mut self, time: Duration) {
-        if let Ok(e) = self.events.recv_timeout(time) {
+        let mut next = self.events.recv_timeout(time).ok();
+        while let Some(e) = next {
+            if let Event::Page {
+                what: FromPage::Message(m) | FromPage::Guest(_, m),
+                ..
+            } = &e
+                && let ToShell::Console { text, .. } = m
+            {
+                self.said.push(text.clone());
+            }
             self.app.event(e);
-        }
-        while let Ok(e) = self.events.try_recv() {
-            self.app.event(e);
+            next = self.events.try_recv().ok();
         }
         self.app.draw();
         self.app.shown();

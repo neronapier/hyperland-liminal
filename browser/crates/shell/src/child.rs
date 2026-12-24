@@ -1,15 +1,17 @@
 //! The process of a page. Its standard input is the socket with the main process, and its output the memory where it
-//! draws: that way nothing else has to be passed to it.
+//! draws: that way nothing else has to be passed to it. One that has the frames of a site has several pages, each one with
+//! its number, and what they draw goes through the socket.
 use crate::{link, sandbox};
 use lb_page::{
     page::Page,
     protocol::{Answer, Host, Question, ToPage, ToShell, View},
+    wire::Blob,
 };
 use lb_text::Fonts;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::{
     cell::{Cell, RefCell},
-    collections::VecDeque,
+    collections::{BTreeMap, VecDeque},
     fs::File,
     io,
     os::{
@@ -28,13 +30,13 @@ pub const CHECK: &str = "--comprobar-aislamiento";
 struct Link {
     socket: UnixStream,
     incoming: RefCell<link::Incoming>,
-    kept: RefCell<VecDeque<ToPage>>,
+    kept: RefCell<VecDeque<(u32, ToPage)>>,
     closed: Cell<bool>,
 }
 
 impl Link {
     /// Without waiting beyond `until`; `None` waits for as long as it takes.
-    fn receive(&self, until: Option<Instant>) -> Option<ToPage> {
+    fn receive(&self, until: Option<Instant>) -> Option<(u32, ToPage)> {
         loop {
             match self.incoming.borrow_mut().take() {
                 Ok(Some(m)) => return Some(m),
@@ -67,21 +69,65 @@ impl Link {
     }
 }
 
-impl Host for Link {
+/// One of the pages of the process.
+struct Slot {
+    link: Rc<Link>,
+    number: u32,
+}
+
+impl Host for Slot {
     fn send(&self, message: ToShell) {
-        if link::write(&mut &self.socket, &message).is_err() {
-            self.closed.set(true);
+        let m = link::packed(self.number, &message);
+        if link::write_encoded(&mut &self.link.socket, &m).is_err() {
+            self.link.closed.set(true);
         }
     }
     fn ask(&self, question: Question) -> Answer {
         self.send(ToShell::Ask { question });
-        while let Some(m) = self.receive(None) {
+        while let Some((n, m)) = self.link.receive(None) {
+            let gone = n == self.number && m == ToPage::Close;
             match m {
-                ToPage::Answer { answer } => return answer,
-                m => self.kept.borrow_mut().push_back(m),
+                ToPage::Answer { answer } if n == self.number => return answer,
+                m => self.link.kept.borrow_mut().push_back((n, m)),
+            }
+            if gone {
+                break;
             }
         }
         Answer::Text { text: None }
+    }
+}
+
+struct Seen {
+    page: Page,
+    /// Whether the main process has already taken the last frame.
+    free: bool,
+}
+
+/// What has changed of a page inside another, in the order of images and without multiplying.
+fn picture(p: &lb_gfx::Pixmap, damage: &[lb_gfx::PixelRect]) -> ToShell {
+    let mut out = vec![];
+    let mut zones = vec![];
+    for d in damage {
+        let (x, w) = (d.x.max(0) as usize, d.width.max(0) as usize);
+        for y in d.y.max(0) as usize..(d.y + d.height).max(0) as usize {
+            let at = y * p.width as usize + x;
+            for v in &p.pixels[at..at + w] {
+                let a = v >> 24;
+                let c = |by: u32| match a {
+                    255 => (v >> by) as u8,
+                    a => ((v >> by & 255) * 255 / a.max(1)).min(255) as u8,
+                };
+                out.extend([c(16), c(8), c(0), a as u8]);
+            }
+        }
+        zones.push((d.x, (d.y, (d.width, d.height))));
+    }
+    ToShell::Picture {
+        width: p.width,
+        height: p.height,
+        damage: zones,
+        pixels: Blob(out.into()),
     }
 }
 
@@ -125,28 +171,53 @@ fn start(check: bool) -> Result<(), Box<dyn std::error::Error>> {
         visible: false,
         focused: false,
     };
-    let mut page = Page::new(link.clone(), fonts, view);
-    // Whether the main process has already taken the last frame.
-    let mut free = true;
+    let new = |number| {
+        let slot = Slot {
+            link: link.clone(),
+            number,
+        };
+        Seen {
+            page: Page::new(Rc::new(slot), fonts.clone(), view),
+            free: true,
+        }
+    };
+    let mut pages = BTreeMap::from([(0, new(0))]);
     let mut size = 0;
     let mut trim = crate::trim::Trim::default();
     while !link.closed.get() {
-        let next = page.turn(free);
-        if free
-            && let Some(damage) = page.paint()
-            && let Some(sent) = page.with_pixels(|p| draw(&frames, &mut size, p, &damage))
-        {
-            let (width, height) = sent?;
-            let damage = damage
-                .iter()
-                .map(|d| (d.x, (d.y, (d.width, d.height))))
-                .collect();
-            link.send(ToShell::Frame {
-                width,
-                height,
-                damage,
-            });
-            free = false;
+        let mut next: Option<Instant> = None;
+        for (number, s) in &mut pages {
+            let when = s.page.turn(s.free);
+            next = next.into_iter().chain(when).min();
+            if !s.free {
+                continue;
+            }
+            let Some(damage) = s.page.paint() else {
+                continue;
+            };
+            let host = Slot {
+                link: link.clone(),
+                number: *number,
+            };
+            let sent = if *number == 0 {
+                let sent = s.page.with_pixels(|p| draw(&frames, &mut size, p, &damage));
+                let sent = sent.transpose()?;
+                let damage = damage
+                    .iter()
+                    .map(|d| (d.x, (d.y, (d.width, d.height))))
+                    .collect();
+                sent.map(|(width, height)| ToShell::Frame {
+                    width,
+                    height,
+                    damage,
+                })
+            } else {
+                s.page.with_pixels(|p| picture(p, &damage))
+            };
+            if let Some(m) = sent {
+                host.send(m);
+                s.free = false;
+            }
         }
         let next = trim.quiet(next);
         let kept = link.kept.borrow_mut().pop_front();
@@ -157,11 +228,15 @@ fn start(check: bool) -> Result<(), Box<dyn std::error::Error>> {
         let mut message = Some(first);
         // Everything that has already arrived goes before drawing: with a slow page, ten moves of the mouse are one frame.
         let end = Instant::now() + std::time::Duration::from_millis(8);
-        while let Some(m) = message {
-            if m == ToPage::Shown {
-                free = true;
+        while let Some((number, m)) = message {
+            match m {
+                ToPage::Close if number != 0 => drop(pages.remove(&number)),
+                m => {
+                    let s = pages.entry(number).or_insert_with(|| new(number));
+                    s.free |= m == ToPage::Shown;
+                    s.page.receive(m);
+                }
             }
-            page.receive(m);
             if Instant::now() > end {
                 break;
             }

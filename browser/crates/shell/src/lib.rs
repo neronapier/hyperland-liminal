@@ -9,6 +9,7 @@ pub mod bases;
 pub mod capture;
 pub mod child;
 pub mod downloads;
+mod guests;
 pub mod icons;
 pub mod keyboard;
 pub mod line;
@@ -50,7 +51,7 @@ pub fn run(args: Vec<String>) -> ExitCode {
         _ => {}
     }
     let mut o = capture::Options::default();
-    let (mut target, mut out, mut tells) = (None, None, false);
+    let (mut target, mut out, mut tells, mut apart) = (None, None, false, false);
     let mut args = args.into_iter();
     while let Some(a) = args.next() {
         let mut number = || {
@@ -74,6 +75,10 @@ pub fn run(args: Vec<String>) -> ExitCode {
             }
             "--consola" => {
                 tells = true;
+                true
+            }
+            "--marcos-aparte" => {
+                apart = true;
                 true
             }
             "--help" | "--ayuda" | "-h" => {
@@ -101,7 +106,7 @@ pub fn run(args: Vec<String>) -> ExitCode {
         ..Config::default()
     };
     let Some(out) = out else {
-        return window(config, target, tells);
+        return window(config, target, tells, apart);
     };
     let Some(url) = target.as_deref().and_then(address) else {
         eprintln!("{}: {}", t(T::BadAddress), target.unwrap_or_default());
@@ -136,11 +141,11 @@ pub fn run(args: Vec<String>) -> ExitCode {
     }
 }
 
-fn window(mut config: Config, target: Option<String>, tells: bool) -> ExitCode {
+fn window(mut config: Config, target: Option<String>, tells: bool, apart: bool) -> ExitCode {
     config.profile = store::profile();
     let done = service::Service::new(config)
         .map_err(|e| texts::error(&e).0.into())
-        .and_then(|s| wayland::run(s, target, tells));
+        .and_then(|s| wayland::run(s, target, tells, apart));
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

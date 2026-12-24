@@ -35,7 +35,7 @@ fn until<T>(rx: &Receiver<FromPage>, mut f: impl FnMut(ToShell) -> Option<T>) ->
                     return t;
                 }
             }
-            FromPage::Gone => panic!("la página se cerró"),
+            FromPage::Guest(..) | FromPage::Gone => panic!("la página se cerró"),
         }
     }
 }

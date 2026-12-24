@@ -168,7 +168,7 @@ fn the_console_says_what_an_exception_says() {
     let end = Instant::now() + Duration::from_secs(20);
     while !all.iter().any(|t| t == "FIN") && Instant::now() < end {
         s.settle(Duration::from_millis(100));
-        said(&s, &mut all);
+        said(&mut s, &mut all);
     }
     for text in [
         "uno AbortError: se ha roto",
