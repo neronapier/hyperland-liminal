@@ -210,6 +210,7 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - **Comprobar este equipo:** página nueva en Configuración, también desde la bienvenida, que mira tarjetas gráficas, red, sonido, cámara, disco y lo demás, prueba a suspender dos veces y a hibernar, y pregunta lo que solo puede ver una persona. Se puede parar y sigue tras un reinicio.
 - El resultado de esa comprobación se lee antes de guardarlo, no lleva datos personales y no se envía a ningún sitio.
 - El informe de errores oculta también los números de serie de discos NVMe y los nombres de carpetas personales que aparecen en los servicios.
+- El traductor de pantalla funciona sin clave ni cuenta de Google Cloud. La imagen se lee en tu equipo y no sale de él; solo se envía el texto, al mismo servicio que el traductor del panel, y la primera vez lo explica y pide permiso. Lee inglés de fábrica y otros 24 idiomas se instalan desde ahí.
 
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 

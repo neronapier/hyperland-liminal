@@ -51,7 +51,8 @@ El paquete `liminal` instala el programa en `/usr/bin/liminal` y una copia de `d
 | `system` | Lo que consultan y cambian las páginas de «Sistema» de los [ajustes](#la-ventana-de-ajustes). Responde en JSON |
 | `settings` | Abrir los ajustes en una página: `liminal settings displays`, o `displays/night` para ir a un grupo |
 | `hyprconfig` | Guardar los ajustes de Hyprland que se cambian desde la interfaz |
-| `ai`, `gcloud`, `keyring` | Consultas a la IA (Gemini, Ollama y otros), a Google Cloud, y llavero |
+| `ai`, `keyring` | Consultas a la IA (Gemini, Ollama y otros), y llavero |
+| `screen` | Leer el texto de la pantalla y traducirlo |
 | `shot`, `record`, `music`, `emoji`, `clipboard` | Capturas, recortes y texto de la pantalla, grabación, reconocer música, emojis e historial del portapapeles |
 | `session`, `key`, `fetch`, `weather`, `calc` | Apagar y cerrar la sesión, los atajos cuando la interfaz no responde, descargas, el tiempo y los cálculos del buscador |
 | `share` | Elegir qué pantalla o ventana se comparte |
@@ -192,7 +193,7 @@ Las que `liminal` usa directamente, según `rust/Cargo.toml`:
 | `serde_json` | JSON |
 | `ureq` | Peticiones HTTP. El cifrado es `rustls`, enlazado dentro: con el OpenSSL del sistema, una actualización a medias podría impedir que `liminal` arranque |
 | `roxmltree`, `flate2` | Leer el catálogo de programas (AppStream), que viene comprimido |
-| `ring`, `base64` | Firmar la petición de credenciales de Google Cloud |
+| `ring`, `base64` | Comprobar sumas y firmas; imágenes dentro de JSON |
 | `dbus` | Hablar con los servicios del sistema desde los ajustes: cuentas, red, hora, energía |
 | `zbus`, `wl-clipboard-rs` | Archivos: discos (UDisks2) y listas de archivos en el portapapeles |
 | `sha1`, `sha2`, `md-5` | Sumas de archivos y nombres de las miniaturas |
@@ -237,7 +238,7 @@ La interfaz puede conectarse a los siguientes servicios. La mayoría depende de 
 | Búsqueda web | Google, configurable en `search.engineBaseUrl` | Al buscar en la web desde el buscador |
 | Chat de IA | Google Gemini, Mistral, OpenRouter y los modelos que añadas | Al enviar un mensaje; estos modelos necesitan tu clave |
 | Traductor del panel | El motor de `translate-shell`, normalmente Google | Al traducir un texto |
-| Traducción de la pantalla | Google Cloud Vision y Translation | Al usarla, con tu clave de cuenta de servicio |
+| Traducción de la pantalla | El texto leído, al mismo servicio que el traductor del panel; la imagen, a ninguno | Al usarla; la primera vez lo explica y pregunta |
 | Traducción de la interfaz con IA | Google Gemini | Al pedirla en Configuración o en la bienvenida |
 | Clasificación del fondo | Google Gemini | Al cambiar de fondo, si activas `background.widgets.clock.cookie.aiStyling` (desactivado) |
 | Reconocimiento de música | Shazam, mediante SongRec | Al activarlo |
@@ -265,6 +266,8 @@ Quien tenga la dirección puede ver la imagen mientras siga publicada. **No uses
 Cambiar `search.imageSearch.imageSearchEngineBaseUrl` cambia el buscador, pero no evita la subida a uguu.se. El código está en `rust/src/commands/shot.rs`.
 
 El reconocimiento de texto (`Super+Shift+X`) usa `tesseract` en tu equipo y no sube la imagen.
+
+La **traducción de la pantalla** también lee la imagen en tu equipo, sin claves ni cuentas, y la borra al cerrar. Lo que sí sale es el texto leído, entero: va a Google, el mismo servicio del traductor del panel. La primera vez lo explica y pide permiso. De fábrica lee inglés; los demás idiomas se instalan desde la propia pantalla (de 2 a 24 MB cada uno).
 
 ### Limitar la IA
 
