@@ -163,3 +163,18 @@ mod tests {
         assert_eq!(name(u, "attachment; filename=\"foto\u{202e}gnp.exe\"", ""), "foto_gnp.exe");
     }
 }
+
+/// In the file manager of the system.
+pub fn open_folder(folder: &Path) {
+    let child = std::process::Command::new("xdg-open")
+        .arg(folder)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .spawn();
+    match child {
+        Ok(mut c) => {
+            std::thread::spawn(move || c.wait());
+        }
+        Err(e) => eprintln!("liminal-browser: xdg-open: {e}"),
+    }
+}

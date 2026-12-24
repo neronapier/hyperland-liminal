@@ -95,6 +95,15 @@ pub fn contrast(a: Color, b: Color) -> f32 {
     a.max(b) / a.min(b)
 }
 
+/// Where the interface of the system leaves its colors.
+pub fn folder() -> Option<PathBuf> {
+    let state = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/state")));
+    Some(state?.join("quickshell/user/generated"))
+}
+
 /// Looks at the file again only if it has changed.
 #[derive(Default)]
 pub struct Watcher {
@@ -104,11 +113,7 @@ pub struct Watcher {
 
 impl Watcher {
     pub fn new() -> Self {
-        let state = std::env::var_os("XDG_STATE_HOME")
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/state")));
-        Self { path: state.map(|s| s.join("quickshell/user/generated/colors.json")), seen: None }
+        Self { path: folder().map(|f| f.join("colors.json")), seen: None }
     }
 
     pub fn changed(&mut self) -> Option<Theme> {

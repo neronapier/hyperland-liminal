@@ -267,6 +267,14 @@ impl App {
         self.send_views();
     }
 
+    /// The compositor also can take it out of there.
+    pub fn set_fullscreen(&mut self, full: bool) {
+        if self.fullscreen != full {
+            self.fullscreen = full;
+            self.send_views();
+        }
+    }
+
     pub fn set_visible(&mut self, visible: bool) {
         self.visible = visible;
         self.send_views();
@@ -681,6 +689,9 @@ impl App {
                 }
                 self.ui.held |= 1 << button;
                 self.to_page(ToPage::Input { input: Input::Down { x: q.x, y: q.y, button, clicks, mods } });
+            } else if p.y < TABS && button == 0 {
+                // There is no other bar to take the window from.
+                self.effects.push(Effect::Move);
             }
             return;
         };

@@ -9,6 +9,7 @@ pub mod capture;
 pub mod child;
 pub mod downloads;
 pub mod icons;
+pub mod keyboard;
 pub mod line;
 pub mod link;
 pub mod pages;
@@ -20,6 +21,7 @@ pub mod store;
 pub mod texts;
 pub mod theme;
 pub mod ui;
+pub mod wayland;
 
 use texts::{T, t};
 
@@ -82,17 +84,16 @@ pub fn run(args: Vec<String>) -> ExitCode {
             return ExitCode::from(2);
         }
     }
+    let config = Config {
+        language: texts::language().into(),
+        ..Config::default()
+    };
     let Some(out) = out else {
-        eprintln!("{}", t(T::Usage));
-        return ExitCode::from(2);
+        return window(config, target);
     };
     let Some(url) = target.as_deref().and_then(address) else {
         eprintln!("{}: {}", t(T::BadAddress), target.unwrap_or_default());
         return ExitCode::from(2);
-    };
-    let config = Config {
-        language: texts::language().into(),
-        ..Config::default()
     };
     let done = service::Service::new(config)
         .and_then(|s| capture::capture(s, Fonts::system(), url, &o))
@@ -118,6 +119,20 @@ pub fn run(args: Vec<String>) -> ExitCode {
         }
         Err(e) => {
             eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn window(mut config: Config, target: Option<String>) -> ExitCode {
+    config.profile = store::profile();
+    let done = service::Service::new(config)
+        .map_err(|e| texts::error(&e).0.into())
+        .and_then(|s| wayland::run(s, target));
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("liminal-browser: {e}");
             ExitCode::FAILURE
         }
     }

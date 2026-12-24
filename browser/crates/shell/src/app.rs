@@ -38,6 +38,10 @@ pub enum Event {
     /// It was not a page, but a file to save.
     File { tab: Option<u64>, load: u64, opened: Box<Opened>, name: String },
     Download { id: u64, progress: Progress },
+    /// What was in the clipboard.
+    Pasted(String),
+    /// It was launched again, perhaps with something to open.
+    Open(String),
 }
 
 /// What has to be done outside: the window does it.
@@ -49,6 +53,8 @@ pub enum Effect {
     Cursor(Cursor),
     Title(String),
     Fullscreen(bool),
+    /// The window follows the mouse.
+    Move,
     OpenFolder(PathBuf),
     Quit,
 }
@@ -598,6 +604,11 @@ impl App {
 
     pub fn event(&mut self, e: Event) {
         match e {
+            Event::Pasted(text) => self.paste(&text),
+            Event::Open(text) if text.trim().is_empty() => {
+                self.new_tab(None, true);
+            }
+            Event::Open(text) => self.open_text(&text, true),
             Event::Loaded { tab, load, result } => self.loaded(tab, load, *result),
             Event::Page { tab, process, what } => {
                 let Some(i) = self.find(tab).filter(|i| self.tabs[*i].process_id == process) else { return };
