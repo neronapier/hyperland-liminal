@@ -34,6 +34,8 @@ SettingPage {
             "space": Translation.tr("There is not enough space: %1 are needed and %2 are free.").arg(root.size(root.job.need ?? 0)).arg(root.size(root.job.free ?? 0)),
             "boot-space": Translation.tr("There is no space left in the boot partition. Nothing has been changed."),
             "busy": Translation.tr("Another program is installing or updating. Wait for it to finish and try again."),
+            "repository": Translation.tr("The driver for this card is in the Liminal OS repository, which is not answering or is not available yet. The free one is still in use."),
+            "build": Translation.tr("The driver could not be prepared for the kernel of this system, and it has been removed. The free one is still in use."),
             "card": Translation.tr("No card in this computer uses that driver."),
             "download": Translation.tr("The download was cut off. Try again: what was already downloaded is kept.")
         };
@@ -159,7 +161,7 @@ SettingPage {
             ColumnLayout {
                 id: card
                 required property var modelData
-                readonly property bool active: root.installing && root.job.what === "nvidia" && ["nvidia", "nvidia-legacy"].includes(card.modelData.kind)
+                readonly property bool active: root.installing && root.job.what === "nvidia" && card.modelData.kind.startsWith("nvidia")
                 readonly property string driver: card.modelData.module === "nvidia" ? Translation.tr("NVIDIA driver %1").arg(root.info.driver.loaded ?? "")
                     : card.modelData.module.length > 0 ? Translation.tr("Free driver, included in the system (%1)").arg(card.modelData.module)
                     : Translation.tr("No driver in use")
@@ -173,7 +175,8 @@ SettingPage {
                         const state = {
                             "missing": Translation.tr("Install the NVIDIA driver: without it, games and videos are slower."),
                             "restart": Translation.tr("The new driver will be used after restarting."),
-                            "failed": Translation.tr("The NVIDIA driver is installed, but it has not started."),
+                            "failed": card.modelData.module === "nouveau" ? Translation.tr("The NVIDIA driver is installed, but it does not work with this kernel. Meanwhile the free one is used.") : Translation.tr("The NVIDIA driver is installed, but it has not started."),
+                            "unpublished": Translation.tr("NVIDIA has a faster driver for this card, but the Liminal OS repository does not offer it yet. The free one gives image and video, but demanding games will be slow."),
                             "legacy": Translation.tr("NVIDIA no longer includes this card in its driver. The free one gives image and video, but demanding games will be slow."),
                             "blocked": Translation.tr("The driver installed is not for this card and prevents using the free one. Remove it.")
                         }[card.modelData.state];
@@ -194,7 +197,7 @@ SettingPage {
                         onClicked: removing.open()
                     }
                     SettingButton {
-                        visible: card.modelData.state === "ready" && card.modelData.kind === "nvidia" && !card.active
+                        visible: card.modelData.state === "ready" && card.modelData.kind.startsWith("nvidia") && !card.active
                         enabled: !root.working
                         danger: true
                         buttonText: Translation.tr("Remove driver")
@@ -356,7 +359,7 @@ SettingPage {
     SettingDialog {
         id: removing
         title: Translation.tr("Remove the NVIDIA driver?")
-        description: (root.info?.cards ?? []).some(c => c.kind === "nvidia") ? Translation.tr("The computer will use the free one after restarting. Games will be slower.") : Translation.tr("No card in this computer uses it. It can be installed again from here.")
+        description: (root.info?.cards ?? []).some(c => ["nvidia", "nvidia-580"].includes(c.kind)) ? Translation.tr("The computer will use the free one after restarting. Games will be slower.") : Translation.tr("No card in this computer uses it. It can be installed again from here.")
         acceptText: Translation.tr("Remove")
         danger: true
         onAccepted: {

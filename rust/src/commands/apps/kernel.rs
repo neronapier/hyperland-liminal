@@ -403,13 +403,30 @@ fn modules() -> Res {
     }
     // The rest of the driver of NVIDIA has to be of the same version. If it is not, the desktop would not start, and with the
     // card as the firmware leaves it, or with the other one of the computer, it does.
-    if let Some(module) = driver(&running).filter(|v| !Path::new("/usr/lib").join(format!("libnvidia-glcore.so.{v}")).exists()) {
+    if let Some(module) = driver(&running).filter(|v| !whole_driver(v)) {
         eprintln!("NVIDIA {module}: el resto del controlador es de otra versión y no se carga");
         let names = ["nvidia", "nvidia_drm", "nvidia_modeset", "nvidia_uvm"];
         let all: String = names.iter().map(|n| format!("blacklist {n}\ninstall {n} /usr/bin/false\n")).collect();
         write(Path::new("/run/modprobe.d/liminal-nvidia.conf"), all)?;
     }
     Ok(())
+}
+
+fn whole_driver(version: &str) -> bool {
+    Path::new("/usr/lib").join(format!("libnvidia-glcore.so.{version}")).exists()
+}
+
+/// The 580 series is built in each computer, and one day it will not be possible with a new kernel. Its package keeps nouveau
+/// away, so without this the computer would be left with the picture that the firmware gives, and nothing else.
+fn graphics() -> Res {
+    let ready = driver(&text("/proc/sys/kernel/osrelease")).is_some_and(|v| whole_driver(&v));
+    let loaded = if ready { run("modprobe", &["nvidia_drm"]) } else { Err("no está hecho para este núcleo".into()) };
+    let Err(e) = loaded else { return Ok(()) };
+    eprintln!("NVIDIA 580: {e}. Se usa nouveau");
+    let _ = run("modprobe", &["-r", "nvidia_drm", "nvidia_modeset", "nvidia"]);
+    // With the same name it hides the one of the package. For udev, when it looks at the card.
+    write(Path::new("/run/modprobe.d/nvidia-580xx.conf"), "blacklist nvidia\nblacklist nvidia_drm\n")?;
+    run("modprobe", &["nouveau"]).map(drop)
 }
 
 fn driver(version: &str) -> Option<String> {
@@ -444,6 +461,7 @@ pub fn command(a: &Args) -> Res<i32> {
         ("begin", []) => begin(),
         ("end", []) => end(),
         ("modules", []) => modules(),
+        ("graphics", []) => graphics(),
         // Not while something is changing.
         ("prove", []) if Path::new("/var/lib/pacman/db.lck").exists() || !ours() => Ok(()),
         ("prove", []) => prove(),

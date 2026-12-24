@@ -134,7 +134,7 @@ pub fn kernel(l: &Layout, volumes: &[Volume]) -> Res {
     let luks = l.at("/").is_some_and(|(_, u)| u.encrypt);
     put("etc/mkinitcpio.conf.d/liminal.conf", &hooks(inside_exists("usr/bin/plymouth"), luks))?;
     // The driver of NVIDIA is not here yet: it changes this when it is installed.
-    cards::configure(Path::new(ROOT), &data::cards(), false)?;
+    cards::configure(Path::new(ROOT), &data::cards(), None)?;
     progress(0.2);
     inside("mkinitcpio", &["-P"])?;
     progress(0.7);

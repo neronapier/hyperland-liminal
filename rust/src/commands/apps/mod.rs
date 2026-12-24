@@ -192,7 +192,7 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         name: "root-kernel",
-        args: "<packages|begin|end|modules|prove|menu|loader> [de] [a]",
+        args: "<packages|begin|end|modules|graphics|prove|menu|loader> [de] [a]",
         about: "Conserva el núcleo anterior mientras cambia (lo hacen pacman y un servicio)",
         run: |a| kernel::command(&a),
         ..Command::BASE

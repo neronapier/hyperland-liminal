@@ -152,9 +152,13 @@ fn status(names: &str) -> Value {
     let has = |p: &str| installed.iter().any(|i| i == p);
     let stat = fs::read_to_string("/proc/stat").unwrap_or_default();
     let boot = stat.lines().find_map(|l| l.strip_prefix("btime ")?.trim().parse::<i64>().ok()).unwrap_or(0);
+    let there = cards::driver(&installed);
     let driver = Driver {
-        installed: version("nvidia-utils"),
-        fresh: made("nvidia-utils").is_some_and(|t| t >= boot),
+        kind: there.map_or("", |d| d.0),
+        installed: there.and_then(|d| version(d.1)),
+        fresh: there.and_then(|d| made(d.1)).is_some_and(|t| t >= boot),
+        wanted: cards::wanted(&cards).unwrap_or_default(),
+        published: cards::own_repository(root),
         loaded: fs::read_to_string("/sys/module/nvidia/version").ok().map(|v| v.trim().to_owned()),
     };
     let list: Vec<Value> = cards
@@ -166,12 +170,12 @@ fn status(names: &str) -> Value {
             })
         })
         .collect();
-    let missing: Vec<String> = cards::game_packages(&cards, has("nvidia-utils")).into_iter().filter(|p| !has(p)).collect();
+    let missing: Vec<String> = cards::game_packages(&cards, driver.kind == "nvidia").into_iter().filter(|p| !has(p)).collect();
     // The modules of the kernel in use go away when it is updated. If they are there, they are only lent until the restart.
     let updated = uname().map(|r| Path::new("/usr/lib/modules").join(r)).is_some_and(|d| !d.is_dir() || d.join(LENT).exists());
     let restart = updated || list.iter().any(|c| c["state"] == "restart");
     let parts = ["gamescope", "gamemode", "mangohud"].map(|p| json!({ "name": p, "installed": has(p) }));
-    let extra = driver.installed.is_some() && !cards::has(&cards, "nvidia") && !cards.iter().any(|c| c.module == "nvidia");
+    let extra = driver.installed.is_some() && driver.wanted.is_empty() && !cards.iter().any(|c| c.module == "nvidia");
     json!({
         "cards": list,
         "hybrid": cards::hybrid(&cards),
@@ -190,6 +194,12 @@ fn status(names: &str) -> Value {
 
 /// The driver of NVIDIA in this computer.
 struct Driver {
+    /// As in [`cards::kind`].
+    kind: &'static str,
+    /// The one that is for these cards.
+    wanted: &'static str,
+    /// The repository of Liminal OS, where the 580 series is, can be asked.
+    published: bool,
     installed: Option<String>,
     /// Installed or updated since the computer was turned on.
     fresh: bool,
@@ -198,29 +208,30 @@ struct Driver {
 
 impl Driver {
     /// What the interface has to say about a card: `ready`; `missing`, there is a driver to install; `restart`;
-    /// `failed`, it is installed but does not work; `legacy`, only the free one; `blocked`, the installed one is
-    /// not for this card and does not let the free one in.
+    /// `failed`, it is installed but does not work; `legacy`, only the free one; `unpublished`, there is another one, but it cannot be
+    /// asked for yet; `blocked`, the installed one is not for this card and does not let the free one in.
     fn state(&self, c: &Card) -> &'static str {
         let same = self.installed.is_none() || self.loaded.is_none() || self.installed == self.loaded;
         match c.kind() {
-            "nvidia" | "nvidia-legacy" if c.module == "nvidia" => {
+            k if k.starts_with("nvidia") && c.module == "nvidia" => {
                 if same {
                     "ready"
                 } else {
                     "restart"
                 }
             }
-            "nvidia" if self.installed.is_none() => "missing",
-            "nvidia" => {
+            k if !k.starts_with("nvidia") => "ready",
+            k if k == self.kind => {
                 if self.fresh {
                     "restart"
                 } else {
                     "failed"
                 }
             }
-            "nvidia-legacy" if self.installed.is_some() && c.module.is_empty() => "blocked",
-            "nvidia-legacy" => "legacy",
-            _ => "ready",
+            k if k == self.wanted && (k == "nvidia" || self.published) => "missing",
+            _ if self.installed.is_some() && c.module.is_empty() => "blocked",
+            "nvidia-580" if self.wanted == "nvidia-580" => "unpublished",
+            _ => "legacy",
         }
     }
 }
@@ -306,9 +317,12 @@ mod tests {
     fn what_each_card_needs() {
         let of = |device: u32, module: &str, installed: Option<&str>, fresh: bool, loaded: Option<&str>| {
             let c = Card { vendor: 0x10de, device, module: module.into(), ..Card::default() };
-            Driver { installed: installed.map(Into::into), fresh, loaded: loaded.map(Into::into) }.state(&c)
+            let kind = installed.map_or("", |v| if v < "600" { "nvidia-580" } else { "nvidia" });
+            let wanted = cards::wanted(std::slice::from_ref(&c)).unwrap_or_default();
+            Driver { kind, wanted, published: true, installed: installed.map(Into::into), fresh, loaded: loaded.map(Into::into) }
+                .state(&c)
         };
-        let (new, old) = (0x2684, 0x1b80);
+        let (new, old, pascal) = (0x2684, 0x0fc6, 0x1b80);
         assert_eq!(of(new, "nouveau", None, false, None), "missing");
         assert_eq!(of(new, "nouveau", Some("620"), true, None), "restart");
         assert_eq!(of(new, "nouveau", Some("620"), false, None), "failed");
@@ -317,9 +331,18 @@ mod tests {
         assert_eq!(of(new, "nvidia", Some("625"), true, Some("620")), "restart");
         assert_eq!(of(old, "nouveau", None, false, None), "legacy");
         assert_eq!(of(old, "", Some("620"), false, None), "blocked");
-        assert_eq!(of(old, "nvidia", Some("580"), false, Some("580")), "ready");
-        let amd = Card { vendor: 0x1002, module: "amdgpu".into(), ..Card::default() };
-        assert_eq!(Driver { installed: None, fresh: false, loaded: None }.state(&amd), "ready");
+        assert_eq!(of(pascal, "nouveau", None, false, None), "missing");
+        assert_eq!(of(pascal, "", Some("620"), false, None), "missing");
+        assert_eq!(of(pascal, "nouveau", Some("580"), true, None), "restart");
+        // Its module could not be built for this kernel, and nouveau has taken its place.
+        assert_eq!(of(pascal, "nouveau", Some("580"), false, None), "failed");
+        assert_eq!(of(pascal, "nvidia", Some("580"), false, Some("580")), "ready");
+        let card = |vendor, device, module: &str| Card { vendor, device, module: module.into(), ..Card::default() };
+        let none = |wanted, published| Driver { kind: "", wanted, published, installed: None, fresh: false, loaded: None };
+        assert_eq!(none("nvidia-580", false).state(&card(0x10de, pascal, "nouveau")), "unpublished");
+        // With a newer one in the same computer, the driver is the one of that.
+        assert_eq!(none("nvidia", true).state(&card(0x10de, pascal, "nouveau")), "legacy");
+        assert_eq!(none("", true).state(&card(0x1002, 1, "amdgpu")), "ready");
     }
 
     #[test]

@@ -12,12 +12,14 @@ ColumnLayout {
     readonly property bool canNext: true
     readonly property var gpus: Setup.info?.gpus ?? []
     // Con dos, manda la que puede usar el controlador nuevo.
-    readonly property var gpu: root.gpus.find(g => g.driver === "nvidia") ?? root.gpus.find(g => g.driver.startsWith("nvidia")) ?? null
+    readonly property var gpu: root.gpus.find(g => g.offer) ?? root.gpus.find(g => g.driver.startsWith("nvidia")) ?? null
+    /** Lo que ocupa su controlador. */
+    readonly property var driver: root.sizes[root.gpu?.driver] ?? null
     readonly property var packages: Setup.info?.packages ?? []
     readonly property var sizes: Setup.info?.sizes ?? ({})
     readonly property var chosen: [
         ...root.packages.filter(p => Setup.packages.includes(p.key)),
-        ...(Setup.nvidia ? [root.sizes.nvidia] : []),
+        ...(Setup.nvidia ? [root.driver] : []),
         ...(Setup.games ? [root.sizes.games] : []),
         ...(["ja", "ko", "zh"].includes(Setup.locale.split("_")[0]) ? [root.sizes.letters] : []) // The engine adds their letters
     ].filter(p => p)
@@ -105,11 +107,12 @@ ColumnLayout {
                 }
                 Check {
                     visible: root.gpu !== null
-                    enabled: Setup.online && root.gpu?.driver === "nvidia"
+                    enabled: Setup.online && (root.gpu?.offer ?? false)
                     Layout.fillWidth: true
                     text: Translation.tr("NVIDIA driver")
-                    detail: root.gpu?.driver === "nvidia-legacy" ? Translation.tr("%1 is too old for the current driver. The free one, already included, will be used.").arg(root.gpu.name) : Translation.tr("For your %1. Recommended: without it, games and videos are slower.").arg(root.gpu?.name ?? "")
-                    trailing: root.gpu?.driver === "nvidia" && root.sizes.nvidia ? Setup.size(root.sizes.nvidia.download) : ""
+                    detail: root.gpu?.driver === "nvidia-580" && !root.gpu.offer ? Translation.tr("The one for your %1 is in the Liminal OS repository, which is not available yet. The free one, already included, will be used.").arg(root.gpu.name)
+                        : root.gpu?.driver === "nvidia-legacy" ? Translation.tr("%1 is too old for the current driver. The free one, already included, will be used.").arg(root.gpu.name) : Translation.tr("For your %1. Recommended: without it, games and videos are slower.").arg(root.gpu?.name ?? "")
+                    trailing: root.gpu?.offer && root.driver ? Setup.size(root.driver.download) : ""
                     checked: Setup.nvidia
                     onToggled: Setup.nvidia = checked
                     onActiveFocusChanged: if (activeFocus) flick.show(this)
