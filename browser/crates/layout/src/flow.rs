@@ -195,6 +195,8 @@ pub struct Flow<'a> {
     pub(crate) tables: RefCell<HashMap<BoxId, std::rc::Rc<crate::table::Grid>>>,
     /// Half of the lines that surround each cell and table with `border-collapse`.
     pub(crate) collapsed: RefCell<HashMap<BoxId, Edges>>,
+    /// What `position: absolute` refers to in a grid, for its own children.
+    pub(crate) areas: RefCell<HashMap<BoxId, lb_gfx::Rect>>,
     pub(crate) struts: RefCell<HashMap<BoxId, (u32, Strut, bool)>>,
 }
 
@@ -211,6 +213,7 @@ impl<'a> Flow<'a> {
             selected: RefCell::default(),
             sizes: RefCell::default(),
             done: RefCell::default(),
+            areas: RefCell::default(),
             struts: RefCell::default(),
             rules: RefCell::default(),
             tables: RefCell::default(),

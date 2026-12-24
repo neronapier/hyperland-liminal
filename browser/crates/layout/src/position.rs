@@ -48,6 +48,8 @@ pub async fn place<'a>(
             if let Some(r) = inline_rect(e, target, &children) {
                 area = r;
             }
+        } else if let Some(r) = e.areas.borrow().get(&p.id).filter(|_| b.parent == Some(id)) {
+            area = *r;
         } else if id == BoxId::ROOT {
             // Not the whole page: the first window.
             area = Rect::new(0.0, 0.0, e.viewport.width, e.viewport.height);
