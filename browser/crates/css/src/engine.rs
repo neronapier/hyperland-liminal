@@ -107,6 +107,10 @@ pub struct State {
     pub popover_open: HashSet<NodeId>,
     /// Custom elements without their class yet.
     pub undefined: HashSet<NodeId>,
+    /// Those that are controls of a form: they can be disabled and valid.
+    pub associated: HashSet<NodeId>,
+    /// What `:state()` finds in each one.
+    pub custom: HashMap<NodeId, Vec<Box<str>>>,
 }
 
 crate::keywords::keywords! {

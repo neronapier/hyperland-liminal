@@ -315,7 +315,7 @@ impl Builder {
     }
 
     /// A collapsible space before a line break is not there.
-    fn trim_space(&mut self) {
+    pub fn trim_space(&mut self) {
         if !self.space || !self.text.ends_with(' ') {
             return;
         }
@@ -628,6 +628,24 @@ impl Inline {
             _ => true,
         };
         let mut all = lb_text::breaks(&self.text, BreakRules::Normal);
+        // Next to an image the line can end even if there is a space that does not break.
+        let hard = |c: Option<char>| c == Some('\u{a0}');
+        for i in &self.items {
+            let Item::Atomic { at, .. } = i else { continue };
+            let end = at + OBJECT.len_utf8();
+            let before = hard(self.text[..*at].chars().next_back());
+            let after = hard(self.text.get(end..).and_then(|t| t.chars().next()));
+            for (at, _) in [(*at, before), (end, after)].iter().filter(|x| x.1) {
+                if let Err(n) = all.binary_search_by_key(at, |b| b.at) {
+                    let b = Break {
+                        at: *at,
+                        forced: false,
+                        hyphen: false,
+                    };
+                    all.insert(n, b);
+                }
+            }
+        }
         if self.items.iter().all(plain) {
             return all;
         }

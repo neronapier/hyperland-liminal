@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8"><title>Cabeceras de tabla que se quedan</title>
+<script src="prueba.js"></script>
+<style>.s{height:100px;width:120px;overflow:auto} .g thead,.f tr.k,.c th{position:sticky;top:0} .p td.k{position:sticky;left:0}</style>
+<div id="z"></div>
+<script>
+const tabla = (k, celdas) => {
+  z.innerHTML = `<div class="s ${k}"><table><thead><tr class="k"><th>Día<th>Pago</thead><tbody>${celdas.repeat(15)}</table></div>`;
+  return z.firstChild;
+};
+for (const [k, que] of [['g', 'thead'], ['f', 'tr'], ['c', 'th']]) prueba(que, () => {
+  const s = tabla(k, '<tr><td>1<td>2'); s.scrollTop = 150;
+  const e = s.querySelector(que);
+  igual(e.getBoundingClientRect().top, s.getBoundingClientRect().top);
+  // It leaves with its table.
+  s.insertAdjacentHTML('beforeend', '<div style="height:500px"></div>'); s.scrollTop = 800;
+  igual(e.getBoundingClientRect().bottom <= s.querySelector('table').getBoundingClientRect().bottom, true);
+});
+prueba('la primera columna', () => {
+  const s = tabla('p', '<tr><td class="k">1<td><div style="width:400px">2</div>'); s.scrollLeft = 120;
+  igual(s.querySelector('td').getBoundingClientRect().left, s.getBoundingClientRect().left);
+});
+</script>

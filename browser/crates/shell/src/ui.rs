@@ -424,9 +424,18 @@ impl App {
         }
     }
 
-    /// Finished by an input method.
-    pub fn commit(&mut self, text: &str) {
-        self.paste(text);
+    /// Of an input method: what it has for now or, with `done`, what stays.
+    pub fn compose(&mut self, text: &str, done: bool) {
+        if self.ui.focus == Focus::Page {
+            self.tell_page(ToPage::Input {
+                input: Input::Compose {
+                    text: text.into(),
+                    done,
+                },
+            });
+        } else if done {
+            self.paste(text);
+        }
     }
 
     fn edit_line(&mut self, e: Edit) {
