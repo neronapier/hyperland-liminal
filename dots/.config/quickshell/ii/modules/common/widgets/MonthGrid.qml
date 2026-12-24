@@ -37,7 +37,8 @@ ColumnLayout {
     // Whoever has not chosen another day stays on the current one, at midnight or with another time zone.
     property bool followsToday: true
     function followToday() {
-        if (!root.followsToday) return;
+        // Also at the start, while the first bindings that look at `selected` are being worked out
+        if (!root.followsToday || CalendarEvents.iso(root.selected) === root.today) return;
         const seen = root.year === root.selected.getFullYear() && root.month === root.selected.getMonth();
         root.selected = new Date();
         if (!seen) return;

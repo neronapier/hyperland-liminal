@@ -1,9 +1,14 @@
 //! `shell`: opens the interface and stays with it. Without it there is no bar, no notifications and no way of unlocking the screen,
 //! so if it goes away and nobody has asked for it, it comes back.
-use crate::{cli::Command, util::*};
+use crate::{
+    cli::{Command, flag},
+    util::*,
+};
 use serde_json::Value;
 use std::{
     env,
+    fs::File,
+    io::{Read, Write},
     os::{
         fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
         unix::{net::UnixStream, process::ExitStatusExt},
@@ -13,20 +18,61 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const COMMANDS: &[Command] = &[Command {
-    name: "shell",
-    about: "Abre la interfaz y, si se cierra por un fallo, vuelve a abrirla",
-    needs: &["qs"],
-    run: |_| shell(),
-    ..Command::BASE
-}];
+pub const COMMANDS: &[Command] = &[
+    Command {
+        name: "shell",
+        about: "Abre la interfaz y, si se cierra por un fallo, vuelve a abrirla",
+        options: &[flag(&["--check"], "solo si no queda nadie que lo haga y hace falta")],
+        needs: &["qs"],
+        run: |a| if a.flag("--check") && !abandoned() { Ok(0) } else { shell() },
+        ..Command::BASE
+    },
+    Command {
+        name: "lock orphan",
+        about: "Si la sesión está bloqueada y ya no hay nada que pida la contraseña; responde con el código de salida",
+        run: |_| Ok(i32::from(!locked())),
+        ..Command::BASE
+    },
+];
 
 /// More often than this, it does not open because of something that opening it again does not fix.
 const TIMES: usize = 4;
 const WITHIN: Duration = Duration::from_secs(60);
 const LAST: i64 = i32::MAX as i64;
 
+/// Whoever watches the interface keeps this file locked, with a word inside. If it leaves on purpose, it takes the word away.
+fn mark() -> Option<File> {
+    File::options().read(true).write(true).create(true).truncate(false).open(runtime_file("shell")).ok()
+}
+
+/// Neither the interface nor who opens it again: they have been killed, or closed with the screen locked.
+fn abandoned() -> bool {
+    // Who watches needs a moment to open it again, and so does the shortcut that does it.
+    std::thread::sleep(Duration::from_secs(1));
+    let Some(mut f) = mark() else { return locked() };
+    let mut word = String::new();
+    // If it is locked, someone is there.
+    f.try_lock().is_ok() && compositor() && (f.read_to_string(&mut word).is_ok_and(|_| !word.is_empty()) || locked())
+}
+
 fn shell() -> Res<i32> {
+    // Without the file it cannot be told if someone is there, but the interface has to open anyway.
+    let Some(mut mark) = mark() else { return watch_over() };
+    // The previous one may be just leaving. If it stays, two would open two interfaces.
+    let free = (0..60).any(|n| {
+        std::thread::sleep(Duration::from_millis(if n == 0 { 0 } else { 50 }));
+        mark.try_lock().is_ok()
+    });
+    if !free {
+        return Ok(0);
+    }
+    let _ = mark.set_len(0).and_then(|()| mark.write_all(b"open"));
+    let end = watch_over();
+    let _ = mark.set_len(0);
+    end
+}
+
+fn watch_over() -> Res<i32> {
     let name = env::var("qsConfig").ok().filter(|n| !n.is_empty()).unwrap_or_else(|| "ii".into());
     let mut falls: Vec<Instant> = vec![];
     loop {
@@ -35,12 +81,10 @@ fn shell() -> Res<i32> {
         // Without it, the kernel gives the fall to systemd, which keeps it: `coredumpctl info quickshell`.
         c.env("QS_DISABLE_CRASH_HANDLER", "1");
         let mut child = c.args(["-c", &name]).stdin(Stdio::null()).spawn().map_err(|e| format!("qs: {e}"))?;
-        if !falls.is_empty() {
-            relock();
-        }
         watch(&child);
         let end = child.wait().map_err(|e| e.to_string())?;
-        if asked(end) {
+        // Closed on purpose, but with the screen locked nobody could come back in.
+        if asked(end) && !locked() {
             return Ok(0);
         }
         // When the session ends, the compositor goes first.
@@ -164,19 +208,6 @@ fn go_back(monitors: &[Value]) -> Vec<String> {
         format!("dispatch hl.dsp.focus({{monitor={}}}); dispatch hl.dsp.focus({{workspace={id}}})", Value::from(name))
     })
     .collect()
-}
-
-/// The screen is still locked, but whoever asked for the password is gone: the new one takes its place.
-fn relock() {
-    if !locked() {
-        return;
-    }
-    for _ in 0..100 {
-        if shell_call(&["lock", "activate"]) {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
 }
 
 #[cfg(test)]

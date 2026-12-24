@@ -167,8 +167,25 @@ Scope {
         }
     }
 
+    // Reading its files again throws away the lock, and the compositor does not accept another one from the same program.
+    Binding {
+        target: Quickshell
+        property: "watchFiles"
+        value: !GlobalStates.screenLocked
+    }
+
+    // The interface may have closed with the screen locked: the compositor keeps it locked, with nobody
+    // to ask for the password.
+    Process {
+        id: lockedBefore
+        command: ["liminal", "lock", "orphan"]
+        onExited: code => {
+            if (code === 0) root.lock();
+        }
+    }
     function initIfReady() {
         if (!Config.ready || !Persistent.ready) return;
+        lockedBefore.running = true;
         if (Config.options.lock.launchOnStartup && Persistent.isNewHyprlandInstance) {
             root.lock();
         } else {

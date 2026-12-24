@@ -119,8 +119,7 @@ Singleton {
         }
         onMultipliedBrightnessChanged: {
             if (!monitor.ready) return; // It has just been read: setting it again, animated from zero, made the screen blink at login
-            if (monitor.animationEnabled) syncBrightness();
-            else setTimer.restart();
+            setTimer.restart();
         }
 
         function initialize() {

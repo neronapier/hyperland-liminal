@@ -19,7 +19,7 @@ Toolbar {
 
     // Use a synchronizer on these
     property var action
-    property var selectionMode
+    property var selectionMode: RegionSelection.SelectionMode.RectCorners
     // Signals
     signal dismiss()
 
