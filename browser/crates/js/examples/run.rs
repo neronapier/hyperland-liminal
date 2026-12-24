@@ -66,7 +66,27 @@ fn main() {
         }
     }
     if stats {
-        eprintln!("{:?} {:?}", start.elapsed(), engine.memory_usage());
+        let (time, before) = (start.elapsed(), engine.memory_usage());
+        engine.collect_garbage();
+        let after = engine.memory_usage();
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let rss = status
+            .lines()
+            .filter(|l| l.starts_with("VmHWM") || l.starts_with("VmRSS"))
+            .flat_map(|l| l.split_whitespace().nth(1))
+            .map(|n| n.parse::<usize>().unwrap_or(0) / 1024)
+            .collect::<Vec<_>>();
+        eprintln!(
+            "{:.1} ms, {} KB ({} at the end), {} objects, {} strings, {} collections, longest pause {:.1} ms, {} MB of memory at most",
+            time.as_secs_f64() * 1e3,
+            after.bytes / 1024,
+            before.bytes / 1024,
+            after.objects,
+            after.strings,
+            before.collections,
+            before.longest_pause.as_secs_f64() * 1e3,
+            rss.first().unwrap_or(&0),
+        );
     }
     std::process::exit(code);
 }

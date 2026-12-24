@@ -5,6 +5,7 @@
 //! new objects and the results of `Cx::get` and `Cx::call` are, until the native function returns.
 use crate::atoms::{atom, sym};
 use crate::kinds::Kind;
+use crate::small::{Items, Slots};
 use crate::text::{Builder, Text};
 use crate::value::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -157,8 +158,7 @@ impl Cell for StrCell {
     }
     fn extra(&self) -> usize {
         match &self.data {
-            StrData::Flat(Text::L(s)) => s.len() + 16,
-            StrData::Flat(Text::U(s)) => s.len() * 2 + 16,
+            StrData::Flat(t) => t.outside(),
             _ => 0,
         }
     }
@@ -201,14 +201,14 @@ impl Cell for Option<Rc<crate::bigint::BigInt>> {
 
 pub enum Elems {
     /// Every property is writable, enumerable and configurable; `HOLE` where there is none.
-    Dense(Vec<Value>),
+    Dense(Items),
     Sparse(Box<BTreeMap<u32, (Value, u8)>>),
 }
 
 pub struct ObjCell {
     pub shape: ShapeId,
     pub flags: u16,
-    pub slots: Vec<Value>,
+    pub slots: Slots,
     pub elems: Elems,
     pub kind: Kind,
 }
@@ -232,8 +232,8 @@ impl Cell for ObjCell {
         ObjCell {
             shape: ShapeId::from_index(1),
             flags: 0,
-            slots: vec![],
-            elems: Elems::Dense(vec![]),
+            slots: Slots::new(),
+            elems: Elems::Dense(Items::new()),
             kind: Kind::Vacant,
         }
     }
@@ -245,7 +245,7 @@ impl Cell for ObjCell {
             Elems::Dense(v) => v.capacity() * 8,
             Elems::Sparse(m) => m.len() * 28,
         };
-        self.slots.capacity() * 8 + elems + self.kind.heap_size()
+        self.slots.outside() * 8 + elems + self.kind.heap_size()
     }
 }
 
@@ -342,7 +342,7 @@ pub struct ScopeInfo {
 }
 pub struct Env {
     pub parent: Option<EnvId>,
-    pub vals: Vec<Value>,
+    pub vals: Slots,
     pub info: Option<Rc<ScopeInfo>>,
     /// The object of a `with`, or what `eval` has declared in a function.
     pub obj: Option<Object>,
@@ -352,7 +352,7 @@ impl Cell for Env {
     fn vacant() -> Self {
         Env {
             parent: None,
-            vals: vec![],
+            vals: Slots::new(),
             info: None,
             obj: None,
             live: false,
@@ -362,7 +362,7 @@ impl Cell for Env {
         !self.live
     }
     fn extra(&self) -> usize {
-        self.vals.capacity() * 8
+        self.vals.outside() * 8
     }
 }
 /// Getter and setter.
@@ -446,6 +446,9 @@ pub struct Heap {
     /// Grows whenever something cached through a prototype may have changed.
     pub epoch: u32,
     pub collections: u32,
+    pub longest_pause: std::time::Duration,
+    /// How much can be done before looking at the time again.
+    pub fuel: u32,
 }
 
 fn hash_text(t: &Text) -> usize {
@@ -479,6 +482,8 @@ impl Heap {
             threshold: FIRST_THRESHOLD,
             epoch: 1,
             collections: 0,
+            longest_pause: Default::default(),
+            fuel: 1024,
         };
         for t in atom::TEXTS {
             h.intern_text((*t).into());
@@ -507,7 +512,7 @@ impl Heap {
     }
     pub fn alloc_text(&mut self, t: Text) -> Str {
         let len = t.len() as u32;
-        self.bytes += 48 + len as usize;
+        self.bytes += 40 + t.outside();
         self.strs.alloc(StrCell {
             wide: matches!(t, Text::U(_)),
             data: StrData::Flat(t),
@@ -565,7 +570,13 @@ impl Heap {
         }
     }
     /// Straight to its place: a rope that shares pieces has many more leaves than nodes.
+    /// Discounts the work of going through `n` things.
+    #[inline]
+    pub fn work(&mut self, n: usize) {
+        self.fuel = self.fuel.saturating_sub((n >> 8).min(1 << 20) as u32);
+    }
     fn flatten(&mut self, s: Str) {
+        self.work(self.strs[s].len as usize);
         let mut out = Builder::with_capacity(self.strs[s].len as usize, self.strs[s].wide);
         let mut todo = vec![s];
         while let Some(x) = todo.pop() {
@@ -576,7 +587,7 @@ impl Heap {
             }
         }
         let t = out.finish();
-        self.bytes += t.len();
+        self.bytes += t.outside();
         self.strs[s].data = StrData::Flat(t);
     }
     pub fn intern(&mut self, s: &str) -> Str {

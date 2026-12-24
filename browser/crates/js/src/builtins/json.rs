@@ -111,6 +111,13 @@ impl<T: Unit> Parser<'_, T> {
             }
         }))
     }
+    /// Before another container: there may be millions, one in another.
+    fn room(&self, cx: &mut Cx) -> JsResult<()> {
+        if self.stack.len() == self.stack.capacity() {
+            cx.reserve(self.stack.len() * 3 * size_of::<Open>())?;
+        }
+        Ok(())
+    }
     fn run(mut self, cx: &mut Cx) -> JsResult<(Value, Span)> {
         // The containers keep alive what they hold; this one, the outermost.
         loop {
@@ -122,6 +129,7 @@ impl<T: Unit> Parser<'_, T> {
                 0x7B => {
                     self.i += 1;
                     let o = cx.new_object();
+                    self.room(cx)?;
                     self.stack.push(Open {
                         o,
                         is_array: false,
@@ -143,6 +151,7 @@ impl<T: Unit> Parser<'_, T> {
                 0x5B => {
                     self.i += 1;
                     let o = cx.new_array(vec![]);
+                    self.room(cx)?;
                     self.stack.push(Open {
                         o,
                         is_array: true,
@@ -226,7 +235,7 @@ impl<T: Unit> Parser<'_, T> {
             // What is already in a container does not need more roots.
             if let Some(first) = self.stack.first() {
                 let first = first.o.into();
-                if cx.tmp.len() > 4096
+                if cx.tmp.len() > 4096 + self.stack.len() * 2
                     && let Some(at) = cx.tmp.iter().rposition(|v| *v == first)
                 {
                     cx.tmp.truncate(at + 1);
