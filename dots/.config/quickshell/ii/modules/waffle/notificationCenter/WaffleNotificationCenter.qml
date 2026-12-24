@@ -24,6 +24,7 @@ Scope {
         active: GlobalStates.sidebarRightOpen
         sourceComponent: PanelWindow {
             id: panelWindow
+            LayoutMirror {}
             exclusiveZone: 0
             WlrLayershell.namespace: "quickshell:wNotificationCenter"
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
@@ -38,7 +39,8 @@ Scope {
             anchors {
                 bottom: true
                 top: true
-                right: true
+                left: Translation.rightToLeft
+                right: !Translation.rightToLeft
             }
 
             implicitWidth: content.implicitWidth

@@ -20,10 +20,15 @@ pub struct Look {
     pub language: &'static str,
     /// `ii` or `waffle`: the two families of panels.
     pub family: &'static str,
+    pub size: [u32; 2],
 }
+/// A desktop monitor, and the screen of most small laptops.
+pub const WIDE: [u32; 2] = [1600, 900];
+pub const SMALL: [u32; 2] = [1366, 768];
 impl Look {
     pub fn name(&self) -> String {
-        format!("{}-{}-{}", self.family, self.colors, &self.language[..2])
+        let size = if self.size == WIDE { String::new() } else { format!("-{}", self.size[0]) };
+        format!("{}-{}-{}{size}", self.family, self.colors, &self.language[..2])
     }
 }
 
@@ -34,6 +39,8 @@ pub struct Stage {
     children: Vec<Child>,
     /// Controls that a screen reader could not name, with the page where they are.
     pub mute: RefCell<BTreeSet<String>>,
+    /// Texts that fall on top of each other, if this is one of the languages where that is looked for.
+    pub piled: Option<RefCell<BTreeSet<String>>>,
 }
 
 pub fn wait(ms: u64) {
@@ -98,7 +105,7 @@ impl Stage {
         write(&home.join("Imágenes/leer.txt"), "")?;
         fs::copy(&wallpaper, home.join("Imágenes/Fondo d'été $1.jpg")).map_err(fail)?;
 
-        hyprland::serve(&run).map_err(fail)?;
+        hyprland::serve(&run, look.size).map_err(fail)?;
         let path = format!("{}:{}", bin.display(), env::var("PATH").unwrap_or_default());
         let mut env = vec![
             ("HOME", home.display().to_string()),
@@ -123,7 +130,7 @@ impl Stage {
         if reader {
             env.push(("QT_LINUX_ACCESSIBILITY_ALWAYS_ON", "1".into()));
         }
-        let mut stage = Stage { dir, look, env, children: vec![], mute: RefCell::default() };
+        let mut stage = Stage { dir, look, env, children: vec![], mute: RefCell::default(), piled: None };
         let bus = format!("--address=unix:path={}/bus", run.display());
         let child =
             stage.command("dbus-daemon").args(["--session", "--nofork", "--nopidfile", &bus]).stderr(Stdio::null()).spawn();
@@ -135,7 +142,10 @@ impl Stage {
         let config = stage.dir.join("sway");
         write(
             &config,
-            "xwayland disable\noutput * mode 1600x900 bg #202020 solid_color\ndefault_floating_border none\ndefault_border none\nfor_window [app_id=\".*\"] floating enable\nfocus_follows_mouse no\nseat * hide_cursor 0\n",
+            format!(
+                "xwayland disable\noutput * mode {}x{} bg #202020 solid_color\ndefault_floating_border none\ndefault_border none\nfor_window [app_id=\".*\"] floating enable\nfocus_follows_mouse no\nseat * hide_cursor 0\n",
+                look.size[0], look.size[1]
+            ),
         )?;
         let log = File::create(stage.dir.join("sway.log")).map_err(fail)?;
         let copy = log.try_clone().map_err(fail)?;
@@ -157,7 +167,7 @@ impl Stage {
     }
     /// Whether this is one of the combinations where the names are checked: they do not depend on the colours.
     pub fn heard(&self) -> bool {
-        self.look.name() == "ii-oscuro-es" || self.look.family == "waffle"
+        self.look.name() == "ii-oscuro-es" || self.look.family == "waffle" || self.piled.is_some()
     }
     /// Writes down what a screen reader would not know how to say of what is on the screen.
     pub fn listen(&self, page: &str) -> Res {
@@ -180,8 +190,18 @@ impl Stage {
         };
         let list: Vec<_> = items.iter().map(line).collect();
         write(&left(&format!("{}-{}-lector.txt", self.look.name(), page.replace('/', "-"))), list.join("\n"))?;
+        if let Some(piled) = &self.piled {
+            let _ = self.picture(&left(&format!("{}-{}.png", self.look.name(), page.replace('/', "-"))));
+            piled.borrow_mut().extend(access::piled(&items).into_iter().map(|m| format!("{page}\tuno encima de otro\t{m}")));
+        }
         self.mute.borrow_mut().extend(access::mute(&items).into_iter().map(|m| format!("{page}: {m}")));
         Ok(())
+    }
+    /// A text of the interface in the language of this one.
+    pub fn tr(&self, text: &str) -> String {
+        let file = shell().join(format!("translations/{}.json", self.look.language));
+        let all: Value = read(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        all[text].as_str().filter(|t| !t.is_empty()).unwrap_or(text).to_owned()
     }
     pub fn home(&self) -> PathBuf {
         self.dir.join("casa")

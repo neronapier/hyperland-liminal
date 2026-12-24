@@ -6,6 +6,7 @@ Text {
     textFormat: Text.PlainText // As in StyledText
     renderType: Text.NativeRendering
     verticalAlignment: Text.AlignVCenter
+    horizontalAlignment: Text.AlignLeft // As in StyledText
     color: Looks.colors.fg
 
     font {

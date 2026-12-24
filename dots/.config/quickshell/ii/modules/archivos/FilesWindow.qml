@@ -696,8 +696,8 @@ ApplicationWindow {
     Key { sequences: ["Ctrl+Shift+Tab", "Ctrl+PgUp"]; run: () => root.current = (root.current + root.tabs.length - 1) % root.tabs.length }
     Key { sequences: ["Ctrl+L", "F6"]; run: () => pathBar.edit() }
     Key { sequences: ["Ctrl+F"]; run: root.toggleFilter }
-    Key { sequences: ["Alt+Left", "Back"]; run: () => root.tab.goBack() }
-    Key { sequences: ["Alt+Right", "Forward"]; run: () => root.tab.goForward() }
+    Key { sequences: [`Alt+${Mirror.back}`, "Back"]; run: () => root.tab.goBack() }
+    Key { sequences: [`Alt+${Mirror.forward}`, "Forward"]; run: () => root.tab.goForward() }
     Key { sequences: ["Alt+Up"]; run: () => root.tab.goUp() }
     Key { sequences: ["Alt+Home"]; run: () => root.tab.go(FilesEngine.home, null) }
     Key { sequences: ["F5", "Ctrl+R"]; run: () => root.tab.reload() }
@@ -817,13 +817,13 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 spacing: 2
                 FilesButton {
-                    symbol: Translation.rightToLeft ? "arrow_forward" : "arrow_back"
+                    symbol: "arrow_back"
                     tip: Translation.tr("Back") + "  Alt+←"
                     enabled: (root.tab?.back.length ?? 0) > 0
                     onClicked: root.tab.goBack()
                 }
                 FilesButton {
-                    symbol: Translation.rightToLeft ? "arrow_back" : "arrow_forward"
+                    symbol: "arrow_forward"
                     tip: Translation.tr("Forward") + "  Alt+→"
                     visible: !root.tight
                     enabled: (root.tab?.forward.length ?? 0) > 0

@@ -84,6 +84,7 @@ Scope {
         }
         sourceComponent: PanelWindow {
             id: panelWindow
+            LayoutMirror {}
 
             Connections {
                 target: root

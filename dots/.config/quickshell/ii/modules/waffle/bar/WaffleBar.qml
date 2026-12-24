@@ -18,6 +18,7 @@ Scope {
             model: Quickshell.screens
             delegate: PanelWindow { // Bar window
                 id: barRoot
+                LayoutMirror {}
                 required property var modelData
                 screen: modelData
                 exclusionMode: ExclusionMode.Ignore

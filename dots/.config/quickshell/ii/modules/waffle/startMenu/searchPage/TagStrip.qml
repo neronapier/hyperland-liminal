@@ -69,7 +69,7 @@ RowLayout {
 
         WMenu {
             id: accountsMenu
-            x: -accountsMenu.implicitWidth + optionsButton.implicitWidth + 10
+            x: optionsButton.mirrored ? -10 : -accountsMenu.implicitWidth + optionsButton.implicitWidth + 10
             y: optionsButton.height
             downDirection: true
             Action {

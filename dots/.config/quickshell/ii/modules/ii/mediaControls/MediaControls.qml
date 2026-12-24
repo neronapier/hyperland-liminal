@@ -82,7 +82,10 @@ Scope {
 
         sourceComponent: PanelWindow {
             id: panelWindow
+            LayoutMirror {}
             visible: true
+            // Under the player of the bar, which with the horizontal one changes sides
+            readonly property bool onRight: Config.options.bar.vertical ? Config.options.bar.bottom : Translation.rightToLeft
 
             exclusionMode: ExclusionMode.Ignore
             exclusiveZone: 0
@@ -95,14 +98,14 @@ Scope {
             anchors {
                 top: !Config.options.bar.bottom || Config.options.bar.vertical
                 bottom: Config.options.bar.bottom && !Config.options.bar.vertical
-                left: !(Config.options.bar.vertical && Config.options.bar.bottom)
-                right: Config.options.bar.vertical && Config.options.bar.bottom
+                left: !panelWindow.onRight
+                right: panelWindow.onRight
             }
             margins {
                 top: Config.options.bar.vertical ? ((panelWindow.screen.height / 2) - widgetHeight * 1.5) : Appearance.sizes.barHeight
                 bottom: Appearance.sizes.barHeight
                 left: Config.options.bar.vertical ? Appearance.sizes.barHeight : ((panelWindow.screen.width / 2) - (osdWidth / 2) - widgetWidth)
-                right: Appearance.sizes.barHeight
+                right: left
             }
 
             mask: Region {
@@ -146,11 +149,7 @@ Scope {
                 Item {
                     // No player placeholder
                     Layout.alignment: {
-                        if (panelWindow.anchors.left)
-                            return Qt.AlignLeft;
-                        if (panelWindow.anchors.right)
-                            return Qt.AlignRight;
-                        return Qt.AlignHCenter;
+                        return panelWindow.anchors.left !== Translation.rightToLeft ? Qt.AlignLeft : Qt.AlignRight;
                     }
                     Layout.leftMargin: Appearance.sizes.hyprlandGapsOut
                     Layout.rightMargin: Appearance.sizes.hyprlandGapsOut

@@ -16,8 +16,8 @@ TextField {
 
     implicitHeight: 40
     implicitWidth: 260
-    leftPadding: 14
-    rightPadding: secret ? 42 : 14
+    leftPadding: secret && Translation.rightToLeft ? 42 : 14
+    rightPadding: secret && !Translation.rightToLeft ? 42 : 14
     verticalAlignment: Text.AlignVCenter
     echoMode: secret && !shown ? TextInput.Password : TextInput.Normal
     inputMethodHints: secret ? Qt.ImhSensitiveData | Qt.ImhNoPredictiveText : Qt.ImhNone

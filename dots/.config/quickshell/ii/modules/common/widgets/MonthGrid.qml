@@ -64,7 +64,7 @@ ColumnLayout {
         root.pick(new Date(s.getFullYear(), s.getMonth(), s.getDate() + days));
     }
 
-    readonly property bool mirrored: LayoutMirroring.enabled // In the windows with Hebrew, not in the panels
+    readonly property bool mirrored: LayoutMirroring.enabled
     spacing: 4
 
     RowLayout {
@@ -102,12 +102,12 @@ ColumnLayout {
             StyledToolTip { text: Translation.tr("Today") }
         }
         Arrow {
-            symbol: root.mirrored ? "chevron_right" : "chevron_left"
+            symbol: "chevron_left"
             Accessible.name: Translation.tr("Previous month")
             onClicked: root.move(-1)
         }
         Arrow {
-            symbol: root.mirrored ? "chevron_left" : "chevron_right"
+            symbol: "chevron_right"
             Accessible.name: Translation.tr("Next month")
             onClicked: root.move(1)
         }

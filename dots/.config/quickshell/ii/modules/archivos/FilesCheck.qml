@@ -11,7 +11,7 @@ CheckBox {
     padding: 4
     spacing: 10
     indicator: Rectangle {
-        x: root.leftPadding
+        x: root.mirrored ? root.width - width - root.rightPadding : root.leftPadding
         anchors.verticalCenter: parent.verticalCenter
         width: 20
         height: 20
@@ -37,7 +37,8 @@ CheckBox {
         }
     }
     contentItem: StyledText {
-        leftPadding: 20 + root.spacing
+        leftPadding: root.mirrored ? 0 : 20 + root.spacing
+        rightPadding: root.mirrored ? 20 + root.spacing : 0
         text: root.text
         wrapMode: Text.Wrap
         color: Appearance.colors.colOnSurface

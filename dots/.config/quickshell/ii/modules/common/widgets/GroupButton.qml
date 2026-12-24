@@ -138,6 +138,7 @@ Button {
 
     background: Rectangle {
         id: buttonBackground
+        transform: root.leftRadius === root.rightRadius ? [] : Mirror.turn(buttonBackground)
         topLeftRadius: root.leftRadius
         topRightRadius: root.rightRadius
         bottomLeftRadius: root.leftRadius

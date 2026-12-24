@@ -10,6 +10,9 @@ TabBar {
     Layout.fillWidth: true
 
     background: Item {
+        id: line
+        transform: Mirror.turn(line)
+
         WheelHandler {
             onWheel: (event) => {
                 if (event.angleDelta.y < 0) root.incrementCurrentIndex();

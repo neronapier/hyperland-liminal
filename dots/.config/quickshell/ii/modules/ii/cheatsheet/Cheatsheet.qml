@@ -30,6 +30,7 @@ Scope { // Scope
 
         sourceComponent: PanelWindow { // Window
             id: cheatsheetRoot
+            LayoutMirror {}
             visible: cheatsheetLoader.active
 
             anchors {

@@ -12,6 +12,8 @@ import qs.modules.common.widgets.widgetCanvas
 Rectangle {
     id: root
 
+    LayoutMirroring.enabled: Translation.rightToLeft
+    LayoutMirroring.childrenInherit: true
     property real padding: 8
 
     opacity: GlobalStates.overlayOpen ? 1 : 0

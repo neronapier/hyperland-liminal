@@ -95,8 +95,8 @@ ApplicationWindow {
         }
     }
 
-    Shortcut { sequence: "Alt+Left"; onActivated: root.back() }
-    Shortcut { sequence: "Alt+Right"; onActivated: root.next() }
+    Shortcut { sequence: `Alt+${Mirror.back}`; onActivated: root.back() }
+    Shortcut { sequence: `Alt+${Mirror.forward}`; onActivated: root.next() }
 
     ColumnLayout {
         anchors.fill: parent
@@ -181,7 +181,7 @@ ApplicationWindow {
                 id: backButton
                 visible: !root.atInstall && !root.atEnd
                 enabled: root.step > 0
-                symbol: Translation.rightToLeft ? "chevron_right" : "chevron_left"
+                symbol: "chevron_left"
                 buttonText: Translation.tr("Back")
                 onClicked: root.back()
             }
@@ -191,7 +191,7 @@ ApplicationWindow {
                 enabled: root.page?.canNext ?? false
                 primary: true
                 iconAtEnd: true
-                symbol: root.step === 7 ? "download" : Translation.rightToLeft ? "chevron_left" : "chevron_right"
+                symbol: root.step === 7 ? "download" : "chevron_right"
                 buttonText: root.step === 7 ? Translation.tr("Install") : Translation.tr("Next")
                 onClicked: root.next()
             }
@@ -205,7 +205,7 @@ ApplicationWindow {
             }
             ActionButton {
                 visible: root.atEnd && Setup.installError !== ""
-                symbol: Translation.rightToLeft ? "chevron_right" : "chevron_left"
+                symbol: "chevron_left"
                 buttonText: Translation.tr("Back to the summary")
                 onClicked: root.step = 7
             }
@@ -214,7 +214,7 @@ ApplicationWindow {
                 enabled: root.page?.ready ?? false
                 primary: true
                 iconAtEnd: true
-                symbol: Translation.rightToLeft ? "chevron_left" : "chevron_right"
+                symbol: "chevron_right"
                 buttonText: Translation.tr("Continue")
                 onClicked: Setup.recovery = ""
             }

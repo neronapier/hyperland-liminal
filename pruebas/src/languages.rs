@@ -1,0 +1,150 @@
+//! The same windows and panels in the languages that need the most room, or that are read from the other side, on a small screen.
+use crate::{
+    stage::{Look, SMALL, Stage},
+    *,
+};
+use std::{cell::RefCell, collections::BTreeSet, thread};
+
+const LOOKS: [Look; 4] = [
+    Look { family: "ii", colors: "oscuro", language: "he_HE", size: SMALL },
+    Look { family: "ii", colors: "claro", language: "de_DE", size: SMALL },
+    Look { family: "waffle", colors: "claro", language: "he_HE", size: SMALL },
+    Look { family: "waffle", colors: "oscuro", language: "de_DE", size: SMALL },
+];
+
+/// Put in the text of each family, in the copy that is tested: only Qt knows if one has fitted. Icons are texts too, but not here.
+const PROBE: &str = r#"
+    Timer {
+        readonly property string fault: !root.visible || root.width <= 0 || "iconSize" in root ? "" : root.truncated ? "cortado"
+            : root.contentWidth > root.width + 2 || root.contentHeight > root.height + 4 ? "se sale" : ""
+        interval: 600
+        running: fault !== ""
+        onTriggered: console.info("TEXTO\t" + fault + "\t" + root.text.replace(/\s+/g, " ").slice(0, 90))
+    }
+}
+"#;
+
+/// `ii-claro-es_MX-1600x900`
+fn look(name: &str) -> Option<Look> {
+    let name: &'static str = String::from(name).leak();
+    let part: Vec<&str> = name.split('-').collect();
+    let [family, colors, language, size] = part[..] else { return None };
+    let (w, h) = size.split_once('x')?;
+    Some(Look { family, colors, language, size: [w.parse().ok()?, h.parse().ok()?] })
+}
+
+fn stage(look: Look) -> Res<Stage> {
+    let mut s = Stage::new(look, true)?;
+    s.piled = Some(RefCell::default());
+    let dir = s.home().join(".config/quickshell/ii");
+    fs::remove_file(&dir).and_then(|()| consent::copy(&shell(), &dir)).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for text in ["modules/common/widgets/StyledText.qml", "modules/waffle/looks/WText.qml"] {
+        let place = dir.join(text);
+        let real = read(&place)?;
+        let end = real.trim_end().strip_suffix('}').ok_or_else(|| format!("{text}: no acaba en una llave"))?;
+        write(&place, format!("{end}{PROBE}"))?;
+    }
+    Ok(s)
+}
+
+/// What is wrong with the texts, with the window where it is, and the other faults.
+fn faults(look: Look) -> Res<(BTreeSet<String>, Vec<String>)> {
+    let s = stage(look)?;
+    let bad = windows::walk(&s, &[])?;
+    let name = look.name();
+    let mut texts = BTreeSet::new();
+    for log in files(&left(""), ".log") {
+        let file = log.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        let Some(window) = file.strip_prefix(&format!("{name}-")) else { continue };
+        for line in read(&log)?.lines() {
+            texts.extend(line.split_once("TEXTO\t").map(|(_, what)| format!("{name}\t{window}\t{what}")));
+        }
+    }
+    texts.extend(s.piled.iter().flat_map(|p| p.borrow().iter().map(|t| format!("{name}\t{t}")).collect::<Vec<_>>()));
+    Ok((texts, bad))
+}
+
+pub fn check(accept: bool, only: &[&str]) -> Res<bool> {
+    let looks: Vec<Look> = if only.is_empty() {
+        LOOKS.into()
+    } else {
+        only.iter().map(|n| look(n).ok_or_else(|| format!("«{n}» no es una combinación"))).collect::<Res<_>>()?
+    };
+    let lanes = env::var("UMBRA_A_LA_VEZ").ok().and_then(|n| n.parse().ok()).unwrap_or(2_usize).clamp(1, looks.len());
+    let results: Vec<_> = thread::scope(|t| {
+        let lane = |n| {
+            let mine: Vec<Look> = looks.iter().skip(n).step_by(lanes).copied().collect();
+            t.spawn(move || mine.into_iter().map(faults).collect::<Vec<_>>())
+        };
+        let started: Vec<_> = (0..lanes).map(lane).collect();
+        started.into_iter().flat_map(|h| h.join().unwrap_or_else(|_| vec![Err("una prueba se ha roto".into())])).collect()
+    });
+    let (mut now, mut bad) = (BTreeSet::new(), vec![]);
+    for r in results {
+        let (texts, others) = r?;
+        now.extend(texts);
+        bad.extend(others);
+    }
+    let place = own("base/idiomas.txt");
+    if accept {
+        let head =
+            "# Textos que no caben o quedan encima de otro y se dan por buenos. Se rehace con «pruebas idiomas --aceptar».\n";
+        write(&place, format!("{head}{}\n", now.iter().cloned().collect::<Vec<_>>().join("\n")))?;
+    } else {
+        let known = read(&place).unwrap_or_default();
+        let known: BTreeSet<&str> = known.lines().collect();
+        bad.extend(now.iter().filter(|l| !known.contains(l.as_str())).map(|l| l.replace('\t', ": ")));
+    }
+    bad.iter().for_each(|l| println!("{l}"));
+    println!("idiomas: {} combinaciones, {} fallos, {} textos anotados", looks.len(), bad.len(), now.len());
+    Ok(bad.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use regex::Regex;
+
+    /// Where everything is placed by the pixels of the screen, or that has no side.
+    const PHYSICAL: &[&str] = &[
+        "RegionSelection.qml",
+        "WRegionSelectionPanel.qml",
+        "Background.qml",
+        "WaffleBackground.qml",
+        "ScreenCorners.qml",
+        "OnScreenKeyboard.qml",
+        "ReloadPopup.qml",
+        "example.qml",
+        "killDialog.qml",
+        // Lo llevan dentro
+        "PopupToolTip.qml",
+        "Bar.qml",
+        "VerticalBar.qml",
+        "Overlay.qml",
+        "Idle.qml",
+    ];
+
+    #[test]
+    fn every_window_is_mirrored() -> Res {
+        let window = Regex::new(r"(?m)^\s*(\w+: )?(property Component \w+: )?(PanelWindow|PopupWindow|FloatingWindow|ApplicationWindow|WlSessionLockSurface) \{")
+            .map_err(|e| e.to_string())?;
+        let mut bad = vec![];
+        for file in files(&shell(), ".qml") {
+            let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let text = read(&file)?;
+            let mirrored = text.matches("LayoutMirror {}").count()
+                + text.matches("LayoutMirroring.enabled: Translation.rightToLeft").count();
+            if window.find_iter(&text).count() > mirrored && !PHYSICAL.contains(&name.as_str()) {
+                bad.push(name);
+            }
+        }
+        assert!(bad.is_empty(), "sin `LayoutMirror {{}}`: {bad:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn it_reads_a_combination() {
+        assert_eq!(look("ii-claro-es_MX-1366x768").map(|l| l.name()).as_deref(), Some("ii-claro-es-1366"));
+        assert!(look("ii-claro").is_none());
+    }
+}

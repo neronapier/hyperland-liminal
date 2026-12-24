@@ -27,7 +27,6 @@ Slider {
         XL = 72
     }
 
-    LayoutMirroring.enabled: false // The track is drawn from the left
     property var configuration: StyledSlider.Configuration.S
 
     property real handleDefaultWidth: 3
@@ -83,7 +82,7 @@ Slider {
         width: root.trackDotSize
         height: root.trackDotSize
         radius: Appearance.rounding.full
-        color: normalizedValue > root.visualPosition ? root.dotColor : root.dotColorHighlighted
+        color: normalizedValue > root.position ? root.dotColor : root.dotColorHighlighted
 
         Behavior on color {
             animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
@@ -104,10 +103,11 @@ Slider {
         anchors.horizontalCenter: parent.horizontalCenter
         width: root.width
         implicitHeight: trackWidth
+        transform: Mirror.turn(background)
         property var normalized: root.dividerValues.map(v => (v - root.from) / (root.to - root.from))
-        property var filtered: normalized.filter(v => Math.abs(v - root.visualPosition) * effectiveDraggingWidth > handleMargins + handleWidth / 2 - dividerMargins)
-        property var leftValues: [0, ...filtered.filter(v => v < root.visualPosition), root.visualPosition]
-        property var rightValues: [root.visualPosition, ...filtered.filter(v => v > root.visualPosition), 1]
+        property var filtered: normalized.filter(v => Math.abs(v - root.position) * effectiveDraggingWidth > handleMargins + handleWidth / 2 - dividerMargins)
+        property var leftValues: [0, ...filtered.filter(v => v < root.position), root.position]
+        property var rightValues: [root.position, ...filtered.filter(v => v > root.position), 1]
         property var leftWidths: leftValues.map((v, i, a) => a[i + 1] - v).slice(0, -1)
         property var rightWidths: rightValues.map((v, i, a) => a[i + 1] - v).slice(0, -1)
 

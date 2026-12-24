@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Shapes
+import qs.modules.common
 
 Item {
     id: root
@@ -28,6 +29,8 @@ Item {
 
     Shape {
         id: shape
+        LayoutMirroring.enabled: false
+        transform: Mirror.turn(root)
         anchors {
             top: root.isTop ? parent.top : undefined
             bottom: root.isBottom ? parent.bottom : undefined

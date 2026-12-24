@@ -1,4 +1,5 @@
 pragma ComponentBehavior: Bound
+import qs.modules.common.widgets
 import qs
 import qs.services
 import qs.modules.common
@@ -16,6 +17,7 @@ Scope {
     property alias context: lockContext
     property Component sessionLockSurface: WlSessionLockSurface {
         id: sessionLockSurface
+        LayoutMirror {}
         color: "transparent"
         // The compositor shows the session through this surface so that the background can be seen.
         // Until the background covers the windows, this has to hide them.

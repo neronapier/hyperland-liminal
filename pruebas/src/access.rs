@@ -50,6 +50,8 @@ pub struct Item {
     pub inside: String,
     /// Where it is, and how big: left, top, width and height.
     pub place: (i32, i32, i32, i32),
+    /// Which of the windows it is in: each one measures from its own corner.
+    pub window: usize,
     node: Option<Node>,
 }
 
@@ -84,14 +86,16 @@ impl Reader {
         let mut all = vec![];
         let Ok(path) = OwnedObjectPath::try_from("/org/a11y/atspi/accessible/root") else { return all };
         let root = ("org.a11y.atspi.Registry".to_string(), path);
+        let mut count = 0;
         for program in self.ask::<Vec<Node>>(&root, "GetChildren").unwrap_or_default() {
             for window in self.ask::<Vec<Node>>(&program, "GetChildren").unwrap_or_default() {
-                self.walk(&window, 0, "", &mut all);
+                self.walk(&window, (count, 0), "", &mut all);
+                count += 1;
             }
         }
         all
     }
-    fn walk(&self, n: &Node, depth: usize, inside: &str, all: &mut Vec<Item>) {
+    fn walk(&self, n: &Node, (window, depth): (usize, usize), inside: &str, all: &mut Vec<Item>) {
         let states: Vec<u32> = self.ask(n, "GetState").unwrap_or_default();
         let has = |s: u32| states.get((s / 32) as usize).is_some_and(|w| w & (1 << (s % 32)) != 0);
         if depth > 60 || (depth > 0 && !has(SHOWING)) {
@@ -112,10 +116,11 @@ impl Reader {
             depth,
             inside: inside.into(),
             place,
+            window,
             node: Some(n.clone()),
         });
         for child in self.ask::<Vec<Node>>(n, "GetChildren").unwrap_or_default() {
-            self.walk(&child, depth + 1, &here, all);
+            self.walk(&child, (window, depth + 1), &here, all);
         }
     }
 }
@@ -137,6 +142,26 @@ pub fn mute(items: &[Item]) -> Vec<String> {
     seen.into_iter().collect()
 }
 
+/// The texts of one window that are written one on top of the other. What only touches at the edge is the space between lines.
+pub fn piled(items: &[Item]) -> Vec<String> {
+    let texts: Vec<_> = items.iter().filter(|i| i.role == "label" && !i.name.trim().is_empty()).collect();
+    let over = |a: (i32, i32, i32, i32), b: (i32, i32, i32, i32)| {
+        let wide = (a.0 + a.2).min(b.0 + b.2) - a.0.max(b.0);
+        let high = (a.1 + a.3).min(b.1 + b.3) - a.1.max(b.1);
+        wide > 6 && high > 6
+    };
+    let short = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect::<String>();
+    let mut seen = BTreeSet::new();
+    for (n, a) in texts.iter().enumerate() {
+        for b in &texts[n + 1..] {
+            if a.window == b.window && a.name != b.name && over(a.place, b.place) {
+                seen.insert(format!("«{}» y «{}»", short(&a.name), short(&b.name)));
+            }
+        }
+    }
+    seen.into_iter().collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,6 +177,7 @@ mod tests {
             depth,
             inside: "Red".into(),
             place: (0, 0, 40, 40),
+            window: 0,
             node: None,
         };
         let all = [

@@ -97,7 +97,7 @@ StyledFlickable {
         SettingButton {
             id: back
             Layout.leftMargin: -8
-            symbol: Translation.rightToLeft ? "arrow_forward" : "arrow_back"
+            symbol: "arrow_back"
             tip: Translation.tr("Back")
             onClicked: root.back()
         }
@@ -489,14 +489,14 @@ StyledFlickable {
             ViewerButton {
                 visible: viewer.index > 0
                 anchors { left: parent.left; verticalCenter: parent.verticalCenter }
-                symbol: Translation.rightToLeft ? "chevron_right" : "chevron_left"
+                symbol: "chevron_left"
                 tip: Translation.tr("Previous")
                 onClicked: viewer.step(-1)
             }
             ViewerButton {
                 visible: viewer.index < root.shots.length - 1
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                symbol: Translation.rightToLeft ? "chevron_left" : "chevron_right"
+                symbol: "chevron_right"
                 tip: Translation.tr("Next")
                 onClicked: viewer.step(1)
             }

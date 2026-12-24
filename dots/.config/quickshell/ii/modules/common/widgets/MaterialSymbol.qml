@@ -7,7 +7,9 @@ StyledText {
     property real iconSize: Appearance?.font.pixelSize.small ?? 16
     property real fill: 0
     property real truncatedFill: fill.toFixed(1) // Reduce memory consumption spikes from constant font remapping
-    renderType: Text.NativeRendering
+    readonly property bool turned: LayoutMirroring.enabled && Mirror.symbols.has(root.text)
+    transform: root.turned ? Mirror.turn(root) : []
+    renderType: root.turned ? Text.QtRendering : Text.NativeRendering // Drawn backwards, the native one is blurred
     font {
         hintingPreference: Font.PreferNoHinting
         family: Appearance?.font.family.iconMaterial ?? "Material Symbols Rounded"

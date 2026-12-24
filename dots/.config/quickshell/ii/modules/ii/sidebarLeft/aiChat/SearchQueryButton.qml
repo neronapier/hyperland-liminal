@@ -12,8 +12,8 @@ RippleButton {
     property string query
 
     implicitHeight: 30
-    leftPadding: 6
-    rightPadding: 10
+    leftPadding: root.mirrored ? 10 : 6
+    rightPadding: root.mirrored ? 6 : 10
     buttonRadius: Appearance.rounding.verysmall
     colBackground: Appearance.colors.colSurfaceContainerHighest
     colBackgroundHover: Appearance.colors.colSurfaceContainerHighestHover

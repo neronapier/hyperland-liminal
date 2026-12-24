@@ -9,6 +9,8 @@ import Quickshell
 
 StyledFlickable {
     id: root
+    LayoutMirroring.enabled: false // As the password itself
+    LayoutMirroring.childrenInherit: true
 
     required property int length
     property int selectionStart

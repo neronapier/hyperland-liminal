@@ -1,3 +1,4 @@
+import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import QtQuick
@@ -6,6 +7,8 @@ import QtQuick.Layouts
 
 Item {
     id: root
+    LayoutMirroring.enabled: Translation.rightToLeft
+    LayoutMirroring.childrenInherit: true
     required property string text
     property bool shown: false
     property real horizontalPadding: 10

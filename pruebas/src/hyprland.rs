@@ -19,12 +19,12 @@ fn client() -> Value {
         "floating": false, "monitor": 0, "class": "org.kde.kate", "title": "Notas", "initialClass": "org.kde.kate", "initialTitle": "Kate",
         "pid": 1, "xwayland": false, "pinned": false, "fullscreen": 0, "fullscreenClient": 0, "grouped": [], "tags": [], "focusHistoryID": 0 })
 }
-fn answer(request: &str) -> String {
+fn answer(request: &str, [width, height]: [u32; 2]) -> String {
     let plain = request.split_once('/').map_or(request, |(_, r)| r).trim();
     let value = match plain.split(' ').next().unwrap_or_default() {
         "monitors" => {
             json!([{ "id": 0, "name": "HEADLESS-1", "description": "Pantalla de prueba", "make": "", "model": "", "serial": "",
-            "width": 1600, "height": 900, "physicalWidth": 400, "physicalHeight": 220, "refreshRate": 60.0, "x": 0, "y": 0, "scale": 1.0,
+            "width": width, "height": height, "physicalWidth": 400, "physicalHeight": 220, "refreshRate": 60.0, "x": 0, "y": 0, "scale": 1.0,
             "activeWorkspace": { "address": "1", "id": 1, "name": "1" }, "specialWorkspace": { "id": 0, "name": "" }, "reserved": [0, 40, 0, 0],
             "transform": 0, "focused": true, "dpmsStatus": true, "vrr": false, "disabled": false, "currentFormat": "XRGB8888",
             "mirrorOf": "none", "availableModes": ["1600x900@60.00Hz", "1280x720@60.00Hz"] }])
@@ -50,7 +50,7 @@ fn answer(request: &str) -> String {
 }
 
 /// The two sockets that Hyprland has: orders, and events (which here never come).
-pub fn serve(runtime: &Path) -> std::io::Result<()> {
+pub fn serve(runtime: &Path, size: [u32; 2]) -> std::io::Result<()> {
     let dir = runtime.join("hypr").join(SIGNATURE);
     std::fs::create_dir_all(&dir)?;
     let orders = UnixListener::bind(dir.join(".socket.sock"))?;
@@ -59,7 +59,7 @@ pub fn serve(runtime: &Path) -> std::io::Result<()> {
         for mut s in orders.incoming().flatten() {
             let mut b = [0; 8192];
             let n = s.read(&mut b).unwrap_or(0);
-            let _ = s.write_all(answer(&String::from_utf8_lossy(&b[..n])).as_bytes());
+            let _ = s.write_all(answer(&String::from_utf8_lossy(&b[..n]), size).as_bytes());
         }
     });
     thread::spawn(move || {

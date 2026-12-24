@@ -232,6 +232,8 @@ Item { // Player instance
                     }
                     RowLayout {
                         id: sliderRow
+                        LayoutMirroring.enabled: false // A song goes the same way everywhere
+                        LayoutMirroring.childrenInherit: true
                         anchors {
                             bottom: parent.bottom
                             left: parent.left

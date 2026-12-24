@@ -45,7 +45,7 @@ WBorderlessButton {
     Popup {
         id: userMenu
         focus: true
-        x: -51
+        x: userButton.mirrored ? userButton.width - userMenu.width + 51 : -51
         y: -userMenu.implicitHeight + userButton.implicitHeight / 2 - 10
 
         background: null

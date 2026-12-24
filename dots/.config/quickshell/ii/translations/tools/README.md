@@ -48,6 +48,7 @@ A key that is missing in one language is shown in English, so new texts never br
 
 2. Look in the QML at where the text is used: the same English word can be a verb or a noun, and a button needs a short one.
 3. Add the keys to the file, without reordering it. Keep `%1`, `\n`, HTML tags, commands, paths and names as they are. Do not use `update`, which would fill in the missing ones with English.
+   In Hebrew everything is mirrored, so a text that names a side says the one where it is seen: «Left panel» is the right one there.
 4. Remove the keys that `es_MX.json` no longer has.
 5. `cargo test i18n` in `rust/` checks that no translation loses or invents marks, tags or line breaks.
 

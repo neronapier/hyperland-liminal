@@ -32,6 +32,7 @@ LazyLoader {
 
     component: PanelWindow {
         id: panel
+        LayoutMirror {}
         readonly property bool vertical: Config.options.bar.vertical
         readonly property bool end: Config.options.bar.bottom
         readonly property real gap: Appearance.sizes.elevationMargin

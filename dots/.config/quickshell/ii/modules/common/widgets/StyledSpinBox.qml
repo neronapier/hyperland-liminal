@@ -56,10 +56,10 @@ SpinBox {
         }
         implicitHeight: root.baseHeight
         implicitWidth: root.baseHeight
-        topLeftRadius: root.radius
-        bottomLeftRadius: root.radius
-        topRightRadius: root.innerButtonRadius
-        bottomRightRadius: root.innerButtonRadius
+        topLeftRadius: root.mirrored ? root.innerButtonRadius : root.radius
+        bottomLeftRadius: topLeftRadius
+        topRightRadius: root.mirrored ? root.radius : root.innerButtonRadius
+        bottomRightRadius: topRightRadius
 
         color: root.down.pressed ? Appearance.colors.colLayer2Active : 
             root.down.hovered ? Appearance.colors.colLayer2Hover : 
@@ -83,10 +83,10 @@ SpinBox {
         }
         implicitHeight: root.baseHeight
         implicitWidth: root.baseHeight
-        topRightRadius: root.radius
-        bottomRightRadius: root.radius
-        topLeftRadius: root.innerButtonRadius
-        bottomLeftRadius: root.innerButtonRadius
+        topRightRadius: root.mirrored ? root.innerButtonRadius : root.radius
+        bottomRightRadius: topRightRadius
+        topLeftRadius: root.mirrored ? root.radius : root.innerButtonRadius
+        bottomLeftRadius: topLeftRadius
 
         color: root.up.pressed ? Appearance.colors.colLayer2Active : 
             root.up.hovered ? Appearance.colors.colLayer2Hover : 

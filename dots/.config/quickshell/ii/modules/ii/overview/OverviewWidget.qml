@@ -13,6 +13,8 @@ import Quickshell.Hyprland
 
 Item {
     id: root
+    LayoutMirroring.enabled: false // As they slide on the screen, and as their windows are in them
+    LayoutMirroring.childrenInherit: true
     required property var screen
     readonly property HyprlandMonitor monitor: Hyprland.monitorFor(screen)
     readonly property var toplevels: ToplevelManager.toplevels

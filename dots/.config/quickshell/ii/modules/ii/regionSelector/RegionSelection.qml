@@ -497,6 +497,8 @@ PanelWindow {
         // Controls
         Row {
             id: regionSelectionControls
+            LayoutMirroring.enabled: Translation.rightToLeft
+            LayoutMirroring.childrenInherit: true
             z: 10
             visible: root.phase === RegionSelection.Phase.Select
             anchors {

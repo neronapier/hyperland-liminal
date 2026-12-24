@@ -64,6 +64,8 @@ MouseArea {
     }
 
     Keys.onPressed: event => {
+        const back = root.LayoutMirroring.enabled ? Qt.Key_Right : Qt.Key_Left;
+        const forward = root.LayoutMirroring.enabled ? Qt.Key_Left : Qt.Key_Right;
         if (event.key === Qt.Key_Escape) {
             GlobalStates.wallpaperSelectorOpen = false;
             event.accepted = true;
@@ -72,16 +74,16 @@ MouseArea {
         } else if (event.modifiers & Qt.AltModifier && event.key === Qt.Key_Up) {
             Wallpapers.navigateUp();
             event.accepted = true;
-        } else if (event.modifiers & Qt.AltModifier && event.key === Qt.Key_Left) {
+        } else if (event.modifiers & Qt.AltModifier && event.key === back) {
             Wallpapers.navigateBack();
             event.accepted = true;
-        } else if (event.modifiers & Qt.AltModifier && event.key === Qt.Key_Right) {
+        } else if (event.modifiers & Qt.AltModifier && event.key === forward) {
             Wallpapers.navigateForward();
             event.accepted = true;
-        } else if (event.key === Qt.Key_Left) {
+        } else if (event.key === back) {
             grid.moveSelection(-1);
             event.accepted = true;
-        } else if (event.key === Qt.Key_Right) {
+        } else if (event.key === forward) {
             grid.moveSelection(1);
             event.accepted = true;
         } else if (event.key === Qt.Key_Up) {
@@ -225,8 +227,8 @@ MouseArea {
                             Accessible.ignored: quickDirButton.modelData.name.length === 0
                             required property var modelData
                             anchors {
-                                left: parent.left
-                                right: parent.right
+                                left: parent?.left
+                                right: parent?.right
                             }
                             onClicked: Wallpapers.setDirectory(quickDirButton.modelData.path)
                             enabled: modelData.icon.length > 0

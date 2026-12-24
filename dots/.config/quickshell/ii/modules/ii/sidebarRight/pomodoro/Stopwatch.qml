@@ -22,6 +22,7 @@ Item {
 
         RowLayout { // Elapsed
             id: elapsedIndicator
+            layoutDirection: Translation.rightToLeft ? Qt.RightToLeft : Qt.LeftToRight // Turned over twice: figures are read from the left
             
             anchors {
                 top: undefined

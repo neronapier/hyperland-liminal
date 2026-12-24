@@ -25,6 +25,7 @@ Scope {
         active: GlobalStates.sidebarLeftOpen
         sourceComponent: PanelWindow {
             id: panelWindow
+            LayoutMirror {}
             exclusiveZone: 0
             WlrLayershell.namespace: "quickshell:actionCenter"
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
@@ -39,7 +40,8 @@ Scope {
             anchors {
                 bottom: Config.options.waffles.bar.bottom
                 top: !Config.options.waffles.bar.bottom
-                right: true
+                left: Translation.rightToLeft
+                right: !Translation.rightToLeft
             }
 
             implicitWidth: content.implicitWidth

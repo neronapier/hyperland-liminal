@@ -126,7 +126,7 @@ Item {
             MaterialSymbol {
                 visible: root.arrowSpace
                 opacity: root.clickable ? 1 : 0
-                text: Translation.rightToLeft ? "chevron_left" : "chevron_right"
+                text: "chevron_right"
                 iconSize: 20
                 color: Appearance.colors.colOnSurfaceVariant
             }

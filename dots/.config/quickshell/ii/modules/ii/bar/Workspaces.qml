@@ -13,6 +13,8 @@ import Quickshell.Hyprland
 
 ButtonMouseArea {
     id: root
+    LayoutMirroring.enabled: false // They slide the same way everywhere: the next one is on the right
+    LayoutMirroring.childrenInherit: true
 
     readonly property HyprlandMonitor monitor: Hyprland.monitorFor(root.QsWindow.window?.screen)
     WorkspaceModel {

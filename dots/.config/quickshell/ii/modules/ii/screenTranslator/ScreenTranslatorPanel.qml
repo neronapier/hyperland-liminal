@@ -131,6 +131,8 @@ PanelWindow {
     }
 
     Row {
+        LayoutMirroring.enabled: Translation.rightToLeft
+        LayoutMirroring.childrenInherit: true
         anchors {
             horizontalCenter: parent.horizontalCenter
             bottom: parent.bottom

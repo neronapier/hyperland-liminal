@@ -212,6 +212,8 @@ PanelWindow {
     }
 
     component RegionSelectionOptionsToolbar: WToolbar {
+        LayoutMirroring.enabled: Translation.rightToLeft
+        LayoutMirroring.childrenInherit: true
         // Image/video
         WToolbarTabBar {
             currentIndex: switch (root.mediaType) {

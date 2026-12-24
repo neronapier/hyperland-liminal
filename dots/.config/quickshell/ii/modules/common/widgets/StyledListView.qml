@@ -156,7 +156,7 @@ ListView {
         animations: animateAppearance ? [
             Appearance?.animation.elementMove.numberAnimation.createObject(this, {
                 property: "x",
-                to: root.width + root.removeOvershoot,
+                to: (root.width + root.removeOvershoot) * (root.LayoutMirroring.enabled ? -1 : 1),
             }),
             Appearance?.animation.elementMove.numberAnimation.createObject(this, {
                 property: "opacity",
