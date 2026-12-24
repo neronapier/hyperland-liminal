@@ -314,7 +314,10 @@ impl<'a> Parser<'a> {
         self.funcs[0].body = vec![s];
         self.finish()
     }
-    fn finish(self) -> P<Ast> {
+    fn finish(mut self) -> P<Ast> {
+        self.nodes.shrink_to_fit();
+        self.pos.shrink_to_fit();
+        self.funcs.shrink_to_fit();
         Ok(Ast {
             nodes: self.nodes,
             pos: self.pos,
@@ -2755,7 +2758,7 @@ impl<'a> Parser<'a> {
                 self.strings.extend(a);
             }
         }
-        Ok(self.add(Node::Template(parts, exprs), pos))
+        Ok(self.add(Node::Template(Box::new((parts, exprs))), pos))
     }
     fn primary(&mut self) -> P<N> {
         self.deep()?;

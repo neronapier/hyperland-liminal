@@ -441,6 +441,7 @@ pub struct Heap {
     /// Grows whenever something cached through a prototype may have changed.
     pub epoch: u32,
     pub collections: u32,
+    pub longest_pause: std::time::Duration,
 }
 
 fn hash_text(t: &Text) -> usize {
@@ -474,6 +475,7 @@ impl Heap {
             threshold: FIRST_THRESHOLD,
             epoch: 1,
             collections: 0,
+            longest_pause: Default::default(),
         };
         for t in atom::TEXTS {
             h.intern_text((*t).into());

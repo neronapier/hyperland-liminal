@@ -76,6 +76,8 @@ pub struct MemoryUsage {
     pub strings: usize,
     pub shapes: usize,
     pub collections: u32,
+    /// The longest time that the collector has stopped everything.
+    pub longest_pause: std::time::Duration,
 }
 
 impl Engine {
@@ -160,6 +162,7 @@ impl Engine {
             strings: h.strs.live(),
             shapes: h.shapes.live(),
             collections: h.collections,
+            longest_pause: h.longest_pause,
         }
     }
 }

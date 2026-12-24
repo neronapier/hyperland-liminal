@@ -554,6 +554,7 @@ impl Cx {
 
     // --- Collector.
     pub(crate) fn collect(&mut self) {
+        let began = Instant::now();
         self.gc_epoch += 1;
         let mut t = Tracer::default();
         self.heap.begin_mark();
@@ -685,6 +686,7 @@ impl Cx {
             }
         }
         self.tmp.shrink_to(1 << 12);
+        self.heap.longest_pause = self.heap.longest_pause.max(began.elapsed());
     }
     fn sweep_weak(&mut self, weak: &[Object]) {
         let mut moved: FxMap<Object, Vec<u32>> = FxMap::default();

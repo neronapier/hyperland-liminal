@@ -1289,22 +1289,23 @@ impl Compiler<'_> {
                 self.consts.push((*b).into());
                 self.emit(Op::Regex { to, k });
             }
-            Node::Template(parts, exprs) => self.template(parts, exprs, to)?,
+            Node::Template(t) => self.template(&t.0, &t.1, to)?,
             Node::Tagged(tag, quasi) => {
                 let f = self.temp();
                 self.temp();
                 if self.callee(*tag, f)? {
                     self.emit(Op::Undef { to: f + 1 });
                 }
-                let Node::Template(parts, exprs) = ast.nodes[*quasi as usize].clone() else {
+                let Node::Template(t) = &ast.nodes[*quasi as usize] else {
                     return Ok(to);
                 };
+                let (parts, exprs) = (t.0.clone(), &t.1);
                 let t = self.temp();
                 let k = self.templates.len() as u32;
                 let (cooked, raw) = parts.into_iter().unzip();
                 self.templates.push((cooked, raw, Cell::new(None)));
                 self.emit(Op::Template { to: t, k });
-                for &e in &exprs {
+                for &e in exprs {
                     let r = self.temp();
                     self.expr(e, Some(r))?;
                 }
