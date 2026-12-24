@@ -605,6 +605,7 @@ fn steps(r: &Request) -> Res {
     enter(&o)?;
     let before = check::look(&o);
     mend_table(&o, &before)?;
+    (o.table, o.adopted) = (table(&text("etc/fstab")), false);
     mend_packages(&before)?;
 
     step(45.0 * whole);
@@ -647,6 +648,9 @@ fn steps(r: &Request) -> Res {
     step(5.0 * whole);
     let after = check::look(&o);
     let left: Vec<&str> = after.faults().collect();
+    if !after.damaged.is_empty() {
+        return Err(no_files(&after.names()));
+    }
     if !left.is_empty() {
         let what =
             t("La reparación ha terminado, pero sigue habiendo fallos:", "The repair has ended, but something is still wrong:");
@@ -716,6 +720,10 @@ fn mend_table(o: &Open, before: &Report) -> Res {
             let used = crate::layout::Use { fs: "fat32".into(), mount: at.clone(), ..Default::default() };
             volumes.push(Volume { device: p.path.clone(), partition: p.path.clone(), used, mapper: String::new() });
         }
+        warn(t(
+            "Se ha escrito de nuevo la lista de discos del sistema (fstab), solo con el sistema y su partición de arranque. Si usabas otros discos, añádelos otra vez.",
+            "The list of disks of the system (fstab) has been written again, with only the system and its boot partition. If you used other disks, add them again.",
+        ));
         partition::fstab(&volumes, uuid)?
     } else {
         let esp = o.esp.as_ref().filter(|_| o.adopted).map(|(p, at)| (at.as_str(), p.uuid.as_str()));
@@ -746,61 +754,72 @@ fn table_with(old: &str, esp: Option<(&str, &str)>, absent: &[String]) -> String
     old.lines().map(line).collect()
 }
 
-/// Brings back the files that are missing from the programs that the system cannot do without.
+/// Puts back the files that are missing or damaged in the programs that the system cannot do without: only those, and from the
+/// same version of the package, as if nothing had happened. Its own pacman may not even start.
 fn mend_packages(before: &Report) -> Res {
-    let mut names = before.damaged.clone();
-    if check::usual().is_none() && !names.contains(&"linux".to_owned()) {
-        names.push("linux".into());
-    }
-    if names.is_empty() {
-        return Ok(());
-    }
-    // Nobody else can be using it: the disk was closed.
-    let _ = fs::remove_file(at("var/lib/pacman/db.lck"));
-    let kept = kept_packages(&names);
-    let options = ["--noconfirm", "--overwrite", "*"];
-    let offline = kept.len() == names.len();
-    let args: Vec<&str> = if offline {
-        ["-U"].into_iter().chain(options).chain(kept.iter().map(String::as_str)).collect()
-    } else {
-        ["-Sy"].into_iter().chain(options).chain(names.iter().map(String::as_str)).collect()
-    };
-    if let Err(e) = Job::new("arch-chroot", &[&[ROOT, "pacman"], &args[..]].concat()).limit(Duration::from_secs(1800)).run() {
-        sys::check_cancel()?;
-        log(&e);
-        if check::usual().is_none() {
-            return Err(t(
-                "Falta el núcleo del sistema y no se ha podido recuperar. Conecta el equipo a internet y repítelo, o vuelve a una copia anterior.",
-                "The kernel of the system is missing and it could not be recovered. Connect the computer to the Internet and repeat it, or go back to an earlier copy.",
-            ));
+    for (i, (name, files)) in before.damaged.iter().enumerate() {
+        let done = package(name).and_then(|from| {
+            // `[` is a program, and here it would be the start of a pattern.
+            let list: String = files.iter().map(|f| f.replace('[', "\\[") + "\n").collect();
+            Job::new("bsdtar", &["-xpUf", &*from.to_string_lossy(), "-C", ROOT, "-T", "/dev/stdin"]).input(&list).firm().run()
+        });
+        if let Err(e) = done {
+            sys::check_cancel()?;
+            log(&e);
         }
-        warn(t(
-            &format!(
-                "No se han podido recuperar los archivos que faltan de {}. Con internet, repite la reparación.",
-                names.join(", ")
-            ),
-            &format!("The missing files of {} could not be recovered. With Internet, repeat the repair.", names.join(", ")),
-        ));
+        progress((i + 1) as f64 / before.damaged.len() as f64);
     }
-    Ok(())
+    if before.damaged.contains_key("linux")
+        && let Some(k) = check::usual()
+    {
+        cmd("depmod", &["-b", ROOT, &k.version])?;
+    }
+    // Without the rest, what starts it can be repaired anyway, and at the end it is said.
+    if check::usual().is_some() { Ok(()) } else { Err(no_files("linux")) }
 }
 
-/// The packages that are still among the downloaded ones, in the version that the system has.
-fn kept_packages(names: &[String]) -> Vec<String> {
-    let folder = "var/cache/pacman/pkg";
-    let files: Vec<String> = fs::read_dir(at(folder))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|f| f.file_name().to_string_lossy().into_owned())
-        .filter(|f| f.contains(".pkg.tar") && !f.ends_with(".sig") && !f.ends_with(".part"))
-        .collect();
-    let one = |name: &String| {
-        let list = cmd("pacman", &["-b", &at("var/lib/pacman").to_string_lossy(), "-Q", name]).ok()?;
-        let start = format!("{name}-{}-", list.split_whitespace().nth(1)?);
-        Some(format!("/{folder}/{}", files.iter().find(|f| f.starts_with(&start))?))
+fn no_files(names: &str) -> String {
+    t(
+        &format!(
+            "No se han podido recuperar los archivos que faltan de {names}. Conecta el equipo a internet y repítelo, o vuelve a una copia anterior."
+        ),
+        &format!(
+            "The missing files of {names} could not be recovered. Connect the computer to the Internet and repeat it, or go back to an earlier copy."
+        ),
+    )
+}
+
+/// A package in the version that the system has: the one that was downloaded then or, if it is not there, that of the archive
+/// of Arch, which keeps them all.
+fn package(name: &str) -> Res<PathBuf> {
+    let (db, keys, cache) = (at("var/lib/pacman"), at("etc/pacman.d/gnupg"), at("var/cache/pacman/pkg"));
+    let (db, keys, folder) = (db.to_string_lossy(), keys.to_string_lossy(), cache.to_string_lossy());
+    let list = cmd("pacman", &["-b", &db, "-Q", name])?;
+    let version = list.split_whitespace().nth(1).ok_or(name)?;
+    let find = || {
+        let all = fs::read_dir(&cache).into_iter().flatten().flatten().map(|f| f.path());
+        let right = |f: &PathBuf| f.file_name().is_some_and(|n| is_package(&n.to_string_lossy(), name, version));
+        all.into_iter().find(right)
     };
-    names.iter().filter_map(one).collect()
+    if let Some(f) = find() {
+        return Ok(f);
+    }
+    let first = name.chars().next().unwrap_or_default();
+    let urls = ["x86_64", "any"]
+        .map(|arch| format!("https://archive.archlinux.org/packages/{first}/{name}/{name}-{version}-{arch}.pkg.tar.zst"));
+    // The signature is checked with the keys of the system; it is only downloaded.
+    let get = |url: &String| {
+        let args = ["-r", ROOT, "-b", &db, "--gpgdir", &keys, "--cachedir", &folder, "--noconfirm", "-Uw", url];
+        Job::new("pacman", &args).limit(Duration::from_secs(900)).run()
+    };
+    get(&urls[0]).or_else(|_| get(&urls[1]))?;
+    find().ok_or_else(|| name.to_owned())
+}
+
+/// `bash-5.3.20-1-x86_64.pkg.tar.zst`
+fn is_package(file: &str, name: &str, version: &str) -> bool {
+    let rest = file.strip_prefix(name).and_then(|r| r.strip_prefix('-')).and_then(|r| r.strip_prefix(version));
+    rest.is_some_and(|r| r.starts_with('-') && r.contains(".pkg.tar") && !r.ends_with(".sig") && !r.ends_with(".part"))
 }
 
 /// The kernels of the system in `/boot`, and their images again for this computer.
@@ -969,6 +988,19 @@ mod tests {
         assert!(new.contains("\nUUID=F-2 /boot vfat umask=0077 0 2\n") && new.contains("ext4 defaults,nofail 0 2\n"), "{new}");
         assert!(new.contains("UUID=A / btrfs noatime,subvol=/@ 0 0\n") && new.ends_with("UUID=D none swap nofail\n"), "{new}");
         assert!(new.contains("/mnt/mis\\040datos"));
+    }
+
+    #[test]
+    fn packages_of_one_version() {
+        let is = |f| is_package(f, "bash", "5.3.20-1");
+        assert!(is("bash-5.3.20-1-x86_64.pkg.tar.zst"));
+        for f in [
+            "bash-5.3.20-1-x86_64.pkg.tar.zst.sig",
+            "bash-5.3.20-10-x86_64.pkg.tar.zst",
+            "bash-completion-5.3.20-1-any.pkg.tar.zst",
+        ] {
+            assert!(!is(f), "{f}");
+        }
     }
 
     #[test]

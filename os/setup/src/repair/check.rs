@@ -12,7 +12,7 @@ use crate::{
 };
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -55,6 +55,9 @@ enum Level {
     Danger,
 }
 
+/// The files that are wrong, by the package that brings them.
+pub type Damaged = BTreeMap<String, BTreeSet<String>>;
+
 struct Problem {
     key: &'static str,
     level: Level,
@@ -67,8 +70,7 @@ pub struct Report {
     pub menu_good: bool,
     /// Lines of fstab whose disk is not there, by what they say.
     pub absent: Vec<String>,
-    /// Packages without some of their files.
-    pub damaged: Vec<String>,
+    pub damaged: Damaged,
     /// The copy from before a change that was cut.
     cut: Option<String>,
 }
@@ -91,6 +93,10 @@ impl Report {
         self.problems.iter().filter(|p| p.level != Level::Fault && p.key != "other").map(|p| p.text.as_str())
     }
 
+    pub fn names(&self) -> String {
+        self.damaged.keys().map(String::as_str).collect::<Vec<_>>().join(", ")
+    }
+
     fn steps(&self, o: &Open) -> Vec<String> {
         let mut s = vec![];
         if self.has("hibernated") {
@@ -107,12 +113,8 @@ impl Report {
         if !self.absent.is_empty() {
             s.push(t("No esperar al encender a los discos que faltan", "Not wait at startup for the disks that are missing"));
         }
-        let mut names = self.damaged.clone();
-        if usual().is_none() && !names.contains(&"linux".to_owned()) {
-            names.push("linux".into());
-        }
-        if !names.is_empty() {
-            let names = names.join(", ");
+        if !self.damaged.is_empty() {
+            let names = self.names();
             s.push(t(
                 &format!("Recuperar los archivos que faltan de: {names}"),
                 &format!("Recover the missing files of: {names}"),
@@ -459,24 +461,32 @@ pub fn image(o: &Open) -> Option<String> {
     })
 }
 
-/// Files of the packages that everything needs. What can be missing on purpose, such as manuals and translations, does not count.
-fn damaged() -> Vec<String> {
+/// Files of the packages that everything needs that are missing or are not as the package brought them, as a power cut leaves
+/// them. What can be missing on purpose, such as manuals and translations, does not count.
+fn damaged() -> Damaged {
     let names: Vec<&str> = VITAL.into_iter().filter(|n| has_package(n)).collect();
+    if names.is_empty() {
+        return Damaged::new();
+    }
     let db = at("var/lib/pacman").to_string_lossy().into_owned();
-    // It ends with an error if any is missing, and then what it writes comes in the error.
-    let args = [&["-r", ROOT, "-b", &db, "-Qkq"], &names[..]].concat();
+    let args = [&["-r", ROOT, "-b", &db, "-Qkk"], &names[..]].concat();
+    // What it says goes to both outputs, and it ends with an error if there is anything.
     let out = std::process::Command::new("pacman").args(args).env("LC_ALL", "C.UTF-8").output();
-    missing(&out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default())
+    out.map(|o| altered(&String::from_utf8_lossy(&o.stderr))).unwrap_or_default()
 }
 
-fn missing(out: &str) -> Vec<String> {
-    let mut all: Vec<String> = out
-        .lines()
-        .filter_map(|l| l.split_once(' '))
-        .filter(|(_, f)| ["/usr/bin/", "/usr/lib/"].iter().any(|d| f.contains(d)) && !f.ends_with('/'))
-        .map(|(p, _)| p.to_owned())
-        .collect();
-    all.dedup();
+/// `warning: bash: /run/liminal-setup/root/usr/bin/bash (Size mismatch)`
+fn altered(out: &str) -> Damaged {
+    let mut all = Damaged::new();
+    for l in out.lines() {
+        let Some((package, rest)) = l.strip_prefix("warning: ").and_then(|l| l.split_once(": ")) else { continue };
+        let Some((file, why)) = rest.rsplit_once(" (") else { continue };
+        let file = file.strip_prefix(ROOT).unwrap_or(file).trim_start_matches('/');
+        let bad = ["No such file", "Size mismatch", "SHA256 checksum mismatch", "File type mismatch", "Symlink path mismatch"];
+        if ["usr/bin/", "usr/lib/"].iter().any(|d| file.starts_with(d)) && bad.iter().any(|b| why.starts_with(b)) {
+            all.entry(package.to_owned()).or_default().insert(file.to_owned());
+        }
+    }
     all
 }
 
@@ -580,7 +590,7 @@ fn sealed(app: &str) -> bool {
 pub fn look(o: &Open) -> Report {
     let loader = loader();
     let menu_good = options(o, &loader).is_some();
-    let mut r = Report { problems: vec![], loader, menu_good, absent: vec![], damaged: vec![], cut: None };
+    let mut r = Report { problems: vec![], loader, menu_good, absent: vec![], damaged: Damaged::new(), cut: None };
     let disk = &o.disk().path;
     if failing(disk) {
         r.add(
@@ -684,7 +694,7 @@ pub fn look(o: &Open) -> Report {
 
     r.damaged = damaged();
     if !r.damaged.is_empty() {
-        let names = r.damaged.join(", ");
+        let names = r.names();
         r.add(
             "files",
             Level::Fault,
@@ -773,7 +783,11 @@ mod tests {
     fn lists_of_files() {
         assert_eq!(module("usr/lib/modules/7/kernel/drivers/block/virtio-blk.ko.zst").as_deref(), Some("virtio_blk"));
         assert_eq!(module("usr/lib/libc.so.6"), None);
-        let out = "glibc /run/x/usr/lib/libc.so.6\nglibc /run/x/usr/lib/libm.so.6\nbash /run/x/usr/share/man/man1/bash.1.gz\n";
-        assert_eq!(missing(out), ["glibc"]);
+        let out = format!(
+            "warning: glibc: {ROOT}/usr/lib/libm.so.6 (No such file or directory)\nwarning: bash: {ROOT}/usr/bin/bash (Modification time mismatch)\nwarning: bash: {ROOT}/usr/bin/bash (Size mismatch)\nwarning: bash: {ROOT}/usr/share/man/x (Size mismatch)\nwarning: systemd: {ROOT}/usr/lib/x (Permissions mismatch)\nbackup file: pam: {ROOT}/etc/pam.conf (Size mismatch)\n"
+        );
+        let all = altered(&out);
+        assert_eq!(all.keys().collect::<Vec<_>>(), ["bash", "glibc"]);
+        assert!(all["glibc"].contains("usr/lib/libm.so.6") && all["bash"].len() == 1);
     }
 }
