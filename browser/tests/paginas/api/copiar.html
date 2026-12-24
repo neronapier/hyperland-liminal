@@ -1,0 +1,49 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Copiar con formato</title>
+<script src="prueba.js"></script>
+<style>body { font: 16px sans-serif; color: rgb(10, 20, 30) } .fijo { user-select: none } .rojo { color: red } .no { display: none }</style>
+<div id="e"></div><div id="foco" tabindex="0"></div>
+<script>
+const e = document.getElementById('e'), foco = document.getElementById('foco'), sel = getSelection();
+let traido = '';
+document.addEventListener('paste', x => { traido = x.clipboardData.getData('text/plain'); });
+const copia = async (h, elige = () => sel.selectAllChildren(e)) => {
+  if (h != null) e.innerHTML = h;
+  foco.focus(); elige(); traido = ''; await mano('copia');
+  return traido.replace('<meta charset="utf-8">', '');
+};
+const dentro = (a, i, b, j) => () => sel.setBaseAndExtent(e.querySelector(a).firstChild, i, e.querySelector(b).firstChild, j);
+prueba('negritas, enlaces y títulos', async () => {
+  igual(await copia('<h2>Uno</h2><p>Dos <b>tres</b> <a href="/x" onclick="1" class="k">cuatro</a></p>'),
+    `<h2>Uno</h2><p>Dos <b>tres</b> <a href="${new URL('/x', location)}">cuatro</a></p>`);
+});
+prueba('solo un trozo', async () => {
+  igual(await copia('<p>uno <b>dos tres</b> cuatro</p>', dentro('b', 4, 'b', 8)), '<b>tres</b>');
+  igual(await copia('<p>uno &lt;b&gt;</p><p>dos</p><p>tres</p>', () => sel.setBaseAndExtent(e.children[1].firstChild, 2, e.children[0].firstChild, 4)), '<p>&lt;b&gt;</p><p>do</p>');
+});
+prueba('listas y tablas enteras', async () => {
+  igual(await copia('<ol start="3"><li id="a">uno</li><li id="b">dos</li><li>tres</li></ol>', dentro('#a', 1, '#b', 2)), '<ol start="3"><li id="">no</li><li id="">do</li></ol>'.replaceAll(' id=""', ''));
+  igual(await copia('<table><tr><td id="a">1</td><td colspan="2" id="b">2</td></tr></table>', dentro('#a', 0, '#b', 1)), '<table><tbody><tr><td>1</td><td colspan="2">2</td></tr></tbody></table>');
+});
+prueba('los colores de la página, y nada suyo', async () => {
+  igual(await copia('a <span class="rojo">b</span><span>c</span><script>d<\/script><i class="no">e</i><mi-cosa>f</mi-cosa>'), 'a <span style="color: rgb(255, 0, 0)">b</span>cf');
+  igual(await copia('x <a style="background: #000; color: #fff">y</a>'), 'x <a style="color: rgb(255, 255, 255); background-color: rgb(0, 0, 0)">y</a>');
+  igual(await copia('<a href="javascript:alert(1)">x</a><img src="data:,1" onerror="1" alt="y">'), '<a>x</a><img alt="y">');
+});
+prueba('lo que no se deja elegir', async () => {
+  const h = '<pre><span class="fijo">1 </span>let a;</pre>';
+  igual(await copia(h), '<pre>let a;</pre>'); igual(String(sel), 'let a;');
+});
+prueba('lo que pone la página', async () => {
+  const pon = x => { x.preventDefault(); x.clipboardData.setData('text/html', '<b>suyo</b>'); x.clipboardData.setData('text/plain', 'suyo'); };
+  document.addEventListener('copy', pon); igual(await copia('hola'), '<b>suyo</b>'); document.removeEventListener('copy', pon);
+});
+prueba('un clic en lo vacío quita lo elegido', async () => {
+  e.innerHTML = '<p>uno</p>'; sel.selectAllChildren(e); igual(sel.isCollapsed, false);
+  igual(document.elementFromPoint(300, innerHeight - 5), document.documentElement); igual(document.elementFromPoint(300, innerHeight + 5), null);
+  await mano(`baja 300 ${innerHeight - 5}|sube 300 ${innerHeight - 5}`); igual(sel.isCollapsed, true);
+});
+prueba('mucho', async () => {
+  const antes = performance.now(); const h = await copia('<p>uno <b>dos</b> <i>tres</i></p>'.repeat(5000));
+  igual(h.length > 150000, true); console.log(`5000 párrafos: ${Math.round(performance.now() - antes)} ms`);
+});
+</script></html>

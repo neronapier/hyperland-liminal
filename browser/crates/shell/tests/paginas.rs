@@ -62,6 +62,13 @@ fn loads_everything_a_page_names() {
 }
 
 #[test]
+fn an_icon_kept_out_of_sight_is_seen_where_it_is_used() {
+    let s = open("iconos.html");
+    let w = s.page.world().unwrap().state.borrow();
+    assert!(w.pixmap.pixels.contains(&0xffc8_1e5a));
+}
+
+#[test]
 fn a_form_is_written_and_sent() {
     let mut s = open("basica.html");
     s.told();
@@ -155,7 +162,7 @@ fn the_clipboard_goes_through_the_page() {
         edit: lb_page::protocol::Edit::Copy,
     });
     let copied = s.told().into_iter().find_map(|m| match m {
-        ToShell::Clipboard { text } => Some(text),
+        ToShell::Clipboard { text, .. } => Some(text),
         _ => None,
     });
     assert_eq!(copied.as_deref(), Some("de la página"));

@@ -76,6 +76,7 @@ use wayland_protocols::{
 
 const APP: &str = "Liminal Browser";
 const NAME: &str = "liminal-browser";
+const HTML: &str = "text/html";
 const TEXTS: [&str; 3] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
 /// Of what is pasted. More than this is not something to write in a page.
 const MAX_PASTE: u64 = 16 << 20;
@@ -125,10 +126,15 @@ struct Window {
     cursor: Cursor,
     wheel: Wheel,
     copied: Arc<str>,
+    /// The same with its format, if it has any.
+    copied_html: Arc<str>,
     offer: Option<(WlDataOffer, Vec<String>)>,
     source: Option<WlDataSource>,
     /// What the input method has said and still has not been confirmed.
     written: String,
+    /// What it has for now, and what has been told of it.
+    half: String,
+    half_told: bool,
     writing: Option<PixelRect>,
     typing_here: bool,
 
@@ -313,9 +319,12 @@ impl Window {
             cursor: Cursor::Default,
             wheel: Wheel::default(),
             copied: "".into(),
+            copied_html: "".into(),
             offer: None,
             source: None,
             written: String::new(),
+            half: String::new(),
+            half_told: false,
             writing: None,
             typing_here: false,
             memory: File::from(memfd_create(NAME, MemfdFlags::CLOEXEC)?),
@@ -396,7 +405,8 @@ impl Window {
                         self.show_cursor();
                     }
                 }
-                Effect::Clipboard(text) => self.copy(text),
+                Effect::Clipboard(text) => self.copy(text, String::new()),
+                Effect::Formatted(text, html) => self.copy(text, html),
                 Effect::Paste => self.paste(),
                 Effect::OpenFolder(f) => downloads::open_folder(&f),
                 Effect::Pick(n, wanted) => {
@@ -424,14 +434,20 @@ impl Window {
         }
     }
 
-    fn copy(&mut self, text: String) {
+    fn copy(&mut self, text: String, html: String) {
         let Some((m, Some(device))) = &self.data else {
             return;
         };
         self.copied = text.into();
+        self.copied_html = html.into();
         let source = m.create_data_source(&self.qh, ());
-        for t in TEXTS {
-            source.offer(t.into());
+        if !self.copied_html.is_empty() {
+            source.offer(HTML.into());
+        }
+        if !self.copied.is_empty() {
+            for t in TEXTS {
+                source.offer(t.into());
+            }
         }
         device.set_selection(Some(&source), self.serial);
         if let Some(old) = self.source.replace(source) {
@@ -908,10 +924,18 @@ dispatch! {
                 }
             }
             zwp_text_input_v3::Event::CommitString { text } => w.written = text.unwrap_or_default(),
+            zwp_text_input_v3::Event::PreeditString { text, .. } => w.half = text.unwrap_or_default(),
             zwp_text_input_v3::Event::Done { .. } => {
                 let text = std::mem::take(&mut w.written);
+                let half = std::mem::take(&mut w.half);
                 if !text.is_empty() {
-                    w.app.commit(&text);
+                    w.app.compose(&text, true);
+                    w.half_told = false;
+                    w.dirty = true;
+                }
+                if !half.is_empty() || w.half_told {
+                    w.app.compose(&half, false);
+                    w.half_told = !half.is_empty();
                     w.dirty = true;
                 }
             }
@@ -929,8 +953,9 @@ dispatch! {
     }
     WlDataSource, wl_data_source::Event => |w, source, e| {
         match e {
-            wl_data_source::Event::Send { fd, .. } => {
-                let text = w.copied.clone();
+            wl_data_source::Event::Send { fd, mime_type } => {
+                let html = mime_type == HTML;
+                let text = if html { &w.copied_html } else { &w.copied }.clone();
                 spawn("copiar", move || {
                     let _ = File::from(fd).write_all(text.as_bytes());
                 });

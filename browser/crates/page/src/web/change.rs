@@ -2,11 +2,12 @@
 //! observers, custom elements, scripts that are put in and images that change.
 use super::{
     core::{Js, dom_error},
-    event,
+    event, internals,
     node::wrap,
     observer::{self, Record},
 };
 use crate::{
+    ranges::Swap,
     state::{State, attribute, has_attribute, tag},
     world::{Run, World},
 };
@@ -18,11 +19,29 @@ use std::rc::Rc;
 pub struct Definition {
     pub class: Global,
     pub observed: Vec<String>,
-    /// `connected`, `disconnected`, `attributeChanged` and `adopted`.
-    pub calls: [Global; 4],
+    /// Those of `CALLS`.
+    pub calls: [Global; 7],
+    /// `static formAssociated`: it is one more control of a form.
+    pub control: bool,
+    /// Not in `static disabledFeatures`.
+    pub internals: bool,
+    pub shadow: bool,
     /// For `<button is="…">`: the element it extends.
     pub extends: Option<String>,
 }
+
+pub const CALLS: [&str; 7] = [
+    "connectedCallback",
+    "disconnectedCallback",
+    "attributeChangedCallback",
+    "adoptedCallback",
+    "formAssociatedCallback",
+    "formDisabledCallback",
+    "formResetCallback",
+];
+pub const FORM: usize = 4;
+pub const DISABLED: usize = 5;
+pub const RESET: usize = 6;
 
 /// One that calls itself while it is being inserted would never end.
 const MAX_NESTED: u32 = 200;
@@ -103,7 +122,9 @@ pub fn insert(
             Some(b) => s.doc.previous_sibling(b),
             None => s.doc.last_child(parent),
         };
-        (s.doc.insert(parent, node, before), previous)
+        let done = s.doc.insert(parent, node, before);
+        s.selection_makes_room(nodes[0], nodes.len());
+        (done, previous)
     };
     if !done {
         return Err(dom_error(
@@ -156,6 +177,7 @@ pub fn entered(cx: &mut Cx, w: &Rc<World>, nodes: &[NodeId]) -> JsResult<()> {
             upgrade(cx, w, n);
         } else if is_connected(w, n) {
             react(cx, w, n, 0, &[]);
+            internals::look_around(cx, w, n);
         }
     }
     for n in scripts {
@@ -197,6 +219,7 @@ pub fn remove(cx: &mut Cx, w: &Rc<World>, node: NodeId) -> JsResult<()> {
         if active {
             s.style_state.active = None;
         }
+        s.selection_leaves(node);
         s.doc.detach(node);
         (p, around.0, around.1)
     };
@@ -212,6 +235,7 @@ pub fn remove(cx: &mut Cx, w: &Rc<World>, node: NodeId) -> JsResult<()> {
         for n in list {
             if !is_connected(w, n) {
                 react(cx, w, n, 1, &[]);
+                internals::look_around(cx, w, n);
             }
         }
     }
@@ -277,6 +301,7 @@ pub fn set_attribute(
     if w.web.upgraded.borrow().contains(&n) {
         attribute_changed(cx, w, n, name, old, value.map(str::to_string))?;
     }
+    internals::attribute_set(cx, w, n, name);
     Ok(())
 }
 
@@ -305,21 +330,38 @@ fn attribute_changed(
 
 /// The text of a text or a comment.
 pub fn set_data(cx: &mut Cx, w: &Rc<World>, n: NodeId, text: &str) {
+    let swap = {
+        let s = w.state.borrow();
+        match &s.doc.node(n).data {
+            NodeData::Text(t)
+            | NodeData::Comment(t)
+            | NodeData::ProcessingInstruction { data: t, .. } => Swap::whole(t, text),
+            _ => return,
+        }
+    };
+    swap_data(cx, w, n, text, swap);
+}
+
+/// The same, when only a part of it changes.
+pub fn swap_data(cx: &mut Cx, w: &Rc<World>, n: NodeId, text: &str, swap: Swap) {
     let old = {
         let mut s = w.state.borrow_mut();
-        match s.doc.data_mut(n) {
+        let old = match s.doc.data_mut(n) {
             NodeData::Text(t)
             | NodeData::Comment(t)
             | NodeData::ProcessingInstruction { data: t, .. } => std::mem::replace(t, text.into()),
             _ => return,
-        }
+        };
+        s.selection_follows_text(n, &old);
+        s.ranges_follow_text(n, swap);
+        old
     };
     observer::record(cx, w, || Record::text(n, old.clone()));
 }
 
 // --- Custom elements.
 
-fn react(cx: &mut Cx, w: &Rc<World>, n: NodeId, which: usize, args: &[Value]) {
+pub fn react(cx: &mut Cx, w: &Rc<World>, n: NodeId, which: usize, args: &[Value]) {
     let f = {
         let s = w.state.borrow();
         let all = w.web.custom.borrow();
@@ -380,6 +422,7 @@ pub fn upgrade(cx: &mut Cx, w: &Rc<World>, n: NodeId) {
     if is_connected(w, n) {
         react(cx, w, n, 0, &[]);
     }
+    internals::look_around(cx, w, n);
 }
 
 /// Those that the parser has made since the last time.

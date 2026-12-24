@@ -50,8 +50,10 @@ wire! {
         Wheel { x: f32, y: f32, dx: f32, dy: f32, smooth: bool, mods: Mods },
         /// `key` and `code` as in the DOM. `text`: what it writes, if anything.
         Key { down: bool, key: String, code: String, text: String, repeat: bool, mods: Mods },
-        /// Finished by an input method, or pasted.
+        /// Pasted.
         Text { text: String },
+        /// From an input method: what it has for now or, with `done`, what stays.
+        Compose { text: String, done: bool },
     }
 }
 
@@ -69,7 +71,7 @@ wire! {
 
 wire! {
     /// A file that the person has chosen. Where it is, the page does not need to know.
-    #[derive(Clone, PartialEq, Debug)]
+    #[derive(Clone, Default, PartialEq, Debug)]
     pub struct PickedFile {
         pub name: String,
         /// Empty if it is not known.
@@ -224,7 +226,8 @@ wire! {
         Cursor { cursor: Cursor },
         /// The link under the mouse; empty if there is none.
         Hover { url: String },
-        Clipboard { text: String },
+        /// `html` is empty if it has no format.
+        Clipboard { text: String, html: String },
         /// Asks for what is in the clipboard, that arrives as `Input::Text`.
         Paste,
         Menu { x: f32, y: f32, link: Option<Url>, image: Option<Url>, selection: String, editable: bool },

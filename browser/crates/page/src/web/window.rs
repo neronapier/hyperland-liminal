@@ -91,10 +91,14 @@ pub fn decoded(c: &mut Call) -> JsResult<Object> {
 
 pub fn copy_selection(c: &mut Call) -> bool {
     let w = c.w.clone();
-    let Some((text, _)) = super::event::copying(&w, c.cx, "copy") else {
+    let Some(all) = super::event::copying(&w, c.cx, "copy") else {
         return false;
     };
-    w.state.borrow().host.send(ToShell::Clipboard { text });
+    let (text, html) = (all.text, all.html);
+    w.state
+        .borrow()
+        .host
+        .send(ToShell::Clipboard { text, html });
     true
 }
 
@@ -857,7 +861,7 @@ pub fn classes(t: &mut Table) {
         fun "writeText" 1 {
             let text = c.str(0)?;
             if !c.w.user_active() { return Ok(refused(c, "NotAllowedError", "Write permission denied.")?.into()); }
-            c.s().host.send(ToShell::Clipboard { text });
+            c.s().host.send(ToShell::Clipboard { text, html: String::new() });
             let p = c.cx.new_promise();
             c.cx.resolve_promise(p, Value::UNDEFINED);
             Value::from(p)
@@ -874,7 +878,21 @@ pub fn classes(t: &mut Table) {
         get "availTop" { 0 }
         get "colorDepth" { 24 }
         get "pixelDepth" { 24 }
-        get "orientation" { let o = c.cx.new_object(); let t = c.cx.string("landscape-primary"); c.cx.set_str(o, "type", t)?; c.cx.set_str(o, "angle", 0)?; o }
+        get "orientation" {
+            let old = c.field("orientation")?;
+            if old.is_undefined() {
+                let o = c.make("ScreenOrientation", Data::Plain)?;
+                c.set_field("orientation", o)?;
+                o.into()
+            } else { old }
+        }
+    });
+    class!(t, "ScreenOrientation", "EventTarget", |c| {
+        get "type" { "landscape-primary" }
+        get "angle" { 0 }
+        fun "lock" 1 { refused(c, "NotSupportedError", "The screen cannot be turned")? }
+        fun "unlock" 0 { }
+        on "change";
     });
     class!(t, "VisualViewport", "EventTarget", |c| {
         get "width" { c.s().viewport().width }
@@ -1348,12 +1366,7 @@ fn define(c: &mut Call) -> JsResult<()> {
     };
     let proto = c.cx.get_str(f, "prototype")?;
     let mut calls = vec![];
-    for k in [
-        "connectedCallback",
-        "disconnectedCallback",
-        "attributeChangedCallback",
-        "adoptedCallback",
-    ] {
+    for k in change::CALLS {
         let v = option(c.cx, proto, k)?;
         calls.push(c.cx.global_handle(v));
     }
@@ -1362,6 +1375,15 @@ fn define(c: &mut Call) -> JsResult<()> {
     if list.is_object() {
         for v in c.cx.list_from(list)? {
             observed.push(c.cx.to_rust_string(v)?);
+        }
+    }
+    let v = c.cx.get_str(f, "formAssociated")?;
+    let control = c.cx.truthy(v);
+    let list = c.cx.get_str(f, "disabledFeatures")?;
+    let mut without = vec![];
+    if list.is_object() {
+        for v in c.cx.list_from(list)? {
+            without.push(c.cx.to_rust_string(v)?);
         }
     }
     let Ok(calls) = calls.try_into() else {
@@ -1376,6 +1398,9 @@ fn define(c: &mut Call) -> JsResult<()> {
             observed,
             calls,
             extends,
+            control,
+            internals: !without.iter().any(|f| f == "internals"),
+            shadow: !without.iter().any(|f| f == "shadow"),
         },
     );
     c.w.web.looked.set(0);

@@ -71,11 +71,12 @@ Qué protege todo esto, qué no y por qué no debe usarse aún con contraseñas:
 
 ## Qué falta en `lb-page` y `lb-shell`
 
-WebGL y WebGPU, audio y vídeo, `ServiceWorker` y `SharedWorker`, imágenes AVIF, tocar desde un programa el documento de un marco, `element.animate()`, extensiones, gestor de contraseñas e impresión.
+WebGL y WebGPU, audio y vídeo, `ServiceWorker` y `SharedWorker`, imágenes AVIF, tocar desde un programa el documento de un marco, extensiones, gestor de contraseñas e impresión.
 
 - Un `Worker` se ejecuta por turnos en el hilo de su página: no la acelera, y si tarda mucho la detiene. Hay ocho por documento como mucho.
-- Las animaciones y transiciones de las hojas se ven y avisan con sus sucesos. Lo que cuelga de un elemento animado no hereda sus valores intermedios. Si dibujar la página cuesta mucho, van a menos fotogramas.
-- Solo se copia y se pega texto. Lo que una web abre en otra pestaña con `blob:` (algunos PDF y vistas previas) no se ve; guardarlo sí funciona.
+- Las animaciones y transiciones de las hojas y las de `element.animate()` se ven y avisan con sus sucesos. No se animan las propiedades propias (`--x`), y `composite` solo admite `replace`. Lo que cuelga de un elemento animado no hereda sus valores intermedios. Si dibujar la página cuesta mucho, van a menos fotogramas.
+- Lo que se copia lleva también su formato, pero lo que se pega de otro programa entra como texto; no hay `ClipboardItem` ni `navigator.clipboard.write()`. Al escribir con formato no hay `designMode`. Lo que una web abre en otra pestaña con `blob:` (algunos PDF y vistas previas) no se ve; guardarlo sí funciona.
+- Con `hyphens: auto` se parten palabras en español, inglés, portugués, francés, italiano, alemán, neerlandés y polaco; en los demás idiomas, solo donde lo diga la página. El tailandés y otros sin espacios se cortan sin diccionario.
 - Al abrir vuelven las pestañas que había. Las cookies de sesión y `sessionStorage` no se guardan, así que algunas webs piden entrar otra vez.
 - Las ventanas de `window.open` son pestañas. Quien abre y quien es abierto se hablan con `postMessage`, `closed`, `close()` y `location`; `popup.document` no existe, aunque sean del mismo origen, y si la página que abrió cambia de documento dejan de conocerse. `sessionStorage` no pasa a la ventana nueva.
 - `crypto.subtle` tiene SHA, HMAC, AES-GCM (128 y 256 bits), ECDSA (P-256 y P-384), HKDF, PBKDF2 y comprobar firmas RSA. Lo demás (AES-CBC, RSA para firmar o cifrar, ECDH, Ed25519) da `NotSupportedError`. Una `CryptoKey` no se puede pasar a otra ventana ni guardar en IndexedDB.

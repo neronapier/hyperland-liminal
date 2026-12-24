@@ -73,6 +73,8 @@ pub enum Event {
 #[derive(Clone, PartialEq, Debug)]
 pub enum Effect {
     Clipboard(String),
+    /// The same, also as HTML.
+    Formatted(String, String),
     /// What is in the clipboard has to come back in `App::paste`.
     Paste,
     Cursor(Cursor),
@@ -735,9 +737,15 @@ impl App {
         tab.title.clear();
         tab.icon = None;
         tab.hover.clear();
+        // The new page only tells what is not this.
+        tab.cursor = Cursor::Default;
+        let shown = i == self.active && self.ui.over_page;
         tab.dialog = None;
         tab.progress = 0.3;
         tab.drawn = false;
+        if shown {
+            self.effects.push(Effect::Cursor(Cursor::Default));
+        }
         if !failed {
             self.profile.visit(&url, "");
         }
@@ -1030,9 +1038,13 @@ impl App {
                 }
             }
             ToShell::Go { steps } => self.go_steps(i, steps),
-            ToShell::Clipboard { text } => {
+            ToShell::Clipboard { text, html } => {
                 if shown && tab.process.as_ref().is_some_and(Process::is_active) {
-                    self.effects.push(Effect::Clipboard(text));
+                    self.effects.push(if html.is_empty() {
+                        Effect::Clipboard(text)
+                    } else {
+                        Effect::Formatted(text, html)
+                    });
                 }
             }
             ToShell::Paste => {

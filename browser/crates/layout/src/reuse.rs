@@ -264,6 +264,7 @@ fn same_lines(a: &Inline, b: &Inline, was: &dyn Fn(BoxId) -> u32) -> bool {
             (Item::Text(a), Item::Text(b)) => {
                 a.range == b.range
                     && a.language == b.language
+                    && a.cjk == b.cjk
                     && a.parent.map(was) == b.parent.map(|p| p.0)
                     && same_style(&a.style, &b.style)
             }

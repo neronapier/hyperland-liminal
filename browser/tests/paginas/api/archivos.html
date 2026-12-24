@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><title>Archivos</title>
+<script src="prueba.js"></script>
+<form id="f" method="post" enctype="multipart/form-data" action="/recibe"><input type="file" id="a" name="adjunto" multiple required></form>
+<script>
+// Quien lanza la prueba elige siempre los mismos dos: `notas.txt` y `ñ "1".bin`, de tres bytes.
+const a = document.getElementById('a'), f = document.getElementById('f');
+prueba('sin elegir nada', async () => {
+  igual([a.files.length, a.files instanceof FileList, a.value, a.validity.valueMissing], [0, true, '', true]);
+  igual(a.files === a.files, true);
+  const t = await new Response(new FormData(f)).text();
+  igual(t.includes('name="adjunto"; filename=""\r\nContent-Type: application/octet-stream\r\n\r\n\r\n'), true, t);
+  lanza('InvalidStateError', () => { a.value = 'x'; });
+});
+prueba('elegidos por la persona', async () => {
+  const visto = [];
+  for (const t of ['input', 'change']) a.addEventListener(t, () => visto.push(t));
+  await pulsa(a, .2);
+  await espera(50);
+  igual(visto, ['input', 'change']);
+  igual([...a.files].map(x => [x.name, x.type, x.size, x.lastModified]),
+    [['notas.txt', 'text/plain', 11, 1700000000000], ['ñ "1".bin', '', 3, 0]]);
+  igual([a.value, a.validity.valid, a.files.item(1).name, a.files.item(9)], ['C:\\fakepath\\notas.txt', true, 'ñ "1".bin', null]);
+  igual(await a.files[0].text(), 'hola, mundo');
+  const url = await new Promise(r => { const l = new FileReader(); l.onload = () => r(l.result); l.readAsDataURL(a.files[1]); });
+  igual(url, 'data:application/octet-stream;base64,AP8K');
+});
+prueba('se mandan con sus bytes', async () => {
+  const d = new FormData(f);
+  igual(d.getAll('adjunto').map(x => x.name), ['notas.txt', 'ñ "1".bin']);
+  igual(d.get('adjunto').lastModified, 1700000000000);
+  const b = new Uint8Array(await new Response(d).arrayBuffer());
+  const t = new TextDecoder().decode(b);
+  igual(t.includes('filename="notas.txt"\r\nContent-Type: text/plain\r\n\r\nhola, mundo\r\n'), true, t);
+  igual(t.includes('filename="ñ %221%22.bin"\r\nContent-Type: application/octet-stream\r\n\r\n'), true, t);
+  igual(b.some((x, i) => x === 0 && b[i + 1] === 255 && b[i + 2] === 10), true);
+});
+prueba('de un campo a otro, y vaciarlo', () => {
+  const x = new DataTransfer();
+  x.items.add(new File(['abc'], 'nuevo.txt', { type: 'text/plain', lastModified: 5 }));
+  x.items.add('hola', 'text/plain');
+  igual([x.files.length, x.items.length, [...x.types], [...x.items].map(i => i.kind)], [1, 2, ['text/plain', 'Files'], ['string', 'file']]);
+  igual(x.items[1].getAsFile().name, 'nuevo.txt');
+  a.files = x.files;
+  igual([...a.files].map(y => [y.name, y.lastModified]), [['nuevo.txt', 5]]);
+  a.value = '';
+  igual(a.files.length, 0);
+  a.files = x.files; f.reset();
+  igual(a.files.length, 0);
+});
+prueba('no elegir ninguno', async () => {
+  a.accept = '.nada';
+  let c = 0; a.addEventListener('cancel', () => c++);
+  await pulsa(a, .2); await espera(50);
+  igual([c, a.files.length], [1, 0]);
+});
+</script>

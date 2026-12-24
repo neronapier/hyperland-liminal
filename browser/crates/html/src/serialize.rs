@@ -164,7 +164,8 @@ fn is_raw(doc: &Document, text: NodeId, scripting: bool) -> bool {
     })
 }
 
-fn escape(text: &str, attribute: bool, out: &mut String) {
+/// As it is written in HTML: between two tags, or as the value of an attribute.
+pub fn escape(text: &str, attribute: bool, out: &mut String) {
     let mut done = 0;
     for (at, c) in text.char_indices() {
         let with = match c {

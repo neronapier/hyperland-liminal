@@ -246,6 +246,10 @@ impl Call<'_> {
 
     pub fn selector(&mut self) -> JsResult<Rc<Selector>> {
         let text = self.str(0)?;
+        if text.contains("valid") {
+            // It is only kept up to date for the sheets if they ask for it.
+            self.s().sync_validity();
+        }
         if let Some(s) = self.w.web.selectors.borrow().get(&text) {
             return Ok(s.clone());
         }
@@ -385,8 +389,13 @@ impl Call<'_> {
             utf16_to_byte(&t, at),
             utf16_to_byte(&t, at.saturating_add(count)),
         );
+        let swap = crate::ranges::Swap {
+            at,
+            count: t[a..b].encode_utf16().count(),
+            added: with.encode_utf16().count(),
+        };
         t.replace_range(a..b, with);
-        change::set_data(self.cx, &self.w, n, &t);
+        change::swap_data(self.cx, &self.w, n, &t, swap);
         Ok(())
     }
 
@@ -634,7 +643,7 @@ pub fn classes(t: &mut Table) {
             c.arg(1)
         }
         fun "cloneNode" 0 { let (n, deep) = (c.node()?, c.yes(0)); clone(c, n, deep)? }
-        fun "normalize" 0 { let n = c.node()?; c.s().doc.normalize(n); }
+        fun "normalize" 0 { let n = c.node()?; c.s().normalize(n); }
         fun "lookupNamespaceURI" 1 { None::<String> }
     });
     class!(t, "CharacterData", "Node", |c| {
@@ -645,14 +654,14 @@ pub fn classes(t: &mut Table) {
             let (a, b) = (utf16_to_byte(&t, a), utf16_to_byte(&t, a.saturating_add(k)));
             t[a..b].to_string()
         }
-        fun "appendData" 1 { let (n, mut t) = (c.node()?, c.data_text()?); t += &c.str(0)?; change::set_data(c.cx, &c.w, n, &t); }
+        fun "appendData" 1 { let (at, t) = (c.data_text()?.encode_utf16().count(), c.str(0)?); c.splice(at, 0, &t)?; }
         fun "insertData" 2 { let (a, t) = (c.index(0)?, c.str(1)?); c.splice(a, 0, &t)?; }
         fun "deleteData" 2 { let (a, k) = (c.index(0)?, c.index(1)?); c.splice(a, k, "")?; }
         fun "replaceData" 3 { let (a, k, t) = (c.index(0)?, c.index(1)?, c.str(2)?); c.splice(a, k, &t)?; }
     } + child_node);
     class!(t, "Text", "CharacterData", |c| {
         new 0 { let t = c.opt_str(0)?.unwrap_or_default(); let n = c.s().doc.create_text(&t); constructed(c, "Text", n)? }
-        fun "splitText" 1 { let (n, a) = (c.node()?, c.index(0)?); c.s().doc.split_text(n, a) }
+        fun "splitText" 1 { let (n, a) = (c.node()?, c.index(0)?); c.s().split_text(n, a) }
         get "wholeText" { c.data_text()? }
         get "assignedSlot" { let n = c.node()?; open_slot(&c.s().doc, n) }
     });
@@ -777,6 +786,10 @@ pub fn classes(t: &mut Table) {
         }
         fun "attachShadow" 1 {
             let n = c.node()?;
+            let name = tag(&c.s().doc, n).to_string();
+            if c.w.web.custom.borrow().get(&name).is_some_and(|d| !d.shadow) {
+                return c.fail("NotSupportedError", "This element does not want a shadow tree");
+            }
             let mode = if c.option_str(0, "mode")?.as_deref() == Some("closed") { ShadowMode::Closed } else { ShadowMode::Open };
             let root = {
                 let mut s = c.s();
@@ -810,11 +823,25 @@ pub fn classes(t: &mut Table) {
         fun "scroll" 0 { super::measure::scroll_call(c, false)?; }
         fun "scrollBy" 0 { super::measure::scroll_call(c, true)?; }
         fun "checkVisibility" 0 { let n = c.node()?; let mut s = c.s(); s.relayout(); s.layout.metrics(n).is_some() }
-        fun "setPointerCapture" 1 { }
-        fun "releasePointerCapture" 1 { }
-        fun "hasPointerCapture" 1 { false }
+        fun "setPointerCapture" 1 {
+            let n = pointer(c)?;
+            if !is_connected(&c.w, n) { return c.fail("InvalidStateError", "The element is not in the document"); }
+            let mut p = c.w.web.pointer.borrow_mut();
+            if p.buttons != 0 { p.wanted = Some(n); }
+        }
+        fun "releasePointerCapture" 1 {
+            let n = pointer(c)?;
+            let mut p = c.w.web.pointer.borrow_mut();
+            if p.wanted == Some(n) { p.wanted = None; }
+        }
+        fun "hasPointerCapture" 1 { let (n, i) = (c.node()?, c.int(0)?); i == 1 && c.w.web.pointer.borrow().wanted == Some(n) }
         fun "requestFullscreen" 0 { super::window::refused(c, "NotAllowedError", "Fullscreen is not available")? }
-        fun "getAnimations" 0 { Vec::<bool>::new() }
+        fun "animate" 1 { super::animation::animate(c)? }
+        fun "getAnimations" 0 {
+            let (n, deep) = (c.node()?, c.option(0, "subtree")?);
+            let deep = c.cx.truthy(deep);
+            super::animation::all_of(c, Some(n), deep)?
+        }
         text "role" = "role", "ariaLabel" = "aria-label", "ariaHidden" = "aria-hidden", "ariaExpanded" = "aria-expanded",
             "ariaDisabled" = "aria-disabled", "ariaSelected" = "aria-selected", "ariaChecked" = "aria-checked",
             "ariaCurrent" = "aria-current", "ariaLive" = "aria-live", "ariaPressed" = "aria-pressed";
@@ -830,7 +857,7 @@ pub fn classes(t: &mut Table) {
         rw "spellcheck" { get_text(c, "spellcheck")? != "false" } { set_text(c, "spellcheck")?; }
         rw "translate" { get_text(c, "translate")? != "no" } { }
         rw "contentEditable" { let t = get_text(c, "contenteditable")?; if t.is_empty() { "inherit".into() } else { t } } { set_text(c, "contenteditable")?; }
-        get "isContentEditable" { false }
+        get "isContentEditable" { let n = c.node()?; c.s().host_of(n).is_some() }
         rw "tabIndex" { let n = c.node()?; let d = if c.s().is_focusable(n) { 0 } else { -1 }; get_int(c, "tabindex", d)? } { set_text(c, "tabindex")?; }
         rw "innerText" { inner_text(c)? } { set_inner_text(c)?; }
         rw "outerText" { inner_text(c)? } { set_inner_text(c)?; }
@@ -860,17 +887,12 @@ pub fn classes(t: &mut Table) {
             if !stay && s.style_state.focus == Some(n) { s.relayout(); s.show(n); }
         }
         fun "blur" 0 { let n = c.node()?; let on = c.s().style_state.focus == Some(n); if on { c.page().focus(None, false); } }
-        fun "attachInternals" 0 { c.make("ElementInternals", Data::Plain)? }
+        fun "attachInternals" 0 { c.attach_internals()? }
         fun "showPopover" 0 { popover(c, true)?; }
         fun "hidePopover" 0 { popover(c, false)?; }
         fun "togglePopover" 0 { let n = c.node()?; let on = c.w.web.popovers.borrow().contains(&n); popover(c, !on)?; !on }
     } + handlers);
-    class!(t, "ElementInternals", "", |c| {
-        fun "setFormValue" 1 { }
-        fun "setValidity" 1 { }
-        fun "checkValidity" 0 { true }
-        fun "reportValidity" 0 { true }
-    });
+    super::internals::classes(t);
     class!(t, "SVGElement", "Element", |c| {
         get "className" {  tokens(c, "class")? }
         get "ownerSVGElement" { let n = c.node()?; let s = c.s(); s.doc.ancestors(n).find(|a| tag(&s.doc, *a) == "svg") }
@@ -993,6 +1015,18 @@ pub fn clone(c: &mut Call, n: NodeId, deep: bool) -> JsResult<NodeId> {
 }
 
 /// `new` or `super()` of the class of a custom element.
+/// The element that a pointer is asked for, that has to be the only one there is.
+fn pointer(c: &mut Call) -> JsResult<NodeId> {
+    let (n, i) = (c.node()?, c.int(0)?);
+    if i == 1 {
+        return Ok(n);
+    }
+    c.fail(
+        "NotFoundError",
+        "No active pointer with the given id is found.",
+    )
+}
+
 pub fn custom_element(c: &mut Call) -> JsResult<Object> {
     let class = c.a.new_target;
     let found =
@@ -1001,8 +1035,8 @@ pub fn custom_element(c: &mut Call) -> JsResult<Object> {
             .borrow()
             .iter()
             .find(|(_, d)| d.class.get() == class)
-            .map(|(n, d)| (n.clone(), d.extends.clone()));
-    let Some((name, extends)) = found else {
+            .map(|(n, d)| (n.clone(), d.extends.clone(), d.control));
+    let Some((name, extends, control)) = found else {
         return Err(c.cx.type_error("Illegal constructor"));
     };
     let id = class_id(c.cx, &c.w.clone(), "HTMLElement")?;
@@ -1026,6 +1060,9 @@ pub fn custom_element(c: &mut Call) -> JsResult<Object> {
             n
         }
     };
+    if control && extends.is_none() {
+        c.s().style_state.associated.insert(n);
+    }
     let w = c.w.clone();
     let o = wrap(c.cx, &w, n)?;
     c.cx.set_prototype_of(o, Some(proto))?;

@@ -10,6 +10,7 @@ use crate::{
 use lb_css::ComputedStyle;
 use lb_dom::NodeId;
 use lb_gfx::{Point, Rect};
+use std::collections::HashSet;
 
 impl Layout {
     fn inline_of(&self, owner: BoxId) -> Option<&Inline> {
@@ -186,7 +187,20 @@ impl Layout {
                 height: inner.height,
             }
         };
+        // What is written in a field is in a box of its own, inside.
+        let inner_box = (self.tree.get(id).children.iter())
+            .find(|c| self.tree.get(**c).node == Some(node) && self.tree.get(id).is_replaced())
+            .and_then(|c| self.scene.scrollers.get(c));
         let scroll = match self.scene.scrollers.get(&id) {
+            None if let Some(s) = inner_box => {
+                let p = first.padding;
+                // With room for the caret.
+                let wide = s.content.width + f32::from(s.content.width > s.port.width);
+                Size {
+                    width: (wide + p[1] + p[3]).max(client.width),
+                    height: (s.content.height + p[0] + p[2]).max(client.height),
+                }
+            }
             Some(s) => s.content,
             None => {
                 // What sticks out also counts, although it cannot be moved.
@@ -258,6 +272,16 @@ impl Layout {
 
     /// Where the caret goes when pressing at a *view* point: the closest place with text.
     pub fn position_at(&self, scroll: &Scroll, at: Point) -> Option<TextPosition> {
+        self.position_among(scroll, at, &|_| true)
+    }
+
+    /// The same, but only in some of the nodes.
+    pub fn position_among(
+        &self,
+        scroll: &Scroll,
+        at: Point,
+        good: &dyn Fn(NodeId) -> bool,
+    ) -> Option<TextPosition> {
         if !self.parts.is_empty()
             && let Some(n) = Painter::new(self, scroll, None).find(at)
             && let Some(p) = self.position_in_part(scroll, self.scene.items[n as usize].id, at)
@@ -268,7 +292,7 @@ impl Layout {
         let mut best: Option<((f32, f32), &Placed, &TextPiece, Rect)> = None;
         for it in &self.scene.items {
             let Body::Text(t) = &it.body else { continue };
-            if self.item_of(t).is_none_or(|i| i.node.is_none()) {
+            if (self.item_of(t).and_then(|i| i.node)).is_none_or(|n| !good(n)) {
                 continue;
             }
             let r = self.on_screen(&now, it.space, self.plain_rect(&now, it));
@@ -314,7 +338,18 @@ impl Layout {
                 break;
             }
         }
-        last
+        // Next to a picture: before it, or after.
+        last.or_else(|| {
+            let n = *self.items_of(at.node).first()?;
+            let r = self.scene.items[n as usize].rect;
+            let x = if at.offset == 0 { r.x } else { r.right() };
+            Some((n, Rect::new(x, r.y, 1.0, r.height)))
+        })
+    }
+
+    /// If there are letters of it in the page, or a place to write.
+    pub fn has_text(&self, node: NodeId) -> bool {
+        self.pieces(node).next().is_some()
     }
 
     /// The caret, in *view* coordinates, with a width of 1.
@@ -341,8 +376,9 @@ impl Layout {
     ) -> Option<(usize, usize)> {
         let (a, b) = self.ordered(a, b)?;
         let item = self.item_of(t)?;
-        let n = *self.tree.text_order.get(&item.node?)?;
-        if n < a.0 || n > b.0 {
+        let node = item.node?;
+        let n = *self.tree.text_order.get(&node)?;
+        if n < a.0 || n > b.0 || self.tree.fixed_text.contains(&node) {
             return None;
         }
         let from = if n == a.0 { item.byte_of(a.1) } else { 0 };
@@ -428,6 +464,18 @@ impl Layout {
         out
     }
 
+    /// The texts that have something between two positions.
+    pub fn selected_nodes(&self, a: TextPosition, b: TextPosition) -> HashSet<NodeId> {
+        let texts = self.scene.items.iter().filter_map(|it| match &it.body {
+            Body::Text(t) => Some(t),
+            _ => None,
+        });
+        texts
+            .filter(|t| self.selected_range(t, a, b).is_some())
+            .filter_map(|t| self.item_of(t)?.node)
+            .collect()
+    }
+
     /// Where the caret goes with the arrows and with Home and End. Left and right do not depend on lines.
     pub fn move_caret(&self, from: TextPosition, to: Move) -> Option<TextPosition> {
         let (n, r) = self.caret_at(from)?;
@@ -454,7 +502,7 @@ impl Layout {
         };
         let owner = match &self.scene.items[n as usize].body {
             Body::Text(t) => t.owner,
-            _ => return None,
+            _ => self.scene.items[n as usize].id,
         };
         match to {
             Move::LineStart | Move::LineEnd => {

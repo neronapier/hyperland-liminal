@@ -4,7 +4,13 @@ use std::{collections::HashMap, sync::OnceLock};
 /// Those whose words can be cut.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Language {
+    Dutch,
     English,
+    French,
+    German,
+    Italian,
+    Polish,
+    Portuguese,
     Spanish,
 }
 
@@ -12,25 +18,40 @@ impl Language {
     /// From what `lang` says: `es`, `es-PE`, `en_US`…
     pub fn from_tag(tag: &str) -> Option<Self> {
         let main = tag.trim().split(['-', '_']).next()?;
-        if main.eq_ignore_ascii_case("es") {
-            Some(Self::Spanish)
-        } else if main.eq_ignore_ascii_case("en") {
-            Some(Self::English)
-        } else {
-            None
-        }
+        Some(match main.to_ascii_lowercase().as_str() {
+            "de" => Self::German,
+            "en" => Self::English,
+            "es" => Self::Spanish,
+            "fr" => Self::French,
+            "it" => Self::Italian,
+            "nl" => Self::Dutch,
+            "pl" => Self::Polish,
+            "pt" => Self::Portuguese,
+            _ => return None,
+        })
     }
 
     fn patterns(self) -> &'static Patterns {
-        static ENGLISH: OnceLock<Patterns> = OnceLock::new();
-        static SPANISH: OnceLock<Patterns> = OnceLock::new();
+        macro_rules! read {
+            ($file:literal, $after:literal) => {{
+                static ALL: OnceLock<Patterns> = OnceLock::new();
+                ALL.get_or_init(|| {
+                    Patterns::read(
+                        include_str!(concat!("../data/hyphens-", $file, ".txt")),
+                        $after,
+                    )
+                })
+            }};
+        }
         match self {
-            Self::English => {
-                ENGLISH.get_or_init(|| Patterns::read(include_str!("../data/hyphens-en.txt"), 3))
-            }
-            Self::Spanish => {
-                SPANISH.get_or_init(|| Patterns::read(include_str!("../data/hyphens-es.txt"), 2))
-            }
+            Self::Dutch => read!("nl", 2),
+            Self::English => read!("en", 3),
+            Self::French => read!("fr", 2),
+            Self::German => read!("de", 2),
+            Self::Italian => read!("it", 2),
+            Self::Polish => read!("pl", 2),
+            Self::Portuguese => read!("pt", 3),
+            Self::Spanish => read!("es", 2),
         }
     }
 }
@@ -161,6 +182,16 @@ mod tests {
     fn languages() {
         assert_eq!(Language::from_tag("es-PE"), Some(Language::Spanish));
         assert_eq!(Language::from_tag("EN_us"), Some(Language::English));
+        let has = |w: &str, l| cut(w, l);
+        assert_eq!(has("Silbentrennung", Language::German), "Sil-ben-tren-nung");
+        assert_eq!(has("bibliothèque", Language::French), "bi-blio-thèque");
+        assert_eq!(has("informazione", Language::Italian), "in-for-ma-zio-ne");
+        assert_eq!(
+            has("desenvolvimento", Language::Portuguese),
+            "de-sen-vol-vi-mento"
+        );
+        assert_eq!(has("lettergrepen", Language::Dutch), "let-ter-gre-pen");
+        assert_eq!(has("najmniej", Language::Polish), "naj-mniej");
         assert_eq!(Language::from_tag("est"), None);
         assert_eq!(Language::from_tag(""), None);
     }

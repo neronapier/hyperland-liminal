@@ -19,6 +19,18 @@ pub struct Mouse {
     pub clicks: u32,
     pub mods: Mods,
     pub related: Option<NodeId>,
+    /// How much it has moved since the last time.
+    pub moved: (f32, f32),
+}
+
+/// An object of the page.
+#[derive(Clone)]
+pub struct Held(pub lb_js::Global);
+
+impl std::fmt::Debug for Held {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("Held")
+    }
 }
 
 /// What a `DataTransfer` has: each kind of data with its text.
@@ -46,10 +58,17 @@ pub enum Detail {
     Input {
         data: Option<String>,
         kind: &'static str,
+        composing: bool,
+        /// What is pasted.
+        clip: Option<Clip>,
+        /// What it is going to change.
+        ranges: Vec<crate::edit::Span>,
     },
+    Composition(String),
     Focus {
         related: Option<NodeId>,
     },
+    FormData(Held),
     Submit {
         submitter: Option<NodeId>,
     },
@@ -92,6 +111,18 @@ pub struct Event {
     pub bubbles: bool,
     pub cancelable: bool,
     pub detail: Detail,
+}
+
+impl Detail {
+    pub fn input(data: Option<String>, kind: &'static str, composing: bool) -> Self {
+        Self::Input {
+            data,
+            kind,
+            composing,
+            clip: None,
+            ranges: vec![],
+        }
+    }
 }
 
 impl Event {

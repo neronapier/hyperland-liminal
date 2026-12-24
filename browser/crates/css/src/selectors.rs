@@ -75,6 +75,8 @@ pub(crate) enum Simple {
     Has(Arc<List>),
     Nth(Box<Nth>),
     State(PseudoClass),
+    /// `:state(name)`.
+    Custom(Box<str>, u32),
     Lang(Box<[Box<str>]>),
     Dir(bool),
     /// `&`, inside its rule. Outside of any, it is `:scope`.
@@ -726,8 +728,10 @@ impl Reader {
                         inner.at_end().then(|| Simple::Heading(levels.into()))?
                     }
                     "state" => {
-                        inner.any_ident()?;
-                        inner.at_end().then(|| Simple::Never("".into(), false))?
+                        let name = inner.any_ident()?;
+                        inner
+                            .at_end()
+                            .then(|| Simple::Custom((&*name).into(), hash(name)))?
                     }
                     "host-context" | "active-view-transition-type" => {
                         Simple::Never("".into(), false)
@@ -810,7 +814,11 @@ fn cost(s: &Simple) -> u8 {
         Simple::Tag { .. } | Simple::Namespace(_) => 1,
         Simple::Id(..) => 2,
         Simple::Class(..) => 3,
-        Simple::State(_) | Simple::Dir(_) | Simple::Host(_) | Simple::Heading(_) => 4,
+        Simple::State(_)
+        | Simple::Custom(..)
+        | Simple::Dir(_)
+        | Simple::Host(_)
+        | Simple::Heading(_) => 4,
         Simple::Attribute(_) | Simple::Lang(_) => 5,
         Simple::Nth(_) => 6,
         Simple::Is(_) | Simple::Where(_) | Simple::Not(_) | Simple::Parent(_) => 7,
@@ -830,6 +838,7 @@ fn specificity(s: &Simple) -> u32 {
         Simple::Class(..)
         | Simple::Attribute(_)
         | Simple::State(_)
+        | Simple::Custom(..)
         | Simple::Lang(_)
         | Simple::Dir(_)
         | Simple::Heading(_) => CLASS,
@@ -1053,6 +1062,11 @@ fn write_compound(simples: &[Simple], out: &mut String) {
                 out.push(')');
             }
             Simple::Dir(rtl) => out.push_str(if *rtl { ":dir(rtl)" } else { ":dir(ltr)" }),
+            Simple::Custom(name, _) => {
+                out.push_str(":state(");
+                write_ident(name, out);
+                out.push(')');
+            }
             Simple::Parent(_) => out.push('&'),
             Simple::Host(None) => out.push_str(":host"),
             Simple::Host(Some(l)) => list(":host(", l, out),
