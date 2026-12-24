@@ -285,7 +285,7 @@ pub struct Security {
     pub valid_until: i64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct Head {
     /// The last one, after the redirections, with the fragment.
     pub url: Url,

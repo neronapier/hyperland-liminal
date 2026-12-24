@@ -1,0 +1,247 @@
+//! What the main process and that of a page tell each other. The page has no network and no disk: it asks.
+use crate::wire;
+use crate::wire::Blob;
+use lb_net::{CacheMode, Credentials, Destination, Error, Head, Headers, Mode, Redirect, ReferrerPolicy, Url};
+
+wire! {
+    /// How the window is.
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    pub struct View {
+        /// In CSS pixels, at 100 %.
+        pub width: f32,
+        pub height: f32,
+        /// Of the screen: pixels for each one of CSS, without the zoom.
+        pub scale: f32,
+        /// 1 is 100 %.
+        pub zoom: f32,
+        pub dark: bool,
+        pub reduced_motion: bool,
+        pub visible: bool,
+        pub focused: bool,
+    }
+}
+
+wire! {
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+    pub struct Mods {
+        pub ctrl: bool,
+        pub shift: bool,
+        pub alt: bool,
+        pub logo: bool,
+    }
+}
+
+wire! {
+    /// Points are CSS pixels of the window at 100 %: whoever sends them knows nothing of the zoom.
+    #[derive(Clone, PartialEq, Debug)]
+    pub enum Input {
+        Move { x: f32, y: f32, mods: Mods },
+        Leave,
+        /// `button` as in the DOM: 0 left, 1 middle, 2 right. `clicks`: 2 is a double one.
+        Down { x: f32, y: f32, button: u8, clicks: u8, mods: Mods },
+        Up { x: f32, y: f32, button: u8, mods: Mods },
+        /// In CSS pixels. `smooth`: a wheel with steps, that is better seen if it glides.
+        Wheel { x: f32, y: f32, dx: f32, dy: f32, smooth: bool, mods: Mods },
+        /// `key` and `code` as in the DOM. `text`: what it writes, if anything.
+        Key { down: bool, key: String, code: String, text: String, repeat: bool, mods: Mods },
+        /// Finished by an input method, or pasted.
+        Text { text: String },
+    }
+}
+
+wire! {
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub enum Edit {
+        Undo,
+        Redo,
+        Cut,
+        Copy,
+        Delete,
+        SelectAll,
+    }
+}
+
+wire! {
+    #[derive(Clone, PartialEq, Debug)]
+    pub enum ToPage {
+        /// A new document. `state` and `scroll` are those it had, when coming back to it.
+        Open { document: u64, head: Head, body: Blob, state: Option<String>, scroll: (f32, f32), scripts: bool },
+        /// To what `Fetch` asked for.
+        Reply { id: u64, result: Result<(Head, Blob), Error> },
+        View { view: View },
+        Input { input: Input },
+        Edit { edit: Edit },
+        /// Another entry of the history that is this same document.
+        Traverse { url: Url, state: Option<String>, scroll: (f32, f32) },
+        /// Empty: it is over.
+        Find { text: String, forward: bool, again: bool },
+        Stop,
+        /// The last frame has been seen: there can be another one.
+        Shown,
+        Answer { answer: Answer },
+        /// Another document of the same site has changed its `localStorage`.
+        StorageChanged { key: Option<String>, old: Option<String>, new: Option<String>, url: String },
+        /// What an element of the internal pages asked for.
+        Internal { text: String },
+    }
+}
+
+wire! {
+    #[derive(Clone, PartialEq, Debug)]
+    pub struct Fetch {
+        pub url: Url,
+        pub method: String,
+        pub headers: Headers,
+        pub body: Blob,
+        pub destination: Destination,
+        pub mode: Mode,
+        pub credentials: Credentials,
+        pub redirect: Redirect,
+        pub cache: CacheMode,
+        pub referrer: Option<ReferrerPolicy>,
+        pub nonce: String,
+    }
+}
+
+wire! {
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+    pub enum Cursor {
+        #[default]
+        Default,
+        Pointer,
+        Text,
+        Wait,
+        Progress,
+        Help,
+        Crosshair,
+        Move,
+        NotAllowed,
+        Grab,
+        Grabbing,
+        ColResize,
+        RowResize,
+        EwResize,
+        NsResize,
+        NeswResize,
+        NwseResize,
+        ZoomIn,
+        ZoomOut,
+        None,
+    }
+}
+
+wire! {
+    #[derive(Clone, PartialEq, Debug)]
+    pub enum ToShell {
+        Fetch { id: u64, document: u64, fetch: Fetch },
+        Cancel { id: u64 },
+        /// `replace`: without leaving the current one in the history.
+        Navigate { url: Url, method: String, body: Blob, kind: String, replace: bool, new_tab: bool, user: bool },
+        Reload,
+        /// Steps in the history, forward or back.
+        Go { steps: i32 },
+        /// `history.pushState` and changes of the fragment.
+        Entry { url: Url, state: Option<String>, replace: bool },
+        ScrollAt { x: f32, y: f32 },
+        /// More rules from a `<meta>`: they can only take permissions away.
+        Policy { document: u64, text: String },
+        Referrer { document: u64, policy: ReferrerPolicy },
+        Title { title: String },
+        Icon { url: Url },
+        /// From 0 to 1; 1 is everything.
+        Progress { value: f32 },
+        /// A frame in the shared memory: in which half, its size, and what has changed.
+        Frame { half: u8, width: u32, height: u32, damage: Vec<(i32, (i32, (i32, i32)))> },
+        Cursor { cursor: Cursor },
+        /// The link under the mouse; empty if there is none.
+        Hover { url: String },
+        Clipboard { text: String },
+        /// Asks for what is in the clipboard, that arrives as `Input::Text`.
+        Paste,
+        Menu { x: f32, y: f32, link: Option<Url>, image: Option<Url>, selection: String, editable: bool },
+        Found { current: u32, total: u32 },
+        Download { url: Url, name: String },
+        SetCookie { document: u64, text: String },
+        /// Without `value` it is deleted, and without `key` everything is.
+        Store { document: u64, key: Option<String>, value: Option<String> },
+        Console { level: u8, text: String },
+        /// The next one waits for an `Answer`.
+        Ask { question: Question },
+        /// Something was written in a field, or it was left: for the input method. Without place, there is no field.
+        Caret { rect: Option<(f32, (f32, (f32, f32)))> },
+        /// An action of an internal page.
+        Internal { text: String },
+    }
+}
+
+wire! {
+    #[derive(Clone, PartialEq, Debug)]
+    pub enum Question {
+        Cookies { document: u64 },
+        Storage { document: u64 },
+        Alert { text: String },
+        Confirm { text: String },
+        Prompt { text: String, value: String },
+        /// `XMLHttpRequest` without `async`.
+        Fetch { document: u64, fetch: Fetch },
+    }
+}
+
+wire! {
+    #[derive(Clone, PartialEq, Debug)]
+    pub enum Answer {
+        Text { text: Option<String> },
+        Yes { yes: bool },
+        Items { items: Vec<(String, String)> },
+        Fetched { result: Result<(Head, Blob), Error> },
+    }
+}
+
+/// Whoever is on the other side: the main process, or a test.
+pub trait Host {
+    fn send(&self, message: ToShell);
+    /// Waits for the answer. What arrives in the meantime is kept for later.
+    fn ask(&self, question: Question) -> Answer;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wire::{decode, encode};
+
+    #[test]
+    fn there_and_back() {
+        let url: Url = "https://example.com/ñ?a#b".parse().unwrap();
+        let m = ToPage::Open {
+            document: 7,
+            head: Head {
+                url: url.clone(),
+                status: 200,
+                status_text: "OK".into(),
+                headers: Headers(vec![("a".into(), "b".into())]),
+                tainting: lb_net::Tainting::Cors,
+                redirected: true,
+                from_cache: false,
+                security: None,
+            },
+            body: Blob(std::sync::Arc::new(vec![1, 2, 3])),
+            state: Some("{}".into()),
+            scroll: (0.0, 5.5),
+            scripts: true,
+        };
+        let data = encode(&m);
+        // `Head` cannot be compared: what comes back has to give the same bytes.
+        assert_eq!(encode(&decode::<ToPage>(&data).unwrap()), data);
+        for n in 0..data.len() {
+            assert!(decode::<ToPage>(&data[..n]).is_none());
+        }
+        let m = ToShell::Ask { question: Question::Prompt { text: "¿?".into(), value: String::new() } };
+        assert_eq!(decode::<ToShell>(&encode(&m)), Some(m));
+        for e in [Error::Offline, Error::Blocked(lb_net::Blocked::Csp)] {
+            assert_eq!(decode::<Error>(&encode(&e)), Some(e));
+        }
+        // It says that four thousand million texts come next.
+        assert!(decode::<Vec<String>>(&[255; 40]).is_none());
+        assert!(decode::<ToShell>(&[200, 0, 0]).is_none());
+    }
+}

@@ -1,1 +1,3 @@
-//! See `browser/README.md` for what this crate does and what it offers to the others.
+//! A page: joins loading, script, style, layout and painting. See `browser/README.md`.
+pub mod protocol;
+pub mod wire;
