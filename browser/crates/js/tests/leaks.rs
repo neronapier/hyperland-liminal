@@ -31,7 +31,7 @@ fn engines_and_collected_code_are_freed() {
         "{PAGE}{}",
         "function g(a) { if (a) { return [a, a + 1, { a }] } return g }\n".repeat(500)
     );
-    let mut open = || {
+    let open = || {
         let mut engine = Engine::new(Config::default());
         let realm = engine.new_realm();
         engine.enter(realm, |cx| {
