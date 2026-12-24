@@ -1532,7 +1532,8 @@ impl App {
         if !view.visible {
             // What is not seen takes no memory here.
             t.pixels = Pixmap::default();
-        } else if was_hidden && t.drawn {
+        } else if was_hidden {
+            // Also if nothing of it has been seen yet: its first drawing may have arrived when nobody was looking.
             t.send(ToPage::Shown);
             t.send(ToPage::Redraw);
         }
