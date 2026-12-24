@@ -213,7 +213,7 @@ pub fn picture(
         content: Content::Drawing(Arc::new(lb_gfx::DisplayList { items }), size),
         width: own.then_some(w),
         height: own.then_some(h),
-        ratio: own.then(|| w / h),
+        ratio: own.then_some(w / h),
         turn: 1,
     })
 }

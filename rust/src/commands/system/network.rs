@@ -250,7 +250,7 @@ fn in_short(bus: &Bus) -> Res<Value> {
         match d.get::<u32>(DEVICE, "DeviceType") {
             Some(ETHERNET) => {
                 cable |= code == 100;
-                names[0] = names[0].take().or_else(&connection);
+                names[0] = names[0].take().or_else(connection);
             }
             Some(WIFI) => {
                 present = true;
