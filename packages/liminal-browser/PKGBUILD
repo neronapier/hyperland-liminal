@@ -17,6 +17,16 @@ options=(!lto) # Cargo ya hace LTO; el de makepkg rompe el C de ring
 build() {
   cd "$_repo/browser"
   CARGO_TARGET_DIR="$srcdir/target" cargo build --release --locked -p lb-shell
+  # Los avisos de las bibliotecas que lleva dentro, de las versiones con las que se ha compilado
+  rustc --edition 2024 -o "$srcdir/avisos" "$_repo/packages/avisos.rs"
+  "$srcdir/avisos" lb-shell > "$srcdir/rust-crates.txt"
+  # Lo que no son bibliotecas: reglas para partir palabras, tabla de emojis y lista de dominios públicos
+  {
+    grep -h '^%' crates/text/data/hyphens-*.txt
+    printf '\n%s\n' 'Lista de dominios públicos (publicsuffix.org), en la biblioteca «psl»: Mozilla Public License 2.0.' \
+      'Su código: https://publicsuffix.org/list/public_suffix_list.dat'
+    printf '\n%s\n\n' 'Tabla de emojis de Unicode:'; cat "$_repo/licenses/Unicode.txt"
+  } > "$srcdir/datos.txt"
 }
 
 check() {
@@ -29,5 +39,5 @@ package() {
   install -Dm755 "$srcdir/target/release/liminal-browser" -t "$pkgdir/usr/bin/"
   install -Dm644 "$_repo/packages/liminal-browser/liminal-browser.desktop" -t "$pkgdir/usr/share/applications/"
   install -Dm644 "$_repo/packages/liminal-browser/liminal-browser.svg" -t "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
-  install -Dm644 "$_repo/LICENSE" -t "$pkgdir/usr/share/licenses/$pkgname/"
+  install -Dm644 "$_repo/LICENSE" "$srcdir"/{rust-crates,datos}.txt -t "$pkgdir/usr/share/licenses/$pkgname/"
 }

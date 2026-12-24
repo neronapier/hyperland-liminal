@@ -196,6 +196,8 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - Mientras grabas la pantalla, la barra enseña el tiempo y se detiene con un clic. «Grabación guardada» sale cuando el vídeo ya está completo, y si la grabación se interrumpe, se avisa.
 - La grabación de pantalla puede incluir el micrófono, solo o junto con el sonido del equipo. Viene apagado; se enciende al elegir la zona, en el panel de Super+G o en Configuración, Servicios.
 - El aviso de contraseña de Waffle dice si era incorrecta, deja elegir otro administrador y no admite pulsar «Sí» mientras comprueba.
+- La imagen llevará, además de su suma, una firma que dice quién la hizo. La guía explica cómo comprobarla.
+- Al instalar solo Umbra sobre Arch no se descarga lo que es de Liminal OS ni los controladores de NVIDIA.
 
 ## 0.2.1: seguridad (23 de diciembre de 2026)
 
