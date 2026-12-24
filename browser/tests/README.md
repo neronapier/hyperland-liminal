@@ -123,21 +123,27 @@ proceso al cerrar el motor, en MB; la pausa es la más larga del recolector, en 
 
 | Página | Proceso, antes | Ahora | JavaScript, antes | Ahora | Pausa, antes | Ahora |
 |---|---|---|---|---|---|---|
-| El País | 447 | 378 | 127 | 50 | 26 | 5 |
-| GitHub | 240 | 184 | 94 | 40 | 16 | 8 |
-| BBC | 237 | 204 | 112 | 53 | 39 | 6 |
-| Genbeta | 389 | 278 | 179 | 85 | 30 | 9 |
-| IKEA | 287 | 247 | 117 | 52 | 39 | 6 |
-| Mercado Libre | 247 | 238 | 32 | 20 | 9 | 2 |
-| The Guardian | 142 | 128 | 24 | 13 | 5 | 2 |
-| React | 134 | 118 | 38 | 23 | 10 | 2 |
-| Wikipedia | 126 | 121 | 23 | 14 | 7 | 2 |
+| El País | 447 | 157 | 127 | 50 | 26 | 5 |
+| GitHub | 240 | 161 | 94 | 40 | 16 | 8 |
+| BBC | 237 | 173 | 112 | 53 | 39 | 6 |
+| Genbeta | 389 | 214 | 179 | 85 | 30 | 9 |
+| IKEA | 287 | 211 | 117 | 52 | 39 | 6 |
+| Mercado Libre | 247 | 147 | 32 | 20 | 9 | 2 |
+| The Guardian | 142 | 96 | 24 | 13 | 5 | 2 |
+| React | 134 | 105 | 38 | 23 | 10 | 2 |
+| Wikipedia | 126 | 111 | 23 | 14 | 7 | 2 |
 
 RPP queda fuera de la tabla porque no se carga igual cada vez: no para de pedir anuncios. JavaScript pasó de entre 264 y
 386 MB a entre 97 y 139, y su pausa más larga, de 147 ms a entre 11 y 21.
 
-El resto no es JavaScript: en El País, 310 MB son documento, estilos, imágenes y dibujo. En calma, el proceso devuelve
-además al sistema lo que el repartidor de memoria retiene (de 1 a 29 MB en estas páginas), que aquí no está restado.
+Lo que más pesaba fuera de JavaScript eran las fotos abiertas: 219 de los 260 MB que El País tenía en uso. Ahora se
+guarda el archivo, se abre en otro hilo cuando la foto está a dos ventanas de verse y solo queda la copia a su tamaño en
+pantalla. El resto, en El País: hojas de estilo 10 MB, distribución 6, fotograma 4, estilos calculados 3 y documento 2.
+En GitHub, IKEA y Genbeta mandan las hojas de estilo, de 24 a 39 MB. RPP sigue por encima: unos 385 MB, la mitad de sus
+programas.
+
+Bajar por El País entero a golpes de 160 píxeles: el peor fotograma tarda en dibujarse 4 ms, y ninguno pasa de 16.
+Abriendo cada foto al llegar a ella eran 72 ms.
 
 Velocidad, en miles de millones de instrucciones (menos es mejor), y en milisegundos frente a `node --jitless`:
 
@@ -150,7 +156,9 @@ Velocidad, en miles de millones de instrucciones (menos es mejor), y en milisegu
 | acorn, marked y lodash | 24,45 | 25,33 |
 | TypeScript | 24,64 | 25,88 |
 
-El motor calcula un 5 % más despacio que antes: es lo que cuestan las celdas en bloques. Los nueve programas suman
+Tal como sale de Cargo, el motor calcula un 5 % más despacio que antes: es lo que cuestan las celdas en bloques. El
+paquete se compila con lo aprendido al ver las páginas de `paginas/entreno`, y eso le quita un 6 %: queda un 2 % por
+debajo de «Antes». Los nueve programas suman
 4382 ms, por 3480 de `node --jitless`. En Octane, la nota pasa de unos 2700 a unos 2820: `SplayLatency`, que mide las
 pausas, se dobla, y `Splay`, que crea objetos sin parar, baja cerca de un 20 %.
 
