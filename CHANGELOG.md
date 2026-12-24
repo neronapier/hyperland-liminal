@@ -192,6 +192,8 @@ Revisión de los 193 atajos, pulsados uno a uno en máquinas virtuales, y más v
 - El primer clic en una ventana o un panel recién abiertos ya no se pierde.
 - El menú de inicio de Waffle se abre siempre con Super, aunque se pulse mientras se está cerrando.
 - Al recorrer una lista desplegable con el teclado se ve la opción en la que se está.
+- Las páginas de Personalización tienen el mismo aspecto que las del sistema y se manejan enteras con el teclado. «Interfaz» pasa a llamarse «Paneles y bloqueo», «Avanzado» reúne lo que casi nadie cambia y el buscador encuentra cada opción.
+- Activar o desactivar la ubicación para el clima se nota al momento; antes había que reiniciar la interfaz.
 - Suspender y luego hibernar, en Energía, si se ha permitido hibernar: tras el tiempo que elijas, o con poca batería, se guarda todo y el equipo se apaga. Vale también al cerrar la tapa. Si después no se podría volver, como con el núcleo recién actualizado, el equipo solo se suspende.
 - «Abrir con la tarjeta NVIDIA» en los equipos con dos tarjetas, en el lanzador, en los menús de Waffle y en Programas. Se puede recordar para cada programa.
 - El Wi-Fi usa los canales y la potencia del país de la zona horaria, al instalar y al cambiarla.
