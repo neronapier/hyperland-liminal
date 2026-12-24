@@ -25,10 +25,23 @@ impl Page {
         let sheets = document
             .subtree(document.root())
             .filter(|n| document.element(*n).is_some_and(|e| e.name == "style"))
-            .map(|n| Arc::new(Stylesheet::parse_from(&document.text(n), Origin::Author, None, quirks)));
+            .map(|n| {
+                Arc::new(Stylesheet::parse_from(
+                    &document.text(n),
+                    Origin::Author,
+                    None,
+                    quirks,
+                ))
+            });
         engine.set_sheets(sheets.collect());
         let state = State::default();
-        let mut page = Self { document, engine, state, shadows: vec![], containers: HashMap::new() };
+        let mut page = Self {
+            document,
+            engine,
+            state,
+            shadows: vec![],
+            containers: HashMap::new(),
+        };
         page.update();
         page
     }
@@ -39,11 +52,15 @@ impl Page {
 
     fn find(&self, selector: &str) -> NodeId {
         let s = Selector::parse(selector).expect("a selector");
-        s.query(&self.document, &self.state, self.document.root()).expect("an element")
+        s.query(&self.document, &self.state, self.document.root())
+            .expect("an element")
     }
 
     fn style(&self, selector: &str) -> &Arc<ComputedStyle> {
-        self.engine.styles().get(self.find(selector)).expect("a style")
+        self.engine
+            .styles()
+            .get(self.find(selector))
+            .expect("a style")
     }
 
     #[track_caller]
@@ -51,7 +68,6 @@ impl Page {
         let found = self.style(selector).property(property);
         assert_eq!(found.as_deref(), Some(value), "{property} of {selector}");
     }
-
 
     /// What was updated bit by bit has to be the same as what is computed from the beginning.
     #[track_caller]
@@ -63,26 +79,52 @@ impl Page {
             .document
             .subtree(self.document.root())
             .filter(|n| self.document.element(*n).is_some_and(|e| e.name == "style"))
-            .map(|n| Arc::new(Stylesheet::parse_from(&self.document.text(n), Origin::Author, None, quirks)));
+            .map(|n| {
+                Arc::new(Stylesheet::parse_from(
+                    &self.document.text(n),
+                    Origin::Author,
+                    None,
+                    quirks,
+                ))
+            });
         fresh.set_sheets(sheets.collect());
         for (host, sheet) in &self.shadows {
             fresh.set_shadow_sheets(*host, vec![sheet.clone()]);
         }
         fresh.set_container_sizes(self.containers.clone());
         fresh.update(&self.document, &self.state);
-        let trees = self.shadows.iter().filter_map(|s| self.document.shadow(s.0)).map(|s| s.root);
-        for id in std::iter::once(self.document.root()).chain(trees).flat_map(|r| self.document.subtree(r)) {
+        let trees = self
+            .shadows
+            .iter()
+            .filter_map(|s| self.document.shadow(s.0))
+            .map(|s| s.root);
+        for id in std::iter::once(self.document.root())
+            .chain(trees)
+            .flat_map(|r| self.document.subtree(r))
+        {
             let (a, b) = (self.engine.styles().get(id), fresh.styles().get(id));
             assert_eq!(a.is_some(), b.is_some(), "{:?}", self.document.element(id));
             if a != b {
-                let (Some(a), Some(b)) = (a, b) else { unreachable!() };
-                let differ = ComputedStyle::property_names().filter(|n| a.property(n) != b.property(n));
+                let (Some(a), Some(b)) = (a, b) else {
+                    unreachable!()
+                };
+                let differ =
+                    ComputedStyle::property_names().filter(|n| a.property(n) != b.property(n));
                 let differ: Vec<_> = differ.map(|n| (n, a.property(n), b.property(n))).collect();
-                panic!("another style for {:?}: {differ:?}", self.document.element(id));
+                panic!(
+                    "another style for {:?}: {differ:?}",
+                    self.document.element(id)
+                );
             }
             for p in Pseudo::ALL {
-                assert_eq!(self.engine.styles().pseudo(id, *p), fresh.styles().pseudo(id, *p));
-                assert_eq!(self.engine.styles().generated(id, *p), fresh.styles().generated(id, *p));
+                assert_eq!(
+                    self.engine.styles().pseudo(id, *p),
+                    fresh.styles().pseudo(id, *p)
+                );
+                assert_eq!(
+                    self.engine.styles().generated(id, *p),
+                    fresh.styles().generated(id, *p)
+                );
             }
         }
     }
@@ -225,15 +267,22 @@ fn change_at_random(shadows: bool) {
     const INSIDE: &str = ":host { color: blue } :host(.a) .b { left: 1px } :host(:hover) i { top: 1px } ::slotted(.a) { right: 7px }
         ::slotted(p)::before { content: 's' } .a .b { width: 6px } i:first-child { order: 1 } i + b { order: 2 } :host > .c { color: red }
         slot { display: block } slot[name=s]::slotted(*) { height: 3px } .n { display: none } b { --v: 1px; width: inherit }";
-    let tags = ["p", "i", "b", "div", "ul", "li", "a", "input", "table", "td", "fieldset"];
+    let tags = [
+        "p", "i", "b", "div", "ul", "li", "a", "input", "table", "td", "fieldset",
+    ];
     let classes = ["a", "b", "c", "a b", "b c", "n", "", "a c"];
     let inside = Arc::new(Stylesheet::parse(INSIDE, Origin::Author));
     let more = if shadows { MORE } else { "" };
     // More of them, to look for something: `LIMINAL_SEEDS=2000`.
-    let seeds = std::env::var("LIMINAL_SEEDS").ok().and_then(|s| s.parse().ok()).unwrap_or(60);
+    let seeds = std::env::var("LIMINAL_SEEDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(60);
     for seed in 1..seeds {
         let mut dice = Dice(seed * 7919);
-        let mut p = Page::new(&format!("<!DOCTYPE html><style>{CSS}{more}</style><body><p class=a>x<i>y</i></p>"));
+        let mut p = Page::new(&format!(
+            "<!DOCTYPE html><style>{CSS}{more}</style><body><p class=a>x<i>y</i></p>"
+        ));
         let mut nodes = vec![p.find("body"), p.find("p"), p.find("i")];
         for step in 0..60 {
             for _ in 0..=dice.roll(3) {
@@ -279,7 +328,10 @@ fn change_at_random(shadows: bool) {
                         p.engine.set_container_sizes(p.containers.clone());
                     }
                     13 if p.shadows.len() < 4 && p.document.shadow(at).is_none() => {
-                        let Some(shadow) = p.document.attach_shadow(at, lb_dom::ShadowMode::Open) else { continue };
+                        let Some(shadow) = p.document.attach_shadow(at, lb_dom::ShadowMode::Open)
+                        else {
+                            continue;
+                        };
                         let root = shadow.root;
                         for name in ["slot", "slot", "i", "b"] {
                             let new = p.document.create(NodeData::Element(lb_dom::Element {
@@ -301,17 +353,29 @@ fn change_at_random(shadows: bool) {
                             11 => ("name", "s"),
                             0 => ("title", ["x", "y"][dice.roll(2)]),
                             1 => ("id", ["x", "z"][dice.roll(2)]),
-                            2 => ("style", ["top: 1em", "display: flex; color: inherit", "font-size: 2em"][dice.roll(3)]),
+                            2 => (
+                                "style",
+                                [
+                                    "top: 1em",
+                                    "display: flex; color: inherit",
+                                    "font-size: 2em",
+                                ][dice.roll(3)],
+                            ),
                             3 => (["disabled", "href"][dice.roll(2)], ""),
                             4 => ("lang", ["es", "en"][dice.roll(2)]),
                             5 => ("dir", ["rtl", "ltr", "auto"][dice.roll(3)]),
                             6 => ("cellpadding", "4"),
                             _ => ("class", classes[dice.roll(classes.len())]),
                         };
-                        let NodeData::Element(e) = p.document.data_mut(at) else { unreachable!() };
+                        let NodeData::Element(e) = p.document.data_mut(at) else {
+                            unreachable!()
+                        };
                         e.attributes.retain(|a| a.name != name);
                         if dice.roll(5) > 0 {
-                            e.attributes.push(lb_dom::Attribute { name: name.into(), value: value.into() });
+                            e.attributes.push(lb_dom::Attribute {
+                                name: name.into(),
+                                value: value.into(),
+                            });
                         }
                     }
                 }
@@ -336,10 +400,15 @@ fn counters_and_markers() {
          <ul><li id=d>x</ul><a href=y>z</a>",
     );
     let text = |s: &str, which| {
-        let pieces = p.engine.styles().generated(p.find(s), which).iter().map(|x| match x {
-            lb_css::Piece::Text(t) => t.to_string(),
-            lb_css::Piece::Image(_) => "IMG".into(),
-        });
+        let pieces = p
+            .engine
+            .styles()
+            .generated(p.find(s), which)
+            .iter()
+            .map(|x| match x {
+                lb_css::Piece::Text(t) => t.to_string(),
+                lb_css::Piece::Image(_) => "IMG".into(),
+            });
         pieces.collect::<Vec<_>>().join("")
     };
     assert_eq!(text("#h1", Pseudo::Before), "S1: 0");
@@ -368,11 +437,17 @@ fn visited_links_only_change_colors() {
     p.state.visited.insert(p.find("a"));
     p.check();
     let a = p.style("a");
-    assert_eq!(a.text_color(), lb_css::Color::rgb8(1, 2, 3).resolve(lb_css::Rgba::BLACK));
+    assert_eq!(
+        a.text_color(),
+        lb_css::Color::rgb8(1, 2, 3).resolve(lb_css::Rgba::BLACK)
+    );
     p.is("a", "color", "rgb(0, 0, 238)");
     p.is("a", "width", "auto");
     assert_eq!(p.style("b").text_color(), a.text_color());
-    assert_eq!(p.style("b").background_color(), lb_css::Rgba::new(1.0, 0.0, 0.0, 1.0));
+    assert_eq!(
+        p.style("b").background_color(),
+        lb_css::Rgba::new(1.0, 0.0, 0.0, 1.0)
+    );
     p.is("b", "background-color", "rgb(255, 255, 255)");
 }
 
@@ -409,7 +484,11 @@ fn shadow_trees() {
         "<!DOCTYPE html><style>i { color: red } #h { top: 1px } em { left: 1px }</style><div id=h><em>x</em></div>",
     );
     let host = p.find("#h");
-    let root = p.document.attach_shadow(host, lb_dom::ShadowMode::Open).expect("a tree").root;
+    let root = p
+        .document
+        .attach_shadow(host, lb_dom::ShadowMode::Open)
+        .expect("a tree")
+        .root;
     let mut new = |name: &str, parent| {
         let id = p.document.create(NodeData::Element(lb_dom::Element {
             namespace: lb_dom::Namespace::Html,
@@ -422,11 +501,19 @@ fn shadow_trees() {
     };
     let i = new("i", root);
     let slot = new("slot", root);
-    let css = ":host { top: 9px; bottom: 2px; color: blue } i { width: 3px } :host > i { height: 4px }
+    let css =
+        ":host { top: 9px; bottom: 2px; color: blue } i { width: 3px } :host > i { height: 4px }
                ::slotted(em) { left: 8px; right: 5px } em { width: 6px }";
-    p.engine.set_shadow_sheets(host, vec![Arc::new(Stylesheet::parse(css, Origin::Author))]);
+    p.engine
+        .set_shadow_sheets(host, vec![Arc::new(Stylesheet::parse(css, Origin::Author))]);
     p.update();
-    let of = |id, name| p.engine.styles().get(id).and_then(|s: &Arc<ComputedStyle>| s.property(name)).unwrap_or_default();
+    let of = |id, name| {
+        p.engine
+            .styles()
+            .get(id)
+            .and_then(|s: &Arc<ComputedStyle>| s.property(name))
+            .unwrap_or_default()
+    };
     assert_eq!(of(host, "top"), "1px");
     assert_eq!(of(host, "bottom"), "2px");
     assert_eq!(of(i, "color"), "rgb(0, 0, 255)");
@@ -434,7 +521,10 @@ fn shadow_trees() {
     assert_eq!(of(i, "height"), "4px");
     assert_eq!(of(slot, "display"), "contents");
     let em = p.find("em");
-    assert_eq!((of(em, "left"), of(em, "right"), of(em, "width")), ("1px".into(), "5px".into(), "auto".into()));
+    assert_eq!(
+        (of(em, "left"), of(em, "right"), of(em, "width")),
+        ("1px".into(), "5px".into(), "auto".into())
+    );
     assert_eq!(of(em, "color"), "rgb(0, 0, 255)");
 }
 
@@ -479,21 +569,67 @@ fn hidden_drawings_have_styles() {
 fn initial_values() {
     let s = ComputedStyle::initial();
     for (name, value) in [
-        ("margin", "0px"), ("padding", "0px"), ("inset", "auto"), ("width", "auto"), ("min-width", "auto"),
-        ("max-width", "none"), ("border-top-width", "0px"), ("border-top-style", "none"), ("outline-width", "0px"),
-        ("background-color", "rgba(0, 0, 0, 0)"), ("background-image", "none"), ("background-repeat", "repeat"),
-        ("background-position", "0% 0%"), ("background-size", "auto"), ("display", "inline"), ("position", "static"),
-        ("flex", "0 1 auto"), ("align-items", "normal"), ("align-self", "auto"), ("gap", "normal"), ("opacity", "1"),
-        ("transform", "none"), ("transform-origin", "50% 50%"), ("z-index", "auto"), ("float", "none"),
-        ("overflow", "visible"), ("line-height", "normal"), ("letter-spacing", "normal"), ("text-align", "start"),
-        ("white-space", "normal"), ("vertical-align", "baseline"), ("visibility", "visible"), ("box-sizing", "content-box"),
-        ("fill", "rgb(0, 0, 0)"), ("stroke", "none"), ("stroke-width", "1px"), ("object-fit", "fill"),
-        ("object-position", "50% 50%"), ("font-weight", "400"), ("font-size", "16px"), ("order", "0"),
-        ("grid-template-columns", "none"), ("grid-auto-rows", "auto"), ("border-spacing", "0px"), ("tab-size", "8"),
-        ("scroll-padding-top", "auto"), ("scroll-margin-top", "0px"), ("text-indent", "0px"), ("content", "normal"),
-        ("transition-duration", "0s"), ("animation-name", "none"), ("orphans", "2"), ("cx", "0px"), ("rx", "auto"),
-        ("stroke-miterlimit", "4"), ("stop-color", "rgb(0, 0, 0)"), ("flood-opacity", "1"), ("pointer-events", "auto"),
-        ("lighting-color", "rgb(255, 255, 255)"), ("text-decoration", "none"), ("list-style-type", "disc"),
+        ("margin", "0px"),
+        ("padding", "0px"),
+        ("inset", "auto"),
+        ("width", "auto"),
+        ("min-width", "auto"),
+        ("max-width", "none"),
+        ("border-top-width", "0px"),
+        ("border-top-style", "none"),
+        ("outline-width", "0px"),
+        ("background-color", "rgba(0, 0, 0, 0)"),
+        ("background-image", "none"),
+        ("background-repeat", "repeat"),
+        ("background-position", "0% 0%"),
+        ("background-size", "auto"),
+        ("display", "inline"),
+        ("position", "static"),
+        ("flex", "0 1 auto"),
+        ("align-items", "normal"),
+        ("align-self", "auto"),
+        ("gap", "normal"),
+        ("opacity", "1"),
+        ("transform", "none"),
+        ("transform-origin", "50% 50%"),
+        ("z-index", "auto"),
+        ("float", "none"),
+        ("overflow", "visible"),
+        ("line-height", "normal"),
+        ("letter-spacing", "normal"),
+        ("text-align", "start"),
+        ("white-space", "normal"),
+        ("vertical-align", "baseline"),
+        ("visibility", "visible"),
+        ("box-sizing", "content-box"),
+        ("fill", "rgb(0, 0, 0)"),
+        ("stroke", "none"),
+        ("stroke-width", "1px"),
+        ("object-fit", "fill"),
+        ("object-position", "50% 50%"),
+        ("font-weight", "400"),
+        ("font-size", "16px"),
+        ("order", "0"),
+        ("grid-template-columns", "none"),
+        ("grid-auto-rows", "auto"),
+        ("border-spacing", "0px"),
+        ("tab-size", "8"),
+        ("scroll-padding-top", "auto"),
+        ("scroll-margin-top", "0px"),
+        ("text-indent", "0px"),
+        ("content", "normal"),
+        ("transition-duration", "0s"),
+        ("animation-name", "none"),
+        ("orphans", "2"),
+        ("cx", "0px"),
+        ("rx", "auto"),
+        ("stroke-miterlimit", "4"),
+        ("stop-color", "rgb(0, 0, 0)"),
+        ("flood-opacity", "1"),
+        ("pointer-events", "auto"),
+        ("lighting-color", "rgb(255, 255, 255)"),
+        ("text-decoration", "none"),
+        ("list-style-type", "disc"),
     ] {
         assert_eq!(s.property(name).as_deref(), Some(value), "{name}");
     }
@@ -501,23 +637,46 @@ fn initial_values() {
 
 #[test]
 fn parts_of_shadow_trees() {
-    let mut p = Page::new("<!DOCTYPE html><style>x-a::part(b) { color: lime !important; width: 3px } .n::part(b) { height: 4px }</style>\
-        <x-a></x-a><p part='a b' style='width: 2px'>x</p>");
+    let mut p = Page::new(
+        "<!DOCTYPE html><style>x-a::part(b) { color: lime !important; width: 3px } .n::part(b) { height: 4px }</style>\
+        <x-a></x-a><p part='a b' style='width: 2px'>x</p>",
+    );
     let host = p.find("x-a");
     let inside = p.find("p");
-    let root = p.document.attach_shadow(host, lb_dom::ShadowMode::Open).expect("a tree").root;
+    let root = p
+        .document
+        .attach_shadow(host, lb_dom::ShadowMode::Open)
+        .expect("a tree")
+        .root;
     p.document.append(root, inside);
     let sheet = "p { color: red; width: 1px } p { min-height: 1px !important }";
-    p.engine.set_shadow_sheets(host, vec![Arc::new(Stylesheet::parse_from(sheet, Origin::Author, None, false))]);
+    p.engine.set_shadow_sheets(
+        host,
+        vec![Arc::new(Stylesheet::parse_from(
+            sheet,
+            Origin::Author,
+            None,
+            false,
+        ))],
+    );
     let value = |p: &mut Page, name: &str| {
         p.update();
-        p.engine.styles().get(inside).and_then(|s| s.property(name)).unwrap_or_default()
+        p.engine
+            .styles()
+            .get(inside)
+            .and_then(|s| s.property(name))
+            .unwrap_or_default()
     };
     assert_eq!(value(&mut p, "color"), "rgb(0, 255, 0)");
     assert_eq!(value(&mut p, "width"), "3px");
     assert_eq!(value(&mut p, "height"), "auto");
-    let NodeData::Element(e) = p.document.data_mut(host) else { unreachable!() };
-    e.attributes.push(lb_dom::Attribute { name: "class".into(), value: "n".into() });
+    let NodeData::Element(e) = p.document.data_mut(host) else {
+        unreachable!()
+    };
+    e.attributes.push(lb_dom::Attribute {
+        name: "class".into(),
+        value: "n".into(),
+    });
     assert_eq!(value(&mut p, "height"), "4px");
 }
 
@@ -558,7 +717,10 @@ fn easings() {
     near(Easing::Steps(4, StepPosition::JumpStart).at(0.3), 0.5);
     near(Easing::Steps(4, StepPosition::JumpNone).at(1.0), 1.0);
     near(Easing::Steps(4, StepPosition::JumpBoth).at(0.0), 0.2);
-    near(Easing::Linear([(0.0, 0.0), (0.5, 0.8), (1.0, 1.0)].into()).at(0.25), 0.4);
+    near(
+        Easing::Linear([(0.0, 0.0), (0.5, 0.8), (1.0, 1.0)].into()).at(0.25),
+        0.4,
+    );
     near(Easing::Linear([(0.0, 0.0), (1.0, 1.0)].into()).at(1.0), 1.0);
 }
 
@@ -573,7 +735,10 @@ fn animations_and_transitions() {
     p.update();
     let a = p.find("#a");
     let at = |p: &Page, time: f32, name: &str| {
-        let s = p.engine.animated(a, None, None, &|_| Some(time)).expect("an animation");
+        let s = p
+            .engine
+            .animated(a, None, None, &|_| Some(time))
+            .expect("an animation");
         s.property(name).unwrap_or_default()
     };
     assert_eq!(at(&p, 0.0, "left"), "0px");
@@ -589,15 +754,27 @@ fn animations_and_transitions() {
     let before = [p.style("#t").clone(), p.style("#m").clone()];
     for s in ["#t", "#m"] {
         let id = p.find(s);
-        let NodeData::Element(e) = p.document.data_mut(id) else { unreachable!() };
-        e.attributes.push(lb_dom::Attribute { name: "class".into(), value: "b".into() });
+        let NodeData::Element(e) = p.document.data_mut(id) else {
+            unreachable!()
+        };
+        e.attributes.push(lb_dom::Attribute {
+            name: "class".into(),
+            value: "b".into(),
+        });
     }
     p.update();
     let after = [p.style("#t").clone(), p.style("#m").clone()];
     let t = before[0].transitions_to(&after[0]);
     assert_eq!(t.len(), 1);
-    assert_eq!((t[0].property, t[0].duration, t[0].delay), ("width", 2.0, 1.0));
-    let mut names: Vec<_> = before[1].transitions_to(&after[1]).iter().map(|t| t.property).collect();
+    assert_eq!(
+        (t[0].property, t[0].duration, t[0].delay),
+        ("width", 2.0, 1.0)
+    );
+    let mut names: Vec<_> = before[1]
+        .transitions_to(&after[1])
+        .iter()
+        .map(|t| t.property)
+        .collect();
     names.sort();
     assert_eq!(names, ["transform", "visibility"]);
     let mut s = ComputedStyle::clone(&after[1]);
@@ -613,9 +790,15 @@ fn animations_and_transitions() {
 fn hostile_pages() {
     let start = std::time::Instant::now();
     let many = |s: &str, n: usize| s.repeat(n);
-    let bomb: String = (1..60).map(|n| format!("--v{n}: var(--v{0}) var(--v{0});", n - 1)).collect();
-    let cycle: String = (0..5000).map(|n| format!("--c{n}: var(--c{});", (n + 1) % 5000)).collect();
-    let chain: String = (0..5000).map(|n| format!("--d{n}: var(--d{});", n + 1)).collect();
+    let bomb: String = (1..60)
+        .map(|n| format!("--v{n}: var(--v{0}) var(--v{0});", n - 1))
+        .collect();
+    let cycle: String = (0..5000)
+        .map(|n| format!("--c{n}: var(--c{});", (n + 1) % 5000))
+        .collect();
+    let chain: String = (0..5000)
+        .map(|n| format!("--d{n}: var(--d{});", n + 1))
+        .collect();
     let layers = many("@layer a { ", 5000);
     let sheets = [
         many("a { ", 100_000),
@@ -647,11 +830,20 @@ fn hostile_pages() {
         let one = std::time::Instant::now();
         let mut p = Page::new(&format!("<!DOCTYPE html><style>{sheet}</style>{deep}"));
         p.update();
-        assert!(one.elapsed().as_secs() < 20, "the sheet {n} took {:?}", one.elapsed());
+        assert!(
+            one.elapsed().as_secs() < 20,
+            "the sheet {n} took {:?}",
+            one.elapsed()
+        );
     }
     // One element inside of another, a hundred thousand times.
-    let mut d = lb_html::parse_str("<!DOCTYPE html><style>p p p { color: red } div:has(b) i { top: 0 }</style>", &Default::default());
-    let mut at = Selector::parse("body").and_then(|s| s.query(&d, &State::default(), d.root())).expect("a body");
+    let mut d = lb_html::parse_str(
+        "<!DOCTYPE html><style>p p p { color: red } div:has(b) i { top: 0 }</style>",
+        &Default::default(),
+    );
+    let mut at = Selector::parse("body")
+        .and_then(|s| s.query(&d, &State::default(), d.root()))
+        .expect("a body");
     for _ in 0..100_000 {
         let new = d.create(NodeData::Element(lb_dom::Element {
             namespace: lb_dom::Namespace::Html,
@@ -664,7 +856,12 @@ fn hostile_pages() {
     }
     let mut e = Engine::new(Environment::default());
     let css = "p p p { color: red } div:has(b) i { top: 0 } p:nth-child(2) ~ p { left: 0 }";
-    e.set_sheets(vec![Arc::new(Stylesheet::parse_from(css, Origin::Author, None, false))]);
+    e.set_sheets(vec![Arc::new(Stylesheet::parse_from(
+        css,
+        Origin::Author,
+        None,
+        false,
+    ))]);
     e.update(&d, &State::default());
     assert!(start.elapsed().as_secs() < 120, "{:?}", start.elapsed());
 }

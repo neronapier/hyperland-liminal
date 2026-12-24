@@ -23,7 +23,6 @@ pub(crate) struct Context<'a> {
     /// In pixels, for `lh`.
     pub line_height: f32,
     pub vertical: bool,
-    pub rtl: bool,
     pub dark: bool,
     /// The text color of the element.
     pub color: crate::color::Absolute,
@@ -45,7 +44,6 @@ impl<'a> Context<'a> {
             root: None,
             line_height: font.size * 1.2,
             vertical: false,
-            rtl: false,
             dark: environment.dark,
             color: crate::color::Absolute::BLACK,
             container: (None, None),

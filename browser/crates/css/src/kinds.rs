@@ -56,7 +56,11 @@ optional! {
 /// Shared lists, separated by commas.
 impl<T: Css> Css for Arc<[T]> {
     fn compute(&self, cx: &Context) -> Self {
-        if self.is_empty() { self.clone() } else { self.iter().map(|v| v.compute(cx)).collect() }
+        if self.is_empty() {
+            self.clone()
+        } else {
+            self.iter().map(|v| v.compute(cx)).collect()
+        }
     }
     fn write(&self, w: &mut Writer) {
         if self.is_empty() {
@@ -68,7 +72,10 @@ impl<T: Css> Css for Arc<[T]> {
         if self.len() != to.len() {
             return None;
         }
-        self.iter().zip(to.iter()).map(|(a, b)| a.lerp(b, t)).collect()
+        self.iter()
+            .zip(to.iter())
+            .map(|(a, b)| a.lerp(b, t))
+            .collect()
     }
 }
 
@@ -117,7 +124,8 @@ number_like! {
 }
 
 pub(crate) fn opacity(p: &mut Parser) -> Option<Unit> {
-    p.number_or_percentage(f32::MIN).map(|v| Unit(v.clamp(0.0, 1.0)))
+    p.number_or_percentage(f32::MIN)
+        .map(|v| Unit(v.clamp(0.0, 1.0)))
 }
 pub(crate) fn positive(p: &mut Parser) -> Option<Positive> {
     p.number(0.0).map(Positive)
@@ -150,7 +158,10 @@ pub(crate) fn font_size(p: &mut Parser) -> Option<FontSize> {
         "larger" => Some(FontSize::Larger),
         "smaller" => Some(FontSize::Smaller),
         "-webkit-xxx-large" => Some(FontSize::Keyword(3.0)),
-        k => SIZES.iter().find(|s| s.0 == k).map(|s| FontSize::Keyword(s.1)),
+        k => SIZES
+            .iter()
+            .find(|s| s.0 == k)
+            .map(|s| FontSize::Keyword(s.1)),
     })
     .or_else(|| p.length(POSITIVE_PERCENT).map(FontSize::Length))
 }
@@ -206,7 +217,9 @@ pub(crate) fn font_weight(p: &mut Parser) -> Option<FontWeight> {
     })
     .or_else(|| match p.peek()? {
         Token::Number(v, _) if !(1.0..=1000.0).contains(v) => None,
-        _ => p.number(f32::MIN).map(|v| FontWeight::Number(v.clamp(1.0, 1000.0))),
+        _ => p
+            .number(f32::MIN)
+            .map(|v| FontWeight::Number(v.clamp(1.0, 1000.0))),
     })
 }
 impl Css for FontWeight {
@@ -219,7 +232,9 @@ impl Css for FontWeight {
     }
     fn lerp(&self, to: &Self, t: f32) -> Option<Self> {
         match (self, to) {
-            (Self::Number(a), Self::Number(b)) => Some(Self::Number(between(*a, *b, t).clamp(1.0, 1000.0))),
+            (Self::Number(a), Self::Number(b)) => {
+                Some(Self::Number(between(*a, *b, t).clamp(1.0, 1000.0)))
+            }
             _ => None,
         }
     }
@@ -262,7 +277,8 @@ pub(crate) fn stretch_keyword(k: &str) -> Option<Stretch> {
     }))
 }
 pub(crate) fn font_stretch(p: &mut Parser) -> Option<Stretch> {
-    p.keyword(stretch_keyword).or_else(|| p.percentage(0.0, f32::MAX).map(Stretch))
+    p.keyword(stretch_keyword)
+        .or_else(|| p.percentage(0.0, f32::MAX).map(Stretch))
 }
 
 pub(crate) fn font_style(p: &mut Parser) -> Option<FontStyle> {
@@ -299,7 +315,9 @@ impl Css for FontStyle {
             Self::Oblique(a) => Some(*a),
             Self::Italic => None,
         };
-        Some(Self::Oblique(between(angle(self)?, angle(to)?, t).clamp(-90.0, 90.0)))
+        Some(Self::Oblique(
+            between(angle(self)?, angle(to)?, t).clamp(-90.0, 90.0),
+        ))
     }
 }
 
@@ -314,7 +332,10 @@ pub(crate) fn font_families(p: &mut Parser) -> Option<Arc<[FontFamily]>> {
             if let Some(g) = GenericFamily::from_keyword(&lower) {
                 return Some(FontFamily::Generic(g));
             }
-            if matches!(&*lower, "initial" | "inherit" | "unset" | "revert" | "revert-layer" | "default") {
+            if matches!(
+                &*lower,
+                "initial" | "inherit" | "unset" | "revert" | "revert-layer" | "default"
+            ) {
                 return None;
             }
         }
@@ -383,7 +404,10 @@ impl Css for FontSetting {
         }
     }
     fn lerp(&self, to: &Self, t: f32) -> Option<Self> {
-        (self.tag == to.tag).then(|| Self { tag: self.tag, value: between(self.value, to.value, t) })
+        (self.tag == to.tag).then(|| Self {
+            tag: self.tag,
+            value: between(self.value, to.value, t),
+        })
     }
 }
 
@@ -436,7 +460,11 @@ pub(crate) const NO_LIGATURES: FontLigatures = FontLigatures {
     contextual: Some(false),
 };
 pub(crate) fn font_ligatures(p: &mut Parser) -> Option<FontLigatures> {
-    if p.ident("none") { Some(NO_LIGATURES) } else { ligatures_inner(p) }
+    if p.ident("none") {
+        Some(NO_LIGATURES)
+    } else {
+        ligatures_inner(p)
+    }
 }
 flags!(FontNumeric, "normal", font_numeric, [
     "lining-nums" => |s| s.lining, s.lining = !s.old_style;
@@ -470,10 +498,18 @@ flags!(Contain, "none", contain_words, [
     "paint" => |s| s.paint, s.paint = true;
 ]);
 pub(crate) fn contain(p: &mut Parser) -> Option<Contain> {
-    let content = Contain { layout: true, style: true, paint: true, ..Default::default() };
+    let content = Contain {
+        layout: true,
+        style: true,
+        paint: true,
+        ..Default::default()
+    };
     match p.one_of(&["content", "strict"]) {
         Some(0) => Some(content),
-        Some(_) => Some(Contain { size: true, ..content }),
+        Some(_) => Some(Contain {
+            size: true,
+            ..content
+        }),
         None => contain_words(p),
     }
 }
@@ -487,7 +523,12 @@ flags!(TextTransform, "none", transform_words, [
 pub(crate) fn text_transform(p: &mut Parser) -> Option<TextTransform> {
     let words = {
         let mut q = *p;
-        std::iter::from_fn(|| q.any_ident()).take(9).filter(|w| w.to_ascii_lowercase().ends_with("case") || w.eq_ignore_ascii_case("capitalize")).count()
+        std::iter::from_fn(|| q.any_ident())
+            .take(9)
+            .filter(|w| {
+                w.to_ascii_lowercase().ends_with("case") || w.eq_ignore_ascii_case("capitalize")
+            })
+            .count()
     };
     if words > 1 { None } else { transform_words(p) }
 }
@@ -496,11 +537,19 @@ pub(crate) fn text_transform(p: &mut Parser) -> Option<TextTransform> {
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Spacing(pub Length);
 pub(crate) fn spacing(p: &mut Parser) -> Option<Spacing> {
-    if p.ident("normal") { Some(Spacing(Length::ZERO)) } else { p.length(LENGTH_PERCENT).map(Spacing) }
+    if p.ident("normal") {
+        Some(Spacing(Length::ZERO))
+    } else {
+        p.length(LENGTH_PERCENT).map(Spacing)
+    }
 }
 impl Css for Spacing {
     fn write(&self, w: &mut Writer) {
-        if self.0.is_zero() { w.text("normal") } else { self.0.write(w) }
+        if self.0.is_zero() {
+            w.text("normal")
+        } else {
+            self.0.write(w)
+        }
     }
     fn lerp(&self, to: &Self, t: f32) -> Option<Self> {
         self.0.lerp(&to.0, t).map(Self)
@@ -571,7 +620,10 @@ pub(crate) fn text_indent(p: &mut Parser) -> Option<TextIndent> {
 }
 impl Css for TextIndent {
     fn compute(&self, cx: &Context) -> Self {
-        Self { length: self.length.compute(cx), ..*self }
+        Self {
+            length: self.length.compute(cx),
+            ..*self
+        }
     }
     fn write(&self, w: &mut Writer) {
         self.length.write(w);
@@ -584,12 +636,19 @@ impl Css for TextIndent {
     }
     fn lerp(&self, to: &Self, t: f32) -> Option<Self> {
         let same = self.hanging == to.hanging && self.each_line == to.each_line;
-        same.then(|| Some(Self { length: self.length.lerp(&to.length, t)?, ..*self }))?
+        same.then(|| {
+            Some(Self {
+                length: self.length.lerp(&to.length, t)?,
+                ..*self
+            })
+        })?
     }
 }
 
 pub(crate) fn tab_size(p: &mut Parser) -> Option<TabSize> {
-    p.number(0.0).map(TabSize::Number).or_else(|| p.length(POSITIVE).map(TabSize::Length))
+    p.number(0.0)
+        .map(TabSize::Number)
+        .or_else(|| p.length(POSITIVE).map(TabSize::Length))
 }
 impl Css for TabSize {
     fn compute(&self, cx: &Context) -> Self {
@@ -617,7 +676,11 @@ impl Css for TabSize {
 pub(crate) struct TextShadows(pub Vec<Shadow>);
 impl TextShadows {
     pub fn read(p: &mut Parser) -> Option<Self> {
-        if p.ident("none") { Some(Self(vec![])) } else { p.list(|p| shadow(p, true)).map(Self) }
+        if p.ident("none") {
+            Some(Self(vec![]))
+        } else {
+            p.list(|p| shadow(p, true)).map(Self)
+        }
     }
 }
 impl Css for TextShadows {
@@ -644,7 +707,11 @@ impl Field<Arc<[Shadow]>> for TextShadows {
 pub(crate) struct BoxShadows(pub Vec<Shadow>);
 impl BoxShadows {
     pub fn read(p: &mut Parser) -> Option<Self> {
-        if p.ident("none") { Some(Self(vec![])) } else { p.list(|p| shadow(p, false)).map(Self) }
+        if p.ident("none") {
+            Some(Self(vec![]))
+        } else {
+            p.list(|p| shadow(p, false)).map(Self)
+        }
     }
 }
 impl Css for BoxShadows {
@@ -668,7 +735,11 @@ impl Field<Vec<Shadow>> for BoxShadows {
 pub(crate) struct Filters(pub Vec<Filter>);
 impl Filters {
     pub fn read(p: &mut Parser) -> Option<Self> {
-        if p.ident("none") { Some(Self(vec![])) } else { p.many(crate::images::filter).map(Self) }
+        if p.ident("none") {
+            Some(Self(vec![]))
+        } else {
+            p.many(crate::images::filter).map(Self)
+        }
     }
 }
 impl Css for Filters {
@@ -708,12 +779,20 @@ pub(crate) fn emphasis(p: &mut Parser) -> Option<TextEmphasis> {
     }
     let (mut open, mut mark) = (false, None);
     p.any_order(2, |p, n| match n {
-        0 => p.one_of(&["filled", "open"]).map(|n| open = n == 1).is_some(),
-        _ => p.one_of(&["dot", "circle", "double-circle", "triangle", "sesame"]).map(|n| mark = Some(n)).is_some(),
+        0 => p
+            .one_of(&["filled", "open"])
+            .map(|n| open = n == 1)
+            .is_some(),
+        _ => p
+            .one_of(&["dot", "circle", "double-circle", "triangle", "sesame"])
+            .map(|n| mark = Some(n))
+            .is_some(),
     })
     .then_some(())?;
     let marks = [["•", "◦"], ["●", "○"], ["◉", "◎"], ["▲", "△"], ["﹅", "﹆"]];
-    Some(TextEmphasis::Mark(marks[mark.unwrap_or(1)][usize::from(open)].into()))
+    Some(TextEmphasis::Mark(
+        marks[mark.unwrap_or(1)][usize::from(open)].into(),
+    ))
 }
 impl Css for TextEmphasis {
     fn write(&self, w: &mut Writer) {
@@ -772,12 +851,22 @@ pub(crate) fn cursor(p: &mut Parser) -> Option<Cursor> {
         images.push((i, at));
         p.comma().then_some(())?;
     }
-    Some(Cursor { images, kind: p.keyword(CursorKind::from_keyword)? })
+    Some(Cursor {
+        images,
+        kind: p.keyword(CursorKind::from_keyword)?,
+    })
 }
 impl Css for Cursor {
     fn compute(&self, cx: &Context) -> Self {
-        let images = self.images.iter().map(|(i, at)| (i.compute(cx), *at)).collect();
-        Self { images, kind: self.kind }
+        let images = self
+            .images
+            .iter()
+            .map(|(i, at)| (i.compute(cx), *at))
+            .collect();
+        Self {
+            images,
+            kind: self.kind,
+        }
     }
     fn write(&self, w: &mut Writer) {
         for (i, at) in &self.images {
@@ -807,7 +896,9 @@ fn counter_style(p: &mut Parser) -> Option<ListStyleType> {
     if let Some(mut inner) = p.function("symbols") {
         inner.one_of(&["cyclic", "numeric", "alphabetic", "symbolic", "fixed"]);
         let symbols = inner.many(|p| p.string().map(Atom::from))?;
-        return inner.at_end().then(|| ListStyleType::Symbols(symbols.into()));
+        return inner
+            .at_end()
+            .then(|| ListStyleType::Symbols(symbols.into()));
     }
     let name = p.custom_ident(&["none"])?;
     let lower = name.to_ascii_lowercase();
@@ -895,7 +986,9 @@ macro_rules! size_type {
             }
             fn lerp(&self, to: &Self, t: f32) -> Option<Self> {
                 match (self, to) {
-                    (Self::Length(a), Self::Length(b)) => Some(Self::Length(a.lerp(b, t)?.at_least_zero())),
+                    (Self::Length(a), Self::Length(b)) => {
+                        Some(Self::Length(a.lerp(b, t)?.at_least_zero()))
+                    }
                     _ => None,
                 }
             }
@@ -905,9 +998,16 @@ macro_rules! size_type {
                 p.keyword(|k| {
                     Some(match k {
                         $word => Self::$empty,
-                        "min-content" | "-webkit-min-content" | "-moz-min-content" => Self::MinContent,
-                        "max-content" | "-webkit-max-content" | "-moz-max-content" | "intrinsic" => Self::MaxContent,
-                        "fit-content" | "-webkit-fit-content" | "-moz-fit-content" => Self::FitContent(None),
+                        "min-content" | "-webkit-min-content" | "-moz-min-content" => {
+                            Self::MinContent
+                        }
+                        "max-content"
+                        | "-webkit-max-content"
+                        | "-moz-max-content"
+                        | "intrinsic" => Self::MaxContent,
+                        "fit-content" | "-webkit-fit-content" | "-moz-fit-content" => {
+                            Self::FitContent(None)
+                        }
                         "stretch" | "-webkit-fill-available" | "-moz-available" => Self::Stretch,
                         _ => return None,
                     })
@@ -926,7 +1026,11 @@ size_type!(Size, Auto "auto");
 size_type!(MaxSize, None "none");
 
 pub(crate) fn flex_basis(p: &mut Parser) -> Option<Size> {
-    if p.ident("content") { Some(Size::Content) } else { Size::read(p) }
+    if p.ident("content") {
+        Some(Size::Content)
+    } else {
+        Size::read(p)
+    }
 }
 
 impl Css for LengthOrAuto {
@@ -951,7 +1055,11 @@ impl Css for LengthOrAuto {
 }
 impl LengthOrAuto {
     pub(crate) fn read(p: &mut Parser, range: Range) -> Option<Self> {
-        if p.ident("auto") { Some(Self::Auto) } else { p.length(range).map(Self::Length) }
+        if p.ident("auto") {
+            Some(Self::Auto)
+        } else {
+            p.length(range).map(Self::Length)
+        }
     }
 }
 pub(crate) fn margin(p: &mut Parser) -> Option<LengthOrAuto> {
@@ -966,9 +1074,6 @@ pub(crate) fn padding(p: &mut Parser) -> Option<Length> {
 pub(crate) fn plain_length(p: &mut Parser) -> Option<Length> {
     p.length(LENGTH)
 }
-pub(crate) fn length_percent(p: &mut Parser) -> Option<Length> {
-    p.length(LENGTH_PERCENT)
-}
 pub(crate) fn positive_length(p: &mut Parser) -> Option<Length> {
     p.length(POSITIVE)
 }
@@ -977,7 +1082,9 @@ pub(crate) fn positive_length(p: &mut Parser) -> Option<Length> {
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct LineWidth(pub Length);
 pub(crate) fn line_width(p: &mut Parser) -> Option<LineWidth> {
-    let named = p.one_of(&["thin", "medium", "thick"]).map(|n| Length::px([1.0, 3.0, 5.0][n]));
+    let named = p
+        .one_of(&["thin", "medium", "thick"])
+        .map(|n| Length::px([1.0, 3.0, 5.0][n]));
     named.or_else(|| p.length(POSITIVE)).map(LineWidth)
 }
 impl Css for LineWidth {
@@ -992,7 +1099,11 @@ impl Field<Length> for LineWidth {
     fn set(&self, cx: &Context, slot: &mut Length) {
         let v = self.0.compute(cx).resolve(0.0);
         let dots = v * cx.environment.scale;
-        let whole = if dots > 0.0 && dots < 1.0 { 1.0 } else { (dots + 1e-3).floor() };
+        let whole = if dots > 0.0 && dots < 1.0 {
+            1.0
+        } else {
+            (dots + 1e-3).floor()
+        };
         *slot = Length::px(whole / cx.environment.scale.max(0.01));
     }
     fn get(slot: &Length) -> Self {
@@ -1040,7 +1151,11 @@ pub(crate) fn aspect_ratio(p: &mut Parser) -> Option<AspectRatio> {
 impl Parser<'_> {
     pub fn ratio(&mut self) -> Option<(f32, f32)> {
         let a = self.number(0.0)?;
-        let b = if self.delim('/') { self.number(0.0)? } else { 1.0 };
+        let b = if self.delim('/') {
+            self.number(0.0)?
+        } else {
+            1.0
+        };
         Some((a, b))
     }
 }
@@ -1064,17 +1179,32 @@ impl Css for AspectRatio {
         if self.auto || to.auto || a * b * c * d == 0.0 {
             return None;
         }
-        Some(Self { ratio: Some((between((a / b).ln(), (c / d).ln(), t).exp(), 1.0)), auto: false })
+        Some(Self {
+            ratio: Some((between((a / b).ln(), (c / d).ln(), t).exp(), 1.0)),
+            auto: false,
+        })
     }
 }
 
 pub(crate) fn vertical_align(p: &mut Parser) -> Option<VerticalAlign> {
     use VerticalAlign::*;
-    const ALL: [VerticalAlign; 8] = [Baseline, Sub, Super, Top, TextTop, Middle, Bottom, TextBottom];
-    p.one_of(&VERTICAL).map(|n| ALL[n].clone()).or_else(|| p.length(LENGTH_PERCENT).map(Length))
+    const ALL: [VerticalAlign; 8] = [
+        Baseline, Sub, Super, Top, TextTop, Middle, Bottom, TextBottom,
+    ];
+    p.one_of(&VERTICAL)
+        .map(|n| ALL[n].clone())
+        .or_else(|| p.length(LENGTH_PERCENT).map(Length))
 }
-const VERTICAL: [&str; 8] =
-    ["baseline", "sub", "super", "top", "text-top", "middle", "bottom", "text-bottom"];
+const VERTICAL: [&str; 8] = [
+    "baseline",
+    "sub",
+    "super",
+    "top",
+    "text-top",
+    "middle",
+    "bottom",
+    "text-bottom",
+];
 impl Css for VerticalAlign {
     fn compute(&self, cx: &Context) -> Self {
         match self {
@@ -1146,11 +1276,21 @@ impl Css for TextOverflow {
 }
 
 pub(crate) fn touch_action(p: &mut Parser) -> Option<TouchAction> {
-    let mut out = TouchAction { pan_x: false, pan_y: false, pinch_zoom: false, other: false };
+    let mut out = TouchAction {
+        pan_x: false,
+        pan_y: false,
+        pinch_zoom: false,
+        other: false,
+    };
     match p.one_of(&["auto", "none", "manipulation"]) {
         Some(0) => return Some(TouchAction::default()),
         Some(1) => return Some(out),
-        Some(_) => return Some(TouchAction { other: false, ..Default::default() }),
+        Some(_) => {
+            return Some(TouchAction {
+                other: false,
+                ..Default::default()
+            });
+        }
         None => {}
     }
     p.any_order(3, |p, n| {
@@ -1166,17 +1306,19 @@ pub(crate) fn touch_action(p: &mut Parser) -> Option<TouchAction> {
 }
 impl Css for TouchAction {
     fn write(&self, w: &mut Writer) {
-        w.text(match (self.pan_x, self.pan_y, self.pinch_zoom, self.other) {
-            (true, true, true, true) => "auto",
-            (true, true, true, false) => "manipulation",
-            (true, true, false, _) => "pan-x pan-y",
-            (true, false, true, _) => "pan-x pinch-zoom",
-            (true, false, false, _) => "pan-x",
-            (false, true, true, _) => "pan-y pinch-zoom",
-            (false, true, false, _) => "pan-y",
-            (false, false, true, _) => "pinch-zoom",
-            (false, false, false, _) => "none",
-        });
+        w.text(
+            match (self.pan_x, self.pan_y, self.pinch_zoom, self.other) {
+                (true, true, true, true) => "auto",
+                (true, true, true, false) => "manipulation",
+                (true, true, false, _) => "pan-x pan-y",
+                (true, false, true, _) => "pan-x pinch-zoom",
+                (true, false, false, _) => "pan-x",
+                (false, true, true, _) => "pan-y pinch-zoom",
+                (false, true, false, _) => "pan-y",
+                (false, false, true, _) => "pinch-zoom",
+                (false, false, false, _) => "none",
+            },
+        );
     }
 }
 
@@ -1187,7 +1329,11 @@ pub(crate) fn scrollbar_gutter(p: &mut Parser) -> Option<ScrollbarGutter> {
     let both = p.ident("both-edges");
     p.ident("stable").then_some(())?;
     let both = both || p.ident("both-edges");
-    Some(if both { ScrollbarGutter::BothEdges } else { ScrollbarGutter::Stable })
+    Some(if both {
+        ScrollbarGutter::BothEdges
+    } else {
+        ScrollbarGutter::Stable
+    })
 }
 
 /// Names separated by spaces, or `none`.
@@ -1221,7 +1367,8 @@ pub(crate) fn will_change(p: &mut Parser) -> Option<WillChange> {
     if p.ident("auto") {
         return Some(WillChange(vec![]));
     }
-    p.list(|p| p.custom_ident(&["none", "all", "auto", "will-change"])).map(WillChange)
+    p.list(|p| p.custom_ident(&["none", "all", "auto", "will-change"]))
+        .map(WillChange)
 }
 impl Css for WillChange {
     fn write(&self, w: &mut Writer) {
@@ -1242,7 +1389,12 @@ impl Field<Vec<Atom>> for WillChange {
 
 // ---------------------------------------------------------------------------------------------- flex and grid
 
-pub(crate) fn alignment(p: &mut Parser, content: bool, inline: bool, own: bool) -> Option<Alignment> {
+pub(crate) fn alignment(
+    p: &mut Parser,
+    content: bool,
+    inline: bool,
+    own: bool,
+) -> Option<Alignment> {
     use Align::*;
     if p.ident("normal") {
         return Some(Alignment::NORMAL);
@@ -1274,10 +1426,16 @@ pub(crate) fn alignment(p: &mut Parser, content: bool, inline: bool, own: bool) 
         Left | Right => inline,
         SelfStart | SelfEnd => !content,
         AnchorCenter => own,
-        SpaceBetween | SpaceAround | SpaceEvenly | Stretch => content && overflow == AlignOverflow::Default,
+        SpaceBetween | SpaceAround | SpaceEvenly | Stretch => {
+            content && overflow == AlignOverflow::Default
+        }
         _ => false,
     };
-    ok.then_some(Alignment { at, overflow, legacy: false })
+    ok.then_some(Alignment {
+        at,
+        overflow,
+        legacy: false,
+    })
 }
 pub(crate) fn justify_items(p: &mut Parser) -> Option<Alignment> {
     p.attempt(|p| {
@@ -1289,7 +1447,10 @@ pub(crate) fn justify_items(p: &mut Parser) -> Option<Alignment> {
             Some(n) => [Align::Left, Align::Right, Align::Center][n],
             None => Align::Normal,
         };
-        Some(Alignment { legacy: true, ..Alignment::new(at) })
+        Some(Alignment {
+            legacy: true,
+            ..Alignment::new(at)
+        })
     })
     .or_else(|| alignment(p, false, true, false))
 }
@@ -1343,11 +1504,20 @@ impl Css for TrackBreadth {
 }
 fn breadth(p: &mut Parser, flexible: bool) -> Option<TrackBreadth> {
     if let Some(n) = p.one_of(&["auto", "min-content", "max-content"]) {
-        return Some([TrackBreadth::Auto, TrackBreadth::MinContent, TrackBreadth::MaxContent][n].clone());
+        return Some(
+            [
+                TrackBreadth::Auto,
+                TrackBreadth::MinContent,
+                TrackBreadth::MaxContent,
+            ][n]
+                .clone(),
+        );
     }
     if flexible {
         let fr = p.attempt(|p| match p.next()? {
-            Token::Dimension(v, _, u) if u.eq_ignore_ascii_case("fr") && *v >= 0.0 => Some(*v as f32),
+            Token::Dimension(v, _, u) if u.eq_ignore_ascii_case("fr") && *v >= 0.0 => {
+                Some(*v as f32)
+            }
             _ => None,
         });
         if let Some(v) = fr.or_else(|| p.calc_number(crate::calc::Kind::Flex)) {
@@ -1428,7 +1598,9 @@ impl Field<Vec<TrackSize>> for AutoTracks {
 
 pub(crate) fn line_names(p: &mut Parser) -> Option<Vec<Atom>> {
     let mut inner = p.block(&Token::Bracket)?;
-    let names = inner.many(|p| p.custom_ident(&["span", "auto"])).unwrap_or_default();
+    let names = inner
+        .many(|p| p.custom_ident(&["span", "auto"]))
+        .unwrap_or_default();
     inner.at_end().then_some(names)
 }
 
@@ -1464,7 +1636,10 @@ fn tracks(p: &mut Parser, inside: bool) -> Option<Vec<Track>> {
                     return None;
                 }
                 auto = true;
-                out.push(Track::AutoRepeat { fit: n == 1, tracks: inner_tracks });
+                out.push(Track::AutoRepeat {
+                    fit: n == 1,
+                    tracks: inner_tracks,
+                });
             } else {
                 out.push(Track::Repeat(count as u32, inner_tracks));
             }
@@ -1488,10 +1663,17 @@ fn subgrid_names(p: &mut Parser) -> Option<Vec<Track>> {
             let auto = inner.ident("auto-fill");
             let count = if auto { 1 } else { inner.integer(1)? };
             inner.comma().then_some(())?;
-            let names = inner.many(line_names)?.into_iter().map(Track::Names).collect();
+            let names = inner
+                .many(line_names)?
+                .into_iter()
+                .map(Track::Names)
+                .collect();
             inner.at_end().then_some(())?;
             out.push(if auto {
-                Track::AutoRepeat { fit: false, tracks: names }
+                Track::AutoRepeat {
+                    fit: false,
+                    tracks: names,
+                }
             } else {
                 Track::Repeat(count as u32, names)
             });
@@ -1555,7 +1737,11 @@ impl Css for Track {
             }
             Self::Size(s) => s.write(w),
             Self::AutoRepeat { fit, tracks } => {
-                w.text(if *fit { "repeat(auto-fit, " } else { "repeat(auto-fill, " });
+                w.text(if *fit {
+                    "repeat(auto-fit, "
+                } else {
+                    "repeat(auto-fill, "
+                });
                 w.list(tracks, " ", |w, t| t.write(w));
                 w.text(")");
             }
@@ -1589,7 +1775,9 @@ impl Css for GridTemplate {
         }
     }
     fn lerp(&self, to: &Self, t: f32) -> Option<Self> {
-        let (Self::Tracks(a), Self::Tracks(b)) = (self, to) else { return None };
+        let (Self::Tracks(a), Self::Tracks(b)) = (self, to) else {
+            return None;
+        };
         if a.len() != b.len() {
             return None;
         }
@@ -1598,7 +1786,9 @@ impl Css for GridTemplate {
             (Track::Names(_), Track::Names(_)) => Some(if t < 0.5 { a.clone() } else { b.clone() }),
             _ => None,
         });
-        halfway.collect::<Option<Vec<_>>>().map(|v| Self::Tracks(v.into()))
+        halfway
+            .collect::<Option<Vec<_>>>()
+            .map(|v| Self::Tracks(v.into()))
     }
 }
 
@@ -1641,7 +1831,11 @@ pub(crate) fn areas_from(rows: &[&str]) -> Option<SharedAreas> {
         let (at, count) = found.entry(name.clone()).or_insert((next, 0));
         *count += 1;
         if *at == next {
-            out.areas.push(GridArea { name: name.clone(), rows: (y, y + 1), columns: (x, x + 1) });
+            out.areas.push(GridArea {
+                name: name.clone(),
+                rows: (y, y + 1),
+                columns: (x, x + 1),
+            });
         }
         let a = &mut out.areas[*at];
         a.rows.1 = y + 1;
@@ -1671,7 +1865,10 @@ impl Css for SharedAreas {
 pub(crate) fn auto_flow(p: &mut Parser) -> Option<GridAutoFlow> {
     let mut out = GridAutoFlow::default();
     p.any_order(2, |p, n| match n {
-        0 => p.one_of(&["row", "column"]).map(|n| out.column = n == 1).is_some(),
+        0 => p
+            .one_of(&["row", "column"])
+            .map(|n| out.column = n == 1)
+            .is_some(),
         _ => {
             out.dense = p.ident("dense");
             out.dense
@@ -1703,7 +1900,10 @@ pub(crate) fn grid_line(p: &mut Parser) -> Option<GridLine> {
                 span
             }
             1 => p.integer(i32::MIN).map(|v| number = Some(v)).is_some(),
-            _ => p.custom_ident(&["span", "auto"]).map(|v| name = Some(v)).is_some(),
+            _ => p
+                .custom_ident(&["span", "auto"])
+                .map(|v| name = Some(v))
+                .is_some(),
         };
         if read {
             order.push(n);
@@ -1754,10 +1954,16 @@ impl Css for GridLine {
 pub(crate) struct RepeatPair(pub (Repeat, Repeat));
 pub(crate) fn repeat_pair(p: &mut Parser) -> Option<RepeatPair> {
     if let Some(n) = p.one_of(&["repeat-x", "repeat-y"]) {
-        let pair = [(Repeat::Repeat, Repeat::NoRepeat), (Repeat::NoRepeat, Repeat::Repeat)][n];
+        let pair = [
+            (Repeat::Repeat, Repeat::NoRepeat),
+            (Repeat::NoRepeat, Repeat::Repeat),
+        ][n];
         return Some(RepeatPair(pair));
     }
-    let one = |p: &mut Parser| p.keyword(Repeat::from_keyword).filter(|r| *r != Repeat::Stretch);
+    let one = |p: &mut Parser| {
+        p.keyword(Repeat::from_keyword)
+            .filter(|r| *r != Repeat::Stretch)
+    };
     let a = one(p)?;
     Some(RepeatPair((a, p.attempt(one).unwrap_or(a))))
 }
@@ -1786,7 +1992,10 @@ pub(crate) fn background_size(p: &mut Parser) -> Option<BackgroundSize> {
         None => {}
     }
     let a = positive_or_auto(p)?;
-    Some(BackgroundSize::Size(a, positive_or_auto(p).unwrap_or_default()))
+    Some(BackgroundSize::Size(
+        a,
+        positive_or_auto(p).unwrap_or_default(),
+    ))
 }
 impl Css for BackgroundSize {
     fn compute(&self, cx: &Context) -> Self {
@@ -1810,7 +2019,13 @@ impl Css for BackgroundSize {
     fn lerp(&self, to: &Self, t: f32) -> Option<Self> {
         match (self, to) {
             (Self::Size(a, b), Self::Size(c, d)) => {
-                let half = |a: &LengthOrAuto, b: &LengthOrAuto| if a == b { Some(a.clone()) } else { a.lerp(b, t) };
+                let half = |a: &LengthOrAuto, b: &LengthOrAuto| {
+                    if a == b {
+                        Some(a.clone())
+                    } else {
+                        a.lerp(b, t)
+                    }
+                };
                 Some(Self::Size(half(a, c)?, half(b, d)?))
             }
             _ => None,
@@ -1830,7 +2045,7 @@ pub(crate) fn position_axis(p: &mut Parser, names: [&str; 2]) -> Option<Length> 
                 0 if l.is_zero() => Length::percent(0.0),
                 0 => l,
                 _ if l.is_zero() => Length::percent(1.0),
-                _ => l.from_the_end(),
+                _ => l.mirrored(),
             })
         }
         None => p.length(LENGTH_PERCENT),
@@ -1898,9 +2113,10 @@ pub(crate) struct Slice(pub Sides<NumberOrLength>, pub bool);
 pub(crate) fn slice(p: &mut Parser) -> Option<Box<Slice>> {
     let before = p.ident("fill");
     let sides = p.sides(|p| {
-        p.number(0.0)
-            .map(NumberOrLength::Number)
-            .or_else(|| p.percentage(0.0, f32::MAX).map(|v| NumberOrLength::Length(Length::percent(v))))
+        p.number(0.0).map(NumberOrLength::Number).or_else(|| {
+            p.percentage(0.0, f32::MAX)
+                .map(|v| NumberOrLength::Length(Length::percent(v)))
+        })
     })?;
     let fill = before || p.ident("fill");
     Some(Box::new(Slice(sides, fill)))
@@ -1930,7 +2146,8 @@ pub(crate) fn border_image_width(p: &mut Parser) -> Option<Box<Sides<Option<Numb
             return Some(None);
         }
         let n = p.number(0.0).map(NumberOrLength::Number);
-        n.or_else(|| p.length(POSITIVE_PERCENT).map(NumberOrLength::Length)).map(Some)
+        n.or_else(|| p.length(POSITIVE_PERCENT).map(NumberOrLength::Length))
+            .map(Some)
     })
     .map(Box::new)
 }
@@ -1942,7 +2159,10 @@ pub(crate) fn border_image_outset(p: &mut Parser) -> Option<Box<Sides<NumberOrLe
     .map(Box::new)
 }
 pub(crate) fn border_image_repeat(p: &mut Parser) -> Option<(Repeat, Repeat)> {
-    let one = |p: &mut Parser| p.keyword(Repeat::from_keyword).filter(|r| *r != Repeat::NoRepeat);
+    let one = |p: &mut Parser| {
+        p.keyword(Repeat::from_keyword)
+            .filter(|r| *r != Repeat::NoRepeat)
+    };
     let a = one(p)?;
     Some((a, p.attempt(one).unwrap_or(a)))
 }
@@ -1959,6 +2179,9 @@ pub(crate) fn radius(p: &mut Parser) -> Option<(Length, Length)> {
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Transforms(pub Vec<TransformOp>);
 impl Css for Transforms {
+    fn compute(&self, cx: &Context) -> Self {
+        Self(self.0.iter().map(|t| t.compute(cx)).collect())
+    }
     fn write(&self, w: &mut Writer) {
         if self.0.is_empty() {
             w.text("none");
@@ -1968,7 +2191,9 @@ impl Css for Transforms {
     fn lerp(&self, to: &Self, t: f32) -> Option<Self> {
         let neutral = |op: &TransformOp| {
             Some(match op {
-                TransformOp::Translate(..) => TransformOp::Translate(Length::ZERO, Length::ZERO, Length::ZERO),
+                TransformOp::Translate(..) => {
+                    TransformOp::Translate(Length::ZERO, Length::ZERO, Length::ZERO)
+                }
                 TransformOp::Scale(..) => TransformOp::Scale(1.0, 1.0, 1.0),
                 TransformOp::Rotate(axis, _) => TransformOp::Rotate(*axis, 0.0),
                 TransformOp::Skew(..) => TransformOp::Skew(0.0, 0.0),
@@ -1988,9 +2213,14 @@ impl Css for Transforms {
                 None => {
                     // The percentages cannot be known here: they count as 0.
                     let whole = |v: &[TransformOp]| {
-                        v.iter().fold(crate::images::IDENTITY, |m, op| multiply(&m, &op.matrix(0.0, 0.0)))
+                        v.iter().fold(crate::images::IDENTITY, |m, op| {
+                            multiply(&m, &op.matrix(0.0, 0.0))
+                        })
                     };
-                    let (a, b) = (whole(self.0.get(n..).unwrap_or(&[])), whole(to.0.get(n..).unwrap_or(&[])));
+                    let (a, b) = (
+                        whole(self.0.get(n..).unwrap_or(&[])),
+                        whole(to.0.get(n..).unwrap_or(&[])),
+                    );
                     out.push(crate::animate::lerp_matrix(&a, &b, t)?);
                     break;
                 }
@@ -2022,7 +2252,9 @@ pub(crate) fn translate(p: &mut Parser) -> Option<Translate> {
 }
 impl Css for Translate {
     fn write(&self, w: &mut Writer) {
-        let Some((x, y, z)) = &self.0 else { return w.text("none") };
+        let Some((x, y, z)) = &self.0 else {
+            return w.text("none");
+        };
         x.write(w);
         if !y.is_zero() || !z.is_zero() {
             w.text(" ");
@@ -2035,13 +2267,23 @@ impl Css for Translate {
     }
     fn lerp(&self, to: &Self, t: f32) -> Option<Self> {
         let still = (Length::ZERO, Length::ZERO, Length::ZERO);
-        let (a, b) = (self.0.as_ref().unwrap_or(&still), to.0.as_ref().unwrap_or(&still));
-        Some(Self(Some((a.0.lerp(&b.0, t)?, a.1.lerp(&b.1, t)?, a.2.lerp(&b.2, t)?))))
+        let (a, b) = (
+            self.0.as_ref().unwrap_or(&still),
+            to.0.as_ref().unwrap_or(&still),
+        );
+        Some(Self(Some((
+            a.0.lerp(&b.0, t)?,
+            a.1.lerp(&b.1, t)?,
+            a.2.lerp(&b.2, t)?,
+        ))))
     }
 }
 impl Field<Option<Three>> for Box<Translate> {
     fn set(&self, cx: &Context, slot: &mut Option<Three>) {
-        *slot = (**self).0.as_ref().map(|t| (t.0.compute(cx), t.1.compute(cx), t.2.compute(cx)));
+        *slot = (**self)
+            .0
+            .as_ref()
+            .map(|t| (t.0.compute(cx), t.1.compute(cx), t.2.compute(cx)));
     }
     fn get(slot: &Option<Three>) -> Self {
         Self::new(Translate(slot.clone()))
@@ -2064,16 +2306,24 @@ pub(crate) fn rotate(p: &mut Parser) -> Option<Rotate> {
                 axis[n] = 1.0;
                 return true;
             }
-            p.attempt(|p| Some([p.number(f32::MIN)?, p.number(f32::MIN)?, p.number(f32::MIN)?]))
-                .map(|a| axis = a)
-                .is_some()
+            p.attempt(|p| {
+                Some([
+                    p.number(f32::MIN)?,
+                    p.number(f32::MIN)?,
+                    p.number(f32::MIN)?,
+                ])
+            })
+            .map(|a| axis = a)
+            .is_some()
         }
     });
     Some(Rotate(Some((axis, angle?))))
 }
 impl Css for Rotate {
     fn write(&self, w: &mut Writer) {
-        let Some((axis, a)) = &self.0 else { return w.text("none") };
+        let Some((axis, a)) = &self.0 else {
+            return w.text("none");
+        };
         match axis {
             [0.0, 0.0, z] if *z > 0.0 => {}
             [x, 0.0, 0.0] if *x > 0.0 => w.text("x "),
@@ -2120,7 +2370,9 @@ pub(crate) fn scale(p: &mut Parser) -> Option<Scale> {
 }
 impl Css for Scale {
     fn write(&self, w: &mut Writer) {
-        let Some([x, y, z]) = &self.0 else { return w.text("none") };
+        let Some([x, y, z]) = &self.0 else {
+            return w.text("none");
+        };
         w.number(*x);
         if x != y || *z != 1.0 {
             w.text(" ");
@@ -2164,7 +2416,11 @@ impl Css for Three {
         }
     }
     fn lerp(&self, to: &Self, t: f32) -> Option<Self> {
-        Some((self.0.lerp(&to.0, t)?, self.1.lerp(&to.1, t)?, self.2.lerp(&to.2, t)?))
+        Some((
+            self.0.lerp(&to.0, t)?,
+            self.1.lerp(&to.1, t)?,
+            self.2.lerp(&to.2, t)?,
+        ))
     }
 }
 
@@ -2177,7 +2433,11 @@ pub(crate) fn content(p: &mut Parser) -> Option<Content> {
         None => {}
     }
     let items = p.many(|p| content_item(p, true))?;
-    let alternative = if p.delim('/') { Some(p.many(|p| content_item(p, false))?.into()) } else { None };
+    let alternative = if p.delim('/') {
+        Some(p.many(|p| content_item(p, false))?.into())
+    } else {
+        None
+    };
     Some(Content::Items(items.into(), alternative))
 }
 fn content_item(p: &mut Parser, images: bool) -> Option<ContentItem> {
@@ -2186,7 +2446,12 @@ fn content_item(p: &mut Parser, images: bool) -> Option<ContentItem> {
         return Some(Text(s.into()));
     }
     if images {
-        if let Some(n) = p.one_of(&["open-quote", "close-quote", "no-open-quote", "no-close-quote"]) {
+        if let Some(n) = p.one_of(&[
+            "open-quote",
+            "close-quote",
+            "no-open-quote",
+            "no-close-quote",
+        ]) {
             return Some([OpenQuote, CloseQuote, NoOpenQuote, NoCloseQuote][n].clone());
         }
         if let Some(i) = p.image() {
@@ -2199,13 +2464,21 @@ fn content_item(p: &mut Parser, images: bool) -> Option<ContentItem> {
         if !p.comma() {
             return Some(ListStyleType::Name("decimal".into()));
         }
-        if p.ident("none") { Some(ListStyleType::None) } else { counter_style(p) }
+        if p.ident("none") {
+            Some(ListStyleType::None)
+        } else {
+            counter_style(p)
+        }
     };
     let item = match &*name.to_ascii_lowercase() {
         "attr" => {
             let name = p.any_ident()?;
             p.ident("string");
-            let fallback = if p.comma() { Some(p.string()?.into()) } else { None };
+            let fallback = if p.comma() {
+                Some(p.string()?.into())
+            } else {
+                None
+            };
             Attribute(name.into(), fallback)
         }
         "counter" => {
@@ -2271,9 +2544,10 @@ impl Css for ContentItem {
 impl Css for Content {
     fn compute(&self, cx: &Context) -> Self {
         match self {
-            Self::Items(items, alternative) => {
-                Self::Items(items.iter().map(|i| i.compute(cx)).collect(), alternative.clone())
-            }
+            Self::Items(items, alternative) => Self::Items(
+                items.iter().map(|i| i.compute(cx)).collect(),
+                alternative.clone(),
+            ),
             c => c.clone(),
         }
     }
@@ -2334,11 +2608,19 @@ pub(crate) fn counter_reset(p: &mut Parser) -> Option<CounterResets> {
         if let Some(mut inner) = p.function("reversed") {
             let name = inner.custom_ident(&["none"])?;
             inner.at_end().then_some(())?;
-            return Some(CounterReset { name, value: p.integer(i32::MIN), reversed: true });
+            return Some(CounterReset {
+                name,
+                value: p.integer(i32::MIN),
+                reversed: true,
+            });
         }
         let name = p.custom_ident(&["none"])?;
         let value = Some(p.integer(i32::MIN).unwrap_or(0));
-        Some(CounterReset { name, value, reversed: false })
+        Some(CounterReset {
+            name,
+            value,
+            reversed: false,
+        })
     })
     .map(CounterResets)
 }
@@ -2408,7 +2690,10 @@ pub(crate) fn animation_name(p: &mut Parser) -> Option<Option<Atom>> {
     if p.ident("none") {
         return Some(None);
     }
-    p.string().map(Atom::from).or_else(|| p.custom_ident(&["none"])).map(Some)
+    p.string()
+        .map(Atom::from)
+        .or_else(|| p.custom_ident(&["none"]))
+        .map(Some)
 }
 pub(crate) fn animation_names(p: &mut Parser) -> Option<AnimationNames> {
     p.list(animation_name).map(AnimationNames)
@@ -2435,7 +2720,14 @@ impl Field<Vec<Option<Atom>>> for AnimationNames {
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Durations(pub Vec<Option<f32>>);
 pub(crate) fn durations(p: &mut Parser) -> Option<Durations> {
-    p.list(|p| if p.ident("auto") { Some(None) } else { p.time(0.0).map(Some) }).map(Durations)
+    p.list(|p| {
+        if p.ident("auto") {
+            Some(None)
+        } else {
+            p.time(0.0).map(Some)
+        }
+    })
+    .map(Durations)
 }
 impl Css for Durations {
     fn write(&self, w: &mut Writer) {
@@ -2454,7 +2746,11 @@ impl Field<Vec<Option<f32>>> for Durations {
     }
 }
 pub(crate) fn iterations(p: &mut Parser) -> Option<Iterations> {
-    if p.ident("infinite") { Some(Iterations(f32::INFINITY)) } else { p.number(0.0).map(Iterations) }
+    if p.ident("infinite") {
+        Some(Iterations(f32::INFINITY))
+    } else {
+        p.number(0.0).map(Iterations)
+    }
 }
 
 pub(crate) fn transition_property(p: &mut Parser) -> Option<TransitionProperty> {
@@ -2462,7 +2758,11 @@ pub(crate) fn transition_property(p: &mut Parser) -> Option<TransitionProperty> 
         Some(0) => Some(TransitionProperty::None),
         Some(_) => Some(TransitionProperty::All),
         None => p.custom_ident(&["none"]).map(|n| {
-            TransitionProperty::Name(if n.starts_with("--") { n } else { n.to_ascii_lowercase().into() })
+            TransitionProperty::Name(if n.starts_with("--") {
+                n
+            } else {
+                n.to_ascii_lowercase().into()
+            })
         }),
     }
 }
@@ -2537,7 +2837,11 @@ pub(crate) fn paint_order(p: &mut Parser) -> Option<PaintOrder> {
     if (1..steps.len()).any(|n| steps[..n].contains(&steps[n])) {
         return None;
     }
-    steps.extend(all.into_iter().filter(|s| !steps.contains(s)).collect::<Vec<_>>());
+    steps.extend(
+        all.into_iter()
+            .filter(|s| !steps.contains(s))
+            .collect::<Vec<_>>(),
+    );
     steps.try_into().ok().map(PaintOrder)
 }
 impl Css for PaintOrder {
@@ -2656,7 +2960,11 @@ impl Field<Option<Atom>> for Hyphen {
     }
 }
 pub(crate) fn hyphen(p: &mut Parser) -> Option<Hyphen> {
-    if p.ident("auto") { Some(Hyphen(None)) } else { p.string().map(|s| Hyphen(Some(s.into()))) }
+    if p.ident("auto") {
+        Some(Hyphen(None))
+    } else {
+        p.string().map(|s| Hyphen(Some(s.into())))
+    }
 }
 
 pub(crate) fn object_position(p: &mut Parser) -> Option<Box<Position2>> {

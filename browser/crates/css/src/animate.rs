@@ -5,10 +5,14 @@ use crate::style::TransformOp;
 /// 2D matrices are taken apart (moving, turning, scaling and skewing), as the specification says. The ones with depth,
 /// number by number.
 pub(crate) fn lerp_matrix(a: &Matrix4, b: &Matrix4, t: f32) -> Option<TransformOp> {
-    let flat = |m: &Matrix4| [2, 3, 6, 7, 8, 9, 11, 14].iter().all(|n| m[*n] == 0.0) && m[10] == 1.0 && m[15] == 1.0;
+    let flat = |m: &Matrix4| {
+        [2, 3, 6, 7, 8, 9, 11, 14].iter().all(|n| m[*n] == 0.0) && m[10] == 1.0 && m[15] == 1.0
+    };
     let mix = |x: f32, y: f32| x * (1.0 - t) + y * t;
     if !flat(a) || !flat(b) {
-        return Some(TransformOp::Matrix3d(Box::new(std::array::from_fn(|n| mix(a[n], b[n])))));
+        return Some(TransformOp::Matrix3d(Box::new(std::array::from_fn(|n| {
+            mix(a[n], b[n])
+        }))));
     }
     let (mut x, mut y) = (Parts::of(a)?, Parts::of(b)?);
     // The shortest way, and without turning over if it can be avoided.
@@ -79,6 +83,10 @@ impl Parts {
             c * cos - a * s,
             d * cos - b * s,
         ];
-        Some(Self { scale, angle: angle.to_degrees(), rest })
+        Some(Self {
+            scale,
+            angle: angle.to_degrees(),
+            rest,
+        })
     }
 }

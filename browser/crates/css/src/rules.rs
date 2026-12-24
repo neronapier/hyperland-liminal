@@ -95,7 +95,8 @@ impl Bloom {
         self.0[(h >> 15 & 7) as usize] |= 1 << (h >> 9 & 63);
     }
     fn has(&self, h: u32) -> bool {
-        self.0[(h >> 6 & 7) as usize] >> (h & 63) & 1 == 1 && self.0[(h >> 15 & 7) as usize] >> (h >> 9 & 63) & 1 == 1
+        self.0[(h >> 6 & 7) as usize] >> (h & 63) & 1 == 1
+            && self.0[(h >> 15 & 7) as usize] >> (h >> 9 & 63) & 1 == 1
     }
 }
 
@@ -191,11 +192,16 @@ const MAX_TARGETS: usize = 24;
 
 impl Reach {
     pub fn anything() -> Self {
-        Self { any_target: true, ..Default::default() }
+        Self {
+            any_target: true,
+            ..Default::default()
+        }
     }
     pub fn is_target(&self, n: &Names) -> bool {
         self.any_target
-            || self.targets.iter().any(|t| *t == n.tag || *t == n.id || n.classes.contains(t) || n.attributes.contains(t))
+            || self.targets.iter().any(|t| {
+                *t == n.tag || *t == n.id || n.classes.contains(t) || n.attributes.contains(t)
+            })
     }
 }
 
@@ -230,7 +236,9 @@ impl Path {
         match (c, self) {
             (Some(Combinator::Next | Combinator::Later), Self::Itself) => Self::Siblings,
             (Some(Combinator::Child | Combinator::Descendant), Self::Itself) => Self::Descendants,
-            (Some(Combinator::Child | Combinator::Descendant), Self::Siblings) => Self::SiblingsDescendants,
+            (Some(Combinator::Child | Combinator::Descendant), Self::Siblings) => {
+                Self::SiblingsDescendants
+            }
             (_, p) => p,
         }
     }
@@ -306,10 +314,23 @@ impl Index {
             });
         }
         // `a` is stronger than `a.b`, and what goes later is stronger than what goes before.
-        let mut order: Vec<(Vec<u32>, &Atom)> = layers.keys().map(|l| (layer_path(l, &layers), l)).collect();
+        let mut order: Vec<(Vec<u32>, &Atom)> =
+            layers.keys().map(|l| (layer_path(l, &layers), l)).collect();
         order.sort();
-        let order: HashMap<&Atom, u32> = order.iter().enumerate().map(|(n, l)| (l.1, n as u32)).collect();
-        named.sort_by_key(|n| (n.0, n.1.as_ref().and_then(|l| order.get(l)).copied().unwrap_or(u32::MAX)));
+        let order: HashMap<&Atom, u32> = order
+            .iter()
+            .enumerate()
+            .map(|(n, l)| (l.1, n as u32))
+            .collect();
+        named.sort_by_key(|n| {
+            (
+                n.0,
+                n.1.as_ref()
+                    .and_then(|l| order.get(l))
+                    .copied()
+                    .unwrap_or(u32::MAX),
+            )
+        });
         for (_, _, kind) in named {
             match kind {
                 Kind::Keyframes(k) => drop(index.keyframes.insert(k.name.clone(), k)),
@@ -324,7 +345,9 @@ impl Index {
             }
         }
         index.rules = found.into_iter().map(|f| f.rule).collect();
-        index.rules.sort_by_key(|r| (r.origin, r.layer, r.specificity, r.order));
+        index
+            .rules
+            .sort_by_key(|r| (r.origin, r.layer, r.specificity, r.order));
         for n in 0..index.rules.len() {
             index.sort_out(n);
         }
@@ -351,12 +374,29 @@ impl Index {
         } else if last.simples.iter().any(|s| matches!(s, Simple::Host(_))) {
             self.host.push(place);
         } else {
-            let to = if c.pseudo.is_some() { &mut self.pseudos } else { &mut self.own };
+            let to = if c.pseudo.is_some() {
+                &mut self.pseudos
+            } else {
+                &mut self.own
+            };
             let need = self.rules[n].needs[0];
             keys.iter().for_each(|k| to.add(k, place, need));
         }
-        let targets: Vec<u32> = if c.slotted.is_some() || c.part.is_some() { vec![0] } else { keys.iter().map(hash_of).collect() };
-        self.reach(c, if c.part.is_some() { Path::Everywhere } else { Path::Itself }, &targets, 0);
+        let targets: Vec<u32> = if c.slotted.is_some() || c.part.is_some() {
+            vec![0]
+        } else {
+            keys.iter().map(hash_of).collect()
+        };
+        self.reach(
+            c,
+            if c.part.is_some() {
+                Path::Everywhere
+            } else {
+                Path::Itself
+            },
+            &targets,
+            0,
+        );
         if let Some(limits) = self.rules[n].limits.clone() {
             for l in limits.limits() {
                 if let Limit::Scope(from, until) = l {
@@ -393,10 +433,13 @@ impl Index {
             }
         }
         if let Some(l) = &c.slotted {
-            l.0.iter().for_each(|c| self.reach(c, from, targets, depth + 1));
+            l.0.iter()
+                .for_each(|c| self.reach(c, from, targets, depth + 1));
         }
         if let Some(p) = &c.part {
-            p.simples.iter().for_each(|s| self.reach_of(s, Path::Itself, targets, depth));
+            p.simples
+                .iter()
+                .for_each(|s| self.reach_of(s, Path::Itself, targets, depth));
         }
     }
 
@@ -449,20 +492,24 @@ impl Index {
                 // All the siblings are looked at again: it can depend on those after it.
                 add(CHILDREN, path);
                 if let Some(l) = &n.of {
-                    l.0.iter().for_each(|c| self.reach(c, Path::Everywhere, targets, depth + 1));
+                    l.0.iter()
+                        .for_each(|c| self.reach(c, Path::Everywhere, targets, depth + 1));
                 }
             }
             Simple::Is(l) | Simple::Where(l) | Simple::Not(l) | Simple::Parent(l) => {
-                l.0.iter().for_each(|c| self.reach(c, path, targets, depth + 1));
+                l.0.iter()
+                    .for_each(|c| self.reach(c, path, targets, depth + 1));
             }
             Simple::Host(l) => {
                 if let Some(l) = l {
-                    l.0.iter().for_each(|c| self.reach(c, path, targets, depth + 1));
+                    l.0.iter()
+                        .for_each(|c| self.reach(c, path, targets, depth + 1));
                 }
             }
             Simple::Has(l) => {
                 add(HAS, Path::Everywhere);
-                l.0.iter().for_each(|c| self.reach(c, Path::Everywhere, targets, depth + 1));
+                l.0.iter()
+                    .for_each(|c| self.reach(c, Path::Everywhere, targets, depth + 1));
             }
             Simple::Tag { .. } | Simple::Namespace(_) | Simple::Heading(_) | Simple::Never(..) => {}
         }
@@ -470,7 +517,11 @@ impl Index {
 
     /// Whether some rule could notice that the children of an element are others.
     pub fn sees_children(&self) -> bool {
-        self.reaches.contains_key(&CHILDREN) || self.reaches.values().any(|r| r.siblings || r.siblings_descendants)
+        self.reaches.contains_key(&CHILDREN)
+            || self
+                .reaches
+                .values()
+                .any(|r| r.siblings || r.siblings_descendants)
     }
 
     pub fn reach_named(&self, key: u32) -> Option<&Reach> {
@@ -512,7 +563,9 @@ fn keys(part: &Compound, depth: u32) -> Vec<Key> {
         Simple::Id(_, h) => Some((0, Key::Id(*h))),
         Simple::Class(_, h) => Some((1, Key::Class(*h))),
         Simple::Tag { hash, .. } => Some((3, Key::Tag(*hash))),
-        Simple::Attribute(a) if !a.any_namespace && a.name == a.exact => Some((4, Key::Attribute(hash(&a.name)))),
+        Simple::Attribute(a) if !a.any_namespace && a.name == a.exact => {
+            Some((4, Key::Attribute(hash(&a.name))))
+        }
         _ => None,
     });
     let best = best.min_by_key(|b| b.0);
@@ -524,12 +577,18 @@ fn keys(part: &Compound, depth: u32) -> Vec<Key> {
     // `:is(.a, .b)`, and also the rule that this one is inside of.
     let inside = part.simples.iter().filter_map(|s| match s {
         Simple::Is(l) | Simple::Where(l) | Simple::Parent(l) if depth < 8 && l.0.len() <= 16 => {
-            let all: Vec<Key> = l.0.iter().filter_map(|c| c.parts.first()).flat_map(|p| keys(p, depth + 1)).collect();
+            let all: Vec<Key> =
+                l.0.iter()
+                    .filter_map(|c| c.parts.first())
+                    .flat_map(|p| keys(p, depth + 1))
+                    .collect();
             (!all.contains(&Key::Any) && all.len() <= 16).then_some(all)
         }
         _ => None,
     });
-    inside.min_by_key(Vec::len).unwrap_or_else(|| vec![best.map_or(Key::Any, |b| b.1)])
+    inside
+        .min_by_key(Vec::len)
+        .unwrap_or_else(|| vec![best.map_or(Key::Any, |b| b.1)])
 }
 
 fn needs(c: &Complex) -> [u32; 4] {
@@ -544,8 +603,14 @@ fn collect_needs(c: &Complex, mut ancestor: bool, depth: u32, out: &mut Vec<u32>
     for part in &c.parts {
         for s in &part.simples {
             match s {
-                Simple::Id(_, h) | Simple::Class(_, h) | Simple::Tag { hash: h, .. } if ancestor => out.push(*h),
-                Simple::Is(l) | Simple::Where(l) | Simple::Parent(l) if l.0.len() == 1 && depth < 8 => {
+                Simple::Id(_, h) | Simple::Class(_, h) | Simple::Tag { hash: h, .. }
+                    if ancestor =>
+                {
+                    out.push(*h)
+                }
+                Simple::Is(l) | Simple::Where(l) | Simple::Parent(l)
+                    if l.0.len() == 1 && depth < 8 =>
+                {
                     collect_needs(&l.0[0], ancestor, depth + 1, out);
                 }
                 _ => {}
@@ -576,5 +641,7 @@ fn add_layer(name: &Atom, layers: &mut HashMap<Atom, u32>) {
 
 fn layer_path(name: &Atom, layers: &HashMap<Atom, u32>) -> Vec<u32> {
     let ends = name.match_indices('.').map(|m| m.0).chain([name.len()]);
-    ends.map(|n| layers.get(&name[..n]).copied().unwrap_or(0)).chain([u32::MAX]).collect()
+    ends.map(|n| layers.get(&name[..n]).copied().unwrap_or(0))
+        .chain([u32::MAX])
+        .collect()
 }

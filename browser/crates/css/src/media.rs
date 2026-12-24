@@ -107,7 +107,10 @@ fn is_general(mut p: Parser) -> bool {
         return false;
     }
     while let Some(t) = p.skip() {
-        if matches!(t, Token::BadString | Token::BadUrl | Token::Close(_) | Token::Semicolon) {
+        if matches!(
+            t,
+            Token::BadString | Token::BadUrl | Token::Close(_) | Token::Semicolon
+        ) {
             return false;
         }
     }
@@ -190,7 +193,10 @@ fn feature_value(p: &mut Parser) -> Option<FeatureValue> {
         Some(FeatureValue::Ratio(a, p.number(f32::MIN)?))
     });
     ratio
-        .or_else(|| p.any_ident().map(|i| FeatureValue::Word(i.to_ascii_lowercase().into())))
+        .or_else(|| {
+            p.any_ident()
+                .map(|i| FeatureValue::Word(i.to_ascii_lowercase().into()))
+        })
         .or_else(|| p.number(f32::MIN).map(FeatureValue::Number))
         .or_else(|| p.length(LENGTH).map(FeatureValue::Length))
         .or_else(|| p.resolution().map(FeatureValue::Resolution))
@@ -202,7 +208,10 @@ fn feature(p: Parser) -> Option<Feature> {
     let by_name = p.whole(|p| {
         let name = p.any_ident()?.to_ascii_lowercase();
         if p.at_end() {
-            return Some(Feature { name: name.into(), tests: vec![] });
+            return Some(Feature {
+                name: name.into(),
+                tests: vec![],
+            });
         }
         if p.token(&Token::Colon) {
             let v = feature_value(p)?;
@@ -217,10 +226,16 @@ fn feature(p: Parser) -> Option<Feature> {
             } else {
                 (Comparison::Equal, name.clone())
             };
-            return Some(Feature { name: bare.into(), tests: vec![(how, v)] });
+            return Some(Feature {
+                name: bare.into(),
+                tests: vec![(how, v)],
+            });
         }
         let how = comparison(p)?;
-        Some(Feature { name: name.into(), tests: vec![(how, feature_value(p)?)] })
+        Some(Feature {
+            name: name.into(),
+            tests: vec![(how, feature_value(p)?)],
+        })
     });
     by_name.or_else(|| {
         // `5px < width`, `5px < width <= 10px`.
@@ -232,12 +247,16 @@ fn feature(p: Parser) -> Option<Feature> {
             if !p.at_end() {
                 let second = comparison(p)?;
                 let up = |c| matches!(c, Comparison::Less | Comparison::LessEqual);
-                if how == Comparison::Equal || second == Comparison::Equal || up(how) != up(second) {
+                if how == Comparison::Equal || second == Comparison::Equal || up(how) != up(second)
+                {
                     return None;
                 }
                 tests.push((second, feature_value(p)?));
             }
-            Some(Feature { name: name.into(), tests })
+            Some(Feature {
+                name: name.into(),
+                tests,
+            })
         })
     })
 }
@@ -277,7 +296,9 @@ fn compare(f: &Feature, m: &Measure, px: &dyn Fn(&Length) -> f32) -> Option<bool
             (Measure::Length(v), FeatureValue::Number(0.0)) => (*v, 0.0),
             (Measure::Number(v), FeatureValue::Number(n)) => (*v, *n),
             (Measure::Resolution(v), FeatureValue::Resolution(r)) => (*v, *r),
-            (Measure::Resolution(v), FeatureValue::Word(w)) if &**w == "infinite" => (*v, f32::INFINITY),
+            (Measure::Resolution(v), FeatureValue::Word(w)) if &**w == "infinite" => {
+                (*v, f32::INFINITY)
+            }
             // Multiplied across, there is no division by zero.
             (Measure::Ratio(w, h), FeatureValue::Ratio(a, b)) => (w * b, a * h),
             (Measure::Ratio(w, h), FeatureValue::Number(n)) => (*w, n * h),
@@ -289,7 +310,11 @@ fn compare(f: &Feature, m: &Measure, px: &dyn Fn(&Length) -> f32) -> Option<bool
 }
 
 fn media_feature(f: &Feature, e: &Environment) -> Option<bool> {
-    let orientation = if e.height >= e.width { "portrait" } else { "landscape" };
+    let orientation = if e.height >= e.width {
+        "portrait"
+    } else {
+        "landscape"
+    };
     let choose = |b: bool, yes: &'static str, no: &'static str| if b { yes } else { no };
     let m = match &*f.name {
         "width" | "device-width" => Measure::Length(e.width),
@@ -301,10 +326,13 @@ fn media_feature(f: &Feature, e: &Environment) -> Option<bool> {
         "-webkit-transform-3d" => Measure::Number(1.0),
         "color" => Measure::Number(8.0),
         "color-index" | "monochrome" | "grid" => Measure::Number(0.0),
-        "prefers-color-scheme" => Measure::Word(choose(e.dark, "dark", "light"), &["light", "dark"]),
-        "prefers-reduced-motion" => {
-            Measure::Word(choose(e.reduced_motion, "reduce", "no-preference"), &["no-preference", "reduce"])
+        "prefers-color-scheme" => {
+            Measure::Word(choose(e.dark, "dark", "light"), &["light", "dark"])
         }
+        "prefers-reduced-motion" => Measure::Word(
+            choose(e.reduced_motion, "reduce", "no-preference"),
+            &["no-preference", "reduce"],
+        ),
         "prefers-reduced-transparency" | "prefers-reduced-data" => {
             Measure::Word("no-preference", &["no-preference", "reduce"])
         }
@@ -314,32 +342,50 @@ fn media_feature(f: &Feature, e: &Environment) -> Option<bool> {
         ),
         "forced-colors" => Measure::Word("none", &["none", "active"]),
         "inverted-colors" => Measure::Word("none", &["none", "inverted"]),
-        "hover" | "any-hover" => Measure::Word(choose(e.mouse, "hover", "none"), &["none", "hover"]),
-        "pointer" | "any-pointer" => {
-            Measure::Word(choose(e.mouse, "fine", "coarse"), &["none", "coarse", "fine"])
+        "hover" | "any-hover" => {
+            Measure::Word(choose(e.mouse, "hover", "none"), &["none", "hover"])
         }
+        "pointer" | "any-pointer" => Measure::Word(
+            choose(e.mouse, "fine", "coarse"),
+            &["none", "coarse", "fine"],
+        ),
         "update" => Measure::Word(choose(e.print, "none", "fast"), &["none", "slow", "fast"]),
-        "overflow-block" => Measure::Word(choose(e.print, "paged", "scroll"), &["none", "scroll", "paged"]),
+        "overflow-block" => Measure::Word(
+            choose(e.print, "paged", "scroll"),
+            &["none", "scroll", "paged"],
+        ),
         "overflow-inline" => Measure::Word("scroll", &["none", "scroll"]),
         "color-gamut" => match f.tests.first() {
             None => return Some(true),
             // The wider ones include the narrower ones: here there is only the first.
             Some((Comparison::Equal, FeatureValue::Word(w))) => {
-                return ["srgb", "p3", "rec2020"].contains(&&**w).then_some(&**w == "srgb");
+                return ["srgb", "p3", "rec2020"]
+                    .contains(&&**w)
+                    .then_some(&**w == "srgb");
             }
             _ => return None,
         },
         "dynamic-range" | "video-dynamic-range" => Measure::Word("standard", &["standard", "high"]),
         "display-mode" => Measure::Word(
             "browser",
-            &["browser", "fullscreen", "standalone", "minimal-ui", "picture-in-picture", "window-controls-overlay"],
+            &[
+                "browser",
+                "fullscreen",
+                "standalone",
+                "minimal-ui",
+                "picture-in-picture",
+                "window-controls-overlay",
+            ],
         ),
         "scripting" => Measure::Word("enabled", &["none", "initial-only", "enabled"]),
         "scan" => Measure::Word("progressive", &["interlace", "progressive"]),
         _ => return None,
     };
     // `min-` only makes sense for what can be more or less.
-    let font = Font { size: e.font_size, ..Default::default() };
+    let font = Font {
+        size: e.font_size,
+        ..Default::default()
+    };
     let px = |l: &Length| with_font(e, &font, |cx| crate::css::Css::compute(l, cx).resolve(0.0));
     compare(f, &m, &px)
 }
@@ -380,7 +426,11 @@ impl MediaList {
             while p.peek_raw().is_some_and(|t| *t != Token::Comma) {
                 p.skip();
             }
-            let piece = Parser { at: start, end: p.at, ..p };
+            let piece = Parser {
+                at: start,
+                end: p.at,
+                ..p
+            };
             queries.push(piece.whole(query));
             let comma = p.raw().is_some();
             if comma && p.at_end() {
@@ -427,7 +477,11 @@ fn query(p: &mut Parser) -> Option<Query> {
         p.at_end().then_some(c)
     });
     if let Some(c) = whole {
-        return Some(Query { negated: false, medium: None, condition: Some(c) });
+        return Some(Query {
+            negated: false,
+            medium: None,
+            condition: Some(c),
+        });
     }
     let negated = p.ident("not");
     if !negated {
@@ -439,7 +493,9 @@ fn query(p: &mut Parser) -> Option<Query> {
     }
     let condition = if p.ident("and") {
         if p.ident("not") {
-            let c = p.attempt(feature_in_parens).or_else(|| Condition::read(p, false, &feature_in_parens, 0))?;
+            let c = p
+                .attempt(feature_in_parens)
+                .or_else(|| Condition::read(p, false, &feature_in_parens, 0))?;
             Some(Condition::Not(Box::new(c)))
         } else {
             Some(Condition::read(p, false, &feature_in_parens, 0)?)
@@ -447,7 +503,11 @@ fn query(p: &mut Parser) -> Option<Query> {
     } else {
         None
     };
-    Some(Query { negated, medium: (medium != "all").then(|| medium.into()), condition })
+    Some(Query {
+        negated,
+        medium: (medium != "all").then(|| medium.into()),
+        condition,
+    })
 }
 
 // ---------------------------------------------------------------------------------------------- @supports
@@ -462,12 +522,16 @@ pub(crate) fn supports(p: Parser, reader: &Reader) -> bool {
         if let Some(mut inner) = p.function("font-format") {
             let known = ["woff2", "woff", "opentype", "truetype", "collection"];
             let name = inner.any_ident().or_else(|| inner.string())?;
-            return Some(Condition::Is(known.iter().any(|k| name.eq_ignore_ascii_case(k))));
+            return Some(Condition::Is(
+                known.iter().any(|k| name.eq_ignore_ascii_case(k)),
+            ));
         }
         if let Some(mut inner) = p.function("font-tech") {
             let known = ["variations", "features-opentype"];
             let name = inner.any_ident()?;
-            return Some(Condition::Is(known.iter().any(|k| name.eq_ignore_ascii_case(k))));
+            return Some(Condition::Is(
+                known.iter().any(|k| name.eq_ignore_ascii_case(k)),
+            ));
         }
         let mut inner = p.parens()?;
         supports_declaration(&mut inner).map(Condition::Is)
@@ -580,16 +644,22 @@ impl ContainerQuery {
                 }
                 None
             });
-            Some(Self { name, condition, needs })
+            Some(Self {
+                name,
+                condition,
+                needs,
+            })
         })
     }
 
     pub fn matches(&self, c: &Container) -> bool {
         let r = self.condition.evaluate(&mut |t| match t {
             ContainerTest::Style(name, None) => Some(c.custom.get(name).is_some()),
-            ContainerTest::Style(name, Some(v)) => {
-                Some(c.custom.get(name).is_some_and(|now| now.split_whitespace().eq(v.split_whitespace())))
-            }
+            ContainerTest::Style(name, Some(v)) => Some(
+                c.custom
+                    .get(name)
+                    .is_some_and(|now| now.split_whitespace().eq(v.split_whitespace())),
+            ),
             ContainerTest::Size(f) => {
                 let (w, h) = c.size?;
                 let (inline, block) = if c.context.vertical { (h, w) } else { (w, h) };
@@ -599,12 +669,15 @@ impl ContainerQuery {
                     "inline-size" => Measure::Length(inline),
                     "block-size" => Measure::Length(block),
                     "aspect-ratio" => Measure::Ratio(w, h),
-                    "orientation" => {
-                        Measure::Word(if h >= w { "portrait" } else { "landscape" }, &["portrait", "landscape"])
-                    }
+                    "orientation" => Measure::Word(
+                        if h >= w { "portrait" } else { "landscape" },
+                        &["portrait", "landscape"],
+                    ),
                     _ => return None,
                 };
-                compare(f, &m, &|l| crate::css::Css::compute(l, &c.context).resolve(0.0))
+                compare(f, &m, &|l| {
+                    crate::css::Css::compute(l, &c.context).resolve(0.0)
+                })
             }
         });
         r == Some(true)
@@ -616,18 +689,29 @@ pub fn source_size(sizes: &str, environment: &Environment) -> f32 {
     let text = preprocess(sizes);
     let tokens = tokenize(&text);
     let mut p = Parser::new(&text, &tokens, Options::default());
-    let font = Font { size: environment.font_size, ..Default::default() };
+    let font = Font {
+        size: environment.font_size,
+        ..Default::default()
+    };
     while !p.at_end() {
         let start = p.at;
         while p.peek_raw().is_some_and(|t| *t != Token::Comma) {
             p.skip();
         }
-        let piece = Parser { at: start, end: p.at, ..p };
+        let piece = Parser {
+            at: start,
+            end: p.at,
+            ..p
+        };
         p.raw();
         let found = piece.whole(|p| {
             let length = |p: &mut Parser| {
                 let l = p.length(crate::css::POSITIVE)?;
-                p.at_end().then(|| with_font(environment, &font, |cx| crate::css::Css::compute(&l, cx).resolve(0.0)))
+                p.at_end().then(|| {
+                    with_font(environment, &font, |cx| {
+                        crate::css::Css::compute(&l, cx).resolve(0.0)
+                    })
+                })
             };
             if let Some(v) = p.attempt(length) {
                 return Some(v);
@@ -642,4 +726,3 @@ pub fn source_size(sizes: &str, environment: &Environment) -> f32 {
     }
     environment.width
 }
-

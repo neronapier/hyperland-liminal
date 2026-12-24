@@ -38,11 +38,24 @@ impl Dice {
 
 fn page(elements: usize, dice: &mut Dice) -> (Document, Vec<NodeId>) {
     let mut d = Document::new();
-    let tags = ["div", "div", "div", "span", "span", "p", "a", "ul", "li", "b", "section", "img"];
+    let tags = [
+        "div", "div", "div", "span", "span", "p", "a", "ul", "li", "b", "section", "img",
+    ];
     let mut all: Vec<NodeId> = vec![];
-    let mut add = |d: &mut Document, parent: NodeId, tag: &str, attributes: Vec<(&str, String)>| {
-        let attributes = attributes.into_iter().map(|(n, value)| Attribute { name: n.into(), value }).collect();
-        let e = Element { namespace: Namespace::Html, name: tag.into(), attributes, template: None };
+    let add = |d: &mut Document, parent: NodeId, tag: &str, attributes: Vec<(&str, String)>| {
+        let attributes = attributes
+            .into_iter()
+            .map(|(n, value)| Attribute {
+                name: n.into(),
+                value,
+            })
+            .collect();
+        let e = Element {
+            namespace: Namespace::Html,
+            name: tag.into(),
+            attributes,
+            template: None,
+        };
         let id = d.create(NodeData::Element(e));
         d.append(parent, id);
         id
@@ -63,7 +76,9 @@ fn page(elements: usize, dice: &mut Dice) -> (Document, Vec<NodeId>) {
         }
         let mut attributes = vec![];
         if dice.roll(10) < 7 {
-            let classes: Vec<String> = (0..=dice.roll(3)).map(|_| format!("c{}", dice.roll(1500))).collect();
+            let classes: Vec<String> = (0..=dice.roll(3))
+                .map(|_| format!("c{}", dice.roll(1500)))
+                .collect();
             attributes.push(("class", classes.join(" ")));
         }
         if dice.roll(20) == 0 {
@@ -73,7 +88,12 @@ fn page(elements: usize, dice: &mut Dice) -> (Document, Vec<NodeId>) {
             attributes.push(("style", format!("width: {}px", dice.roll(300))));
         }
         let parent = open[open.len() - 1];
-        let id = add(&mut d, parent, tags[dice.roll(tags.len() as u64) as usize], attributes);
+        let id = add(
+            &mut d,
+            parent,
+            tags[dice.roll(tags.len() as u64) as usize],
+            attributes,
+        );
         all.push(id);
         if dice.roll(10) < 5 && open.len() < 14 {
             open.push(id);
@@ -86,9 +106,15 @@ fn rules(count: usize, dice: &mut Dice) -> String {
     let mut out = String::from(":root { --a: 4px; --b: #123456 }");
     let tags = ["div", "span", "p", "a", "li", "b"];
     let bodies = [
-        "color: #333; margin: 0 auto", "padding: var(--a) 8px", "display: flex; gap: 1rem", "font: 14px/1.5 Arial, sans-serif",
-        "background: var(--b) url(x.png) no-repeat", "border: 1px solid rgba(0,0,0,.1); border-radius: 4px",
-        "width: calc(100% - 20px); max-width: 60rem", "position: absolute; top: 0; left: 0", "opacity: .8; transition: opacity .2s ease",
+        "color: #333; margin: 0 auto",
+        "padding: var(--a) 8px",
+        "display: flex; gap: 1rem",
+        "font: 14px/1.5 Arial, sans-serif",
+        "background: var(--b) url(x.png) no-repeat",
+        "border: 1px solid rgba(0,0,0,.1); border-radius: 4px",
+        "width: calc(100% - 20px); max-width: 60rem",
+        "position: absolute; top: 0; left: 0",
+        "opacity: .8; transition: opacity .2s ease",
     ];
     for _ in 0..count {
         let class = |d: &mut Dice| format!(".c{}", d.roll(1500));
@@ -105,7 +131,11 @@ fn rules(count: usize, dice: &mut Dice) -> String {
             18 => format!("{}:first-child, {}::before", class(dice), class(dice)),
             _ => format!("{} + {}", class(dice), class(dice)),
         };
-        let _ = writeln!(out, "{selector} {{ {} }}", bodies[dice.roll(bodies.len() as u64) as usize]);
+        let _ = writeln!(
+            out,
+            "{selector} {{ {} }}",
+            bodies[dice.roll(bodies.len() as u64) as usize]
+        );
     }
     out
 }
@@ -126,8 +156,15 @@ fn main() {
     let mut dice = Dice(0x1234_5678_9abc_def1);
     let (mut document, all) = page(10_000, &mut dice);
     let css = rules(5_000, &mut dice);
-    println!("{} elements, 5000 rules ({} KiB)", all.len(), css.len() / 1024);
-    println!("parse the sheet       {:8.3} ms", median(|| time(|| drop(Stylesheet::parse(&css, Origin::Author)))));
+    println!(
+        "{} elements, 5000 rules ({} KiB)",
+        all.len(),
+        css.len() / 1024
+    );
+    println!(
+        "parse the sheet       {:8.3} ms",
+        median(|| time(|| drop(Stylesheet::parse(&css, Origin::Author))))
+    );
     let sheet = Arc::new(Stylesheet::parse(&css, Origin::Author));
     let state = State::default();
     let new = || {
@@ -136,23 +173,32 @@ fn main() {
         e
     };
     new().update(&document, &state);
-    println!("everything            {:8.3} ms", median(|| {
-        let mut e = new();
-        time(|| drop(e.update(&document, &state)))
-    }));
+    println!(
+        "everything            {:8.3} ms",
+        median(|| {
+            let mut e = new();
+            time(|| drop(e.update(&document, &state)))
+        })
+    );
     let before = USED.load(Ordering::Relaxed);
     let mut engine = new();
     engine.update(&document, &state);
     let used = USED.load(Ordering::Relaxed) - before;
     engine.set_sheets(vec![]);
-    println!("memory                {:8} bytes per element, with the index of the rules", used / all.len());
+    println!(
+        "memory                {:8} bytes per element, with the index of the rules",
+        used / all.len()
+    );
     let mut styles: Vec<_> = engine.styles().all().map(|s| Arc::as_ptr(s.1)).collect();
     styles.sort();
     styles.dedup();
     println!("different styles      {:8}", styles.len());
     let mut engine = new();
     engine.update(&document, &state);
-    let changes = |what: &str, document: &mut Document, engine: &mut Engine, f: &mut dyn FnMut(&mut Document, usize)| {
+    let changes = |what: &str,
+                   document: &mut Document,
+                   engine: &mut Engine,
+                   f: &mut dyn FnMut(&mut Document, usize)| {
         let mut n = 0;
         let mut computed = 0;
         let t = median(|| {
@@ -166,17 +212,28 @@ fn main() {
     changes("a class of one", &mut document, &mut engine, &mut |d, n| {
         if let NodeData::Element(e) = d.data_mut(all[n * 400]) {
             e.attributes.retain(|a| a.name != "class");
-            e.attributes.push(Attribute { name: "class".into(), value: format!("c{n}") });
+            e.attributes.push(Attribute {
+                name: "class".into(),
+                value: format!("c{n}"),
+            });
         }
     });
     changes("a style of one", &mut document, &mut engine, &mut |d, n| {
         if let NodeData::Element(e) = d.data_mut(all[n * 401]) {
             e.attributes.retain(|a| a.name != "style");
-            e.attributes.push(Attribute { name: "style".into(), value: format!("width: {n}px") });
+            e.attributes.push(Attribute {
+                name: "style".into(),
+                value: format!("width: {n}px"),
+            });
         }
     });
     changes("a new element", &mut document, &mut engine, &mut |d, n| {
-        let e = Element { namespace: Namespace::Html, name: "p".into(), attributes: vec![], template: None };
+        let e = Element {
+            namespace: Namespace::Html,
+            name: "p".into(),
+            attributes: vec![],
+            template: None,
+        };
         let id = d.create(NodeData::Element(e));
         d.append(all[n * 402], id);
     });
@@ -184,7 +241,10 @@ fn main() {
     let mut computed = 0;
     let t = median(|| {
         n += 1;
-        let state = State { hover: Some(all[n * 450]), ..Default::default() };
+        let state = State {
+            hover: Some(all[n * 450]),
+            ..Default::default()
+        };
         time(|| computed += engine.update(&document, &state).computed)
     });
     println!("{:22}{t:8.3} ms   {} computed", "hover", computed / 21);

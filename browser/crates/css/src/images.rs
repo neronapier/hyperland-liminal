@@ -15,10 +15,16 @@ impl Css for Image {
             Self::Gradient(g) => {
                 let position = |p: &Position2| p.compute(cx);
                 let kind = match &g.kind {
-                    GradientKind::Radial { circle, size, center } => GradientKind::Radial {
+                    GradientKind::Radial {
+                        circle,
+                        size,
+                        center,
+                    } => GradientKind::Radial {
                         circle: *circle,
                         size: match size {
-                            RadialSize::Radii(a, b) => RadialSize::Radii(a.compute(cx), b.compute(cx)),
+                            RadialSize::Radii(a, b) => {
+                                RadialSize::Radii(a.compute(cx), b.compute(cx))
+                            }
                             s => s.clone(),
                         },
                         center: position(center),
@@ -123,7 +129,11 @@ impl Gradient {
                 let some = w.out.len() > start;
                 space(w, some);
             }
-            GradientKind::Radial { circle, size, center } => {
+            GradientKind::Radial {
+                circle,
+                size,
+                center,
+            } => {
                 w.text("radial-gradient(");
                 start = w.out.len();
                 match size {
@@ -200,7 +210,11 @@ impl Gradient {
 impl Parser<'_> {
     /// Also `none`.
     pub fn image_or_none(&mut self) -> Option<Image> {
-        if self.ident("none") { Some(Image::None) } else { self.image() }
+        if self.ident("none") {
+            Some(Image::None)
+        } else {
+            self.image()
+        }
     }
 
     pub fn image(&mut self) -> Option<Image> {
@@ -227,14 +241,19 @@ impl Parser<'_> {
                 ("radial-gradient", true) => inner.old_radial()?,
                 _ => return None,
             };
-            inner.at_end().then(|| Image::Gradient(Arc::new(Gradient { repeating, ..g })))
+            inner
+                .at_end()
+                .then(|| Image::Gradient(Arc::new(Gradient { repeating, ..g })))
         })
     }
 
     fn image_set(mut self) -> Option<Image> {
         let options = self.list(|p| {
             let image = match p.string() {
-                Some(s) => Image::Url(crate::values::Url { text: s.into(), base: p.options.base.cloned() }),
+                Some(s) => Image::Url(crate::values::Url {
+                    text: s.into(),
+                    base: p.options.base.cloned(),
+                }),
                 None => p.image()?,
             };
             if matches!(image, Image::Set(_)) {
@@ -245,7 +264,8 @@ impl Parser<'_> {
                 0 => p.resolution().map(|v| x = v).is_some(),
                 _ => match p.function("type").and_then(|mut t| t.string()) {
                     Some(t) => {
-                        const KNOWN: [&str; 7] = ["png", "jpeg", "gif", "webp", "svg+xml", "avif", "bmp"];
+                        const KNOWN: [&str; 7] =
+                            ["png", "jpeg", "gif", "webp", "svg+xml", "avif", "bmp"];
                         supported = t.strip_prefix("image/").is_some_and(|t| KNOWN.contains(&t));
                         true
                     }
@@ -260,11 +280,22 @@ impl Parser<'_> {
     }
 
     fn space(&mut self) -> Option<Interpolation> {
-        self.attempt(|p| if p.ident("in") { p.interpolation() } else { None })
+        self.attempt(|p| {
+            if p.ident("in") {
+                p.interpolation()
+            } else {
+                None
+            }
+        })
     }
 
     /// Stops of a gradient: at least one color, and no hints at the ends or together.
-    fn stops(&mut self, kind: GradientKind, space: Option<Interpolation>, cone: bool) -> Option<Gradient> {
+    fn stops(
+        &mut self,
+        kind: GradientKind,
+        space: Option<Interpolation>,
+        cone: bool,
+    ) -> Option<Gradient> {
         let mut stops: Vec<GradientStop> = vec![];
         let at = |p: &mut Self| {
             if cone {
@@ -280,18 +311,27 @@ impl Parser<'_> {
             match (self.color(), before) {
                 (Some(color), before) => {
                     let first = before.or_else(|| at(self));
-                    stops.push(GradientStop { color: Some(color.clone()), at: first });
+                    stops.push(GradientStop {
+                        color: Some(color.clone()),
+                        at: first,
+                    });
                     if stops.last().is_some_and(|s| s.at.is_some())
                         && let Some(second) = at(self)
                     {
-                        stops.push(GradientStop { color: Some(color), at: Some(second) });
+                        stops.push(GradientStop {
+                            color: Some(color),
+                            at: Some(second),
+                        });
                     }
                 }
                 (None, Some(hint)) => {
                     if stops.last().is_none_or(|s| s.color.is_none()) {
                         return None;
                     }
-                    stops.push(GradientStop { color: None, at: Some(hint) });
+                    stops.push(GradientStop {
+                        color: None,
+                        at: Some(hint),
+                    });
                 }
                 (None, None) => return None,
             }
@@ -299,18 +339,27 @@ impl Parser<'_> {
                 break;
             }
         }
-        if stops.last()?.color.is_none() {
-            return None;
-        }
+        stops.last()?.color.as_ref()?;
         let modern = |s: &GradientStop| {
-            s.color.as_ref().is_some_and(|c| matches!(&c.0, crate::color::Repr::Absolute(a) if !a.legacy))
+            s.color
+                .as_ref()
+                .is_some_and(|c| matches!(&c.0, crate::color::Repr::Absolute(a) if !a.legacy))
         };
         let space = space.unwrap_or(Interpolation {
-            space: if stops.iter().any(modern) { Space::Oklab } else { Space::Srgb },
+            space: if stops.iter().any(modern) {
+                Space::Oklab
+            } else {
+                Space::Srgb
+            },
             implicit: true,
             ..Default::default()
         });
-        Some(Gradient { kind, repeating: false, stops, space })
+        Some(Gradient {
+            kind,
+            repeating: false,
+            stops,
+            space,
+        })
     }
 
     /// `left`, `top right`… as -1, 0 or 1 in each axis.
@@ -352,7 +401,10 @@ impl Parser<'_> {
         let mut space = self.space();
         let (mut shape, mut size) = (None, None);
         let mut some = self.any_order(2, |p, n| match n {
-            0 => p.one_of(&["circle", "ellipse"]).map(|n| shape = Some(n == 0)).is_some(),
+            0 => p
+                .one_of(&["circle", "ellipse"])
+                .map(|n| shape = Some(n == 0))
+                .is_some(),
             _ => p.radial_size().map(|s| size = Some(s)).is_some(),
         });
         let circle = match (shape, &size) {
@@ -374,12 +426,25 @@ impl Parser<'_> {
         if (some || space.is_some()) && !self.comma() {
             return None;
         }
-        self.stops(GradientKind::Radial { circle, size, center }, space, false)
+        self.stops(
+            GradientKind::Radial {
+                circle,
+                size,
+                center,
+            },
+            space,
+            false,
+        )
     }
 
     /// And whether it is a single number.
     fn radial_size(&mut self) -> Option<(RadialSize, bool)> {
-        const NAMES: [&str; 4] = ["closest-side", "farthest-side", "closest-corner", "farthest-corner"];
+        const NAMES: [&str; 4] = [
+            "closest-side",
+            "farthest-side",
+            "closest-corner",
+            "farthest-corner",
+        ];
         if let Some(n) = self.one_of(&NAMES) {
             let all = [
                 RadialSize::ClosestSide,
@@ -435,7 +500,10 @@ impl Parser<'_> {
         });
         let (mut circle, mut size) = (false, RadialSize::FarthestCorner);
         let some = self.any_order(2, |p, n| match n {
-            0 => p.one_of(&["circle", "ellipse"]).map(|n| circle = n == 0).is_some(),
+            0 => p
+                .one_of(&["circle", "ellipse"])
+                .map(|n| circle = n == 0)
+                .is_some(),
             _ if p.ident("cover") => true,
             _ if p.ident("contain") => {
                 size = RadialSize::ClosestSide;
@@ -447,7 +515,15 @@ impl Parser<'_> {
             return None;
         }
         let center = center.unwrap_or(Position2::CENTER);
-        self.stops(GradientKind::Radial { circle, size, center }, None, false)
+        self.stops(
+            GradientKind::Radial {
+                circle,
+                size,
+                center,
+            },
+            None,
+            false,
+        )
     }
 }
 
@@ -543,9 +619,13 @@ impl Css for BasicShape {
             Self::Inset(s, c) => Self::Inset(s.compute(cx), c.compute(cx)),
             Self::Circle(r, p) => Self::Circle(r.compute(cx), at(p)),
             Self::Ellipse(a, b, p) => Self::Ellipse(a.compute(cx), b.compute(cx), at(p)),
-            Self::Polygon(f, points) => {
-                Self::Polygon(*f, points.iter().map(|p| (p.0.compute(cx), p.1.compute(cx))).collect())
-            }
+            Self::Polygon(f, points) => Self::Polygon(
+                *f,
+                points
+                    .iter()
+                    .map(|p| (p.0.compute(cx), p.1.compute(cx)))
+                    .collect(),
+            ),
             Self::Path(..) => self.clone(),
         }
     }
@@ -632,9 +712,13 @@ impl Css for Clip {
         Self(self.0.as_ref().map(|s| s.compute(cx)))
     }
     fn write(&self, w: &mut Writer) {
-        let Some(s) = &self.0 else { return w.text("auto") };
+        let Some(s) = &self.0 else {
+            return w.text("auto");
+        };
         w.text("rect(");
-        w.list(&[&s.top, &s.right, &s.bottom, &s.left], ", ", |w, l| l.write(w));
+        w.list(&[&s.top, &s.right, &s.bottom, &s.left], ", ", |w, l| {
+            l.write(w)
+        });
         w.text(")");
     }
     fn lerp(&self, to: &Self, t: f32) -> Option<Self> {
@@ -658,7 +742,12 @@ pub(crate) fn clip(p: &mut Parser) -> Option<Clip> {
         sides.push(LengthOrAuto::read(p, LENGTH)?);
     }
     let [top, right, bottom, left] = sides.try_into().ok()?;
-    (p.at_end() && matches!(commas, 0 | 3)).then_some(Clip(Some(Sides { top, right, bottom, left })))
+    (p.at_end() && matches!(commas, 0 | 3)).then_some(Clip(Some(Sides {
+        top,
+        right,
+        bottom,
+        left,
+    })))
 }
 
 impl Css for ClipPath {
@@ -684,7 +773,9 @@ impl Css for ClipPath {
     }
     fn lerp(&self, to: &Self, t: f32) -> Option<Self> {
         match (self, to) {
-            (Self::Shape(a, b), Self::Shape(c, d)) if b == d => Some(Self::Shape(Arc::new(a.lerp(c, t)?), *b)),
+            (Self::Shape(a, b), Self::Shape(c, d)) if b == d => {
+                Some(Self::Shape(Arc::new(a.lerp(c, t)?), *b))
+            }
             _ => None,
         }
     }
@@ -701,7 +792,8 @@ pub(crate) fn clip_path(p: &mut Parser) -> Option<ClipPath> {
     p.any_order(2, |p, n| match n {
         0 => p.shape().map(|s| shape = Some(s)).is_some(),
         _ => match p.keyword(BackgroundBox::from_keyword) {
-            Some(BackgroundBox::Text | BackgroundBox::NoClip | BackgroundBox::BorderArea) | None => false,
+            Some(BackgroundBox::Text | BackgroundBox::NoClip | BackgroundBox::BorderArea)
+            | None => false,
             Some(b) => {
                 area = Some(b);
                 true
@@ -709,7 +801,10 @@ pub(crate) fn clip_path(p: &mut Parser) -> Option<ClipPath> {
         },
     });
     match (shape, area) {
-        (Some(s), b) => Some(ClipPath::Shape(Arc::new(s), b.unwrap_or(BackgroundBox::BorderBox))),
+        (Some(s), b) => Some(ClipPath::Shape(
+            Arc::new(s),
+            b.unwrap_or(BackgroundBox::BorderBox),
+        )),
         (None, Some(b)) => Some(ClipPath::Box(b)),
         (None, None) => None,
     }
@@ -717,11 +812,18 @@ pub(crate) fn clip_path(p: &mut Parser) -> Option<ClipPath> {
 
 impl Parser<'_> {
     /// From one to four values, for the four sides.
-    pub fn sides<T: Clone>(&mut self, mut f: impl FnMut(&mut Self) -> Option<T>) -> Option<Sides<T>> {
+    pub fn sides<T: Clone>(
+        &mut self,
+        mut f: impl FnMut(&mut Self) -> Option<T>,
+    ) -> Option<Sides<T>> {
         let top = f(self)?;
         let right = self.attempt(&mut f).unwrap_or_else(|| top.clone());
         let bottom = self.attempt(&mut f);
-        let left = if bottom.is_some() { self.attempt(&mut f) } else { None };
+        let left = if bottom.is_some() {
+            self.attempt(&mut f)
+        } else {
+            None
+        };
         Some(Sides {
             bottom: bottom.unwrap_or_else(|| top.clone()),
             left: left.unwrap_or_else(|| right.clone()),
@@ -732,7 +834,11 @@ impl Parser<'_> {
 
     pub fn radii(&mut self) -> Option<Corners<(Length, Length)>> {
         let h = self.sides(|p| p.length(POSITIVE_PERCENT))?;
-        let v = if self.delim('/') { self.sides(|p| p.length(POSITIVE_PERCENT))? } else { h.clone() };
+        let v = if self.delim('/') {
+            self.sides(|p| p.length(POSITIVE_PERCENT))?
+        } else {
+            h.clone()
+        };
         Some(Corners {
             top_left: (h.top, v.top),
             top_right: (h.right, v.right),
@@ -750,7 +856,13 @@ impl Parser<'_> {
                 Some(_) => Some(ShapeRadius::FarthestSide),
                 None => p.length(POSITIVE_PERCENT).map(ShapeRadius::Length),
             };
-            let at = |p: &mut Self| if p.ident("at") { p.position(false).map(Some) } else { Some(None) };
+            let at = |p: &mut Self| {
+                if p.ident("at") {
+                    p.position(false).map(Some)
+                } else {
+                    Some(None)
+                }
+            };
             let rule = |p: &mut Self| {
                 p.attempt(|p| {
                     let r = p.keyword(FillRule::from_keyword)?;
@@ -758,24 +870,50 @@ impl Parser<'_> {
                 })
                 .unwrap_or_default()
             };
-            let round = |p: &mut Self| if p.ident("round") { p.radii() } else { Some(Corners::default()) };
+            let round = |p: &mut Self| {
+                if p.ident("round") {
+                    p.radii()
+                } else {
+                    Some(Corners::default())
+                }
+            };
             let shape = match &*name.to_ascii_lowercase() {
                 "inset" => BasicShape::Inset(p.sides(|p| p.length(LENGTH_PERCENT))?, round(p)?),
                 "rect" => {
                     let edge = |p: &mut Self, end: f32| {
-                        if p.ident("auto") { Some(Length::percent(end)) } else { p.length(LENGTH_PERCENT) }
+                        if p.ident("auto") {
+                            Some(Length::percent(end))
+                        } else {
+                            p.length(LENGTH_PERCENT)
+                        }
                     };
                     let (top, right) = (edge(p, 0.0)?, edge(p, 1.0)?);
                     let (bottom, left) = (edge(p, 1.0)?, edge(p, 0.0)?);
-                    let (right, bottom) = (right.from_the_end(), bottom.from_the_end());
-                    BasicShape::Inset(Sides { top, right, bottom, left }, round(p)?)
+                    let (right, bottom) = (right.mirrored(), bottom.mirrored());
+                    BasicShape::Inset(
+                        Sides {
+                            top,
+                            right,
+                            bottom,
+                            left,
+                        },
+                        round(p)?,
+                    )
                 }
                 "xywh" => {
                     let (x, y) = (p.length(LENGTH_PERCENT)?, p.length(LENGTH_PERCENT)?);
                     let (w, h) = (p.length(POSITIVE_PERCENT)?, p.length(POSITIVE_PERCENT)?);
-                    let right = x.combine(1.0, &w, 1.0).from_the_end();
-                    let bottom = y.combine(1.0, &h, 1.0).from_the_end();
-                    BasicShape::Inset(Sides { top: y, right, bottom, left: x }, round(p)?)
+                    let right = x.combine(1.0, &w, 1.0).mirrored();
+                    let bottom = y.combine(1.0, &h, 1.0).mirrored();
+                    BasicShape::Inset(
+                        Sides {
+                            top: y,
+                            right,
+                            bottom,
+                            left: x,
+                        },
+                        round(p)?,
+                    )
                 }
                 "circle" => BasicShape::Circle(radius(p).unwrap_or_default(), at(p)?),
                 "ellipse" => match radius(p) {
@@ -784,7 +922,10 @@ impl Parser<'_> {
                 },
                 "polygon" => {
                     let r = rule(p);
-                    BasicShape::Polygon(r, p.list(|p| Some((p.length(LENGTH_PERCENT)?, p.length(LENGTH_PERCENT)?)))?)
+                    BasicShape::Polygon(
+                        r,
+                        p.list(|p| Some((p.length(LENGTH_PERCENT)?, p.length(LENGTH_PERCENT)?)))?,
+                    )
                 }
                 "path" => {
                     let r = rule(p);
@@ -883,7 +1024,10 @@ pub(crate) fn lerp_shadows(a: &[Shadow], b: &[Shadow], t: f32) -> Option<Vec<Sha
 }
 
 pub(crate) fn shadow(p: &mut Parser, text: bool) -> Option<Shadow> {
-    let mut s = Shadow { color: Color::CURRENT, ..Shadow::nothing(false) };
+    let mut s = Shadow {
+        color: Color::CURRENT,
+        ..Shadow::nothing(false)
+    };
     let mut lengths = false;
     p.any_order(3, |p, n| match n {
         0 => p.color().map(|c| s.color = c).is_some(),
@@ -893,7 +1037,9 @@ pub(crate) fn shadow(p: &mut Parser, text: bool) -> Option<Shadow> {
                 s.y = p.length(LENGTH)?;
                 if let Some(b) = p.length(LENGTH) {
                     // Read as any other to refuse the whole if it is negative.
-                    if b.as_px().is_some_and(|v| v < 0.0) || matches!(b.0, crate::values::Repr::Unit(v, _) if v < 0.0) {
+                    if b.as_px().is_some_and(|v| v < 0.0)
+                        || matches!(b.0, crate::values::Repr::Unit(v, _) if v < 0.0)
+                    {
                         return None;
                     }
                     s.blur = b;
@@ -999,7 +1145,11 @@ pub(crate) fn filter(p: &mut Parser) -> Option<Filter> {
     let (name, mut inner) = p.any_function()?;
     let p = &mut inner;
     let amount = |p: &mut Parser, max: f32| {
-        if p.at_end() { Some(1.0) } else { p.number_or_percentage(0.0).map(|v| v.min(max)) }
+        if p.at_end() {
+            Some(1.0)
+        } else {
+            p.number_or_percentage(0.0).map(|v| v.min(max))
+        }
     };
     let f = match &*name.to_ascii_lowercase() {
         "blur" if p.at_end() => Filter::Blur(Length::ZERO),
@@ -1024,7 +1174,9 @@ pub(crate) fn filter(p: &mut Parser) -> Option<Filter> {
 impl Css for TransformOp {
     fn compute(&self, cx: &Context) -> Self {
         match self {
-            Self::Translate(x, y, z) => Self::Translate(x.compute(cx), y.compute(cx), z.compute(cx)),
+            Self::Translate(x, y, z) => {
+                Self::Translate(x.compute(cx), y.compute(cx), z.compute(cx))
+            }
             Self::Perspective(Some(l)) => Self::Perspective(Some(l.compute(cx))),
             t => t.clone(),
         }
@@ -1106,8 +1258,12 @@ impl Css for TransformOp {
             (Self::Scale(a, b, c), Self::Scale(x, y, z)) => {
                 Self::Scale(between(*a, *x, t), between(*b, *y, t), between(*c, *z, t))
             }
-            (Self::Rotate(a, x), Self::Rotate(b, y)) if a == b => Self::Rotate(*a, between(*x, *y, t)),
-            (Self::Skew(a, b), Self::Skew(x, y)) => Self::Skew(between(*a, *x, t), between(*b, *y, t)),
+            (Self::Rotate(a, x), Self::Rotate(b, y)) if a == b => {
+                Self::Rotate(*a, between(*x, *y, t))
+            }
+            (Self::Skew(a, b), Self::Skew(x, y)) => {
+                Self::Skew(between(*a, *x, t), between(*b, *y, t))
+            }
             (a, b) if a == b => a.clone(),
             _ => return None,
         })
@@ -1115,7 +1271,11 @@ impl Css for TransformOp {
 }
 
 pub(crate) fn transform(p: &mut Parser) -> Option<Vec<TransformOp>> {
-    if p.ident("none") { Some(vec![]) } else { p.many(transform_function) }
+    if p.ident("none") {
+        Some(vec![])
+    } else {
+        p.many(transform_function)
+    }
 }
 
 fn transform_function(p: &mut Parser) -> Option<TransformOp> {
@@ -1143,7 +1303,15 @@ fn transform_function(p: &mut Parser) -> Option<TransformOp> {
         "matrix3d" => Matrix3d(Box::new(numbers(p)?)),
         "translate" => {
             let x = p.length(LENGTH_PERCENT)?;
-            Translate(x, if p.comma() { p.length(LENGTH_PERCENT)? } else { ZERO }, ZERO)
+            Translate(
+                x,
+                if p.comma() {
+                    p.length(LENGTH_PERCENT)?
+                } else {
+                    ZERO
+                },
+                ZERO,
+            )
         }
         "translatex" => Translate(p.length(LENGTH_PERCENT)?, ZERO, ZERO),
         "translatey" => Translate(ZERO, p.length(LENGTH_PERCENT)?, ZERO),
@@ -1190,8 +1358,9 @@ fn transform_function(p: &mut Parser) -> Option<TransformOp> {
 /// By columns, as in `matrix3d()`.
 pub(crate) type Matrix4 = [f32; 16];
 
-pub(crate) const IDENTITY: Matrix4 =
-    [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+pub(crate) const IDENTITY: Matrix4 = [
+    1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+];
 
 /// First `b` and then `a`.
 pub(crate) fn multiply(a: &Matrix4, b: &Matrix4) -> Matrix4 {
@@ -1223,10 +1392,22 @@ fn rotation([x, y, z]: [f32; 3], degrees: f32) -> Matrix4 {
     };
     let k = 1.0 - c;
     [
-        x * x * k + c, y * x * k + z * s, z * x * k - y * s, 0.0,
-        x * y * k - z * s, y * y * k + c, z * y * k + x * s, 0.0,
-        x * z * k + y * s, y * z * k - x * s, z * z * k + c, 0.0,
-        0.0, 0.0, 0.0, 1.0,
+        x * x * k + c,
+        y * x * k + z * s,
+        z * x * k - y * s,
+        0.0,
+        x * y * k - z * s,
+        y * y * k + c,
+        z * y * k + x * s,
+        0.0,
+        x * z * k + y * s,
+        y * z * k - x * s,
+        z * z * k + c,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
     ]
 }
 
@@ -1235,7 +1416,9 @@ impl TransformOp {
     pub fn matrix(&self, width: f32, height: f32) -> [f32; 16] {
         let mut m = IDENTITY;
         match self {
-            Self::Translate(x, y, z) => m = translation(x.resolve(width), y.resolve(height), z.resolve(0.0)),
+            Self::Translate(x, y, z) => {
+                m = translation(x.resolve(width), y.resolve(height), z.resolve(0.0))
+            }
             Self::Scale(x, y, z) => (m[0], m[5], m[10]) = (*x, *y, *z),
             Self::Rotate(axis, a) => m = rotation(*axis, *a),
             Self::Skew(x, y) => (m[4], m[1]) = (x.to_radians().tan(), y.to_radians().tan()),
@@ -1280,13 +1463,15 @@ impl Effects {
 
     /// The same, seen from the front: `[a, b, c, d, e, f]` of `matrix()`.
     pub fn matrix_2d(&self, width: f32, height: f32) -> Option<[f32; 6]> {
-        self.matrix(width, height).map(|m| [m[0], m[1], m[4], m[5], m[12], m[13]])
+        self.matrix(width, height)
+            .map(|m| [m[0], m[1], m[4], m[5], m[12], m[13]])
     }
 }
 
 /// `transform` once it is computed for scripts: only one matrix.
 pub(crate) fn write_matrix(m: &Matrix4, w: &mut Writer) {
-    let flat = [2, 3, 6, 7, 8, 9, 11, 14].iter().all(|n| m[*n] == 0.0) && m[10] == 1.0 && m[15] == 1.0;
+    let flat =
+        [2, 3, 6, 7, 8, 9, 11, 14].iter().all(|n| m[*n] == 0.0) && m[10] == 1.0 && m[15] == 1.0;
     if flat {
         TransformOp::Matrix([m[0], m[1], m[4], m[5], m[12], m[13]]).write(w);
     } else {
@@ -1322,7 +1507,9 @@ pub(crate) fn easing(p: &mut Parser) -> Option<Easing> {
                     }
                     // What is calculated is brought to the range, and what is written out of it is wrong.
                     if matches!(p.peek(), Some(crate::tokens::Token::Function(_))) {
-                        return p.calc_number(crate::calc::Kind::Number).map(|x| x.clamp(0.0, 1.0));
+                        return p
+                            .calc_number(crate::calc::Kind::Number)
+                            .map(|x| x.clamp(0.0, 1.0));
                     }
                     p.number(0.0).filter(|x| *x <= 1.0)
                 })?;
@@ -1330,7 +1517,11 @@ pub(crate) fn easing(p: &mut Parser) -> Option<Easing> {
             }
             "steps" => {
                 let n = p.integer(1)?;
-                let at = if p.comma() { p.keyword(StepPosition::from_keyword)? } else { StepPosition::JumpEnd };
+                let at = if p.comma() {
+                    p.keyword(StepPosition::from_keyword)?
+                } else {
+                    StepPosition::JumpEnd
+                };
                 if at == StepPosition::JumpNone && n < 2 {
                     return None;
                 }
@@ -1339,12 +1530,19 @@ pub(crate) fn easing(p: &mut Parser) -> Option<Easing> {
             "linear" => {
                 let mut points: Vec<(Option<f32>, f32)> = vec![];
                 p.list(|p| {
-                    let mut at = p.percentage(f32::MIN, f32::MAX);
+                    // One or two places, all before or all after.
+                    let places = |p: &mut Parser| {
+                        let first = p.percentage(f32::MIN, f32::MAX);
+                        (first, first.and_then(|_| p.percentage(f32::MIN, f32::MAX)))
+                    };
+                    let mut at = places(p);
                     let v = p.number(f32::MIN)?;
-                    at = at.or_else(|| p.percentage(f32::MIN, f32::MAX));
-                    points.push((at, v));
-                    if at.is_some() && let Some(b) = p.percentage(f32::MIN, f32::MAX) {
-                        points.push((Some(b), v));
+                    if at.0.is_none() {
+                        at = places(p);
+                    }
+                    points.push((at.0, v));
+                    if at.1.is_some() {
+                        points.push((at.1, v));
                     }
                     Some(())
                 })?;
@@ -1374,11 +1572,13 @@ fn fill_points(points: &mut [(Option<f32>, f32)]) -> Vec<(f32, f32)> {
     let mut n = 0;
     while n < points.len() {
         if points[n].0.is_none() {
-            let end = (n..points.len()).find(|&k| points[k].0.is_some()).unwrap_or(last);
+            let end = (n..points.len())
+                .find(|&k| points[k].0.is_some())
+                .unwrap_or(last);
             let (from, to) = (points[n - 1].0.unwrap_or(0.0), points[end].0.unwrap_or(1.0));
             let steps = (end - n + 1) as f32;
-            for k in n..end {
-                points[k].0 = Some(from + (to - from) * (k - n + 1) as f32 / steps);
+            for (k, p) in points[n..end].iter_mut().enumerate() {
+                p.0 = Some(from + (to - from) * (k + 1) as f32 / steps);
             }
             n = end;
         }
@@ -1430,4 +1630,3 @@ impl Css for Easing {
         }
     }
 }
-

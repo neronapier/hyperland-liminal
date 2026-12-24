@@ -465,12 +465,39 @@ impl Id {
         use Id::*;
         matches!(
             self,
-            Top | Right | Bottom | Left | MarginTop | MarginRight | MarginBottom | MarginLeft
-                | PaddingTop | PaddingRight | PaddingBottom | PaddingLeft | Width | Height
-                | MinWidth | MinHeight | MaxWidth | MaxHeight | BorderTopWidth | BorderRightWidth
-                | BorderBottomWidth | BorderLeftWidth | BorderSpacing | FontSize | LetterSpacing
-                | WordSpacing | TextIndent | VerticalAlign | BackgroundColor | Color
-                | BorderTopColor | BorderRightColor | BorderBottomColor | BorderLeftColor
+            Top | Right
+                | Bottom
+                | Left
+                | MarginTop
+                | MarginRight
+                | MarginBottom
+                | MarginLeft
+                | PaddingTop
+                | PaddingRight
+                | PaddingBottom
+                | PaddingLeft
+                | Width
+                | Height
+                | MinWidth
+                | MinHeight
+                | MaxWidth
+                | MaxHeight
+                | BorderTopWidth
+                | BorderRightWidth
+                | BorderBottomWidth
+                | BorderLeftWidth
+                | BorderSpacing
+                | FontSize
+                | LetterSpacing
+                | WordSpacing
+                | TextIndent
+                | VerticalAlign
+                | BackgroundColor
+                | Color
+                | BorderTopColor
+                | BorderRightColor
+                | BorderBottomColor
+                | BorderLeftColor
         )
     }
 }
@@ -504,7 +531,11 @@ macro_rules! logical {
     };
 }
 const fn four(ids: &[Id]) -> [Id; 4] {
-    if ids.len() == 2 { [ids[0], ids[1], ids[0], ids[1]] } else { [ids[0], ids[1], ids[2], ids[3]] }
+    if ids.len() == 2 {
+        [ids[0], ids[1], ids[0], ids[1]]
+    } else {
+        [ids[0], ids[1], ids[2], ids[3]]
+    }
 }
 logical! {
     "margin-block-start" BlockStart [MarginTop, MarginRight, MarginBottom, MarginLeft];

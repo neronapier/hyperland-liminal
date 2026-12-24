@@ -1,8 +1,8 @@
 //! Style sheets: from their text to rules without anything inside, each with the conditions it was under.
-use crate::custom::PropertyRule;
 use crate::counters::CounterStyle;
+use crate::custom::PropertyRule;
 use crate::declaration::{Declaration, Declarations, declaration, skip_declaration};
-use crate::kinds::{font_settings, font_stretch, font_style, font_weight, FontWeight};
+use crate::kinds::{FontWeight, font_settings, font_stretch, font_style, font_weight};
 use crate::media::{ContainerQuery, MediaList, supports};
 use crate::parser::{Options, Parser};
 use crate::selectors::{Compound, List, PseudoClass, Reader, Simple};
@@ -161,11 +161,21 @@ struct Around {
 
 impl Around {
     fn inside(&self, condition: Limit) -> Self {
-        let within = Some(Arc::new(Within { parent: self.within.clone(), condition }));
-        Self { within, ..self.clone() }
+        let within = Some(Arc::new(Within {
+            parent: self.within.clone(),
+            condition,
+        }));
+        Self {
+            within,
+            ..self.clone()
+        }
     }
     fn item(&self, kind: Kind) -> Item {
-        Item { within: self.within.clone(), layer: self.layer.clone(), kind }
+        Item {
+            within: self.within.clone(),
+            layer: self.layer.clone(),
+            kind,
+        }
     }
     fn layer_named(&self, name: &str) -> Atom {
         match &self.layer {
@@ -183,11 +193,22 @@ impl Stylesheet {
 
     /// `quirks` is the one of its document.
     pub fn parse_from(text: &str, origin: Origin, url: Option<Arc<str>>, quirks: bool) -> Self {
-        let mut sheet = Self { origin, url, media: None, rules: vec![], quirks, reader: Reader::default() };
+        let mut sheet = Self {
+            origin,
+            url,
+            media: None,
+            rules: vec![],
+            quirks,
+            reader: Reader::default(),
+        };
         let text = preprocess(text);
         let tokens = tokenize(&text);
         let base = sheet.url.clone();
-        let options = Options { quirks, base: base.as_ref(), ..Default::default() };
+        let options = Options {
+            quirks,
+            base: base.as_ref(),
+            ..Default::default()
+        };
         let mut p = Parser::new(&text, &tokens, options);
         // `@import` goes at the beginning, and `@namespace` right after.
         let mut stage = 0;
@@ -203,14 +224,22 @@ impl Stylesheet {
                 _ => {}
             }
             if let Some(items) = sheet.rule(&mut p, &mut stage) {
-                sheet.rules.push(Arc::new(Rule { text: p.slice(start, p.at).into(), items }));
+                sheet.rules.push(Arc::new(Rule {
+                    text: p.slice(start, p.at).into(),
+                    items,
+                }));
             }
         }
         sheet
     }
 
     fn rule(&mut self, p: &mut Parser, stage: &mut u8) -> Option<Vec<Item>> {
-        let around = Around { within: None, layer: None, reader: self.reader.clone(), depth: 0 };
+        let around = Around {
+            within: None,
+            layer: None,
+            reader: self.reader.clone(),
+            depth: 0,
+        };
         let mut items = vec![];
         let name = match p.peek_raw() {
             Some(Token::At(name)) => name.to_ascii_lowercase(),
@@ -241,7 +270,10 @@ impl Stylesheet {
                 }
                 let (prefix, uri) = prelude.whole(|p| {
                     let prefix = p.any_ident();
-                    let uri = p.string().map(str::to_owned).or_else(|| p.url().map(|u| u.text.to_string()))?;
+                    let uri = p
+                        .string()
+                        .map(str::to_owned)
+                        .or_else(|| p.url().map(|u| u.text.to_string()))?;
                     Some((prefix, uri))
                 })?;
                 *stage = 1;
@@ -287,15 +319,31 @@ impl Stylesheet {
         let text = preprocess(text);
         let tokens = tokenize(&text);
         let base = self.url.clone();
-        let options = Options { quirks: self.quirks, base: base.as_ref(), ..Default::default() };
+        let options = Options {
+            quirks: self.quirks,
+            base: base.as_ref(),
+            ..Default::default()
+        };
         let mut p = Parser::new(&text, &tokens, options);
         let is_import = |r: &Arc<Rule>| r.items.iter().any(|i| matches!(i.kind, Kind::Import(_)));
-        let mut stage = if self.rules[..at].iter().all(is_import) { 0 } else { 2 };
-        let Some(items) = self.rule(&mut p, &mut stage) else { return false };
+        let mut stage = if self.rules[..at].iter().all(is_import) {
+            0
+        } else {
+            2
+        };
+        let Some(items) = self.rule(&mut p, &mut stage) else {
+            return false;
+        };
         if !p.at_end() {
             return false;
         }
-        self.rules.insert(at, Arc::new(Rule { text: p.rest_from_start().into(), items }));
+        self.rules.insert(
+            at,
+            Arc::new(Rule {
+                text: p.rest_from_start().into(),
+                items,
+            }),
+        );
         true
     }
 
@@ -325,7 +373,11 @@ impl Stylesheet {
     pub fn set_import(&mut self, number: usize, sheet: Arc<Self>) {
         let mut n = 0;
         for rule in &mut self.rules {
-            let here = rule.items.iter().filter(|i| matches!(i.kind, Kind::Import(_))).count();
+            let here = rule
+                .items
+                .iter()
+                .filter(|i| matches!(i.kind, Kind::Import(_)))
+                .count();
             if number < n + here {
                 let mut items = rule.items.clone();
                 for item in &mut items {
@@ -336,7 +388,10 @@ impl Stylesheet {
                         n += 1;
                     }
                 }
-                *rule = Arc::new(Rule { text: rule.text.clone(), items });
+                *rule = Arc::new(Rule {
+                    text: rule.text.clone(),
+                    items,
+                });
                 return;
             }
             n += here;
@@ -355,7 +410,11 @@ impl Stylesheet {
     }
 
     /// All that is under a true media query, going into the imports. The layer is the whole one.
-    pub(crate) fn visit(&self, environment: &crate::Environment, f: &mut dyn FnMut(&Item, Option<Atom>)) {
+    pub(crate) fn visit(
+        &self,
+        environment: &crate::Environment,
+        f: &mut dyn FnMut(&Item, Option<Atom>),
+    ) {
         self.visit_at(environment, None, 0, f);
     }
 
@@ -385,7 +444,14 @@ impl Stylesheet {
                 (a, b) => a.or(b.as_ref()).cloned(),
             };
             if let Kind::Import(import) = &i.kind {
-                f(&Item { within: None, layer: None, kind: Kind::Layer }, whole.clone());
+                f(
+                    &Item {
+                        within: None,
+                        layer: None,
+                        kind: Kind::Layer,
+                    },
+                    whole.clone(),
+                );
                 let media = import.media.as_ref().is_none_or(|m| m.matches(environment));
                 if let (Some(s), true, false) = (&import.sheet, media, import.unsupported) {
                     s.visit_at(environment, whole.as_ref(), depth + 1, f);
@@ -424,14 +490,31 @@ fn prelude<'i>(p: &mut Parser<'i>) -> (Parser<'i>, Option<Parser<'i>>) {
     let start = p.at;
     loop {
         match p.peek_raw() {
-            None => return (Parser { at: start, end: p.at, ..*p }, None),
+            None => {
+                return (
+                    Parser {
+                        at: start,
+                        end: p.at,
+                        ..*p
+                    },
+                    None,
+                );
+            }
             Some(Token::Semicolon) => {
-                let r = Parser { at: start, end: p.at, ..*p };
+                let r = Parser {
+                    at: start,
+                    end: p.at,
+                    ..*p
+                };
                 p.raw();
                 return (r, None);
             }
             Some(Token::Brace) => {
-                let r = Parser { at: start, end: p.at, ..*p };
+                let r = Parser {
+                    at: start,
+                    end: p.at,
+                    ..*p
+                };
                 p.raw();
                 return (r, Some(p.inside()));
             }
@@ -450,7 +533,10 @@ fn skip_at_rule(p: &mut Parser) {
 fn import(prelude: Parser, around: &Around) -> Option<Vec<Item>> {
     let mut p = prelude;
     let url = match p.string() {
-        Some(s) => Url { text: s.into(), base: p.options.base.cloned() },
+        Some(s) => Url {
+            text: s.into(),
+            base: p.options.base.cloned(),
+        },
         None => p.url()?,
     };
     let mut layer = None;
@@ -473,8 +559,17 @@ fn import(prelude: Parser, around: &Around) -> Option<Vec<Item>> {
         unsupported = !ok;
     }
     let media = (!p.at_end()).then(|| MediaList::read(p));
-    let i = Import { url, media, unsupported, sheet: None };
-    Some(vec![Item { within: None, layer, kind: Kind::Import(i) }])
+    let i = Import {
+        url,
+        media,
+        unsupported,
+        sheet: None,
+    };
+    Some(vec![Item {
+        within: None,
+        layer,
+        kind: Kind::Import(i),
+    }])
 }
 
 fn anonymous_layer() -> Atom {
@@ -509,7 +604,10 @@ fn contents(p: Parser, around: &Around, nested: bool, out: &mut Vec<Item>) {
     if around.depth > MAX_DEPTH {
         return;
     }
-    let around = Around { depth: around.depth + 1, ..around.clone() };
+    let around = Around {
+        depth: around.depth + 1,
+        ..around.clone()
+    };
     if nested {
         return style_block(p, &around, out);
     }
@@ -530,7 +628,9 @@ fn contents(p: Parser, around: &Around, nested: bool, out: &mut Vec<Item>) {
 
 /// Declarations and rules, mixed. The declarations are for the selectors of `around`.
 fn style_block(mut p: Parser, around: &Around, out: &mut Vec<Item>) {
-    let Some(selectors) = around.reader.parent.clone() else { return };
+    let Some(selectors) = around.reader.parent.clone() else {
+        return;
+    };
     let mut pending: Vec<Declaration> = vec![];
     let flush = |pending: &mut Vec<Declaration>, out: &mut Vec<Item>| {
         if !pending.is_empty() {
@@ -580,7 +680,11 @@ fn style_rule(p: &mut Parser, around: &Around, nested: bool, out: &mut Vec<Item>
             }
         }
     }
-    let prelude = Parser { at: start, end: p.at, ..*p };
+    let prelude = Parser {
+        at: start,
+        end: p.at,
+        ..*p
+    };
     p.raw();
     let block = p.inside();
     let list = if nested || around.reader.parent.is_some() {
@@ -592,7 +696,10 @@ fn style_rule(p: &mut Parser, around: &Around, nested: bool, out: &mut Vec<Item>
     if around.depth > MAX_DEPTH {
         return false;
     }
-    let mut inner = Around { depth: around.depth + 1, ..around.clone() };
+    let mut inner = Around {
+        depth: around.depth + 1,
+        ..around.clone()
+    };
     inner.reader.parent = Some(Arc::new(list));
     style_block(block, &inner, out);
     true
@@ -600,13 +707,23 @@ fn style_rule(p: &mut Parser, around: &Around, nested: bool, out: &mut Vec<Item>
 
 /// `false` if nobody knows it.
 fn at_rule(p: &mut Parser, around: &Around, nested: bool, out: &mut Vec<Item>) -> bool {
-    let Some(Token::At(name)) = p.raw() else { return false };
+    let Some(Token::At(name)) = p.raw() else {
+        return false;
+    };
     let name = name.to_ascii_lowercase();
     let (prelude, block) = prelude(p);
-    let bare = name.strip_prefix("-webkit-").or_else(|| name.strip_prefix("-moz-")).unwrap_or(&name);
+    let bare = name
+        .strip_prefix("-webkit-")
+        .or_else(|| name.strip_prefix("-moz-"))
+        .unwrap_or(&name);
     match (&*name, block) {
         ("media", Some(b)) => {
-            contents(b, &around.inside(Limit::Media(MediaList::read(prelude))), nested, out);
+            contents(
+                b,
+                &around.inside(Limit::Media(MediaList::read(prelude))),
+                nested,
+                out,
+            );
         }
         ("supports", Some(b)) => {
             if supports(prelude, &around.reader) {
@@ -614,7 +731,9 @@ fn at_rule(p: &mut Parser, around: &Around, nested: bool, out: &mut Vec<Item>) -
             }
         }
         ("container", Some(b)) => {
-            let Some(q) = ContainerQuery::read(prelude) else { return false };
+            let Some(q) = ContainerQuery::read(prelude) else {
+                return false;
+            };
             contents(b, &around.inside(Limit::Container(q)), nested, out);
         }
         ("layer", Some(b)) => {
@@ -626,14 +745,22 @@ fn at_rule(p: &mut Parser, around: &Around, nested: bool, out: &mut Vec<Item>) -
                     None => return false,
                 }
             };
-            let inner = Around { layer: Some(around.layer_named(&name)), ..around.clone() };
+            let inner = Around {
+                layer: Some(around.layer_named(&name)),
+                ..around.clone()
+            };
             out.push(inner.item(Kind::Layer));
             contents(b, &inner, nested, out);
         }
         ("layer", None) if !nested => {
-            let Some(names) = prelude.whole(|p| p.list(layer_name)) else { return false };
+            let Some(names) = prelude.whole(|p| p.list(layer_name)) else {
+                return false;
+            };
             for n in names {
-                let inner = Around { layer: Some(around.layer_named(&n)), ..around.clone() };
+                let inner = Around {
+                    layer: Some(around.layer_named(&n)),
+                    ..around.clone()
+                };
                 out.push(inner.item(Kind::Layer));
             }
         }
@@ -643,15 +770,28 @@ fn at_rule(p: &mut Parser, around: &Around, nested: bool, out: &mut Vec<Item>) -
                     Some(inner) => Some(around.reader.nested_list(inner)?),
                     None => None,
                 };
-                let until = if p.ident("to") { Some(around.reader.list(p.parens()?)?) } else { None };
+                let until = if p.ident("to") {
+                    Some(around.reader.list(p.parens()?)?)
+                } else {
+                    None
+                };
                 Some((from, until))
             }) else {
                 return false;
             };
             let mut inner = around.inside(Limit::Scope(from, until));
             // `&` and what goes loose are the root of the scope.
-            let part = Compound { simples: vec![Simple::State(PseudoClass::Scope)], combinator: None };
-            let root = crate::selectors::Complex { parts: vec![part], pseudo: None, slotted: None, part: None, specificity: 0 };
+            let part = Compound {
+                simples: vec![Simple::State(PseudoClass::Scope)],
+                combinator: None,
+            };
+            let root = crate::selectors::Complex {
+                parts: vec![part],
+                pseudo: None,
+                slotted: None,
+                part: None,
+                specificity: 0,
+            };
             inner.reader.parent = Some(Arc::new(List(vec![root])));
             if nested {
                 contents(b, &inner, true, out);
@@ -664,20 +804,35 @@ fn at_rule(p: &mut Parser, around: &Around, nested: bool, out: &mut Vec<Item>) -
             None => return true,
         },
         ("property", Some(b)) => {
-            let Some(r) = PropertyRule::read(prelude, b) else { return false };
+            let Some(r) = PropertyRule::read(prelude, b) else {
+                return false;
+            };
             out.push(around.item(Kind::Property(Arc::new(r))));
         }
         ("counter-style", Some(b)) => {
-            let Some(c) = CounterStyle::read(prelude, b) else { return false };
+            let Some(c) = CounterStyle::read(prelude, b) else {
+                return false;
+            };
             out.push(around.item(Kind::CounterStyle(Arc::new(c))));
         }
         (_, Some(b)) if bare == "keyframes" => {
-            let name = prelude.whole(|p| p.string().map(Atom::from).or_else(|| p.custom_ident(&["none"])));
+            let name = prelude.whole(|p| {
+                p.string()
+                    .map(Atom::from)
+                    .or_else(|| p.custom_ident(&["none"]))
+            });
             let Some(name) = name else { return false };
             out.push(around.item(Kind::Keyframes(Arc::new(keyframes(name, b)))));
         }
-        ("page" | "font-feature-values" | "font-palette-values" | "starting-style" | "view-transition"
-        | "position-try", Some(_)) => {}
+        (
+            "page"
+            | "font-feature-values"
+            | "font-palette-values"
+            | "starting-style"
+            | "view-transition"
+            | "position-try",
+            Some(_),
+        ) => {}
         _ => return false,
     }
     true
@@ -685,7 +840,10 @@ fn at_rule(p: &mut Parser, around: &Around, nested: bool, out: &mut Vec<Item>) -
 
 /// In a `@scope` that is not inside of a rule, the selectors do not get `&` in front, but there can be declarations.
 fn scope_contents(mut p: Parser, around: &Around, out: &mut Vec<Item>) {
-    let mut plain = Around { depth: around.depth + 1, ..around.clone() };
+    let mut plain = Around {
+        depth: around.depth + 1,
+        ..around.clone()
+    };
     if plain.depth > MAX_DEPTH {
         return;
     }
@@ -733,7 +891,14 @@ pub(crate) fn descriptors<'i>(mut p: Parser<'i>) -> Vec<(String, Parser<'i>)> {
             while p.peek_raw().is_some_and(|t| *t != Token::Semicolon) {
                 p.skip();
             }
-            Some((name, Parser { at, end: p.at, ..start }))
+            Some((
+                name,
+                Parser {
+                    at,
+                    end: p.at,
+                    ..start
+                },
+            ))
         });
         match read {
             Some(d) => out.push(d),
@@ -751,10 +916,18 @@ fn font_face(block: Parser) -> Option<FontFace> {
         name: &str,
         f: impl Fn(&mut Parser<'i>) -> Option<T>,
     ) -> Option<T> {
-        all.iter().filter(|d| d.0 == name).find_map(|d| d.1.whole(&f))
+        all.iter()
+            .filter(|d| d.0 == name)
+            .find_map(|d| d.1.whole(&f))
     }
     let percent = |p: &mut Parser| p.percentage(0.0, f32::MAX);
-    let or_normal = |p: &mut Parser| if p.ident("normal") { Some(None) } else { percent(p).map(Some) };
+    let or_normal = |p: &mut Parser| {
+        if p.ident("normal") {
+            Some(None)
+        } else {
+            percent(p).map(Some)
+        }
+    };
     let family = find(&all, "font-family", |p| {
         p.string().map(Atom::from).or_else(|| {
             let words = p.many(|p| p.any_ident())?;
@@ -771,7 +944,11 @@ fn font_face(block: Parser) -> Option<FontFace> {
     };
     let style = find(&all, "font-style", |p| {
         let s = font_style(p)?;
-        let until = if matches!(s, FontStyle::Oblique(_)) { p.attempt(|p| p.angle(true)) } else { None };
+        let until = if matches!(s, FontStyle::Oblique(_)) {
+            p.attempt(|p| p.angle(true))
+        } else {
+            None
+        };
         Some((s, until))
     });
     let (style, style_until) = style.unwrap_or((FontStyle::Normal, None));
@@ -789,7 +966,10 @@ fn font_face(block: Parser) -> Option<FontFace> {
             if p.ident("auto") {
                 return Some((0.0, f32::MAX));
             }
-            Some(range(font_stretch(p)?.0, p.attempt(font_stretch).map(|s| s.0)))
+            Some(range(
+                font_stretch(p)?.0,
+                p.attempt(font_stretch).map(|s| s.0),
+            ))
         })
         .unwrap_or((1.0, 1.0)),
         style,
@@ -800,9 +980,14 @@ fn font_face(block: Parser) -> Option<FontFace> {
             unicode_ranges(text)
         })
         .unwrap_or_default(),
-        display: find(&all, "font-display", |p| p.keyword(FontDisplay::from_keyword)).unwrap_or_default(),
-        features: find(&all, "font-feature-settings", |p| font_settings(p, true)).unwrap_or(Arc::new([])),
-        variations: find(&all, "font-variation-settings", |p| font_settings(p, false)).unwrap_or(Arc::new([])),
+        display: find(&all, "font-display", |p| {
+            p.keyword(FontDisplay::from_keyword)
+        })
+        .unwrap_or_default(),
+        features: find(&all, "font-feature-settings", |p| font_settings(p, true))
+            .unwrap_or(Arc::new([])),
+        variations: find(&all, "font-variation-settings", |p| font_settings(p, false))
+            .unwrap_or(Arc::new([])),
         size_adjust: find(&all, "size-adjust", percent).unwrap_or(1.0),
         ascent: find(&all, "ascent-override", or_normal).flatten(),
         descent: find(&all, "descent-override", or_normal).flatten(),
@@ -818,7 +1003,11 @@ fn font_sources(p: &mut Parser) -> Option<Vec<FontSource>> {
         while p.peek_raw().is_some_and(|t| *t != Token::Comma) {
             p.skip();
         }
-        let piece = Parser { at: start, end: p.at, ..*p };
+        let piece = Parser {
+            at: start,
+            end: p.at,
+            ..*p
+        };
         p.raw();
         out.extend(piece.whole(|p| {
             if let Some(mut inner) = p.function("local") {
@@ -831,7 +1020,12 @@ fn font_sources(p: &mut Parser) -> Option<Vec<FontSource>> {
             let url = p.url()?;
             let mut format = None;
             if let Some(mut f) = p.function("format") {
-                format = Some(f.string().or_else(|| f.any_ident())?.to_ascii_lowercase().into());
+                format = Some(
+                    f.string()
+                        .or_else(|| f.any_ident())?
+                        .to_ascii_lowercase()
+                        .into(),
+                );
             }
             let mut tech = vec![];
             if let Some(mut t) = p.function("tech") {
@@ -850,7 +1044,11 @@ fn unicode_ranges(text: &str) -> Option<Vec<(u32, u32)>> {
             let r = r.trim().strip_prefix(['u', 'U'])?.strip_prefix('+')?;
             let hex = |s: &str| {
                 let ok = !s.is_empty() && s.len() <= 6 && s.bytes().all(|b| b.is_ascii_hexdigit());
-                if ok { u32::from_str_radix(s, 16).ok() } else { None }
+                if ok {
+                    u32::from_str_radix(s, 16).ok()
+                } else {
+                    None
+                }
             };
             let (a, b) = match r.split_once('-') {
                 Some((a, b)) => (hex(a)?, hex(b)?),

@@ -7,15 +7,74 @@ use std::fmt::Write;
 
 /// The attributes of a drawing that are also properties.
 const DRAWING: &[&str] = &[
-    "alignment-baseline", "baseline-shift", "clip-path", "clip-rule", "color", "color-interpolation", "cursor", "cx",
-    "cy", "d", "direction", "display", "dominant-baseline", "fill", "fill-opacity", "fill-rule", "filter",
-    "flood-color", "flood-opacity", "font-family", "font-size", "font-size-adjust", "font-stretch", "font-style",
-    "font-variant", "font-weight", "height", "image-rendering", "letter-spacing", "lighting-color", "marker-end",
-    "marker-mid", "marker-start", "mask", "mask-type", "opacity", "overflow", "paint-order", "pointer-events", "r",
-    "rx", "ry", "shape-rendering", "stop-color", "stop-opacity", "stroke", "stroke-dasharray", "stroke-dashoffset",
-    "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-opacity", "stroke-width", "text-anchor",
-    "text-decoration", "text-overflow", "text-rendering", "transform", "transform-origin", "unicode-bidi",
-    "vector-effect", "visibility", "white-space", "width", "word-spacing", "writing-mode", "x", "y",
+    "alignment-baseline",
+    "baseline-shift",
+    "clip-path",
+    "clip-rule",
+    "color",
+    "color-interpolation",
+    "cursor",
+    "cx",
+    "cy",
+    "d",
+    "direction",
+    "display",
+    "dominant-baseline",
+    "fill",
+    "fill-opacity",
+    "fill-rule",
+    "filter",
+    "flood-color",
+    "flood-opacity",
+    "font-family",
+    "font-size",
+    "font-size-adjust",
+    "font-stretch",
+    "font-style",
+    "font-variant",
+    "font-weight",
+    "height",
+    "image-rendering",
+    "letter-spacing",
+    "lighting-color",
+    "marker-end",
+    "marker-mid",
+    "marker-start",
+    "mask",
+    "mask-type",
+    "opacity",
+    "overflow",
+    "paint-order",
+    "pointer-events",
+    "r",
+    "rx",
+    "ry",
+    "shape-rendering",
+    "stop-color",
+    "stop-opacity",
+    "stroke",
+    "stroke-dasharray",
+    "stroke-dashoffset",
+    "stroke-linecap",
+    "stroke-linejoin",
+    "stroke-miterlimit",
+    "stroke-opacity",
+    "stroke-width",
+    "text-anchor",
+    "text-decoration",
+    "text-overflow",
+    "text-rendering",
+    "transform",
+    "transform-origin",
+    "unicode-bidi",
+    "vector-effect",
+    "visibility",
+    "white-space",
+    "width",
+    "word-spacing",
+    "writing-mode",
+    "x",
+    "y",
 ];
 
 /// What the attributes of an element mean, as text that can be compared: many elements have the same.
@@ -26,10 +85,16 @@ pub(crate) fn text(document: &Document, id: NodeId, e: &Element) -> String {
         Namespace::Svg => {
             for a in &e.attributes {
                 let name = a.name.to_ascii_lowercase();
-                let geometry = matches!(&*name, "x" | "y" | "width" | "height" | "cx" | "cy" | "r" | "rx" | "ry" | "d");
+                let geometry = matches!(
+                    &*name,
+                    "x" | "y" | "width" | "height" | "cx" | "cy" | "r" | "rx" | "ry" | "d"
+                );
                 let fits = match &*name {
                     "x" | "y" | "width" | "height" => {
-                        matches!(&*e.name, "svg" | "rect" | "image" | "foreignObject" | "use" | "symbol")
+                        matches!(
+                            &*e.name,
+                            "svg" | "rect" | "image" | "foreignObject" | "use" | "symbol"
+                        )
                     }
                     "cx" | "cy" | "r" => matches!(&*e.name, "circle" | "ellipse"),
                     "rx" | "ry" => matches!(&*e.name, "rect" | "ellipse"),
@@ -53,7 +118,9 @@ pub(crate) fn read(text: &str, quirks: bool) -> Declarations {
     }
     let mut read: Vec<Declaration> = vec![];
     for one in text.split_terminator('\u{2}') {
-        let Some((name, value)) = one.split_once('\u{1}') else { continue };
+        let Some((name, value)) = one.split_once('\u{1}') else {
+            continue;
+        };
         let is_path = name == "d";
         let mut quoted = String::new();
         if is_path {
@@ -63,7 +130,14 @@ pub(crate) fn read(text: &str, quirks: bool) -> Declarations {
         }
         let value = preprocess(if is_path { &quoted } else { value });
         let tokens = tokenize(&value);
-        let p = Parser::new(&value, &tokens, Options { svg: true, ..Default::default() });
+        let p = Parser::new(
+            &value,
+            &tokens,
+            Options {
+                svg: true,
+                ..Default::default()
+            },
+        );
         declare(name, p, false, &mut read);
     }
     let mut out = Declarations::default();
@@ -91,7 +165,11 @@ fn dimension(text: &str) -> Option<String> {
 }
 
 fn positive_dimension(text: &str) -> Option<String> {
-    dimension(text).filter(|d| d.trim_end_matches(['%', 'p', 'x']).parse::<f32>().is_ok_and(|v| v > 0.0))
+    dimension(text).filter(|d| {
+        d.trim_end_matches(['%', 'p', 'x'])
+            .parse::<f32>()
+            .is_ok_and(|v| v > 0.0)
+    })
 }
 
 fn integer(text: &str) -> Option<i32> {
@@ -123,7 +201,12 @@ fn color(text: &str) -> Option<String> {
         return Some(format!("#{h}"));
     }
     // Beyond the basic plane each one counts as two.
-    let mut all: Vec<char> = t.chars().take(128).flat_map(|c| [c].repeat(c.len_utf16())).take(128).collect();
+    let mut all: Vec<char> = t
+        .chars()
+        .take(128)
+        .flat_map(|c| [c].repeat(c.len_utf16()))
+        .take(128)
+        .collect();
     if all[0] == '#' {
         all.remove(0);
     }
@@ -132,7 +215,7 @@ fn color(text: &str) -> Option<String> {
             *c = '0';
         }
     }
-    while all.is_empty() || all.len() % 3 != 0 {
+    while all.is_empty() || !all.len().is_multiple_of(3) {
         all.push('0');
     }
     let third = all.len() / 3;
@@ -147,7 +230,12 @@ fn color(text: &str) -> Option<String> {
         let s: String = p.iter().take(2).collect();
         if s.len() == 1 { format!("0{s}") } else { s }
     };
-    Some(format!("#{}{}{}", two(parts[0]), two(parts[1]), two(parts[2])))
+    Some(format!(
+        "#{}{}{}",
+        two(parts[0]),
+        two(parts[1]),
+        two(parts[2])
+    ))
 }
 
 fn html(d: &Document, id: NodeId, e: &Element, out: &mut String) {
@@ -163,7 +251,13 @@ fn html(d: &Document, id: NodeId, e: &Element, out: &mut String) {
         let _ = write!(out, "{name}:{value};");
     };
     let mut size = |a: &str, name: &str, positive: bool| {
-        if let Some(v) = get(a).and_then(|v| if positive { positive_dimension(v) } else { dimension(v) }) {
+        if let Some(v) = get(a).and_then(|v| {
+            if positive {
+                positive_dimension(v)
+            } else {
+                dimension(v)
+            }
+        }) {
             put(name, &v);
         }
     };
@@ -201,7 +295,11 @@ fn html(d: &Document, id: NodeId, e: &Element, out: &mut String) {
     let align = get("align").map(|a| a.trim().to_ascii_lowercase());
     let align = align.as_deref().unwrap_or("");
     let ratio = |put: &mut dyn FnMut(&str, &str)| {
-        let of = |a: &str| get(a).and_then(dimension).and_then(|v| v.strip_suffix("px")?.parse::<f32>().ok());
+        let of = |a: &str| {
+            get(a)
+                .and_then(dimension)
+                .and_then(|v| v.strip_suffix("px")?.parse::<f32>().ok())
+        };
         if let (Some(w), Some(h)) = (of("width"), of("height"))
             && w > 0.0
             && h > 0.0
@@ -268,7 +366,10 @@ fn html(d: &Document, id: NodeId, e: &Element, out: &mut String) {
         }
         "td" | "th" => {
             // The table says things about its cells.
-            let table = d.ancestors(id).take(4).find_map(|a| d.element(a).filter(|e| e.name == "table"));
+            let table = d
+                .ancestors(id)
+                .take(4)
+                .find_map(|a| d.element(a).filter(|e| e.name == "table"));
             if let Some(t) = table {
                 if let Some(v) = t.attribute("cellpadding").and_then(dimension) {
                     put("padding", &v);
@@ -293,20 +394,26 @@ fn html(d: &Document, id: NodeId, e: &Element, out: &mut String) {
             match align {
                 "left" | "right" => put("float", align),
                 "top" | "middle" | "bottom" | "baseline" if tag != "video" => {
-                    put("vertical-align", if align == "bottom" { "baseline" } else { align });
+                    put(
+                        "vertical-align",
+                        if align == "bottom" { "baseline" } else { align },
+                    );
                 }
                 "center" | "absmiddle" => put("vertical-align", "middle"),
                 "texttop" => put("vertical-align", "text-top"),
                 "absbottom" => put("vertical-align", "bottom"),
                 _ => {}
             }
-            if let ("img" | "object" | "input", Some(b)) = (tag, number("border").filter(|b| *b > 0)) {
+            if let ("img" | "object" | "input", Some(b)) =
+                (tag, number("border").filter(|b| *b > 0))
+            {
                 put("border", &format!("{b}px solid"));
             }
             if tag == "iframe" && get("frameborder").is_some_and(|f| integer(f).unwrap_or(0) == 0) {
                 put("border-width", "0");
             }
-            if matches!(tag, "img" | "video" | "canvas") || (tag == "input" && is("type", "image")) {
+            if matches!(tag, "img" | "video" | "canvas") || (tag == "input" && is("type", "image"))
+            {
                 ratio(&mut put);
             }
         }
@@ -338,14 +445,31 @@ fn html(d: &Document, id: NodeId, e: &Element, out: &mut String) {
             }
             if let Some(f) = get("face") {
                 // As it is: if it is not a list of families, it does not count.
-                let clean: String = f.chars().filter(|c| !matches!(c, ';' | '{' | '}' | '!' | '\\')).collect();
+                let clean: String = f
+                    .chars()
+                    .filter(|c| !matches!(c, ';' | '{' | '}' | '!' | '\\'))
+                    .collect();
                 put("font-family", &clean);
             }
             if let Some(s) = get("size") {
                 let s = s.trim();
-                let n = integer(s).map(|n| if s.starts_with(['+', '-']) { n.saturating_add(3) } else { n });
+                let n = integer(s).map(|n| {
+                    if s.starts_with(['+', '-']) {
+                        n.saturating_add(3)
+                    } else {
+                        n
+                    }
+                });
                 if let Some(n) = n {
-                    let names = ["x-small", "small", "medium", "large", "x-large", "xx-large", "xxx-large"];
+                    let names = [
+                        "x-small",
+                        "small",
+                        "medium",
+                        "large",
+                        "x-large",
+                        "xx-large",
+                        "xxx-large",
+                    ];
                     put("font-size", names[(n.clamp(1, 7) - 1) as usize]);
                 }
             }
@@ -377,11 +501,17 @@ fn html(d: &Document, id: NodeId, e: &Element, out: &mut String) {
                 let start = number("start");
                 if get("reversed").is_some() {
                     match start {
-                        Some(n) => put("counter-reset", &format!("reversed(list-item) {}", n.saturating_add(1))),
+                        Some(n) => put(
+                            "counter-reset",
+                            &format!("reversed(list-item) {}", n.saturating_add(1)),
+                        ),
                         None => put("counter-reset", "reversed(list-item)"),
                     }
                 } else if let Some(n) = start {
-                    put("counter-reset", &format!("list-item {}", n.saturating_sub(1)));
+                    put(
+                        "counter-reset",
+                        &format!("list-item {}", n.saturating_sub(1)),
+                    );
                 }
             }
             if let ("li", Some(n)) = (tag, number("value")) {
@@ -393,14 +523,21 @@ fn html(d: &Document, id: NodeId, e: &Element, out: &mut String) {
         "div" | "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => text_align(&mut put),
         _ => {}
     }
-    if matches!(tag, "thead" | "tbody" | "tfoot" | "tr" | "td" | "th" | "col" | "colgroup") {
+    if matches!(
+        tag,
+        "thead" | "tbody" | "tfoot" | "tr" | "td" | "th" | "col" | "colgroup"
+    ) {
         text_align(&mut put);
-        match get("valign").map(str::to_ascii_lowercase).as_deref() {
-            Some(v @ ("top" | "middle" | "bottom" | "baseline")) => put("vertical-align", v),
-            _ => {}
+        if let Some(v @ ("top" | "middle" | "bottom" | "baseline")) =
+            get("valign").map(str::to_ascii_lowercase).as_deref()
+        {
+            put("vertical-align", v)
         }
     }
-    if matches!(tag, "body" | "table" | "thead" | "tbody" | "tfoot" | "tr" | "td" | "th" | "marquee") {
+    if matches!(
+        tag,
+        "body" | "table" | "thead" | "tbody" | "tfoot" | "tr" | "td" | "th" | "marquee"
+    ) {
         if let Some(c) = get("bgcolor").and_then(color) {
             put("background-color", &c);
         }

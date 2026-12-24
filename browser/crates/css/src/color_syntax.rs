@@ -1,6 +1,8 @@
 //! Reading and writing colors.
 use crate::calc::{self, Kind, Node, write_number};
-use crate::color::{Absolute, Color, Expression, Hue, Interpolation, Repr, Space, hsl_to_srgb, hwb_to_srgb};
+use crate::color::{
+    Absolute, Color, Expression, Hue, Interpolation, Repr, Space, hsl_to_srgb, hwb_to_srgb,
+};
 use crate::css::Writer;
 use crate::parser::Parser;
 use crate::tokens::Token;
@@ -51,7 +53,12 @@ const NAMED: &[(&str, u32)] = &[
 ];
 
 fn legacy(r: f32, g: f32, b: f32, alpha: f32) -> Color {
-    Color(Repr::Absolute(Absolute { space: Space::Srgb, legacy: true, c: [r, g, b], alpha }))
+    Color(Repr::Absolute(Absolute {
+        space: Space::Srgb,
+        legacy: true,
+        c: [r, g, b],
+        alpha,
+    }))
 }
 
 fn from_hex(hex: &str) -> Option<Color> {
@@ -81,7 +88,11 @@ pub(crate) fn named(name: &str) -> Option<[u8; 3]> {
 pub(crate) fn by_name(n: u8) -> Absolute {
     let (v, alpha) = NAMED.get(usize::from(n)).map_or((0, 0.0), |c| (c.1, 1.0));
     let [_, r, g, b] = v.to_be_bytes().map(|v| f32::from(v) / 255.0);
-    Absolute { c: [r, g, b], alpha, ..Absolute::BLACK }
+    Absolute {
+        c: [r, g, b],
+        alpha,
+        ..Absolute::BLACK
+    }
 }
 
 fn from_name(name: &str) -> Option<Color> {
@@ -122,7 +133,13 @@ impl Parser<'_> {
             }
             Token::Ident(name) => {
                 p.next();
-                from_name(name).or_else(|| if p.options.quirks { from_hex(name) } else { None })
+                from_name(name).or_else(|| {
+                    if p.options.quirks {
+                        from_hex(name)
+                    } else {
+                        None
+                    }
+                })
             }
             Token::Function(_) => p.color_function(depth),
             Token::Number(v, true) if p.options.quirks && *v >= 0.0 => {
@@ -148,7 +165,11 @@ impl Parser<'_> {
             && let Some(c) = channels.iter().find(|c| name.eq_ignore_ascii_case(c.0))
         {
             self.next();
-            return Some(if c.1.is_nan() { Component::None } else { Component::Number(c.1) });
+            return Some(if c.1.is_nan() {
+                Component::None
+            } else {
+                Component::Number(c.1)
+            });
         }
         match self.peek()? {
             Token::Number(v, _) => {
@@ -215,7 +236,11 @@ impl Parser<'_> {
             "color" => (Space::Srgb, [1.0; 3], ["r", "g", "b"]),
             _ => return None,
         };
-        let origin = if self.ident("from") { Some(self.color_at(depth + 1)?) } else { None };
+        let origin = if self.ident("from") {
+            Some(self.color_at(depth + 1)?)
+        } else {
+            None
+        };
         let mut channels = channels;
         if name == "color" {
             space = self.keyword(Space::from_keyword)?;
@@ -247,9 +272,8 @@ impl Parser<'_> {
             ]);
         }
         let first = self.component()?;
-        let commas = origin.is_none()
-            && matches!(name, "rgb" | "rgba" | "hsl" | "hsla")
-            && self.comma();
+        let commas =
+            origin.is_none() && matches!(name, "rgb" | "rgba" | "hsl" | "hsla") && self.comma();
         let second = self.component()?;
         if commas && !self.comma() {
             return None;
@@ -299,7 +323,13 @@ impl Parser<'_> {
         let relative = origin.is_some();
         match space {
             Space::Srgb if name != "color" => {
-                c = c.map(|v| if relative { v / 255.0 } else { (v / 255.0).clamp(0.0, 1.0) });
+                c = c.map(|v| {
+                    if relative {
+                        v / 255.0
+                    } else {
+                        (v / 255.0).clamp(0.0, 1.0)
+                    }
+                });
             }
             Space::Hsl if !relative => {
                 c[1] = c[1].clamp(0.0, if commas { 100.0 } else { f32::MAX });
@@ -311,7 +341,12 @@ impl Parser<'_> {
         if matches!(space, Space::Lch | Space::Oklch) {
             c[1] = c[1].clamp(0.0, f32::MAX);
         }
-        let mut out = Absolute { space, legacy: true, c, alpha };
+        let mut out = Absolute {
+            space,
+            legacy: true,
+            c,
+            alpha,
+        };
         if relative || name == "color" || !matches!(space, Space::Srgb | Space::Hsl | Space::Hwb) {
             out = out.plain_polar();
         } else if c.iter().any(|v| v.is_nan()) || alpha.is_nan() {
@@ -330,7 +365,11 @@ impl Parser<'_> {
             hue = h;
             self.ident("hue").then_some(())?;
         }
-        Some(Interpolation { space, hue, implicit: false })
+        Some(Interpolation {
+            space,
+            hue,
+            implicit: false,
+        })
     }
 
     fn color_mix(&mut self, depth: u32) -> Option<Color> {
@@ -339,7 +378,11 @@ impl Parser<'_> {
             self.comma().then_some(())?;
             how
         } else {
-            Interpolation { space: Space::Oklab, implicit: true, ..Default::default() }
+            Interpolation {
+                space: Space::Oklab,
+                implicit: true,
+                ..Default::default()
+            }
         };
         let parts = self.list(|p| {
             let before = p.share()?;
@@ -348,9 +391,18 @@ impl Parser<'_> {
         })?;
         let given: f32 = parts.iter().filter_map(|p| p.1).sum();
         let missing = parts.iter().filter(|p| p.1.is_none()).count();
-        let each = if missing > 0 { (1.0 - given).max(0.0) / missing as f32 } else { 0.0 };
-        let parts = parts.into_iter().map(|(c, w)| (c, w.unwrap_or(each))).collect();
-        Some(Color(Repr::Expression(Arc::new(Expression::Mix(how, parts)))))
+        let each = if missing > 0 {
+            (1.0 - given).max(0.0) / missing as f32
+        } else {
+            0.0
+        };
+        let parts = parts
+            .into_iter()
+            .map(|(c, w)| (c, w.unwrap_or(each)))
+            .collect();
+        Some(Color(Repr::Expression(Arc::new(Expression::Mix(
+            how, parts,
+        )))))
     }
 
     /// The part of a color in a mix, if it is written.
@@ -378,7 +430,11 @@ impl Parser<'_> {
         } else {
             n.resolve(1.0)
         };
-        Some(if v.is_nan() { 0.0 } else { v.clamp(-f64::from(f32::MAX), f64::from(f32::MAX)) as f32 })
+        Some(if v.is_nan() {
+            0.0
+        } else {
+            v.clamp(-f64::from(f32::MAX), f64::from(f32::MAX)) as f32
+        })
     }
 
     pub fn want_context(&self) {
@@ -395,7 +451,11 @@ fn write_alpha(a: f32, out: &mut String) {
     // Two decimals if they are enough to get the same byte.
     let byte = (a * 255.0).round();
     let short = (a * 100.0).round() / 100.0;
-    let v = if (short * 255.0).round() == byte { short } else { (a * 1000.0).round() / 1000.0 };
+    let v = if (short * 255.0).round() == byte {
+        short
+    } else {
+        (a * 1000.0).round() / 1000.0
+    };
     write_number(f64::from(v), out);
 }
 
@@ -479,7 +539,9 @@ impl Color {
         }
         match &self.0 {
             Repr::Absolute(a) => a.write(&mut w.out),
-            Repr::Named(n) => w.out.push_str(NAMED.get(usize::from(*n)).map_or("transparent", |c| c.0)),
+            Repr::Named(n) => w
+                .out
+                .push_str(NAMED.get(usize::from(*n)).map_or("transparent", |c| c.0)),
             Repr::Current => w.out.push_str("currentcolor"),
             Repr::System(n) => w.out.push_str(crate::color::system_name(*n)),
             Repr::Expression(e) => match &**e {

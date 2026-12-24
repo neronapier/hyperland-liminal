@@ -15,7 +15,9 @@ impl Easing {
     /// How far it goes when `x` of the time, from 0 to 1, has passed. It can go out of that range.
     pub fn at(&self, x: f32) -> f32 {
         match self {
-            Self::Cubic([x1, y1, x2, y2]) => cubic([*x1, *y1, *x2, *y2].map(f64::from), f64::from(x)) as f32,
+            Self::Cubic([x1, y1, x2, y2]) => {
+                cubic([*x1, *y1, *x2, *y2].map(f64::from), f64::from(x)) as f32
+            }
             Self::Steps(n, position) => {
                 let n = *n as f32;
                 let mut step = (x * n).floor();
@@ -36,7 +38,9 @@ impl Easing {
                 step / jumps
             }
             Self::Linear(points) => {
-                let (Some(first), Some(last)) = (points.first(), points.last()) else { return x };
+                let (Some(first), Some(last)) = (points.first(), points.last()) else {
+                    return x;
+                };
                 if points.len() == 1 {
                     return first.1;
                 }
@@ -48,7 +52,11 @@ impl Easing {
                     Some(n) => n,
                 };
                 let ((x0, y0), (x1, y1)) = (points[n], points[n + 1]);
-                if x1 == x0 { y1 } else { y0 + (y1 - y0) * (x - x0) / (x1 - x0) }
+                if x1 == x0 {
+                    y1
+                } else {
+                    y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+                }
             }
         }
     }
@@ -61,7 +69,11 @@ fn cubic([x1, y1, x2, y2]: [f64; 4], x: f64) -> f64 {
     };
     if x <= 0.0 || x >= 1.0 {
         // The tangent of that end.
-        let (ax, ay, bx, by) = if x <= 0.0 { (x1, y1, x2, y2) } else { (1.0 - x2, 1.0 - y2, 1.0 - x1, 1.0 - y1) };
+        let (ax, ay, bx, by) = if x <= 0.0 {
+            (x1, y1, x2, y2)
+        } else {
+            (1.0 - x2, 1.0 - y2, 1.0 - x1, 1.0 - y1)
+        };
         let slope = if ax > 0.0 {
             ay / ax
         } else if ay == 0.0 && bx > 0.0 {
@@ -69,13 +81,21 @@ fn cubic([x1, y1, x2, y2]: [f64; 4], x: f64) -> f64 {
         } else {
             0.0
         };
-        return if x <= 0.0 { x * slope } else { 1.0 + (x - 1.0) * slope };
+        return if x <= 0.0 {
+            x * slope
+        } else {
+            1.0 + (x - 1.0) * slope
+        };
     }
     // The curve never goes back in `x`: halving always finds it.
     let (mut low, mut high) = (0.0, 1.0);
     for _ in 0..40 {
         let middle = (low + high) / 2.0;
-        if curve(x1, x2, middle) < x { low = middle } else { high = middle }
+        if curve(x1, x2, middle) < x {
+            low = middle
+        } else {
+            high = middle
+        }
     }
     curve(y1, y2, (low + high) / 2.0)
 }
@@ -111,22 +131,37 @@ impl Phase {
 
 /// The lists of an animation can have less elements than names: they start again.
 fn nth<T: Clone + Default>(list: &[T], n: usize) -> T {
-    if list.is_empty() { T::default() } else { list[n % list.len()].clone() }
+    if list.is_empty() {
+        T::default()
+    } else {
+        list[n % list.len()].clone()
+    }
 }
 fn nth_easing(list: &[Easing], n: usize) -> Easing {
-    if list.is_empty() { Easing::EASE } else { list[n % list.len()].clone() }
+    if list.is_empty() {
+        Easing::EASE
+    } else {
+        list[n % list.len()].clone()
+    }
 }
 
 impl ComputedStyle {
     /// The transitions that start when an element that was like this becomes like `after`.
     pub fn transitions_to(&self, after: &Self) -> Vec<Transition> {
         let m = &after.motion;
-        let some = |n: usize| nth(&m.transition_durations, n).max(0.0) + nth(&m.transition_delays, n) > 0.0;
+        let some = |n: usize| {
+            nth(&m.transition_durations, n).max(0.0) + nth(&m.transition_delays, n) > 0.0
+        };
         if !(0..m.transition_durations.len().max(m.transition_delays.len())).any(some) {
             return vec![];
         }
         let mut out: Vec<Transition> = vec![];
-        for (n, name) in m.transition_properties.iter().enumerate().filter(|(n, _)| some(*n)) {
+        for (n, name) in m
+            .transition_properties
+            .iter()
+            .enumerate()
+            .filter(|(n, _)| some(*n))
+        {
             let ids = match name {
                 TransitionProperty::None => vec![],
                 TransitionProperty::All => Id::ALL.to_vec(),
@@ -152,11 +187,18 @@ impl ComputedStyle {
         }
         // Those with a later and shorter entry that says "no transition".
         out.retain(|t| {
-            let last = m.transition_properties.iter().enumerate().rev().find(|(_, p)| match p {
-                TransitionProperty::None => false,
-                TransitionProperty::All => true,
-                TransitionProperty::Name(n) => ids_of(n, after).iter().any(|i| i.name() == t.property),
-            });
+            let last = m
+                .transition_properties
+                .iter()
+                .enumerate()
+                .rev()
+                .find(|(_, p)| match p {
+                    TransitionProperty::None => false,
+                    TransitionProperty::All => true,
+                    TransitionProperty::Name(n) => {
+                        ids_of(n, after).iter().any(|i| i.name() == t.property)
+                    }
+                });
             last.is_some_and(|(n, _)| some(n))
         });
         out
@@ -174,10 +216,19 @@ impl ComputedStyle {
     pub fn animation_phase(&self, n: usize, elapsed: f32) -> Phase {
         let m = &self.motion;
         let duration = nth(&m.durations, n).unwrap_or(0.0).max(0.0);
-        let count = m.iterations.get(n % m.iterations.len().max(1)).copied().unwrap_or(1.0).max(0.0);
+        let count = m
+            .iterations
+            .get(n % m.iterations.len().max(1))
+            .copied()
+            .unwrap_or(1.0)
+            .max(0.0);
         let fill = nth(&m.fills, n);
         let time = elapsed - nth(&m.delays, n);
-        let active = if duration == 0.0 { 0.0 } else { duration * count };
+        let active = if duration == 0.0 {
+            0.0
+        } else {
+            duration * count
+        };
         let turned = |turn: f32, part: f32| {
             let odd = turn % 2.0 == 1.0;
             let back = match nth(&m.directions, n) {
@@ -211,9 +262,15 @@ fn ids_of(name: &str, s: &ComputedStyle) -> Vec<Id> {
     let one = |p: Property| match &p {
         Property::Longhand(id) => Some(*id),
         Property::Custom(_) => None,
-        p => p.logical().map(|l| l.resolve(s.text.writing_mode, s.text.direction)),
+        p => p
+            .logical()
+            .map(|l| l.resolve(s.text.writing_mode, s.text.direction)),
     };
-    parts_of(name).unwrap_or_default().into_iter().filter_map(one).collect()
+    parts_of(name)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(one)
+        .collect()
 }
 
 fn can_mix(id: Id, a: &ComputedStyle, b: &ComputedStyle) -> bool {
@@ -264,11 +321,20 @@ impl Engine {
             Some(p) => styles.pseudo(element, p)?,
             None => styles.get(element)?,
         };
-        let parent = if pseudo.is_some() { styles.get(element) } else { parent.and_then(|p| styles.get(p)) };
+        let parent = if pseudo.is_some() {
+            styles.get(element)
+        } else {
+            parent.and_then(|p| styles.get(p))
+        };
         let mut out = None;
         for (n, name) in base.motion.names.iter().enumerate() {
-            let Some(frames) = name.as_ref().and_then(|n| self.kept.keyframes(n)) else { continue };
-            let Some(progress) = elapsed(n).and_then(|e| base.animation_phase(n, e).progress()) else { continue };
+            let Some(frames) = name.as_ref().and_then(|n| self.kept.keyframes(n)) else {
+                continue;
+            };
+            let Some(progress) = elapsed(n).and_then(|e| base.animation_phase(n, e).progress())
+            else {
+                continue;
+            };
             let easing = nth_easing(&base.motion.easings, n);
             let out = out.get_or_insert_with(|| ComputedStyle::clone(base));
             self.play(base, parent.map(|p| &**p), frames, progress, &easing, out);
@@ -296,7 +362,13 @@ impl Engine {
         let steps: Vec<_> = frames
             .frames
             .iter()
-            .map(|f| (f.at, f.easing.as_ref(), frame(base, parent, &f.declarations, root, &shared)))
+            .map(|f| {
+                (
+                    f.at,
+                    f.easing.as_ref(),
+                    frame(base, parent, &f.declarations, root, &shared),
+                )
+            })
             .collect();
         let mut ids: Vec<Id> = steps.iter().flat_map(|s| s.2.1.iter().copied()).collect();
         ids.sort();
@@ -304,7 +376,9 @@ impl Engine {
         for id in ids.into_iter().filter(|i| i.group() != "motion") {
             let with = || steps.iter().filter(|s| s.2.1.contains(&id));
             // Without a frame at an end, it is there as if there were no animation.
-            let before = with().rfind(|s| s.0 <= progress).map(|s| (s.0, s.1, &s.2.0));
+            let before = with()
+                .rfind(|s| s.0 <= progress)
+                .map(|s| (s.0, s.1, &s.2.0));
             let after = with().find(|s| s.0 > progress).map(|s| (s.0, &s.2.0));
             let (from, own, a) = before.unwrap_or((0.0, None, &**base));
             let (to, b) = match after {
@@ -315,7 +389,11 @@ impl Engine {
                 }
                 None => (1.0, &**base),
             };
-            let part = if to > from { (progress - from) / (to - from) } else { 1.0 };
+            let part = if to > from {
+                (progress - from) / (to - from)
+            } else {
+                1.0
+            };
             mix(id, a, b, own.unwrap_or(easing).at(part), out);
         }
     }

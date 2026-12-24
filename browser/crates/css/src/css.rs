@@ -189,7 +189,9 @@ impl Length {
         let clamp = |v: f64| calc::sane(if positive { v.max(0.0) } else { v }) as f32;
         match node {
             Node::Value(v, Kind::Px) => Self::px(clamp(v)),
-            Node::Value(v, Kind::Percent) if !positive || v >= 0.0 => Self::percent(calc::sane(v) as f32),
+            Node::Value(v, Kind::Percent) if !positive || v >= 0.0 => {
+                Self::percent(calc::sane(v) as f32)
+            }
             n => Self(Repr::Calc(Arc::new(n), positive)),
         }
     }
@@ -219,7 +221,7 @@ impl Length {
         }
     }
     /// 100% minus this: how `right 10px` is kept.
-    pub(crate) fn from_the_end(&self) -> Self {
+    pub(crate) fn mirrored(&self) -> Self {
         Self::percent(1.0).combine(1.0, self, -1.0)
     }
 }
@@ -352,15 +354,13 @@ impl Parser<'_> {
         })
     }
 
-    /// Without the number 0 or those of the quirks: where a number means something else.
-    pub fn strict_length(&mut self, range: Range) -> Option<Length> {
-        if matches!(self.peek()?, Token::Number(..)) {
-            return None;
-        }
-        self.length(range)
-    }
-
-    fn quantity(&mut self, kind: Kind, literal: impl Fn(&Token) -> Option<f64>, min: f32, max: f32) -> Option<f32> {
+    fn quantity(
+        &mut self,
+        kind: Kind,
+        literal: impl Fn(&Token) -> Option<f64>,
+        min: f32,
+        max: f32,
+    ) -> Option<f32> {
         self.attempt(|p| {
             if let Some(v) = literal(p.peek()?) {
                 p.next();
@@ -406,7 +406,9 @@ impl Parser<'_> {
     /// In degrees. `zero` if a 0 without unit is good.
     pub fn angle(&mut self, zero: bool) -> Option<f32> {
         let literal = |t: &Token| match t {
-            Token::Dimension(v, _, u) => Kind::from_unit(u).filter(|k| k.0 == Kind::Degrees).map(|k| v * k.1),
+            Token::Dimension(v, _, u) => Kind::from_unit(u)
+                .filter(|k| k.0 == Kind::Degrees)
+                .map(|k| v * k.1),
             Token::Number(v, _) if zero && *v == 0.0 => Some(0.0),
             _ => None,
         };
@@ -415,7 +417,9 @@ impl Parser<'_> {
     /// In seconds.
     pub fn time(&mut self, min: f32) -> Option<f32> {
         let literal = |t: &Token| match t {
-            Token::Dimension(v, _, u) => Kind::from_unit(u).filter(|k| k.0 == Kind::Seconds).map(|k| v * k.1),
+            Token::Dimension(v, _, u) => Kind::from_unit(u)
+                .filter(|k| k.0 == Kind::Seconds)
+                .map(|k| v * k.1),
             _ => None,
         };
         self.quantity(Kind::Seconds, literal, min, f32::MAX)
@@ -423,9 +427,9 @@ impl Parser<'_> {
     /// In dots per pixel.
     pub fn resolution(&mut self) -> Option<f32> {
         let literal = |t: &Token| match t {
-            Token::Dimension(v, _, u) => {
-                Kind::from_unit(u).filter(|k| k.0 == Kind::Resolution).map(|k| v * k.1)
-            }
+            Token::Dimension(v, _, u) => Kind::from_unit(u)
+                .filter(|k| k.0 == Kind::Resolution)
+                .map(|k| v * k.1),
             _ => None,
         };
         self.quantity(Kind::Resolution, literal, 0.0, f32::MAX)
@@ -435,7 +439,14 @@ impl Parser<'_> {
     pub fn custom_ident(&mut self, forbidden: &[&str]) -> Option<Atom> {
         self.attempt(|p| {
             let i = p.any_ident()?;
-            let reserved = ["initial", "inherit", "unset", "revert", "revert-layer", "default"];
+            let reserved = [
+                "initial",
+                "inherit",
+                "unset",
+                "revert",
+                "revert-layer",
+                "default",
+            ];
             let bad = |list: &[&str]| list.iter().any(|r| i.eq_ignore_ascii_case(r));
             (!bad(&reserved) && !bad(forbidden)).then(|| i.into())
         })
@@ -445,18 +456,26 @@ impl Parser<'_> {
         self.attempt(|p| {
             let text: Arc<str> = match p.next()? {
                 Token::Url(u) => (&**u).into(),
-                Token::Function(f) if f.eq_ignore_ascii_case("url") || f.eq_ignore_ascii_case("src") => {
+                Token::Function(f)
+                    if f.eq_ignore_ascii_case("url") || f.eq_ignore_ascii_case("src") =>
+                {
                     let mut inner = p.inside();
                     let s = inner.string()?;
                     // There can be modifiers after it: nobody uses them yet.
                     while !inner.at_end() {
-                        inner.any_ident().map(|_| ()).or_else(|| inner.any_function().map(|_| ()))?;
+                        inner
+                            .any_ident()
+                            .map(|_| ())
+                            .or_else(|| inner.any_function().map(|_| ()))?;
                     }
                     s.into()
                 }
                 _ => return None,
             };
-            Some(Url { text, base: p.options.base.cloned() })
+            Some(Url {
+                text,
+                base: p.options.base.cloned(),
+            })
         })
     }
 
@@ -473,7 +492,16 @@ impl Parser<'_> {
         while parts.len() < 4 {
             let part = self.attempt(|p| {
                 if let Some(n) = p.one_of(&["left", "right", "top", "bottom", "center"]) {
-                    return Some([Part::X(0.0), Part::X(1.0), Part::Y(0.0), Part::Y(1.0), Part::Center][n].clone());
+                    return Some(
+                        [
+                            Part::X(0.0),
+                            Part::X(1.0),
+                            Part::Y(0.0),
+                            Part::Y(1.0),
+                            Part::Center,
+                        ][n]
+                            .clone(),
+                    );
                 }
                 p.length(LENGTH_PERCENT).map(Part::Length)
             });
@@ -483,7 +511,9 @@ impl Parser<'_> {
             }
         }
         let half = Length::percent(0.5);
-        let from = |edge: f32, l: &Length| if edge > 0.0 { l.from_the_end() } else { l.clone() };
+        let from = |edge: f32, l: &Length| {
+            if edge > 0.0 { l.mirrored() } else { l.clone() }
+        };
         // What does not fit is left for whoever comes next, as the size in `background`.
         let (x, y) = match &parts[..] {
             [Part::X(x)] => (Length::percent(*x), half),
@@ -491,9 +521,16 @@ impl Parser<'_> {
             [Part::Center] => (half.clone(), half),
             [Part::Length(l)] => (l.clone(), half),
             [a, b] => {
-                let (a, b) = if matches!(a, Part::Y(_)) || matches!(b, Part::X(_)) { (b, a) } else { (a, b) };
+                let (a, b) = if matches!(a, Part::Y(_)) || matches!(b, Part::X(_)) {
+                    (b, a)
+                } else {
+                    (a, b)
+                };
                 // `top 10px` is not valid: with a length the order is fixed.
-                if matches!((&parts[0], &parts[1]), (Part::Y(_), Part::Length(_)) | (Part::Length(_), Part::X(_))) {
+                if matches!(
+                    (&parts[0], &parts[1]),
+                    (Part::Y(_), Part::Length(_)) | (Part::Length(_), Part::X(_))
+                ) {
                     return None;
                 }
                 let x = match a {
@@ -511,13 +548,23 @@ impl Parser<'_> {
                 (x, y)
             }
             [Part::X(x), Part::Length(l), Part::Y(y), Part::Length(m)]
-            | [Part::Y(y), Part::Length(m), Part::X(x), Part::Length(l)] => (from(*x, l), from(*y, m)),
-            [Part::X(x), Part::Length(l), Part::Y(y)] if three => (from(*x, l), Length::percent(*y)),
+            | [Part::Y(y), Part::Length(m), Part::X(x), Part::Length(l)] => {
+                (from(*x, l), from(*y, m))
+            }
+            [Part::X(x), Part::Length(l), Part::Y(y)] if three => {
+                (from(*x, l), Length::percent(*y))
+            }
             [Part::X(x), Part::Length(l), Part::Center] if three => (from(*x, l), half),
-            [Part::X(x), Part::Y(y), Part::Length(m)] if three => (Length::percent(*x), from(*y, m)),
-            [Part::Y(y), Part::Length(m), Part::X(x)] if three => (Length::percent(*x), from(*y, m)),
+            [Part::X(x), Part::Y(y), Part::Length(m)] if three => {
+                (Length::percent(*x), from(*y, m))
+            }
+            [Part::Y(y), Part::Length(m), Part::X(x)] if three => {
+                (Length::percent(*x), from(*y, m))
+            }
             [Part::Y(y), Part::Length(m), Part::Center] if three => (half, from(*y, m)),
-            [Part::Y(y), Part::X(x), Part::Length(l)] if three => (from(*x, l), Length::percent(*y)),
+            [Part::Y(y), Part::X(x), Part::Length(l)] if three => {
+                (from(*x, l), Length::percent(*y))
+            }
             [Part::Center, Part::X(x), Part::Length(l)] if three => (from(*x, l), half),
             [Part::Center, Part::Y(y), Part::Length(m)] if three => (half, from(*y, m)),
             _ => return None,
@@ -530,9 +577,9 @@ impl Parser<'_> {
         let mut done = vec![false; count];
         let mut some = false;
         'next: loop {
-            for n in 0..count {
-                if !done[n] && f(self, n) {
-                    done[n] = true;
+            for (n, done) in done.iter_mut().enumerate() {
+                if !*done && f(self, n) {
+                    *done = true;
                     some = true;
                     continue 'next;
                 }

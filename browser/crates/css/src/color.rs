@@ -123,7 +123,9 @@ impl Color {
             Repr::Absolute(_) | Repr::Current => self.clone(),
             Repr::Expression(e) if self.depends_on_current() => match &**e {
                 Expression::LightDark(l, d) => if dark { d } else { l }.computed(dark),
-                Expression::Contrast(c) => Self(Repr::Expression(Arc::new(Expression::Contrast(c.computed(dark))))),
+                Expression::Contrast(c) => Self(Repr::Expression(Arc::new(Expression::Contrast(
+                    c.computed(dark),
+                )))),
                 Expression::Mix(space, parts) => {
                     let parts = parts.iter().map(|(c, w)| (c.computed(dark), *w)).collect();
                     Self(Repr::Expression(Arc::new(Expression::Mix(*space, parts))))
@@ -336,7 +338,7 @@ const XYZ_REC2020: M = [
 ];
 const PROPHOTO_XYZ50: M = [
     [
-        0.797_766_644_906_464_23,
+        0.797_766_644_906_464_2,
         0.135_181_297_400_531_84,
         0.031_347_738_103_521_64,
     ],
@@ -702,7 +704,9 @@ impl Absolute {
         }
         // Pairs that say the same together, as `a b` and the chroma.
         match (self.space, to) {
-            (Space::Lab | Space::Oklab, Space::Lch | Space::Oklch | Space::Hsl) if missing[1] && missing[2] => {
+            (Space::Lab | Space::Oklab, Space::Lch | Space::Oklch | Space::Hsl)
+                if missing[1] && missing[2] =>
+            {
                 out.c[1] = f32::NAN;
             }
             (Space::Hwb, Space::Lch | Space::Oklch) if missing[1] && missing[2] => {
@@ -727,7 +731,11 @@ impl Absolute {
     pub fn plain_polar(self) -> Self {
         let missing = self.c.iter().any(|v| v.is_nan()) || self.alpha.is_nan();
         let polar = matches!(self.space, Space::Hsl | Space::Hwb);
-        let mut out = if polar && !missing { self.convert(Space::Srgb) } else { self };
+        let mut out = if polar && !missing {
+            self.convert(Space::Srgb)
+        } else {
+            self
+        };
         out.legacy = false;
         out
     }
@@ -805,12 +813,18 @@ fn contrast(c: &Absolute) -> Absolute {
     let light = |v: f32| srgb_decode(f64::from(v));
     let y = 0.2126 * light(c.r) + 0.7152 * light(c.g) + 0.0722 * light(c.b);
     let white = 1.05 / (y + 0.05) >= (y + 0.05) / 0.05;
-    Absolute { c: [if white { 1.0 } else { 0.0 }; 3], ..Absolute::BLACK }
+    Absolute {
+        c: [if white { 1.0 } else { 0.0 }; 3],
+        ..Absolute::BLACK
+    }
 }
 
 fn mix_all(how: Interpolation, parts: &[(Absolute, f32)]) -> Absolute {
     let Some((first, rest)) = parts.split_first() else {
-        return Absolute { alpha: 0.0, ..Absolute::BLACK };
+        return Absolute {
+            alpha: 0.0,
+            ..Absolute::BLACK
+        };
     };
     let sum: f32 = parts.iter().map(|p| p.1).sum();
     let weight = |w: f32| if sum > 0.0 { w / sum } else { 1.0 };
@@ -904,7 +918,9 @@ pub(crate) fn between(a: &Color, b: &Color, t: f32) -> Option<Color> {
             ..Default::default()
         };
         let parts = vec![(a.clone(), 1.0 - t), (b.clone(), t)];
-        return Some(Color(Repr::Expression(Arc::new(Expression::Mix(how, parts)))));
+        return Some(Color(Repr::Expression(Arc::new(Expression::Mix(
+            how, parts,
+        )))));
     }
     let legacy = old(a) && old(b);
     let how = Interpolation {

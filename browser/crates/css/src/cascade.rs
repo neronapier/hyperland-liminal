@@ -136,18 +136,32 @@ impl Bound {
 fn strongest_first<'a, 'b>(blocks: &'b [Block<'a>], f: &mut dyn FnMut(&'b Block<'a>, bool)) {
     if blocks.iter().any(|b| b.traits.important) {
         for level in [Level::Browser, Level::User, Level::Shadow] {
-            blocks.iter().rev().filter(|b| b.level == level && b.traits.important).for_each(|b| f(b, true));
+            blocks
+                .iter()
+                .rev()
+                .filter(|b| b.level == level && b.traits.important)
+                .for_each(|b| f(b, true));
         }
-        blocks.iter().filter(|b| b.level == Level::Inline && b.traits.important).for_each(|b| f(b, true));
+        blocks
+            .iter()
+            .filter(|b| b.level == Level::Inline && b.traits.important)
+            .for_each(|b| f(b, true));
         for level in [Level::Author, Level::Part] {
             // Among layers, the first one is the strongest.
-            let mut author: Vec<&Block> =
-                blocks.iter().rev().filter(|b| b.level == level && b.traits.important).collect();
+            let mut author: Vec<&Block> = blocks
+                .iter()
+                .rev()
+                .filter(|b| b.level == level && b.traits.important)
+                .collect();
             author.sort_by_key(|b| b.layer);
             author.into_iter().for_each(|b| f(b, true));
         }
     }
-    blocks.iter().rev().filter(|b| b.traits.normal).for_each(|b| f(b, false));
+    blocks
+        .iter()
+        .rev()
+        .filter(|b| b.traits.normal)
+        .for_each(|b| f(b, false));
 }
 
 fn find_custom(blocks: &[Block]) -> BTreeMap<Arc<str>, (Declared, bool)> {
@@ -157,8 +171,15 @@ fn find_custom(blocks: &[Block]) -> BTreeMap<Arc<str>, (Declared, bool)> {
         if !b.traits.custom {
             return;
         }
-        for d in b.declarations.items.iter().filter(|d| d.important == important) {
-            let Property::Custom(name) = &d.property else { continue };
+        for d in b
+            .declarations
+            .items
+            .iter()
+            .filter(|d| d.important == important)
+        {
+            let Property::Custom(name) = &d.property else {
+                continue;
+            };
             match out.get(name) {
                 Some((_, false)) => continue,
                 Some(_) if !reverted.iter().any(|r| r.0 == *name && r.1.allows(b)) => continue,
@@ -181,10 +202,20 @@ fn find_custom(blocks: &[Block]) -> BTreeMap<Arc<str>, (Declared, bool)> {
 
 impl<'a> Winners<'a> {
     fn find(blocks: &[Block<'a>], mode: WritingMode, direction: Direction) -> Self {
-        let mut w = Self { by_id: vec![None; Id::ALL.len()], decided: Set([0; WORDS]), reverted: vec![] };
+        let mut w = Self {
+            by_id: vec![None; Id::ALL.len()],
+            decided: Set([0; WORDS]),
+            reverted: vec![],
+        };
         strongest_first(blocks, &mut |b, important| {
             // Inside of a rule the last one wins, and here the first one does.
-            for d in b.declarations.items.iter().rev().filter(|d| d.important == important) {
+            for d in b
+                .declarations
+                .items
+                .iter()
+                .rev()
+                .filter(|d| d.important == important)
+            {
                 let id = match &d.property {
                     Property::Longhand(id) => *id,
                     Property::Custom(_) => continue,
@@ -254,7 +285,11 @@ impl Applying<'_, '_> {
     }
 
     fn unset(&mut self, id: Id, s: &mut ComputedStyle) {
-        if id.is_inherited() { self.inherit(id, s) } else { self.initial(id, s) }
+        if id.is_inherited() {
+            self.inherit(id, s)
+        } else {
+            self.initial(id, s)
+        }
     }
 
     fn apply(&mut self, id: Id, d: &Declaration, cx: &Context, s: &mut ComputedStyle) {
@@ -323,8 +358,13 @@ impl Applying<'_, '_> {
                 ..Default::default()
             };
             let shorthand = u.shorthand.and_then(find_shorthand);
-            let longhand = if shorthand.is_some() { None } else { Some(property) };
-            let parts: Vec<Property> = shorthand.map_or_else(|| vec![property.clone()], |s| s.parts.to_vec());
+            let longhand = if shorthand.is_some() {
+                None
+            } else {
+                Some(property)
+            };
+            let parts: Vec<Property> =
+                shorthand.map_or_else(|| vec![property.clone()], |s| s.parts.to_vec());
             let mut p = Parser::new(&text, &tokens, options);
             // A variable can also be `inherit`.
             let wide = p.attempt(|p| Wide::from_name(p.any_ident()?).filter(|_| p.at_end()));
@@ -335,11 +375,17 @@ impl Applying<'_, '_> {
                     value: Declared::Wide(w),
                     important: false,
                 }));
-            } else if crate::declaration::scan(p).is_some() && !read_parts(longhand, shorthand, p, false, &mut out) {
+            } else if crate::declaration::scan(p).is_some()
+                && !read_parts(longhand, shorthand, p, false, &mut out)
+            {
                 out.clear();
                 if wanted.get() {
                     depends = true;
-                    let options = Options { context: Some(cx), wanted: None, ..options };
+                    let options = Options {
+                        context: Some(cx),
+                        wanted: None,
+                        ..options
+                    };
                     let p = Parser::new(&text, &tokens, options);
                     if !read_parts(longhand, shorthand, p, false, &mut out) {
                         out.clear();
@@ -350,7 +396,10 @@ impl Applying<'_, '_> {
         let declarations = Arc::new(out);
         // What depends on the font of the element is only good for it.
         if !depends {
-            let kept = Parsed { declarations: declarations.clone(), _alive: (u.clone(), custom.clone()) };
+            let kept = Parsed {
+                declarations: declarations.clone(),
+                _alive: (u.clone(), custom.clone()),
+            };
             self.shared.parsed.borrow_mut().insert(key, kept);
         }
         declarations
@@ -381,7 +430,11 @@ fn is_monospace(f: &Font) -> bool {
 }
 
 fn medium_size(e: &Environment, f: &Font) -> f32 {
-    if is_monospace(f) { e.monospace_size } else { e.font_size }
+    if is_monospace(f) {
+        e.monospace_size
+    } else {
+        e.font_size
+    }
 }
 
 fn font_size(v: &FontSize, cx: &Context, s: &mut ComputedStyle) {
@@ -396,7 +449,7 @@ fn font_size(v: &FontSize, cx: &Context, s: &mut ComputedStyle) {
         FontSize::Larger => relative(1.2),
         FontSize::Smaller => relative(1.0 / 1.2),
         FontSize::Length(Length(Repr::Percent(p))) => relative(*p),
-        FontSize::Length(Length(Repr::Unit(n, crate::calc::Unit::Em))) => relative(*n as f32),
+        FontSize::Length(Length(Repr::Unit(n, crate::calc::Unit::Em))) => relative(*n),
         FontSize::Length(_) => {
             let mut size = 0.0;
             crate::css::Field::set(v, cx, &mut size);
@@ -440,14 +493,17 @@ pub(crate) fn compute(blocks: &[Block], place: &Place, shared: &Shared) -> (Comp
         custom: parent.custom.clone(),
         ..initial.clone()
     };
-    let mut a = Applying { shared, parent, uses: Uses::default() };
+    let mut a = Applying {
+        shared,
+        parent,
+        uses: Uses::default(),
+    };
     let parent_font = parent.font.clone();
     let parent_line = Cell::new(None);
     let black = || crate::color::Absolute::BLACK;
     let context = |line: f32, s: &ComputedStyle| ContextParts {
         line,
         vertical: s.text.writing_mode != WritingMode::HorizontalTb,
-        rtl: s.text.direction == Direction::Rtl,
         dark: s.text.dark,
     };
     // Measuring a font can be slow: only when somebody asks for a line.
@@ -469,7 +525,6 @@ pub(crate) fn compute(blocks: &[Block], place: &Place, shared: &Shared) -> (Comp
                 root: place.root,
                 line_height: c.line,
                 vertical: c.vertical,
-                rtl: c.rtl,
                 dark: c.dark,
                 color: $color,
                 container: place.container,
@@ -480,10 +535,20 @@ pub(crate) fn compute(blocks: &[Block], place: &Place, shared: &Shared) -> (Comp
     }
 
     // Variables first: all the rest can use them.
-    let custom = if blocks.iter().any(|b| b.traits.custom) { find_custom(blocks) } else { BTreeMap::new() };
+    let custom = if blocks.iter().any(|b| b.traits.custom) {
+        find_custom(blocks)
+    } else {
+        BTreeMap::new()
+    };
     if !custom.is_empty() || shared.registered.values().any(|r| !r.inherits) {
         let cx = context!(&parent_font, line_of_parent(), black());
-        s.custom = resolve_custom(&custom, &parent.custom, shared.registered, &cx, &shared.budget);
+        s.custom = resolve_custom(
+            &custom,
+            &parent.custom,
+            shared.registered,
+            &cx,
+            &shared.budget,
+        );
     }
     // Then the direction of the text, that says which side each logical property is.
     let mut winners = Winners::find(blocks, s.text.writing_mode, s.text.direction);
@@ -495,7 +560,8 @@ pub(crate) fn compute(blocks: &[Block], place: &Place, shared: &Shared) -> (Comp
             }
         }
     }
-    let same = s.text.writing_mode == parent.text.writing_mode && s.text.direction == parent.text.direction;
+    let same = s.text.writing_mode == parent.text.writing_mode
+        && s.text.direction == parent.text.direction;
     if !same && blocks.iter().any(|b| b.traits.logical) {
         winners = Winners::find(blocks, s.text.writing_mode, s.text.direction);
     }
@@ -511,7 +577,11 @@ pub(crate) fn compute(blocks: &[Block], place: &Place, shared: &Shared) -> (Comp
 
     // The font: here `em` is the one of the parent.
     {
-        let line = if winners.get(Id::FontSize).is_some() { line_of_parent() } else { 0.0 };
+        let line = if winners.get(Id::FontSize).is_some() {
+            line_of_parent()
+        } else {
+            0.0
+        };
         let cx = context!(&parent_font, line, black());
         for n in Id::FontFamily as usize..Id::LineHeight as usize {
             let id = Id::ALL[n];
@@ -532,8 +602,14 @@ pub(crate) fn compute(blocks: &[Block], place: &Place, shared: &Shared) -> (Comp
     let mut own_font = s.font.clone();
     if !shared.registered.is_empty() && custom.keys().any(|n| shared.registered.contains_key(n)) {
         // With a type, their `em` is already the one of this element.
-        let cx = context!(&own_font, 0.0, black());
-        s.custom = resolve_custom(&custom, &parent.custom, shared.registered, &cx, &shared.budget);
+        let cx = context!(&own_font, line_height(&own_font, e), black());
+        s.custom = resolve_custom(
+            &custom,
+            &parent.custom,
+            shared.registered,
+            &cx,
+            &shared.budget,
+        );
     }
     if let Some(d) = winners.get(Id::LineHeight) {
         let cx = context!(&own_font, line_of_parent(), black());
@@ -587,25 +663,42 @@ pub(crate) fn frame(
 ) -> (ComputedStyle, Vec<Id>) {
     let e = shared.environment;
     let parent = parent.unwrap_or(ComputedStyle::initial());
-    let block = Block { declarations, traits: Traits::of(declarations), level: Level::Author, layer: u32::MAX };
+    let block = Block {
+        declarations,
+        traits: Traits::of(declarations),
+        level: Level::Author,
+        layer: u32::MAX,
+    };
     let winners = Winners::find(&[block], base.text.writing_mode, base.text.direction);
-    let mut a = Applying { shared, parent, uses: Uses::default() };
+    let mut a = Applying {
+        shared,
+        parent,
+        uses: Uses::default(),
+    };
     let mut s = base.clone();
     let mut ids = vec![];
     // First the font, that the rest depends on.
     for own in [false, true] {
-        let font = if own { s.font.clone() } else { parent.font.clone() };
+        let font = if own {
+            s.font.clone()
+        } else {
+            parent.font.clone()
+        };
         let cx = Context {
             root,
             line_height: line_height(&font, e),
             vertical: s.text.writing_mode != WritingMode::HorizontalTb,
             dark: s.text.dark,
-            color: s.text.color.absolute(&crate::color::Absolute::BLACK, s.text.dark),
+            color: s
+                .text
+                .color
+                .absolute(&crate::color::Absolute::BLACK, s.text.dark),
             parent_font: &parent.font,
             ..Context::without_element(e, &font)
         };
         for id in Id::ALL {
-            let is_font = (Id::FontFamily as usize..Id::LineHeight as usize).contains(&(*id as usize));
+            let is_font =
+                (Id::FontFamily as usize..Id::LineHeight as usize).contains(&(*id as usize));
             if is_font != own
                 && let Some(d) = winners.get(*id)
             {
@@ -620,17 +713,28 @@ pub(crate) fn frame(
 struct ContextParts {
     line: f32,
     vertical: bool,
-    rtl: bool,
     dark: bool,
 }
 
 /// What some properties do to others once all of them are known.
-fn adjust(s: &mut ComputedStyle, parent: &ComputedStyle, place: &Place, winners: &Winners, e: &Environment) {
+fn adjust(
+    s: &mut ComputedStyle,
+    parent: &ComputedStyle,
+    place: &Place,
+    winners: &Winners,
+    e: &Environment,
+) {
     let some = |ids: &[Id]| ids.iter().any(|id| winners.get(*id).is_some());
     // There is no width without a line, and the ones there are fill whole pixels of the screen.
     let snap = |l: &mut Length, none: bool| {
         let v = l.as_px().unwrap_or(0.0) * e.scale;
-        let v = if none { 0.0 } else if v > 0.0 && v < 1.0 { 1.0 } else { v.floor() };
+        let v = if none {
+            0.0
+        } else if v > 0.0 && v < 1.0 {
+            1.0
+        } else {
+            v.floor()
+        };
         *l = Length::px(v / e.scale);
     };
     if RESET_WIDTHS[..5].iter().any(|(a, b)| some(&[*a, *b])) {
@@ -697,7 +801,8 @@ fn adjust(s: &mut ComputedStyle, parent: &ComputedStyle, place: &Place, winners:
         }
     }
     let l = &s.layout;
-    let blockify = out_of_flow || l.float != Float::None || place.parent.is_none() || place.blockify;
+    let blockify =
+        out_of_flow || l.float != Float::None || place.parent.is_none() || place.blockify;
     let shown = !matches!(l.display, Display::None | Display::Contents);
     if place.parent.is_none() && l.display == Display::Contents {
         Arc::make_mut(&mut s.layout).display = Display::Block;
@@ -721,7 +826,10 @@ fn adjust(s: &mut ComputedStyle, parent: &ComputedStyle, place: &Place, winners:
         };
         Arc::make_mut(&mut s.text).align = align;
     }
-    if place.is_header_cell && winners.get(Id::TextAlign).is_none() && parent.text.align == TextAlign::Start {
+    if place.is_header_cell
+        && winners.get(Id::TextAlign).is_none()
+        && parent.text.align == TextAlign::Start
+    {
         Arc::make_mut(&mut s.text).align = TextAlign::Center;
     }
 }

@@ -59,7 +59,11 @@ pub(crate) struct Nth {
 
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) enum Simple {
-    Tag { name: Box<str>, lower: Box<str>, hash: u32 },
+    Tag {
+        name: Box<str>,
+        lower: Box<str>,
+        hash: u32,
+    },
     Namespace(Option<Namespace>),
     Id(Box<str>, u32),
     Class(Box<str>, u32),
@@ -207,7 +211,11 @@ impl Reader {
             while p.peek_raw().is_some_and(|t| *t != Token::Comma) {
                 p.skip();
             }
-            let mut piece = Parser { at: start, end: p.at, ..p };
+            let mut piece = Parser {
+                at: start,
+                end: p.at,
+                ..p
+            };
             p.raw();
             if let Some(c) = self.complex(&mut piece, false).filter(|_| piece.at_end()) {
                 out.push(c);
@@ -217,7 +225,11 @@ impl Reader {
     }
 
     fn inside(&self) -> Option<Self> {
-        (self.depth < MAX_DEPTH).then(|| Self { depth: self.depth + 1, in_function: true, ..self.clone() })
+        (self.depth < MAX_DEPTH).then(|| Self {
+            depth: self.depth + 1,
+            in_function: true,
+            ..self.clone()
+        })
     }
 
     fn combinator(p: &mut Parser) -> Option<Combinator> {
@@ -282,7 +294,10 @@ impl Reader {
         if let Some(last) = c.parts.last_mut() {
             last.combinator = Some(first);
         }
-        c.parts.push(Compound { simples: vec![Simple::State(PseudoClass::Scope)], combinator: None });
+        c.parts.push(Compound {
+            simples: vec![Simple::State(PseudoClass::Scope)],
+            combinator: None,
+        });
         Some(c)
     }
 
@@ -305,7 +320,11 @@ impl Reader {
                     None => {
                         // It is only an error if there is a bar after it.
                         let bar = p.peek_raw() == Some(&Token::Delim('|'));
-                        let equals = bar && matches!(p.tokens.get(p.at + 1).map(|t| &t.token), Some(Token::Delim('=')));
+                        let equals = bar
+                            && matches!(
+                                p.tokens.get(p.at + 1).map(|t| &t.token),
+                                Some(Token::Delim('='))
+                            );
                         *p = back;
                         if bar && !equals {
                             // Left there, nobody will understand it.
@@ -353,7 +372,11 @@ impl Reader {
             Some(Token::Ident(name)) => {
                 p.raw();
                 let lower = name.to_ascii_lowercase();
-                out.push(Simple::Tag { name: (&**name).into(), hash: hash(&lower), lower: lower.into() });
+                out.push(Simple::Tag {
+                    name: (&**name).into(),
+                    hash: hash(&lower),
+                    lower: lower.into(),
+                });
             }
             Some(Token::Delim('*')) => {
                 p.raw();
@@ -366,7 +389,9 @@ impl Reader {
             let only_pseudos = slotted.is_some() || before_part.is_some();
             let from = p.at;
             match t {
-                Token::Hash(_, true) | Token::Delim('.' | '&') | Token::Bracket if only_pseudos => return None,
+                Token::Hash(_, true) | Token::Delim('.' | '&') | Token::Bracket if only_pseudos => {
+                    return None;
+                }
                 Token::Hash(name, true) => {
                     p.raw();
                     out.push(Simple::Id((&**name).into(), hash(name)));
@@ -422,7 +447,10 @@ impl Reader {
             return None;
         }
         if let Some((before, names)) = before_part {
-            *part = Some(Arc::new(PartOf { names, simples: std::mem::replace(&mut out, before) }));
+            *part = Some(Arc::new(PartOf {
+                names,
+                simples: std::mem::replace(&mut out, before),
+            }));
         }
         if let (false, Some(Some(n))) = (explicit && namespace.is_some(), &self.default) {
             // The default namespace also counts for what does not say a tag, but not inside `:is(.a)`.
@@ -503,12 +531,25 @@ impl Reader {
                 }
                 let known = matches!(
                     &*name,
-                    "cue" | "grammar-error" | "spelling-error" | "target-text" | "view-transition"
-                        | "-moz-focus-inner" | "-moz-selection" | "-moz-placeholder" | "-ms-expand" | "-ms-clear"
-                        | "scroll-marker" | "scroll-marker-group" | "checkmark" | "picker-icon" | "column"
+                    "cue"
+                        | "grammar-error"
+                        | "spelling-error"
+                        | "target-text"
+                        | "view-transition"
+                        | "-moz-focus-inner"
+                        | "-moz-selection"
+                        | "-moz-placeholder"
+                        | "-ms-expand"
+                        | "-ms-clear"
+                        | "scroll-marker"
+                        | "scroll-marker-group"
+                        | "checkmark"
+                        | "picker-icon"
+                        | "column"
                 );
                 // Any other of WebKit is valid, as they were never written down.
-                (known || name.starts_with("-webkit-")).then(|| out.push(Simple::Never("".into(), false)))
+                (known || name.starts_with("-webkit-"))
+                    .then(|| out.push(Simple::Never("".into(), false)))
             }
             Token::Function(name) => {
                 let name = name.to_ascii_lowercase();
@@ -523,8 +564,14 @@ impl Reader {
                         }
                         *slotted = Some(Arc::new(List(vec![c])));
                     }
-                    "highlight" | "cue" | "view-transition-group" | "view-transition-image-pair"
-                    | "view-transition-old" | "view-transition-new" | "picker" | "scroll-button" => {
+                    "highlight"
+                    | "cue"
+                    | "view-transition-group"
+                    | "view-transition-image-pair"
+                    | "view-transition-old"
+                    | "view-transition-new"
+                    | "picker"
+                    | "scroll-button" => {
                         out.push(Simple::Never("".into(), false));
                     }
                     _ => return None,
@@ -535,7 +582,12 @@ impl Reader {
         }
     }
 
-    fn pseudo_class(&self, p: &mut Parser, pseudo: &mut Option<Pseudo>, out: &mut Vec<Simple>) -> Option<()> {
+    fn pseudo_class(
+        &self,
+        p: &mut Parser,
+        pseudo: &mut Option<Pseudo>,
+        out: &mut Vec<Simple>,
+    ) -> Option<()> {
         match p.raw()? {
             Token::Ident(name) => {
                 let name = name.to_ascii_lowercase();
@@ -543,16 +595,40 @@ impl Reader {
                     // Of a piece of a control: how it is now is not known, so it is as if it never was.
                     let state = PseudoClass::from_keyword(&name).is_some_and(|s| {
                         use PseudoClass::*;
-                        matches!(s, Hover | Active | Focus | FocusVisible | FocusWithin | Enabled | Disabled)
+                        matches!(
+                            s,
+                            Hover
+                                | Active
+                                | Focus
+                                | FocusVisible
+                                | FocusWithin
+                                | Enabled
+                                | Disabled
+                        )
                     });
                     let bar = matches!(
                         &*name,
-                        "horizontal" | "vertical" | "start" | "end" | "increment" | "decrement"
-                            | "single-button" | "double-button" | "no-button" | "corner-present" | "window-inactive"
+                        "horizontal"
+                            | "vertical"
+                            | "start"
+                            | "end"
+                            | "increment"
+                            | "decrement"
+                            | "single-button"
+                            | "double-button"
+                            | "no-button"
+                            | "corner-present"
+                            | "window-inactive"
                     );
                     return (state || bar).then(|| out.push(Simple::Never("".into(), true)));
                 }
-                let nth = |from_end, of_type| Nth { step: 0, offset: 1, from_end, of_type, of: None };
+                let nth = |from_end, of_type| Nth {
+                    step: 0,
+                    offset: 1,
+                    from_end,
+                    of_type,
+                    of: None,
+                };
                 match &*name {
                     "before" | "after" | "first-line" | "first-letter" => {
                         if self.in_function {
@@ -583,14 +659,19 @@ impl Reader {
                 }
                 let reader = self.inside()?;
                 out.push(match &*name {
-                    "is" | "-webkit-any" | "-moz-any" => Simple::Is(Arc::new(reader.forgiving_list(inner))),
+                    "is" | "-webkit-any" | "-moz-any" => {
+                        Simple::Is(Arc::new(reader.forgiving_list(inner)))
+                    }
                     "where" => Simple::Where(Arc::new(reader.forgiving_list(inner))),
                     "not" => Simple::Not(Arc::new(reader.list(inner)?)),
                     "has" => {
                         if self.in_has {
                             return None;
                         }
-                        let reader = Self { in_has: true, ..reader };
+                        let reader = Self {
+                            in_has: true,
+                            ..reader
+                        };
                         let list = inner.list(|p| reader.relative(p))?;
                         inner.at_end().then(|| Simple::Has(Arc::new(List(list))))?
                     }
@@ -604,10 +685,17 @@ impl Reader {
                             None
                         };
                         let from_end = name.starts_with("nth-last");
-                        Simple::Nth(Box::new(Nth { step, offset, from_end, of_type, of }))
+                        Simple::Nth(Box::new(Nth {
+                            step,
+                            offset,
+                            from_end,
+                            of_type,
+                            of,
+                        }))
                     }
                     "lang" => {
-                        let list = inner.list(|p| p.any_ident().or_else(|| p.string()).map(Box::from))?;
+                        let list =
+                            inner.list(|p| p.any_ident().or_else(|| p.string()).map(Box::from))?;
                         inner.at_end().then(|| Simple::Lang(list.into()))?
                     }
                     "dir" => {
@@ -622,12 +710,15 @@ impl Reader {
                     "host" => {
                         inner.skip_spaces();
                         let c = reader.complex(&mut inner, false)?;
-                        (c.parts.len() == 1 && inner.at_end()).then(|| Simple::Host(Some(Arc::new(List(vec![c])))))?
+                        (c.parts.len() == 1 && inner.at_end())
+                            .then(|| Simple::Host(Some(Arc::new(List(vec![c])))))?
                     }
                     "heading" => {
                         let levels = inner.list(|p| {
                             p.skip_spaces();
-                            let Token::Number(v, true) = p.raw()? else { return None };
+                            let Token::Number(v, true) = p.raw()? else {
+                                return None;
+                            };
                             Some(*v as i32)
                         })?;
                         inner.at_end().then(|| Simple::Heading(levels.into()))?
@@ -636,7 +727,9 @@ impl Reader {
                         inner.any_ident()?;
                         inner.at_end().then(|| Simple::Never("".into(), false))?
                     }
-                    "host-context" | "active-view-transition-type" => Simple::Never("".into(), false),
+                    "host-context" | "active-view-transition-type" => {
+                        Simple::Never("".into(), false)
+                    }
                     _ => return None,
                 });
                 Some(())
@@ -647,7 +740,13 @@ impl Reader {
 }
 
 fn mentions_parent(s: &Simple) -> bool {
-    let inside = |l: &List| l.0.iter().any(|c| c.parts.iter().any(|p| p.simples.iter().any(mentions_parent)));
+    let inside = |l: &List| {
+        l.0.iter().any(|c| {
+            c.parts
+                .iter()
+                .any(|p| p.simples.iter().any(mentions_parent))
+        })
+    };
     match s {
         Simple::Parent(_) => true,
         Simple::Is(l) | Simple::Where(l) | Simple::Not(l) | Simple::Has(l) => inside(l),
@@ -662,8 +761,13 @@ fn finish(
     slotted: Option<Arc<List>>,
     part: Option<Arc<PartOf>>,
 ) -> Complex {
-    let mut parts: Vec<Compound> =
-        parts.into_iter().map(|(combinator, simples)| Compound { simples, combinator }).collect();
+    let mut parts: Vec<Compound> = parts
+        .into_iter()
+        .map(|(combinator, simples)| Compound {
+            simples,
+            combinator,
+        })
+        .collect();
     parts.reverse();
     let mut count = [0u32; 3];
     let mut add = |s: u32| {
@@ -689,7 +793,13 @@ fn finish(
         add(l.specificity());
     }
     let [a, b, c] = count.map(|c| c.min(0x3ff));
-    Complex { parts, pseudo, slotted, part, specificity: a << 20 | b << 10 | c }
+    Complex {
+        parts,
+        pseudo,
+        slotted,
+        part,
+        specificity: a << 20 | b << 10 | c,
+    }
 }
 
 fn cost(s: &Simple) -> u8 {
@@ -715,7 +825,11 @@ fn specificity(s: &Simple) -> u32 {
         Simple::Is(l) | Simple::Not(l) | Simple::Has(l) | Simple::Parent(l) => l.specificity(),
         Simple::Nth(n) => CLASS + n.of.as_ref().map_or(0, |l| l.specificity()),
         Simple::Host(l) => CLASS + l.as_ref().map_or(0, |l| l.specificity()),
-        Simple::Class(..) | Simple::Attribute(_) | Simple::State(_) | Simple::Lang(_) | Simple::Dir(_)
+        Simple::Class(..)
+        | Simple::Attribute(_)
+        | Simple::State(_)
+        | Simple::Lang(_)
+        | Simple::Dir(_)
         | Simple::Heading(_) => CLASS,
     }
 }
@@ -727,7 +841,9 @@ pub(crate) fn an_plus_b(p: &mut Parser) -> Option<(i32, i32)> {
         let unsigned = |p: &mut Parser| {
             p.attempt(|p| {
                 p.skip_spaces();
-                let first = p.text[p.tokens.get(p.at)?.start as usize..].chars().next()?;
+                let first = p.text[p.tokens.get(p.at)?.start as usize..]
+                    .chars()
+                    .next()?;
                 match p.raw()? {
                     Token::Number(v, true) if first.is_ascii_digit() => Some(*v as i32),
                     _ => None,
@@ -746,7 +862,9 @@ pub(crate) fn an_plus_b(p: &mut Parser) -> Option<(i32, i32)> {
         // It has to have its sign.
         let signed = p.attempt(|p| {
             p.skip_spaces();
-            let first = p.text[p.tokens.get(p.at)?.start as usize..].chars().next()?;
+            let first = p.text[p.tokens.get(p.at)?.start as usize..]
+                .chars()
+                .next()?;
             match p.raw()? {
                 Token::Number(v, true) if matches!(first, '+' | '-') => Some(*v as i32),
                 _ => None,
@@ -827,7 +945,11 @@ impl Complex {
                     Some(Combinator::Later) => " ~ ",
                     _ => " ",
                 };
-                out.push_str(if implicit { combinator.trim_start() } else { combinator });
+                out.push_str(if implicit {
+                    combinator.trim_start()
+                } else {
+                    combinator
+                });
             }
         }
         if let Some(l) = &self.slotted {

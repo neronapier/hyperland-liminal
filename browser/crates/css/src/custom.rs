@@ -38,12 +38,18 @@ pub(crate) struct PropertyRule {
 
 impl PropertyRule {
     pub fn read(prelude: Parser, block: Parser) -> Option<Self> {
-        let name = prelude.whole(|p| p.any_ident().filter(|n| n.starts_with("--") && n.len() > 2))?;
+        let name =
+            prelude.whole(|p| p.any_ident().filter(|n| n.starts_with("--") && n.len() > 2))?;
         let all = descriptors(block);
         let find = |n: &str| all.iter().find(|d| d.0 == n).map(|d| d.1);
         let syntax = find("syntax")?.whole(|p| p.string())?;
         let inherits = find("inherits")?.whole(|p| p.one_of(&["false", "true"]))? == 1;
-        Self::new(name, syntax, inherits, find("initial-value").map(|p| p.rest()))
+        Self::new(
+            name,
+            syntax,
+            inherits,
+            find("initial-value").map(|p| p.rest()),
+        )
     }
 
     /// As `CSS.registerProperty()`.
@@ -54,7 +60,12 @@ impl PropertyRule {
             let initial = initial?;
             syntax.as_ref()?.check(initial, None)?;
         }
-        Some(Self { name: name.into(), syntax, inherits, initial: initial.map(Atom::from) })
+        Some(Self {
+            name: name.into(),
+            syntax,
+            inherits,
+            initial: initial.map(Atom::from),
+        })
     }
 }
 
@@ -137,7 +148,10 @@ impl Syntax {
     /// The value as it is once computed, if it is valid. Without `cx`, nothing can depend on the element.
     pub fn check(&self, text: &str, cx: Option<&Context>) -> Option<String> {
         let tokens = tokenize(text);
-        let options = Options { context: cx, ..Default::default() };
+        let options = Options {
+            context: cx,
+            ..Default::default()
+        };
         let p = Parser::new(text, &tokens, options);
         self.0.iter().find_map(|(component, repeat)| {
             p.whole(|p| {
@@ -169,7 +183,8 @@ impl Component {
         }
         let length = |p: &mut Parser, range| {
             let l = p.length(range)?;
-            let fixed = !matches!(&l.0, Repr::Unit(..)) && !matches!(&l.0, Repr::Calc(n, _) if n.has_units());
+            let fixed = !matches!(&l.0, Repr::Unit(..))
+                && !matches!(&l.0, Repr::Calc(n, _) if n.has_units());
             (cx.is_some() || fixed).then_some(l)
         };
         let with = |v: Option<f32>, unit: &str, w: &mut Writer| {
@@ -194,7 +209,11 @@ impl Component {
                     p.skip_spaces();
                     let at = p.at;
                     p.any_function()?;
-                    Some(Parser { at, end: p.at, ..*p })
+                    Some(Parser {
+                        at,
+                        end: p.at,
+                        ..*p
+                    })
                 })?;
                 put(Transforms(one.whole(crate::images::transform)?), cx, w)
             }

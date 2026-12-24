@@ -46,17 +46,27 @@ impl ComputedStyle {
             None => p.any_id(),
         };
         let mut w = Writer {
-            current: Some(self.text.color.absolute(&crate::color::Absolute::BLACK, self.text.dark)),
+            current: Some(
+                self.text
+                    .color
+                    .absolute(&crate::color::Absolute::BLACK, self.text.dark),
+            ),
             ..Default::default()
         };
         match id {
             Id::Transform if !self.effects.transform.is_empty() => {
-                let m = self.effects.transform.iter().fold(crate::images::IDENTITY, |m, op| {
-                    crate::images::multiply(&m, &op.matrix(size.0, size.1))
-                });
+                let m = self
+                    .effects
+                    .transform
+                    .iter()
+                    .fold(crate::images::IDENTITY, |m, op| {
+                        crate::images::multiply(&m, &op.matrix(size.0, size.1))
+                    });
                 write_matrix(&m, &mut w);
             }
-            Id::LineHeight if let LineHeight::Number(n) = self.font.line_height => w.px(n * self.font.size),
+            Id::LineHeight if let LineHeight::Number(n) = self.font.line_height => {
+                w.px(n * self.font.size)
+            }
             id => id.write(self, &mut w),
         }
         w.out

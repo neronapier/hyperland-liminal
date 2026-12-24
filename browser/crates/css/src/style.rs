@@ -1693,9 +1693,11 @@ impl ComputedStyle {
     pub fn initial() -> &'static Self {
         static INITIAL: OnceLock<ComputedStyle> = OnceLock::new();
         INITIAL.get_or_init(|| {
-            let mut border = Border::default();
-            border.width = Sides::all(Length::ZERO);
-            border.outline_width = Length::ZERO;
+            let border = Border {
+                width: Sides::all(Length::ZERO),
+                outline_width: Length::ZERO,
+                ..Default::default()
+            };
             let mut layout = Layout::default();
             layout.columns.rule_width = ColumnRuleWidth(Length::ZERO);
             layout.margin = Sides::all(LengthOrAuto::Length(Length::ZERO));
