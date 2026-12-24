@@ -79,7 +79,7 @@ pub fn plan(a: &Answers) -> Res<Value> {
 }
 
 /// Taken by an installation while it runs, with its process number inside.
-fn lock(wait: bool) -> Res<Option<fs::File>> {
+pub fn lock(wait: bool) -> Res<Option<fs::File>> {
     fs::create_dir_all("/run/liminal-setup").map_err(|e| format!("{LOCK}: {e}"))?;
     let f = fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(LOCK);
     let f = f.map_err(|e| format!("{LOCK}: {e}"))?;
@@ -95,6 +95,17 @@ fn lock(wait: bool) -> Res<Option<fs::File>> {
             _ => return Err(format!("{LOCK}: {e}")),
         }
     }
+}
+
+/// Writes in the lock who has it, which is who has to be told to stop.
+pub fn sign(lock: &mut fs::File) -> Res {
+    let mut note = || -> std::io::Result<()> {
+        lock.set_len(0)?;
+        lock.rewind()?;
+        write!(lock, "{}", std::process::id())?;
+        lock.flush()
+    };
+    note().map_err(|e| format!("{LOCK}: {e}"))
 }
 
 /// Asks the installation to stop, and waits until it has left the disks closed.
@@ -117,13 +128,7 @@ pub fn run(a: &Answers) -> Res {
     sys::catch_signals();
     let busy = || t("ya hay una instalación en marcha", "an installation is already running");
     let mut lock = lock(false)?.ok_or_else(busy)?;
-    let mut note = || -> std::io::Result<()> {
-        lock.set_len(0)?;
-        lock.rewind()?;
-        write!(lock, "{}", std::process::id())?;
-        lock.flush()
-    };
-    note().map_err(|e| format!("{LOCK}: {e}"))?;
+    sign(&mut lock)?;
     sys::start_log()?;
     // From here on, a failure leaves details in the log.
     let mut recovery = String::new();
@@ -159,6 +164,15 @@ pub fn run(a: &Answers) -> Res {
     Ok(())
 }
 
+/// The computer must not go to sleep or turn off halfway. It ends by itself when we do.
+pub fn awake(why: &str) -> std::io::Result<std::process::Child> {
+    let (why, tail) = (format!("--why={why}"), format!("--pid={}", std::process::id()));
+    let what = "--what=shutdown:sleep:idle:handle-lid-switch:handle-power-key";
+    let args = [what, "--who=Liminal OS", &why, "tail", &tail, "-f", "/dev/null"];
+    let quiet = || Stdio::null();
+    std::process::Command::new("systemd-inhibit").args(args).stdin(quiet()).stdout(quiet()).stderr(quiet()).spawn()
+}
+
 fn steps(a: &Answers, recovery: &mut String) -> Res {
     let image = ["/run/archiso/copytoram/airootfs.sfs", "/run/archiso/bootmnt/liminal/x86_64/airootfs.sfs"];
     let image = image.into_iter().find(|p| Path::new(p).is_file()).ok_or_else(|| {
@@ -187,19 +201,7 @@ fn steps(a: &Answers, recovery: &mut String) -> Res {
 
     let (l, disks) = a.check(false)?;
     log(&format!("Liminal OS en {} ({}, {}), modo {:?}", l.disk.path, l.disk.model, gib(l.disk.size), a.mode));
-    // The computer must not go to sleep or turn off halfway. It ends by itself when we do.
-    let tail = format!("--pid={}", std::process::id());
-    let awake = [
-        "--what=shutdown:sleep:idle:handle-lid-switch:handle-power-key",
-        "--who=Liminal OS",
-        "--why=Installing",
-        "tail",
-        &tail,
-        "-f",
-        "/dev/null",
-    ];
-    let quiet = || Stdio::null();
-    let _awake = std::process::Command::new("systemd-inhibit").args(awake).stdin(quiet()).stdout(quiet()).stderr(quiet()).spawn();
+    let _awake = awake("Installing");
 
     // Each key of an encrypted disk takes seconds on purpose, however fast the disk is.
     let keys = if l.uses().any(|(_, u)| u.encrypt) { 13.0 } else { 0.0 };
