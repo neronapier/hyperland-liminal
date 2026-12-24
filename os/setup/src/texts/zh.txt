@@ -28,7 +28,6 @@ The next time it starts, Windows will check its disk. This is normal. = 下次�
 Only the system is encrypted. Not encrypted: %1. = 仅加密系统。未加密：%1。
 At the end you will see a recovery key for the disk. Without it or the password, your files cannot be recovered. = 最后你会看到磁盘的恢复密钥。如果既没有它也没有密码，你的文件将无法恢复。
 With %1 no copies of the system are kept: if an update goes wrong, there is no going back. With Btrfs, there is. = 使用 %1 时不会保留系统副本：如果更新出错，就无法恢复。使用 Btrfs 则可以。
-This computer has Secure Boot turned on, which only lets signed systems start, and Liminal OS is not signed. Turn it off in the UEFI settings of the computer before starting the installed system. If you have a Windows with BitLocker, save its recovery key first, because it may ask for it. = 这台电脑已开启 Secure Boot，它只允许启动经过签名的系统，而 Liminal OS 未签名。请在启动已安装的系统之前，在电脑的 UEFI 设置中将其关闭。如果你的 Windows 使用了 BitLocker，请先保存其恢复密钥，因为可能会要求输入。
 There is no internet connection: the additional programs will not be installed. = 没有互联网连接：不会安装附加程序。
 The computer is running on battery: plug it in. = 电脑正在使用电池：请接通电源。
 it is read-only = 它是只读的

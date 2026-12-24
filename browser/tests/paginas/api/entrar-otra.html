@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><title>Otra web</title>
+<p>Entra aquí con tu cuenta.</p>
+<script>
+if (location.hostname === "localhost") {
+    let bien = opener !== null && !opener.closed && opener === window.opener;
+    try { opener.location.href; bien = false; } catch (e) { bien &&= e.name === "SecurityError"; }
+    // La de otro origen no se puede llevar a otro sitio, y lo que no es para ella no le llega.
+    opener.location = `${origin}/paginas/basica.html`;
+    opener.postMessage("no es para ti", "https://otro.example");
+    opener.postMessage("no es para ti", origin);
+    const yo = {}; yo.yo = yo;
+    opener.postMessage({ hola: new Date(5), m: new Map([[1, new Uint8Array(3)]]), yo }, "*");
+    let n = 0;
+    onmessage = e => {
+        n += 1;
+        bien &&= n === 1 && e.source === opener && e.data.ficha === 7;
+        const vuelta = e.origin + location.pathname;
+        setTimeout(() => location = `${vuelta}?ficha=${n === 1 && bien ? e.data.ficha : "mal"}`, 100);
+    };
+} else {
+    const recibido = opener.location.pathname.endsWith("/entrar.html");
+    opener.postMessage({ vuelta: true, recibido }, origin);
+    onmessage = () => window.close();
+}
+</script>

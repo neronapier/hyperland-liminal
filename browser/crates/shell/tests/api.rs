@@ -2,7 +2,7 @@
 #[path = "../examples/servir.rs"]
 #[allow(dead_code)]
 mod servir;
-use lb_page::protocol::ToShell;
+use lb_page::protocol::{Input, Mods, ToPage, ToShell};
 use lb_shell::{
     capture::{Options, Session, capture},
     service::Service,
@@ -51,6 +51,25 @@ fn run(name: &str) {
     assert!(good, "{name}:\n{}", all.join("\n"));
 }
 
+/// The name and the message of a `DOMException` are getters of its prototype, unlike those of an `Error`.
+#[test]
+fn the_console_says_what_an_exception_says() {
+    let (mut s, mut all) = open("api/consola.html");
+    let end = Instant::now() + Duration::from_secs(20);
+    while !all.iter().any(|t| t == "FIN") && Instant::now() < end {
+        s.settle(Duration::from_millis(100));
+        said(&s, &mut all);
+    }
+    for text in [
+        "uno AbortError: se ha roto",
+        "DataError: mía",
+        "Promesa rechazada sin atender: NetworkError: promesa rota",
+        "visto: Uncaught HierarchyRequestError: ",
+    ] {
+        assert!(all.iter().any(|t| t.starts_with(text)), "{text}: {all:#?}");
+    }
+}
+
 #[test]
 fn tree() {
     run("api/arbol.html");
@@ -76,8 +95,24 @@ fn events() {
     run("api/eventos.html");
 }
 #[test]
+fn databases() {
+    run("api/bases.html");
+}
+#[test]
+fn keys() {
+    run("api/claves.html");
+}
+#[test]
 fn network() {
     run("api/red.html");
+}
+#[test]
+fn streams() {
+    run("api/flujos.html");
+}
+#[test]
+fn sockets() {
+    run("api/enchufes.html");
 }
 #[test]
 fn canvas() {
@@ -86,6 +121,28 @@ fn canvas() {
 #[test]
 fn frames() {
     run("api/marcos.html");
+}
+#[test]
+fn slots() {
+    run("api/ranuras.html");
+}
+/// The `overflow` of `<body>` is only that of the window when `<html>` has none.
+#[test]
+fn a_body_that_hides_does_not_lock_the_page() {
+    let (mut s, _) = open("api/ranuras.html");
+    let input = Input::Wheel {
+        x: 200.0,
+        y: 300.0,
+        dx: 0.0,
+        dy: 400.0,
+        smooth: false,
+        mods: Mods::default(),
+    };
+    s.send(ToPage::Input { input });
+    s.settle(Duration::from_secs(1));
+    let w = s.page.world().unwrap().clone();
+    let y = w.state.borrow().scroll.page.y;
+    assert!(y > 100.0, "la página sigue en {y}");
 }
 #[test]
 fn what_a_script_has_is_not_collected() {

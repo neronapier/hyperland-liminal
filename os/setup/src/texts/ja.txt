@@ -28,7 +28,6 @@ The next time it starts, Windows will check its disk. This is normal. = 次回�
 Only the system is encrypted. Not encrypted: %1. = 暗号化されるのはシステムだけです。暗号化されないもの：%1。
 At the end you will see a recovery key for the disk. Without it or the password, your files cannot be recovered. = 最後にディスクの回復キーが表示されます。回復キーもパスワードもないと、ファイルを復元できません。
 With %1 no copies of the system are kept: if an update goes wrong, there is no going back. With Btrfs, there is. = %1ではシステムのコピーが保存されません。更新に失敗しても元に戻せません。Btrfsなら戻せます。
-This computer has Secure Boot turned on, which only lets signed systems start, and Liminal OS is not signed. Turn it off in the UEFI settings of the computer before starting the installed system. If you have a Windows with BitLocker, save its recovery key first, because it may ask for it. = このコンピューターではSecure Bootがオンになっています。署名されたシステムしか起動できず、Liminal OSは署名されていません。インストールしたシステムを起動する前に、コンピューターのUEFI設定でオフにしてください。BitLockerを使用しているWindowsがある場合は、求められることがあるため、先に回復キーを保存してください。
 There is no internet connection: the additional programs will not be installed. = インターネットに接続されていません。追加のプログラムはインストールされません。
 The computer is running on battery: plug it in. = コンピューターはバッテリーで動作しています。電源に接続してください。
 it is read-only = 読み取り専用です

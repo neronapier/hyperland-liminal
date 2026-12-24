@@ -231,6 +231,16 @@ impl Chain {
         self.word("app").into()
     }
 
+    /// What is signed goes in the EFI partition. Without it, everything would be written in the folder where it should be.
+    fn mounted(&self) -> Res {
+        let inside = |f: &&str| self.app().starts_with(f);
+        let folder = ["/boot/efi", "/efi", "/boot"].into_iter().find(inside).ok_or_else(|| self.word("app").to_owned())?;
+        if copies::mount_of(folder).is_some() {
+            return Ok(());
+        }
+        Err(format!("{folder}: {}", say("no está montada la partición de arranque", "the boot partition is not mounted")))
+    }
+
     /// Once each time the computer starts, before anything changes: what is not as it was left.
     fn look(&mut self) -> Res {
         if self.changed.is_some() {
@@ -362,7 +372,9 @@ impl Chain {
         if !right(self) {
             let next = with(&folder, ".nuevo");
             gone(&next);
-            fs::create_dir_all(&next).map_err(|e| fail(&next, e))?;
+            for d in [&next, &folder] {
+                fs::create_dir_all(d).map_err(|e| fail(d, e))?;
+            }
             for f in fs::read_dir(&folder).into_iter().flatten().flatten() {
                 if f.path() != app && f.path() != conf && f.path().is_file() {
                     copies::replace(&f.path(), &next.join(f.file_name()))?;
@@ -509,10 +521,10 @@ impl Chain {
         let own = self.system.join(SYSTEMD);
         let signed = with(&own, ".signed");
         self.signed_copy(&own, &signed)?;
-        for to in [SYSTEMD_OWN, FALLBACK].map(Path::new).iter().filter(|p| p.is_file()) {
+        for to in [SYSTEMD_OWN, FALLBACK].map(Path::new).iter().filter(|p| p.is_file() || **p == self.app()) {
             // In a shared partition the other one can be of another system.
             let ours = *to == Path::new(SYSTEMD_OWN) || fs::read(to).is_ok_and(|b| has(&b, b"systemd-boot"));
-            if ours && b2(to)? != b2(&signed)? {
+            if ours && b2(to).ok() != Some(b2(&signed)?) {
                 copies::replace(&signed, to)?;
             }
             if ours {
@@ -659,6 +671,8 @@ impl Chain {
                 gone(&f);
             }
         }
+        // It stays behind after signing, and would keep busy the disk of whoever does this from a USB.
+        let _ = run("gpgconf", &["--homedir", &self.dir.join("gnupg").to_string_lossy(), "--kill", "all"]);
         Ok(vec![with(&main, ".sig"), main])
     }
 
@@ -976,8 +990,12 @@ fn turn() -> Res<fs::File> {
     Ok(lock)
 }
 
-/// Whether the firmware has our key.
+/// Whether the firmware has our keys. It goes on in setup mode if it took some of them and not the last one, which is the one
+/// that closes it.
 fn enrolled(dir: &Path) -> bool {
+    if firmware() == "setup" {
+        return false;
+    }
     let pem = fs::read_to_string(dir.join("keys/db/db.pem")).unwrap_or_default();
     let body: String = pem.lines().filter(|l| !l.starts_with('-')).collect();
     let key = BASE64_STANDARD.decode(body).unwrap_or_default();
@@ -1028,6 +1046,10 @@ pub fn seal_entries() -> Res {
 
 /// What mkinitcpio has just made is no longer what someone may have left there, nor a kernel that is the one of the system.
 fn vouch(made: &[String]) -> Res {
+    // From a USB nobody has looked yet, and doing it later would take what has just been made for something foreign.
+    if let Some(mut c) = Chain::open()? {
+        c.look()?;
+    }
     let Some(Value::Object(mut all)) = read_json(Path::new(CHANGED)) else { return Ok(()) };
     if all.is_empty() {
         return Ok(());
@@ -1159,6 +1181,9 @@ fn grub_key(dir: &Path) -> Res {
 
 /// Signs again, also what has changed while the computer was off: it is made again from the system.
 fn again() -> Res {
+    if let Some(mut c) = Chain::open()? {
+        c.look()?;
+    }
     let changed = read_json(Path::new(CHANGED)).unwrap_or_default();
     let usual = |p: &String| Path::new(p).parent() == Some(Path::new("/boot"));
     if changed.as_object().is_some_and(|all| all.keys().any(usual)) || !kernel::whole() {
@@ -1308,11 +1333,8 @@ pub fn command(what: &str, made: &[String]) -> Res<i32> {
         if !active() || copies::elsewhere().is_some() {
             return Ok(0);
         }
-        if let Some(c) = Chain::open()?
-            && !c.app().is_file()
-        {
-            let hint = say("falta. ¿Está montada la partición de arranque?", "it is missing. Is the boot partition mounted?");
-            return Err(format!("{}: {hint}", c.word("app")));
+        if let Some(c) = Chain::open()? {
+            c.mounted()?;
         }
         vouch(made)?;
         // Whoever is changing the menus calls it at the end.
@@ -1324,6 +1346,11 @@ pub fn command(what: &str, made: &[String]) -> Res<i32> {
         "prepare" => prepare(),
         "enroll" => enroll(),
         "off" => off(),
+        // For whoever repairs a system from outside, where the change that was cut is still noted and does not matter.
+        "again" => match Chain::open()? {
+            Some(c) => c.mounted().and_then(|()| again()),
+            None => Ok(()),
+        },
         _ => Err(format!("orden desconocida: {what}")),
     }
     .map(|()| 0)

@@ -1,168 +1,338 @@
-//! `ReadableStream`: what reads a body in pieces, and what a page makes for itself.
-use super::core::{Call, Data, Obj, Table, class, members, option};
-use lb_js::{Cx, ElemType, JsResult, Object, Value};
-use std::sync::Arc;
+//! What joins the streams (`streams.js`) with the engine: they are read when a page needs them for the first time.
+use super::{
+    core::{Call, world},
+    feed::{self, Broken, Bytes, Next, SharedTap},
+};
+use crate::world::World;
+use flate2::{
+    Compress, Compression, Decompress, FlushCompress, FlushDecompress, Status, write::GzDecoder,
+    write::GzEncoder,
+};
+use lb_js::{Cx, ElemType, Error, JsResult, Object, Value};
+use std::{cell::RefCell, io::Write, rc::Rc};
 
-/// The body, that has arrived whole, in one piece.
-pub fn of_body(c: &mut Call, bytes: Arc<Vec<u8>>) -> JsResult<Object> {
-    if let Some(Data::Net(super::net::Net::Body { used, .. })) =
-        c.cx.host_mut::<Obj>(c.me).map(|o| &mut o.data)
-    {
-        *used = true;
-    }
-    let s = c.make("ReadableStream", Data::Plain)?;
-    let queue = if bytes.is_empty() {
-        vec![]
-    } else {
-        vec![c.cx.new_typed_array(ElemType::U8, bytes.to_vec()).into()]
-    };
-    start(c.cx, s, queue, true);
-    Ok(s)
-}
+/// What a page can replace is taken now: the streams will be read later.
+const LAZY: &str = r#"((read, codec) => {
+    const native = { codec, Promise, AbortController, AbortSignal, TextDecoder, TextEncoder, queueMicrotask, Reflect, Object };
+    let made;
+    const load = () => made ??= read()(native);
+    const put = (k, value) => Object.defineProperty(globalThis, k, { value, writable: true, configurable: true });
+    for (const k of ("ReadableStream ReadableStreamDefaultReader ReadableStreamBYOBReader ReadableStreamDefaultController " +
+        "ReadableByteStreamController WritableStream WritableStreamDefaultWriter WritableStreamDefaultController " +
+        "TransformStream TransformStreamDefaultController ByteLengthQueuingStrategy CountQueuingStrategy " +
+        "TextDecoderStream TextEncoderStream CompressionStream DecompressionStream").split(" "))
+        Object.defineProperty(globalThis, k, {
+            get() { const v = load().all[k]; put(k, v); return v; },
+            set(v) { put(k, v); },
+            configurable: true,
+        });
+    return load;
+})"#;
 
-fn start(cx: &mut Cx, s: Object, queue: Vec<Value>, closed: bool) {
-    let (q, w) = (cx.new_array(queue), cx.new_array(vec![]));
-    if let Some(d) = cx.host_mut::<Obj>(s) {
-        d.fields = vec![
-            ("queue", q.into()),
-            ("waiting", w.into()),
-            ("closed", Value::bool(closed)),
-            ("locked", Value::FALSE),
-        ];
-    }
-}
-
-fn field(cx: &Cx, o: Object, name: &str) -> Value {
-    cx.host::<Obj>(o)
-        .and_then(|o| o.field(name))
-        .unwrap_or_default()
-}
-
-fn result(cx: &mut Cx, v: Value, done: bool) -> JsResult {
-    let o = cx.new_object();
-    cx.set_str(o, "value", v)?;
-    cx.set_str(o, "done", done)?;
-    Ok(o.into())
-}
-
-fn shift(cx: &mut Cx, list: Value) -> JsResult<Option<Value>> {
-    let Some(l) = list.as_object() else {
-        return Ok(None);
-    };
-    if cx.get_str(l, "length")?.as_number() == Some(0.0) {
-        return Ok(None);
-    }
-    let f = cx.get_str(l, "shift")?;
-    cx.call(f, list, &[]).map(Some)
-}
-fn push(cx: &mut Cx, list: Value, v: Value) -> JsResult<()> {
-    let Some(l) = list.as_object() else {
-        return Ok(());
-    };
-    let f = cx.get_str(l, "push")?;
-    cx.call(f, list, &[v]).map(|_| ())
-}
-
-/// Gives what there is to those who were waiting.
-fn settle(cx: &mut Cx, s: Object) -> JsResult<()> {
-    let (queue, waiting) = (field(cx, s, "queue"), field(cx, s, "waiting"));
-    loop {
-        let error = field(cx, s, "error");
-        let closed = field(cx, s, "closed") == Value::TRUE;
-        let empty = option(cx, queue, "length")?.as_number() == Some(0.0);
-        if empty && !closed && error.is_undefined() {
-            return Ok(());
-        }
-        let Some(p) = shift(cx, waiting)?.and_then(Value::as_object) else {
-            return Ok(());
+pub fn define(cx: &mut Cx, w: &Rc<World>) -> JsResult<()> {
+    let f = cx.eval_script(LAZY, "", 1)?;
+    let read = cx.new_closure("", 0, |cx, _| {
+        cx.eval_script(include_str!("streams.js"), "", 1)
+    });
+    let codec = cx.new_closure("", 2, |cx, a| {
+        let name = cx.to_rust_string(a.get(0))?;
+        let pack = cx.truthy(a.get(1));
+        let Some(c) = Codec::new(&name, pack) else {
+            return Ok(Value::NULL);
         };
-        if !error.is_undefined() {
-            cx.reject_promise(p, error);
-            continue;
-        }
-        let v = shift(cx, queue)?;
-        let r = result(cx, v.unwrap_or_default(), v.is_none())?;
-        cx.resolve_promise(p, r);
-    }
+        let c = RefCell::new(c);
+        let f = cx.new_closure("", 1, move |cx, a| {
+            let v = a.get(0);
+            let mut c = c.borrow_mut();
+            if v.is_null() {
+                c.last = true;
+            } else if let Some(b) = cx.bytes(v) {
+                c.input = b.to_vec();
+                c.at = 0;
+            }
+            let Some((out, more)) = c.step() else {
+                return Err(cx.type_error("The compressed data was not valid."));
+            };
+            let out = cx.new_typed_array(ElemType::U8, out).into();
+            Ok(cx.new_array(vec![out, Value::bool(more)]).into())
+        });
+        Ok(f.into())
+    });
+    let load = cx.call(f, Value::UNDEFINED, &[read.into(), codec.into()])?;
+    *w.web.streams.borrow_mut() = Some(cx.global_handle(load));
+    Ok(())
 }
 
-fn read(c: &mut Call) -> JsResult<Object> {
-    let p = c.cx.new_promise();
-    let Some(s) = c.field("stream")?.as_object() else {
-        return Err(c.cx.type_error("This reader has been released"));
+/// One of the functions that `streams.js` gives.
+fn helper(cx: &mut Cx, w: &World, name: &str, args: &[Value]) -> JsResult {
+    let load = w.web.streams.borrow().as_ref().map(lb_js::Global::get);
+    let all = cx.call(load.unwrap_or_default(), Value::UNDEFINED, &[])?;
+    let f = super::core::option(cx, all, name)?;
+    cx.call(f, all, args)
+}
+
+/// `v`, if it is a `ReadableStream`.
+pub fn is(c: &mut Call, v: Value) -> JsResult<Option<Object>> {
+    // Those of the web have their own data.
+    let Some(o) = v
+        .as_object()
+        .filter(|o| c.cx.host_class(*o).is_none() && c.cx.bytes(*o).is_none())
+    else {
+        return Ok(None);
     };
-    let waiting = field(c.cx, s, "waiting");
-    push(c.cx, waiting, p.into())?;
-    settle(c.cx, s)?;
-    // Whoever makes the pieces does it when someone wants them.
-    let pull = field(c.cx, s, "pull");
-    let left = option(c.cx, waiting, "length")?;
-    if c.cx.is_callable(pull) && left.as_number().is_some_and(|n| n > 0.0) {
-        let (source, control) = (field(c.cx, s, "source"), field(c.cx, s, "controller"));
-        c.cx.call(pull, source, &[control])?;
+    Ok((helper(c.cx, &c.w, "is", &[v])? == Value::TRUE).then_some(o))
+}
+pub fn disturbed(cx: &mut Cx, w: &World, s: Value) -> JsResult<bool> {
+    Ok(helper(cx, w, "disturbed", &[s])? == Value::TRUE)
+}
+pub fn unusable(cx: &mut Cx, w: &World, s: Value) -> JsResult<bool> {
+    Ok(helper(cx, w, "unusable", &[s])? == Value::TRUE)
+}
+/// Two that give the same.
+pub fn tee(cx: &mut Cx, w: &World, s: Value) -> JsResult<(Value, Value)> {
+    let v = helper(cx, w, "tee", &[s])?;
+    let all = cx.list_from(v)?;
+    match all[..] {
+        [a, b] => Ok((a, b)),
+        _ => Err(cx.type_error("The stream cannot be copied")),
     }
-    Ok(p)
+}
+/// A promise of all its bytes.
+pub fn collect(cx: &mut Cx, w: &World, s: Value) -> JsResult {
+    helper(cx, w, "collect", &[s])
 }
 
-pub fn classes(t: &mut Table) {
-    class!(t, "ReadableStreamDefaultController", "", |c| {
-        get "desiredSize" { 1 }
-        fun "enqueue" 1 {
-            if let Some(s) = c.field("stream")?.as_object() {
-                let q = field(c.cx, s, "queue");
-                push(c.cx, q, c.arg(0))?;
-                settle(c.cx, s)?;
-            }
+fn make(
+    c: &mut Call,
+    next: impl Fn(&mut Cx) -> JsResult + 'static,
+    stop: impl Fn(&World) + 'static,
+) -> JsResult {
+    let next = c.cx.new_closure("", 0, move |cx, _| next(cx));
+    let stop = c.cx.new_closure("", 0, move |cx, _| {
+        if let Some(w) = world(cx) {
+            stop(&w);
         }
-        fun "close" 0 {
-            if let Some(s) = c.field("stream")?.as_object() {
-                if let Some(d) = c.cx.host_mut::<Obj>(s) { d.set_field("closed", Value::TRUE); }
-                settle(c.cx, s)?;
-            }
-        }
-        fun "error" 1 {
-            let e = c.arg(0);
-            if let Some(s) = c.field("stream")?.as_object() {
-                if let Some(d) = c.cx.host_mut::<Obj>(s) { d.set_field("error", if e.is_undefined() { Value::NULL } else { e }); }
-                settle(c.cx, s)?;
-            }
-        }
+        Ok(Value::UNDEFINED)
     });
-    class!(t, "ReadableStream", "", |c| {
-        new 0 {
-            let source = c.arg(0);
-            let s = c.build("ReadableStream", Data::Plain)?;
-            start(c.cx, s, vec![], false);
-            let control = c.make("ReadableStreamDefaultController", Data::Plain)?;
-            if let Some(d) = c.cx.host_mut::<Obj>(control) { d.fields = vec![("stream", s.into())]; }
-            let pull = option(c.cx, source, "pull")?;
-            if let Some(d) = c.cx.host_mut::<Obj>(s) { d.fields.extend([("source", source), ("pull", pull), ("controller", control.into())]); }
-            let begin = option(c.cx, source, "start")?;
-            if c.cx.is_callable(begin) { c.cx.call(begin, source, &[control.into()])?; }
-            s
+    helper(c.cx, &c.w, "make", &[next.into(), stop.into()])
+}
+
+/// Something that is already whole, in one piece.
+pub fn of_bytes(c: &mut Call, bytes: Bytes) -> JsResult {
+    let left = RefCell::new(Some(bytes).filter(|b| !b.is_empty()));
+    make(
+        c,
+        move |cx| {
+            let b = left.borrow_mut().take();
+            Ok(b.map_or(Value::UNDEFINED, |b| {
+                cx.new_typed_array(ElemType::U8, b.to_vec()).into()
+            }))
+        },
+        |_| {},
+    )
+}
+
+/// Something that is still arriving.
+pub fn of_tap(c: &mut Call, tap: SharedTap) -> JsResult {
+    let same = tap.clone();
+    make(c, move |cx| pull(cx, &tap), move |w| feed::stop(w, &same))
+}
+
+fn given(cx: &mut Cx, n: Next) -> Result<Value, Value> {
+    match n {
+        Next::Data(d) => Ok(cx.new_typed_array(ElemType::U8, d.to_vec()).into()),
+        Next::End(Err(e)) => Err(e.value(cx)),
+        _ => Ok(Value::UNDEFINED),
+    }
+}
+
+fn pull(cx: &mut Cx, tap: &SharedTap) -> JsResult {
+    let Some(w) = world(cx) else {
+        return Err(Error::Throw(Broken::Network.value(cx)));
+    };
+    match feed::next(&w, tap) {
+        Next::Wait => {
+            let p = cx.new_promise();
+            let held = cx.global_handle(p);
+            let same = Rc::downgrade(tap);
+            feed::wait(tap, move |cx, w| {
+                let (Some(p), Some(tap)) = (held.get().as_object(), same.upgrade()) else {
+                    return;
+                };
+                let n = feed::next(w, &tap);
+                match given(cx, n) {
+                    Ok(v) => cx.resolve_promise(p, v),
+                    Err(e) => cx.reject_promise(p, e),
+                }
+            });
+            Ok(p.into())
         }
-        get "locked" { c.field("locked")? }
-        fun "getReader" 0 {
-            if c.field("locked")? == Value::TRUE { return Err(c.cx.type_error("ReadableStream is locked")); }
-            c.set_field("locked", Value::TRUE)?;
-            let r = c.make("ReadableStreamDefaultReader", Data::Plain)?;
-            if let Some(d) = c.cx.host_mut::<Obj>(r) { d.fields = vec![("stream", c.me.into())]; }
-            r
+        n => given(cx, n).map_err(Error::Throw),
+    }
+}
+
+/// Little is given at a time: a few bytes can hide a thousand times as many.
+const INPUT: usize = 4 << 10;
+const OUTPUT: usize = 64 << 10;
+
+enum Work {
+    Pack(Compress),
+    Unpack(Decompress),
+    PackGz(GzEncoder<Vec<u8>>),
+    UnpackGz(GzDecoder<Vec<u8>>),
+}
+
+struct Codec {
+    work: Work,
+    input: Vec<u8>,
+    at: usize,
+    last: bool,
+    ended: bool,
+}
+
+impl Codec {
+    fn new(name: &str, pack: bool) -> Option<Self> {
+        let level = Compression::default();
+        let work = match (name, pack) {
+            ("gzip", true) => Work::PackGz(GzEncoder::new(vec![], level)),
+            ("gzip", false) => Work::UnpackGz(GzDecoder::new(vec![])),
+            ("deflate", true) => Work::Pack(Compress::new(level, true)),
+            ("deflate-raw", true) => Work::Pack(Compress::new(level, false)),
+            ("deflate", false) => Work::Unpack(Decompress::new(true)),
+            ("deflate-raw", false) => Work::Unpack(Decompress::new(false)),
+            _ => return None,
+        };
+        Some(Self {
+            work,
+            input: vec![],
+            at: 0,
+            last: false,
+            ended: false,
+        })
+    }
+
+    /// Some of what comes out, and whether there is more. `None`: it is wrong.
+    fn step(&mut self) -> Option<(Vec<u8>, bool)> {
+        let mut out = Vec::with_capacity(OUTPUT);
+        while out.len() < OUTPUT {
+            let end = self.input.len().min(self.at + INPUT);
+            let piece = &self.input[self.at..end];
+            let finishing = self.last && piece.is_empty();
+            if piece.is_empty() && !finishing || self.ended {
+                // After its end there can be nothing else.
+                return (piece.is_empty() || !self.ended).then_some((out, false));
+            }
+            let used = match &mut self.work {
+                Work::Pack(c) => {
+                    let (before, flush) = (
+                        c.total_in(),
+                        if finishing {
+                            FlushCompress::Finish
+                        } else {
+                            FlushCompress::None
+                        },
+                    );
+                    out.reserve(OUTPUT);
+                    self.ended = c.compress_vec(piece, &mut out, flush).ok()? == Status::StreamEnd;
+                    (c.total_in() - before) as usize
+                }
+                Work::Unpack(c) => {
+                    let (before, made) = (c.total_in(), c.total_out());
+                    out.reserve(OUTPUT);
+                    let s = c
+                        .decompress_vec(piece, &mut out, FlushDecompress::None)
+                        .ok()?;
+                    self.ended = s == Status::StreamEnd;
+                    let used = (c.total_in() - before) as usize;
+                    // It has been cut, or it does not go on.
+                    if !self.ended && used == 0 && c.total_out() == made {
+                        return None;
+                    }
+                    used
+                }
+                Work::PackGz(c) => {
+                    let n = if finishing {
+                        c.try_finish().ok()?;
+                        self.ended = true;
+                        0
+                    } else {
+                        c.write(piece).ok()?
+                    };
+                    out.append(c.get_mut());
+                    n
+                }
+                Work::UnpackGz(c) => {
+                    if finishing {
+                        c.try_finish().ok()?;
+                        self.ended = true;
+                        out.append(c.get_mut());
+                        continue;
+                    }
+                    let n = c.write(piece).ok()?;
+                    out.append(c.get_mut());
+                    if n == 0 {
+                        return None;
+                    }
+                    n
+                }
+            };
+            self.at += used;
         }
-        fun "cancel" 0 { c.set_field("closed", Value::TRUE)?; let p = c.cx.new_promise(); c.cx.resolve_promise(p, Value::UNDEFINED); p }
-    });
-    class!(t, "ReadableStreamDefaultReader", "", |c| {
-        fun "read" 0 { read(c)? }
-        fun "releaseLock" 0 {
-            if let Some(s) = c.field("stream")?.as_object() && let Some(d) = c.cx.host_mut::<Obj>(s) { d.set_field("locked", Value::FALSE); }
-            c.set_field("stream", Value::NULL)?;
+        Some((out, true))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn through(name: &str, pack: bool, data: &[u8], piece: usize) -> Option<Vec<u8>> {
+        let mut c = Codec::new(name, pack)?;
+        let mut all = vec![];
+        let mut run = |c: &mut Codec| loop {
+            let (mut out, more) = c.step()?;
+            assert!(out.len() < 6 << 20, "de una vez salió demasiado");
+            all.append(&mut out);
+            if !more {
+                return Some(());
+            }
+        };
+        for p in data.chunks(piece) {
+            (c.input, c.at) = (p.to_vec(), 0);
+            run(&mut c)?;
         }
-        fun "cancel" 0 {
-            if let Some(s) = c.field("stream")?.as_object() && let Some(d) = c.cx.host_mut::<Obj>(s) { d.set_field("closed", Value::TRUE); }
-            let p = c.cx.new_promise();
-            c.cx.resolve_promise(p, Value::UNDEFINED);
-            p
+        c.last = true;
+        c.input.clear();
+        c.at = 0;
+        run(&mut c)?;
+        Some(all)
+    }
+
+    #[test]
+    fn packing_goes_and_comes_back() {
+        let text: Vec<u8> = (0..300_000u32)
+            .flat_map(|n| (n / 7).to_le_bytes())
+            .collect();
+        for name in ["gzip", "deflate", "deflate-raw"] {
+            for piece in [1000, 70_000] {
+                let small = through(name, true, &text, piece).unwrap();
+                assert!(small.len() < text.len());
+                assert!(
+                    through(name, false, &small, piece).as_ref() == Some(&text),
+                    "{name}"
+                );
+                assert!(
+                    through(name, false, &small[..small.len() / 2], piece).is_none(),
+                    "{name} cortado"
+                );
+                let more = [&small[..], b"sobra"].concat();
+                assert!(
+                    through(name, false, &more, piece).is_none(),
+                    "{name} con algo detrás"
+                );
+            }
+            assert!(through(name, false, b"esto no es", 100).is_none());
         }
-        get "closed" { c.cx.new_promise() }
-    });
+        assert!(Codec::new("br", false).is_none());
+    }
 }

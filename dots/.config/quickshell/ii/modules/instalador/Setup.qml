@@ -42,6 +42,8 @@ Singleton {
     property real partSize: 0
     property var manual: []
     property string fs: "btrfs"
+    /** Keys of this computer for Secure Boot. Only if the person asks: it writes in the board. */
+    property bool secure: false
     property bool encrypt: false
     property string encryptPassword: ""
     property string encryptRepeat: ""
@@ -174,6 +176,7 @@ Singleton {
             manual: root.mode === "manual" ? root.manual : [],
             fs: root.fs,
             bootloader: root.bootloader,
+            secure: root.secure,
             encrypt: root.encrypt && root.encryptReady ? root.encryptPassword : ""
         };
     }
@@ -271,6 +274,7 @@ Singleton {
             const full = root.planFull;
             root.retry = false;
             root.info = result;
+            root.secure = root.secure && result.canSign;
             if (first) {
                 root.nvidia = root.online && result.gpus.some(g => g.offer);
                 root.packages = result.packages.filter(p => p.default).map(p => p.key);
@@ -362,6 +366,7 @@ Singleton {
     property string installError: ""
     property var warnings: [] // what went wrong without stopping the installation
     property string logPath: ""
+    property bool signed: false // the board has kept the keys
     /** Of the encrypted disk. It is only here until the person has kept it. */
     property string recovery: ""
     property int step: 0
@@ -388,6 +393,7 @@ Singleton {
         root.installError = "";
         root.warnings = [];
         root.recovery = "";
+        root.signed = false;
         root.step = 0;
         root.percent = 0;
         root.stepCount = 0;
@@ -439,6 +445,7 @@ Singleton {
             root.recovery = e.recovery;
         if (e.done) {
             root.warnings = (e.warnings ?? []).map(root.sentence);
+            root.signed = e.signed ?? false;
             root.finished = true;
         }
     }

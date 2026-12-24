@@ -1,0 +1,80 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Flujos</title><script src="prueba.js"></script>
+<script>
+const todo = async s => { const v = []; for await (const x of s) v.push(x); return v; };
+const falla = async p => { try { await p; } catch (e) { return e; } throw new Error('no falló'); };
+const texto = b => new TextDecoder().decode(b);
+prueba('una respuesta llega a trozos', async () => {
+  const antes = performance.now(), r = await fetch('gotas'); const cabeza = performance.now() - antes;
+  const l = r.body.getReader(); igual(r.body, r.body); igual(r.bodyUsed, false); const v = [];
+  for (;;) { const {done, value} = await l.read(); if (done) break; v.push([texto(value), performance.now() - antes]); }
+  igual(r.bodyUsed, true); igual(v.map(x => x[0]).join(''), 'gota 1gota 2gota 3gota 4');
+  igual(v.length >= 3, true, 'trozos'); igual(cabeza < 300 && v[0][1] < 300 && v.at(-1)[1] > 400, true, `tiempos ${cabeza} ${v.map(x => x[1])}`);
+});
+prueba('entera también', async () => {
+  igual(await (await fetch('gotas')).text(), 'gota 1gota 2gota 3gota 4');
+  const r = await fetch('gotas'), c = r.clone(); const l = r.body.getReader(); await l.read(); igual(await c.text(), 'gota 1gota 2gota 3gota 4');
+  igual((await falla(c.text())).name, 'TypeError'); let e; try { r.clone(); } catch (x) { e = x; } igual(e.name, 'TypeError');
+  const s = await fetch('gotas'); s.body; const d = s.clone(); igual([await s.text(), await d.text()], ['gota 1gota 2gota 3gota 4', 'gota 1gota 2gota 3gota 4']);
+});
+prueba('quien no lee frena al servidor', async () => {
+  const c = new AbortController(), r = await fetch('sinfin', {signal: c.signal}); await espera(700);
+  const a = Number(await (await fetch('cuanto')).text()); await espera(500); const b = Number(await (await fetch('cuanto')).text());
+  igual(a > 0 && a === b && b < 16e6, true, `enviados ${a} y ${b}`);
+  const l = r.body.getReader(); let n = 0; while (n < 12e6) n += (await l.read()).value.length;
+  igual(Number(await (await fetch('cuanto')).text()) > b, true, 'no siguió');
+  c.abort(new Error('basta')); igual((await falla(l.read())).message, 'basta'); await espera(300);
+  const x = await (await fetch('cuanto')).text(); await espera(300); igual(await (await fetch('cuanto')).text(), x, 'tras dejarlo');
+});
+prueba('dejar de leer', async () => {
+  const r = await fetch('sinfin'); const l = r.body.getReader(); await l.read(); await l.cancel(); igual(await l.read(), {done: true}); await l.closed;
+  await espera(300); const x = await (await fetch('cuanto')).text(); await espera(300); igual(await (await fetch('cuanto')).text(), x);
+});
+prueba('una respuesta cortada es un error', async () => { igual((await falla((await fetch('cortada')).text())).name, 'TypeError'); const l = (await fetch('cortada')).body.getReader(); igual(texto((await l.read()).value), 'empieza'); igual((await falla(l.read())).name, 'TypeError'); });
+prueba('ReadableStream propio', async () => {
+  const pedidos = []; let n = 0; const s = new ReadableStream({pull(c) { pedidos.push(c.desiredSize); c.enqueue(++n); if (n === 3) c.close(); }}, {highWaterMark: 2});
+  await espera(0); igual(n, 2, 'se adelanta lo justo'); igual(s.locked, false); igual(await todo(s), [1, 2, 3]);
+  let por; const t = new ReadableStream({start(c) { c.enqueue('a'); }, cancel(x) { por = x; }}); for await (const x of t) { igual(x, 'a'); break; } igual(por, undefined); igual(t.locked, false);
+  const mala = new ReadableStream({start(c) { c.error(new RangeError('mal')); }}); igual((await falla(mala.getReader().read())).message, 'mal');
+  const [a, b] = new ReadableStream({start(c) { c.enqueue(1); c.enqueue(2); c.close(); }}).tee(); igual([await todo(a), await todo(b)], [[1, 2], [1, 2]]);
+  igual(await todo(ReadableStream.from([1, Promise.resolve(2)])), [1, 2]); const u = new ReadableStream(); u.getReader(); lanza('TypeError', () => u.getReader()); lanza('RangeError', () => new ReadableStream({}, {highWaterMark: -1}));
+  lanza('TypeError', () => new ReadableStreamDefaultController()); igual(String(u), '[object ReadableStream]'); igual(u instanceof ReadableStream, true);
+});
+prueba('bytes en su sitio', async () => {
+  const l = (await fetch('gotas')).body.getReader({mode: 'byob'}); let t = ''; for (;;) { const {done, value} = await l.read(new Uint8Array(4)); if (done) break; t += texto(value); } igual(t, 'gota 1gota 2gota 3gota 4');
+});
+prueba('WritableStream y frenos', async () => {
+  const v = []; let suelta; const w = new WritableStream({write(x) { v.push(x); return new Promise(r => suelta = r); }, close() { v.push('fin'); }}, {highWaterMark: 1}); const e = w.getWriter();
+  igual(e.desiredSize, 1); const p = e.write(1); igual(e.desiredSize, 0); let listo = false; e.ready.then(() => listo = true); await espera(5); igual(listo, false); suelta(); await p; await e.ready; const q = e.close(); await q; await e.closed; igual(v, [1, 'fin']);
+  const m = new WritableStream({write() { throw new Error('no'); }}).getWriter(); m.closed.catch(() => {}); igual((await falla(m.write(1))).message, 'no'); igual((await falla(m.write(2))).message, 'no'); igual((await falla(m.closed)).message, 'no');
+  let por; const x = new WritableStream({abort(r) { por = r; }}); await x.abort('ya'); igual(por, 'ya');
+});
+prueba('TransformStream y tuberías', async () => {
+  const doble = () => new TransformStream({transform(x, c) { c.enqueue(x * 2); }, flush(c) { c.enqueue('fin'); }}); igual(await todo(ReadableStream.from([1, 2, 3]).pipeThrough(doble())), [2, 4, 6, 'fin']);
+  igual((await todo((await fetch('gotas')).body.pipeThrough(new TextDecoderStream()))).join(''), 'gota 1gota 2gota 3gota 4');
+  const v = []; await ReadableStream.from(['a', 'b']).pipeTo(new WritableStream({write(x) { v.push(x); }, close() { v.push('fin'); }})); igual(v, ['a', 'b', 'fin']);
+  let por; const c = new AbortController(); const p = new ReadableStream({cancel(x) { por = x; }}).pipeTo(new WritableStream(), {signal: c.signal}); c.abort('fuera'); igual(await falla(p), 'fuera'); igual(por, 'fuera');
+  igual((await falla(todo(ReadableStream.from([1]).pipeThrough(new TransformStream({transform() { throw new Error('ay'); }}))))).message, 'ay');
+  const u = new Uint8Array([0xC3]), d = new Uint8Array([0xB1]); igual((await todo(ReadableStream.from([u, d]).pipeThrough(new TextDecoderStream()))).join(''), 'ñ');
+  igual(await new Response(ReadableStream.from(['ñ', '\uD83D', '\uDE00']).pipeThrough(new TextEncoderStream())).text(), 'ñ\u{1F600}');
+});
+prueba('comprimir', async () => {
+  const largo = 'hola '.repeat(5e4); for (const f of ['gzip', 'deflate', 'deflate-raw']) {
+    const b = await new Response(new Blob([largo]).stream().pipeThrough(new CompressionStream(f))).blob(); igual(b.size < 5000, true); igual(await new Response(b.stream().pipeThrough(new DecompressionStream(f))).text() === largo, true, f);
+    igual((await falla(new Response(b.slice(0, 40).stream().pipeThrough(new DecompressionStream(f))).text())).name, 'TypeError');
+  } lanza('TypeError', () => new CompressionStream('zip'));
+});
+prueba('Response de un flujo', async () => {
+  const s = new ReadableStream({start(c) { c.enqueue(new TextEncoder().encode('{"a":1}')); c.close(); }}); const r = new Response(s); igual(r.body === s, true); igual(await r.json(), {a: 1}); igual(r.bodyUsed, true); igual(new Response().body, null);
+  igual((await falla(new Response(ReadableStream.from(['texto'])).text())).name, 'TypeError'); igual((await falla(fetch('datos.json', {method: 'POST', body: new ReadableStream(), duplex: 'half'}))).name, 'TypeError');
+  igual(await new Blob(['abc']).stream().getReader().read().then(x => texto(x.value)), 'abc');
+});
+prueba('EventSource', async () => {
+  const v = [], s = new EventSource('sucesos'); igual(s.readyState, 0); igual(s.url.endsWith('/api/sucesos'), true); s.onopen = () => v.push('abre' + s.readyState); s.onmessage = e => v.push([e.data, e.lastEventId, e.origin === location.origin]); s.addEventListener('aviso', e => v.push(['aviso', e.data])); s.onerror = () => v.push('corte' + s.readyState);
+  while (v.length < 6) await espera(50); s.close(); igual(s.readyState, 2); igual(v.slice(0, 6), ['abre1', ['uno\ndos', '5', true], ['aviso', 'ñ'], 'corte0', 'abre1', ['sigue 5', '5', true]]); const n = v.length; await espera(500); igual(v.length, n, 'cerrado');
+  const m = new EventSource('sucesos?mal'); await new Promise(r => m.onerror = r); igual(m.readyState, 2); lanza('SyntaxError', () => new EventSource('http://['));
+});
+prueba('en un obrero', async () => {
+  const o = new Worker(URL.createObjectURL(new Blob([`onmessage = async e => { const l = (await fetch(e.data)).body.getReader(); let n = 0; for (;;) { const r = await l.read(); if (r.done) break; n += r.value.length; } postMessage(n + typeof EventSource + typeof TransformStream); };`]))); o.postMessage(new URL('gotas', location).href);
+  igual((await new Promise(r => o.onmessage = r)).data, '24functionfunction'); o.terminate();
+});
+</script>

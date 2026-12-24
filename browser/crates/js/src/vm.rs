@@ -88,7 +88,8 @@ impl Cx {
         self.root(r);
         Ok(r)
     }
-    fn stack_top(&self) -> usize {
+    /// The registers of the functions that are running end here.
+    pub(crate) fn stack_top(&self) -> usize {
         self.frames
             .last()
             .map_or(0, |f| f.base as usize + f.code.regs as usize)
@@ -243,6 +244,7 @@ impl Cx {
         let c =
             crate::compiler::compile(self, f).map_err(|e| self.syntax_throw(&e, &f.ast.source))?;
         self.heap.bytes += c.size();
+        self.note_code(&c);
         Ok(f.code.get_or_init(|| c).clone())
     }
     pub(crate) fn syntax_throw(
@@ -710,7 +712,7 @@ impl Cx {
                 return Ok(Flow::Return(Value::UNDEFINED));
             };
             let code = f.code.clone();
-            let ops = code.ops.as_slice();
+            let ops = &*code.ops;
             pc = f.pc.wrapping_add(1) as usize;
             base = f.base as usize;
             env = f.env;
@@ -1105,7 +1107,7 @@ impl Cx {
                             None => match self.get_global(c)? {
                                 Some(v) => v,
                                 None => {
-                                    let n = self.key_text(c.get().key);
+                                    let n = self.key_text(PropKey::Str(c.get().key));
                                     return Err(self.reference_error(format!("{n} is not defined")));
                                 }
                             },
@@ -1174,7 +1176,6 @@ impl Cx {
                                             .fill(Value::UNDEFINED);
                                     }
                                     self.realm = c.realm;
-                                    // `extend` writes it in its place; `push` makes it apart and copies it.
                                     let frame = Frame {
                                         code: code.clone(),
                                         pc: u32::MAX,
@@ -1188,7 +1189,7 @@ impl Cx {
                                         coroutine: None,
                                         args: None,
                                     };
-                                    self.frames.extend(std::iter::once(frame));
+                                    self.frames.push(frame);
                                     continue 'frame;
                                 }
                                 self.enter_closure(
@@ -2056,7 +2057,7 @@ impl Cx {
     #[inline(never)]
     fn get_ic(&mut self, x: Value, ic: &Cell<Ic>) -> JsResult {
         let mut i = ic.get();
-        let key = i.key;
+        let key = PropKey::Str(i.key);
         let o = match x.as_object() {
             Some(o) => o,
             None => match self.primitive_proto(x) {
@@ -2087,7 +2088,7 @@ impl Cx {
             let m = &self.memo[Memo::at(self.o(o).shape, key)];
             if m.slot != ABSENT {
                 ic.set(Ic {
-                    key,
+                    key: i.key,
                     shape: m.shape,
                     holder: m.holder,
                     next: None,
@@ -2139,7 +2140,7 @@ impl Cx {
     #[inline(never)]
     fn set_ic(&mut self, x: Value, v: Value, ic: &Cell<Ic>, strict: bool) -> JsResult<()> {
         let mut i = ic.get();
-        let key = i.key;
+        let key = PropKey::Str(i.key);
         let Some(o) = x.as_object() else {
             return self.set_v(x, key, v, strict);
         };
@@ -2192,8 +2193,8 @@ impl Cx {
     fn init_ic(&mut self, o: Object, v: Value, ic: &Cell<Ic>) -> JsResult<()> {
         let i = ic.get();
         let shape = self.o(o).shape;
-        if self.find(o, i.key).is_none() && !self.heap.shapes[shape].unique {
-            self.add_prop(o, i.key, v, WEC);
+        if self.find(o, PropKey::Str(i.key)).is_none() && !self.heap.shapes[shape].unique {
+            self.add_prop(o, PropKey::Str(i.key), v, WEC);
             let next = self.o(o).shape;
             if !self.heap.shapes[next].unique {
                 let epoch = self.heap.epoch;
@@ -2207,7 +2208,7 @@ impl Cx {
             }
             return Ok(());
         }
-        self.create_data_or_throw(o, i.key, v)
+        self.create_data_or_throw(o, PropKey::Str(i.key), v)
     }
     /// Assigns to a property of any value.
     pub(crate) fn set_v(&mut self, x: Value, key: PropKey, v: Value, strict: bool) -> JsResult<()> {
@@ -2471,8 +2472,7 @@ impl Cx {
             return String::new();
         };
         let c = &f.code;
-        let i = c.lines.partition_point(|l| l.0 <= self.pc);
-        let at = c.lines.get(i.wrapping_sub(1)).map_or(0, |l| l.1) as usize;
+        let at = c.lines.at(self.pc) as usize;
         let text = &c.func.ast.source.text;
         let rest = text.get(at..).unwrap_or_default();
         let end = rest
@@ -2540,9 +2540,7 @@ impl Cx {
     #[inline(never)]
     fn get_global(&mut self, ic: &Cell<Ic>) -> JsResult<Option<Value>> {
         let i = ic.get();
-        let PropKey::Str(name) = i.key else {
-            return Ok(None);
-        };
+        let name = i.key;
         let epoch = self.heap.epoch;
         if let Some(&at) = self.r().lex.get(&name) {
             let v = self.r().lex_vals[at as usize].0;
@@ -2562,7 +2560,7 @@ impl Cx {
         }
         let g = self.r().global;
         if !self.has_flag(g, EXOTIC)
-            && let Some((Loc::Slot(slot), a)) = self.find(g, i.key)
+            && let Some((Loc::Slot(slot), a)) = self.find(g, PropKey::Str(i.key))
             && a & ACC == 0
         {
             let shape = self.o(g).shape;
@@ -2577,17 +2575,15 @@ impl Cx {
             });
             return Ok(Some(self.load(g, Loc::Slot(slot))));
         }
-        if !self.has_property(g, i.key)? {
+        if !self.has_property(g, PropKey::Str(i.key))? {
             return Ok(None);
         }
         let this = self.r().global_this.into();
-        self.get_from(g, i.key, this).map(Some)
+        self.get_from(g, PropKey::Str(i.key), this).map(Some)
     }
     fn set_global(&mut self, ic: &Cell<Ic>, v: Value, strict: bool) -> JsResult<()> {
         let i = ic.get();
-        let PropKey::Str(name) = i.key else {
-            return Ok(());
-        };
+        let name = i.key;
         if let Some(&at) = self.r().lex.get(&name) {
             let (old, constant) = self.r().lex_vals[at as usize];
             if old.is_hole() {
@@ -2600,7 +2596,7 @@ impl Cx {
             return Ok(());
         }
         let g = self.r().global;
-        let (g, key) = (g, i.key);
+        let (g, key) = (g, PropKey::Str(i.key));
         if strict && !self.has_property(g, key)? {
             let n = self.key_text(key);
             return Err(self.reference_error(format!("{n} is not defined")));
@@ -2721,7 +2717,7 @@ impl Cx {
         }
         if base.is_null() {
             let ic = Ic {
-                key: PropKey::Str(name),
+                key: name,
                 shape: None,
                 holder: None,
                 next: None,
@@ -2981,21 +2977,7 @@ impl Cx {
         };
         let mut map = None;
         if mapped && let Some(env) = env {
-            let f = code.func.func();
-            let ast = &code.func.ast;
-            let scope = &ast.scopes[f.scope as usize];
-            let mut slots: Vec<Option<u32>> = vec![None; args.len().min(f.params.len())];
-            let mut seen = vec![];
-            for (i, &p) in f.params.iter().enumerate().rev() {
-                if let crate::ast::Node::Ident(s) = ast.nodes[p as usize]
-                    && !seen.contains(&s)
-                {
-                    seen.push(s);
-                    if let (Some(x), Some(v)) = (slots.get_mut(i), scope.find(s)) {
-                        *x = Some(scope.vars[v as usize].slot);
-                    }
-                }
-            }
+            let slots: Vec<_> = code.mapped.iter().take(args.len()).copied().collect();
             if slots.iter().any(Option::is_some) {
                 map = Some(Box::new(MappedArgs { env, slots }));
             }
@@ -3031,6 +3013,7 @@ impl Cx {
         self.put_raw(o, PropKey::Str(atom::raw), r.into(), 0);
         self.freeze(o);
         seen.set(Some(o));
+        self.note(o.into());
         o
     }
     /// Freezes an ordinary object made here.

@@ -345,8 +345,8 @@ FocusScope {
                 items: root.layouts
                 current: root.layout
                 onChosen: i => {
-                    root.setLayout(i);
                     root.news = words.chosen.arg(root.layouts[i].name);
+                    root.setLayout(i);
                 }
                 onReached: i => root.sayItem(items, i)
                 onClosed: password.forceActiveFocus()

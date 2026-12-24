@@ -1,0 +1,29 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Ranuras</title>
+<style>html { overflow: auto } body { overflow: hidden } .alto { height: 4000px }</style>
+<script src="prueba.js"></script>
+<menu-dos id="menu"><template shadowrootmode="open"><p><slot name="boton"></slot></p><slot></slot></template><button slot="boton">Abrir <b id="hondo">ya</b></button><i>suelto</i><u slot="nadie">nada</u></menu-dos>
+<div class="alto"></div>
+<script>
+const menu = document.getElementById('menu'), boton = menu.querySelector('button'), sombra = menu.shadowRoot, [ranura, resto] = sombra.querySelectorAll('slot');
+prueba('la ranura de cada uno', () => {
+  igual(boton.assignedSlot === ranura, true); igual(menu.querySelector('i').assignedSlot === resto, true); igual(menu.querySelector('u').assignedSlot, null);
+  igual(document.getElementById('hondo').assignedSlot, null); igual(menu.assignedSlot, null);
+  const t = new Text('x'); menu.append(t); igual(t.assignedSlot === resto, true); t.remove(); igual(t.assignedSlot, null);
+  const d = document.createElement('div'); d.append(document.createElement('i')); d.attachShadow({mode: 'closed'}).innerHTML = '<slot></slot>'; igual(d.firstChild.assignedSlot, null);
+});
+prueba('la pulsación pasa por la ranura', () => {
+  const v = []; const f = n => e => v.push(n, e.target.id || e.target.localName);
+  const de = [[ranura, 'ranura'], [sombra, 'sombra'], [menu, 'menú'], [document, 'documento']].map(([n, t]) => { const g = f(t); n.addEventListener('click', g); return [n, g]; });
+  document.getElementById('hondo').click(); igual(v, ['ranura', 'hondo', 'sombra', 'hondo', 'menú', 'hondo', 'documento', 'hondo']);
+  v.length = 0; ranura.click(); igual(v, ['ranura', 'slot', 'sombra', 'slot', 'menú', 'menu', 'documento', 'menu']);
+  for (const [n, g] of de) n.removeEventListener('click', g);
+});
+prueba('lo que no sale de su árbol también pasa por ella', () => {
+  const v = []; const f = e => v.push(e.currentTarget.localName || 'otro'); for (const n of [ranura, menu]) n.addEventListener('mio', f);
+  boton.dispatchEvent(new Event('mio', {bubbles: true})); igual(v, ['slot', 'menu-dos']);
+  v.length = 0; ranura.dispatchEvent(new Event('mio', {bubbles: true})); igual(v, ['slot']);
+  let camino; ranura.addEventListener('mio', e => camino = e.composedPath().length, {once: true}); boton.dispatchEvent(new Event('mio', {bubbles: true}));
+  // Botón, ranura, párrafo, sombra, menú, cuerpo, raíz, documento y ventana.
+  igual(camino, 9);
+});
+</script>

@@ -3,9 +3,10 @@
 use crate::ast::*;
 use crate::atoms::atom;
 use crate::cx::Cx;
-use crate::heap::{FxMap, FxSet};
+use crate::heap::FxSet;
 use crate::lexer::*;
-use crate::value::Str;
+use crate::tree::{Store, Tree};
+use crate::value::{Str, Value};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -321,14 +322,43 @@ impl<'a> Parser<'a> {
         self.nodes.shrink_to_fit();
         self.pos.shrink_to_fit();
         self.funcs.shrink_to_fit();
+        for i in 0..self.funcs.len() {
+            let f = &self.funcs[i];
+            let mut n = f.body.first().copied();
+            while let Some(Node::Paren(x)) = n.map(|n| &self.nodes[n as usize]) {
+                n = Some(*x);
+            }
+            let anonymous = f.kind == FuncKind::Field
+                && match n.map(|n| &self.nodes[n as usize]) {
+                    Some(Node::Function(i)) => self.funcs[*i as usize].name.is_none(),
+                    Some(Node::Class(c)) => c.name.is_none(),
+                    _ => false,
+                };
+            let constant = match n.map(|n| &self.nodes[n as usize]) {
+                Some(Node::Num(x)) => Some(Value::number(*x)),
+                Some(Node::Str(s)) => Some((*s).into()),
+                Some(Node::Null) => Some(Value::NULL),
+                Some(Node::Bool(b)) => Some(Value::bool(*b)),
+                Some(Node::Unary(UnOp::Neg, x)) => match self.nodes[*x as usize] {
+                    Node::Num(x) => Some(Value::number(-x)),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let arity = f.params.len() as u32;
+            let constant = constant.filter(|_| f.kind == FuncKind::Field && f.concise);
+            let f = &mut self.funcs[i];
+            (f.anonymous, f.arity, f.constant) = (anonymous, arity, constant);
+        }
         Ok(Ast {
-            nodes: self.nodes,
-            pos: self.pos,
+            tree: Tree {
+                nodes: self.nodes,
+                pos: self.pos,
+                ..Default::default()
+            },
+            store: Store::new(Tree::default(), self.strings.into_iter().collect()),
             funcs: self.funcs,
             scopes: vec![],
-            scope_of: FxMap::default(),
-            hoisted: FxMap::default(),
-            strings: self.strings.into_iter().collect(),
             source: self.lx.src.clone(),
             goal: self.goal,
             module: self.module,
@@ -438,6 +468,9 @@ impl<'a> Parser<'a> {
             body: vec![],
             concise: false,
             is_default: false,
+            arity: 0,
+            anonymous: false,
+            constant: None,
             is_async: false,
             generator: false,
             strict: self.c.strict,

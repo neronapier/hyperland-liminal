@@ -573,6 +573,18 @@ impl Scene {
         });
     }
 
+    /// Transformed or not, but not moved by anything that scrolls.
+    fn with_window(&self, mut space: u32) -> bool {
+        while let Space {
+            parent,
+            kind: Moves::Transform(_),
+        } = self.spaces[space as usize]
+        {
+            space = parent;
+        }
+        space == 0
+    }
+
     fn leave(&mut self, e: &Flow, n: u32, over: &mut Vec<Rect>) {
         let end = self.items.len() as u32;
         let all = over.pop().unwrap_or_default();
@@ -619,7 +631,7 @@ impl Scene {
             out = t.apply_rect(out);
         }
         // What stays with the window does not make the page longer.
-        if space != 0
+        if !self.with_window(space)
             && let Some(o) = over.last_mut()
             && !out.is_empty()
         {
