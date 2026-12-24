@@ -540,3 +540,80 @@ fn files_are_for_who_asked_for_them() {
     w.app.answer(true);
     w.until("cancelado", |a| a.tab().unwrap().title == "nada");
 }
+
+/// An answer that never ends: it is the main process who has to hold it, not the page.
+#[test]
+fn an_endless_answer_waits_for_its_reader() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = l.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for mut c in l.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut first = String::new();
+                let mut r = BufReader::new(c.try_clone().unwrap());
+                let _ = r.read_line(&mut first);
+                let more = if first.contains(" / ") {
+                    "Content-Length: 1\r\n\r\nx"
+                } else {
+                    "\r\n"
+                };
+                let _ = write!(c, "HTTP/1.1 200 X\r\nContent-Type: text/html\r\n{more}");
+                while !first.contains(" / ") && c.write_all(&[b'x'; 65536]).is_ok() {}
+            });
+        }
+    });
+    let mut t = Taken::with(&[("web.example", at)]);
+    let service = t.desk.service().clone();
+    t.open(&service, 1, "http://web.example/");
+    let ask = |t: &mut Taken, id, document| {
+        let _ = t.desk.handle(ToShell::Flow {
+            id,
+            document,
+            fetch: wants("http://web.example/sinfin", Destination::Empty),
+        });
+    };
+    // A document that does not exist cannot ask either.
+    ask(&mut t, 5, 99);
+    assert!(matches!(t.next(), ToPage::Reply { result: Err(_), .. }));
+    ask(&mut t, 6, 1);
+    assert!(matches!(t.next(), ToPage::Head { id: 6, .. }));
+    let arrived = |t: &Taken| {
+        let mut n = 0;
+        while let Ok(m) = t.rx.recv_timeout(Duration::from_millis(500)) {
+            match m {
+                ToPage::Piece { id: 6, data } => n += data.0.len(),
+                _ => panic!("no es un trozo"),
+            }
+        }
+        n
+    };
+    let window = 1 << 20;
+    let n = arrived(&t);
+    assert!(n > 0 && n <= window, "{n}");
+    // It says that it has read more than there was: that does not open the door for the rest.
+    for id in [6, 6, 7] {
+        let _ = t.desk.handle(ToShell::Taken {
+            id,
+            bytes: u32::MAX,
+        });
+    }
+    let n = arrived(&t);
+    assert!(n > 0 && n <= 2 * window, "{n}");
+    // Neither does repeating its number.
+    ask(&mut t, 6, 1);
+    assert!(matches!(
+        t.next(),
+        ToPage::Reply {
+            id: 6,
+            result: Err(_)
+        }
+    ));
+    let _ = t.desk.handle(ToShell::Cancel { id: 6 });
+    assert!(matches!(
+        t.next(),
+        ToPage::End {
+            id: 6,
+            error: Some(_)
+        }
+    ));
+}

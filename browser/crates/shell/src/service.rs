@@ -4,7 +4,7 @@ use lb_net::{
     Blocked, Cancel, Config, Credentials, Destination, Error, Fetcher, Head, Headers, Mode, Origin,
     Request, Response, Url,
     csp::Policies,
-    fetch::{allows_framing, escape_html},
+    fetch::{Opened, allows_framing, escape_html},
     types::Client,
 };
 use lb_page::{
@@ -15,9 +15,10 @@ use std::{
     collections::{HashMap, VecDeque},
     path::PathBuf,
     sync::{
-        Arc, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicBool, Ordering},
+        Arc, Condvar, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
+    time::Duration,
 };
 
 /// `localStorage` of one origin, in UTF-8 bytes.
@@ -29,6 +30,85 @@ const MAX_WAITING: usize = 4000;
 
 pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Bytes of an answer that a page has not read yet. With more, its server waits.
+const WINDOW: usize = 1 << 20;
+/// Answers that arrive little by little, in one page.
+const MAX_FLOWS: usize = 200;
+
+/// Something that a page has asked for.
+#[derive(Clone, Default)]
+struct Asked {
+    cancel: Cancel,
+    credit: Arc<Credit>,
+}
+
+/// How much has been sent and not read.
+#[derive(Default)]
+struct Credit {
+    unread: Mutex<usize>,
+    read: Condvar,
+}
+
+impl Credit {
+    /// Waits until there is room.
+    fn take(&self, n: usize, cancel: &Cancel) -> Result<(), Error> {
+        let mut u = lock(&self.unread);
+        while *u > 0 && *u + n > WINDOW {
+            cancel.check()?;
+            u = self
+                .read
+                .wait_timeout(u, Duration::from_millis(100))
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        cancel.check()?;
+        *u += n;
+        Ok(())
+    }
+    /// It is the page who says it: at most, that it has read everything.
+    fn give(&self, n: usize) {
+        let mut u = lock(&self.unread);
+        *u = u.saturating_sub(n);
+        self.read.notify_one();
+    }
+}
+
+/// An answer in pieces. Whatever happens, the page is told of its end.
+struct Flow {
+    id: u64,
+    reply: Arc<dyn Fn(ToPage) + Send + Sync>,
+    asked: Arc<Mutex<HashMap<u64, Asked>>>,
+    running: Arc<AtomicUsize>,
+    end: Option<Error>,
+}
+
+impl Flow {
+    fn run(mut self, opened: Opened, a: &Asked) {
+        let (id, reply) = (self.id, self.reply.clone());
+        self.end = opened
+            .flow(|data| {
+                a.credit.take(data.len(), &a.cancel)?;
+                reply(ToPage::Piece {
+                    id,
+                    data: Blob(data.into()),
+                });
+                Ok(())
+            })
+            .err();
+    }
+}
+
+impl Drop for Flow {
+    fn drop(&mut self) {
+        self.running.fetch_sub(1, Ordering::Relaxed);
+        lock(&self.asked).remove(&self.id);
+        (self.reply)(ToPage::End {
+            id: self.id,
+            error: self.end.take(),
+        });
+    }
 }
 
 /// One policy of a page.
@@ -181,7 +261,8 @@ pub struct Desk {
     document: Option<(u64, Client)>,
     /// Those of its `<iframe>`, by the number of the request that brought them.
     frames: Arc<Mutex<HashMap<u64, Inner>>>,
-    asked: Arc<Mutex<HashMap<u64, Cancel>>>,
+    asked: Arc<Mutex<HashMap<u64, Asked>>>,
+    flows: Arc<AtomicUsize>,
     /// Its script is stopped until the answer to one arrives: there cannot be two.
     stopped: Arc<AtomicBool>,
     /// Its own, so that one that waits for a server that does not answer does not leave the others without network.
@@ -216,6 +297,7 @@ impl Desk {
             document: None,
             frames: Arc::default(),
             asked: Arc::default(),
+            flows: Arc::default(),
             stopped: Arc::default(),
             workers: Workers::default(),
         }
@@ -258,8 +340,8 @@ impl Desk {
     }
 
     pub fn cancel_all(&self) {
-        for (_, c) in lock(&self.asked).drain() {
-            c.cancel();
+        for (_, a) in lock(&self.asked).drain() {
+            a.cancel.cancel();
         }
     }
 
@@ -283,9 +365,27 @@ impl Desk {
                     None => answer(Err(Error::Cancelled)),
                 }
             }
+            ToShell::Flow {
+                id,
+                document,
+                fetch,
+            } => match self.who(document) {
+                Some(d) if fetch.destination != Destination::Frame => {
+                    self.fetch_flow(id, request(fetch, &d));
+                }
+                _ => (self.reply)(ToPage::Reply {
+                    id,
+                    result: Err(Error::Cancelled),
+                }),
+            },
             ToShell::Cancel { id } => {
-                if let Some(c) = lock(&self.asked).remove(&id) {
-                    c.cancel();
+                if let Some(a) = lock(&self.asked).remove(&id) {
+                    a.cancel.cancel();
+                }
+            }
+            ToShell::Taken { id, bytes } => {
+                if let Some(a) = lock(&self.asked).get(&id) {
+                    a.credit.give(bytes as usize);
                 }
             }
             ToShell::Policy { document, text } => self.change(document, |c| {
@@ -504,6 +604,63 @@ impl Desk {
         self.fetch_then(id, request, |_, r, _| r, answer);
     }
 
+    /// Remembers what is being asked for. `None`: there is too much, or that number is already taken.
+    fn note(&self, id: Option<u64>) -> Option<Asked> {
+        let new = Asked::default();
+        if let Some(id) = id {
+            let mut a = lock(&self.asked);
+            if a.len() >= MAX_WAITING || a.contains_key(&id) {
+                return None;
+            }
+            a.insert(id, new.clone());
+        }
+        Some(new)
+    }
+
+    /// Answers with `Head`, `Piece` and `End`; or with `Reply`, if it has to be whole.
+    fn fetch_flow(&self, id: u64, request: Request) {
+        let (reply, running) = (self.reply.clone(), self.flows.clone());
+        let Some(a) = self.note(Some(id)) else {
+            return reply(ToPage::Reply {
+                id,
+                result: Err(Error::Cancelled),
+            });
+        };
+        let (fetcher, asked) = (self.service.fetcher.clone(), self.asked.clone());
+        self.workers.spawn(move || {
+            let opened = (a.cancel.check()).and_then(|()| fetcher.open_flow(request, &a.cancel));
+            let opened = match opened {
+                Ok(o) if o.can_flow() && running.load(Ordering::Relaxed) < MAX_FLOWS => o,
+                other => {
+                    let result = other.and_then(Opened::finish);
+                    lock(&asked).remove(&id);
+                    return reply(ToPage::Reply {
+                        id,
+                        result: result.map(|r| (r.head, Blob(r.body))),
+                    });
+                }
+            };
+            running.fetch_add(1, Ordering::Relaxed);
+            reply(ToPage::Head {
+                id,
+                head: opened.head.clone(),
+            });
+            let flow = Flow {
+                id,
+                reply,
+                asked,
+                running,
+                // For whoever drops it without running it.
+                end: Some(Error::Cancelled),
+            };
+            // With its own thread: one that lasts for hours must not take the place of an image.
+            let _ = std::thread::Builder::new()
+                .name("flujo".into())
+                .stack_size(256 << 10)
+                .spawn(move || flow.run(opened, &a));
+        });
+    }
+
     fn fetch_then(
         &self,
         id: Option<u64>,
@@ -513,17 +670,10 @@ impl Desk {
         + 'static,
         answer: impl FnOnce(Result<(Head, Blob), Error>) + Send + 'static,
     ) {
-        let cancel = Cancel::default();
+        let Some(Asked { cancel, .. }) = self.note(id) else {
+            return answer(Err(Error::Cancelled));
+        };
         let asked = self.asked.clone();
-        if let Some(id) = id {
-            let mut a = lock(&asked);
-            if a.len() >= MAX_WAITING || a.contains_key(&id) {
-                drop(a);
-                answer(Err(Error::Cancelled));
-                return;
-            }
-            a.insert(id, cancel.clone());
-        }
         let fetcher = self.service.fetcher.clone();
         self.workers.spawn(move || {
             let result = cancel

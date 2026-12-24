@@ -80,6 +80,10 @@ fn network() {
     run("api/red.html");
 }
 #[test]
+fn streams() {
+    run("api/flujos.html");
+}
+#[test]
 fn canvas() {
     run("api/lienzo.html");
 }

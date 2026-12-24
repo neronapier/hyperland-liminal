@@ -1,7 +1,10 @@
 //! A small server of files for the tests: `servir FOLDER PORT`. Only for this computer.
 use std::{
     io::{BufRead, BufReader, Write},
+    net::TcpStream,
     path::PathBuf,
+    sync::atomic::{AtomicUsize, Ordering},
+    time::Duration,
 };
 
 fn main() {
@@ -12,6 +15,58 @@ fn main() {
     loop {
         std::thread::park();
     }
+}
+
+/// What the endless answer has managed to send.
+static SENT: AtomicUsize = AtomicUsize::new(0);
+
+/// Answers that come little by little: `gotas`, `sinfin`, `cuanto`, `cortada` and `sucesos`.
+fn flows(path: &str, query: &str, last: &str, out: &mut TcpStream) -> bool {
+    let name = path.rsplit('/').next().unwrap_or_default();
+    let kind = if name == "sucesos" && query != "mal" {
+        "text/event-stream"
+    } else {
+        "text/plain"
+    };
+    let head = format!(
+        "HTTP/1.1 200 X\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\nConnection: close\r\n"
+    );
+    let mut say = |t: &str| out.write_all(t.as_bytes()).and_then(|()| out.flush());
+    let nap = || std::thread::sleep(Duration::from_millis(150));
+    let r = match name {
+        "gotas" => (1..=4).try_fold((), |(), n| {
+            if n == 1 {
+                say(&format!("{head}Transfer-Encoding: chunked\r\n\r\n"))?;
+            }
+            say(&format!("6\r\ngota {n}\r\n"))?;
+            nap();
+            say(if n == 4 { "0\r\n\r\n" } else { "" })
+        }),
+        "sinfin" => {
+            SENT.store(0, Ordering::Relaxed);
+            let piece = "x".repeat(64 << 10);
+            say(&format!("{head}\r\n")).and_then(|()| {
+                loop {
+                    say(&piece)?;
+                    SENT.fetch_add(piece.len(), Ordering::Relaxed);
+                }
+            })
+        }
+        "cuanto" => say(&format!("{head}\r\n{}", SENT.load(Ordering::Relaxed))),
+        "cortada" => say(&format!("{head}Content-Length: 1000\r\n\r\nempieza")).map(|()| nap()),
+        "sucesos" => say(&format!("{head}\r\nretry: 1\n\n")).and_then(|()| {
+            nap();
+            if last.is_empty() {
+                say("id: 5\ndata: uno\ndata: dos\n\nevent: aviso\ndata: ñ\n\n")
+            } else {
+                say(&format!("data: sigue {last}\n\n"))
+            }
+        }),
+        _ => return false,
+    };
+    // Whoever listens can go at any time.
+    drop(r);
+    true
 }
 
 /// The web of the project uses addresses from the root: it has to be served.
@@ -26,9 +81,13 @@ pub fn serve(folder: PathBuf, port: u16) -> std::net::SocketAddr {
                 let mut lines = BufReader::new(c).lines().map_while(Result::ok);
                 while let Some(first) = lines.next() {
                     let mut cookies = String::new();
+                    let mut last = String::new();
                     while let Some(l) = lines.next().filter(|l| !l.is_empty()) {
                         if let Some(c) = l.to_ascii_lowercase().strip_prefix("cookie:") {
                             cookies = c.trim().into();
+                        }
+                        if let Some(id) = l.to_ascii_lowercase().strip_prefix("last-event-id:") {
+                            last = id.trim().into();
                         }
                     }
                     let path = first
@@ -45,6 +104,9 @@ pub fn serve(folder: PathBuf, port: u16) -> std::net::SocketAddr {
                     } else {
                         path
                     };
+                    if flows(&path, &query, &last, &mut out) {
+                        break;
+                    }
                     // What arrived with the request, told by a script of the answer.
                     let body = match path.ends_with("eco.html") {
                         true => Ok(format!(

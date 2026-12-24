@@ -2,6 +2,8 @@
 use super::{
     core::{Call, Data, Js, Obj, Table, class, make, members, option},
     event::{self, Place},
+    feed::{self, Broken, Came, SharedTap},
+    stream,
 };
 use crate::{
     protocol::{Answer, Fetch, Question, ToShell},
@@ -43,16 +45,34 @@ pub enum Net {
     },
     /// `Request` and `Response`: the rest are fields.
     Body {
-        bytes: Option<Bytes>,
+        body: Body,
         used: bool,
     },
     Xhr(Box<Xhr>),
+    Source(Box<super::source::Source>),
     Decoder {
         label: &'static encoding_rs::Encoding,
         fatal: bool,
         bom: bool,
         state: Option<Box<encoding_rs::Decoder>>,
     },
+}
+
+#[derive(Clone, Default)]
+pub enum Body {
+    #[default]
+    None,
+    Whole(Bytes),
+    /// It is still arriving.
+    Flow(SharedTap),
+    /// A script has its `ReadableStream`, that is the field `stream`. It may have come from these bytes.
+    Stream(Option<Bytes>),
+}
+
+impl From<Option<Bytes>> for Body {
+    fn from(b: Option<Bytes>) -> Self {
+        b.map_or(Self::None, Self::Whole)
+    }
 }
 
 #[derive(Default)]
@@ -74,8 +94,10 @@ impl Net {
         match self {
             Self::Blob { bytes, .. }
             | Self::Body {
-                bytes: Some(bytes), ..
+                body: Body::Whole(bytes),
+                ..
             } => bytes.len(),
+            Self::Source(s) => s.size(),
             Self::Xhr(x) => x.body.len(),
             _ => 0,
         }
@@ -316,13 +338,16 @@ impl Call<'_> {
     fn request(&mut self, o: Object) -> JsResult<()> {
         let (first, init) = (self.arg(0), self.arg(1));
         let mut old: Vec<(&'static str, Value)> = vec![];
-        let mut body = (None, None);
+        let mut body = (Body::None, None);
         let mut headers = Headers::default();
-        let url = if let (Some(Net::Body { bytes, .. }), Some(d)) =
+        let url = if let (Some(Net::Body { body: b, .. }), Some(d)) =
             (net(self.cx, first), self.cx.host::<Obj>(first))
         {
             old = d.fields.clone();
-            body.0.clone_from(bytes);
+            body.0 = match b {
+                Body::Stream(b) => b.clone().map_or(Body::Stream(None), Body::Whole),
+                b => b.clone(),
+            };
             let h = d.field("headers");
             if let Some(Net::Headers { all, .. }) = h.and_then(|h| net(self.cx, h)) {
                 headers = all.clone();
@@ -406,7 +431,17 @@ impl Call<'_> {
         }
         let b = option(self.cx, init, "body")?;
         if !b.is_nullish() {
-            body = self.body_from(b)?;
+            body = match stream::is(self, b)? {
+                Some(s) => {
+                    fields.push(("stream", s.into()));
+                    // As others that cannot send them do: this is how a page finds out.
+                    (Body::Stream(None), Some("text/plain;charset=UTF-8".into()))
+                }
+                None => {
+                    let (b, k) = self.body_from(b)?;
+                    (b.into(), k)
+                }
+            };
             let m = fields
                 .iter()
                 .find(|f| f.0 == "method")
@@ -432,7 +467,7 @@ impl Call<'_> {
         if let Some(d) = self.cx.host_mut::<Obj>(o) {
             d.fields = fields;
             d.data = Data::Net(Net::Body {
-                bytes: body.0,
+                body: body.0,
                 used: false,
             });
         }
@@ -451,60 +486,110 @@ impl Call<'_> {
         Ok(())
     }
 
-    /// The bytes of a `Request`, `Response` or `Blob`, that can only be taken once from the first two.
-    fn take_body(&mut self) -> JsResult<Result<Bytes, Error>> {
-        Ok(match net_mut(self.cx, self.me) {
-            Some(Net::Blob { bytes, .. }) => Ok(bytes.clone()),
-            Some(Net::Body { bytes, used }) => {
-                if *used && bytes.is_some() {
-                    Err(self.cx.type_error("body stream already read"))
-                } else {
-                    *used = true;
-                    Ok(bytes.clone().unwrap_or_default())
+    /// The body of a `Request`, `Response` or `Blob`, that can only be taken once from the first two.
+    fn take_body(&mut self) -> JsResult<Body> {
+        let (w, stream) = (self.w.clone(), self.field("stream")?);
+        if matches!(
+            net(self.cx, self.me),
+            Some(Net::Body {
+                body: Body::Stream(_),
+                ..
+            })
+        ) && stream::unusable(self.cx, &w, stream)?
+        {
+            return Err(self.cx.type_error("body stream already read"));
+        }
+        match net_mut(self.cx, self.me) {
+            Some(Net::Blob { bytes, .. }) => Ok(Body::Whole(bytes.clone())),
+            Some(Net::Body { body, used }) => {
+                if *used && !matches!(body, Body::None) {
+                    return Err(self.cx.type_error("body stream already read"));
                 }
+                *used = true;
+                Ok(match body {
+                    // Whoever reads it is now the only one that has it.
+                    Body::Flow(_) => std::mem::replace(body, Body::Whole(Bytes::default())),
+                    b => b.clone(),
+                })
             }
-            _ => return Err(self.cx.type_error("Illegal invocation")),
-        })
+            _ => Err(self.cx.type_error("Illegal invocation")),
+        }
+    }
+
+    /// `body`: always the same object.
+    fn body_stream(&mut self) -> JsResult {
+        let (body, used) = want!(self, Net::Body { body, used } => (body.clone(), *used));
+        let stream = match body {
+            Body::None => return Ok(Value::NULL),
+            Body::Stream(_) => return self.field("stream"),
+            Body::Whole(ref b) => stream::of_bytes(self, b.clone())?,
+            Body::Flow(ref t) => stream::of_tap(self, t.clone())?,
+        };
+        if used {
+            // It was read whole. Nobody else can.
+            stream::collect(self.cx, &self.w, stream)?;
+        }
+        let from = match body {
+            Body::Whole(b) => Some(b),
+            _ => None,
+        };
+        want!(self, Net::Body { body, .. } => *body = Body::Stream(from));
+        self.set_field("stream", stream)?;
+        Ok(stream)
+    }
+
+    fn body_used(&mut self) -> JsResult<bool> {
+        let (body, used) = want!(self, Net::Body { body, used } => (body.clone(), *used));
+        match body {
+            Body::None => Ok(false),
+            Body::Stream(_) if !used => {
+                let s = self.field("stream")?;
+                stream::disturbed(self.cx, &self.w, s)
+            }
+            _ => Ok(used),
+        }
     }
 
     /// The promise of `text()`, `json()` and the like.
-    fn read_as(&mut self, how: &str) -> JsResult<Object> {
-        let p = self.cx.new_promise();
-        let b = self.take_body()?;
+    fn read_as(&mut self, how: &'static str) -> JsResult<Object> {
         let kind = self.content_type()?;
-        let r = b.and_then(|b| match how {
-            "text" => String::from_utf8_lossy(strip_mark(&b))
-                .into_owned()
-                .js(self.cx, &self.w),
-            "json" => self.cx.parse_json(&String::from_utf8_lossy(strip_mark(&b))),
-            "arrayBuffer" => Ok(self.cx.new_array_buffer(b.to_vec()).into()),
-            "bytes" => Ok(self.cx.new_typed_array(ElemType::U8, b.to_vec()).into()),
-            "formData" => {
-                let list = match Mime::parse(&kind) {
-                    Some(m) if m.essence == "application/x-www-form-urlencoded" => {
-                        form_parse(&String::from_utf8_lossy(&b))
-                            .into_iter()
-                            .map(|(k, v)| (k, Entry::Text(v)))
-                            .collect()
-                    }
-                    _ => return Err(self.cx.type_error("Could not parse content as FormData.")),
-                };
-                Ok(self.make("FormData", Data::Net(Net::Form(list)))?.into())
+        let (p, w) = (self.cx.new_promise(), self.w.clone());
+        match self.take_body() {
+            Ok(Body::None) => {
+                let r = read_bytes(self.cx, &w, how, &kind, Bytes::default());
+                settle(self.cx, p, r)?;
             }
-            _ => Ok(self
-                .make(
-                    "Blob",
-                    Data::Net(Net::Blob {
-                        bytes: b,
-                        kind: kind.clone(),
-                    }),
-                )?
-                .into()),
-        });
-        match r {
-            Ok(v) => self.cx.resolve_promise(p, v),
-            Err(Error::Throw(e)) => self.cx.reject_promise(p, e),
-            Err(e) => return Err(e),
+            Ok(Body::Whole(b)) => {
+                let r = read_bytes(self.cx, &w, how, &kind, b);
+                settle(self.cx, p, r)?;
+            }
+            Ok(Body::Flow(tap)) => {
+                let held = self.cx.global_handle(p);
+                feed::collect(self.cx, &w, tap, vec![], move |cx, w, r| {
+                    let r = match r {
+                        Ok(b) => read_bytes(cx, w, how, &kind, b),
+                        Err(e) => Err(Error::Throw(e.value(cx))),
+                    };
+                    if let Some(p) = held.get().as_object()
+                        && let Err(e) = settle(cx, p, r)
+                    {
+                        event::report(cx, w, e);
+                    }
+                });
+            }
+            Ok(Body::Stream(_)) => {
+                let s = self.field("stream")?;
+                let all = stream::collect(self.cx, &w, s)?;
+                return self.cx.promise_then(all, move |cx, r| {
+                    let b = r.map_err(Error::Throw)?;
+                    let b = cx.bytes(b).unwrap_or_default().to_vec();
+                    let Some(w) = super::core::world(cx) else {
+                        return Err(Error::Throw(Broken::Network.value(cx)));
+                    };
+                    read_bytes(cx, &w, how, &kind, b.into())
+                });
+            }
+            Err(e) => settle(self.cx, p, Err(e))?,
         }
         Ok(p)
     }
@@ -541,6 +626,42 @@ impl Call<'_> {
         match net_mut(self.cx, self.me) {
             Some(Net::Xhr(x)) => Ok(x),
             _ => Err(Error::Throw(Value::UNDEFINED)),
+        }
+    }
+}
+
+fn settle(cx: &mut Cx, p: Object, r: JsResult) -> JsResult<()> {
+    match r {
+        Ok(v) => cx.resolve_promise(p, v),
+        Err(Error::Throw(e)) => cx.reject_promise(p, e),
+        Err(e) => return Err(e),
+    }
+    Ok(())
+}
+
+fn read_bytes(cx: &mut Cx, w: &Rc<World>, how: &str, kind: &str, b: Bytes) -> JsResult {
+    match how {
+        "text" => String::from_utf8_lossy(strip_mark(&b))
+            .into_owned()
+            .js(cx, w),
+        "json" => cx.parse_json(&String::from_utf8_lossy(strip_mark(&b))),
+        "arrayBuffer" => Ok(cx.new_array_buffer(b.to_vec()).into()),
+        "bytes" => Ok(cx.new_typed_array(ElemType::U8, b.to_vec()).into()),
+        "formData" => {
+            let list = match Mime::parse(kind) {
+                Some(m) if m.essence == "application/x-www-form-urlencoded" => {
+                    form_parse(&String::from_utf8_lossy(&b))
+                        .into_iter()
+                        .map(|(k, v)| (k, Entry::Text(v)))
+                        .collect()
+                }
+                _ => return Err(cx.type_error("Could not parse content as FormData.")),
+            };
+            Ok(make(cx, w, "FormData", Data::Net(Net::Form(list)))?.into())
+        }
+        _ => {
+            let kind = kind.into();
+            Ok(make(cx, w, "Blob", Data::Net(Net::Blob { bytes: b, kind }))?.into())
         }
     }
 }
@@ -632,14 +753,19 @@ pub fn send(
 ) -> Option<u64> {
     let ticket = w.web.next_ticket();
     let id = w.state.borrow_mut().fetch(f, Purpose::Script2 { ticket })?;
-    w.web
-        .tickets
-        .borrow_mut()
-        .insert(ticket, (id, Box::new(done)));
+    let done: super::Done = Box::new(|cx, w, r| {
+        let whole = r.map(|(h, came)| match came {
+            Came::Whole(b) => (h, Wire(b)),
+            // It was not asked for like this.
+            Came::Flow(_) => (h, Wire::default()),
+        });
+        done(cx, w, whole);
+    });
+    w.web.tickets.borrow_mut().insert(ticket, (id, done));
     Some(ticket)
 }
 
-fn cancel(w: &World, ticket: u64) {
+pub fn cancel(w: &World, ticket: u64) {
     if let Some((id, _)) = w.web.tickets.borrow_mut().remove(&ticket) {
         let mut s = w.state.borrow_mut();
         s.pending.remove(&id);
@@ -668,7 +794,15 @@ fn as_fetch(cx: &mut Cx, w: &World, r: Object) -> JsResult<Fetch> {
     };
     headers.0.retain(|h| !forbidden(&h.0));
     let body = match net(cx, r) {
-        Some(Net::Body { bytes: Some(b), .. }) => b.clone(),
+        Some(Net::Body { body, .. }) => match body {
+            Body::Whole(b) | Body::Stream(Some(b)) => b.clone(),
+            Body::None => Bytes::default(),
+            _ => {
+                return Err(
+                    cx.type_error("A ReadableStream cannot be sent as the body of a request")
+                );
+            }
+        },
         _ => Bytes::default(),
     };
     Ok(Fetch {
@@ -703,7 +837,7 @@ fn as_fetch(cx: &mut Cx, w: &World, r: Object) -> JsResult<Fetch> {
     })
 }
 
-fn response(cx: &mut Cx, w: &Rc<World>, head: &Head, bytes: Option<Bytes>) -> JsResult<Object> {
+fn response(cx: &mut Cx, w: &Rc<World>, head: &Head, body: Body) -> JsResult<Object> {
     let hidden = matches!(head.tainting, Tainting::Opaque | Tainting::OpaqueRedirect);
     let mut headers = if hidden {
         Headers::default()
@@ -727,7 +861,11 @@ fn response(cx: &mut Cx, w: &Rc<World>, head: &Head, bytes: Option<Bytes>) -> Js
         w,
         "Response",
         Data::Net(Net::Body {
-            bytes: bytes.filter(|_| !hidden),
+            body: if hidden || matches!(head.status, 204 | 205 | 304) {
+                Body::None
+            } else {
+                body
+            },
             used: false,
         }),
     )?;
@@ -775,7 +913,7 @@ pub fn fetch(c: &mut Call) -> JsResult<Object> {
         .make(
             "Request",
             Data::Net(Net::Body {
-                bytes: None,
+                body: Body::None,
                 used: false,
             }),
         )
@@ -806,12 +944,13 @@ pub fn fetch(c: &mut Call) -> JsResult<Object> {
         }
     }
     let (held, url) = (c.cx.global_handle(p), f.url.to_string());
-    let ticket = send(&c.w, f, move |cx, w, result| {
+    let ticket = feed::send(&c.w, f, move |cx, w, result| {
         let Some(p) = held.get().as_object() else {
             return;
         };
         let r = match result {
-            Ok((head, body)) => response(cx, w, &head, Some(body.0)),
+            Ok((head, Came::Whole(b))) => response(cx, w, &head, Body::Whole(b)),
+            Ok((head, Came::Flow(t))) => response(cx, w, &head, Body::Flow(t)),
             Err(e) => Err(Error::Throw(failed(cx, w, &url, &e))),
         };
         match r {
@@ -823,7 +962,14 @@ pub fn fetch(c: &mut Call) -> JsResult<Object> {
     match (ticket, signal) {
         (Some(t), Some(s)) => {
             let h = (c.cx.global_handle(s), t, c.cx.global_handle(p));
-            c.w.web.signals.borrow_mut().push(h);
+            let web = &c.w.web;
+            let mut all = web.signals.borrow_mut();
+            // Those that have finished no longer matter.
+            all.retain(|s| {
+                web.tickets.borrow().contains_key(&s.1)
+                    || web.feeds.borrow().values().any(|f| f.ticket == s.1)
+            });
+            all.push(h);
         }
         (None, _) => {
             let e = c.cx.type_error("Failed to fetch: too many requests");
@@ -851,6 +997,8 @@ pub fn aborted(cx: &mut Cx, w: &Rc<World>, signal: Object, reason: Value) {
             if let Some(p) = p.get().as_object() {
                 cx.reject_promise(p, reason);
             }
+        } else {
+            feed::abort(cx, w, ticket, reason);
         }
     }
 }
@@ -1042,8 +1190,8 @@ fn xhr_text(c: &mut Call) -> JsResult<String> {
 macro_rules! body {
     ($s:ident $c:ident) => {
         members!($s $c
-            get "bodyUsed" { want!($c, Net::Body { used, bytes } => *used && bytes.is_some()) }
-            get "body" { let b = want!($c, Net::Body { bytes, .. } => bytes.clone()); match b { Some(b) => Some(super::stream::of_body($c, b)?), None => None } }
+            get "bodyUsed" { $c.body_used()? }
+            get "body" { $c.body_stream()? }
             fun "formData" 0 { $c.read_as("formData")? }
             fun "blob" 0 { $c.read_as("blob")? }
         );
@@ -1207,7 +1355,7 @@ pub fn classes(t: &mut Table) {
             let bytes = want!(c, Net::Blob { bytes, .. } => Arc::new(bytes.get(a..b).unwrap_or_default().to_vec()));
             c.make("Blob", Data::Net(Net::Blob { bytes, kind }))?
         }
-        fun "stream" 0 { let b = want!(c, Net::Blob { bytes, .. } => bytes.clone()); super::stream::of_body(c, b)? }
+        fun "stream" 0 { let b = want!(c, Net::Blob { bytes, .. } => bytes.clone()); stream::of_bytes(c, b)? }
     } + readable);
     class!(t, "File", "Blob", |c| {
         new 2 {
@@ -1230,7 +1378,7 @@ pub fn classes(t: &mut Table) {
         on "load", "loadstart", "loadend", "progress", "error", "abort";
     });
     class!(t, "Request", "", |c| {
-        new 1 { let o = c.build("Request", Data::Net(Net::Body { bytes: None, used: false }))?; c.request(o)?; o }
+        new 1 { let o = c.build("Request", Data::Net(Net::Body { body: Body::None, used: false }))?; c.request(o)?; o }
         field "url", "method", "mode", "credentials", "cache", "redirect", "referrer", "referrerPolicy", "integrity", "headers", "signal";
         get "destination" { "" }
         fun "clone" 0 { copy_message(c, "Request")? }
@@ -1238,7 +1386,11 @@ pub fn classes(t: &mut Table) {
     } + body + readable);
     class!(t, "Response", "", |c| {
         new 0 {
-            let (bytes, kind) = c.body_from(c.arg(0))?;
+            let made = stream::is(c, c.arg(0))?;
+            let (body, kind) = match made {
+                Some(_) => (Body::Stream(None), None),
+                None => { let (b, k) = c.body_from(c.arg(0))?; (b.into(), k) }
+            };
             let v = c.option(1, "status")?;
             let status = if v.is_undefined() { 200.0 } else { c.cx.to_number(v)? };
             if !(200.0..=599.0).contains(&status) { return Err(c.cx.range_error("The status provided is outside the range [200, 599].")); }
@@ -1248,10 +1400,11 @@ pub fn classes(t: &mut Table) {
             for (k, v) in c.pairs(h)? { c.add_header(&mut all, &k, &v)?; }
             if let Some(k) = kind.filter(|_| all.get("content-type").is_none()) { all.set("content-type", k); }
             let h = c.make("Headers", Data::Net(Net::Headers { all, fixed: false }))?;
-            let o = c.build("Response", Data::Net(Net::Body { bytes, used: false }))?;
+            let o = c.build("Response", Data::Net(Net::Body { body, used: false }))?;
             let w = c.w.clone();
-            let fields = vec![("url", "".js(c.cx, &w)?), ("status", Value::number(status)), ("statusText", text.js(c.cx, &w)?),
+            let mut fields = vec![("url", "".js(c.cx, &w)?), ("status", Value::number(status)), ("statusText", text.js(c.cx, &w)?),
                 ("headers", h.into()), ("type", "default".js(c.cx, &w)?), ("redirected", Value::FALSE)];
+            if let Some(s) = made { fields.push(("stream", s.into())); }
             if let Some(d) = c.cx.host_mut::<Obj>(o) { d.fields = fields; }
             o
         }
@@ -1263,7 +1416,7 @@ pub fn classes(t: &mut Table) {
             let t = c.cx.stringify_json(c.arg(0))?.unwrap_or_default();
             let head = Head { url: c.s().url.clone(), status: 200, status_text: String::new(), headers: Headers(vec![("content-type".into(), "application/json".into())]),
                 tainting: Tainting::Basic, redirected: false, from_cache: false, security: None };
-            response(c.cx, &c.w.clone(), &head, Some(Arc::new(t.into_bytes())))?
+            response(c.cx, &c.w.clone(), &head, Body::Whole(Arc::new(t.into_bytes())))?
         }
     } + body + readable);
     class!(t, "XMLHttpRequestEventTarget", "EventTarget", |c| {
@@ -1410,7 +1563,6 @@ pub fn classes(t: &mut Table) {
             text
         }
     });
-    super::stream::classes(t);
 }
 
 impl Call<'_> {
@@ -1439,10 +1591,23 @@ fn parse_with(t: &str, base: Option<&str>) -> Option<Url> {
 }
 
 fn copy_message(c: &mut Call, class: &str) -> JsResult<Object> {
-    let (bytes, used) = want!(c, Net::Body { bytes, used } => (bytes.clone(), *used));
-    if used {
+    if c.body_used()? {
         return Err(c.cx.type_error("body is already used"));
     }
+    let body = want!(c, Net::Body { body, .. } => body.clone());
+    let (body, stream) = match body {
+        Body::Flow(t) => (Body::Flow(feed::copy(&c.w, &t)), None),
+        Body::Stream(b) => {
+            let s = c.field("stream")?;
+            if stream::unusable(c.cx, &c.w, s)? {
+                return Err(c.cx.type_error("body is already used"));
+            }
+            let (one, other) = stream::tee(c.cx, &c.w, s)?;
+            c.set_field("stream", one)?;
+            (Body::Stream(b), Some(other))
+        }
+        b => (b, None),
+    };
     let mut fields = c.obj()?.fields.clone();
     let h = c.field("headers")?;
     if let Some(Net::Headers { all, fixed }) = net(c.cx, h) {
@@ -1456,7 +1621,11 @@ fn copy_message(c: &mut Call, class: &str) -> JsResult<Object> {
             .filter(|f| f.0 == "headers")
             .for_each(|f| f.1 = new.into());
     }
-    let o = c.make(class, Data::Net(Net::Body { bytes, used: false }))?;
+    if let Some(s) = stream {
+        fields.retain(|f| f.0 != "stream");
+        fields.push(("stream", s));
+    }
+    let o = c.make(class, Data::Net(Net::Body { body, used: false }))?;
     if let Some(d) = c.cx.host_mut::<Obj>(o) {
         d.fields = fields;
     }

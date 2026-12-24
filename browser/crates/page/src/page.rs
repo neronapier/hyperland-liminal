@@ -277,6 +277,9 @@ impl Run<'_> {
                 self.arrived_reply(id, result);
                 self.advance();
             }
+            ToPage::Head { id, head } => self.head_arrived(id, head),
+            ToPage::Piece { id, data } => self.piece_arrived(id, data.0),
+            ToPage::End { id, error } => self.end_arrived(id, error),
             ToPage::View { view } => {
                 let old = self.w.state.borrow().view;
                 self.w.state.borrow_mut().set_view(view);
@@ -336,7 +339,9 @@ impl Run<'_> {
             } => self.w.state.borrow_mut().find(&text, forward, again),
             ToPage::Stop => {
                 let s = self.w.state.borrow();
-                let ids: Vec<u64> = s.pending.keys().copied().collect();
+                let ids: Vec<u64> = (s.pending.keys().copied())
+                    .chain(self.w.web.feeds.borrow().keys().copied())
+                    .collect();
                 for id in ids {
                     s.host.send(crate::protocol::ToShell::Cancel { id });
                 }

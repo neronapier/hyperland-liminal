@@ -31,6 +31,8 @@ use std::{
 
 const MAX_REDIRECTS: usize = 20;
 const IDLE: Duration = Duration::from_secs(45);
+/// The same, for what a program reads as it arrives: there, silence is not a failure.
+const PATIENT: Duration = Duration::from_secs(300);
 /// For what a page loads. A download can take as long as it needs, while something keeps coming.
 const TOTAL: Duration = Duration::from_secs(300);
 /// A few kilobytes can unpack into a hundred megabytes, and a page can ask for many.
@@ -168,6 +170,44 @@ impl Opened {
             head: self.head,
             body: if hide { Arc::default() } else { body },
         })
+    }
+
+    /// Whether whoever asked may see it before it is whole. What is hidden from them needs to be looked at first.
+    pub fn can_flow(&self) -> bool {
+        matches!(self.head.tainting, Tainting::Basic | Tainting::Cors)
+    }
+
+    /// Gives it as it arrives, for as long as `give` lets it. It is also kept, if it is not too big for that.
+    pub fn flow(mut self, mut give: impl FnMut(Vec<u8>) -> Result<()>) -> Result<()> {
+        let fetcher = self.fetcher.clone();
+        let mut room = Room {
+            fetcher: &fetcher,
+            taken: 0,
+        };
+        let mut copy = self.store.is_some().then(Vec::new);
+        let mut piece = vec![0; 64 << 10];
+        loop {
+            let n = match self.read(&mut piece) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(conn::unwrap(&e)),
+            };
+            if let Some(c) = &mut copy {
+                if c.len() + n > cache::MAX_ENTRY || room.take(n).is_err() {
+                    copy = None;
+                } else {
+                    c.extend_from_slice(&piece[..n]);
+                }
+            }
+            give(piece[..n].to_vec())?;
+        }
+        if let (Some(s), Some(c)) = (self.store, copy)
+            && let Some(e) = Entry::new(&s.raw, c.into(), &s.request, s.requested, date::now())
+        {
+            lock(&self.fetcher.cache).put(&s.key, e);
+        }
+        Ok(())
     }
 
     pub fn error(e: &io::Error) -> Error {
@@ -375,12 +415,19 @@ impl Fetcher {
 
     /// Without waiting for the body: for what may end up in a file.
     pub fn open(self: &Arc<Self>, request: Request, cancel: &Cancel) -> Result<Opened> {
+        self.open_for(request, cancel, IDLE)
+    }
+    /// For `Opened::flow`.
+    pub fn open_flow(self: &Arc<Self>, request: Request, cancel: &Cancel) -> Result<Opened> {
+        self.open_for(request, cancel, PATIENT)
+    }
+    fn open_for(self: &Arc<Self>, r: Request, cancel: &Cancel, idle: Duration) -> Result<Opened> {
         let limits = Limits {
             cancel: cancel.clone(),
-            idle: IDLE,
+            idle,
             deadline: None,
         };
-        self.open_with(request, &limits)
+        self.open_with(r, &limits)
     }
 
     fn local(self: &Arc<Self>, r: &Request, url: Url, headers: Headers, body: Vec<u8>) -> Opened {

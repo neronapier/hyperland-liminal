@@ -86,6 +86,11 @@ wire! {
         Open { document: u64, head: Head, body: Blob, state: Option<String>, scroll: (f32, f32), scripts: bool },
         /// To what `Fetch` asked for.
         Reply { id: u64, result: Result<(Head, Blob), Error> },
+        /// The beginning of an answer that comes in pieces.
+        Head { id: u64, head: Head },
+        /// No more come than those that have been read, plus some: see `Taken`.
+        Piece { id: u64, data: Blob },
+        End { id: u64, error: Option<Error> },
         View { view: View },
         Input { input: Input },
         Edit { edit: Edit },
@@ -158,7 +163,12 @@ wire! {
     #[derive(Clone, PartialEq, Debug)]
     pub enum ToShell {
         Fetch { id: u64, document: u64, fetch: Fetch },
+        /// The same, for what is wanted as it arrives. It is answered with `Head`, `Piece` and `End`; or with `Reply`, if it
+        /// fails before or it cannot be seen in pieces.
+        Flow { id: u64, document: u64, fetch: Fetch },
         Cancel { id: u64 },
+        /// Bytes of an answer that have been read: as many can come.
+        Taken { id: u64, bytes: u32 },
         /// `replace`: without leaving the current one in the history.
         /// `document` is the one that asks for it, that may be inside of the one that goes away.
         Navigate { document: u64, url: Url, method: String, body: Blob, kind: String, replace: bool, new_tab: bool, user: bool },

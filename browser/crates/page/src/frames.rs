@@ -61,7 +61,10 @@ impl Host for Inside {
     fn send(&self, message: ToShell) {
         match message {
             ToShell::Fetch { .. }
+            | ToShell::Flow { .. }
+            | ToShell::Taken { .. }
             | ToShell::Cancel { .. }
+            | ToShell::PickFiles { .. }
             | ToShell::Policy { .. }
             | ToShell::Referrer { .. }
             | ToShell::SetCookie { .. }
@@ -239,7 +242,7 @@ impl World {
     pub fn leave(&self) {
         {
             let s = self.state.borrow();
-            for id in s.pending.keys() {
+            for id in s.pending.keys().chain(self.web.feeds.borrow().keys()) {
                 s.host.send(ToShell::Cancel { id: *id });
             }
             if self.outer().is_none_or(|p| p.state.borrow().id != s.id) {
@@ -732,14 +735,25 @@ impl Run<'_> {
 
 /// Who asked for this.
 pub fn owner(w: &Rc<World>, message: &ToPage) -> Rc<World> {
+    let for_one = matches!(
+        message,
+        ToPage::Reply { .. }
+            | ToPage::Head { .. }
+            | ToPage::Piece { .. }
+            | ToPage::End { .. }
+            | ToPage::Files { .. }
+    );
+    if !for_one {
+        return w.clone();
+    }
     let waits = |x: &Rc<World>| match message {
-        ToPage::Reply { id, .. } => x.state.borrow().pending.contains_key(id),
+        ToPage::Reply { id, .. } | ToPage::Head { id, .. } => {
+            x.state.borrow().pending.contains_key(id)
+        }
+        ToPage::Piece { id, .. } | ToPage::End { id, .. } => x.web.feeds.borrow().contains_key(id),
         ToPage::Files { id, .. } => x.web.files.waits_for(*id),
         _ => false,
     };
-    if !matches!(message, ToPage::Reply { .. } | ToPage::Files { .. }) {
-        return w.clone();
-    }
     let all = w.family();
     all.into_iter().find(waits).unwrap_or_else(|| w.clone())
 }
